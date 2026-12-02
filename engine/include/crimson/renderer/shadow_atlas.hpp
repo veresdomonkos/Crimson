@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -49,6 +50,7 @@ namespace crimson
             view.Shadow.DepthBias = depthBias;
             view.Shadow.NormalBias = settings.NormalBias;
             view.Shadow.TexelSize = 1.0f / atlasSize;
+            view.Shadow.FilterRadius = static_cast<float>(kShadowFilterRadius);
             view.Viewport = RenderRect{ static_cast<int32_t>(x), static_cast<int32_t>(y), settings.TileSize, settings.TileSize };
             view.Eye = eye;
             views.push_back(view);
@@ -101,7 +103,12 @@ namespace crimson
                         glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, -1, 0), glm::vec3(0, 0, 1), glm::vec3(0, 0, -1)
                     };
 
-                    const glm::mat4 projection = glm::perspectiveRH_ZO(glm::radians(90.0f), 1.0f, 0.1f, light.Range);
+                    // Each tile is a little wider than the 90 degrees its face owns, by the filter reach plus one texel,
+                    // so filtering and the normal bias near a seam read real depth instead of the tile edge
+                    const float halfTile = static_cast<float>(settings.TileSize) * 0.5f;
+                    const float margin = static_cast<float>(kShadowFilterRadius + 1);
+                    const float fieldOfView = 2.0f * std::atan((halfTile + margin) / halfTile);
+                    const glm::mat4 projection = glm::perspectiveRH_ZO(fieldOfView, 1.0f, 0.1f, light.Range);
 
                     for (const glm::vec3& direction : directions)
                         addView(projection * glm::lookAt(light.Position, light.Position + direction, stableUp(direction)), light.Position, settings.PerspectiveDepthBias);
