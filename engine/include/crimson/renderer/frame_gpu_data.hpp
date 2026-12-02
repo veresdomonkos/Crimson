@@ -29,6 +29,9 @@ namespace crimson
     };
     static_assert(sizeof(GpuView) == 80);
 
+    // Texels each side of a shadow lookup the filter reads, so 1 is the 3x3 kernel. Shared by the shader and the point light guard band.
+    constexpr uint32_t kShadowFilterRadius = 1;
+
     struct GpuShadow
     {
         glm::mat4 ViewProj;
@@ -36,7 +39,7 @@ namespace crimson
         float DepthBias;
         float NormalBias;
         float TexelSize;
-        float Pad;
+        float FilterRadius;
     };
     static_assert(sizeof(GpuShadow) == 96);
 

@@ -365,6 +365,63 @@ TEST_CASE_METHOD(ShadowFixture, "A point light casts a shadow", "[lighting]")
     CHECK(seam < light / 2);
 }
 
+TEST_CASE_METHOD(ShadowFixture, "A point light's shadow holds across the seams between its faces", "[lighting]")
+{
+    Lighting.AmbientColor = glm::vec3(0.1f);
+
+    // A strip of roof along z, so its shadow crosses the seams without hiding the shadowed floor from the camera above
+    AddMesh("floor.obj", glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.5f, 1.0f, 1.5f));
+
+    AddLight({ .Type = LightType::Point, .Intensity = 12.0f, .Range = 20.0f, .CastsShadow = true },
+        glm::vec3(-1.0f, 2.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f));
+
+    const Image image = Render();
+    const float light = LinearBrightness(PixelAt(image, kInLight));
+
+    // The offsets reach past the normal bias, which pushes a lookup across the seam
+    constexpr std::array offsets = { -0.04f, -0.02f, 0.02f, 0.04f };
+
+    SECTION("The seam between -Y and +X, at x = 1")
+    {
+        for (const float z : { -1.5f, -0.5f, 0.5f, 1.5f })
+        {
+            for (const float offset : offsets)
+            {
+                const float shadow = LinearBrightness(PixelAt(image, glm::vec3(1.0f + offset, 0.0f, z)));
+
+                CAPTURE(z, offset, shadow, light);
+                CHECK(shadow < light / 2);
+            }
+        }
+    }
+
+    SECTION("The seam between -Y and +Z, at z = 2")
+    {
+        for (const float x : { 0.5f, 0.75f })
+        {
+            for (const float offset : offsets)
+            {
+                const float shadow = LinearBrightness(PixelAt(image, glm::vec3(x, 0.0f, 2.0f + offset)));
+
+                CAPTURE(x, offset, shadow, light);
+                CHECK(shadow < light / 2);
+            }
+        }
+    }
+
+    SECTION("Both sides of a seam are equally dark")
+    {
+        for (const float z : { -1.5f, -0.5f, 0.5f, 1.5f })
+        {
+            const float below = LinearBrightness(PixelAt(image, glm::vec3(0.98f, 0.0f, z)));
+            const float above = LinearBrightness(PixelAt(image, glm::vec3(1.02f, 0.0f, z)));
+
+            CAPTURE(z, below, above);
+            CHECK(std::abs(below - above) <= kSpecularDifference);
+        }
+    }
+}
+
 TEST_CASE_METHOD(ShadowFixture, "The last of 64 shadowed point lights still casts its shadow", "[lighting]")
 {
     // 1024 tiles, for 384 views. Far more than a frame has passes, they are all drawn by one.

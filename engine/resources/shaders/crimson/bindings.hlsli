@@ -27,7 +27,7 @@ struct GpuShadow
     float DepthBias;
     float NormalBias;
     float TexelSize;
-    float Pad;
+    float FilterRadius;
 };
 
 struct ObjectData
