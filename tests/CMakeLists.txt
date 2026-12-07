@@ -10,6 +10,7 @@ add_executable(CrimsonTests
     engine/test_asset_editing.cpp
     engine/test_asset_formats.cpp
     engine/test_asset_id.cpp
+    engine/test_asset_loader.cpp
     engine/test_asset_manager.cpp
     engine/test_component_registry.cpp
     engine/test_frame.cpp
