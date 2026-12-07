@@ -38,6 +38,9 @@ namespace crimson
 
         // For an Asset or AssetList: dropping such an asset on an entity sets it, the first entry of a list
         bool DropTarget = false;
+
+        // Runs when the editor gives the field a value, to set what follows from it on the component, like a mesh's materials
+        std::function<void(T&, AssetLoader&)> Assigned;
     };
 
     // Describes a C++ component to the registry, a call for each field. The member's type picks the field's kind, and a
@@ -192,6 +195,9 @@ namespace crimson
 
             if (options.Items)
                 info.Items = [items = std::move(options.Items)](const void* component, AssetLoader& assets) { return items(*static_cast<const T*>(component), assets); };
+
+            if (options.Assigned)
+                info.Assigned = [assigned = std::move(options.Assigned)](void* component, AssetLoader& assets) { assigned(*static_cast<T*>(component), assets); };
 
             return info;
         }

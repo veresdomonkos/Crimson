@@ -75,6 +75,10 @@ namespace crimson
         // For an AssetList whose entries follow another of the component's assets, like a mesh's slots: one item per entry.
         // An edit sizes the list to them. When not set, each held id is an entry named "<Label> <index>".
         std::function<std::vector<AssetListItem>(const void* component, AssetLoader& assets)> Items;
+
+        // Runs when the editor gives the field a value (AssignField): a pick in the Inspector, an asset dropped on an entity
+        // or spawned from. Not when a scene is read, on undo or in WriteComponent, so the defaults it sets are set once.
+        std::function<void(void* component, AssetLoader& assets)> Assigned;
     };
 
     // A ready-made setup of a component, offered by the editor when creating an entity, like a light of one type
@@ -227,7 +231,11 @@ namespace crimson
     // The first field of a component the entity has that a dropped asset of this type is set on, or none
     [[nodiscard]] FieldRef FindDropField(const ComponentRegistry& registry, Entity entity, AssetType asset);
 
-    // Sets an Asset field, or the first entry of an AssetList one, then constrains the component. A list with items is sized
-    // to them first, and one without any has nowhere to put it.
+    // Sets the field the way the editor does, then runs its Assigned hook, which can set other fields too. It doesn't
+    // constrain the component.
+    void AssignField(const FieldInfo& field, void* component, const FieldValue& value, AssetLoader& assets);
+
+    // Sets an Asset field, or the first entry of an AssetList one, with its hook (AssignField), then constrains the
+    // component. A list with items is sized to them first, and one without any has nowhere to put it.
     void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetLoader& assets);
 }

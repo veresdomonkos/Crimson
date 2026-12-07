@@ -7,7 +7,6 @@
 #include <set>
 #include <system_error>
 
-#include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/project/project.hpp>
 
@@ -453,25 +452,17 @@ namespace crimson::editor
 
         explainIfBuiltIn();
 
+        // Imports it again from its file, so what its file gained since shows, such as a material in an .mtl
+        if (ui::MenuItem("Reimport", {}, !item.ReadOnly))
+            m_context.Reimport(item.Id);
+
+        ui::Tooltip(item.ReadOnly ? "Built into the editor, so there is nothing to import again"
+                                  : "Imports it again from its file, and makes companions it didn't have, like a material the .mtl gained");
+
         if (item.ReadOnly)
             return;
 
         ui::Separator();
-
-        // The materials its .mtl describes, one for each slot that has none
-        if (item.Type.Is<MeshAsset>() && file.extension() == ".obj")
-        {
-            if (ui::MenuItem("Create Materials from .mtl"))
-            {
-                m_context.Deferred.emplace_back([this, id = item.Id]
-                {
-                    slot_materials::Create(m_context.Session.GetAssets(), m_context.Session.GetAssets().Database().As<MeshAsset>(id));
-                });
-            }
-
-            ui::Tooltip("Makes materials/<slot>.mat next to it for each slot, and leaves the ones that are there");
-            ui::Separator();
-        }
 
         if (ui::MenuItem("Rename"))
         {

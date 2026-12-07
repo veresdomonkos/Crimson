@@ -7,7 +7,6 @@
 #include <string>
 #include <vector>
 
-#include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/asset_manager/importers/material_asset.hpp>
 #include <crimson/asset_manager/importers/shader_asset.hpp>
 #include <crimson/asset_manager/importers/texture_asset.hpp>
@@ -215,7 +214,7 @@ TEST_CASE_METHOD(Fixture, "An edit that can't be shown is undone", "[asset edits
 
 TEST_CASE_METHOD(Fixture, "Engine materials can't be edited", "[asset edits]")
 {
-    const MaterialID engine = slot_materials::DefaultMaterial(Assets.Database());
+    const MaterialID engine = engine_materials::Default(Assets.Database());
 
     MaterialData changed = *Edits.Get(engine);
     changed.Settings.Cull = CullMode::None;

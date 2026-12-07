@@ -6,7 +6,6 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/scene/scene_renderer.hpp>
 
 #include "support/fake_gpu.hpp"
@@ -544,33 +543,35 @@ TEST_CASE("The scene pass samples the shadow atlas next to what the main pass sa
     CHECK(passes[0]->GetInfo().Reads[1] == fixture.Subject.GetShadowAtlas());
 }
 
-TEST_CASE("An empty slot draws the default, and a material made for it once there is one, without anything resolving", "[scene renderer]")
+TEST_CASE("An empty slot draws the default, even with a companion for it", "[scene renderer]")
 {
     Fixture fixture;
 
     const Entity entity = fixture.World.CreateEntity("Painted");
     entity.AddComponent<MeshRendererComponent>().MeshAsset = fixture.Slots;
 
-    const MaterialHandle defaultMaterial = fixture.Handle(slot_materials::DefaultMaterial(fixture.Assets.Database()));
+    const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
 
-    fixture.Temp.Write("materials/Paint.mat", kMaterial);
-    fixture.Assets.Refresh();
-
-    const MaterialID paint = slot_materials::Find(fixture.Assets.Database(), fixture.Slots, "Paint");
+    const MaterialID paint = fixture.Assets.Database().As<MaterialAsset>(fixture.Assets.Database().GetInfo(fixture.Slots)->Companion("Paint"));
     REQUIRE(paint);
-    CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(paint) });
+    CHECK(fixture.Assets.Database().GetInfo(paint)->Path == "materials/Paint.mat");
+    CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
 
-    SECTION("A chosen material stays chosen")
+    SECTION("A companion that was chosen draws")
+    {
+        entity.GetComponent<MeshRendererComponent>().MaterialAssets = { paint };
+        CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(paint) });
+
+        // Deleted, it is a material that isn't there
+        REQUIRE(fixture.Assets.Delete(paint));
+        CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(engine_materials::Missing(fixture.Assets.Database())) });
+    }
+
+    SECTION("Any other chosen material stays chosen")
     {
         entity.GetComponent<MeshRendererComponent>().MaterialAssets = { fixture.Mine };
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(fixture.Mine) });
-    }
-
-    SECTION("Until the material made for it goes")
-    {
-        REQUIRE(fixture.Assets.Delete(paint));
-        CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
     }
 }
 
@@ -598,8 +599,8 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
     const Entity entity = AddMesh(fixture, "Mesh");
     auto& renderer = entity.GetComponent<MeshRendererComponent>();
 
-    const MaterialHandle missing = fixture.Handle(slot_materials::MissingMaterial(fixture.Assets.Database()));
-    CHECK(missing != fixture.Handle(slot_materials::DefaultMaterial(fixture.Assets.Database())));
+    const MaterialHandle missing = fixture.Handle(engine_materials::Missing(fixture.Assets.Database()));
+    CHECK(missing != fixture.Handle(engine_materials::Default(fixture.Assets.Database())));
 
     SECTION("One that was deleted")
     {
@@ -685,22 +686,16 @@ TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")
     CHECK(after != before);
 }
 
-TEST_CASE("A reimported mesh's empty slots follow its new slots", "[scene renderer]")
+TEST_CASE("Slots a reimport adds draw the default", "[scene renderer]")
 {
     Fixture fixture;
-    fixture.Temp.Write("materials/Wood.mat", kMaterial);
-    fixture.Assets.Refresh();
 
     const Entity entity = fixture.World.CreateEntity("Painted");
     entity.AddComponent<MeshRendererComponent>().MeshAsset = fixture.Slots;
 
-    const MaterialHandle defaultMaterial = fixture.Handle(slot_materials::DefaultMaterial(fixture.Assets.Database()));
+    const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
 
-    const MaterialID wood = slot_materials::Find(fixture.Assets.Database(), fixture.Slots, "Wood");
-    REQUIRE(wood);
-
-    // Changing only the file leaves what exists, and so the database's version, as it was
     const auto reimport = [&](std::string_view obj)
     {
         fixture.Temp.Write("slots.obj", obj);
@@ -712,12 +707,15 @@ TEST_CASE("A reimported mesh's empty slots follow its new slots", "[scene render
     {
         reimport("mtllib slots.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nusemtl Paint\nf 1 2 3\nusemtl Wood\nf 1 3 2\n");
         REQUIRE(fixture.Assets.Loader().Get(fixture.Slots)->MaterialSlots.size() == 2);
-        CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial, fixture.Handle(wood) });
+        CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial, defaultMaterial });
+
+        // The new slot's material was made for the mesh, to be set when it is assigned again
+        CHECK(fixture.Assets.Database().GetInfo(fixture.Slots)->Companion("Wood"));
     }
 
     SECTION("A renamed slot")
     {
         reimport("mtllib slots.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nusemtl Wood\nf 1 2 3\n");
-        CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(wood) });
+        CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
     }
 }

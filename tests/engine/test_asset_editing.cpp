@@ -15,10 +15,10 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
 #include <crimson/asset_manager/importers/material_asset.hpp>
 #include <crimson/asset_manager/importers/mesh_asset.hpp>
+#include <crimson/asset_manager/importers/mesh_importer.hpp>
 #include <crimson/asset_manager/importers/scene_asset.hpp>
 #include <crimson/asset_manager/importers/shader_asset.hpp>
 #include <crimson/asset_manager/importers/texture_asset.hpp>
@@ -671,7 +671,7 @@ TEST_CASE_METHOD(Fixture, "Deleting removes the file, its meta and what it loade
 TEST_CASE_METHOD(Fixture, "Engine assets can't be changed", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
-    const MaterialID id = slot_materials::DefaultMaterial(assets.Database());
+    const MaterialID id = engine_materials::Default(assets.Database());
 
     REQUIRE(assets.Database().GetInfo(id)->ReadOnly);
     CHECK(assets.Database().GetFilePath(id).empty());
@@ -1066,6 +1066,13 @@ d 0.5
 map_Kd textures/gone.bmp
 )";
 
+    // The material an import of the mesh made for one of its slots
+    MaterialID Companion(const AssetManager& assets, MeshID mesh, std::string_view slot)
+    {
+        const AssetInfo* info = assets.Database().GetInfo(mesh);
+        return info ? assets.Database().As<MaterialAsset>(info->Companion(slot)) : MaterialID{};
+    }
+
     struct SlotFixture : Fixture
     {
         SlotFixture()
@@ -1083,21 +1090,30 @@ map_Kd textures/gone.bmp
     };
 }
 
-TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asset editing]")
+TEST_CASE_METHOD(SlotFixture, "Importing an .obj makes a material for each material of its .mtl", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
     const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
 
-    const SlotMaterials result = slot_materials::Create(assets, mesh);
-    CHECK(result.Created.size() == 3);
-    CHECK(result.Kept == 0);
+    for (const char* slot : { "textured", "plain", "glass" })
+    {
+        const AssetID companion = Companion(assets, mesh, slot);
+        REQUIRE(companion);
+        CHECK(assets.Database().GetInfo(companion)->Path == std::string("model/materials/") + slot + ".mat");
+    }
+
+    // Kept in the mesh's meta, to be found again by name
+    const std::optional<AssetInfo> written = meta::Read(meta::PathFor(Temp.Path() / "model/model.obj"), AssetType::Of<MeshAsset>());
+    REQUIRE(written);
+    CHECK(written->Companions.size() == 3);
+    CHECK(written->Companion("plain") == AssetID(Companion(assets, mesh, "plain")));
 
     const AssetID color = assets.Database().FindId("model/textures/color.bmp");
     const AssetID normal = assets.Database().FindId("model/textures/color_ddn.bmp");
 
     SECTION("Textures, without the gray an exporter puts next to them")
     {
-        const MaterialData* textured = assets.Loader().GetData(slot_materials::Find(assets.Database(), mesh, "textured"));
+        const MaterialData* textured = assets.Loader().GetData(Companion(assets, mesh, "textured"));
         REQUIRE(textured);
         CHECK(textured->Shader == assets.Database().FindId("engine/shaders/S_Lit.hlsl"));
         CHECK(textured->Settings.RenderMode == MaterialRenderMode::Opaque);
@@ -1113,7 +1129,7 @@ TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asse
 
     SECTION("Values only")
     {
-        const MaterialData* plain = assets.Loader().GetData(slot_materials::Find(assets.Database(), mesh, "plain"));
+        const MaterialData* plain = assets.Loader().GetData(Companion(assets, mesh, "plain"));
         REQUIRE(plain);
         CHECK(plain->Textures.empty());
         CHECK(plain->Properties.at("Color") == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
@@ -1126,7 +1142,7 @@ TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asse
 
     SECTION("See-through, and a texture that isn't there is only left out")
     {
-        const MaterialData* glass = assets.Loader().GetData(slot_materials::Find(assets.Database(), mesh, "glass"));
+        const MaterialData* glass = assets.Loader().GetData(Companion(assets, mesh, "glass"));
         REQUIRE(glass);
         CHECK(glass->Settings.RenderMode == MaterialRenderMode::Transparent);
         CHECK(glass->Properties.at("Color").at(3) == 0.5f);
@@ -1134,39 +1150,55 @@ TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asse
     }
 }
 
-TEST_CASE_METHOD(SlotFixture, "Making slot materials again changes nothing", "[asset editing]")
+TEST_CASE_METHOD(SlotFixture, "Reimporting keeps edited companions and doesn't make deleted ones again", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
     const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
-
-    REQUIRE(slot_materials::Create(assets, mesh).Created.size() == 3);
-    const std::string textured = ReadMaterial("textured");
     const std::string normalMeta = ReadFile(meta::PathFor(Temp.Path() / "model/textures/color_ddn.bmp"));
+    const AssetID plain = Companion(assets, mesh, "plain");
+    REQUIRE(plain);
 
-    const SlotMaterials again = slot_materials::Create(assets, mesh);
-    CHECK(again.Created.empty());
-    CHECK(again.Kept == 3);
-    CHECK(ReadMaterial("textured") == textured);
+    Temp.Write("model/materials/textured.mat", kMainMaterial);
+    REQUIRE(assets.Delete(plain));
+
+    Temp.Write("model/model.mtl", std::string(kSlotsMtl) + "\nnewmtl wood\nKd 0 1 0\n");
+    REQUIRE(assets.Reimport(mesh, assets.Database().GetInfo(mesh)->Settings));
+
+    CHECK(ReadMaterial("textured") == kMainMaterial);
+    CHECK_FALSE(fs::exists(Temp.Path() / "model/materials/plain.mat"));
+    CHECK(fs::exists(Temp.Path() / "model/materials/wood.mat"));
     CHECK(ReadFile(meta::PathFor(Temp.Path() / "model/textures/color_ddn.bmp")) == normalMeta);
+
+    // The deleted one stays recorded, which is what keeps it from being made again
+    const AssetInfo* info = assets.Database().GetInfo(mesh);
+    CHECK(info->Companions.size() == 4);
+    CHECK(info->Companion("plain") == plain);
+    CHECK_FALSE(assets.Database().GetInfo(plain));
+    CHECK(assets.Database().GetInfo(info->Companion("wood"))->Path == "model/materials/wood.mat");
 }
 
-TEST_CASE_METHOD(SlotFixture, "A slot material that is there already is never replaced", "[asset editing]")
+TEST_CASE_METHOD(SlotFixture, "A file at a companion's path is adopted, not overwritten", "[asset editing]")
 {
     Temp.Write("model/materials/plain.mat", kMainMaterial);
     AssetManager assets(Gpu, Temp.Path());
+    const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
 
-    const SlotMaterials result = slot_materials::Create(assets, assets.Database().Find<MeshAsset>("model/model.obj"));
-    CHECK(result.Created.size() == 2);
-    CHECK(result.Kept == 1);
     CHECK(ReadMaterial("plain") == kMainMaterial);
+    CHECK(AssetID(Companion(assets, mesh, "plain")) == assets.Database().FindId("model/materials/plain.mat"));
+    CHECK(assets.Database().GetInfo(mesh)->Companions.size() == 3);
 }
 
-TEST_CASE_METHOD(Fixture, "Only a project's .obj can get slot materials", "[asset editing]")
+TEST_CASE_METHOD(Fixture, "Engine meshes have no companions", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
 
-    CHECK(slot_materials::Create(assets, assets.Database().Find<MeshAsset>("engine/meshes/SM_Cube.obj")).Created.empty());
-    CHECK(slot_materials::Create(assets, {}).Created.empty());
+    const AssetID cube = assets.Database().FindId("engine/meshes/SM_Cube.obj");
+    REQUIRE(cube);
+    CHECK(assets.Database().GetInfo(cube)->Companions.empty());
+    CHECK(MeshImporter().Companions(*assets.Database().Source(cube), assets.Loader()).empty());
+
+    for (const AssetInfo* info : assets.Database().ListAll())
+        CHECK_FALSE(info->Path.starts_with("engine/meshes/materials/"));
 }
 
 TEST_CASE_METHOD(Fixture, "A missing reference keeps the type it was read as", "[asset editing]")
@@ -1280,10 +1312,10 @@ TEST_CASE_METHOD(SlotFixture, "An .mtl alpha mask makes a cutout material", "[as
     AssetManager assets(Gpu, Temp.Path());
 
     const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
-    REQUIRE(slot_materials::Create(assets, mesh).Created.size() == 4);
+    REQUIRE(assets.Database().GetInfo(mesh)->Companions.size() == 4);
 
-    CHECK(assets.Loader().GetData(slot_materials::Find(assets.Database(), mesh, "leaves"))->Settings.RenderMode == MaterialRenderMode::Cutout);
-    CHECK(assets.Loader().GetData(slot_materials::Find(assets.Database(), mesh, "plain"))->Settings.RenderMode == MaterialRenderMode::Opaque);
+    CHECK(assets.Loader().GetData(Companion(assets, mesh, "leaves"))->Settings.RenderMode == MaterialRenderMode::Cutout);
+    CHECK(assets.Loader().GetData(Companion(assets, mesh, "plain"))->Settings.RenderMode == MaterialRenderMode::Opaque);
 }
 
 TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds by path", "[asset editing]")

@@ -233,6 +233,14 @@ namespace crimson
         return {};
     }
 
+    void AssignField(const FieldInfo& field, void* component, const FieldValue& value, AssetLoader& assets)
+    {
+        field.Set(component, value);
+
+        if (field.Assigned)
+            field.Assigned(component, assets);
+    }
+
     void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetLoader& assets)
     {
         void* component = type.Get(entity);
@@ -260,7 +268,7 @@ namespace crimson
             value = asset;
         }
 
-        info.Set(component, value);
+        AssignField(info, component, value, assets);
 
         if (type.Constrain)
             type.Constrain(component);

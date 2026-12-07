@@ -167,7 +167,7 @@ namespace crimson::editor
             if (!DrawField(field, component, value, context))
                 continue;
 
-            field.Set(component, value);
+            AssignField(field, component, value, context.Session.GetAssets().Loader());
             changed = true;
         }
 

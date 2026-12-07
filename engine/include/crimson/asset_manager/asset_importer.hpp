@@ -1,6 +1,7 @@
 #pragma once
 #include <concepts>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -36,6 +37,29 @@ namespace crimson
         std::vector<std::filesystem::path> Dependencies{}; // other files the asset was made from, for reloading it when they change
     };
 
+    // A change to what an asset is imported with, merged into the settings it has (a JSON merge patch)
+    struct SettingsPatch
+    {
+        AssetID Asset;
+        nlohmann::json Settings;
+    };
+
+    struct CompanionContents
+    {
+        std::string Text; // what the file holds
+        std::vector<SettingsPatch> UsedSettings; // what the assets it uses need to be imported with for it, as a normal map needs sRGB off
+    };
+
+    // A file an import can make besides the asset, such as a material for each one an .mtl names. Its settings apply only
+    // if it is made, as they are what that file needs.
+    struct CompanionFile
+    {
+        std::string Name; // what the source calls it, which tells it from the others and is recorded with the asset
+        AssetType Type;
+        std::string Path; // where it goes, relative to the asset folder
+        std::function<CompanionContents()> Make;
+    };
+
     // What loads the files of a type of asset. What its files hold, and what a new one starts as, is the type's format.
     class AssetImporterBase
     {
@@ -43,6 +67,10 @@ namespace crimson
         virtual ~AssetImporterBase() = default;
 
         [[nodiscard]] virtual AssetType Type() const = 0;
+
+        // The files an import of the source can make besides the asset. It runs outside any load, so it may load, such as
+        // a material's shader to leave out what is its default. Make is only called for a file that will be written.
+        [[nodiscard]] virtual std::vector<CompanionFile> Companions(const AssetSource&, AssetLoader&) const { return {}; }
 
         // Whether a change to the file on disk should load the asset again
         [[nodiscard]] virtual bool ReloadsWhenChanged() const { return false; }

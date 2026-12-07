@@ -287,7 +287,7 @@ TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
     CHECK(Capture() == before);
 
     // What the field named is empty again
-    CHECK(component.MaterialAssets.empty());
+    CHECK(component.MaterialAssets == std::vector<MaterialID>(1));
 }
 
 TEST_CASE_METHOD(Fixture, "Changing the main camera is a step", "[scene edits]")

@@ -2,8 +2,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -74,16 +72,6 @@ namespace crimson
         void RecordShadows(FrameRecorder& frame);
         void RecordOutlineMask(FrameRecorder& frame, const PassInfo& mainPass);
 
-        // What a mesh's empty slots use, and the slots they were worked out for, as a reimport can change those
-        struct EmptySlots
-        {
-            std::vector<std::string> Slots;
-            std::vector<MaterialID> Materials;
-        };
-
-        // Worked out once per change of the assets or of the mesh's slots, as it builds and hashes paths
-        [[nodiscard]] const std::vector<MaterialID>& EmptySlotMaterials(MeshID mesh, const Mesh& loaded);
-
         [[nodiscard]] std::span<const MaterialHandle> MaterialsOf(const Drawable& drawable) const
         {
             return std::span(m_materials).subspan(drawable.FirstMaterial, drawable.MaterialCount);
@@ -112,9 +100,8 @@ namespace crimson
 
         std::vector<Drawable> m_drawables;
         std::vector<MaterialHandle> m_materials; // every drawable's, one per slot of its mesh
-        std::unordered_map<AssetID, EmptySlots> m_emptySlotMaterials; // by mesh
-        MaterialID m_missingMaterial;
-        std::optional<uint64_t> m_cachedVersion; // of the assets, when m_emptySlotMaterials and m_missingMaterial were worked out
+        MaterialID m_defaultMaterial; // what an empty slot draws
+        MaterialID m_missingMaterial; // what a material that isn't there or doesn't load draws
         bool m_atlasFullLogged = false;
     };
 }

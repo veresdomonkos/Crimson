@@ -13,5 +13,8 @@ namespace crimson
     public:
         std::optional<Mesh> Load(const AssetSource&, ImportContext&) override;
         void Unload(Mesh&, GpuResourceManager&) override;
+
+        // A material for each one the .obj's .mtl files name, in materials/ next to it
+        [[nodiscard]] std::vector<CompanionFile> Companions(const AssetSource&, AssetLoader&) const override;
     };
 }

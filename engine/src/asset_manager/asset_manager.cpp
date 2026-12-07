@@ -1,6 +1,7 @@
 #include "crimson/asset_manager/asset_manager.hpp"
 #include <algorithm>
 #include <array>
+#include <system_error>
 #include <utility>
 #include "crimson/core/log.hpp"
 
@@ -17,10 +18,12 @@ namespace crimson
         RegisterBuiltinAssetTypes(*this);
 
         m_database.AddEngineResources();
-        m_database.Scan();
+        const AssetScan scan = m_database.Scan();
 
         // For the project's files to stop needing the old names
         UpdateReferencesTo(m_database.RenamedEnginePaths());
+
+        MakeCompanions(scan.Added);
     }
 
     bool AssetManager::AddType(AssetType type, std::span<const AssetType> uses, std::unique_ptr<AssetFormat> format)
@@ -60,7 +63,92 @@ namespace crimson
 
         RemoveAssets(scan.Gone);
         UpdateReferencesTo(scan.Moved);
+        MakeCompanions(scan.Added);
         return std::move(scan.Gone);
+    }
+
+    void AssetManager::MakeCompanions(std::span<const AssetID> sources)
+    {
+        for (const AssetID id : sources)
+        {
+            const AssetInfo* info = m_database.GetInfo(id);
+            if (!info || info->ReadOnly)
+                continue;
+
+            // A type that doesn't load has no importer to say
+            AssetStoreBase* store = m_loader.StoreOf(info->Type);
+            if (!store)
+                continue;
+
+            // Copied, as making files adds assets, which can move the info, and the source refers to it
+            const std::string sourcePath = info->Path;
+            std::vector<AssetCompanion> companions = info->Companions;
+            const size_t recorded = companions.size();
+
+            const std::vector<CompanionFile> files = store->Importer().Companions(*m_database.Source(id), m_loader);
+            size_t made = 0;
+
+            for (const CompanionFile& file : files)
+            {
+                // Recorded ones are never made again, so a deleted file stays deleted and an edited one is never replaced
+                if (std::ranges::any_of(companions, [&](const AssetCompanion& companion) { return companion.Name == file.Name; }))
+                    continue;
+
+                AssetID companion = m_database.FindId(file.Path);
+
+                if (companion)
+                {
+                    // Linked, not made: what an earlier version of the editor made, or the user did
+                    const AssetInfo* existing = m_database.GetInfo(companion);
+                    if (!existing || existing->Type != file.Type)
+                    {
+                        LOG_WARN("[Assets] {} is not a {}, so it isn't {}'s companion {}", file.Path, file.Type.Name(), sourcePath, file.Name);
+                        continue;
+                    }
+                }
+                else
+                {
+                    std::error_code error;
+                    if (fs::exists(m_database.GetRoot() / fs::path(file.Path), error))
+                    {
+                        LOG_WARN("[Assets] {} is a file the editor doesn't know, so it isn't {}'s companion {}", file.Path, sourcePath, file.Name);
+                        continue;
+                    }
+
+                    const CompanionContents contents = file.Make();
+                    companion = m_database.CreateFile(file.Path, file.Type, contents.Text);
+                    if (!companion)
+                        continue;
+
+                    ++made;
+                    ApplySettingsPatches(contents.UsedSettings);
+                }
+
+                companions.push_back({ file.Name, companion });
+            }
+
+            if (companions.size() == recorded)
+                continue;
+
+            LOG_INFO("[Assets] {}: made {} companions, and linked {} that were there", sourcePath, made, companions.size() - recorded - made);
+            m_database.SetCompanions(id, std::move(companions));
+        }
+    }
+
+    void AssetManager::ApplySettingsPatches(std::span<const SettingsPatch> patches)
+    {
+        for (const SettingsPatch& patch : patches)
+        {
+            const AssetInfo* info = m_database.GetInfo(patch.Asset);
+            if (!info || info->ReadOnly)
+                continue;
+
+            nlohmann::json merged = info->Settings;
+            merged.merge_patch(patch.Settings);
+
+            if (merged != info->Settings)
+                Reimport(patch.Asset, std::move(merged));
+        }
     }
 
     void AssetManager::UpdateReferencesTo(const std::unordered_map<std::string, AssetID>& moved)
@@ -196,6 +284,11 @@ namespace crimson
         if (!m_database.SetSettings(id, std::move(settings)))
             return false;
 
-        return m_loader.Reimport(id);
+        const bool loaded = m_loader.Reimport(id);
+
+        // What the file gained since, such as a material in an .mtl
+        const std::array sources = { id };
+        MakeCompanions(sources);
+        return loaded;
     }
 }

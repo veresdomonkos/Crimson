@@ -63,7 +63,6 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/asset_manager/material_data.hpp
     include/crimson/asset_manager/meta_file.hpp
     include/crimson/asset_manager/scene_data.hpp
-    include/crimson/asset_manager/slot_materials.hpp
     include/crimson/asset_manager/importers/material_asset.hpp
     include/crimson/asset_manager/importers/material_importer.hpp
     include/crimson/asset_manager/importers/mesh_asset.hpp
@@ -104,6 +103,7 @@ set(ENGINE_SOURCES
     src/asset_manager/formats/material_format.cpp
     src/asset_manager/formats/scene_format.cpp
     src/asset_manager/import_cache.cpp
+    src/asset_manager/importers/material_asset.cpp
     src/asset_manager/importers/material_importer.cpp
     src/asset_manager/importers/mesh_importer.cpp
     src/asset_manager/importers/mesh_tangents.cpp
@@ -116,7 +116,6 @@ set(ENGINE_SOURCES
     src/asset_manager/mtl_materials.cpp
     src/asset_manager/mtl_materials.hpp
     src/asset_manager/scene_data.cpp
-    src/asset_manager/slot_materials.cpp
 
     src/core/file_write.cpp
     src/core/input.cpp

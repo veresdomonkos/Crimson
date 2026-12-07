@@ -74,7 +74,7 @@ namespace crimson
         [[nodiscard]] ComponentRegistry& Components() { return m_components; }
         [[nodiscard]] const ComponentRegistry& Components() const { return m_components; }
 
-        // Looks at the folder again: new files appear, files moved along with their meta keep their id,
+        // Looks at the folder again: new files appear and get their companions, files moved along with their meta keep their id,
         // and the assets whose files are gone are removed. Returns the ids of those.
         std::vector<AssetID> Refresh();
 
@@ -96,13 +96,19 @@ namespace crimson
         template <HasAssetData T>
         TypedAssetID<T> Create(std::string_view path, const AssetData<T>& data) { return m_database.As<T>(CreateFile(path, AssetType::Of<T>(), m_loader.Write<T>(data))); }
 
-        // Stores the settings in the asset's meta file, and if it is loaded, loads it again for what uses it.
+        // Stores the settings in the asset's meta file, and if it is loaded, loads it again for what uses it. Makes the
+        // companions its importer names that it hasn't made before.
         bool Reimport(AssetID id, nlohmann::json settings);
     private:
         // What both RegisterType do, in one place that isn't a template
         bool AddType(AssetType type, std::span<const AssetType> uses, std::unique_ptr<AssetFormat> format);
 
         void RemoveAssets(std::span<const AssetID> ids);
+
+        // Makes the files each source's importer names that it hasn't made before, and links ones that are there already.
+        // Reimports textures, so it has to run between frames.
+        void MakeCompanions(std::span<const AssetID> sources);
+        void ApplySettingsPatches(std::span<const SettingsPatch> patches);
         void UpdateReferencesTo(const std::unordered_map<std::string, AssetID>& moved); // old path to id
 
         // The contents are a new file of the type if none are given

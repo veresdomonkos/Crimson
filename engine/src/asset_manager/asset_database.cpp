@@ -125,10 +125,10 @@ namespace crimson
             if (!record.Info.ReadOnly)
                 before.emplace(record.Info.Path, id);
 
-        std::unordered_set<AssetID> seen;
-        ScanFolder(seen);
-
         AssetScan scan;
+
+        std::unordered_set<AssetID> seen;
+        ScanFolder(seen, scan.Added);
 
         for (const auto& [id, record] : m_assets)
             if (!record.Info.ReadOnly && !seen.contains(id))
@@ -146,7 +146,7 @@ namespace crimson
         return scan;
     }
 
-    void AssetDatabase::ScanFolder(std::unordered_set<AssetID>& seen)
+    void AssetDatabase::ScanFolder(std::unordered_set<AssetID>& seen, std::vector<AssetID>& added)
     {
         LOG_INFO("[Assets] Scanning {}", m_root.string());
 
@@ -168,32 +168,35 @@ namespace crimson
                 break;
             }
 
-            if (it->is_regular_file(error))
-                RegisterFile(it->path(), seen);
+            if (!it->is_regular_file(error))
+                continue;
+
+            if (const AssetID id = RegisterFile(it->path(), seen))
+                added.push_back(id);
         }
 
         LOG_INFO("[Assets] Scan done: {} assets", m_assets.size());
     }
 
-    void AssetDatabase::RegisterFile(const fs::path& file, std::unordered_set<AssetID>& seen)
+    AssetID AssetDatabase::RegisterFile(const fs::path& file, std::unordered_set<AssetID>& seen)
     {
         const std::string extension = NormalizeExt(file);
         if (extension == ".meta" || extension == ".saving" || extension == ".hlsli")
-            return;
+            return {};
 
         std::string path = fs::relative(file, m_root).generic_string();
 
         if (path.starts_with(kEnginePathPrefix))
         {
             LOG_WARN("[Assets] Skipped {}: the engine/ folder is reserved for the engine's own assets", path);
-            return;
+            return {};
         }
 
         const auto fileType = m_fileTypes.find(extension);
         if (fileType == m_fileTypes.end())
         {
             LOG_WARN("[Assets] Skipped (no importer): {}", path);
-            return;
+            return {};
         }
 
         const fs::path metaPath = meta::PathFor(file);
@@ -202,11 +205,11 @@ namespace crimson
         // Already known from an earlier scan. If only its meta is gone, it keeps the id it has.
         if (const AssetID known = FindId(path); known && (!existing || existing->Id == known))
         {
-            if (!existing && !meta::Write(metaPath, m_assets.at(known).Info))
-                LOG_ERROR("[Assets] Failed to write {}", metaPath.string());
+            if (!existing)
+                WriteMeta(m_assets.at(known).Info);
 
             seen.insert(known);
-            return;
+            return {};
         }
 
         bool duplicate = false;
@@ -225,7 +228,7 @@ namespace crimson
                     other->second.Info.Path = path;
                     m_idsByPath[path] = existing->Id;
                     seen.insert(existing->Id);
-                    return;
+                    return {};
                 }
 
                 // A file copied along with its meta would otherwise replace the original's entry
@@ -250,12 +253,14 @@ namespace crimson
         info.Type = fileType->second.Type;
         info.Path = std::move(path);
 
-        if (!existing || duplicate)
+        const bool isNew = !existing || duplicate;
+
+        if (isNew)
         {
             info.Id = AssetID::Generate();
+            info.Companions.clear(); // a copy gets companions of its own, not the original's
 
-            if (!meta::Write(metaPath, info))
-                LOG_ERROR("[Assets] Failed to write {}", metaPath.string());
+            WriteMeta(info);
         }
 
         LOG_INFO("[Assets] {} [{}] id={}", info.Path, info.Type.Name(), info.Id.ToString());
@@ -264,6 +269,13 @@ namespace crimson
         const AssetID id = info.Id;
         m_assets.emplace(id, Record{ .Info = std::move(info) });
         seen.insert(id);
+        return isNew ? id : AssetID{};
+    }
+
+    void AssetDatabase::WriteMeta(const AssetInfo& info) const
+    {
+        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info))
+            LOG_ERROR("[Assets] Failed to write the meta file of {}", info.Path);
     }
 
     void AssetDatabase::Remove(std::span<const AssetID> ids)
@@ -515,9 +527,23 @@ namespace crimson
         AssetInfo& info = it->second.Info;
         info.Settings = std::move(settings);
 
-        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info))
-            LOG_ERROR("[Assets] Failed to write the meta file of {}", info.Path);
+        WriteMeta(info);
+        return true;
+    }
 
+    bool AssetDatabase::SetCompanions(AssetID id, std::vector<AssetCompanion> companions)
+    {
+        const auto it = m_assets.find(id);
+        if (it == m_assets.end() || it->second.Info.ReadOnly)
+        {
+            LOG_ERROR("[Assets] The companions of {} can't be changed", it != m_assets.end() ? it->second.Info.Path : "this asset");
+            return false;
+        }
+
+        AssetInfo& info = it->second.Info;
+        info.Companions = std::move(companions);
+
+        WriteMeta(info);
         return true;
     }
 }

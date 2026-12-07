@@ -23,11 +23,12 @@ namespace crimson
         AssetType Type; // what it was read as, so it keeps a typed id while its asset is away
     };
 
-    // What a scan found out about the assets it already knew, for the caller to act on
+    // What a scan found out, for the caller to act on
     struct AssetScan
     {
         std::vector<AssetID> Gone; // their files are gone, but they are still known until they are removed
         std::unordered_map<std::string, AssetID> Moved; // the old path of each asset whose file moved, to its id
+        std::vector<AssetID> Added; // assets this scan gave a new id, as their file or its meta is new
     };
 
     // Knows which assets exist, where they are and what type they are, and does the file operations on them. It knows no
@@ -114,6 +115,9 @@ namespace crimson
 
         // Stores the settings in the asset's meta file
         bool SetSettings(AssetID id, nlohmann::json settings);
+
+        // Stores the files an import of the asset made in its meta file. What exists doesn't change, so Version() doesn't either.
+        bool SetCompanions(AssetID id, std::vector<AssetCompanion> companions);
     private:
         // What is known about every asset
         struct Record
@@ -129,8 +133,9 @@ namespace crimson
             nlohmann::json DefaultSettings;
         };
 
-        void ScanFolder(std::unordered_set<AssetID>& seen);
-        void RegisterFile(const std::filesystem::path& file, std::unordered_set<AssetID>& seen);
+        void ScanFolder(std::unordered_set<AssetID>& seen, std::vector<AssetID>& added);
+        AssetID RegisterFile(const std::filesystem::path& file, std::unordered_set<AssetID>& seen); // the new id it gave, if any
+        void WriteMeta(const AssetInfo& info) const;
 
         std::filesystem::path m_root;
         std::unordered_map<std::string, FileType> m_fileTypes; // by lowercased extension

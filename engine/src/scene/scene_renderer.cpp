@@ -5,7 +5,7 @@
 #include <cassert>
 
 #include "crimson/asset_manager/asset_loader.hpp"
-#include "crimson/asset_manager/slot_materials.hpp"
+#include "crimson/asset_manager/importers/material_asset.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity.hpp"
 
@@ -19,6 +19,10 @@ namespace crimson
         m_shadowAtlas = resources.GetDepthAttachment(m_shadowTarget).value();
 
         renderer.SetShadowAtlas(m_shadowAtlas);
+
+        // The engine's own, so they are the same for as long as there are assets
+        m_defaultMaterial = engine_materials::Default(assets.Database());
+        m_missingMaterial = engine_materials::Missing(assets.Database());
     }
 
     SceneRenderer::~SceneRenderer()
@@ -171,35 +175,10 @@ namespace crimson
         m_atlasFullLogged = skipped > 0;
     }
 
-    const std::vector<MaterialID>& SceneRenderer::EmptySlotMaterials(MeshID mesh, const Mesh& loaded)
-    {
-        EmptySlots& cached = m_emptySlotMaterials[mesh];
-
-        // A new entry has no slots, so it is worked out here too
-        if (cached.Slots != loaded.MaterialSlots)
-        {
-            cached.Slots = loaded.MaterialSlots;
-            cached.Materials.clear();
-
-            for (const std::string& slot : loaded.MaterialSlots)
-                cached.Materials.push_back(slot_materials::ForEmptySlot(m_assets.Database(), mesh, slot));
-        }
-
-        return cached.Materials;
-    }
-
     void SceneRenderer::Record(FrameRecorder& frame, Scene& scene, const PassInfo& mainPass, Entity outlined)
     {
         m_drawables.clear();
         m_materials.clear();
-
-        // What the empty slots use depends on which assets exist, so it is worked out again when those change
-        if (m_cachedVersion != m_assets.Database().Version())
-        {
-            m_emptySlotMaterials.clear();
-            m_missingMaterial = slot_materials::MissingMaterial(m_assets.Database());
-            m_cachedVersion = m_assets.Database().Version();
-        }
 
         const bool outlining = outlined && m_outlineMaskTarget;
         bool anyOutlined = false;
@@ -225,12 +204,11 @@ namespace crimson
             anyOutlined = anyOutlined || isOutlined;
 
             const auto first = static_cast<uint32_t>(m_materials.size());
-            const std::vector<MaterialID>& empty = EmptySlotMaterials(renderer.MeshAsset, *mesh);
 
             for (size_t slot = 0; slot < mesh->MaterialSlots.size(); ++slot)
             {
                 const MaterialID chosen = slot < renderer.MaterialAssets.size() ? renderer.MaterialAssets[slot] : MaterialID{};
-                const MaterialID id = chosen ? chosen : empty[slot];
+                const MaterialID id = chosen ? chosen : m_defaultMaterial;
 
                 // One that isn't there or doesn't load is drawn as the missing material, to be seen, so no pass leaves it out
                 const MaterialHandle* material = m_assets.Get(id);

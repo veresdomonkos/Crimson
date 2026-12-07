@@ -19,7 +19,6 @@
 #include <crimson/asset_manager/formats/scene_format.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
-#include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/asset_manager/importers/texture_importer.hpp>
 #include <crimson/asset_manager/importers/material_importer.hpp>
 #include <crimson/asset_manager/importers/material_asset.hpp>
@@ -259,7 +258,7 @@ TEST_CASE("Engine assets are always there, with the same id everywhere", "[asset
         CHECK(a.Database().FindId(path) == b.Database().FindId(path));
     }
 
-    CHECK(slot_materials::DefaultMaterial(a.Database()) == a.Database().Find<MaterialAsset>("engine/materials/M_Default.mat"));
+    CHECK(engine_materials::Default(a.Database()) == a.Database().Find<MaterialAsset>("engine/materials/M_Default.mat"));
 
     // Includes aren't assets, and engine assets don't write metas anywhere
     CHECK_FALSE(a.Database().FindId("engine/shaders/crimson/bindings.hlsli"));
@@ -608,35 +607,21 @@ TEST_CASE("Destroying the manager frees what it loaded, users first", "[assets]"
     CHECK(lastMaterial < firstShader);
 }
 
-TEST_CASE("A mesh's empty slots find the materials made for them", "[assets]")
+TEST_CASE("The engine's default and missing materials are its own", "[assets]")
 {
     const TempFolder temp;
-    temp.Write("model/two.obj", "mtllib two.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nv 0 0 1\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 4\n");
-    temp.Write("model/two.mtl", "newmtl stone\nnewmtl wood\n");
-    temp.Write("model/materials/stone.mat", kValidMaterial);
-    temp.Write("materials/wood.mat", kValidMaterial); // not next to this mesh
-    temp.Write("mine.mat", kValidMaterial);
-
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    const MeshID mesh = assets.Database().Find<MeshAsset>("model/two.obj");
-    const MaterialID stone = assets.Database().Find<MaterialAsset>("model/materials/stone.mat");
+    const MaterialID defaultMaterial = engine_materials::Default(assets.Database());
+    const MaterialID missing = engine_materials::Missing(assets.Database());
 
-    CHECK(slot_materials::Find(assets.Database(), mesh, "stone") == stone);
-    CHECK_FALSE(slot_materials::Find(assets.Database(), mesh, "wood"));
-    CHECK_FALSE(slot_materials::Find(assets.Database(), MeshID{}, "stone"));
-
-    // What a renderer's empty slot draws with
-    const MaterialID defaultMaterial = slot_materials::DefaultMaterial(assets.Database());
     REQUIRE(defaultMaterial);
-    CHECK(slot_materials::ForEmptySlot(assets.Database(), mesh, "stone") == stone);
-    CHECK(slot_materials::ForEmptySlot(assets.Database(), mesh, "wood") == defaultMaterial);
-
-    // What a missing material draws as is its own, in the engine's internal materials
-    CHECK(slot_materials::MissingMaterial(assets.Database()));
-    CHECK(slot_materials::MissingMaterial(assets.Database()) != defaultMaterial);
-    CHECK(assets.Loader().Get(slot_materials::MissingMaterial(assets.Database())));
+    REQUIRE(missing);
+    CHECK(missing != defaultMaterial);
+    CHECK(assets.Database().GetInfo(defaultMaterial)->ReadOnly);
+    CHECK(assets.Database().GetInfo(missing)->ReadOnly);
+    CHECK(assets.Loader().Get(missing));
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -682,7 +667,7 @@ TEST_CASE("Engine assets saved under their old names still load", "[assets]")
         const auto data = assets.Loader().Parse<SceneAsset>(text, "test");
         REQUIRE(data);
         CHECK(FieldOf<AssetID>(assets.Components(), data->Roots.at(0), "meshRenderer", "mesh") == cube);
-        CHECK(FieldOf<std::vector<AssetID>>(assets.Components(), data->Roots.at(0), "meshRenderer", "materials").at(0) == slot_materials::DefaultMaterial(assets.Database()));
+        CHECK(FieldOf<std::vector<AssetID>>(assets.Components(), data->Roots.at(0), "meshRenderer", "materials").at(0) == engine_materials::Default(assets.Database()));
 
         const std::string written = assets.Loader().Write<SceneAsset>(*data);
         CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/meshes/SM_Cube.obj"));

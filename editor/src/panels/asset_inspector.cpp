@@ -99,6 +99,12 @@ namespace crimson::editor
         else if (info->Type.Is<MeshAsset>())    DrawMesh(*info);
         else if (info->Type.Is<ShaderAsset>())  DrawShader(*info);
         else if (info->Type.Is<SceneAsset>())   DrawScene(*info);
+
+        DrawCompanions(*info);
+
+        // A texture's is with its import settings
+        if (!info->Type.Is<TextureAsset>())
+            DisabledSection("Import", false, [&] { DrawReimport(*info); });
     }
 
     void AssetInspector::DrawScene(const AssetInfo& info)
@@ -444,28 +450,68 @@ namespace crimson::editor
             }
         }
 
-        if (info.ReadOnly)
-            return;
-
-        ui::Spacing();
-        ui::Separator();
-
-        const bool changed = m_textureSettings != info.Settings;
-        const ui::Disabled disabled(!changed);
-        const ui::Row row;
-
-        if (ui::PrimaryButton("Apply"))
+        if (!info.ReadOnly)
         {
-            m_context.Deferred.emplace_back([this, id = m_context.Session.GetAssets().Database().As<TextureAsset>(info.Id), settings = m_textureSettings]
+            ui::Spacing();
+            ui::Separator();
+
+            const bool changed = m_textureSettings != info.Settings;
+            const ui::Disabled disabled(!changed);
+            const ui::Row row;
+
+            if (ui::PrimaryButton("Apply"))
             {
-                // Its id is about to stop working, and the next draw gets a new one
-                m_context.Thumbnails.Release(id);
-                m_context.Session.GetAssets().Reimport(id, settings);
-            });
+                m_context.Deferred.emplace_back([this, id = m_context.Session.GetAssets().Database().As<TextureAsset>(info.Id), settings = m_textureSettings]
+                {
+                    // Its id is about to stop working, and the next draw gets a new one
+                    m_context.Thumbnails.Release(id);
+                    m_context.Session.GetAssets().Reimport(id, settings);
+                });
+            }
+
+            if (ui::Button("Revert"))
+                m_textureSettings = info.Settings;
         }
 
-        if (ui::Button("Revert"))
-            m_textureSettings = info.Settings;
+        ui::Spacing();
+        DrawReimport(info);
+    }
+
+    void AssetInspector::DrawReimport(const AssetInfo& info)
+    {
+        const ui::Disabled disabled(info.ReadOnly);
+
+        if (ui::Button("Reimport"))
+            m_context.Reimport(info.Id);
+
+        ui::Tooltip(info.ReadOnly ? "Built into the editor, so there is nothing to import again"
+                                  : "Imports it again from its file, and makes companions it didn't have, like a material the .mtl gained");
+    }
+
+    void AssetInspector::DrawCompanions(const AssetInfo& info)
+    {
+        if (info.Companions.empty())
+            return;
+
+        DisabledSection("Companions", false, [&]
+        {
+            const AssetDatabase& database = m_context.Session.GetAssets().Database();
+
+            for (const AssetCompanion& companion : info.Companions)
+            {
+                const AssetInfo* asset = database.GetInfo(companion.Id);
+
+                // One that was deleted stays on the list, as it isn't made again
+                if (!asset)
+                {
+                    ui::Text(companion.Name + " (deleted)", ui::TextStyle::Muted);
+                    continue;
+                }
+
+                if (ui::Selectable(std::filesystem::path(asset->Path).filename().string(), false))
+                    m_context.Session.SelectAsset(companion.Id);
+            }
+        });
     }
 
     void AssetInspector::DrawMesh(const AssetInfo& info)

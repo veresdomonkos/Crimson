@@ -21,4 +21,16 @@ namespace crimson
     };
 
     using MaterialID = TypedAssetID<MaterialAsset>;
+
+    class AssetDatabase;
+
+    // The engine's own materials, which every project has
+    namespace engine_materials
+    {
+        // What an empty material slot draws
+        [[nodiscard]] MaterialID Default(const AssetDatabase& assets);
+
+        // What a missing material, or one that fails to load, draws: an unlit magenta one, to be seen
+        [[nodiscard]] MaterialID Missing(const AssetDatabase& assets);
+    }
 }

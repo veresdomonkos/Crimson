@@ -29,7 +29,9 @@ namespace crimson::editor
         void DrawMaterialProperties(const ShaderInterface& shader, MaterialData& data, bool& changed);
         void DrawMaterialTextures(const ShaderInterface& shader, MaterialData& data, bool& changed);
         void DrawTexture(const AssetInfo& info);
-        void DrawImportSettings(const AssetInfo& info); // a texture's, with Apply and Revert
+        void DrawImportSettings(const AssetInfo& info); // a texture's, with Apply and Revert, and Reimport
+        void DrawReimport(const AssetInfo& info);
+        void DrawCompanions(const AssetInfo& info); // the files its import made, which can be selected
         void DrawMesh(const AssetInfo& info);
         void DrawShader(const AssetInfo& info);
         void DrawScene(const AssetInfo& info);
