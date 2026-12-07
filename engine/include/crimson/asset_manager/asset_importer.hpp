@@ -6,7 +6,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <vector>
 #include "crimson/asset_manager/asset_types.hpp"
 #include "crimson/renderer/resource_manager.hpp"
@@ -16,12 +15,9 @@ namespace crimson
     class AssetManager;
     class ImportCache;
 
-    // What loading a type of asset gives, and what its file says, as the type's struct names them
+    // What loading a type of asset gives, as the type's struct names it
     template <typename T>
     using LoadedAsset = typename T::Loaded;
-
-    template <typename T>
-    using AssetData = typename T::Data;
 
     enum class AssetUpdate
     {
@@ -39,29 +35,13 @@ namespace crimson
         std::vector<AssetID> Uses{}; // the assets this one was made from, for it to be updated when they change
     };
 
-    // What makes files of some extensions into assets of a type
+    // What loads the files of a type of asset. What its files hold, and what a new one starts as, is the type's format.
     class AssetImporterBase
     {
     public:
         virtual ~AssetImporterBase() = default;
 
         [[nodiscard]] virtual AssetType Type() const = 0;
-        [[nodiscard]] virtual std::span<const std::string_view> Extensions() const = 0;
-        [[nodiscard]] virtual nlohmann::json DefaultSettings() const = 0;
-
-        // The contents of a new file of this type. Nothing means the type can't be created.
-        [[nodiscard]] virtual std::optional<std::string> NewFile(const AssetManager&) const { return std::nullopt; }
-
-        // The file's text with its references to assets that moved (old path to id) pointed at where they are now.
-        // Nothing if it has none, or none moved. Only a type that has references reads its file.
-        [[nodiscard]] virtual std::optional<std::string> UpdateReferences(const AssetSource&, const std::unordered_map<std::string, AssetID>&, const AssetManager&) const
-        {
-            return std::nullopt;
-        }
-
-        // The file's text with the ids it needs to stay the same across loads filled in: its entities' ids, and the guids
-        // of references found by path. Nothing if it lacks none. Only a type whose file has such ids reads it.
-        [[nodiscard]] virtual std::optional<std::string> AddMissingIds(const AssetSource&, const AssetManager&) const { return std::nullopt; }
 
         // Whether a change to the file on disk should load the asset again
         [[nodiscard]] virtual bool ReloadsWhenChanged() const { return false; }
@@ -95,7 +75,7 @@ namespace crimson
     concept LoadableAsset = requires { typename T::Loaded; };
 
     // What the struct of an asset type has to say for AssetManager::RegisterType to take it: what it is called,
-    // what its file holds, how to parse and write that if it holds any, and the types it is made from
+    // what its file holds, and the types it is made from. How its files are parsed and written is its format's.
     template <typename T>
     concept CompleteAssetType =
         requires
@@ -103,11 +83,9 @@ namespace crimson
             typename T::Data;
             { T::Uses } -> std::convertible_to<std::span<const AssetType>>;
         }
-        && std::same_as<decltype(T::Name), const std::string_view> // a constant, as it is the type's identity
-        && (std::is_same_v<typename T::Data, NoAssetData> || requires { T::Parse; T::Write; });
+        && std::same_as<decltype(T::Name), const std::string_view>; // a constant, as it is the type's identity
 
     // Whether an importer can make the assets of a type: it is made without arguments, and loads what the type says it loads
     template <typename Importer, typename T>
-    concept ImporterFor = std::derived_from<Importer, AssetImporterBase> && std::default_initializable<Importer>
-        && (!LoadableAsset<T> || std::derived_from<Importer, AssetImporter<T>>);
+    concept ImporterFor = std::derived_from<Importer, AssetImporter<T>> && std::default_initializable<Importer>;
 }

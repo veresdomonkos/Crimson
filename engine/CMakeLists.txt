@@ -47,11 +47,17 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/renderer/texture.hpp
 
     include/crimson/asset_manager/asset_database.hpp
+    include/crimson/asset_manager/asset_format.hpp
+    include/crimson/asset_manager/asset_formats.hpp
     include/crimson/asset_manager/asset_id.hpp
     include/crimson/asset_manager/asset_importer.hpp
     include/crimson/asset_manager/asset_manager.hpp
+    include/crimson/asset_manager/asset_references.hpp
     include/crimson/asset_manager/asset_store.hpp
     include/crimson/asset_manager/asset_types.hpp
+    include/crimson/asset_manager/formats/file_format.hpp
+    include/crimson/asset_manager/formats/material_format.hpp
+    include/crimson/asset_manager/formats/scene_format.hpp
     include/crimson/asset_manager/import_cache.hpp
     include/crimson/asset_manager/material_data.hpp
     include/crimson/asset_manager/meta_file.hpp
@@ -62,7 +68,6 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/asset_manager/importers/mesh_asset.hpp
     include/crimson/asset_manager/importers/mesh_importer.hpp
     include/crimson/asset_manager/importers/scene_asset.hpp
-    include/crimson/asset_manager/importers/scene_importer.hpp
     include/crimson/asset_manager/importers/shader_asset.hpp
     include/crimson/asset_manager/importers/shader_importer.hpp
     include/crimson/asset_manager/importers/texture_asset.hpp
@@ -85,24 +90,26 @@ set(ENGINE_PUBLIC_HEADERS
 
 set(ENGINE_SOURCES
     src/asset_manager/asset_database.cpp
+    src/asset_manager/asset_format.cpp
+    src/asset_manager/asset_formats.cpp
     src/asset_manager/asset_id.cpp
     src/asset_manager/asset_manager.cpp
-    src/asset_manager/asset_ref.cpp
-    src/asset_manager/asset_ref.hpp
+    src/asset_manager/asset_references.cpp
     src/asset_manager/binary_io.hpp
     src/asset_manager/builtin_asset_types.cpp
     src/asset_manager/engine_renames.hpp
+    src/asset_manager/formats/file_format.cpp
+    src/asset_manager/formats/material_format.cpp
+    src/asset_manager/formats/scene_format.cpp
     src/asset_manager/import_cache.cpp
     src/asset_manager/importers/material_importer.cpp
     src/asset_manager/importers/mesh_importer.cpp
     src/asset_manager/importers/mesh_tangents.cpp
     src/asset_manager/importers/mesh_tangents.hpp
-    src/asset_manager/importers/scene_importer.cpp
     src/asset_manager/importers/shader_cache_format.cpp
     src/asset_manager/importers/shader_cache_format.hpp
     src/asset_manager/importers/shader_importer.cpp
     src/asset_manager/importers/texture_importer.cpp
-    src/asset_manager/material_data.cpp
     src/asset_manager/meta_file.cpp
     src/asset_manager/mtl_materials.cpp
     src/asset_manager/mtl_materials.hpp

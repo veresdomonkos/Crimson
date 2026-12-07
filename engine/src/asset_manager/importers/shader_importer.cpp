@@ -71,21 +71,8 @@ float4 PSMain(VertexOutput input) : SV_Target
 }
 )";
 
-    std::span<const std::string_view> ShaderImporter::Extensions() const
-    {
-        static constexpr std::string_view exts[] = { ".hlsl" };
-        return exts;
-    }
-
-    nlohmann::json ShaderImporter::DefaultSettings() const
-    {
-        return nlohmann::json::object();
-    }
-
-    std::optional<std::string> ShaderImporter::NewFile(const AssetManager&) const
-    {
-        return std::string(kNewShaderSource);
-    }
+    // .hlsl files, and a new one starts as kNewShaderSource
+    const FileFormat kShaderFormat{ .Extensions = { ".hlsl" }, .NewFile = kNewShaderSource };
 
     std::optional<ShaderHandle> ShaderImporter::Load(const AssetSource& source, ImportContext& ctx)
     {

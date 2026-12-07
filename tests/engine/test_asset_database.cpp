@@ -104,7 +104,7 @@ TEST_CASE("A file type that is taken is refused, with none of its extensions add
     REQUIRE(database.AddFileType(AssetType::Of<MaterialAsset>(), kMaterialExtensions, nlohmann::json::object()));
 
     constexpr std::string_view extensions[] = { ".png", ".mat" };
-    const LogCounter errors(LogLevel::Error, ".mat files have an importer already");
+    const LogCounter errors(LogLevel::Error, ".mat files have a format already");
 
     CHECK_FALSE(database.AddFileType(AssetType::Of<TextureAsset>(), extensions, nlohmann::json::object()));
     CHECK(errors.Count() == 1);

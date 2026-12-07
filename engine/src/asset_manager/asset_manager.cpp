@@ -35,7 +35,47 @@ namespace crimson
         }
 
         for (const TypeRecord& record : m_types)
-            record.Importer->ReleaseShared(m_gpuResources);
+        {
+            if (record.Importer)
+                record.Importer->ReleaseShared(m_gpuResources);
+        }
+    }
+
+    bool AssetManager::AddType(AssetType type, std::span<const AssetType> uses, std::unique_ptr<AssetFormat> format, std::unique_ptr<AssetImporterBase> importer, std::unique_ptr<AssetStoreBase> store)
+    {
+        if (!type)
+        {
+            LOG_ERROR("[Assets] Can't register a type with no name");
+            return false;
+        }
+
+        if (RecordOf(type))
+        {
+            LOG_ERROR("[Assets] {} is registered already", type.Name());
+            return false;
+        }
+
+        for (const AssetType used : uses)
+        {
+            if (!RecordOf(used))
+            {
+                LOG_ERROR("[Assets] Can't register {}: the {} it uses isn't registered yet", type.Name(), used.Name());
+                return false;
+            }
+        }
+
+        if (importer && importer->Type() != type)
+        {
+            LOG_ERROR("[Assets] Can't register {}: its importer is for {}", type.Name(), importer->Type().Name());
+            return false;
+        }
+
+        if (!m_database.AddFileType(type, format->Extensions(), format->DefaultSettings()))
+            return false;
+
+        m_formats.Add(type, std::move(format));
+        m_types.push_back({ .Type = type, .Importer = std::move(importer), .Store = std::move(store) });
+        return true;
     }
 
     bool AssetManager::IsLoaded(AssetID id) const
@@ -87,9 +127,15 @@ namespace crimson
             if (info->ReadOnly)
                 continue;
 
+            // Only a type that has references reads its file
+            const ReferenceWalk* walk = m_formats.Find(info->Type)->References();
+            if (!walk)
+                continue;
+
             const AssetSource source = *m_database.Source(info->Id);
 
-            const std::optional<std::string> updated = RecordOf(info->Type)->Importer->UpdateReferences(source, moved, *this);
+            const std::optional<std::string> text = source.Read();
+            const std::optional<std::string> updated = text ? asset_references::UpdateMoved(*walk, *text, moved, m_database) : std::nullopt;
             if (!updated)
                 continue;
 
@@ -115,7 +161,7 @@ namespace crimson
                 for (const AssetID user : record.Store->UsersOf(id))
                 {
                     if (const std::optional<AssetSource> source = m_database.Source(user))
-                        record.Store->ReadData(user, *source, *this);
+                        record.Store->ReadData(user, *source, m_formats, m_database);
                 }
             }
         }
@@ -173,10 +219,7 @@ namespace crimson
             return {};
 
         if (!contents)
-        {
-            if (const TypeRecord* record = RecordOf(type))
-                contents = record->Importer->NewFile(*this);
-        }
+            contents = NewFileContents(path, type);
 
         if (!contents)
         {
@@ -185,6 +228,51 @@ namespace crimson
         }
 
         return m_database.CreateFile(path, type, *contents);
+    }
+
+    std::optional<std::string> AssetManager::NewFileContents(std::string_view path, AssetType type) const
+    {
+        const AssetFormat* format = m_formats.Find(type);
+        if (!format)
+            return std::nullopt;
+
+        const ReferenceWalk* walk = format->References();
+
+        // The format knows no sources, so what a new file is made from is read here, with its references resolved for
+        // the new file to keep them
+        nlohmann::ordered_json templateFile;
+        ResolvedRefs refs;
+        if (const std::string_view templatePath = format->NewFileTemplate(); !templatePath.empty())
+        {
+            const std::optional<AssetSource> source = m_database.Source(m_database.FindId(templatePath));
+            const std::optional<std::string> text = source ? source->Read() : std::nullopt;
+            std::optional<nlohmann::ordered_json> file = text ? ReadJsonObject(*text, templatePath) : std::nullopt;
+            if (!file)
+            {
+                LOG_ERROR("[Assets] Can't read {}, which a new {} is made from", templatePath, type.Name());
+                return std::nullopt;
+            }
+
+            templateFile = std::move(*file);
+            if (walk)
+                refs = asset_references::Resolve(*walk, templateFile, m_database, templatePath);
+        }
+
+        std::optional<std::string> contents = format->NewFile(templateFile, refs);
+        if (!walk || !contents)
+            return contents;
+
+        // A reference the format wrote bare gets its path, and one it wrote as only a path its guid
+        if (std::optional<nlohmann::ordered_json> file = ReadJsonObject(*contents, path))
+        {
+            asset_references::Expand(*walk, *file, m_database);
+            contents = walk->Dump(*file);
+        }
+
+        if (std::optional<std::string> filled = asset_references::FillMissing(*walk, *contents, m_database, path))
+            contents = std::move(filled);
+
+        return contents;
     }
 
     bool AssetManager::Rename(AssetID id, std::string_view newPath)
@@ -226,7 +314,13 @@ namespace crimson
         if (source.Info.ReadOnly)
             return true;
 
-        const std::optional<std::string> filled = RecordOf(source.Info.Type)->Importer->AddMissingIds(source, *this);
+        // Only a type that has references reads its file
+        const ReferenceWalk* walk = m_formats.Find(source.Info.Type)->References();
+        if (!walk)
+            return true;
+
+        const std::optional<std::string> text = source.Read();
+        const std::optional<std::string> filled = text ? asset_references::FillMissing(*walk, *text, m_database, source.Info.Path) : std::nullopt;
         if (!filled)
             return true;
 
@@ -275,7 +369,7 @@ namespace crimson
         {
             const TypeRecord* record = RecordOf(info->Type);
 
-            if (!info->ReadOnly && record->Importer->ReloadsWhenChanged() && record->Store && record->Store->HasChangedOnDisk(info->Id))
+            if (!info->ReadOnly && record->Importer && record->Importer->ReloadsWhenChanged() && record->Store && record->Store->HasChangedOnDisk(info->Id))
                 changed.push_back(info->Id);
         }
 

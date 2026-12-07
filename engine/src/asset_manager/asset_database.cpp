@@ -67,7 +67,7 @@ namespace crimson
         {
             if (m_fileTypes.contains(std::string(extension)))
             {
-                LOG_ERROR("[Assets] Can't register {}: {} files have an importer already", type.Name(), extension);
+                LOG_ERROR("[Assets] Can't register {}: {} files have a format already", type.Name(), extension);
                 return false;
             }
         }

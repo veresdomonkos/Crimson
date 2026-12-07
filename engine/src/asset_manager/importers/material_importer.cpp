@@ -9,8 +9,6 @@
 
 namespace crimson
 {
-    constexpr std::string_view kDefaultShaderPath = "engine/shaders/S_Lit.hlsl";
-
     // What a material uses, or an invalid handle if it can't be had
     template <LoadableAsset T>
     static LoadedAsset<T> HandleOf(ImportContext& ctx, TypedAssetID<T> id)
@@ -129,38 +127,6 @@ namespace crimson
         return material;
     }
 
-    std::span<const std::string_view> MaterialImporter::Extensions() const
-    {
-        static constexpr std::string_view exts[] = { ".mat" };
-        return exts;
-    }
-
-    nlohmann::json MaterialImporter::DefaultSettings() const
-    {
-        return nlohmann::json::object();
-    }
-
-    std::optional<std::string> MaterialImporter::NewFile(const AssetManager& assets) const
-    {
-        MaterialData data;
-        data.Shader = assets.Database().Find<ShaderAsset>(kDefaultShaderPath);
-        data.Properties["Color"] = { 1.0f, 1.0f, 1.0f, 1.0f };
-
-        return material_data::Write(data, assets);
-    }
-
-    std::optional<std::string> MaterialImporter::AddMissingIds(const AssetSource& source, const AssetManager& assets) const
-    {
-        const std::optional<std::string> text = source.Read();
-        return text ? material_data::AddMissingGuids(*text, assets, source.Info.Path) : std::nullopt;
-    }
-
-    std::optional<std::string> MaterialImporter::UpdateReferences(const AssetSource& source, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets) const
-    {
-        const std::optional<std::string> text = source.Read();
-        return text ? material_data::UpdateReferences(*text, moved, assets) : std::nullopt;
-    }
-
     void MaterialImporter::ReleaseShared(GpuResourceManager& gpu)
     {
         if (m_flatNormal)
@@ -176,7 +142,7 @@ namespace crimson
         if (!text)
             return {};
 
-        const auto data = material_data::Parse(*text, ctx.Assets, source.Info.Path);
+        const auto data = ctx.Assets.Parse<MaterialAsset>(*text, source.Info.Path);
         if (!data)
             return {};
 

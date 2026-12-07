@@ -303,7 +303,7 @@ namespace crimson::editor
         }
         else if (m_writtenRecovery != current)
         {
-            m_recovery.Write(RecoveryName(m_sceneAsset), scene_data::Write(current, m_assets));
+            m_recovery.Write(RecoveryName(m_sceneAsset), m_assets.Write<SceneAsset>(current));
             m_writtenRecovery = std::move(current);
         }
     }
@@ -335,7 +335,7 @@ namespace crimson::editor
         const std::optional<std::string> text = m_recovery.Read(name);
         std::optional<SceneData> data;
         if (text && info)
-            data = scene_data::Parse(*text, m_assets, info->Path);
+            data = m_assets.Parse<SceneAsset>(*text, info->Path);
 
         if (!data)
         {

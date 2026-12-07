@@ -14,6 +14,9 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/formats/file_format.hpp>
+#include <crimson/asset_manager/formats/material_format.hpp>
+#include <crimson/asset_manager/formats/scene_format.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
 #include <crimson/asset_manager/slot_materials.hpp>
@@ -23,7 +26,6 @@
 #include <crimson/asset_manager/importers/mesh_importer.hpp>
 #include <crimson/asset_manager/importers/mesh_asset.hpp>
 #include <crimson/asset_manager/importers/scene_asset.hpp>
-#include <crimson/asset_manager/importers/scene_importer.hpp>
 #include <crimson/asset_manager/importers/shader_importer.hpp>
 #include <crimson/asset_manager/importers/shader_asset.hpp>
 #include <crimson/asset_manager/importers/texture_asset.hpp>
@@ -665,10 +667,10 @@ TEST_CASE("Engine assets saved under their old names still load", "[assets]")
 
         for (const std::string& text : { saved, std::string(R"({ "shader": "engine/shaders/main.hlsl" })") })
         {
-            const auto data = material_data::Parse(text, assets, "test");
+            const auto data = assets.Parse<MaterialAsset>(text, "test");
             REQUIRE(data);
             CHECK(data->Shader == lit);
-            CHECK_THAT(material_data::Write(*data, assets), Catch::Matchers::ContainsSubstring(R"("path": "engine/shaders/S_Lit.hlsl")"));
+            CHECK_THAT(assets.Write<MaterialAsset>(*data), Catch::Matchers::ContainsSubstring(R"("path": "engine/shaders/S_Lit.hlsl")"));
         }
     }
 
@@ -677,12 +679,12 @@ TEST_CASE("Engine assets saved under their old names still load", "[assets]")
         const std::string text = R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000b2", "meshRenderer": { "mesh": { "guid": ")" + EngineIdOf("engine/meshes/cube.obj")
             + R"(", "path": "engine/meshes/cube.obj" }, "materials": [ "engine/materials/default.mat" ] } } ] })";
 
-        const auto data = scene_data::Parse(text, assets, "test");
+        const auto data = assets.Parse<SceneAsset>(text, "test");
         REQUIRE(data);
         CHECK(FieldOf<AssetID>(assets, data->Roots.at(0), "meshRenderer", "mesh") == cube);
         CHECK(FieldOf<std::vector<AssetID>>(assets, data->Roots.at(0), "meshRenderer", "materials").at(0) == slot_materials::DefaultMaterial(assets.Database()));
 
-        const std::string written = scene_data::Write(*data, assets);
+        const std::string written = assets.Write<SceneAsset>(*data);
         CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/meshes/SM_Cube.obj"));
         CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/materials/M_Default.mat"));
     }
@@ -918,14 +920,13 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 namespace
 {
     // The file that makes an asset of the type: asset_Texture.png, empty
-    template <typename T, typename Importer>
-    fs::path TypeFileName()
+    template <typename T>
+    fs::path TypeFileName(const AssetManager& assets)
     {
-        const Importer importer;
-        return "asset_" + std::string(T::Name) + std::string(importer.Extensions().front());
+        return "asset_" + std::string(T::Name) + std::string(assets.Formats().Find(AssetType::Of<T>())->Extensions().front());
     }
 
-    template <typename T, typename Importer>
+    template <typename T>
     void CheckRegistered(AssetManager& assets, const TempFolder& temp)
     {
         const std::vector<AssetType> types = assets.Types();
@@ -937,16 +938,13 @@ namespace
         for (const AssetType used : T::Uses)
             CHECK(position(used) < at);
 
-        // The importer is registered, as it made this one's info
-        const Importer importer;
-        CHECK(importer.Type() == AssetType::Of<T>());
-
-        const AssetID id = assets.Database().FindId(TypeFileName<T, Importer>().generic_string());
+        // The format is registered, as it made this one's info
+        const AssetID id = assets.Database().FindId(TypeFileName<T>(assets).generic_string());
         REQUIRE(assets.Database().GetInfo(id));
         CHECK(assets.Database().GetInfo(id)->Type.Is<T>());
 
         // The name goes into files and comes out as itself
-        std::ifstream meta(meta::PathFor(temp.Path() / TypeFileName<T, Importer>()));
+        std::ifstream meta(meta::PathFor(temp.Path() / TypeFileName<T>(assets)));
         CHECK(nlohmann::json::parse(meta)["type"].get<std::string>() == T::Name);
 
         // Its store loads it or fails to, and says which
@@ -963,23 +961,27 @@ TEST_CASE("The built-in asset types register completely, each after what it uses
     static_assert(CompleteAssetType<TextureAsset> && CompleteAssetType<MeshAsset> && CompleteAssetType<ShaderAsset>
         && CompleteAssetType<MaterialAsset> && CompleteAssetType<SceneAsset>);
     static_assert(ImporterFor<TextureImporter, TextureAsset> && ImporterFor<MeshImporter, MeshAsset> && ImporterFor<ShaderImporter, ShaderAsset>
-        && ImporterFor<MaterialImporter, MaterialAsset> && ImporterFor<SceneImporter, SceneAsset>);
+        && ImporterFor<MaterialImporter, MaterialAsset>);
+    static_assert(FormatFor<MaterialFormat, MaterialAsset> && FormatFor<SceneFormat, SceneAsset> && FormatFor<FileFormat, TextureAsset>
+        && !FormatFor<FileFormat, MaterialAsset>);
 
     const TempFolder temp;
-    temp.Write(TypeFileName<TextureAsset, TextureImporter>(), "");
-    temp.Write(TypeFileName<MeshAsset, MeshImporter>(), "");
-    temp.Write(TypeFileName<ShaderAsset, ShaderImporter>(), "");
-    temp.Write(TypeFileName<MaterialAsset, MaterialImporter>(), "");
-    temp.Write(TypeFileName<SceneAsset, SceneImporter>(), "");
-
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    CheckRegistered<TextureAsset, TextureImporter>(assets, temp);
-    CheckRegistered<MeshAsset, MeshImporter>(assets, temp);
-    CheckRegistered<ShaderAsset, ShaderImporter>(assets, temp);
-    CheckRegistered<MaterialAsset, MaterialImporter>(assets, temp);
-    CheckRegistered<SceneAsset, SceneImporter>(assets, temp);
+    // The extensions are the formats', so the files can only be made once the types are registered
+    temp.Write(TypeFileName<TextureAsset>(assets), "");
+    temp.Write(TypeFileName<MeshAsset>(assets), "");
+    temp.Write(TypeFileName<ShaderAsset>(assets), "");
+    temp.Write(TypeFileName<MaterialAsset>(assets), "");
+    temp.Write(TypeFileName<SceneAsset>(assets), "");
+    assets.Refresh();
+
+    CheckRegistered<TextureAsset>(assets, temp);
+    CheckRegistered<MeshAsset>(assets, temp);
+    CheckRegistered<ShaderAsset>(assets, temp);
+    CheckRegistered<MaterialAsset>(assets, temp);
+    CheckRegistered<SceneAsset>(assets, temp);
 }
 
 namespace
@@ -1001,32 +1003,6 @@ namespace
         static constexpr std::array<AssetType, 1> Uses = { AssetType::Of<PartAsset>() };
     };
 
-    class PartImporter final : public AssetImporterBase
-    {
-    public:
-        AssetType Type() const override { return AssetType::Of<PartAsset>(); }
-        nlohmann::json DefaultSettings() const override { return nlohmann::json::object(); }
-
-        std::span<const std::string_view> Extensions() const override
-        {
-            static constexpr std::string_view exts[] = { ".testpart" };
-            return exts;
-        }
-    };
-
-    class WholeImporter final : public AssetImporterBase
-    {
-    public:
-        AssetType Type() const override { return AssetType::Of<WholeAsset>(); }
-        nlohmann::json DefaultSettings() const override { return nlohmann::json::object(); }
-
-        std::span<const std::string_view> Extensions() const override
-        {
-            static constexpr std::string_view exts[] = { ".testwhole" };
-            return exts;
-        }
-    };
-
     // Has no name, which would make it the same as no type
     struct NamelessAsset
     {
@@ -1035,6 +1011,11 @@ namespace
         static constexpr std::string_view Name = "";
         static constexpr std::array<AssetType, 0> Uses{};
     };
+
+    FileFormat FormatOf(std::string_view extension)
+    {
+        return FileFormat{ .Extensions = { extension } };
+    }
 }
 
 TEST_CASE("An asset type is refused until what it uses is registered", "[assets]")
@@ -1047,15 +1028,15 @@ TEST_CASE("An asset type is refused until what it uses is registered", "[assets]
 
     {
         const LogCounter errors(LogLevel::Error, "the Part it uses isn't registered yet");
-        CHECK_FALSE(assets.RegisterType<WholeAsset, WholeImporter>());
+        CHECK_FALSE(assets.RegisterType<WholeAsset>(FormatOf(".testwhole")));
         CHECK(errors.Count() == 1);
     }
 
     std::vector<AssetType> types = assets.Types();
     CHECK(std::ranges::find(types, AssetType::Of<WholeAsset>()) == types.end());
 
-    CHECK(assets.RegisterType<PartAsset, PartImporter>());
-    CHECK(assets.RegisterType<WholeAsset, WholeImporter>());
+    CHECK(assets.RegisterType<PartAsset>(FormatOf(".testpart")));
+    CHECK(assets.RegisterType<WholeAsset>(FormatOf(".testwhole")));
 
     types = assets.Types();
     const auto part = std::ranges::find(types, AssetType::Of<PartAsset>());
@@ -1066,13 +1047,13 @@ TEST_CASE("An asset type is refused until what it uses is registered", "[assets]
 
     {
         const LogCounter errors(LogLevel::Error, "is registered already");
-        CHECK_FALSE(assets.RegisterType<TextureAsset, TextureImporter>());
+        CHECK_FALSE(assets.RegisterType<TextureAsset, TextureImporter>(FormatOf(".testtexture")));
         CHECK(errors.Count() == 1);
     }
 
     {
         const LogCounter errors(LogLevel::Error, "with no name");
-        CHECK_FALSE(assets.RegisterType<NamelessAsset, PartImporter>());
+        CHECK_FALSE(assets.RegisterType<NamelessAsset>(FormatOf(".testnameless")));
         CHECK(errors.Count() == 1);
     }
 }

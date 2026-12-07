@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -73,8 +74,16 @@ namespace crimson
     // What an asset's file says, for the types whose files hold nothing to edit
     struct NoAssetData {};
 
+    // What an asset type's file says, as the type's struct names it
+    template <typename T>
+    using AssetData = typename T::Data;
+
+    // Whether the type's files hold data to read and write, which its format then parses
+    template <typename T>
+    concept HasAssetData = !std::same_as<AssetData<T>, NoAssetData>;
+
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
-    // Only AssetDatabase makes one from an AssetID, after checking the type. Forgetting the type is always fine.
+    // Only AssetDatabase and ResolvedRefs make one from an AssetID, after checking the type. Forgetting the type is always fine.
     // Being of the right type doesn't make it loadable: its file can still be broken.
     template <typename T>
     class TypedAssetID
@@ -93,6 +102,7 @@ namespace crimson
         [[nodiscard]] std::string ToString() const { return m_id.ToString(); }
     private:
         friend class AssetDatabase;
+        friend class ResolvedRefs;
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "crimson/asset_manager/asset_formats.hpp"
 #include "crimson/asset_manager/asset_importer.hpp"
 
 namespace crimson
@@ -41,7 +42,7 @@ namespace crimson
         virtual bool UpdateUser(AssetID user, AssetID used, bool removed, const AssetSource& source, ImportContext& ctx) = 0;
 
         // Reads what a loaded asset is using, if its type has data and that wasn't read yet
-        virtual void ReadData(AssetID id, const AssetSource& source, const AssetManager& assets) = 0;
+        virtual void ReadData(AssetID id, const AssetSource& source, const AssetFormats& formats, const AssetDatabase& database) = 0;
 
         // Lets one that failed be tried again
         virtual void Retry(AssetID id) = 0;
@@ -230,7 +231,7 @@ namespace crimson
             return true;
         }
 
-        void ReadData(AssetID id, const AssetSource& source, const AssetManager& assets) override
+        void ReadData(AssetID id, const AssetSource& source, const AssetFormats& formats, const AssetDatabase& database) override
         {
             if constexpr (!std::is_same_v<AssetData<T>, NoAssetData>)
             {
@@ -239,7 +240,7 @@ namespace crimson
                     return;
 
                 if (const std::optional<std::string> text = source.Read())
-                    slot->Data = T::Parse(*text, assets, source.Info.Path);
+                    slot->Data = asset_references::ParseData(formats.Of<T>(), *text, database, source.Info.Path);
             }
         }
 

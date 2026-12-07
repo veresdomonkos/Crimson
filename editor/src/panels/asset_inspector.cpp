@@ -422,12 +422,10 @@ namespace crimson::editor
         {
             const ui::Disabled disabled(info.ReadOnly);
 
-            // What a texture is imported with when it has no settings of its own
-            static const nlohmann::json kDefaults = TextureImporter().DefaultSettings();
-
             const auto setting = [this](const char* label, const char* key, const char* tooltip)
             {
-                const bool reset = kDefaults.value(key, false);
+                // What a texture is imported with when it has no settings of its own
+                const bool reset = kTextureFormat.DefaultSettings.value(key, false);
                 bool value = m_textureSettings.value(key, reset);
 
                 if (ui::props::Checkbox(label, value, &reset))

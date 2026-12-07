@@ -18,9 +18,6 @@ namespace crimson
 
         static constexpr std::string_view Name = "Material"; // as files have it
         static constexpr std::array<AssetType, 2> Uses = { AssetType::Of<ShaderAsset>(), AssetType::Of<TextureAsset>() }; // the types it is made from, unloaded after it
-
-        static constexpr auto Parse = &material_data::Parse;
-        static constexpr auto Write = &material_data::Write;
     };
 
     using MaterialID = TypedAssetID<MaterialAsset>;

@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -81,7 +82,7 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
     data.Properties["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
     data.Textures["ColorMap"] = assets.Database().Find<TextureAsset>("image.bmp");
 
-    const auto parsed = material_data::Parse(material_data::Write(data, assets), assets, "test");
+    const auto parsed = assets.Parse<MaterialAsset>(assets.Write<MaterialAsset>(data), "test");
 
     REQUIRE(parsed);
     CHECK(*parsed == data);
@@ -92,11 +93,11 @@ TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset edit
     Temp.Write("image.bmp", MakeImage());
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = material_data::Parse(R"({
+    const auto data = assets.Parse<MaterialAsset>(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
         "properties": { "Number": 2, "Color": [1, 0, 0, 1], "TooLong": [1, 2, 3, 4, 5] },
         "textures": { "ColorMap": "image.bmp", "Gone": "no/such.bmp" }
-    })", assets, "test");
+    })", "test");
 
     REQUIRE(data);
     CHECK(data->Shader == assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
@@ -108,7 +109,7 @@ TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset edit
     // A texture that isn't there is kept, and written back as it was
     REQUIRE(data->Textures.contains("Gone"));
     CHECK(assets.Database().IsMissing(data->Textures.at("Gone")));
-    CHECK(material_data::Write(*data, assets).find(R"("Gone": "no/such.bmp")") != std::string::npos);
+    CHECK(assets.Write<MaterialAsset>(*data).find(R"("Gone": "no/such.bmp")") != std::string::npos);
 }
 
 TEST_CASE_METHOD(Fixture, "A material keeps its references to missing files", "[asset editing]")
@@ -1231,7 +1232,7 @@ TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a
 
         SECTION("It is written back as a cutout")
         {
-            CHECK(material_data::Write(*assets.GetData(id), assets).find(R"("renderMode": "cutout")") != std::string::npos);
+            CHECK(assets.Write<MaterialAsset>(*assets.GetData(id)).find(R"("renderMode": "cutout")") != std::string::npos);
         }
 
         SECTION("As an opaque one it doesn't cut, and as a cutout again it does")

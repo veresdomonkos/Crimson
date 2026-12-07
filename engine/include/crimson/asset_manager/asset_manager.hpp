@@ -12,6 +12,7 @@
 #include <type_traits>
 
 #include "crimson/asset_manager/asset_database.hpp"
+#include "crimson/asset_manager/asset_formats.hpp"
 #include "crimson/asset_manager/asset_importer.hpp"
 #include "crimson/asset_manager/asset_store.hpp"
 #include "crimson/asset_manager/import_cache.hpp"
@@ -43,16 +44,27 @@ namespace crimson
         AssetManager(const AssetManager&) = delete;
         AssetManager& operator=(const AssetManager&) = delete;
 
-        // Makes the assets of a type known, made by the importer, with a store for a type that loads. A type is registered after
-        // the types it uses, so Types() lists each after what it uses, and unloading goes the other way round. It is refused,
-        // with an error in the log, when it is registered already, uses a type that isn't yet, its importer is for another
-        // type or one of its extensions has an importer. The files of a type registered after the manager was made are found
-        // by the next Refresh.
-        template <CompleteAssetType T, ImporterFor<T> Importer>
-        bool RegisterType();
+        // Makes the assets of a type known, as its format says its files are. A type that loads is registered with its
+        // importer, which makes a store for it, and one that doesn't (a scene, which is read as data) with the format alone.
+        // The format is given by value and owned: a FileFormat description for a type with no data, or a format class, which
+        // for a type with data has to be one of that data (FormatFor). A type is registered after the types it uses, so
+        // Types() lists each after what it uses, and unloading goes the other way round. It is refused, with an error in
+        // the log, when it is registered already, uses a type that isn't yet, its importer is for another type or one of its
+        // extensions has a format. The files of a type registered after the manager was made are found by the next Refresh.
+        template <CompleteAssetType T, ImporterFor<T> Importer, FormatFor<T> Format>
+            requires LoadableAsset<T>
+        bool RegisterType(Format format);
+
+        template <CompleteAssetType T, FormatFor<T> Format>
+            requires (!LoadableAsset<T>)
+        bool RegisterType(Format format);
 
         // The registered types, in the order they were registered
         [[nodiscard]] std::vector<AssetType> Types() const;
+
+        // What the files of each registered type are, such as their extensions and where their references are. Their data
+        // is the typed Parse and Write, not the format.
+        [[nodiscard]] const AssetFormats& Formats() const { return m_formats; }
 
         // What exists and where, which nothing here changes: that goes through the manager, which also updates the references
         // to an asset and what is loaded.
@@ -93,7 +105,7 @@ namespace crimson
         [[nodiscard]] std::optional<std::string> ReadSource(AssetID id) const;
 
         // What an asset's file says, for a type whose files hold data (see its struct). Nothing if it can't be read or parsed.
-        template <typename T>
+        template <HasAssetData T>
         [[nodiscard]] std::optional<AssetData<T>> Read(TypedAssetID<T> id) const
         {
             const AssetInfo* info = m_database.GetInfo(id);
@@ -101,14 +113,30 @@ namespace crimson
                 return std::nullopt;
 
             const std::optional<std::string> text = ReadSource(id);
-            return text ? T::Parse(*text, *this, info->Path) : std::nullopt;
+            return text ? Parse<T>(*text, info->Path) : std::nullopt;
         }
 
         // Writes the data to the asset's file. Engine assets can't be saved.
-        template <typename T>
+        template <HasAssetData T>
         bool Save(TypedAssetID<T> id, const AssetData<T>& data)
         {
-            return m_database.WriteFile(id, T::Write(data, *this));
+            return m_database.WriteFile(id, Write<T>(data));
+        }
+
+        // What a text says as data, and the text of data, without a file: for text from elsewhere (a recovery copy) or that
+        // goes elsewhere. The type is always given (Write<SceneAsset>(data)), as AssetData<T> doesn't deduce it. Parsing
+        // gives nothing if the text can't be read, which is logged under the name, and a reference to an asset that isn't
+        // there keeps its id. Writing gives each reference with both its id and its path, so they survive either changing.
+        template <HasAssetData T>
+        [[nodiscard]] std::optional<AssetData<T>> Parse(std::string_view text, std::string_view name) const
+        {
+            return asset_references::ParseData(m_formats.Of<T>(), text, m_database, name);
+        }
+
+        template <HasAssetData T>
+        [[nodiscard]] std::string Write(const AssetData<T>& data) const
+        {
+            return asset_references::WriteData(m_formats.Of<T>(), data, m_database);
         }
 
         // Makes a file at the path, a new one of the type or one with the data, and the asset for it. These report failures
@@ -116,8 +144,8 @@ namespace crimson
         template <typename T>
         TypedAssetID<T> Create(std::string_view path) { return m_database.As<T>(CreateFile(path, AssetType::Of<T>(), std::nullopt)); }
 
-        template <typename T>
-        TypedAssetID<T> Create(std::string_view path, const AssetData<T>& data) { return m_database.As<T>(CreateFile(path, AssetType::Of<T>(), T::Write(data, *this))); }
+        template <HasAssetData T>
+        TypedAssetID<T> Create(std::string_view path, const AssetData<T>& data) { return m_database.As<T>(CreateFile(path, AssetType::Of<T>(), Write<T>(data))); }
 
         // What the asset is using right now, which edits may have made different from its file
         template <typename T>
@@ -139,15 +167,21 @@ namespace crimson
         struct TypeRecord
         {
             AssetType Type;
-            std::unique_ptr<AssetImporterBase> Importer;
+            std::unique_ptr<AssetImporterBase> Importer; // null for a type that doesn't load
             std::unique_ptr<AssetStoreBase> Store; // null for a type that doesn't load
         };
+
+        // What both RegisterType do, in one place that isn't a template. The importer and the store are null for a type that doesn't load.
+        bool AddType(AssetType type, std::span<const AssetType> uses, std::unique_ptr<AssetFormat> format, std::unique_ptr<AssetImporterBase> importer, std::unique_ptr<AssetStoreBase> store);
 
         void RemoveAssets(std::span<const AssetID> ids);
         void UpdateReferencesTo(const std::unordered_map<std::string, AssetID>& moved); // old path to id
 
         // The contents are a new file of the type if none are given
         AssetID CreateFile(std::string_view path, AssetType type, std::optional<std::string> contents);
+
+        // What a new file of the type holds, with the guids of its references. Nothing if the type can't be created.
+        [[nodiscard]] std::optional<std::string> NewFileContents(std::string_view path, AssetType type) const;
 
         // Loads it again and updates what uses it. Returns it and what was replaced, or nothing if it didn't load.
         std::vector<AssetID> Reload(AssetID id);
@@ -166,8 +200,8 @@ namespace crimson
         template <typename T>
         typename AssetStore<T>::Slot* SlotFor(AssetID id);
 
-        // Writes what the importer says the file lacks (entity ids, guids of references) into it. False only when it lacked
-        // some and the write failed. Engine files are never written.
+        // Writes what the type's format says the file lacks (entity ids, guids of references) into it. False only when it
+        // lacked some and the write failed. Engine files are never written.
         bool WriteMissingIds(const AssetSource& source) const;
 
         // The engine's own assets have a cache of their own, as every project uses them
@@ -192,6 +226,7 @@ namespace crimson
         GpuResourceManager& m_gpuResources;
         AssetDatabase m_database;
         ComponentRegistry m_components{ m_database };
+        AssetFormats m_formats;
         ImportCache m_cache;
 
         std::vector<TypeRecord> m_types; // in the order they were registered, each after the types it uses
@@ -298,50 +333,18 @@ namespace crimson
         return AssetUpdate::Replaced;
     }
 
-    template <CompleteAssetType T, ImporterFor<T> Importer>
-    bool AssetManager::RegisterType()
+    template <CompleteAssetType T, ImporterFor<T> Importer, FormatFor<T> Format>
+        requires LoadableAsset<T>
+    bool AssetManager::RegisterType(Format format)
     {
-        const AssetType type = AssetType::Of<T>();
+        return AddType(AssetType::Of<T>(), T::Uses, MakeAssetFormat(std::move(format)), std::make_unique<Importer>(), std::make_unique<AssetStore<T>>());
+    }
 
-        if (!type)
-        {
-            LOG_ERROR("[Assets] Can't register a type with no name");
-            return false;
-        }
-
-        if (RecordOf(type))
-        {
-            LOG_ERROR("[Assets] {} is registered already", type.Name());
-            return false;
-        }
-
-        for (const AssetType used : T::Uses)
-        {
-            if (!RecordOf(used))
-            {
-                LOG_ERROR("[Assets] Can't register {}: the {} it uses isn't registered yet", type.Name(), used.Name());
-                return false;
-            }
-        }
-
-        auto importer = std::make_unique<Importer>();
-
-        if (importer->Type() != type)
-        {
-            LOG_ERROR("[Assets] Can't register {}: its importer is for {}", type.Name(), importer->Type().Name());
-            return false;
-        }
-
-        if (!m_database.AddFileType(type, importer->Extensions(), importer->DefaultSettings()))
-            return false;
-
-        TypeRecord record{ .Type = type, .Importer = std::move(importer) };
-
-        if constexpr (LoadableAsset<T>)
-            record.Store = std::make_unique<AssetStore<T>>();
-
-        m_types.push_back(std::move(record));
-        return true;
+    template <CompleteAssetType T, FormatFor<T> Format>
+        requires (!LoadableAsset<T>)
+    bool AssetManager::RegisterType(Format format)
+    {
+        return AddType(AssetType::Of<T>(), T::Uses, MakeAssetFormat(std::move(format)), nullptr, nullptr);
     }
 
     // Registers the engine's own types of asset, each after the types it uses. This is the one place that names them all,

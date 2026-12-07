@@ -18,16 +18,7 @@
 
 namespace crimson
 {
-    std::span<const std::string_view> MeshImporter::Extensions() const
-    {
-        static constexpr std::string_view exts[] = { ".obj" };
-        return exts;
-    }
-
-    nlohmann::json MeshImporter::DefaultSettings() const
-    {
-        return { { "flipV", true } };
-    }
+    const FileFormat kMeshFormat{ .Extensions = { ".obj" }, .DefaultSettings = { { "flipV", true } } };
 
     std::optional<Mesh> MeshImporter::Load(const AssetSource& source, ImportContext& ctx)
     {
