@@ -66,7 +66,8 @@ namespace crimson
     {
         // Invalid JSON, a newer version or a wrongly typed field give nothing, for a broken file not to be saved over.
         // A reference to an asset that isn't there keeps its id, and is written back as it was. The name is what errors report.
-        // Every entity needs an id, and AddMissingIds gives them.
+        // Every entity needs an id, and AddMissingIds gives them. A reference found by its path alone is read as it is,
+        // and AddMissingGuids writes its guid.
         [[nodiscard]] std::optional<SceneData> Parse(std::string_view text, const AssetManager& assets, std::string_view name);
 
         [[nodiscard]] std::string Write(const SceneData& data, const AssetManager& assets);
@@ -78,6 +79,10 @@ namespace crimson
         // The text with an id given to every entity that has none (an invalid one stays, for Parse to reject).
         // Nothing if the text isn't a scene object, or every entity has one.
         [[nodiscard]] std::optional<std::string> AddMissingIds(std::string_view text);
+
+        // The text with the guid written into each reference that finds its asset by path alone, or by a guid that is
+        // unreadable or stale. Nothing if the text isn't a scene object, or no reference needed one. The name is what warnings report.
+        [[nodiscard]] std::optional<std::string> AddMissingGuids(std::string_view text, const AssetManager& assets, std::string_view name);
 
         // An id of its own for every entity, with the main camera following its entity
         void GiveNewIds(SceneData& data);

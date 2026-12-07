@@ -380,6 +380,37 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         CHECK(project_settings::Write(settings, assets) == section(level, "scenes/level.scene"));
     }
 
+    SECTION("A path alone to a scene that is there is written with its guid")
+    {
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", "scenes/level.scene" } }, assets);
+
+        CHECK(settings.MainScene == level);
+        CHECK(project_settings::Write(settings, assets) == section(level, "scenes/level.scene"));
+    }
+
+    SECTION("An unreadable guid warns, and is written from the path")
+    {
+        const nlohmann::ordered_json guid = GENERATE(nlohmann::ordered_json("not a guid"), nlohmann::ordered_json(42));
+
+        const LogCounter warnings(LogLevel::Warn, "unreadable guid");
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", guid }, { "path", "scenes/level.scene" } } } }, assets);
+
+        CHECK(settings.MainScene == level);
+        CHECK(warnings.Count() == 1);
+        CHECK(project_settings::Write(settings, assets) == section(level, "scenes/level.scene"));
+    }
+
+    SECTION("An unreadable guid to a missing scene is kept by its path")
+    {
+        const LogCounter warnings(LogLevel::Warn, "unreadable guid");
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", "not a guid" }, { "path", "scenes/gone.scene" } } } }, assets);
+
+        CHECK(warnings.Count() == 1);
+        REQUIRE(settings.MainScene);
+        REQUIRE(assets.GetMissing(settings.MainScene));
+        CHECK(assets.GetMissing(settings.MainScene)->PathOnly);
+    }
+
     SECTION("A scene that isn't there is kept as missing, and written back as it was")
     {
         const nlohmann::ordered_json written = section(AssetID::Generate(), "scenes/gone.scene");

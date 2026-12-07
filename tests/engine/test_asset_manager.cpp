@@ -802,7 +802,7 @@ TEST_CASE("A scene file that can't be given ids doesn't load", "[assets]")
     // A directory where the temporary file goes, for the write to fail whatever the platform says about permissions
     fs::create_directory(temp.Path() / "level.scene.saving");
 
-    const LogCounter errors(LogLevel::Error, "without an id");
+    const LogCounter errors(LogLevel::Error, "missing ids");
     CHECK_FALSE(assets.Read(id));
     CHECK(errors.Count() == 1);
 }
@@ -1166,5 +1166,52 @@ TEST_CASE("The version changes when assets come, go, move or load again", "[asse
         settings["flipY"] = true;
         REQUIRE(assets.Reimport(texture, settings));
         CHECK(changed());
+    }
+}
+
+TEST_CASE("A scene file's references found by path get their guids", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("crate.scene", R"({ "version": 1, "entities": [ { "name": "Crate" } ] })");
+    const fs::path file = temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "A", "instance": "crate.scene" } ] })");
+
+    FakeGpuResourceManager gpu;
+    AssetManager assets(gpu, temp.Path());
+    const SceneID level = assets.Find<SceneAsset>("level.scene");
+    const SceneID crate = assets.Find<SceneAsset>("crate.scene");
+    REQUIRE(level);
+    REQUIRE(crate);
+
+    SECTION("A path alone")
+    {
+        REQUIRE(assets.Read(level));
+        const std::string written = ReadFile(file);
+        CHECK_THAT(written, Catch::Matchers::ContainsSubstring(crate.ToString()));
+
+        REQUIRE(assets.Read(level));
+        CHECK(ReadFile(file) == written);
+    }
+
+    SECTION("A stale guid warns once")
+    {
+        temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "A", "instance": { "guid": ")" + AssetID::Generate().ToString() + R"(", "path": "crate.scene" } } ] })");
+
+        const LogCounter warnings(LogLevel::Warn, "stale guid");
+        const auto first = assets.Read(level);
+        const auto second = assets.Read(level);
+
+        REQUIRE(first);
+        REQUIRE(second);
+        CHECK(warnings.Count() == 1);
+        CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring(crate.ToString()));
+    }
+
+    SECTION("A reference to nothing leaves the file as it is")
+    {
+        temp.Write("level.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000a1", "instance": "no/such.scene" } ] })");
+        const std::string before = ReadFile(file);
+
+        REQUIRE(assets.Read(level));
+        CHECK(ReadFile(file) == before);
     }
 }

@@ -214,6 +214,10 @@ namespace crimson
         typename AssetStore<T>::Slot* SlotFor(AssetID id);
 
         [[nodiscard]] AssetSource SourceOf(const Record& record) const;
+
+        // Writes what the importer says the file lacks (entity ids, guids of references) into it. False only when it lacked
+        // some and the write failed. Engine files are never written.
+        bool WriteMissingIds(const Record& record) const;
         [[nodiscard]] ImportCache& CacheFor(const Record& record) { return record.Embedded ? ImportCache::Engine() : m_cache; }
         AssetID FindIdOrWarn(std::string_view path) const;
 
@@ -283,6 +287,9 @@ namespace crimson
         if (slot && !slot->Tried())
         {
             ImportContext ctx{ m_gpuResources, *this, CacheFor(m_assets.at(id)) };
+
+            // Materials and instanced scenes load here, not through ReadSource. A failed write was logged, and the file still loads.
+            WriteMissingIds(m_assets.at(id));
 
             slot->Loaded = slot->Import(SourceOf(m_assets.at(id)), ctx);
             slot->Failed = !slot->Loaded;

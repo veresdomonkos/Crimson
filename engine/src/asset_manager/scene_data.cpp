@@ -312,9 +312,10 @@ namespace crimson
     }
 
     // The asset references among the fields of a type, in the object that has them
-    static bool UpdateFieldReferences(nlohmann::ordered_json& fields, const ComponentType& type, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)
+    template <typename Visit>
+    static bool VisitFieldReferences(nlohmann::ordered_json& fields, const ComponentType& type, const Visit& visit)
     {
-        bool updated = false;
+        bool visited = false;
 
         for (const FieldInfo& field : type.Fields)
         {
@@ -324,49 +325,64 @@ namespace crimson
 
             if (field.Type == FieldType::Asset)
             {
-                updated = UpdateAssetRef(*value, moved, assets) || updated;
+                visited = visit(*value, field.Asset) || visited;
             }
             else if (field.Type == FieldType::AssetList && value->is_array())
             {
                 for (nlohmann::ordered_json& ref : *value)
-                    updated = UpdateAssetRef(ref, moved, assets) || updated;
+                    visited = visit(ref, field.Asset) || visited;
             }
         }
 
-        return updated;
+        return visited;
     }
 
-    static bool UpdateNodeReferences(nlohmann::ordered_json& node, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)
+    template <typename Visit>
+    static bool VisitNodeReferences(nlohmann::ordered_json& node, const AssetManager& assets, const Visit& visit)
     {
         if (!node.is_object())
             return false;
 
-        bool updated = false;
+        bool visited = false;
 
         // The asset fields of the components that are registered. Those of the others can't be told from other values.
         for (const ComponentType& type : assets.Components().Types())
         {
             if (type.InlineInFile)
-                updated = UpdateFieldReferences(node, type, moved, assets) || updated;
+                visited = VisitFieldReferences(node, type, visit) || visited;
         }
 
         for (auto& [key, component] : node.items())
         {
             const ComponentType* type = assets.Components().IsNodeKey(key) ? nullptr : FindComponentType(assets, key);
             if (type && component.is_object())
-                updated = UpdateFieldReferences(component, *type, moved, assets) || updated;
+                visited = VisitFieldReferences(component, *type, visit) || visited;
         }
 
         if (const auto instance = node.find("instance"); instance != node.end())
-            updated = UpdateAssetRef(*instance, moved, assets) || updated;
+            visited = visit(*instance, AssetType::Of<SceneAsset>()) || visited;
 
         if (const auto children = node.find("children"); children != node.end() && children->is_array())
         {
             for (nlohmann::ordered_json& child : *children)
-                updated = UpdateNodeReferences(child, moved, assets) || updated;
+                visited = VisitNodeReferences(child, assets, visit) || visited;
         }
 
-        return updated;
+        return visited;
+    }
+
+    template <typename Visit>
+    static bool VisitSceneReferences(nlohmann::ordered_json& j, const AssetManager& assets, const Visit& visit)
+    {
+        bool visited = false;
+
+        if (const auto entities = j.find("entities"); entities != j.end() && entities->is_array())
+        {
+            for (nlohmann::ordered_json& entity : *entities)
+                visited = VisitNodeReferences(entity, assets, visit) || visited;
+        }
+
+        return visited;
     }
 
     // Gives the nodes that have no id one, first among their keys as Write has it
@@ -481,13 +497,7 @@ namespace crimson
             if (!j.is_object())
                 return std::nullopt;
 
-            bool updated = false;
-
-            if (const auto entities = j.find("entities"); entities != j.end() && entities->is_array())
-            {
-                for (nlohmann::ordered_json& entity : *entities)
-                    updated = UpdateNodeReferences(entity, moved, assets) || updated;
-            }
+            const bool updated = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets); });
 
             return updated ? std::optional(DumpScene(j)) : std::nullopt;
         }
@@ -506,6 +516,16 @@ namespace crimson
                     added = AddNodeIds(entity) || added;
             }
 
+            return added ? std::optional(DumpScene(j)) : std::nullopt;
+        }
+
+        std::optional<std::string> AddMissingGuids(std::string_view text, const AssetManager& assets, std::string_view name)
+        {
+            nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
+            if (!j.is_object())
+                return std::nullopt;
+
+            const bool added = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets, type, name); });
             return added ? std::optional(DumpScene(j)) : std::nullopt;
         }
 
