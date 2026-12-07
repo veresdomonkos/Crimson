@@ -77,7 +77,7 @@ namespace crimson::editor
 
             void Set(TypedAssetID<T> id, const AssetData<T>& data)
             {
-                const AssetInfo* info = m_assets.GetInfo(id);
+                const AssetInfo* info = m_assets.Database().GetInfo(id);
                 if (!info || info->ReadOnly)
                     return;
 
@@ -93,7 +93,7 @@ namespace crimson::editor
 
             [[nodiscard]] bool IsDirty(AssetID id) const override
             {
-                const auto it = m_edits.find(m_assets.As<T>(id));
+                const auto it = m_edits.find(m_assets.Database().As<T>(id));
                 return it != m_edits.end() && it->second.Working != it->second.Saved;
             }
 
@@ -102,7 +102,7 @@ namespace crimson::editor
                 return std::ranges::any_of(m_edits, [](const auto& entry) { return entry.second.Working != entry.second.Saved; });
             }
 
-            bool Save(AssetID id) override { return SaveEdit(m_assets.As<T>(id)); }
+            bool Save(AssetID id) override { return SaveEdit(m_assets.Database().As<T>(id)); }
 
             bool SaveAll() override
             {
@@ -144,9 +144,9 @@ namespace crimson::editor
 
                     edit.Pending = false;
 
-                    if (m_assets.Apply(id, edit.Working) == AssetUpdate::Failed)
+                    if (m_assets.Loader().Apply(id, edit.Working) == AssetUpdate::Failed)
                     {
-                        if (const AssetData<T>* live = m_assets.GetData(id))
+                        if (const AssetData<T>* live = m_assets.Loader().GetData(id))
                             edit.Working = *live;
                     }
                 }
@@ -213,11 +213,11 @@ namespace crimson::editor
                 if (const auto it = m_edits.find(id); it != m_edits.end())
                     return &it->second;
 
-                const AssetData<T>* live = m_assets.GetData(id);
+                const AssetData<T>* live = m_assets.Loader().GetData(id);
                 if (!live)
                     return nullptr;
 
-                const auto saved = m_assets.Read(id);
+                const auto saved = m_assets.Loader().Read(id);
 
                 return &m_edits.emplace(id, Edit{ .Working = *live, .Saved = saved.value_or(*live) }).first->second;
             }

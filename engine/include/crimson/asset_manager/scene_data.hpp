@@ -1,8 +1,6 @@
 #pragma once
-#include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -13,7 +11,6 @@
 
 namespace crimson
 {
-    class AssetManager;
     struct SceneAsset; // scenes contain scene instances, and a SceneID needs only this declaration
 
     // Post-processing of what the scene's cameras see
@@ -54,6 +51,7 @@ namespace crimson
     };
 
     // What a .scene file says. It is separate from the running Scene, as an instance's file can be read without one.
+    // SceneFormat parses and writes it.
     struct SceneData
     {
         SceneSettings Settings;
@@ -64,26 +62,6 @@ namespace crimson
 
     namespace scene_data
     {
-        // Invalid JSON, a newer version or a wrongly typed field give nothing, for a broken file not to be saved over.
-        // A reference to an asset that isn't there keeps its id, and is written back as it was. The name is what errors report.
-        // Every entity needs an id, and AddMissingIds gives them. A reference found by its path alone is read as it is,
-        // and AddMissingGuids writes its guid.
-        [[nodiscard]] std::optional<SceneData> Parse(std::string_view text, const AssetManager& assets, std::string_view name);
-
-        [[nodiscard]] std::string Write(const SceneData& data, const AssetManager& assets);
-
-        // Points a .scene file's references to assets that moved (old path to id) at where they are now, and leaves the rest
-        // of it as it is. Gives the new text, or nothing if no reference moved.
-        [[nodiscard]] std::optional<std::string> UpdateReferences(std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets);
-
-        // The text with an id given to every entity that has none (an invalid one stays, for Parse to reject).
-        // Nothing if the text isn't a scene object, or every entity has one.
-        [[nodiscard]] std::optional<std::string> AddMissingIds(std::string_view text);
-
-        // The text with the guid written into each reference that finds its asset by path alone, or by a guid that is
-        // unreadable or stale. Nothing if the text isn't a scene object, or no reference needed one. The name is what warnings report.
-        [[nodiscard]] std::optional<std::string> AddMissingGuids(std::string_view text, const AssetManager& assets, std::string_view name);
-
         // An id of its own for every entity, with the main camera following its entity
         void GiveNewIds(SceneData& data);
     }

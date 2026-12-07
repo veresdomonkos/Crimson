@@ -5,7 +5,7 @@
 
 #include <entt/core/hashed_string.hpp>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
 #include "crimson/core/log.hpp"
 
 namespace crimson
@@ -196,7 +196,7 @@ namespace crimson
         return SceneComponent{ .Type = type.Id, .Values = ReadComponent(type, entity) };
     }
 
-    void ApplyPreset(const ComponentType& type, const ComponentPreset& preset, Entity entity, const AssetManager& assets)
+    void ApplyPreset(const ComponentType& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets)
     {
         type.Add(entity);
         preset.Apply(type.Get(entity), assets);
@@ -233,7 +233,15 @@ namespace crimson
         return {};
     }
 
-    void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetManager& assets)
+    void AssignField(const FieldInfo& field, void* component, const FieldValue& value, AssetLoader& assets)
+    {
+        field.Set(component, value);
+
+        if (field.Assigned)
+            field.Assigned(component, assets);
+    }
+
+    void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetLoader& assets)
     {
         void* component = type.Get(entity);
         if (!component)
@@ -260,7 +268,7 @@ namespace crimson
             value = asset;
         }
 
-        info.Set(component, value);
+        AssignField(info, component, value, assets);
 
         if (type.Constrain)
             type.Constrain(component);

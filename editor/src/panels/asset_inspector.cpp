@@ -77,7 +77,7 @@ namespace crimson::editor
     }
 
     // Prunes for the material's shader, if it loads
-    static bool PruneToShader(AssetManager& assets, MaterialData& data)
+    static bool PruneToShader(AssetLoader& assets, MaterialData& data)
     {
         const ShaderHandle* handle = assets.Get(data.Shader);
         return handle && PruneToShader(data, assets.GetShaderInterface(*handle));
@@ -85,7 +85,7 @@ namespace crimson::editor
 
     void AssetInspector::Draw(AssetID id)
     {
-        const AssetInfo* info = m_context.Session.GetAssets().GetInfo(id);
+        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(id);
         if (!info)
         {
             ui::Text("Nothing selected", ui::TextStyle::Muted);
@@ -99,11 +99,17 @@ namespace crimson::editor
         else if (info->Type.Is<MeshAsset>())    DrawMesh(*info);
         else if (info->Type.Is<ShaderAsset>())  DrawShader(*info);
         else if (info->Type.Is<SceneAsset>())   DrawScene(*info);
+
+        DrawCompanions(*info);
+
+        // A material or scene is its own source, so only what is imported from a file has import settings
+        if (!m_context.Session.GetAssets().Formats().Find(info->Type)->HoldsData())
+            DisabledSection("Import Settings", false, [&] { DrawImportSettings(*info); });
     }
 
     void AssetInspector::DrawScene(const AssetInfo& info)
     {
-        const SceneID scene = m_context.Session.GetAssets().As<SceneAsset>(info.Id);
+        const SceneID scene = m_context.Session.GetAssets().Database().As<SceneAsset>(info.Id);
         const bool open = scene == m_context.Session.GetSceneAsset();
 
         DisabledSection("Scene", false, [&]
@@ -146,7 +152,7 @@ namespace crimson::editor
     void AssetInspector::DrawMaterial(const AssetInfo& info)
     {
         AssetEdits& edits = m_context.Session.GetAssetEdits();
-        const MaterialID id = m_context.Session.GetAssets().As<MaterialAsset>(info.Id);
+        const MaterialID id = m_context.Session.GetAssets().Database().As<MaterialAsset>(info.Id);
 
         const MaterialData* current = edits.Get(id);
         if (!current)
@@ -160,11 +166,11 @@ namespace crimson::editor
 
         DrawMaterialSettings(id, info.ReadOnly, data, changed);
 
-        const ShaderHandle* shader = m_context.Session.GetAssets().Get(data.Shader);
+        const ShaderHandle* shader = m_context.Session.GetAssets().Loader().Get(data.Shader);
 
         if (shader)
         {
-            const ShaderInterface& shaderInterface = m_context.Session.GetAssets().GetShaderInterface(*shader);
+            const ShaderInterface& shaderInterface = m_context.Session.GetAssets().Loader().GetShaderInterface(*shader);
 
             if (!shaderInterface.Properties.empty())
                 DisabledSection("Properties", info.ReadOnly, [&] { DrawMaterialProperties(shaderInterface, data, changed); });
@@ -192,7 +198,7 @@ namespace crimson::editor
             if (const MaterialData* left = m_context.Session.GetAssetEdits().Get(m_pickingShaderFor))
             {
                 MaterialData pruned = *left;
-                if (PruneToShader(m_context.Session.GetAssets(), pruned))
+                if (PruneToShader(m_context.Session.GetAssets().Loader(), pruned))
                     m_context.Session.GetAssetEdits().Set(m_pickingShaderFor, pruned);
             }
 
@@ -204,7 +210,7 @@ namespace crimson::editor
         // The picker closed, by Enter or a click outside, or by Escape and the old shader is back. Checked outside the
         // section, so closing it while picking doesn't leave the material unpruned.
         const bool picking = m_shaderField && m_context.Picker.IsOpenFor(m_shaderField);
-        if (m_pickingShaderFor == id && !picking && PruneToShader(m_context.Session.GetAssets(), data))
+        if (m_pickingShaderFor == id && !picking && PruneToShader(m_context.Session.GetAssets().Loader(), data))
             changed = true;
 
         m_pickingShaderFor = picking ? id : MaterialID{};
@@ -227,7 +233,7 @@ namespace crimson::editor
 
             // A drop has no picker to wait for
             if (!m_context.Picker.IsOpenFor(m_shaderField))
-                PruneToShader(m_context.Session.GetAssets(), data);
+                PruneToShader(m_context.Session.GetAssets().Loader(), data);
         }
 
         ui::props::EndRow(false);
@@ -328,7 +334,7 @@ namespace crimson::editor
         if (!ui::props::BeginTable("##MaterialTextures"))
             return;
 
-        const AssetManager& assets = m_context.Session.GetAssets();
+        const AssetDatabase& assets = m_context.Session.GetAssets().Database();
 
         for (const ShaderMaterialTexture* texture : SortedByName(shader.Textures))
         {
@@ -369,11 +375,10 @@ namespace crimson::editor
     void AssetInspector::ShowTexture(const AssetInfo& info)
     {
         m_shownTexture = info.Id;
-        m_textureSettings = info.Settings;
         m_textureSize.reset();
         m_textureFileSize = 0;
 
-        const std::filesystem::path path = m_context.Session.GetAssets().GetFilePath(info.Id);
+        const std::filesystem::path path = m_context.Session.GetAssets().Database().GetFilePath(info.Id);
 
         std::ifstream file(path, std::ios::binary);
         if (!file)
@@ -395,7 +400,7 @@ namespace crimson::editor
             ? static_cast<float>(m_textureSize->first) / static_cast<float>(m_textureSize->second)
             : 1.0f;
 
-        if (const TextureHandle preview = m_context.Thumbnails.Get(m_context.Session.GetAssets().As<TextureAsset>(info.Id)))
+        if (const TextureHandle preview = m_context.Thumbnails.Get(m_context.Session.GetAssets().Database().As<TextureAsset>(info.Id)))
             ui::Image(preview, glm::vec2(available, available / aspect));
         else
             ui::Text("This image can't be read, see the console", ui::TextStyle::Muted);
@@ -413,77 +418,125 @@ namespace crimson::editor
                 ui::props::EndTable();
             }
         });
-
-        DisabledSection("Import Settings", false, [&] { DrawImportSettings(info); });
     }
 
     void AssetInspector::DrawImportSettings(const AssetInfo& info)
     {
+        // Shown settings start over from the stored ones for another asset, and after a reimport changed them
+        if (m_settingsFor != info.Id || m_storedSettings != info.Settings)
+        {
+            m_settings = m_storedSettings = info.Settings;
+            m_settingsFor = info.Id;
+        }
+
+        // What each setting is called, and what it does if that isn't clear. Only the ones the type's format has are shown.
+        struct SettingLook
+        {
+            const char* Key;
+            const char* Label;
+            const char* Tooltip;
+        };
+
+        static constexpr std::array kLooks =
+        {
+            SettingLook{ "srgb", "sRGB", "On for colors. Off for data, like normal, roughness and occlusion maps." },
+            SettingLook{ "generateMips", "Generate Mips", nullptr },
+            SettingLook{ "flipY", "Flip Y", nullptr },
+            SettingLook{ "flipV", "Flip V", nullptr },
+        };
+
+        const nlohmann::json defaults = m_context.Session.GetAssets().Formats().Find(info.Type)->DefaultSettings();
+
         {
             const ui::Disabled disabled(info.ReadOnly);
-
-            // What a texture is imported with when it has no settings of its own
-            static const nlohmann::json kDefaults = TextureImporter().DefaultSettings();
-
-            const auto setting = [this](const char* label, const char* key, const char* tooltip)
-            {
-                const bool reset = kDefaults.value(key, false);
-                bool value = m_textureSettings.value(key, reset);
-
-                if (ui::props::Checkbox(label, value, &reset))
-                    m_textureSettings[key] = value;
-
-                if (tooltip)
-                    ui::Tooltip(tooltip);
-            };
+            bool any = false;
 
             if (ui::props::BeginTable("##ImportSettings"))
             {
-                setting("sRGB", "srgb", "On for colors. Off for data, like normal, roughness and occlusion maps.");
-                setting("Generate Mips", "generateMips", nullptr);
-                setting("Flip Y", "flipY", nullptr);
+                for (const SettingLook& look : kLooks)
+                {
+                    if (!defaults.contains(look.Key))
+                        continue;
+
+                    any = true;
+
+                    // What the type is imported with when it has no settings of its own
+                    const bool reset = defaults.value(look.Key, false);
+                    bool value = m_settings.value(look.Key, reset);
+
+                    if (ui::props::Checkbox(look.Label, value, &reset))
+                        m_settings[look.Key] = value;
+
+                    if (look.Tooltip)
+                        ui::Tooltip(look.Tooltip);
+                }
+
                 ui::props::EndTable();
             }
-        }
 
-        if (info.ReadOnly)
-            return;
+            if (!any)
+                ui::Text("No settings", ui::TextStyle::Muted);
+        }
 
         ui::Spacing();
         ui::Separator();
 
-        const bool changed = m_textureSettings != info.Settings;
-        const ui::Disabled disabled(!changed);
+        const ui::Disabled disabled(info.ReadOnly || m_settings == info.Settings);
         const ui::Row row;
 
         if (ui::PrimaryButton("Apply"))
-        {
-            m_context.Deferred.emplace_back([this, id = m_context.Session.GetAssets().As<TextureAsset>(info.Id), settings = m_textureSettings]
-            {
-                // Its id is about to stop working, and the next draw gets a new one
-                m_context.Thumbnails.Release(id);
-                m_context.Session.GetAssets().Reimport(id, settings);
-            });
-        }
+            m_context.Reimport(info.Id, m_settings);
+
+        if (info.ReadOnly)
+            ui::Tooltip("Built into the editor");
 
         if (ui::Button("Revert"))
-            m_textureSettings = info.Settings;
+            m_settings = info.Settings;
+
+        if (info.ReadOnly)
+            ui::Tooltip("Built into the editor");
+    }
+
+    void AssetInspector::DrawCompanions(const AssetInfo& info)
+    {
+        if (info.Companions.empty())
+            return;
+
+        DisabledSection("Companions", false, [&]
+        {
+            const AssetDatabase& database = m_context.Session.GetAssets().Database();
+
+            for (const AssetCompanion& companion : info.Companions)
+            {
+                const AssetInfo* asset = database.GetInfo(companion.Id);
+
+                // One that was deleted stays on the list, as it isn't made again
+                if (!asset)
+                {
+                    ui::Text(companion.Name + " (deleted)", ui::TextStyle::Muted);
+                    continue;
+                }
+
+                if (ui::Selectable(std::filesystem::path(asset->Path).filename().string(), false))
+                    m_context.Session.SelectAsset(companion.Id);
+            }
+        });
     }
 
     void AssetInspector::DrawMesh(const AssetInfo& info)
     {
-        const MeshID id = m_context.Session.GetAssets().As<MeshAsset>(info.Id);
+        const MeshID id = m_context.Session.GetAssets().Database().As<MeshAsset>(info.Id);
 
-        if (!m_context.Session.GetAssets().IsLoaded(id))
+        if (!m_context.Session.GetAssets().Loader().IsLoaded(id))
         {
             // It can take seconds, so only when asked
             if (ui::Button("Load to see details"))
-                m_context.Deferred.emplace_back([this, id] { (void)m_context.Session.GetAssets().Get(id); });
+                m_context.Deferred.emplace_back([this, id] { (void)m_context.Session.GetAssets().Loader().Get(id); });
 
             return;
         }
 
-        const Mesh* mesh = m_context.Session.GetAssets().Get(id);
+        const Mesh* mesh = m_context.Session.GetAssets().Loader().Get(id);
         if (!mesh)
         {
             ui::Text("This mesh can't be read, see the console", ui::TextStyle::Muted);
@@ -522,14 +575,14 @@ namespace crimson::editor
 
     void AssetInspector::DrawShader(const AssetInfo& info)
     {
-        const ShaderHandle* shader = m_context.Session.GetAssets().Get(m_context.Session.GetAssets().As<ShaderAsset>(info.Id));
+        const ShaderHandle* shader = m_context.Session.GetAssets().Loader().Get(m_context.Session.GetAssets().Database().As<ShaderAsset>(info.Id));
         if (!shader)
         {
             ui::Text("This shader doesn't compile, see the console", ui::TextStyle::Muted);
             return;
         }
 
-        const ShaderInterface& shaderInterface = m_context.Session.GetAssets().GetShaderInterface(*shader);
+        const ShaderInterface& shaderInterface = m_context.Session.GetAssets().Loader().GetShaderInterface(*shader);
 
         if (!shaderInterface.Properties.empty())
         {

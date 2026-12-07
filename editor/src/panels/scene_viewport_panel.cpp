@@ -96,7 +96,7 @@ namespace crimson::editor
             return;
 
         Scene& scene = m_context.Session.GetScene();
-        Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets());
+        Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets().Loader());
 
         // What is inside an instance can't be changed here, so a click means the instance
         while (entity && entity.HasComponent<InstancedComponent>())
@@ -138,7 +138,7 @@ namespace crimson::editor
             if (!CanDrop(components, type))
                 continue;
 
-            if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets(), type))
+            if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets().Database(), type))
             {
                 dropped = id;
                 droppedType = type;
@@ -156,7 +156,7 @@ namespace crimson::editor
         m_context.Deferred.emplace_back([this, dropped, droppedType, origin, direction]
         {
             if (droppedType.Is<SceneAsset>())
-                CreateInstanceOfScene(m_context.Session.GetAssets().As<SceneAsset>(dropped), origin, direction);
+                CreateInstanceOfScene(m_context.Session.GetAssets().Database().As<SceneAsset>(dropped), origin, direction);
             else if (const FieldRef spawn = FindSpawnField(m_context.Session.GetAssets().Components(), droppedType))
                 CreateEntityFromAsset(spawn, dropped, origin, direction);
             else
@@ -166,7 +166,7 @@ namespace crimson::editor
 
     void SceneViewportPanel::CreateEntityFromAsset(FieldRef spawn, AssetID asset, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const AssetInfo* info = m_context.Session.GetAssets().GetInfo(asset);
+        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
         if (!info)
             return;
 
@@ -174,7 +174,7 @@ namespace crimson::editor
         entity.GetComponent<TransformComponent>().Position = GetDropPosition(origin, direction);
 
         spawn.Type->Add(entity);
-        AssignAsset(*spawn.Type, spawn.Field, entity, asset, m_context.Session.GetAssets());
+        AssignAsset(*spawn.Type, spawn.Field, entity, asset, m_context.Session.GetAssets().Loader());
 
         m_context.Session.GetSceneEdits().RecordCreated(entity);
         m_context.Session.SelectEntity(entity);
@@ -182,7 +182,7 @@ namespace crimson::editor
 
     void SceneViewportPanel::CreateInstanceOfScene(SceneID scene, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const Entity entity = CreateSceneInstance(scene, m_context.Session.GetScene(), {}, m_context.Session.GetAssets(), m_context.Session.GetSceneAsset());
+        const Entity entity = CreateSceneInstance(scene, m_context.Session.GetScene(), {}, m_context.Session.GetAssets().Components(), m_context.Session.GetAssets().Loader(), m_context.Session.GetSceneAsset());
         if (!entity)
             return;
 
@@ -194,14 +194,14 @@ namespace crimson::editor
 
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, AssetType type, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
+        const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets().Loader());
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
         if (const FieldRef target = FindDropField(m_context.Session.GetAssets().Components(), entity, type))
         {
             m_context.Session.GetSceneEdits().Record(entity);
-            AssignAsset(*target.Type, target.Field, entity, asset, m_context.Session.GetAssets());
+            AssignAsset(*target.Type, target.Field, entity, asset, m_context.Session.GetAssets().Loader());
         }
     }
 

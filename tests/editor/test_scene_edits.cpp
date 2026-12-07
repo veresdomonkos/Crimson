@@ -40,12 +40,12 @@ namespace
         AssetManager Assets{ Gpu, Temp.Path() };
         Scene World;
         SceneSettings Settings;
-        SceneEdits Edits{ World, Assets, Settings };
+        SceneEdits Edits{ World, Assets.Components(), Assets.Loader(), Settings };
         EditHistory History;
 
         Fixture() { History.AddSource(Edits); }
 
-        SceneData Capture() { return CaptureScene(World, Settings, Assets); }
+        SceneData Capture() { return CaptureScene(World, Settings, Assets.Components()); }
 
         Entity Child(Entity parent, size_t index) { return World.GetEntity(parent.GetComponent<RelationshipComponent>().Children.at(index)); }
 
@@ -203,7 +203,7 @@ TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene e
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets.Components(), Assets.Loader(), {});
     REQUIRE(instance);
 
     Edits.RecordDestroy(instance);
@@ -221,7 +221,7 @@ TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entiti
 
 TEST_CASE_METHOD(Fixture, "Entities inside an instance aren't recorded", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets.Components(), Assets.Loader(), {});
     const Entity lid = Child(instance, 0);
 
     Edits.Record(lid);
@@ -267,16 +267,16 @@ TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
 
     const FieldRef spawn = FindSpawnField(Assets.Components(), AssetType::Of<MeshAsset>());
     REQUIRE(spawn);
-    AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Find<MeshAsset>("triangle.obj"), Assets);
+    AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Database().Find<MeshAsset>("triangle.obj"), Assets.Loader());
 
-    const MaterialID material = Assets.Find<MaterialAsset>("thing.mat");
+    const MaterialID material = Assets.Database().Find<MaterialAsset>("thing.mat");
     const FieldRef drop = FindDropField(Assets.Components(), thing, AssetType::Of<MaterialAsset>());
     REQUIRE(drop);
 
     const SceneData before = Capture();
 
     Edits.Record(thing);
-    AssignAsset(*drop.Type, drop.Field, thing, material, Assets);
+    AssignAsset(*drop.Type, drop.Field, thing, material, Assets.Loader());
     REQUIRE(History.Commit());
 
     const auto& component = thing.GetComponent<MeshRendererComponent>();
@@ -287,7 +287,7 @@ TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
     CHECK(Capture() == before);
 
     // What the field named is empty again
-    CHECK(component.MaterialAssets.empty());
+    CHECK(component.MaterialAssets == std::vector<MaterialID>(1));
 }
 
 TEST_CASE_METHOD(Fixture, "Changing the main camera is a step", "[scene edits]")

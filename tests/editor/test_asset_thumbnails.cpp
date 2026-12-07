@@ -3,6 +3,7 @@
 #include <array>
 #include <string>
 
+#include <crimson/asset_manager/asset_manager.hpp>
 #include <crimson/asset_manager/importers/texture_asset.hpp>
 #include <crimson_editor/asset_thumbnails.hpp>
 
@@ -33,14 +34,14 @@ TEST_CASE("A texture preview shows what is stored, and belongs to the caller", "
 
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
-    const TextureID id = assets.Find<TextureAsset>("image.bmp");
+    const TextureID id = assets.Database().Find<TextureAsset>("image.bmp");
 
-    REQUIRE(assets.Get(id));
+    REQUIRE(assets.Loader().Get(id));
     CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);
 
     const int before = gpu.LiveTextures;
 
-    const TextureHandle preview = CreateTexturePreview(gpu, assets, id);
+    const TextureHandle preview = CreateTexturePreview(gpu, assets.Database(), id);
     REQUIRE(preview);
     CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
     CHECK(gpu.LiveTextures == before + 1);

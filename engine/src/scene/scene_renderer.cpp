@@ -4,14 +4,14 @@
 #include <array>
 #include <cassert>
 
-#include "crimson/asset_manager/asset_manager.hpp"
-#include "crimson/asset_manager/slot_materials.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
+#include "crimson/asset_manager/importers/material_asset.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
 {
-    SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetManager& assets, ShadowAtlasSettings atlas)
+    SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetLoader& assets, ShadowAtlasSettings atlas)
         : m_resources(resources), m_assets(assets), m_atlas(atlas)
     {
         const RenderTargetInfo info{ .Width = atlas.AtlasSize, .Height = atlas.AtlasSize, .DepthFormat = TextureFormat::Depth32F };
@@ -19,6 +19,10 @@ namespace crimson
         m_shadowAtlas = resources.GetDepthAttachment(m_shadowTarget).value();
 
         renderer.SetShadowAtlas(m_shadowAtlas);
+
+        // The engine's own, so they are the same for as long as there are assets
+        m_defaultMaterial = engine_materials::Default(assets.Database());
+        m_missingMaterial = engine_materials::Missing(assets.Database());
     }
 
     SceneRenderer::~SceneRenderer()
@@ -55,7 +59,7 @@ namespace crimson
     // setUp does what it needs. That runs inside a frame, which is safe as a handle that changed was made between frames,
     // so none in flight uses it.
     template <typename SetUp>
-    static MaterialHandle FollowMaterial(AssetManager& assets, MaterialID id, MaterialHandle& setUp, SetUp&& setUpNew)
+    static MaterialHandle FollowMaterial(AssetLoader& assets, MaterialID id, MaterialHandle& setUp, SetUp&& setUpNew)
     {
         const MaterialHandle* found = assets.Get(id);
         if (!found)
@@ -171,31 +175,10 @@ namespace crimson
         m_atlasFullLogged = skipped > 0;
     }
 
-    const std::vector<MaterialID>& SceneRenderer::EmptySlotMaterials(MeshID mesh, const Mesh& loaded)
-    {
-        auto [it, added] = m_emptySlotMaterials.try_emplace(mesh);
-
-        if (added)
-        {
-            for (const std::string& slot : loaded.MaterialSlots)
-                it->second.push_back(slot_materials::ForEmptySlot(m_assets, mesh, slot));
-        }
-
-        return it->second;
-    }
-
     void SceneRenderer::Record(FrameRecorder& frame, Scene& scene, const PassInfo& mainPass, Entity outlined)
     {
         m_drawables.clear();
         m_materials.clear();
-
-        // What the empty slots use depends on which assets exist, so it is worked out again when those change
-        if (m_cachedVersion != m_assets.Version())
-        {
-            m_emptySlotMaterials.clear();
-            m_missingMaterial = slot_materials::MissingMaterial(m_assets);
-            m_cachedVersion = m_assets.Version();
-        }
 
         const bool outlining = outlined && m_outlineMaskTarget;
         bool anyOutlined = false;
@@ -221,12 +204,11 @@ namespace crimson
             anyOutlined = anyOutlined || isOutlined;
 
             const auto first = static_cast<uint32_t>(m_materials.size());
-            const std::vector<MaterialID>& empty = EmptySlotMaterials(renderer.MeshAsset, *mesh);
 
             for (size_t slot = 0; slot < mesh->MaterialSlots.size(); ++slot)
             {
                 const MaterialID chosen = slot < renderer.MaterialAssets.size() ? renderer.MaterialAssets[slot] : MaterialID{};
-                const MaterialID id = chosen ? chosen : empty[slot];
+                const MaterialID id = chosen ? chosen : m_defaultMaterial;
 
                 // One that isn't there or doesn't load is drawn as the missing material, to be seen, so no pass leaves it out
                 const MaterialHandle* material = m_assets.Get(id);

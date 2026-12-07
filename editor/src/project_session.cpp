@@ -18,7 +18,7 @@ namespace crimson::editor
     }
 
     // The references in a scene file to assets that aren't there, not counting what's inside its instances
-    static size_t CountMissing(const std::vector<SceneNode>& nodes, const AssetManager& assets)
+    static size_t CountMissing(const std::vector<SceneNode>& nodes, const AssetDatabase& assets)
     {
         size_t missing = 0;
 
@@ -51,7 +51,7 @@ namespace crimson::editor
           m_recovery(m_project.DataDir() / "recovery"),
           m_assets(gpu, m_project.AssetsDir(), m_project.DataDir() / "cache"),
           m_assetEdits(m_assets),
-          m_sceneEdits(m_scene, m_assets, m_settings)
+          m_sceneEdits(m_scene, m_assets.Components(), m_assets.Loader(), m_settings)
     {
         // In the order the sources are collected from, which is the order a step's changes are redone in
         m_history.AddSource(m_sceneEdits);
@@ -75,8 +75,8 @@ namespace crimson::editor
 
     void ProjectSession::ReadProjectSettings()
     {
-        m_seenAssetsVersion = m_assets.Version();
-        m_projectSettings = project_settings::Read(m_project.GetSettings(), m_assets);
+        m_seenAssetsVersion = m_assets.Database().Version();
+        m_projectSettings = project_settings::Read(m_project.GetSettings(), m_assets.Database());
 
         // A moved asset has a new path, and a stale id or a path-only reference is written as it was found
         SaveProjectSettings();
@@ -84,7 +84,7 @@ namespace crimson::editor
 
     bool ProjectSession::SaveProjectSettings()
     {
-        nlohmann::ordered_json written = project_settings::Write(m_projectSettings, m_assets);
+        nlohmann::ordered_json written = project_settings::Write(m_projectSettings, m_assets.Database());
         if (written == m_project.GetSettings())
             return true;
 
@@ -97,7 +97,7 @@ namespace crimson::editor
 
     bool ProjectSession::CheckSceneChanged()
     {
-        m_sceneChanged = m_sceneAsset && CaptureScene(m_scene, m_settings, m_assets) != m_savedScene;
+        m_sceneChanged = m_sceneAsset && CaptureScene(m_scene, m_settings, m_assets.Components()) != m_savedScene;
         return m_sceneChanged;
     }
 
@@ -115,7 +115,7 @@ namespace crimson::editor
 
     void ProjectSession::Update(float deltaTime)
     {
-        if (m_assets.Version() != m_seenAssetsVersion)
+        if (m_assets.Database().Version() != m_seenAssetsVersion)
             ReadProjectSettings();
 
         // Between frames, as loading a scene and restoring a copy create GPU resources
@@ -207,14 +207,14 @@ namespace crimson::editor
 
     SceneID ProjectSession::ChooseScene(AssetID preferred)
     {
-        if (const SceneID scene = m_assets.As<SceneAsset>(preferred))
+        if (const SceneID scene = m_assets.Database().As<SceneAsset>(preferred))
             return scene;
 
         // Not the engine's template, which is listed too
-        const std::vector<const AssetInfo*> scenes = m_assets.List(AssetType::Of<SceneAsset>());
+        const std::vector<const AssetInfo*> scenes = m_assets.Database().List(AssetType::Of<SceneAsset>());
         const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return !scene->ReadOnly; });
 
-        return first == scenes.end() ? m_assets.Create<SceneAsset>("scenes/main.scene") : m_assets.As<SceneAsset>((*first)->Id);
+        return first == scenes.end() ? m_assets.Create<SceneAsset>("scenes/main.scene") : m_assets.Database().As<SceneAsset>((*first)->Id);
     }
 
     void ProjectSession::OpenScene(SceneID id)
@@ -233,9 +233,9 @@ namespace crimson::editor
         // What was done to the last scene can't be undone in this one
         m_history.Clear();
 
-        InstantiateScene(data, m_scene, {}, m_assets, id);
+        InstantiateScene(data, m_scene, {}, m_assets.Components(), m_assets.Loader(), id);
 
-        m_missingAssets = CountMissing(data.Roots, m_assets);
+        m_missingAssets = CountMissing(data.Roots, m_assets.Database());
         m_settings = data.Settings;
     }
 
@@ -246,7 +246,7 @@ namespace crimson::editor
         m_writtenRecovery.reset();
         m_offeredRecovery.reset();
 
-        const std::optional<SceneData> data = m_assets.Read(id);
+        const std::optional<SceneData> data = m_assets.Loader().Read(id);
         if (!data)
         {
             m_selected = {};
@@ -258,7 +258,7 @@ namespace crimson::editor
         ShowScene(*data, id);
 
         // Not the file's data, as loading can fill things in that shouldn't count as a change
-        m_savedScene = CaptureScene(m_scene, m_settings, m_assets);
+        m_savedScene = CaptureScene(m_scene, m_settings, m_assets.Components());
         m_sceneAsset = id;
 
         m_recents.SetLastScene(m_project.Root(), id);
@@ -275,7 +275,7 @@ namespace crimson::editor
             return;
 
         std::error_code error;
-        const std::filesystem::file_time_type saved = std::filesystem::last_write_time(m_assets.GetFilePath(id), error);
+        const std::filesystem::file_time_type saved = std::filesystem::last_write_time(m_assets.Database().GetFilePath(id), error);
 
         // A copy older than the file has nothing the file doesn't, as saving removes it. One with the same time is kept, as
         // some file systems only keep whole seconds, which a copy written right after the file shares.
@@ -294,7 +294,7 @@ namespace crimson::editor
             return;
 
         // On this thread, as they read the scene and the assets. Only the write to the disk is on another.
-        SceneData current = CaptureScene(m_scene, m_settings, m_assets);
+        SceneData current = CaptureScene(m_scene, m_settings, m_assets.Components());
 
         if (current == m_savedScene)
         {
@@ -303,7 +303,7 @@ namespace crimson::editor
         }
         else if (m_writtenRecovery != current)
         {
-            m_recovery.Write(RecoveryName(m_sceneAsset), scene_data::Write(current, m_assets));
+            m_recovery.Write(RecoveryName(m_sceneAsset), m_assets.Loader().Write<SceneAsset>(current));
             m_writtenRecovery = std::move(current);
         }
     }
@@ -330,12 +330,12 @@ namespace crimson::editor
 
         const SceneID id = m_sceneAsset;
         const std::string name = RecoveryName(id);
-        const AssetInfo* info = m_assets.GetInfo(id);
+        const AssetInfo* info = m_assets.Database().GetInfo(id);
 
         const std::optional<std::string> text = m_recovery.Read(name);
         std::optional<SceneData> data;
         if (text && info)
-            data = scene_data::Parse(*text, m_assets, info->Path);
+            data = m_assets.Loader().Parse<SceneAsset>(*text, info->Path);
 
         if (!data)
         {
@@ -347,7 +347,7 @@ namespace crimson::editor
 
         // The saved scene stays as it was, which makes what was restored an unsaved change
         ShowScene(*data, id);
-        m_writtenRecovery = CaptureScene(m_scene, m_settings, m_assets);
+        m_writtenRecovery = CaptureScene(m_scene, m_settings, m_assets.Components());
         m_offeredRecovery.reset();
         CheckSceneChanged();
     }
@@ -420,7 +420,7 @@ namespace crimson::editor
             return saved;
         }
 
-        SceneData current = CaptureScene(m_scene, m_settings, m_assets);
+        SceneData current = CaptureScene(m_scene, m_settings, m_assets.Components());
 
         if (current != m_savedScene)
         {

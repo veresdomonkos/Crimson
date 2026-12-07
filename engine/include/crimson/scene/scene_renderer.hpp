@@ -2,7 +2,6 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -19,14 +18,14 @@
 
 namespace crimson
 {
-    class AssetManager; // only its name, as its header is heavy
+    class AssetLoader; // only its name, as its header is heavy
     class Scene;
 
     // Turns a scene into the frame's lighting data and render passes
     class SceneRenderer
     {
     public:
-        SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetManager& assets, ShadowAtlasSettings atlas = {});
+        SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetLoader& assets, ShadowAtlasSettings atlas = {});
         ~SceneRenderer();
 
         SceneRenderer(const SceneRenderer&) = delete;
@@ -73,16 +72,13 @@ namespace crimson
         void RecordShadows(FrameRecorder& frame);
         void RecordOutlineMask(FrameRecorder& frame, const PassInfo& mainPass);
 
-        // What a mesh's empty slots use, worked out once per change of the assets, as it builds and hashes paths
-        [[nodiscard]] const std::vector<MaterialID>& EmptySlotMaterials(MeshID mesh, const Mesh& loaded);
-
         [[nodiscard]] std::span<const MaterialHandle> MaterialsOf(const Drawable& drawable) const
         {
             return std::span(m_materials).subspan(drawable.FirstMaterial, drawable.MaterialCount);
         }
 
         GpuResourceManager& m_resources;
-        AssetManager& m_assets;
+        AssetLoader& m_assets;
         ShadowAtlasSettings m_atlas;
         RenderTargetHandle m_shadowTarget;
         TextureHandle m_shadowAtlas;
@@ -104,9 +100,8 @@ namespace crimson
 
         std::vector<Drawable> m_drawables;
         std::vector<MaterialHandle> m_materials; // every drawable's, one per slot of its mesh
-        std::unordered_map<AssetID, std::vector<MaterialID>> m_emptySlotMaterials; // by mesh
-        MaterialID m_missingMaterial;
-        std::optional<uint64_t> m_cachedVersion; // of the assets, when m_emptySlotMaterials and m_missingMaterial were worked out
+        MaterialID m_defaultMaterial; // what an empty slot draws
+        MaterialID m_missingMaterial; // what a material that isn't there or doesn't load draws
         bool m_atlasFullLogged = false;
     };
 }

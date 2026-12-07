@@ -15,7 +15,7 @@
 
 namespace crimson::editor
 {
-    std::string AssetFieldText(const AssetManager& assets, AssetID id, AssetType type)
+    std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetType type)
     {
         if (const AssetInfo* info = assets.GetInfo(id))
             return AssetFileName(info->Path);
@@ -28,7 +28,7 @@ namespace crimson::editor
 
     bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty)
     {
-        const AssetManager& assets = context.Session.GetAssets();
+        const AssetDatabase& assets = context.Session.GetAssets().Database();
 
         const ui::WidgetId owner = ui::IdOf(id);
         const float height = ui::FrameHeight();

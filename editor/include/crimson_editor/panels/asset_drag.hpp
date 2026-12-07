@@ -1,14 +1,14 @@
 #pragma once
 #include <string>
 
-#include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/asset_database.hpp>
 
 #include "crimson_editor/ui/drag_drop.hpp"
 
 namespace crimson::editor
 {
     // What a field shows for the asset it refers to: its path, "None", or the path it had for one that is missing
-    inline std::string AssetLabel(const AssetManager& assets, AssetID id)
+    inline std::string AssetLabel(const AssetDatabase& assets, AssetID id)
     {
         if (const AssetInfo* info = assets.GetInfo(id))
             return info->Path;
@@ -31,7 +31,7 @@ namespace crimson::editor
 
         // Makes the last item accept dropped assets of a type. Returns the asset on the frame it is dropped. A caller that
         // draws the highlight itself passes DropLook::None.
-        inline AssetID AcceptOnLastItem(const AssetManager& assets, AssetType type, ui::drag_drop::DropLook look = ui::drag_drop::DropLook::Default)
+        inline AssetID AcceptOnLastItem(const AssetDatabase& assets, AssetType type, ui::drag_drop::DropLook look = ui::drag_drop::DropLook::Default)
         {
             const auto dropped = ui::drag_drop::Accept<AssetID>(kPayload, [&](const AssetID& id)
             {
@@ -44,7 +44,7 @@ namespace crimson::editor
 
         // The highlight of a drop target with rounded corners, while an asset of the type is dragged over it. The default one is
         // square, which suits windows and rows, so a rounded target accepts with DropLook::None and draws this.
-        inline void DrawDropHighlight(const AssetManager& assets, AssetType type, const ui::Rect& rect, float rounding)
+        inline void DrawDropHighlight(const AssetDatabase& assets, AssetType type, const ui::Rect& rect, float rounding)
         {
             const auto dragged = ui::drag_drop::Dragged<AssetID>(kPayload);
             if (!dragged)
@@ -57,7 +57,7 @@ namespace crimson::editor
 
         // The same, for when the type is known when compiling
         template <typename T>
-        TypedAssetID<T> AcceptOnLastItem(const AssetManager& assets)
+        TypedAssetID<T> AcceptOnLastItem(const AssetDatabase& assets)
         {
             return assets.As<T>(AcceptOnLastItem(assets, AssetType::Of<T>()));
         }

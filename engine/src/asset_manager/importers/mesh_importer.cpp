@@ -10,6 +10,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include "crimson/asset_manager/asset_loader.hpp"
+#include "crimson/asset_manager/importers/material_asset.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/renderer/mesh.hpp"
 
@@ -18,16 +20,7 @@
 
 namespace crimson
 {
-    std::span<const std::string_view> MeshImporter::Extensions() const
-    {
-        static constexpr std::string_view exts[] = { ".obj" };
-        return exts;
-    }
-
-    nlohmann::json MeshImporter::DefaultSettings() const
-    {
-        return { { "flipV", true } };
-    }
+    const FileFormat kMeshFormat{ .Extensions = { ".obj" }, .DefaultSettings = { { "flipV", true } } };
 
     std::optional<Mesh> MeshImporter::Load(const AssetSource& source, ImportContext& ctx)
     {
@@ -197,5 +190,46 @@ namespace crimson
     {
         gpu.DestroyVertexBuffer(mesh.VertexBuffer);
         gpu.DestroyIndexBuffer(mesh.IndexBuffer);
+    }
+
+    // The folder an asset is in, with a slash at the end, or empty at the top
+    static std::string FolderOf(const std::string& path)
+    {
+        const size_t folderEnd = path.rfind('/');
+        return folderEnd == std::string::npos ? std::string{} : path.substr(0, folderEnd + 1);
+    }
+
+    std::vector<CompanionFile> MeshImporter::Companions(const AssetSource& source, AssetLoader& assets) const
+    {
+        std::vector<CompanionFile> files;
+
+        // An engine mesh has no folder to put them in
+        if (source.File.empty())
+            return files;
+
+        const std::string folder = FolderOf(source.Info.Path);
+
+        for (const tinyobj::material_t& mtl : ReadMtlMaterials(source.File))
+        {
+            files.push_back({
+                .Name = mtl.name,
+                .Type = AssetType::Of<MaterialAsset>(),
+                .Path = folder + "materials/" + mtl.name + ".mat",
+                .Make = [mtl, folder, &assets]
+                {
+                    const MtlMaterial material = MaterialFromMtl(mtl, folder, assets);
+
+                    CompanionContents contents{ .Text = assets.Write<MaterialAsset>(material.Data) };
+
+                    // Normal maps hold directions, which sRGB decoding would bend
+                    for (const TextureID texture : material.DataTextures)
+                        contents.UsedSettings.push_back({ texture, { { "srgb", false } } });
+
+                    return contents;
+                }
+            });
+        }
+
+        return files;
     }
 }

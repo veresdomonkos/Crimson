@@ -18,10 +18,19 @@ namespace crimson
 
         static constexpr std::string_view Name = "Material"; // as files have it
         static constexpr std::array<AssetType, 2> Uses = { AssetType::Of<ShaderAsset>(), AssetType::Of<TextureAsset>() }; // the types it is made from, unloaded after it
-
-        static constexpr auto Parse = &material_data::Parse;
-        static constexpr auto Write = &material_data::Write;
     };
 
     using MaterialID = TypedAssetID<MaterialAsset>;
+
+    class AssetDatabase;
+
+    // The engine's own materials, which every project has
+    namespace engine_materials
+    {
+        // What an empty material slot draws
+        [[nodiscard]] MaterialID Default(const AssetDatabase& assets);
+
+        // What a missing material, or one that fails to load, draws: an unlit magenta one, to be seen
+        [[nodiscard]] MaterialID Missing(const AssetDatabase& assets);
+    }
 }

@@ -20,7 +20,7 @@ namespace crimson::editor
 
         if (field.Items)
         {
-            items = field.Items(component, context.Session.GetAssets());
+            items = field.Items(component, context.Session.GetAssets().Loader());
         }
         else
         {
@@ -167,7 +167,7 @@ namespace crimson::editor
             if (!DrawField(field, component, value, context))
                 continue;
 
-            field.Set(component, value);
+            AssignField(field, component, value, context.Session.GetAssets().Loader());
             changed = true;
         }
 

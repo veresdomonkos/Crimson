@@ -11,7 +11,8 @@
 
 namespace crimson
 {
-    class AssetManager;
+    class AssetLoader;
+    class ComponentRegistry;
 }
 
 namespace crimson::editor
@@ -42,7 +43,7 @@ namespace crimson::editor
     {
     public:
         // The settings are the scene's, which a step puts back
-        SceneEdits(Scene& scene, AssetManager& assets, SceneSettings& settings);
+        SceneEdits(Scene& scene, const ComponentRegistry& components, const AssetLoader& loader, SceneSettings& settings);
 
         // Before changing an entity. Only its first state in a step counts, so recording it again is cheap.
         // Entities inside instances are left out, as they can't be changed.
@@ -80,7 +81,8 @@ namespace crimson::editor
         void Apply(AssetID id, const std::optional<EntityState>& state);
 
         Scene& m_scene;
-        AssetManager& m_assets;
+        const ComponentRegistry& m_components;
+        const AssetLoader& m_loader;
         SceneSettings& m_settings;
 
         std::vector<Pending> m_pending;

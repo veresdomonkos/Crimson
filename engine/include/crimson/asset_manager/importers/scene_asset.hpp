@@ -7,16 +7,13 @@
 
 namespace crimson
 {
-    // A .scene file. It loads as nothing: it is read as data instead.
+    // A .scene file. It loads as nothing: it is read as data through its format (SceneFormat) instead.
     struct SceneAsset
     {
         using Data = SceneData;
 
         static constexpr std::string_view Name = "Scene"; // as files have it
         static constexpr std::array<AssetType, 0> Uses{}; // a scene loads nothing, so it holds nothing
-
-        static constexpr auto Parse = &scene_data::Parse;
-        static constexpr auto Write = &scene_data::Write;
     };
 
     using SceneID = TypedAssetID<SceneAsset>;

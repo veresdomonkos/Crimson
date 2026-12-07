@@ -281,14 +281,14 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[asset p
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    const MaterialID floor = assets.Find<MaterialAsset>("floor.mat");
+    const MaterialID floor = assets.Database().Find<MaterialAsset>("floor.mat");
     REQUIRE(floor);
 
-    CHECK(AssetFieldText(assets, floor, AssetType::Of<MaterialAsset>()) == "floor.mat");
-    CHECK(AssetFieldText(assets, {}, AssetType::Of<MaterialAsset>()) == "None (Material)");
-    CHECK(AssetFieldText(assets, {}, AssetType::Of<TextureAsset>()) == "None (Texture)");
+    CHECK(AssetFieldText(assets.Database(), floor, AssetType::Of<MaterialAsset>()) == "floor.mat");
+    CHECK(AssetFieldText(assets.Database(), {}, AssetType::Of<MaterialAsset>()) == "None (Material)");
+    CHECK(AssetFieldText(assets.Database(), {}, AssetType::Of<TextureAsset>()) == "None (Texture)");
 
     const AssetID gone = AssetID::Generate();
-    assets.RememberMissing(gone, { .Path = "textures/a.png", .Type = AssetType::Of<TextureAsset>() });
-    CHECK(AssetFieldText(assets, gone, AssetType::Of<TextureAsset>()) == "Missing: textures/a.png");
+    assets.Database().RememberMissing(gone, { .Path = "textures/a.png", .Type = AssetType::Of<TextureAsset>() });
+    CHECK(AssetFieldText(assets.Database(), gone, AssetType::Of<TextureAsset>()) == "Missing: textures/a.png");
 }

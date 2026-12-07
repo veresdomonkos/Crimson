@@ -350,7 +350,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    const SceneID level = assets.Find<SceneAsset>("scenes/level.scene");
+    const SceneID level = assets.Database().Find<SceneAsset>("scenes/level.scene");
     REQUIRE(level);
 
     const auto section = [](const AssetID id, std::string_view path)
@@ -363,29 +363,29 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         const nlohmann::ordered_json written = section(level, "scenes/level.scene");
 
         const LogCounter warnings(LogLevel::Warn, "main scene");
-        const ProjectSettings settings = project_settings::Read(written, assets);
+        const ProjectSettings settings = project_settings::Read(written, assets.Database());
 
         CHECK(settings.MainScene == level);
         CHECK(warnings.Count() == 0);
-        CHECK(project_settings::Write(settings, assets) == written);
+        CHECK(project_settings::Write(settings, assets.Database()) == written);
     }
 
     SECTION("A stale guid is found by the path, and written with the real one")
     {
         const LogCounter warnings(LogLevel::Warn, "stale guid");
-        const ProjectSettings settings = project_settings::Read(section(AssetID::Generate(), "scenes/level.scene"), assets);
+        const ProjectSettings settings = project_settings::Read(section(AssetID::Generate(), "scenes/level.scene"), assets.Database());
 
         CHECK(settings.MainScene == level);
         CHECK(warnings.Count() == 1);
-        CHECK(project_settings::Write(settings, assets) == section(level, "scenes/level.scene"));
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/level.scene"));
     }
 
     SECTION("A path alone to a scene that is there is written with its guid")
     {
-        const ProjectSettings settings = project_settings::Read({ { "mainScene", "scenes/level.scene" } }, assets);
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", "scenes/level.scene" } }, assets.Database());
 
         CHECK(settings.MainScene == level);
-        CHECK(project_settings::Write(settings, assets) == section(level, "scenes/level.scene"));
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/level.scene"));
     }
 
     SECTION("An unreadable guid warns, and is written from the path")
@@ -393,22 +393,22 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         const nlohmann::ordered_json guid = GENERATE(nlohmann::ordered_json("not a guid"), nlohmann::ordered_json(42));
 
         const LogCounter warnings(LogLevel::Warn, "unreadable guid");
-        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", guid }, { "path", "scenes/level.scene" } } } }, assets);
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", guid }, { "path", "scenes/level.scene" } } } }, assets.Database());
 
         CHECK(settings.MainScene == level);
         CHECK(warnings.Count() == 1);
-        CHECK(project_settings::Write(settings, assets) == section(level, "scenes/level.scene"));
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/level.scene"));
     }
 
     SECTION("An unreadable guid to a missing scene is kept by its path")
     {
         const LogCounter warnings(LogLevel::Warn, "unreadable guid");
-        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", "not a guid" }, { "path", "scenes/gone.scene" } } } }, assets);
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", "not a guid" }, { "path", "scenes/gone.scene" } } } }, assets.Database());
 
         CHECK(warnings.Count() == 1);
         REQUIRE(settings.MainScene);
-        REQUIRE(assets.GetMissing(settings.MainScene));
-        CHECK(assets.GetMissing(settings.MainScene)->PathOnly);
+        REQUIRE(assets.Database().GetMissing(settings.MainScene));
+        CHECK(assets.Database().GetMissing(settings.MainScene)->PathOnly);
     }
 
     SECTION("A scene that isn't there is kept as missing, and written back as it was")
@@ -416,48 +416,48 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         const nlohmann::ordered_json written = section(AssetID::Generate(), "scenes/gone.scene");
 
         const LogCounter warnings(LogLevel::Warn, "is missing");
-        const ProjectSettings settings = project_settings::Read(written, assets);
+        const ProjectSettings settings = project_settings::Read(written, assets.Database());
 
         REQUIRE(settings.MainScene);
         CHECK(settings.MainScene != level);
-        CHECK(assets.IsMissing(settings.MainScene));
-        REQUIRE(assets.GetMissing(settings.MainScene));
-        CHECK(assets.GetMissing(settings.MainScene)->Type == AssetType::Of<SceneAsset>());
+        CHECK(assets.Database().IsMissing(settings.MainScene));
+        REQUIRE(assets.Database().GetMissing(settings.MainScene));
+        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == AssetType::Of<SceneAsset>());
         CHECK(warnings.Count() == 1);
 
         // Said once, not each time the assets change
-        CHECK(project_settings::Read(written, assets).MainScene == settings.MainScene);
+        CHECK(project_settings::Read(written, assets.Database()).MainScene == settings.MainScene);
         CHECK(warnings.Count() == 1);
 
-        CHECK(project_settings::Write(settings, assets) == written);
+        CHECK(project_settings::Write(settings, assets.Database()) == written);
     }
 
     SECTION("A path alone is kept as missing, and written as a path")
     {
         const nlohmann::ordered_json written = { { "mainScene", "scenes/gone.scene" } };
-        const ProjectSettings settings = project_settings::Read(written, assets);
+        const ProjectSettings settings = project_settings::Read(written, assets.Database());
 
         REQUIRE(settings.MainScene);
-        REQUIRE(assets.GetMissing(settings.MainScene));
-        CHECK(assets.GetMissing(settings.MainScene)->PathOnly);
-        CHECK(project_settings::Write(settings, assets) == written);
+        REQUIRE(assets.Database().GetMissing(settings.MainScene));
+        CHECK(assets.Database().GetMissing(settings.MainScene)->PathOnly);
+        CHECK(project_settings::Write(settings, assets.Database()) == written);
     }
 
     SECTION("A moved scene is written with its new path")
     {
-        const ProjectSettings settings = project_settings::Read(section(level, "scenes/level.scene"), assets);
+        const ProjectSettings settings = project_settings::Read(section(level, "scenes/level.scene"), assets.Database());
         REQUIRE(assets.Rename(level, "scenes/moved.scene"));
 
-        CHECK(project_settings::Write(settings, assets) == section(level, "scenes/moved.scene"));
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/moved.scene"));
     }
 
     SECTION("An asset of another type is none, with a warning")
     {
-        const MaterialID material = assets.Find<MaterialAsset>("materials/a.mat");
+        const MaterialID material = assets.Database().Find<MaterialAsset>("materials/a.mat");
         REQUIRE(material);
 
         const LogCounter warnings(LogLevel::Warn, "isn't a");
-        const ProjectSettings settings = project_settings::Read(section(material, "materials/a.mat"), assets);
+        const ProjectSettings settings = project_settings::Read(section(material, "materials/a.mat"), assets.Database());
 
         CHECK_FALSE(settings.MainScene);
         CHECK(warnings.Count() == 1);
@@ -475,9 +475,9 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         CAPTURE(text.dump());
 
         ProjectSettings settings;
-        REQUIRE_NOTHROW(settings = project_settings::Read(text, assets));
+        REQUIRE_NOTHROW(settings = project_settings::Read(text, assets.Database()));
 
         CHECK_FALSE(settings.MainScene);
-        CHECK(project_settings::Write(settings, assets) == nlohmann::ordered_json::object());
+        CHECK(project_settings::Write(settings, assets.Database()) == nlohmann::ordered_json::object());
     }
 }

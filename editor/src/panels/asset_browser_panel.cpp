@@ -7,7 +7,6 @@
 #include <set>
 #include <system_error>
 
-#include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/project/project.hpp>
 
@@ -56,7 +55,7 @@ namespace crimson::editor
     void AssetBrowserPanel::Rebuild()
     {
         m_builtOnce = true;
-        m_builtVersion = m_context.Session.GetAssets().Version();
+        m_builtVersion = m_context.Session.GetAssets().Database().Version();
         m_builtShowingEngine = m_settings.GetShowEngineContent();
         m_reservedFolderFound = false;
 
@@ -72,7 +71,7 @@ namespace crimson::editor
             }
         };
 
-        for (const AssetInfo* info : m_context.Session.GetAssets().ListAll())
+        for (const AssetInfo* info : m_context.Session.GetAssets().Database().ListAll())
         {
             if (!ListsAsset(*info, m_builtShowingEngine))
                 continue;
@@ -84,7 +83,7 @@ namespace crimson::editor
 
         // Empty folders exist too, and only the disk knows about them
         std::error_code error;
-        const fs::path root = m_context.Session.GetAssets().GetRoot();
+        const fs::path root = m_context.Session.GetAssets().Database().GetRoot();
 
         for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error))
         {
@@ -135,7 +134,7 @@ namespace crimson::editor
 
     void AssetBrowserPanel::Ping(AssetID asset)
     {
-        const AssetInfo* info = m_context.Session.GetAssets().GetInfo(asset);
+        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
         if (!info || IsInternal(*info))
             return;
 
@@ -159,7 +158,7 @@ namespace crimson::editor
     {
         RefreshWhenRefocused();
 
-        if (!m_builtOnce || m_builtVersion != m_context.Session.GetAssets().Version() || m_builtShowingEngine != m_settings.GetShowEngineContent())
+        if (!m_builtOnce || m_builtVersion != m_context.Session.GetAssets().Database().Version() || m_builtShowingEngine != m_settings.GetShowEngineContent())
             Rebuild();
 
         DrawToolbar();
@@ -232,7 +231,7 @@ namespace crimson::editor
     // Dropping an asset on the last item moves it to the folder. A target with rounded corners draws its own highlight.
     void AssetBrowserPanel::AcceptMovedAsset(const std::string& folder, ui::drag_drop::DropLook look)
     {
-        const AssetManager& assets = m_context.Session.GetAssets();
+        const AssetDatabase& assets = m_context.Session.GetAssets().Database();
 
         for (const AssetType type : { AssetType::Of<MaterialAsset>(), AssetType::Of<MeshAsset>(), AssetType::Of<ShaderAsset>(), AssetType::Of<TextureAsset>(), AssetType::Of<SceneAsset>() })
         {
@@ -393,7 +392,7 @@ namespace crimson::editor
 
         // A scene opens in the editor. Shaders open in the script editor from the preferences, and textures and
         // meshes in the program the system has for them. A material's editor is the Inspector, so it only gets selected.
-        const fs::path file = m_context.Session.GetAssets().GetFilePath(item.Id);
+        const fs::path file = m_context.Session.GetAssets().Database().GetFilePath(item.Id);
         const bool editedOutside = OpensOutside(item.Type);
 
         const auto openOutside = [&]
@@ -406,7 +405,7 @@ namespace crimson::editor
 
         if (ui::item::DoubleClicked())
         {
-            if (const SceneID scene = m_context.Session.GetAssets().As<SceneAsset>(item.Id))
+            if (const SceneID scene = m_context.Session.GetAssets().Database().As<SceneAsset>(item.Id))
                 m_context.Session.OpenScene(scene);
             else if (editedOutside && !file.empty())
                 openOutside();
@@ -414,13 +413,13 @@ namespace crimson::editor
 
         ui::Tooltip(item.Path, ui::TooltipDelay::None);
 
-        if (const AssetInfo* info = m_context.Session.GetAssets().GetInfo(item.Id))
+        if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(item.Id))
             asset_drag::DragFromLastItem(*info);
 
         // Only pictures that are on screen get loaded
         TextureHandle picture;
         if (item.Type.Is<TextureAsset>() && ui::item::Visible())
-            picture = m_context.Thumbnails.Get(m_context.Session.GetAssets().As<TextureAsset>(item.Id));
+            picture = m_context.Thumbnails.Get(m_context.Session.GetAssets().Database().As<TextureAsset>(item.Id));
 
         DrawAssetPicture(painter, tile.Icon, item.Type, picture);
 
@@ -453,25 +452,24 @@ namespace crimson::editor
 
         explainIfBuiltIn();
 
+        // Imports it again from its file, so what its file gained since shows, such as a material in an .mtl
+        // A material or scene is its own file, so only what is imported from another one can be imported again
+        const bool imported = !item.ReadOnly && !m_context.Session.GetAssets().Formats().Find(item.Type)->HoldsData();
+
+        if (ui::MenuItem("Reimport", {}, imported))
+            m_context.Reimport(item.Id);
+
+        if (item.ReadOnly)
+            ui::Tooltip("Built into the editor, so there is nothing to import again");
+        else if (!imported)
+            ui::Tooltip("A material or scene is its own file, so there is nothing to import. Save keeps its edits.");
+        else
+            ui::Tooltip("Imports it again from its file, and makes companions it didn't have, like a material the .mtl gained");
+
         if (item.ReadOnly)
             return;
 
         ui::Separator();
-
-        // The materials its .mtl describes, one for each slot that has none
-        if (item.Type.Is<MeshAsset>() && file.extension() == ".obj")
-        {
-            if (ui::MenuItem("Create Materials from .mtl"))
-            {
-                m_context.Deferred.emplace_back([this, id = item.Id]
-                {
-                    slot_materials::Create(m_context.Session.GetAssets(), m_context.Session.GetAssets().As<MeshAsset>(id));
-                });
-            }
-
-            ui::Tooltip("Makes materials/<slot>.mat next to it for each slot, and leaves the ones that are there");
-            ui::Separator();
-        }
 
         if (ui::MenuItem("Rename"))
         {
@@ -493,7 +491,7 @@ namespace crimson::editor
             return;
 
         if (ui::MenuItem(shell::RevealInFileManagerLabel()))
-            shell::RevealInFileManager(m_context.Session.GetAssets().GetRoot() / fs::path(folder));
+            shell::RevealInFileManager(m_context.Session.GetAssets().Database().GetRoot() / fs::path(folder));
 
         ui::Separator();
 
@@ -548,7 +546,7 @@ namespace crimson::editor
 
         // The folder being shown, opened in the file manager
         if (ui::MenuItem(shell::RevealInFileManagerLabel()))
-            shell::OpenInDefaultApp(m_context.Session.GetAssets().GetRoot() / fs::path(m_currentFolder));
+            shell::OpenInDefaultApp(m_context.Session.GetAssets().Database().GetRoot() / fs::path(m_currentFolder));
 
         ui::Separator();
 
@@ -637,7 +635,7 @@ namespace crimson::editor
     void AssetBrowserPanel::Confirm()
     {
         const std::string name = m_dialogName;
-        const fs::path root = m_context.Session.GetAssets().GetRoot();
+        const fs::path root = m_context.Session.GetAssets().Database().GetRoot();
 
         const auto refreshAfter = [this](std::function<void()> action)
         {
@@ -690,7 +688,7 @@ namespace crimson::editor
             case Dialog::RenameAsset:
                 refreshAfter([this, id = m_dialogAsset, name]
                 {
-                    if (const AssetInfo* info = m_context.Session.GetAssets().GetInfo(id))
+                    if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(id))
                     {
                         const fs::path current(info->Path);
                         const std::string folder = ParentOf(info->Path);
@@ -754,7 +752,7 @@ namespace crimson::editor
     {
         m_context.Deferred.emplace_back([this, asset, folder]
         {
-            const AssetInfo* info = m_context.Session.GetAssets().GetInfo(asset);
+            const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
             if (!info || info->ReadOnly || ParentOf(info->Path) == folder)
                 return;
 

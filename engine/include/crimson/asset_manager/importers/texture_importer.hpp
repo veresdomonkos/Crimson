@@ -7,10 +7,14 @@
 #include <utility>
 
 #include "crimson/asset_manager/asset_importer.hpp"
+#include "crimson/asset_manager/formats/file_format.hpp"
 #include "crimson/asset_manager/importers/texture_asset.hpp"
 
 namespace crimson
 {
+    // Image files, which start with sRGB and mips
+    extern const FileFormat kTextureFormat;
+
     struct TextureLoadOptions
     {
         bool GenerateMips = false;
@@ -28,9 +32,6 @@ namespace crimson
     class TextureImporter final : public AssetImporter<TextureAsset>
     {
     public:
-        std::span<const std::string_view> Extensions() const override;
-        nlohmann::json DefaultSettings() const override;
-
         std::optional<TextureHandle> Load(const AssetSource&, ImportContext&) override;
         void Unload(TextureHandle&, GpuResourceManager&) override;
     };

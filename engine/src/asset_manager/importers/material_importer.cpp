@@ -4,18 +4,16 @@
 
 #include <glm/glm.hpp>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
 #include "crimson/core/log.hpp"
 
 namespace crimson
 {
-    constexpr std::string_view kDefaultShaderPath = "engine/shaders/S_Lit.hlsl";
-
-    // What a material uses, or an invalid handle if it can't be had
+    // What a material uses, or an invalid handle if it isn't loaded, which the loader did before making the material
     template <LoadableAsset T>
     static LoadedAsset<T> HandleOf(ImportContext& ctx, TypedAssetID<T> id)
     {
-        const LoadedAsset<T>* loaded = ctx.Assets.Get(id);
+        const LoadedAsset<T>* loaded = ctx.Loader.Find(id);
         return loaded ? *loaded : LoadedAsset<T>::Invalid();
     }
 
@@ -46,7 +44,7 @@ namespace crimson
             // A missing one has been warned about when it was read
             if (!texture)
             {
-                if (!ctx.Assets.IsMissing(id))
+                if (!ctx.Database.IsMissing(id))
                     LOG_WARN("[MaterialImporter] Texture '{}' failed to load", slot);
 
                 continue;
@@ -71,16 +69,6 @@ namespace crimson
             if (!property.Default.empty())
                 ApplyMaterialProperty(ctx.Gpu, material, property.Name, property.Default);
         }
-    }
-
-    // What the material is made from, for it to be updated when one changes
-    static void AddUses(const MaterialData& data, ImportContext& ctx)
-    {
-        if (data.Shader)
-            ctx.Uses.push_back(data.Shader);
-
-        for (const auto& [slot, texture] : data.Textures)
-            ctx.Uses.push_back(texture);
     }
 
     TextureHandle MaterialImporter::EmptySlotTexture(ImportContext& ctx, ShaderHandle shader, const std::string& slot)
@@ -129,38 +117,6 @@ namespace crimson
         return material;
     }
 
-    std::span<const std::string_view> MaterialImporter::Extensions() const
-    {
-        static constexpr std::string_view exts[] = { ".mat" };
-        return exts;
-    }
-
-    nlohmann::json MaterialImporter::DefaultSettings() const
-    {
-        return nlohmann::json::object();
-    }
-
-    std::optional<std::string> MaterialImporter::NewFile(const AssetManager& assets) const
-    {
-        MaterialData data;
-        data.Shader = assets.Find<ShaderAsset>(kDefaultShaderPath);
-        data.Properties["Color"] = { 1.0f, 1.0f, 1.0f, 1.0f };
-
-        return material_data::Write(data, assets);
-    }
-
-    std::optional<std::string> MaterialImporter::AddMissingIds(const AssetSource& source, const AssetManager& assets) const
-    {
-        const std::optional<std::string> text = source.Read();
-        return text ? material_data::AddMissingGuids(*text, assets, source.Info.Path) : std::nullopt;
-    }
-
-    std::optional<std::string> MaterialImporter::UpdateReferences(const AssetSource& source, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets) const
-    {
-        const std::optional<std::string> text = source.Read();
-        return text ? material_data::UpdateReferences(*text, moved, assets) : std::nullopt;
-    }
-
     void MaterialImporter::ReleaseShared(GpuResourceManager& gpu)
     {
         if (m_flatNormal)
@@ -170,24 +126,18 @@ namespace crimson
         }
     }
 
-    std::optional<MaterialHandle> MaterialImporter::Load(const AssetSource& source, ImportContext& ctx)
+    // What the material is made from, for it to be updated when one changes
+    std::vector<AssetID> MaterialImporter::Uses(const MaterialData& data) const
     {
-        const auto text = source.Read();
-        if (!text)
-            return {};
+        std::vector<AssetID> uses;
 
-        const auto data = material_data::Parse(*text, ctx.Assets, source.Info.Path);
-        if (!data)
-            return {};
+        if (data.Shader)
+            uses.push_back(data.Shader);
 
-        // Even if it fails, for it to be tried again when what it uses changes
-        AddUses(*data, ctx);
+        for (const auto& [slot, texture] : data.Textures)
+            uses.push_back(texture);
 
-        const MaterialHandle material = CreateMaterialFromData(*data, ctx, source.Info.Path);
-        if (!material)
-            return {};
-
-        return material;
+        return uses;
     }
 
     void MaterialImporter::Unload(MaterialHandle& material, GpuResourceManager& gpu)
@@ -197,8 +147,6 @@ namespace crimson
 
     std::optional<MaterialHandle> MaterialImporter::Create(const MaterialData& data, const AssetSource& source, ImportContext& ctx)
     {
-        AddUses(data, ctx);
-
         const MaterialHandle material = CreateMaterialFromData(data, ctx, source.Info.Path);
         if (!material)
             return {};
@@ -237,19 +185,17 @@ namespace crimson
                 ctx.Gpu.SetMaterialTexture(material, name, EmptySlotTexture(ctx, shader, name));
         }
 
-        AddUses(to, ctx);
         return true;
     }
 
-    bool MaterialImporter::UpdateUse(MaterialHandle& material, const AssetInfo& info, AssetID used, ImportContext& ctx)
+    bool MaterialImporter::UpdateUse(MaterialHandle& material, const MaterialData& data, AssetID used, ImportContext& ctx)
     {
-        const MaterialData* data = ctx.Assets.GetData(ctx.Assets.As<MaterialAsset>(info.Id));
-        if (!data || used == data->Shader)
+        if (used == data.Shader)
             return false;
 
-        const ShaderHandle shader = HandleOf(ctx, data->Shader);
+        const ShaderHandle shader = HandleOf(ctx, data.Shader);
 
-        for (const auto& [slot, texture] : data->Textures)
+        for (const auto& [slot, texture] : data.Textures)
         {
             if (used != texture)
                 continue;

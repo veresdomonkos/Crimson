@@ -18,21 +18,18 @@ namespace crimson
     // Sets every property the shader declares a default for
     void ApplyShaderPropertyDefaults(ShaderHandle shader, MaterialHandle material, ImportContext& ctx);
 
-    class MaterialImporter final : public AssetImporter<MaterialAsset>
+    class MaterialImporter final : public DataImporter<MaterialAsset>
     {
     public:
-        std::span<const std::string_view> Extensions() const override;
-        nlohmann::json DefaultSettings() const override;
-        std::optional<std::string> NewFile(const AssetManager&) const override;
-        std::optional<std::string> AddMissingIds(const AssetSource& source, const AssetManager&) const override;
-        std::optional<std::string> UpdateReferences(const AssetSource& source, const std::unordered_map<std::string, AssetID>& moved, const AssetManager&) const override;
         void ReleaseShared(GpuResourceManager&) override;
 
-        std::optional<MaterialHandle> Load(const AssetSource&, ImportContext&) override;
-        void Unload(MaterialHandle&, GpuResourceManager&) override;
+        // The shader if it has one, then each texture
+        std::vector<AssetID> Uses(const MaterialData&) const override;
+
         std::optional<MaterialHandle> Create(const MaterialData&, const AssetSource&, ImportContext&) override;
         bool Update(MaterialHandle&, const MaterialData& from, const MaterialData& to, ImportContext&) override;
-        bool UpdateUse(MaterialHandle&, const AssetInfo&, AssetID used, ImportContext&) override;
+        bool UpdateUse(MaterialHandle&, const MaterialData&, AssetID used, ImportContext&) override;
+        void Unload(MaterialHandle&, GpuResourceManager&) override;
     private:
         // The name is what errors report. Errors go to the log and give an invalid handle.
         [[nodiscard]] MaterialHandle CreateMaterialFromData(const MaterialData& data, ImportContext& ctx, std::string_view name);

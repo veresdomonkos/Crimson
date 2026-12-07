@@ -7,7 +7,7 @@
 
 #include <glm/vec2.hpp>
 
-#include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/asset_database.hpp>
 
 #include "crimson_editor/ui/types.hpp"
 
@@ -77,12 +77,12 @@ namespace crimson::editor
         void EndFrame();
 
         // Call once a frame, after the panels
-        void Draw(const AssetManager& assets, AssetThumbnails& thumbnails);
+        void Draw(const AssetDatabase& assets, AssetThumbnails& thumbnails);
     private:
         // Closes and drops a choice, as the field it was for is gone
         void Drop();
 
-        void DrawEntries(const AssetManager& assets, AssetThumbnails& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex);
+        void DrawEntries(const AssetDatabase& assets, AssetThumbnails& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex);
 
         ui::WidgetId m_owner = 0;
         AssetType m_type;

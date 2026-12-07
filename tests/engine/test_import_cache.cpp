@@ -321,14 +321,6 @@ namespace
     class CountingImporter final : public AssetImporter<TextureAsset>
     {
     public:
-        std::span<const std::string_view> Extensions() const override
-        {
-            static constexpr std::string_view exts[] = { ".fake" };
-            return exts;
-        }
-
-        nlohmann::json DefaultSettings() const override { return nlohmann::json::object(); }
-
         std::optional<TextureHandle> Load(const AssetSource& source, ImportContext& ctx) override
         {
             const auto text = source.Read();
@@ -392,7 +384,7 @@ TEST_CASE("A fake importer caches through the import context", "[import cache]")
 
     const auto load = [&]
     {
-        ImportContext ctx{ gpu, assets, cache };
+        ImportContext ctx{ gpu, cache, assets.Database(), assets.Loader() };
         const auto texture = importer.Load(asset, ctx);
         CHECK(texture);
         CHECK(ctx.Dependencies == std::vector{ sibling });

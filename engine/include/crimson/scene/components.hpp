@@ -79,7 +79,8 @@ namespace crimson
     struct MeshRendererComponent
     {
         MeshID MeshAsset;
-        // The material chosen for each of the mesh's slots, by index. An empty or absent entry uses slot_materials::ForEmptySlot.
+        // The material chosen for each of the mesh's slots, by index. An empty or absent entry draws the default material.
+        // Assigning a mesh fills them with its companion materials.
         std::vector<MaterialID> MaterialAssets;
         bool CastsShadows = true;
     };

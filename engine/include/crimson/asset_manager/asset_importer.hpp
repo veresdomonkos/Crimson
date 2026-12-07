@@ -1,28 +1,25 @@
 #pragma once
 #include <concepts>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <vector>
 #include "crimson/asset_manager/asset_types.hpp"
-#include "crimson/core/embedded_resource.hpp"
 #include "crimson/renderer/resource_manager.hpp"
 
 namespace crimson
 {
-    class AssetManager;
+    class AssetDatabase;
+    class AssetLoader;
     class ImportCache;
 
-    // What loading a type of asset gives, and what its file says, as the type's struct names them
+    // What loading a type of asset gives, as the type's struct names it
     template <typename T>
     using LoadedAsset = typename T::Loaded;
-
-    template <typename T>
-    using AssetData = typename T::Data;
 
     enum class AssetUpdate
     {
@@ -33,48 +30,47 @@ namespace crimson
 
     struct ImportContext
     {
-        GpuResourceManager& Gpu;
-        AssetManager&       Assets;
-        ImportCache&        Cache; // where this import's results are kept, chosen by where its source comes from
+        GpuResourceManager&  Gpu;
+        ImportCache&         Cache; // where this import's results are kept, chosen by where its source comes from
+        const AssetDatabase& Database;
+        const AssetLoader&   Loader; // for finding what is loaded already: an import never loads anything
         std::vector<std::filesystem::path> Dependencies{}; // other files the asset was made from, for reloading it when they change
-        std::vector<AssetID> Uses{}; // the assets this one was made from, for it to be updated when they change
     };
 
-    // The asset an importer is loading. Importers get its bytes from here instead of opening the file,
-    // as an engine resource has no file.
-    struct AssetSource
+    // A change to what an asset is imported with, merged into the settings it has (a JSON merge patch)
+    struct SettingsPatch
     {
-        const AssetInfo& Info;
-        std::filesystem::path File; // empty for an engine resource
-        const EmbeddedFile* Embedded = nullptr;
-
-        // Logs when it fails
-        [[nodiscard]] std::optional<std::string> Read() const;
+        AssetID Asset;
+        nlohmann::json Settings;
     };
 
-    // What makes files of some extensions into assets of a type
+    struct CompanionContents
+    {
+        std::string Text; // what the file holds
+        std::vector<SettingsPatch> UsedSettings; // what the assets it uses need to be imported with for it, as a normal map needs sRGB off
+    };
+
+    // A file an import can make besides the asset, such as a material for each one an .mtl names. Its settings apply only
+    // if it is made, as they are what that file needs.
+    struct CompanionFile
+    {
+        std::string Name; // what the source calls it, which tells it from the others and is recorded with the asset
+        AssetType Type;
+        std::string Path; // where it goes, relative to the asset folder
+        std::function<CompanionContents()> Make;
+    };
+
+    // What loads the files of a type of asset. What its files hold, and what a new one starts as, is the type's format.
     class AssetImporterBase
     {
     public:
         virtual ~AssetImporterBase() = default;
 
         [[nodiscard]] virtual AssetType Type() const = 0;
-        [[nodiscard]] virtual std::span<const std::string_view> Extensions() const = 0;
-        [[nodiscard]] virtual nlohmann::json DefaultSettings() const = 0;
 
-        // The contents of a new file of this type. Nothing means the type can't be created.
-        [[nodiscard]] virtual std::optional<std::string> NewFile(const AssetManager&) const { return std::nullopt; }
-
-        // The file's text with its references to assets that moved (old path to id) pointed at where they are now.
-        // Nothing if it has none, or none moved. Only a type that has references reads its file.
-        [[nodiscard]] virtual std::optional<std::string> UpdateReferences(const AssetSource&, const std::unordered_map<std::string, AssetID>&, const AssetManager&) const
-        {
-            return std::nullopt;
-        }
-
-        // The file's text with the ids it needs to stay the same across loads filled in: its entities' ids, and the guids
-        // of references found by path. Nothing if it lacks none. Only a type whose file has such ids reads it.
-        [[nodiscard]] virtual std::optional<std::string> AddMissingIds(const AssetSource&, const AssetManager&) const { return std::nullopt; }
+        // The files an import of the source can make besides the asset. It runs outside any load, so it may load, such as
+        // a material's shader to leave out what is its default. Make is only called for a file that will be written.
+        [[nodiscard]] virtual std::vector<CompanionFile> Companions(const AssetSource&, AssetLoader&) const { return {}; }
 
         // Whether a change to the file on disk should load the asset again
         [[nodiscard]] virtual bool ReloadsWhenChanged() const { return false; }
@@ -83,7 +79,7 @@ namespace crimson
         virtual void ReleaseShared(GpuResourceManager&) {}
     };
 
-    // One that also loads them. Errors go to the log and give nothing.
+    // One that loads the files of a type that holds no data itself. Errors go to the log and give nothing.
     template <typename T>
     class AssetImporter : public AssetImporterBase
     {
@@ -92,15 +88,30 @@ namespace crimson
 
         virtual std::optional<LoadedAsset<T>> Load(const AssetSource& source, ImportContext& ctx) = 0;
         virtual void Unload(LoadedAsset<T>& asset, GpuResourceManager& gpu) = 0;
+    };
 
-        // Makes the asset from data that may have been edited, instead of from its file. Nothing if the type can't.
-        virtual std::optional<LoadedAsset<T>> Create(const AssetData<T>&, const AssetSource&, ImportContext&) { return std::nullopt; }
+    // One that makes the assets of a type from its data, which the loader read through the format and kept. It never
+    // loads or parses: the assets Uses names are loaded before Create, and an importer only finds them (ctx.Loader).
+    // Errors go to the log and give nothing.
+    template <typename T>
+    class DataImporter : public AssetImporterBase
+    {
+    public:
+        [[nodiscard]] AssetType Type() const final { return AssetType::Of<T>(); }
+
+        // The assets the data is made from, for the loader to load first and to update this one when they change
+        [[nodiscard]] virtual std::vector<AssetID> Uses(const AssetData<T>& data) const = 0;
+
+        virtual std::optional<LoadedAsset<T>> Create(const AssetData<T>& data, const AssetSource& source, ImportContext& ctx) = 0;
 
         // Shows other data on the loaded asset without making it again. False means it has to be made again.
         virtual bool Update(LoadedAsset<T>&, const AssetData<T>& /*from*/, const AssetData<T>& /*to*/, ImportContext&) { return false; }
 
-        // Points the asset at one it uses that was loaded again or removed. False means it has to be made again.
-        virtual bool UpdateUse(LoadedAsset<T>&, const AssetInfo&, AssetID /*used*/, ImportContext&) { return false; }
+        // Points the asset, made from the data, at one it uses that was loaded again or removed. False means it has to be
+        // made again.
+        virtual bool UpdateUse(LoadedAsset<T>&, const AssetData<T>& /*data*/, AssetID /*used*/, ImportContext&) { return false; }
+
+        virtual void Unload(LoadedAsset<T>& asset, GpuResourceManager& gpu) = 0;
     };
 
     // Whether a type of asset loads as something. Scenes don't: they are read as data instead.
@@ -108,7 +119,7 @@ namespace crimson
     concept LoadableAsset = requires { typename T::Loaded; };
 
     // What the struct of an asset type has to say for AssetManager::RegisterType to take it: what it is called,
-    // what its file holds, how to parse and write that if it holds any, and the types it is made from
+    // what its file holds, and the types it is made from. How its files are parsed and written is its format's.
     template <typename T>
     concept CompleteAssetType =
         requires
@@ -116,11 +127,11 @@ namespace crimson
             typename T::Data;
             { T::Uses } -> std::convertible_to<std::span<const AssetType>>;
         }
-        && std::same_as<decltype(T::Name), const std::string_view> // a constant, as it is the type's identity
-        && (std::is_same_v<typename T::Data, NoAssetData> || requires { T::Parse; T::Write; });
+        && std::same_as<decltype(T::Name), const std::string_view>; // a constant, as it is the type's identity
 
-    // Whether an importer can make the assets of a type: it is made without arguments, and loads what the type says it loads
+    // Whether an importer can make the assets of a type: it is made without arguments, and is the kind of importer the type
+    // needs, one that makes it from data if its files hold any, and one that loads its files if not
     template <typename Importer, typename T>
-    concept ImporterFor = std::derived_from<Importer, AssetImporterBase> && std::default_initializable<Importer>
-        && (!LoadableAsset<T> || std::derived_from<Importer, AssetImporter<T>>);
+    concept ImporterFor = std::default_initializable<Importer>
+        && ((HasAssetData<T> && std::derived_from<Importer, DataImporter<T>>) || (!HasAssetData<T> && std::derived_from<Importer, AssetImporter<T>>));
 }

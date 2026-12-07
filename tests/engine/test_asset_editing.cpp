@@ -10,14 +10,15 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
 #include <crimson/asset_manager/importers/material_asset.hpp>
 #include <crimson/asset_manager/importers/mesh_asset.hpp>
+#include <crimson/asset_manager/importers/mesh_importer.hpp>
 #include <crimson/asset_manager/importers/scene_asset.hpp>
 #include <crimson/asset_manager/importers/shader_asset.hpp>
 #include <crimson/asset_manager/importers/texture_asset.hpp>
@@ -75,13 +76,13 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
     AssetManager assets(Gpu, Temp.Path());
 
     MaterialData data;
-    data.Shader = assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl");
+    data.Shader = assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl");
     data.Settings = { .RenderMode = MaterialRenderMode::Transparent, .Cull = CullMode::Front };
     data.Properties["Single"] = { 0.5f };
     data.Properties["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
-    data.Textures["ColorMap"] = assets.Find<TextureAsset>("image.bmp");
+    data.Textures["ColorMap"] = assets.Database().Find<TextureAsset>("image.bmp");
 
-    const auto parsed = material_data::Parse(material_data::Write(data, assets), assets, "test");
+    const auto parsed = assets.Loader().Parse<MaterialAsset>(assets.Loader().Write<MaterialAsset>(data), "test");
 
     REQUIRE(parsed);
     CHECK(*parsed == data);
@@ -92,23 +93,23 @@ TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset edit
     Temp.Write("image.bmp", MakeImage());
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = material_data::Parse(R"({
+    const auto data = assets.Loader().Parse<MaterialAsset>(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
         "properties": { "Number": 2, "Color": [1, 0, 0, 1], "TooLong": [1, 2, 3, 4, 5] },
         "textures": { "ColorMap": "image.bmp", "Gone": "no/such.bmp" }
-    })", assets, "test");
+    })", "test");
 
     REQUIRE(data);
-    CHECK(data->Shader == assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
+    CHECK(data->Shader == assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
     CHECK(data->Settings == MaterialSettings{});
     CHECK(data->Properties.at("Number") == std::vector{ 2.0f });
     CHECK_FALSE(data->Properties.contains("TooLong"));
-    CHECK(data->Textures.at("ColorMap") == assets.Find<TextureAsset>("image.bmp"));
+    CHECK(data->Textures.at("ColorMap") == assets.Database().Find<TextureAsset>("image.bmp"));
 
     // A texture that isn't there is kept, and written back as it was
     REQUIRE(data->Textures.contains("Gone"));
-    CHECK(assets.IsMissing(data->Textures.at("Gone")));
-    CHECK(material_data::Write(*data, assets).find(R"("Gone": "no/such.bmp")") != std::string::npos);
+    CHECK(assets.Database().IsMissing(data->Textures.at("Gone")));
+    CHECK(assets.Loader().Write<MaterialAsset>(*data).find(R"("Gone": "no/such.bmp")") != std::string::npos);
 }
 
 TEST_CASE_METHOD(Fixture, "A material keeps its references to missing files", "[asset editing]")
@@ -127,11 +128,11 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     // Saved once, for the references to have their guids
     {
         AssetManager assets(Gpu, Temp.Path());
-        texture = assets.Find<TextureAsset>("image.bmp");
-        shader = assets.Find<ShaderAsset>("own.hlsl");
+        texture = assets.Database().Find<TextureAsset>("image.bmp");
+        shader = assets.Database().Find<ShaderAsset>("own.hlsl");
 
-        const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
-        REQUIRE(assets.Save(material, *assets.GetData(material)));
+        const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
+        REQUIRE(assets.Save(material, *assets.Loader().GetData(material)));
     }
 
     const std::string saved = ReadFile(materialFile);
@@ -149,14 +150,14 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     {
         AssetManager assets(Gpu, Temp.Path());
-        const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+        const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
 
-        const MaterialData* data = assets.GetData(material);
+        const MaterialData* data = assets.Loader().GetData(material);
         REQUIRE(data);
         CHECK(data->Shader == shader);
         CHECK(data->Textures.at("ColorMap") == texture);
-        CHECK(assets.IsMissing(shader));
-        CHECK(assets.GetMissing(texture)->Path == "image.bmp");
+        CHECK(assets.Database().IsMissing(shader));
+        CHECK(assets.Database().GetMissing(texture)->Path == "image.bmp");
 
         REQUIRE(assets.Save(material, *data));
         CHECK(ReadFile(materialFile) == saved);
@@ -167,11 +168,11 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     {
         AssetManager assets(Gpu, Temp.Path());
-        const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+        const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
 
-        CHECK(assets.Get(material));
-        CHECK(assets.GetData(material)->Textures.at("ColorMap") == texture);
-        CHECK_FALSE(assets.IsMissing(texture));
+        CHECK(assets.Loader().Get(material));
+        CHECK(assets.Loader().GetData(material)->Textures.at("ColorMap") == texture);
+        CHECK_FALSE(assets.Database().IsMissing(texture));
     }
 }
 
@@ -181,16 +182,16 @@ TEST_CASE_METHOD(Fixture, "A saved reference survives its file being renamed", "
     Temp.Write("mine.mat", kMainMaterial);
     AssetManager assets(Gpu, Temp.Path());
 
-    const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
-    const TextureID texture = assets.Find<TextureAsset>("old.bmp");
+    const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
+    const TextureID texture = assets.Database().Find<TextureAsset>("old.bmp");
 
-    MaterialData data = *assets.GetData(material);
+    MaterialData data = *assets.Loader().GetData(material);
     data.Textures["ColorMap"] = texture;
     REQUIRE(assets.Save(material, data));
 
     REQUIRE(assets.Rename(texture, "folder/new.bmp"));
 
-    const auto read = assets.Read(material);
+    const auto read = assets.Loader().Read(material);
     REQUIRE(read);
     CHECK(read->Textures.at("ColorMap") == texture);
 }
@@ -201,7 +202,7 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
     AssetManager assets(Gpu, Temp.Path());
 
-    const TextureID texture = assets.Find<TextureAsset>("old.bmp");
+    const TextureID texture = assets.Database().Find<TextureAsset>("old.bmp");
 
     SECTION("A reference by path alone")
     {
@@ -213,15 +214,15 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
         CHECK(text.find("old.bmp") == std::string::npos);
 
         AssetManager reopened(Gpu, Temp.Path());
-        const auto read = reopened.Read(reopened.Find<MaterialAsset>("mine.mat"));
+        const auto read = reopened.Loader().Read(reopened.Database().Find<MaterialAsset>("mine.mat"));
         REQUIRE(read);
         CHECK(read->Textures.at("ColorMap") == texture);
     }
 
     SECTION("A reference with an id gets the new path too")
     {
-        const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
-        REQUIRE(assets.Save(material, *assets.GetData(material)));
+        const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
+        REQUIRE(assets.Save(material, *assets.Loader().GetData(material)));
         REQUIRE(ReadFile(file).find("\"old.bmp\"") != std::string::npos);
 
         REQUIRE(assets.Rename(texture, "folder/new.bmp"));
@@ -248,11 +249,11 @@ TEST_CASE_METHOD(Fixture, "Moving a shader updates the materials referencing it"
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "old.hlsl" })");
     AssetManager assets(Gpu, Temp.Path());
 
-    const ShaderID shader = assets.Find<ShaderAsset>("old.hlsl");
+    const ShaderID shader = assets.Database().Find<ShaderAsset>("old.hlsl");
     REQUIRE(assets.Rename(shader, "shaders/new.hlsl"));
 
     AssetManager reopened(Gpu, Temp.Path());
-    const auto read = reopened.Read(reopened.Find<MaterialAsset>("mine.mat"));
+    const auto read = reopened.Loader().Read(reopened.Database().Find<MaterialAsset>("mine.mat"));
     REQUIRE(read);
     CHECK(read->Shader == shader);
 }
@@ -263,13 +264,13 @@ TEST_CASE_METHOD(Fixture, "A renamed folder keeps the references inside it worki
     Temp.Write("sponza/materials/arch.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "sponza/textures/arch.bmp" } })");
     AssetManager assets(Gpu, Temp.Path());
 
-    const TextureID texture = assets.Find<TextureAsset>("sponza/textures/arch.bmp");
+    const TextureID texture = assets.Database().Find<TextureAsset>("sponza/textures/arch.bmp");
 
     fs::rename(Temp.Path() / "sponza", Temp.Path() / "renamed");
     CHECK(assets.Refresh().empty());
 
     AssetManager reopened(Gpu, Temp.Path());
-    const auto read = reopened.Read(reopened.Find<MaterialAsset>("renamed/materials/arch.mat"));
+    const auto read = reopened.Loader().Read(reopened.Database().Find<MaterialAsset>("renamed/materials/arch.mat"));
     REQUIRE(read);
     CHECK(read->Textures.at("ColorMap") == texture);
 }
@@ -280,7 +281,7 @@ TEST_CASE_METHOD(Fixture, "A file moved outside the editor updates the materials
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
     AssetManager assets(Gpu, Temp.Path());
 
-    const TextureID texture = assets.Find<TextureAsset>("old.bmp");
+    const TextureID texture = assets.Database().Find<TextureAsset>("old.bmp");
 
     fs::create_directories(Temp.Path() / "folder");
     fs::rename(image, Temp.Path() / "folder/new.bmp");
@@ -288,7 +289,7 @@ TEST_CASE_METHOD(Fixture, "A file moved outside the editor updates the materials
     CHECK(assets.Refresh().empty());
 
     AssetManager reopened(Gpu, Temp.Path());
-    const auto read = reopened.Read(reopened.Find<MaterialAsset>("mine.mat"));
+    const auto read = reopened.Loader().Read(reopened.Database().Find<MaterialAsset>("mine.mat"));
     REQUIRE(read);
     CHECK(read->Textures.at("ColorMap") == texture);
 }
@@ -307,7 +308,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
         const fs::path broken = Temp.Write("broken.mat", kBroken);
         AssetManager assets(Gpu, Temp.Path());
 
-        REQUIRE(assets.Rename(assets.Find<TextureAsset>("old.bmp"), "new.bmp"));
+        REQUIRE(assets.Rename(assets.Database().Find<TextureAsset>("old.bmp"), "new.bmp"));
 
         CHECK(ReadFile(other) == kOther);
         CHECK(ReadFile(broken) == kBroken);
@@ -322,7 +323,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
         })");
         AssetManager assets(Gpu, Temp.Path());
 
-        REQUIRE(assets.Rename(assets.Find<TextureAsset>("old.bmp"), "new.bmp"));
+        REQUIRE(assets.Rename(assets.Database().Find<TextureAsset>("old.bmp"), "new.bmp"));
 
         const std::string text = ReadFile(file);
         CHECK(text.find("new.bmp") != std::string::npos);
@@ -338,19 +339,19 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
     {
         Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 0.8 }, "textures": { "ColorMap": "old.bmp" } })");
         AssetManager assets(Gpu, Temp.Path());
-        const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+        const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
 
-        REQUIRE(assets.Get(material));
+        REQUIRE(assets.Loader().Get(material));
 
-        MaterialData edited = *assets.GetData(material);
+        MaterialData edited = *assets.Loader().GetData(material);
         edited.Properties["Roughness"] = { 0.2f };
-        REQUIRE(assets.Apply(material, edited) != AssetUpdate::Failed);
+        REQUIRE(assets.Loader().Apply(material, edited) != AssetUpdate::Failed);
 
-        REQUIRE(assets.Rename(assets.Find<TextureAsset>("old.bmp"), "new.bmp"));
+        REQUIRE(assets.Rename(assets.Database().Find<TextureAsset>("old.bmp"), "new.bmp"));
 
-        CHECK(*assets.GetData(material) == edited);
+        CHECK(*assets.Loader().GetData(material) == edited);
 
-        const auto read = assets.Read(material);
+        const auto read = assets.Loader().Read(material);
         REQUIRE(read);
         CHECK(read->Properties.at("Roughness") == std::vector{ 0.8f });
     }
@@ -364,21 +365,21 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
 
     AssetManager assets(Gpu, Temp.Path());
 
-    const MeshID staysId = assets.Find<MeshAsset>("stays.obj");
-    const MeshID movedId = assets.Find<MeshAsset>("moved.obj");
-    const MeshID goneId = assets.Find<MeshAsset>("gone.obj");
+    const MeshID staysId = assets.Database().Find<MeshAsset>("stays.obj");
+    const MeshID movedId = assets.Database().Find<MeshAsset>("moved.obj");
+    const MeshID goneId = assets.Database().Find<MeshAsset>("gone.obj");
 
     SECTION("Nothing, when nothing did")
     {
         CHECK(assets.Refresh().empty());
-        CHECK(assets.Find<MeshAsset>("stays.obj") == staysId);
+        CHECK(assets.Database().Find<MeshAsset>("stays.obj") == staysId);
     }
 
     SECTION("A new file")
     {
         Temp.Write("new/file.obj", kTriangleObj);
         CHECK(assets.Refresh().empty());
-        CHECK(assets.Find<MeshAsset>("new/file.obj"));
+        CHECK(assets.Database().Find<MeshAsset>("new/file.obj"));
     }
 
     SECTION("A file moved with its meta keeps its id")
@@ -388,14 +389,14 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
         fs::rename(fs::path(moved) += ".meta", Temp.Path() / "elsewhere/moved.obj.meta");
 
         CHECK(assets.Refresh().empty());
-        CHECK(assets.Find<MeshAsset>("elsewhere/moved.obj") == movedId);
-        CHECK_FALSE(assets.Find<MeshAsset>("moved.obj"));
-        CHECK(assets.GetInfo(movedId)->Path == "elsewhere/moved.obj");
+        CHECK(assets.Database().Find<MeshAsset>("elsewhere/moved.obj") == movedId);
+        CHECK_FALSE(assets.Database().Find<MeshAsset>("moved.obj"));
+        CHECK(assets.Database().GetInfo(movedId)->Path == "elsewhere/moved.obj");
     }
 
     SECTION("A deleted file is removed, and what it had loaded is freed")
     {
-        REQUIRE(assets.Get(goneId));
+        REQUIRE(assets.Loader().Get(goneId));
         CHECK(Gpu.LiveVertexBuffers == 1);
 
         fs::remove(gone);
@@ -403,8 +404,8 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
         const std::vector<AssetID> removed = assets.Refresh();
 
         CHECK(removed == std::vector<AssetID>{ goneId });
-        CHECK(assets.GetInfo(goneId) == nullptr);
-        CHECK_FALSE(assets.Find<MeshAsset>("gone.obj"));
+        CHECK(assets.Database().GetInfo(goneId) == nullptr);
+        CHECK_FALSE(assets.Database().Find<MeshAsset>("gone.obj"));
         CHECK(Gpu.LiveVertexBuffers == 0);
     }
 
@@ -413,7 +414,7 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
         fs::remove(fs::path(moved) += ".meta");
 
         CHECK(assets.Refresh().empty());
-        CHECK(assets.Find<MeshAsset>("moved.obj") == movedId);
+        CHECK(assets.Database().Find<MeshAsset>("moved.obj") == movedId);
         CHECK(fs::exists(fs::path(moved) += ".meta"));
     }
 
@@ -423,15 +424,15 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
         fs::copy_file(fs::path(moved) += ".meta", Temp.Path() / "copy.obj.meta");
 
         CHECK(assets.Refresh().empty());
-        CHECK(assets.Find<MeshAsset>("copy.obj"));
-        CHECK(assets.Find<MeshAsset>("copy.obj") != movedId);
-        CHECK(assets.Find<MeshAsset>("moved.obj") == movedId);
+        CHECK(assets.Database().Find<MeshAsset>("copy.obj"));
+        CHECK(assets.Database().Find<MeshAsset>("copy.obj") != movedId);
+        CHECK(assets.Database().Find<MeshAsset>("moved.obj") == movedId);
     }
 
     SECTION("Engine assets stay")
     {
         CHECK(assets.Refresh().empty());
-        CHECK(assets.Find<MaterialAsset>("engine/materials/M_Default.mat"));
+        CHECK(assets.Database().Find<MaterialAsset>("engine/materials/M_Default.mat"));
     }
 }
 
@@ -448,38 +449,38 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     AssetManager assets(Gpu, Temp.Path());
 
-    const MaterialID textured = assets.Find<MaterialAsset>("textured.mat");
-    const MaterialID own = assets.Find<MaterialAsset>("own.mat");
+    const MaterialID textured = assets.Database().Find<MaterialAsset>("textured.mat");
+    const MaterialID own = assets.Database().Find<MaterialAsset>("own.mat");
 
-    const MaterialHandle texturedHandle = *assets.Get(textured);
+    const MaterialHandle texturedHandle = *assets.Loader().Get(textured);
     REQUIRE(texturedHandle);
-    REQUIRE(assets.Get(own));
+    REQUIRE(assets.Loader().Get(own));
 
     SECTION("A texture: the slot goes back to the default, and the material keeps the reference")
     {
         REQUIRE(Gpu.Materials.at(texturedHandle.GetRaw()).Textures.contains("ColorMap"));
-        const AssetID texture = assets.FindId("image.bmp");
+        const AssetID texture = assets.Database().FindId("image.bmp");
 
         fs::remove(textureFile);
         assets.Refresh();
 
         CHECK_FALSE(Gpu.Materials.at(texturedHandle.GetRaw()).Textures.contains("ColorMap"));
-        CHECK(*assets.Get(textured) == texturedHandle);
-        CHECK(assets.GetData(textured)->Textures.at("ColorMap") == texture);
-        CHECK(assets.IsMissing(texture));
+        CHECK(*assets.Loader().Get(textured) == texturedHandle);
+        CHECK(assets.Loader().GetData(textured)->Textures.at("ColorMap") == texture);
+        CHECK(assets.Database().IsMissing(texture));
         CHECK(Gpu.LiveTextures == 1); // only the flat normal the shader's empty slot uses
 
         // Back, next to its meta file, it is the same asset again
         Temp.Write("image.bmp", MakeImage());
         assets.Refresh();
-        CHECK_FALSE(assets.IsMissing(texture));
+        CHECK_FALSE(assets.Database().IsMissing(texture));
     }
 
     SECTION("A shader: the material is unloaded before it")
     {
-        CHECK(assets.Delete(assets.Find<ShaderAsset>("own.hlsl")));
+        CHECK(assets.Delete(assets.Database().Find<ShaderAsset>("own.hlsl")));
 
-        CHECK_FALSE(assets.IsLoaded(own));
+        CHECK_FALSE(assets.Loader().IsLoaded(own));
         CHECK(Gpu.LiveMaterials == 1);
         CHECK(Gpu.LiveShaders == 1);
 
@@ -488,7 +489,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         CHECK(std::ranges::find(Gpu.DestroyOrder.begin(), firstShader, "material") != firstShader);
 
         // There is nothing left to load it from, and that isn't a crash
-        CHECK_FALSE(assets.Get(own));
+        CHECK_FALSE(assets.Loader().Get(own));
     }
 }
 
@@ -504,9 +505,9 @@ TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
         REQUIRE(id);
         CHECK(fs::exists(Temp.Path() / "folder/new.mat"));
         CHECK(fs::exists(Temp.Path() / "folder/new.mat.meta"));
-        CHECK(assets.GetInfo(id)->Type.Is<MaterialAsset>());
-        CHECK(assets.Get(id));
-        CHECK(assets.GetData(id)->Shader == assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
+        CHECK(assets.Database().GetInfo(id)->Type.Is<MaterialAsset>());
+        CHECK(assets.Loader().Get(id));
+        CHECK(assets.Loader().GetData(id)->Shader == assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
     }
 
     SECTION("Refuse bad places")
@@ -534,12 +535,12 @@ TEST_CASE_METHOD(Fixture, "New shaders", "[asset editing]")
 
         REQUIRE(id);
         CHECK(fs::exists(Temp.Path() / "folder/new.hlsl.meta"));
-        CHECK(assets.GetInfo(id)->Type.Is<ShaderAsset>());
+        CHECK(assets.Database().GetInfo(id)->Type.Is<ShaderAsset>());
 
-        const ShaderHandle shader = *assets.Get(id);
+        const ShaderHandle shader = *assets.Loader().Get(id);
         REQUIRE(shader);
 
-        const ShaderInterface& shaderInterface = assets.GetShaderInterface(shader);
+        const ShaderInterface& shaderInterface = assets.Loader().GetShaderInterface(shader);
         CHECK(shaderInterface.Properties.contains(PropertyId("Color")));
         CHECK(shaderInterface.Properties.contains(PropertyId("Roughness")));
         CHECK(shaderInterface.Textures.contains(PropertyId("ColorMap")));
@@ -587,7 +588,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
 
     SECTION("A material")
     {
-        const MaterialID id = assets.Find<MaterialAsset>("mine.mat");
+        const MaterialID id = assets.Database().Find<MaterialAsset>("mine.mat");
         CHECK_FALSE(assets.Save(id, MaterialData{}));
         CHECK(errors.Count() == 1);
         CHECK(ReadFile(Temp.Path() / "mine.mat") == materialBefore);
@@ -595,7 +596,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
 
     SECTION("A scene")
     {
-        const SceneID id = assets.Find<SceneAsset>("level.scene");
+        const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
         CHECK_FALSE(assets.Save(id, SceneData{}));
         CHECK(errors.Count() == 1);
         CHECK(ReadFile(Temp.Path() / "level.scene") == sceneBefore);
@@ -606,14 +607,14 @@ TEST_CASE_METHOD(Fixture, "Saving leaves no temporary file", "[asset editing]")
 {
     Temp.Write("mine.mat", kMainMaterial);
     AssetManager assets(Gpu, Temp.Path());
-    const MaterialID id = assets.Find<MaterialAsset>("mine.mat");
+    const MaterialID id = assets.Database().Find<MaterialAsset>("mine.mat");
 
-    MaterialData data = *assets.GetData(id);
+    MaterialData data = *assets.Loader().GetData(id);
     data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
     REQUIRE(assets.Save(id, data));
     CHECK_FALSE(fs::exists(Temp.Path() / "mine.mat.saving"));
-    CHECK(assets.Read(id)->Properties.at("Color") == data.Properties.at("Color"));
+    CHECK(assets.Loader().Read(id)->Properties.at("Color") == data.Properties.at("Color"));
 }
 
 TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editing]")
@@ -621,14 +622,14 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
     Temp.Write("a.obj", kTriangleObj);
     Temp.Write("taken.obj", kTriangleObj);
     AssetManager assets(Gpu, Temp.Path());
-    const MeshID id = assets.Find<MeshAsset>("a.obj");
+    const MeshID id = assets.Database().Find<MeshAsset>("a.obj");
 
     SECTION("To a new folder")
     {
         REQUIRE(assets.Rename(id, "deep/down/b.obj"));
 
-        CHECK(assets.Find<MeshAsset>("deep/down/b.obj") == id);
-        CHECK_FALSE(assets.Find<MeshAsset>("a.obj"));
+        CHECK(assets.Database().Find<MeshAsset>("deep/down/b.obj") == id);
+        CHECK_FALSE(assets.Database().Find<MeshAsset>("a.obj"));
         CHECK(fs::exists(Temp.Path() / "deep/down/b.obj"));
         CHECK(fs::exists(Temp.Path() / "deep/down/b.obj.meta"));
         CHECK_FALSE(fs::exists(Temp.Path() / "a.obj"));
@@ -638,7 +639,7 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
     SECTION("It is the same asset to a new manager")
     {
         REQUIRE(assets.Rename(id, "b.obj"));
-        CHECK(AssetManager(Gpu, Temp.Path()).Find<MeshAsset>("b.obj") == id);
+        CHECK(AssetManager(Gpu, Temp.Path()).Database().Find<MeshAsset>("b.obj") == id);
     }
 
     SECTION("Refuses what would break something")
@@ -648,7 +649,7 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
         CHECK_FALSE(assets.Rename(id, "engine/b.obj"));
         CHECK_FALSE(assets.Rename(id, "../b.obj"));
         CHECK_FALSE(assets.Rename(id, ""));
-        CHECK(assets.Find<MeshAsset>("a.obj") == id);
+        CHECK(assets.Database().Find<MeshAsset>("a.obj") == id);
     }
 }
 
@@ -656,29 +657,29 @@ TEST_CASE_METHOD(Fixture, "Deleting removes the file, its meta and what it loade
 {
     const fs::path file = Temp.Write("a.obj", kTriangleObj);
     AssetManager assets(Gpu, Temp.Path());
-    const MeshID id = assets.Find<MeshAsset>("a.obj");
-    REQUIRE(assets.Get(id));
+    const MeshID id = assets.Database().Find<MeshAsset>("a.obj");
+    REQUIRE(assets.Loader().Get(id));
 
     REQUIRE(assets.Delete(id));
 
     CHECK_FALSE(fs::exists(file));
     CHECK_FALSE(fs::exists(fs::path(file) += ".meta"));
-    CHECK(assets.GetInfo(id) == nullptr);
+    CHECK(assets.Database().GetInfo(id) == nullptr);
     CHECK(Gpu.LiveVertexBuffers == 0);
 }
 
 TEST_CASE_METHOD(Fixture, "Engine assets can't be changed", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
-    const MaterialID id = slot_materials::DefaultMaterial(assets);
+    const MaterialID id = engine_materials::Default(assets.Database());
 
-    REQUIRE(assets.GetInfo(id)->ReadOnly);
-    CHECK(assets.GetFilePath(id).empty());
+    REQUIRE(assets.Database().GetInfo(id)->ReadOnly);
+    CHECK(assets.Database().GetFilePath(id).empty());
     CHECK_FALSE(assets.Rename(id, "mine.mat"));
     CHECK_FALSE(assets.Delete(id));
     CHECK_FALSE(assets.Save(id, MaterialData{}));
-    CHECK(assets.Apply(id, MaterialData{}) == AssetUpdate::Failed);
-    CHECK(assets.GetInfo(id));
+    CHECK(assets.Loader().Apply(id, MaterialData{}) == AssetUpdate::Failed);
+    CHECK(assets.Database().GetInfo(id));
 }
 
 TEST_CASE_METHOD(Fixture, "Applying a material shows it without touching the file", "[asset editing]")
@@ -692,22 +693,22 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 )");
 
     AssetManager assets(Gpu, Temp.Path());
-    const MaterialID id = assets.Find<MaterialAsset>("mine.mat");
-    const MaterialHandle handle = *assets.Get(id);
+    const MaterialID id = assets.Database().Find<MaterialAsset>("mine.mat");
+    const MaterialHandle handle = *assets.Loader().Get(id);
     REQUIRE(handle);
 
     const std::string fileBefore = ReadFile(file);
-    MaterialData data = *assets.GetData(id);
+    MaterialData data = *assets.Loader().GetData(id);
 
     SECTION("Settings and properties keep the handle")
     {
         data.Settings.Cull = CullMode::None;
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
-        CHECK(assets.Apply(id, data) == AssetUpdate::Updated);
-        CHECK(*assets.Get(id) == handle);
+        CHECK(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
+        CHECK(*assets.Loader().Get(id) == handle);
         CHECK(Gpu.Materials.at(handle.GetRaw()).Settings.Cull == CullMode::None);
-        CHECK(*assets.GetData(id) == data);
+        CHECK(*assets.Loader().GetData(id) == data);
         CHECK(ReadFile(file) == fileBefore);
     }
 
@@ -719,31 +720,31 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         for (int i = 0; i < 10; ++i)
         {
             data.Properties["Color"] = { 0.1f * static_cast<float>(i), 0.0f, 0.0f, 1.0f };
-            REQUIRE(assets.Apply(id, data) == AssetUpdate::Updated);
+            REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
         }
 
-        CHECK(*assets.Get(id) == handle);
+        CHECK(*assets.Loader().Get(id) == handle);
         CHECK(Gpu.LiveMaterials == liveMaterials);
         CHECK(std::ranges::count(Gpu.DestroyOrder, "material") == destroyedMaterials);
     }
 
     SECTION("Textures can be set and cleared")
     {
-        data.Textures["ColorMap"] = assets.Find<TextureAsset>("image.bmp");
-        REQUIRE(assets.Apply(id, data) == AssetUpdate::Updated);
+        data.Textures["ColorMap"] = assets.Database().Find<TextureAsset>("image.bmp");
+        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
         CHECK(Gpu.Materials.at(handle.GetRaw()).Textures.contains("ColorMap"));
 
         data.Textures.clear();
-        REQUIRE(assets.Apply(id, data) == AssetUpdate::Updated);
+        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
         CHECK_FALSE(Gpu.Materials.at(handle.GetRaw()).Textures.contains("ColorMap"));
     }
 
     SECTION("Another shader needs a new material")
     {
-        data.Shader = assets.Find<ShaderAsset>("own.hlsl");
+        data.Shader = assets.Database().Find<ShaderAsset>("own.hlsl");
 
-        CHECK(assets.Apply(id, data) == AssetUpdate::Replaced);
-        CHECK(*assets.Get(id) != handle);
+        CHECK(assets.Loader().Apply(id, data) == AssetUpdate::Replaced);
+        CHECK(*assets.Loader().Get(id) != handle);
         CHECK(Gpu.LiveMaterials == 1);
     }
 
@@ -752,19 +753,19 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         Temp.Write("broken.hlsl", "this does not compile");
         assets.Refresh();
 
-        data.Shader = assets.Find<ShaderAsset>("broken.hlsl");
+        data.Shader = assets.Database().Find<ShaderAsset>("broken.hlsl");
 
-        CHECK(assets.Apply(id, data) == AssetUpdate::Failed);
-        CHECK(*assets.Get(id) == handle);
-        CHECK(assets.GetData(id)->Shader == assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
+        CHECK(assets.Loader().Apply(id, data) == AssetUpdate::Failed);
+        CHECK(*assets.Loader().Get(id) == handle);
+        CHECK(assets.Loader().GetData(id)->Shader == assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
     }
 
     SECTION("Reading the file again gets back what was saved")
     {
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
-        REQUIRE(assets.Apply(id, data) == AssetUpdate::Updated);
+        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
 
-        const auto saved = assets.Read(id);
+        const auto saved = assets.Loader().Read(id);
         REQUIRE(saved);
         CHECK(saved->Properties.at("Color") != data.Properties.at("Color"));
     }
@@ -775,7 +776,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         REQUIRE(assets.Save(id, data));
 
         AssetManager reopened(Gpu, Temp.Path());
-        CHECK(reopened.GetData(id)->Properties.at("Color") == data.Properties.at("Color"));
+        CHECK(reopened.Loader().GetData(id)->Properties.at("Color") == data.Properties.at("Color"));
     }
 }
 
@@ -785,9 +786,9 @@ TEST_CASE_METHOD(Fixture, "Reimporting a texture", "[asset editing]")
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
 
     AssetManager assets(Gpu, Temp.Path());
-    const TextureID id = assets.Find<TextureAsset>("image.bmp");
+    const TextureID id = assets.Database().Find<TextureAsset>("image.bmp");
 
-    nlohmann::json settings = assets.GetInfo(id)->Settings;
+    nlohmann::json settings = assets.Database().GetInfo(id)->Settings;
     settings["flipY"] = true;
 
     SECTION("Before it is loaded, only stores the settings")
@@ -795,24 +796,24 @@ TEST_CASE_METHOD(Fixture, "Reimporting a texture", "[asset editing]")
         REQUIRE(assets.Reimport(id, settings));
 
         CHECK(Gpu.LiveTextures == 0);
-        CHECK(assets.GetInfo(id)->Settings.at("flipY") == true);
+        CHECK(assets.Database().GetInfo(id)->Settings.at("flipY") == true);
     }
 
     SECTION("Keeps the settings for next time")
     {
         REQUIRE(assets.Reimport(id, settings));
-        CHECK(AssetManager(Gpu, Temp.Path()).GetInfo(id)->Settings.at("flipY") == true);
+        CHECK(AssetManager(Gpu, Temp.Path()).Database().GetInfo(id)->Settings.at("flipY") == true);
     }
 
     SECTION("While loaded, replaces it for the materials using it")
     {
-        const MaterialHandle material = *assets.Get<MaterialAsset>("mine.mat");
-        const TextureHandle before = *assets.Get(id);
+        const MaterialHandle material = *assets.Loader().Get<MaterialAsset>("mine.mat");
+        const TextureHandle before = *assets.Loader().Get(id);
         REQUIRE(Gpu.Materials.at(material.GetRaw()).Textures.at("ColorMap") == before);
 
         REQUIRE(assets.Reimport(id, settings));
 
-        const TextureHandle after = *assets.Get(id);
+        const TextureHandle after = *assets.Loader().Get(id);
         CHECK(after != before);
         CHECK(Gpu.LiveTextures == 2); // with the flat normal the shader's empty slot uses
         CHECK(Gpu.Materials.at(material.GetRaw()).Textures.at("ColorMap") == after);
@@ -821,11 +822,11 @@ TEST_CASE_METHOD(Fixture, "Reimporting a texture", "[asset editing]")
 
     SECTION("A file that can no longer be read keeps the old one")
     {
-        const TextureHandle before = *assets.Get(id);
+        const TextureHandle before = *assets.Loader().Get(id);
         Temp.Write("image.bmp", "not an image");
 
         CHECK_FALSE(assets.Reimport(id, settings));
-        CHECK(*assets.Get(id) == before);
+        CHECK(*assets.Loader().Get(id) == before);
     }
 }
 
@@ -833,11 +834,11 @@ TEST_CASE_METHOD(Fixture, "Mipmaps follow the setting", "[asset editing]")
 {
     Temp.Write("image.bmp", MakeImage());
     AssetManager assets(Gpu, Temp.Path());
-    const TextureID id = assets.Find<TextureAsset>("image.bmp");
+    const TextureID id = assets.Database().Find<TextureAsset>("image.bmp");
 
     // New textures get them by default, and a 1x1 image can only have one level
-    CHECK(assets.GetInfo(id)->Settings.at("generateMips") == true);
-    REQUIRE(assets.Get(id));
+    CHECK(assets.Database().GetInfo(id)->Settings.at("generateMips") == true);
+    REQUIRE(assets.Loader().Get(id));
     CHECK(Gpu.LastTextureInfo.MipLevels == 1);
 }
 
@@ -865,8 +866,8 @@ float4 PSMain() : SV_Target { return Amount * Other * Bumps.Sample(LinearWrap, f
 
     {
         AssetManager assets(gpu, temp.Path());
-        const MaterialID id = assets.Find<MaterialAsset>("mine.mat");
-        const MaterialHandle handle = *assets.Get(id);
+        const MaterialID id = assets.Database().Find<MaterialAsset>("mine.mat");
+        const MaterialHandle handle = *assets.Loader().Get(id);
         REQUIRE(handle);
 
         const auto propertyOf = [&](const char* name)
@@ -887,21 +888,21 @@ float4 PSMain() : SV_Target { return Amount * Other * Bumps.Sample(LinearWrap, f
 
         SECTION("Assigning a texture and clearing it again goes back to the flat normal")
         {
-            MaterialData data = *assets.GetData(id);
-            data.Textures["Bumps"] = assets.Find<TextureAsset>("image.bmp");
-            REQUIRE(assets.Apply(id, data) == AssetUpdate::Updated);
+            MaterialData data = *assets.Loader().GetData(id);
+            data.Textures["Bumps"] = assets.Database().Find<TextureAsset>("image.bmp");
+            REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
             CHECK(gpu.Materials.at(handle.GetRaw()).Textures.at("Bumps") != flatNormal);
 
             data.Textures.clear();
-            REQUIRE(assets.Apply(id, data) == AssetUpdate::Updated);
+            REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
             CHECK(gpu.Materials.at(handle.GetRaw()).Textures.at("Bumps") == flatNormal);
         }
 
         SECTION("Removing a property from the data goes back to its default")
         {
-            MaterialData data = *assets.GetData(id);
+            MaterialData data = *assets.Loader().GetData(id);
             data.Properties.erase("Other");
-            REQUIRE(assets.Apply(id, data) == AssetUpdate::Updated);
+            REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
             CHECK(propertyOf("Other") == 0.75f);
         }
     }
@@ -942,17 +943,17 @@ TEST_CASE_METHOD(Fixture, "Changed shaders are reloaded along with their materia
     {
         AssetManager assets(Gpu, Temp.Path());
 
-        const ShaderID shader = assets.Find<ShaderAsset>("mine.hlsl");
-        const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+        const ShaderID shader = assets.Database().Find<ShaderAsset>("mine.hlsl");
+        const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
 
-        const MaterialHandle before = *assets.Get(material);
-        const ShaderHandle shaderBefore = *assets.Get(shader);
+        const MaterialHandle before = *assets.Loader().Get(material);
+        const ShaderHandle shaderBefore = *assets.Loader().Get(shader);
         REQUIRE(before);
 
         SECTION("Nothing changed, nothing happens")
         {
-            CHECK(assets.ReloadChanged().empty());
-            CHECK(*assets.Get(material) == before);
+            CHECK(assets.Loader().ReloadChanged().empty());
+            CHECK(*assets.Loader().Get(material) == before);
         }
 
         SECTION("Editing the shader recreates its materials, keeping their values")
@@ -960,17 +961,17 @@ TEST_CASE_METHOD(Fixture, "Changed shaders are reloaded along with their materia
             Temp.Write("mine.hlsl", std::string(kShaderHeader) + "    float Extra; // @default 3\n" + std::string(kShaderFooter));
             Touch(shaderFile);
 
-            const std::vector<AssetID> reloaded = assets.ReloadChanged();
+            const std::vector<AssetID> reloaded = assets.Loader().ReloadChanged();
             CHECK(reloaded.size() == 2);
             CHECK(Contains(reloaded, shader));
             CHECK(Contains(reloaded, material));
 
-            const ShaderHandle shaderAfter = *assets.Get(shader);
-            const MaterialHandle after = *assets.Get(material);
+            const ShaderHandle shaderAfter = *assets.Loader().Get(shader);
+            const MaterialHandle after = *assets.Loader().Get(material);
             CHECK(shaderAfter != shaderBefore);
             CHECK(after != before);
             CHECK(Gpu.Materials.at(after.GetRaw()).Shader == shaderAfter);
-            CHECK(assets.GetShaderInterface(shaderAfter).Properties.contains(PropertyId("Extra")));
+            CHECK(assets.Loader().GetShaderInterface(shaderAfter).Properties.contains(PropertyId("Extra")));
             CHECK(Gpu.ShadersFreedWhileUsed == 0);
             CHECK(Gpu.LiveShaders == 1);
             CHECK(Gpu.LiveMaterials == 1);
@@ -980,19 +981,19 @@ TEST_CASE_METHOD(Fixture, "Changed shaders are reloaded along with their materia
             std::memcpy(&value, amount.data(), sizeof(float));
             CHECK(value == 0.5f);
 
-            CHECK(assets.ReloadChanged().empty());
+            CHECK(assets.Loader().ReloadChanged().empty());
         }
 
         SECTION("Unsaved material edits survive it")
         {
-            MaterialData data = *assets.GetData(material);
+            MaterialData data = *assets.Loader().GetData(material);
             data.Properties["Amount"] = { 0.125f };
-            REQUIRE(assets.Apply(material, data) == AssetUpdate::Updated);
+            REQUIRE(assets.Loader().Apply(material, data) == AssetUpdate::Updated);
 
             Touch(shaderFile);
-            REQUIRE_FALSE(assets.ReloadChanged().empty());
+            REQUIRE_FALSE(assets.Loader().ReloadChanged().empty());
 
-            CHECK(assets.GetData(material)->Properties.at("Amount") == std::vector{ 0.125f });
+            CHECK(assets.Loader().GetData(material)->Properties.at("Amount") == std::vector{ 0.125f });
         }
 
         SECTION("Editing a file it includes counts too")
@@ -1000,7 +1001,7 @@ TEST_CASE_METHOD(Fixture, "Changed shaders are reloaded along with their materia
             Temp.Write("helper.hlsli", "#define HELPER_VALUE 2.0\n");
             Touch(helperFile);
 
-            CHECK(Contains(assets.ReloadChanged(), shader));
+            CHECK(Contains(assets.Loader().ReloadChanged(), shader));
         }
 
         SECTION("A broken edit keeps the old version, and fixing it reloads")
@@ -1008,17 +1009,17 @@ TEST_CASE_METHOD(Fixture, "Changed shaders are reloaded along with their materia
             Temp.Write("mine.hlsl", "this does not compile");
             Touch(shaderFile);
 
-            CHECK(assets.ReloadChanged().empty());
-            CHECK(*assets.Get(shader) == shaderBefore);
-            CHECK(*assets.Get(material) == before);
+            CHECK(assets.Loader().ReloadChanged().empty());
+            CHECK(*assets.Loader().Get(shader) == shaderBefore);
+            CHECK(*assets.Loader().Get(material) == before);
 
             // Not tried again until it changes again
-            CHECK(assets.ReloadChanged().empty());
+            CHECK(assets.Loader().ReloadChanged().empty());
 
             Temp.Write("mine.hlsl", std::string(kShaderHeader) + std::string(kShaderFooter));
             Touch(shaderFile, std::chrono::seconds(4));
 
-            CHECK(Contains(assets.ReloadChanged(), material));
+            CHECK(Contains(assets.Loader().ReloadChanged(), material));
         }
     }
 
@@ -1032,15 +1033,15 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to load works once it is fixed",
     Temp.Write("mine.mat", R"({ "shader": "mine.hlsl" })");
 
     AssetManager assets(Gpu, Temp.Path());
-    const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+    const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
 
-    REQUIRE_FALSE(assets.Get(material));
+    REQUIRE_FALSE(assets.Loader().Get(material));
 
     Temp.Write("mine.hlsl", std::string(kShaderHeader) + std::string(kShaderFooter));
     Touch(shaderFile);
 
-    CHECK(Contains(assets.ReloadChanged(), assets.Find<ShaderAsset>("mine.hlsl")));
-    CHECK(assets.Get(material));
+    CHECK(Contains(assets.Loader().ReloadChanged(), assets.Database().Find<ShaderAsset>("mine.hlsl")));
+    CHECK(assets.Loader().Get(material));
 }
 
 namespace
@@ -1065,6 +1066,13 @@ d 0.5
 map_Kd textures/gone.bmp
 )";
 
+    // The material an import of the mesh made for one of its slots
+    MaterialID Companion(const AssetManager& assets, MeshID mesh, std::string_view slot)
+    {
+        const AssetInfo* info = assets.Database().GetInfo(mesh);
+        return info ? assets.Database().As<MaterialAsset>(info->Companion(slot)) : MaterialID{};
+    }
+
     struct SlotFixture : Fixture
     {
         SlotFixture()
@@ -1082,23 +1090,32 @@ map_Kd textures/gone.bmp
     };
 }
 
-TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asset editing]")
+TEST_CASE_METHOD(SlotFixture, "Importing an .obj makes a material for each material of its .mtl", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
-    const MeshID mesh = assets.Find<MeshAsset>("model/model.obj");
+    const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
 
-    const SlotMaterials result = slot_materials::Create(assets, mesh);
-    CHECK(result.Created.size() == 3);
-    CHECK(result.Kept == 0);
+    for (const char* slot : { "textured", "plain", "glass" })
+    {
+        const AssetID companion = Companion(assets, mesh, slot);
+        REQUIRE(companion);
+        CHECK(assets.Database().GetInfo(companion)->Path == std::string("model/materials/") + slot + ".mat");
+    }
 
-    const AssetID color = assets.FindId("model/textures/color.bmp");
-    const AssetID normal = assets.FindId("model/textures/color_ddn.bmp");
+    // Kept in the mesh's meta, to be found again by name
+    const std::optional<AssetInfo> written = meta::Read(meta::PathFor(Temp.Path() / "model/model.obj"), AssetType::Of<MeshAsset>());
+    REQUIRE(written);
+    CHECK(written->Companions.size() == 3);
+    CHECK(written->Companion("plain") == AssetID(Companion(assets, mesh, "plain")));
+
+    const AssetID color = assets.Database().FindId("model/textures/color.bmp");
+    const AssetID normal = assets.Database().FindId("model/textures/color_ddn.bmp");
 
     SECTION("Textures, without the gray an exporter puts next to them")
     {
-        const MaterialData* textured = assets.GetData(slot_materials::Find(assets, mesh, "textured"));
+        const MaterialData* textured = assets.Loader().GetData(Companion(assets, mesh, "textured"));
         REQUIRE(textured);
-        CHECK(textured->Shader == assets.FindId("engine/shaders/S_Lit.hlsl"));
+        CHECK(textured->Shader == assets.Database().FindId("engine/shaders/S_Lit.hlsl"));
         CHECK(textured->Settings.RenderMode == MaterialRenderMode::Opaque);
         CHECK(textured->Textures.at("ColorMap") == color);
         CHECK(textured->Textures.at("NormalMap") == normal);
@@ -1106,13 +1123,13 @@ TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asse
         CHECK(textured->Properties.at("Roughness").at(0) == Catch::Approx(1.0f - std::sqrt(7.843137f / 1000.0f)));
 
         // A normal map holds directions, a color map colors
-        CHECK_FALSE(assets.GetInfo(normal)->Settings.value("srgb", true));
-        CHECK(assets.GetInfo(color)->Settings.value("srgb", true));
+        CHECK_FALSE(assets.Database().GetInfo(normal)->Settings.value("srgb", true));
+        CHECK(assets.Database().GetInfo(color)->Settings.value("srgb", true));
     }
 
     SECTION("Values only")
     {
-        const MaterialData* plain = assets.GetData(slot_materials::Find(assets, mesh, "plain"));
+        const MaterialData* plain = assets.Loader().GetData(Companion(assets, mesh, "plain"));
         REQUIRE(plain);
         CHECK(plain->Textures.empty());
         CHECK(plain->Properties.at("Color") == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
@@ -1125,7 +1142,7 @@ TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asse
 
     SECTION("See-through, and a texture that isn't there is only left out")
     {
-        const MaterialData* glass = assets.GetData(slot_materials::Find(assets, mesh, "glass"));
+        const MaterialData* glass = assets.Loader().GetData(Companion(assets, mesh, "glass"));
         REQUIRE(glass);
         CHECK(glass->Settings.RenderMode == MaterialRenderMode::Transparent);
         CHECK(glass->Properties.at("Color").at(3) == 0.5f);
@@ -1133,39 +1150,55 @@ TEST_CASE_METHOD(SlotFixture, "An .obj's .mtl gives its slots materials", "[asse
     }
 }
 
-TEST_CASE_METHOD(SlotFixture, "Making slot materials again changes nothing", "[asset editing]")
+TEST_CASE_METHOD(SlotFixture, "Reimporting keeps edited companions and doesn't make deleted ones again", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
-    const MeshID mesh = assets.Find<MeshAsset>("model/model.obj");
-
-    REQUIRE(slot_materials::Create(assets, mesh).Created.size() == 3);
-    const std::string textured = ReadMaterial("textured");
+    const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
     const std::string normalMeta = ReadFile(meta::PathFor(Temp.Path() / "model/textures/color_ddn.bmp"));
+    const AssetID plain = Companion(assets, mesh, "plain");
+    REQUIRE(plain);
 
-    const SlotMaterials again = slot_materials::Create(assets, mesh);
-    CHECK(again.Created.empty());
-    CHECK(again.Kept == 3);
-    CHECK(ReadMaterial("textured") == textured);
+    Temp.Write("model/materials/textured.mat", kMainMaterial);
+    REQUIRE(assets.Delete(plain));
+
+    Temp.Write("model/model.mtl", std::string(kSlotsMtl) + "\nnewmtl wood\nKd 0 1 0\n");
+    REQUIRE(assets.Reimport(mesh, assets.Database().GetInfo(mesh)->Settings));
+
+    CHECK(ReadMaterial("textured") == kMainMaterial);
+    CHECK_FALSE(fs::exists(Temp.Path() / "model/materials/plain.mat"));
+    CHECK(fs::exists(Temp.Path() / "model/materials/wood.mat"));
     CHECK(ReadFile(meta::PathFor(Temp.Path() / "model/textures/color_ddn.bmp")) == normalMeta);
+
+    // The deleted one stays recorded, which is what keeps it from being made again
+    const AssetInfo* info = assets.Database().GetInfo(mesh);
+    CHECK(info->Companions.size() == 4);
+    CHECK(info->Companion("plain") == plain);
+    CHECK_FALSE(assets.Database().GetInfo(plain));
+    CHECK(assets.Database().GetInfo(info->Companion("wood"))->Path == "model/materials/wood.mat");
 }
 
-TEST_CASE_METHOD(SlotFixture, "A slot material that is there already is never replaced", "[asset editing]")
+TEST_CASE_METHOD(SlotFixture, "A file at a companion's path is adopted, not overwritten", "[asset editing]")
 {
     Temp.Write("model/materials/plain.mat", kMainMaterial);
     AssetManager assets(Gpu, Temp.Path());
+    const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
 
-    const SlotMaterials result = slot_materials::Create(assets, assets.Find<MeshAsset>("model/model.obj"));
-    CHECK(result.Created.size() == 2);
-    CHECK(result.Kept == 1);
     CHECK(ReadMaterial("plain") == kMainMaterial);
+    CHECK(AssetID(Companion(assets, mesh, "plain")) == assets.Database().FindId("model/materials/plain.mat"));
+    CHECK(assets.Database().GetInfo(mesh)->Companions.size() == 3);
 }
 
-TEST_CASE_METHOD(Fixture, "Only a project's .obj can get slot materials", "[asset editing]")
+TEST_CASE_METHOD(Fixture, "Engine meshes have no companions", "[asset editing]")
 {
     AssetManager assets(Gpu, Temp.Path());
 
-    CHECK(slot_materials::Create(assets, assets.Find<MeshAsset>("engine/meshes/SM_Cube.obj")).Created.empty());
-    CHECK(slot_materials::Create(assets, {}).Created.empty());
+    const AssetID cube = assets.Database().FindId("engine/meshes/SM_Cube.obj");
+    REQUIRE(cube);
+    CHECK(assets.Database().GetInfo(cube)->Companions.empty());
+    CHECK(MeshImporter().Companions(*assets.Database().Source(cube), assets.Loader()).empty());
+
+    for (const AssetInfo* info : assets.Database().ListAll())
+        CHECK_FALSE(info->Path.starts_with("engine/meshes/materials/"));
 }
 
 TEST_CASE_METHOD(Fixture, "A missing reference keeps the type it was read as", "[asset editing]")
@@ -1174,24 +1207,24 @@ TEST_CASE_METHOD(Fixture, "A missing reference keeps the type it was read as", "
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp", "NormalMap": "no/such.bmp" } })");
     AssetManager assets(Gpu, Temp.Path());
 
-    const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
-    const TextureID gone = assets.GetData(material)->Textures.at("NormalMap");
+    const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
+    const TextureID gone = assets.Loader().GetData(material)->Textures.at("NormalMap");
 
-    CHECK(assets.IsMissing(gone));
-    CHECK(assets.As<TextureAsset>(gone) == gone);
-    CHECK_FALSE(assets.As<MeshAsset>(gone));
+    CHECK(assets.Database().IsMissing(gone));
+    CHECK(assets.Database().As<TextureAsset>(gone) == gone);
+    CHECK_FALSE(assets.Database().As<MeshAsset>(gone));
 
     SECTION("And so does one whose file went away")
     {
-        const TextureID texture = assets.Find<TextureAsset>("image.bmp");
-        REQUIRE(assets.Get(material));
+        const TextureID texture = assets.Database().Find<TextureAsset>("image.bmp");
+        REQUIRE(assets.Loader().Get(material));
 
         fs::remove(textureFile);
         assets.Refresh();
 
-        CHECK(assets.IsMissing(texture));
-        CHECK(assets.As<TextureAsset>(texture) == texture);
-        CHECK(assets.GetData(material)->Textures.at("ColorMap") == texture);
+        CHECK(assets.Database().IsMissing(texture));
+        CHECK(assets.Database().As<TextureAsset>(texture) == texture);
+        CHECK(assets.Loader().GetData(material)->Textures.at("ColorMap") == texture);
     }
 }
 
@@ -1201,7 +1234,7 @@ TEST_CASE_METHOD(Fixture, "A reference to an asset of the wrong type is dropped"
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "other.mat" } })");
     AssetManager assets(Gpu, Temp.Path());
 
-    const MaterialData* data = assets.GetData(assets.Find<MaterialAsset>("mine.mat"));
+    const MaterialData* data = assets.Loader().GetData(assets.Database().Find<MaterialAsset>("mine.mat"));
     REQUIRE(data);
     CHECK(data->Textures.empty());
 }
@@ -1222,37 +1255,37 @@ TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a
 
     {
         AssetManager assets(Gpu, Temp.Path());
-        const MaterialID id = assets.Find<MaterialAsset>("leaves.mat");
+        const MaterialID id = assets.Database().Find<MaterialAsset>("leaves.mat");
 
-        const MaterialHandle material = *assets.Get(id);
+        const MaterialHandle material = *assets.Loader().Get(id);
         REQUIRE(material);
-        CHECK(assets.GetData(id)->Settings.RenderMode == MaterialRenderMode::Cutout);
+        CHECK(assets.Loader().GetData(id)->Settings.RenderMode == MaterialRenderMode::Cutout);
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.3f);
 
         SECTION("It is written back as a cutout")
         {
-            CHECK(material_data::Write(*assets.GetData(id), assets).find(R"("renderMode": "cutout")") != std::string::npos);
+            CHECK(assets.Loader().Write<MaterialAsset>(*assets.Loader().GetData(id)).find(R"("renderMode": "cutout")") != std::string::npos);
         }
 
         SECTION("As an opaque one it doesn't cut, and as a cutout again it does")
         {
-            MaterialData data = *assets.GetData(id);
+            MaterialData data = *assets.Loader().GetData(id);
             data.Settings.RenderMode = MaterialRenderMode::Opaque;
 
-            CHECK(assets.Apply(id, data) == AssetUpdate::Updated);
+            CHECK(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
             CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.0f);
 
             data.Settings.RenderMode = MaterialRenderMode::Cutout;
-            CHECK(assets.Apply(id, data) == AssetUpdate::Updated);
+            CHECK(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
             CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.3f);
         }
 
         SECTION("A dragged slider reaches the shader")
         {
-            MaterialData data = *assets.GetData(id);
+            MaterialData data = *assets.Loader().GetData(id);
             data.Properties["AlphaCutoff"] = { 0.7f };
 
-            CHECK(assets.Apply(id, data) == AssetUpdate::Updated);
+            CHECK(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
             CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.7f);
         }
     }
@@ -1265,8 +1298,8 @@ TEST_CASE_METHOD(Fixture, "An opaque material on S_Lit cuts nothing, whatever it
     Temp.Write("solid.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "AlphaCutoff": 0.9 } })");
     AssetManager assets(Gpu, Temp.Path());
 
-    const MaterialID id = assets.Find<MaterialAsset>("solid.mat");
-    const MaterialHandle material = *assets.Get(id);
+    const MaterialID id = assets.Database().Find<MaterialAsset>("solid.mat");
+    const MaterialHandle material = *assets.Loader().Get(id);
     REQUIRE(material);
 
     CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.0f);
@@ -1278,11 +1311,11 @@ TEST_CASE_METHOD(SlotFixture, "An .mtl alpha mask makes a cutout material", "[as
     Temp.Write("model/model.obj", std::string(kSlotsObj) + "usemtl leaves\nf 1 2 3\n");
     AssetManager assets(Gpu, Temp.Path());
 
-    const MeshID mesh = assets.Find<MeshAsset>("model/model.obj");
-    REQUIRE(slot_materials::Create(assets, mesh).Created.size() == 4);
+    const MeshID mesh = assets.Database().Find<MeshAsset>("model/model.obj");
+    REQUIRE(assets.Database().GetInfo(mesh)->Companions.size() == 4);
 
-    CHECK(assets.GetData(slot_materials::Find(assets, mesh, "leaves"))->Settings.RenderMode == MaterialRenderMode::Cutout);
-    CHECK(assets.GetData(slot_materials::Find(assets, mesh, "plain"))->Settings.RenderMode == MaterialRenderMode::Opaque);
+    CHECK(assets.Loader().GetData(Companion(assets, mesh, "leaves"))->Settings.RenderMode == MaterialRenderMode::Cutout);
+    CHECK(assets.Loader().GetData(Companion(assets, mesh, "plain"))->Settings.RenderMode == MaterialRenderMode::Opaque);
 }
 
 TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds by path", "[asset editing]")
@@ -1291,19 +1324,19 @@ TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds 
     Temp.Write("image.bmp", MakeImage());
     AssetManager assets(Gpu, Temp.Path());
 
-    const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
-    const TextureID texture = assets.Find<TextureAsset>("image.bmp");
+    const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
+    const TextureID texture = assets.Database().Find<TextureAsset>("image.bmp");
     REQUIRE(material);
     REQUIRE(texture);
 
-    REQUIRE(assets.Get(material));
+    REQUIRE(assets.Loader().Get(material));
 
     const std::string text = ReadFile(file);
     CHECK_THAT(text, Catch::Matchers::ContainsSubstring(texture.ToString()));
-    CHECK_THAT(text, Catch::Matchers::ContainsSubstring(assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl").ToString()));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring(assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl").ToString()));
 
-    const auto data = assets.GetData(material);
-    const auto read = assets.Read(material);
+    const auto data = assets.Loader().GetData(material);
+    const auto read = assets.Loader().Read(material);
     REQUIRE(data);
     REQUIRE(read);
     CHECK(*data == *read);
@@ -1313,7 +1346,7 @@ TEST_CASE_METHOD(Fixture, "A material's unreadable or stale guid warns once and 
 {
     Temp.Write("image.bmp", MakeImage());
     AssetManager assets(Gpu, Temp.Path());
-    const TextureID texture = assets.Find<TextureAsset>("image.bmp");
+    const TextureID texture = assets.Database().Find<TextureAsset>("image.bmp");
     REQUIRE(texture);
 
     std::string guid;
@@ -1334,12 +1367,12 @@ TEST_CASE_METHOD(Fixture, "A material's unreadable or stale guid warns once and 
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": { "guid": ")" + guid + R"(", "path": "image.bmp" } } })");
     assets.Refresh();
 
-    const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+    const MaterialID material = assets.Database().Find<MaterialAsset>("mine.mat");
     REQUIRE(material);
 
     const LogCounter warnings(LogLevel::Warn, warning);
-    REQUIRE(assets.Get(material));
-    const auto read = assets.Read(material);
+    REQUIRE(assets.Loader().Get(material));
+    const auto read = assets.Loader().Read(material);
 
     REQUIRE(read);
     CHECK(warnings.Count() == 1);
@@ -1355,7 +1388,7 @@ TEST_CASE_METHOD(Fixture, "A material's reference to a missing file is left as i
     AssetManager assets(Gpu, Temp.Path());
 
     const std::string before = ReadFile(file);
-    assets.Get(assets.Find<MaterialAsset>("mine.mat"));
+    assets.Loader().Get(assets.Database().Find<MaterialAsset>("mine.mat"));
     CHECK(ReadFile(file) == before);
 }
 
@@ -1368,8 +1401,8 @@ TEST_CASE_METHOD(Fixture, "A reference that was path-only survives a move while 
 
     {
         AssetManager first(Gpu, Temp.Path());
-        texture = first.Find<TextureAsset>("old.bmp");
-        REQUIRE(first.Get(first.Find<MaterialAsset>("mine.mat")));
+        texture = first.Database().Find<TextureAsset>("old.bmp");
+        REQUIRE(first.Loader().Get(first.Database().Find<MaterialAsset>("mine.mat")));
     }
 
     fs::create_directories(Temp.Path() / "folder");
@@ -1377,8 +1410,8 @@ TEST_CASE_METHOD(Fixture, "A reference that was path-only survives a move while 
     fs::rename(meta::PathFor(image), meta::PathFor(Temp.Path() / "folder/new.bmp"));
 
     const AssetManager second(Gpu, Temp.Path());
-    const auto read = second.Read(second.Find<MaterialAsset>("mine.mat"));
+    const auto read = second.Loader().Read(second.Database().Find<MaterialAsset>("mine.mat"));
     REQUIRE(read);
     CHECK(read->Textures.at("ColorMap") == texture);
-    CHECK_FALSE(second.IsMissing(read->Textures.at("ColorMap")));
+    CHECK_FALSE(second.Database().IsMissing(read->Textures.at("ColorMap")));
 }

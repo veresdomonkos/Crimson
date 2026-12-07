@@ -9,16 +9,10 @@
 
 namespace crimson
 {
-    std::span<const std::string_view> TextureImporter::Extensions() const
-    {
-        static constexpr std::string_view exts[] = { ".png", ".jpg", ".jpeg", ".tga", ".bmp" };
-        return exts;
-    }
-
-    nlohmann::json TextureImporter::DefaultSettings() const
-    {
-        return { { "srgb", true }, { "generateMips", true }, { "flipY", false } };
-    }
+    const FileFormat kTextureFormat{
+        .Extensions = { ".png", ".jpg", ".jpeg", ".tga", ".bmp" },
+        .DefaultSettings = { { "srgb", true }, { "generateMips", true }, { "flipY", false } }
+    };
 
     TextureHandle CreateTextureFromMemory(GpuResourceManager& gpu, std::span<const std::byte> file, const TextureLoadOptions& options)
     {

@@ -32,6 +32,23 @@ namespace crimson::meta
             m.Type = importerType;
             m.ImporterVersion = j.value("importerVersion", 1u);
             m.Settings = j.value("settings", nlohmann::json::object());
+
+            // A malformed entry is skipped rather than thrown on, as that would make the whole meta corrupt and give the file a new id
+            if (const auto companions = j.find("companions"); companions != j.end() && companions->is_array())
+            {
+                for (const nlohmann::json& entry : *companions)
+                {
+                    try
+                    {
+                        m.Companions.push_back({ entry.at("name").get<std::string>(), AssetID::FromString(entry.at("guid").get<std::string>()) });
+                    }
+                    catch (const std::exception&)
+                    {
+                        LOG_WARN("[Assets] Skipped a companion in {} that has no name or no valid guid", metaPath.string());
+                    }
+                }
+            }
+
             return m;
         }
         catch (const std::exception& e)
@@ -48,6 +65,14 @@ namespace crimson::meta
         j["type"] = std::string(m.Type.Name());
         j["importerVersion"]= m.ImporterVersion;
         j["settings"] = m.Settings;
+
+        // Only when there are some, so every other meta stays as it was
+        if (!m.Companions.empty())
+        {
+            j["companions"] = nlohmann::json::array();
+            for (const AssetCompanion& companion : m.Companions)
+                j["companions"].push_back({ { "name", companion.Name }, { "guid", companion.Id.ToString() } });
+        }
 
         return WriteFileSafely(metaPath, j.dump(2));
     }

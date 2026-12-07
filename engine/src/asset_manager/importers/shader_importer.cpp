@@ -1,6 +1,5 @@
 #include "crimson/asset_manager/importers/shader_importer.hpp"
 
-#include "crimson/asset_manager/asset_manager.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/renderer/shader_compiler.hpp"
 
@@ -71,21 +70,8 @@ float4 PSMain(VertexOutput input) : SV_Target
 }
 )";
 
-    std::span<const std::string_view> ShaderImporter::Extensions() const
-    {
-        static constexpr std::string_view exts[] = { ".hlsl" };
-        return exts;
-    }
-
-    nlohmann::json ShaderImporter::DefaultSettings() const
-    {
-        return nlohmann::json::object();
-    }
-
-    std::optional<std::string> ShaderImporter::NewFile(const AssetManager&) const
-    {
-        return std::string(kNewShaderSource);
-    }
+    // .hlsl files, and a new one starts as kNewShaderSource
+    const FileFormat kShaderFormat{ .Extensions = { ".hlsl" }, .NewFile = kNewShaderSource };
 
     std::optional<ShaderHandle> ShaderImporter::Load(const AssetSource& source, ImportContext& ctx)
     {
