@@ -13,7 +13,7 @@ namespace crimson::project_settings
             return settings;
 
         if (const auto scene = section.find("mainScene"); scene != section.end())
-            settings.MainScene = ReadAssetRef<SceneAsset>(assets, nlohmann::json(*scene), "project.crimson main scene");
+            settings.MainScene = ReadAssetRef<SceneAsset>(assets, *scene, "project.crimson main scene");
 
         return settings;
     }

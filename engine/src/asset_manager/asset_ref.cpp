@@ -10,14 +10,13 @@
 namespace crimson
 {
     // The guid a reference was written with, whether its asset exists or not
-    template <typename Json>
-    static AssetID ReadGuid(const Json& ref)
+    static AssetID ReadGuid(const nlohmann::ordered_json& ref)
     {
         if (ref.contains("guid") && ref["guid"].is_string())
         {
             try
             {
-                return AssetID::FromString(ref["guid"].template get<std::string>());
+                return AssetID::FromString(ref["guid"].get<std::string>());
             }
             catch (const std::exception&) {}
         }
@@ -26,26 +25,23 @@ namespace crimson
     }
 
     // The asset a reference's guid names, if it still exists
-    template <typename Json>
-    static AssetID ReadGuid(const AssetManager& assets, const Json& ref)
+    static AssetID ReadGuid(const AssetManager& assets, const nlohmann::ordered_json& ref)
     {
         const AssetID id = assets.Redirect(ReadGuid(ref));
         return id && assets.GetInfo(id) ? id : AssetID{};
     }
 
     // A string reference is its own path, an object's is its "path"
-    template <typename Json>
-    static std::string RefPath(const Json& ref)
+    static std::string RefPath(const nlohmann::ordered_json& ref)
     {
         if (ref.is_string())
-            return ref.template get<std::string>();
+            return ref.get<std::string>();
 
-        return ref.is_object() && ref.contains("path") && ref["path"].is_string() ? ref["path"].template get<std::string>() : std::string();
+        return ref.is_object() && ref.contains("path") && ref["path"].is_string() ? ref["path"].get<std::string>() : std::string();
     }
 
     // A guid that is there, but isn't one
-    template <typename Json>
-    static bool HasBadGuid(const Json& ref)
+    static bool HasBadGuid(const nlohmann::ordered_json& ref)
     {
         return ref.is_object() && ref.contains("guid") && !ref["guid"].is_null() && !ReadGuid(ref);
     }
@@ -65,7 +61,7 @@ namespace crimson
     }
 
     // A missing one is remembered as the type it was expected to be
-    static AssetID ReadAnyAssetRef(const AssetManager& assets, const nlohmann::json& ref, AssetType expected, std::string_view context)
+    static AssetID ReadAnyAssetRef(const AssetManager& assets, const nlohmann::ordered_json& ref, AssetType expected, std::string_view context)
     {
         if (ref.is_string())
         {
@@ -102,7 +98,7 @@ namespace crimson
         return guid || !path.empty() ? RememberMissing(assets, guid, std::move(path), expected, context) : AssetID{};
     }
 
-    AssetID ReadAssetRef(const AssetManager& assets, const nlohmann::json& ref, AssetType expected, std::string_view context)
+    AssetID ReadAssetRef(const AssetManager& assets, const nlohmann::ordered_json& ref, AssetType expected, std::string_view context)
     {
         if (!expected)
             return {};
@@ -171,10 +167,11 @@ namespace crimson
     bool UpdateAssetRef(nlohmann::ordered_json& ref, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)
     {
         const bool hasPath = ref.is_object() && ref.contains("path") && ref["path"].is_string();
-        if (!ref.is_string() && !hasPath)
+        const std::string path = RefPath(ref);
+        if (path.empty())
             return false;
 
-        const auto it = moved.find(hasPath ? ref["path"].get<std::string>() : ref.get<std::string>());
+        const auto it = moved.find(path);
         if (it == moved.end())
             return false;
 

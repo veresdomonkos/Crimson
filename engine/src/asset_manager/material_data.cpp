@@ -9,7 +9,7 @@
 
 namespace crimson
 {
-    static MaterialSettings ParseSettings(const nlohmann::json& j, std::string_view file)
+    static MaterialSettings ParseSettings(const nlohmann::ordered_json& j, std::string_view file)
     {
         MaterialSettings settings;
 
@@ -44,7 +44,7 @@ namespace crimson
         return settings;
     }
 
-    static std::vector<float> ParseProperty(const std::string& name, const nlohmann::json& value)
+    static std::vector<float> ParseProperty(const std::string& name, const nlohmann::ordered_json& value)
     {
         try
         {
@@ -72,19 +72,25 @@ namespace crimson
         return {};
     }
 
-    // The shader and texture references of a .mat file, with the type each is expected to be
+    static std::string DumpMaterial(const nlohmann::ordered_json& j)
+    {
+        return j.dump(2) + "\n";
+    }
+
+    // The shader and texture references of a .mat file, with the type each is expected to be and the slot of a texture
+    // (empty for the shader). Where the file's references are is written only here, for reading, updating and filling.
     template <typename Visit>
     static bool VisitReferences(nlohmann::ordered_json& j, const Visit& visit)
     {
         bool visited = false;
 
         if (const auto shader = j.find("shader"); shader != j.end())
-            visited = visit(*shader, AssetType::Of<ShaderAsset>());
+            visited = visit(*shader, AssetType::Of<ShaderAsset>(), std::string_view());
 
         if (const auto textures = j.find("textures"); textures != j.end() && textures->is_object())
         {
             for (auto& [slot, ref] : textures->items())
-                visited = visit(ref, AssetType::Of<TextureAsset>()) || visited;
+                visited = visit(ref, AssetType::Of<TextureAsset>(), slot) || visited;
         }
 
         return visited;
@@ -94,11 +100,11 @@ namespace crimson
     {
         std::optional<MaterialData> Parse(std::string_view text, const AssetManager& assets, std::string_view name)
         {
-            nlohmann::json j;
+            nlohmann::ordered_json j;
 
             try
             {
-                j = nlohmann::json::parse(text);
+                j = nlohmann::ordered_json::parse(text);
             }
             catch (const nlohmann::json::exception& e)
             {
@@ -115,10 +121,23 @@ namespace crimson
             MaterialData data;
             data.Settings = ParseSettings(j, name);
 
-            if (const auto shader = j.find("shader"); shader != j.end())
-                data.Shader = ReadAssetRef<ShaderAsset>(assets, *shader, name);
-            else
+            if (!j.contains("shader"))
                 LOG_ERROR("[MaterialImporter] '{}': missing 'shader'", name);
+
+            VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType type, std::string_view slot)
+            {
+                if (type.Is<ShaderAsset>())
+                {
+                    data.Shader = assets.As<ShaderAsset>(ReadAssetRef(assets, ref, type, name));
+                    return false;
+                }
+
+                // One that is missing stays, for the file not to lose it
+                if (const TextureID texture = assets.As<TextureAsset>(ReadAssetRef(assets, ref, type, std::string(name) + " " + std::string(slot))))
+                    data.Textures[std::string(slot)] = texture;
+
+                return false;
+            });
 
             if (const auto properties = j.find("properties"); properties != j.end() && properties->is_object())
             {
@@ -126,16 +145,6 @@ namespace crimson
                 {
                     if (std::vector<float> values = ParseProperty(property, value); !values.empty())
                         data.Properties[property] = std::move(values);
-                }
-            }
-
-            if (const auto textures = j.find("textures"); textures != j.end() && textures->is_object())
-            {
-                for (const auto& [slot, ref] : textures->items())
-                {
-                    // One that is missing stays, for the file not to lose it
-                    if (const TextureID texture = ReadAssetRef<TextureAsset>(assets, ref, std::string(name) + " " + slot))
-                        data.Textures[slot] = texture;
                 }
             }
 
@@ -172,27 +181,23 @@ namespace crimson
                 j["textures"] = std::move(textures);
             }
 
-            return j.dump(2) + "\n";
+            return DumpMaterial(j);
         }
 
         std::optional<std::string> UpdateReferences(std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)
         {
-            nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
-            if (!j.is_object())
-                return std::nullopt;
-
-            const bool updated = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets); });
-            return updated ? std::optional(j.dump(2) + "\n") : std::nullopt;
+            return EditJsonObject(text, [&](nlohmann::ordered_json& j)
+            {
+                return VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType, std::string_view) { return UpdateAssetRef(ref, moved, assets); });
+            }, DumpMaterial);
         }
 
         std::optional<std::string> AddMissingGuids(std::string_view text, const AssetManager& assets, std::string_view name)
         {
-            nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
-            if (!j.is_object())
-                return std::nullopt;
-
-            const bool added = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets, type, name); });
-            return added ? std::optional(j.dump(2) + "\n") : std::nullopt;
+            return EditJsonObject(text, [&](nlohmann::ordered_json& j)
+            {
+                return VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType type, std::string_view) { return AddMissingGuid(ref, assets, type, name); });
+            }, DumpMaterial);
         }
     }
 }

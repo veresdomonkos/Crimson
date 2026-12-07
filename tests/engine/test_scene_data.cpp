@@ -995,3 +995,44 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene da
         CHECK_FALSE(scene_data::AddMissingGuids("{ not json", assets, "test"));
     }
 }
+
+TEST_CASE_METHOD(Fixture, "A scene whose asset list isn't a list doesn't read", "[scene data]")
+{
+    AssetManager assets(Gpu, Temp.Path());
+
+    const LogCounter errors(LogLevel::Error, "isn't a list");
+    CHECK_FALSE(scene_data::Parse(WithIds(SceneWith(R"({ "meshRenderer": { "materials": "thing.mat" } })")), assets, "test"));
+    CHECK(errors.Count() == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "Parse reads every reference the walk fills", "[scene data]")
+{
+    Temp.Write("crate.scene", SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000a1", "name": "Crate" })"));
+    Temp.Write("materials/thing.mat", kMaterial);
+    Temp.Write("meshes/thing.obj", kTriangleObj);
+    AssetManager assets(Gpu, Temp.Path());
+
+    const std::string text = WithIds(SceneWith(R"({ "meshRenderer": { "mesh": "meshes/thing.obj", "materials": [ "materials/thing.mat" ] }, "children": [ )" + InstanceOf("Crate", "crate.scene") + " ] }"));
+
+    const auto filled = scene_data::AddMissingGuids(text, assets, "test");
+    REQUIRE(filled);
+
+    const nlohmann::ordered_json j = nlohmann::ordered_json::parse(*filled);
+    const nlohmann::ordered_json& entity = j.at("entities")[0];
+    CHECK(entity.at("meshRenderer").at("mesh").contains("guid"));
+    CHECK(entity.at("meshRenderer").at("materials")[0].contains("guid"));
+    CHECK(entity.at("children")[0].at("instance").contains("guid"));
+
+    for (const std::string& source : { text, *filled })
+    {
+        const auto data = scene_data::Parse(source, assets, "test");
+        REQUIRE(data);
+        REQUIRE(data->Roots.size() == 1);
+
+        CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == assets.FindId("meshes/thing.obj"));
+        CHECK(FieldOf<std::vector<AssetID>>(assets, data->Roots[0], "meshRenderer", "materials") == std::vector{ assets.FindId("materials/thing.mat") });
+
+        REQUIRE(data->Roots[0].Children.size() == 1);
+        CHECK(data->Roots[0].Children[0].Instance == assets.Find<SceneAsset>("crate.scene"));
+    }
+}

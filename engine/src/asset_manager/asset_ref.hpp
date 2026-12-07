@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -13,10 +14,10 @@ namespace crimson
     // The id goes first, and the path is what's left if the id went away. One whose asset isn't there keeps its id
     // (made up from the path if it had none), and AssetManager remembers how it was written and as what type, for
     // WriteAssetRef. One to an asset of another type is dropped, with a warning.
-    [[nodiscard]] AssetID ReadAssetRef(const AssetManager& assets, const nlohmann::json& ref, AssetType expected, std::string_view context);
+    [[nodiscard]] AssetID ReadAssetRef(const AssetManager& assets, const nlohmann::ordered_json& ref, AssetType expected, std::string_view context);
 
     template <typename T>
-    [[nodiscard]] TypedAssetID<T> ReadAssetRef(const AssetManager& assets, const nlohmann::json& ref, std::string_view context)
+    [[nodiscard]] TypedAssetID<T> ReadAssetRef(const AssetManager& assets, const nlohmann::ordered_json& ref, std::string_view context)
     {
         return assets.As<T>(ReadAssetRef(assets, ref, AssetType::Of<T>(), context));
     }
@@ -30,4 +31,15 @@ namespace crimson
 
     // Points a reference to an asset that moved (old path to id) at where it is now. Returns whether it changed.
     bool UpdateAssetRef(nlohmann::ordered_json& ref, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets);
+
+    // The JSON object a file holds, changed by edit, as dump writes it. Nothing if the text isn't an object or edit changed nothing.
+    template <typename Edit, typename Dump>
+    [[nodiscard]] std::optional<std::string> EditJsonObject(std::string_view text, const Edit& edit, const Dump& dump)
+    {
+        nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
+        if (!j.is_object())
+            return std::nullopt;
+
+        return edit(j) ? std::optional(dump(j)) : std::nullopt;
+    }
 }

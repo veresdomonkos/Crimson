@@ -6,6 +6,7 @@
 #include <exception>
 #include <format>
 #include <stdexcept>
+#include <unordered_map>
 
 #include <nlohmann/json.hpp>
 
@@ -114,8 +115,9 @@ namespace crimson
         return id;
     }
 
-    // A wrongly typed value throws, which makes the whole file fail to read, as for the node's own fields
-    static FieldValue ReadValue(const FieldInfo& field, const nlohmann::ordered_json& j, const AssetManager& assets, std::string_view file)
+    // A wrongly typed value throws, which makes the whole file fail to read, as for the node's own fields. The references
+    // were read before, by where they are in the file.
+    static FieldValue ReadValue(const FieldInfo& field, const nlohmann::ordered_json& j, const std::unordered_map<const nlohmann::ordered_json*, AssetID>& refs, std::string_view file)
     {
         switch (field.Type)
         {
@@ -125,7 +127,7 @@ namespace crimson
             case FieldType::Vec3:
             case FieldType::Color:  return ReadVec3(j);
             case FieldType::String: return j.get<std::string>();
-            case FieldType::Asset:  return ReadRef(assets, j, field.Asset, file);
+            case FieldType::Asset:  return refs.at(&j);
             case FieldType::Enum:
             {
                 const std::string key = j.get<std::string>();
@@ -138,9 +140,12 @@ namespace crimson
             }
             case FieldType::AssetList:
             {
+                if (!j.is_array())
+                    throw std::runtime_error(std::format("'{}' isn't a list", field.Key));
+
                 std::vector<AssetID> ids;
                 for (const nlohmann::ordered_json& ref : j)
-                    ids.push_back(ReadRef(assets, ref, field.Asset, file));
+                    ids.push_back(refs.at(&ref));
                 return ids;
             }
         }
@@ -191,20 +196,20 @@ namespace crimson
     }
 
     // From the object that has the type's fields: the component's, or the node's for an inline type
-    static SceneComponent ReadFieldsFrom(const ComponentType& type, const nlohmann::ordered_json& j, const AssetManager& assets, std::string_view file)
+    static SceneComponent ReadFieldsFrom(const ComponentType& type, const nlohmann::ordered_json& j, const std::unordered_map<const nlohmann::ordered_json*, AssetID>& refs, std::string_view file)
     {
         SceneComponent component{ .Type = type.Id };
 
         for (const FieldInfo& field : type.Fields)
         {
             const auto value = j.find(field.Key);
-            component.Values.push_back(value != j.end() ? ReadValue(field, *value, assets, file) : field.Default);
+            component.Values.push_back(value != j.end() ? ReadValue(field, *value, refs, file) : field.Default);
         }
 
         return component;
     }
 
-    static SceneComponent ReadSceneComponent(const std::string& id, const nlohmann::ordered_json& j, const AssetManager& assets, std::string_view file)
+    static SceneComponent ReadSceneComponent(const std::string& id, const nlohmann::ordered_json& j, const AssetManager& assets, const std::unordered_map<const nlohmann::ordered_json*, AssetID>& refs, std::string_view file)
     {
         const ComponentType* type = FindComponentType(assets, id);
         if (!type)
@@ -213,7 +218,7 @@ namespace crimson
         if (!j.is_object())
             throw std::runtime_error(std::format("'{}' isn't an object", id));
 
-        return ReadFieldsFrom(*type, j, assets, file);
+        return ReadFieldsFrom(*type, j, refs, file);
     }
 
     // Into the object that has the type's fields
@@ -236,7 +241,7 @@ namespace crimson
         return j;
     }
 
-    static SceneNode ParseNode(const nlohmann::ordered_json& j, const AssetManager& assets, std::string_view file)
+    static SceneNode ParseNode(const nlohmann::ordered_json& j, const AssetManager& assets, const std::unordered_map<const nlohmann::ordered_json*, AssetID>& refs, std::string_view file)
     {
         SceneNode node;
 
@@ -253,23 +258,26 @@ namespace crimson
         for (const ComponentType& type : assets.Components().Types())
         {
             if (type.InlineInFile)
-                node.Components.push_back(ReadFieldsFrom(type, j, assets, file));
+                node.Components.push_back(ReadFieldsFrom(type, j, refs, file));
         }
 
         // Everything else is a component, by its type's id
         for (const auto& [key, value] : j.items())
         {
             if (!assets.Components().IsNodeKey(key))
-                node.Components.push_back(ReadSceneComponent(key, value, assets, file));
+                node.Components.push_back(ReadSceneComponent(key, value, assets, refs, file));
         }
 
         if (const auto instance = j.find("instance"); instance != j.end())
-            node.Instance = assets.As<SceneAsset>(ReadRef(assets, *instance, AssetType::Of<SceneAsset>(), file));
+            node.Instance = assets.As<SceneAsset>(refs.at(&*instance));
 
         if (const auto children = j.find("children"); children != j.end())
         {
+            if (!children->is_array())
+                throw std::runtime_error("'children' isn't a list");
+
             for (const nlohmann::ordered_json& child : *children)
-                node.Children.push_back(ParseNode(child, assets, file));
+                node.Children.push_back(ParseNode(child, assets, refs, file));
         }
 
         return node;
@@ -311,7 +319,8 @@ namespace crimson
         return j;
     }
 
-    // The asset references among the fields of a type, in the object that has them
+    // The asset references among the fields of a type, in the object that has them. Where a scene's references are is
+    // written only in these three, for reading, updating and filling.
     template <typename Visit>
     static bool VisitFieldReferences(nlohmann::ordered_json& fields, const ComponentType& type, const Visit& visit)
     {
@@ -372,7 +381,7 @@ namespace crimson
     }
 
     template <typename Visit>
-    static bool VisitSceneReferences(nlohmann::ordered_json& j, const AssetManager& assets, const Visit& visit)
+    static bool VisitReferences(nlohmann::ordered_json& j, const AssetManager& assets, const Visit& visit)
     {
         bool visited = false;
 
@@ -430,7 +439,7 @@ namespace crimson
         {
             try
             {
-                const nlohmann::ordered_json j = nlohmann::ordered_json::parse(text);
+                nlohmann::ordered_json j = nlohmann::ordered_json::parse(text);
 
                 const int version = j.value("version", kSceneVersion);
                 if (version < 1 || version > kSceneVersion)
@@ -438,6 +447,15 @@ namespace crimson
                     LOG_ERROR("[Scene] '{}' has version {}, and this editor reads up to {}", name, version, kSceneVersion);
                     return std::nullopt;
                 }
+
+                // The nodes are read from this same j, so that each reference is found by where it is
+                std::unordered_map<const nlohmann::ordered_json*, AssetID> refs;
+
+                VisitReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType type)
+                {
+                    refs.emplace(&ref, ReadRef(assets, ref, type, name));
+                    return false;
+                });
 
                 SceneData data;
 
@@ -453,8 +471,11 @@ namespace crimson
 
                 if (const auto entities = j.find("entities"); entities != j.end())
                 {
+                    if (!entities->is_array())
+                        throw std::runtime_error("'entities' isn't a list");
+
                     for (const nlohmann::ordered_json& entity : *entities)
-                        data.Roots.push_back(ParseNode(entity, assets, name));
+                        data.Roots.push_back(ParseNode(entity, assets, refs, name));
                 }
 
                 return data;
@@ -493,40 +514,34 @@ namespace crimson
 
         std::optional<std::string> UpdateReferences(std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)
         {
-            nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
-            if (!j.is_object())
-                return std::nullopt;
-
-            const bool updated = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets); });
-
-            return updated ? std::optional(DumpScene(j)) : std::nullopt;
+            return EditJsonObject(text, [&](nlohmann::ordered_json& j)
+            {
+                return VisitReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets); });
+            }, DumpScene);
         }
 
         std::optional<std::string> AddMissingIds(std::string_view text)
         {
-            nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
-            if (!j.is_object())
-                return std::nullopt;
-
-            bool added = false;
-
-            if (const auto entities = j.find("entities"); entities != j.end() && entities->is_array())
+            return EditJsonObject(text, [](nlohmann::ordered_json& j)
             {
-                for (nlohmann::ordered_json& entity : *entities)
-                    added = AddNodeIds(entity) || added;
-            }
+                bool added = false;
 
-            return added ? std::optional(DumpScene(j)) : std::nullopt;
+                if (const auto entities = j.find("entities"); entities != j.end() && entities->is_array())
+                {
+                    for (nlohmann::ordered_json& entity : *entities)
+                        added = AddNodeIds(entity) || added;
+                }
+
+                return added;
+            }, DumpScene);
         }
 
         std::optional<std::string> AddMissingGuids(std::string_view text, const AssetManager& assets, std::string_view name)
         {
-            nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
-            if (!j.is_object())
-                return std::nullopt;
-
-            const bool added = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets, type, name); });
-            return added ? std::optional(DumpScene(j)) : std::nullopt;
+            return EditJsonObject(text, [&](nlohmann::ordered_json& j)
+            {
+                return VisitReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets, type, name); });
+            }, DumpScene);
         }
 
         void GiveNewIds(SceneData& data)
