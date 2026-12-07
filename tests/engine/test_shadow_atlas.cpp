@@ -1,5 +1,8 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <cmath>
 #include <set>
 #include <utility>
 #include <vector>
@@ -80,6 +83,65 @@ TEST_CASE("Tiles don't overlap and stay inside the atlas", "[shadows]")
     }
 
     CHECK(corners.size() == views.size());
+}
+
+TEST_CASE("Every view filters as wide as the shared filter radius", "[shadows]")
+{
+    std::vector<Light> lights = { MakeLight(LightType::Directional), MakeLight(LightType::Spot), MakeLight(LightType::Point) };
+    std::vector<ShadowView> views;
+    BuildShadowViews(lights, ShadowAtlasSettings{}, views);
+
+    REQUIRE(views.size() == 8);
+
+    for (const ShadowView& view : views)
+        CHECK(view.Shadow.FilterRadius == static_cast<float>(kShadowFilterRadius));
+}
+
+TEST_CASE("A point light's faces are wider than 90 degrees by the filter reach", "[shadows]")
+{
+    const ShadowAtlasSettings settings;
+
+    Light point = MakeLight(LightType::Point);
+    point.Range = 20.0f;
+
+    Light spot = MakeLight(LightType::Spot);
+    spot.Range = 20.0f;
+    spot.OuterConeAngle = glm::radians(45.0f);
+    spot.Direction = glm::vec3(1.0f, 0.0f, 0.0f);
+
+    std::vector<Light> lights = { point, spot };
+    std::vector<ShadowView> views;
+    BuildShadowViews(lights, settings, views);
+
+    REQUIRE(views.size() == 7);
+
+    // How far a point sits from the tile's centre, with 1 being its edge
+    const auto edgeOffset = [](const glm::mat4& viewProj, const glm::vec3& position)
+    {
+        const glm::vec4 clip = viewProj * glm::vec4(position, 1.0f);
+        return std::max(std::abs(clip.x), std::abs(clip.y)) / clip.w;
+    };
+
+    const float halfTile = static_cast<float>(settings.TileSize) * 0.5f;
+    const float margin = static_cast<float>(kShadowFilterRadius + 1);
+
+    constexpr std::array<glm::vec3, 6> axes = {
+        glm::vec3(1, 0, 0), glm::vec3(-1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, -1, 0), glm::vec3(0, 0, 1), glm::vec3(0, 0, -1)
+    };
+
+    for (uint32_t face = 0; face < 6; ++face)
+    {
+        // The edge of the 90 degrees the face owns, 45 degrees off its axis, sits inside the tile by the guard band
+        const glm::vec3 side = face < 2 ? glm::vec3(0, 0, 1) : glm::vec3(1, 0, 0);
+        const float edge = edgeOffset(views[face].Shadow.ViewProj, axes[face] + side);
+
+        CAPTURE(face, edge);
+        CHECK(edge < 1.0f);
+        CHECK(edge == Catch::Approx(halfTile / (halfTile + margin)).epsilon(0.001));
+    }
+
+    // A spot light's projection is its cone and nothing else
+    CHECK(edgeOffset(views[6].Shadow.ViewProj, glm::vec3(1.0f, 0.0f, 1.0f)) == Catch::Approx(1.0f).epsilon(0.001));
 }
 
 TEST_CASE("Building again starts over", "[shadows]")

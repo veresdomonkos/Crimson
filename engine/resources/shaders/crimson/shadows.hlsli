@@ -24,17 +24,19 @@ float SampleShadow(uint shadowIndex, float3 worldPos, float3 normal)
     const float2 uv = shadow.AtlasRect.xy + tileUv * shadow.AtlasRect.zw;
     const float depth = projected.z - shadow.DepthBias;
 
+    const int radius = (int)shadow.FilterRadius;
+
     float lit = 0.0;
-    for (int y = -1; y <= 1; ++y)
+    for (int y = -radius; y <= radius; ++y)
     {
-        for (int x = -1; x <= 1; ++x)
+        for (int x = -radius; x <= radius; ++x)
         {
             const float2 sampleUv = clamp(uv + float2(x, y) * shadow.TexelSize, uvMin, uvMax);
             lit += ShadowAtlas.SampleCmpLevelZero(ShadowCompare, sampleUv, depth);
         }
     }
 
-    return lit / 9.0;
+    return lit / (float)((2 * radius + 1) * (2 * radius + 1));
 }
 
 // A point light's six tiles are ordered +X -X +Y -Y +Z -Z
@@ -49,6 +51,14 @@ uint GetPointShadowFace(float3 fromLight)
         return fromLight.y > 0.0 ? 2 : 3;
 
     return fromLight.z > 0.0 ? 4 : 5;
+}
+
+// The face is chosen from the same biased point SampleShadow projects, so the lookup always lands inside that face's tile
+float SamplePointShadow(uint firstShadow, float3 lightPosition, float3 worldPos, float3 normal)
+{
+    const float3 biased = worldPos + normal * Shadows[firstShadow].NormalBias;
+    const uint face = GetPointShadowFace(biased - lightPosition);
+    return SampleShadow(firstShadow + face, worldPos, normal);
 }
 
 #endif

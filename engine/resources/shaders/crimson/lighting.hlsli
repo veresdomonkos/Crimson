@@ -72,8 +72,10 @@ bool SampleLight(uint index, Surface surface, float3 view, out LightSample reach
     float shadow = 1.0;
     if (light.ShadowIndex >= 0)
     {
-        const uint face = light.Type == LIGHT_POINT ? GetPointShadowFace(-toLight) : 0;
-        shadow = SampleShadow(light.ShadowIndex + face, surface.WorldPosition, surface.GeometricNormal);
+        if (light.Type == LIGHT_POINT)
+            shadow = SamplePointShadow(light.ShadowIndex, light.Position, surface.WorldPosition, surface.GeometricNormal);
+        else
+            shadow = SampleShadow(light.ShadowIndex, surface.WorldPosition, surface.GeometricNormal);
     }
 
     const float3 halfVector = normalize(toLight + view);
