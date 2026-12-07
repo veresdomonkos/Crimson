@@ -77,7 +77,7 @@ namespace crimson::editor
     }
 
     // Prunes for the material's shader, if it loads
-    static bool PruneToShader(AssetManager& assets, MaterialData& data)
+    static bool PruneToShader(AssetLoader& assets, MaterialData& data)
     {
         const ShaderHandle* handle = assets.Get(data.Shader);
         return handle && PruneToShader(data, assets.GetShaderInterface(*handle));
@@ -160,11 +160,11 @@ namespace crimson::editor
 
         DrawMaterialSettings(id, info.ReadOnly, data, changed);
 
-        const ShaderHandle* shader = m_context.Session.GetAssets().Get(data.Shader);
+        const ShaderHandle* shader = m_context.Session.GetAssets().Loader().Get(data.Shader);
 
         if (shader)
         {
-            const ShaderInterface& shaderInterface = m_context.Session.GetAssets().GetShaderInterface(*shader);
+            const ShaderInterface& shaderInterface = m_context.Session.GetAssets().Loader().GetShaderInterface(*shader);
 
             if (!shaderInterface.Properties.empty())
                 DisabledSection("Properties", info.ReadOnly, [&] { DrawMaterialProperties(shaderInterface, data, changed); });
@@ -192,7 +192,7 @@ namespace crimson::editor
             if (const MaterialData* left = m_context.Session.GetAssetEdits().Get(m_pickingShaderFor))
             {
                 MaterialData pruned = *left;
-                if (PruneToShader(m_context.Session.GetAssets(), pruned))
+                if (PruneToShader(m_context.Session.GetAssets().Loader(), pruned))
                     m_context.Session.GetAssetEdits().Set(m_pickingShaderFor, pruned);
             }
 
@@ -204,7 +204,7 @@ namespace crimson::editor
         // The picker closed, by Enter or a click outside, or by Escape and the old shader is back. Checked outside the
         // section, so closing it while picking doesn't leave the material unpruned.
         const bool picking = m_shaderField && m_context.Picker.IsOpenFor(m_shaderField);
-        if (m_pickingShaderFor == id && !picking && PruneToShader(m_context.Session.GetAssets(), data))
+        if (m_pickingShaderFor == id && !picking && PruneToShader(m_context.Session.GetAssets().Loader(), data))
             changed = true;
 
         m_pickingShaderFor = picking ? id : MaterialID{};
@@ -227,7 +227,7 @@ namespace crimson::editor
 
             // A drop has no picker to wait for
             if (!m_context.Picker.IsOpenFor(m_shaderField))
-                PruneToShader(m_context.Session.GetAssets(), data);
+                PruneToShader(m_context.Session.GetAssets().Loader(), data);
         }
 
         ui::props::EndRow(false);
@@ -472,16 +472,16 @@ namespace crimson::editor
     {
         const MeshID id = m_context.Session.GetAssets().Database().As<MeshAsset>(info.Id);
 
-        if (!m_context.Session.GetAssets().IsLoaded(id))
+        if (!m_context.Session.GetAssets().Loader().IsLoaded(id))
         {
             // It can take seconds, so only when asked
             if (ui::Button("Load to see details"))
-                m_context.Deferred.emplace_back([this, id] { (void)m_context.Session.GetAssets().Get(id); });
+                m_context.Deferred.emplace_back([this, id] { (void)m_context.Session.GetAssets().Loader().Get(id); });
 
             return;
         }
 
-        const Mesh* mesh = m_context.Session.GetAssets().Get(id);
+        const Mesh* mesh = m_context.Session.GetAssets().Loader().Get(id);
         if (!mesh)
         {
             ui::Text("This mesh can't be read, see the console", ui::TextStyle::Muted);
@@ -520,14 +520,14 @@ namespace crimson::editor
 
     void AssetInspector::DrawShader(const AssetInfo& info)
     {
-        const ShaderHandle* shader = m_context.Session.GetAssets().Get(m_context.Session.GetAssets().Database().As<ShaderAsset>(info.Id));
+        const ShaderHandle* shader = m_context.Session.GetAssets().Loader().Get(m_context.Session.GetAssets().Database().As<ShaderAsset>(info.Id));
         if (!shader)
         {
             ui::Text("This shader doesn't compile, see the console", ui::TextStyle::Muted);
             return;
         }
 
-        const ShaderInterface& shaderInterface = m_context.Session.GetAssets().GetShaderInterface(*shader);
+        const ShaderInterface& shaderInterface = m_context.Session.GetAssets().Loader().GetShaderInterface(*shader);
 
         if (!shaderInterface.Properties.empty())
         {

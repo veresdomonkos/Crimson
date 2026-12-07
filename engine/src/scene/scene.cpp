@@ -9,7 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
@@ -163,7 +163,7 @@ namespace crimson
         return startsInside ? exit : enter;
     }
 
-    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, AssetManager& assets)
+    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, AssetLoader& assets)
     {
         entt::entity closest = entt::null;
         float closestDistance = std::numeric_limits<float>::max();
@@ -191,7 +191,7 @@ namespace crimson
         return closest == entt::null ? Entity{} : Entity{ closest, this };
     }
 
-    std::optional<MeshBounds> Scene::WorldBounds(Entity entity, AssetManager& assets) const
+    std::optional<MeshBounds> Scene::WorldBounds(Entity entity, AssetLoader& assets) const
     {
         const auto* renderer = entity.TryGetComponent<MeshRendererComponent>();
         const auto* transform = entity.TryGetComponent<TransformComponent>();

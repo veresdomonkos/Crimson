@@ -12,7 +12,7 @@
 
 namespace crimson
 {
-    class AssetManager;
+    class AssetLoader;
 
     // Reads an .obj's .mtl files from its folder. tinyobj's own reader can't open paths with non-ASCII characters on Windows.
     class MaterialFolderReader final : public tinyobj::MaterialReader
@@ -37,5 +37,5 @@ namespace crimson
 
     // An .mtl material as one on the default lit shader. Its texture paths are relative to meshFolder, the asset folder of
     // the .obj with a slash at the end, or empty at the top. One that isn't there is logged and left out.
-    [[nodiscard]] MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetManager& assets);
+    [[nodiscard]] MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetLoader& assets);
 }

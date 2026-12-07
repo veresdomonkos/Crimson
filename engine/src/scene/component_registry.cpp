@@ -5,7 +5,7 @@
 
 #include <entt/core/hashed_string.hpp>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
 #include "crimson/core/log.hpp"
 
 namespace crimson
@@ -233,7 +233,7 @@ namespace crimson
         return {};
     }
 
-    void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetManager& assets)
+    void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetLoader& assets)
     {
         void* component = type.Get(entity);
         if (!component)

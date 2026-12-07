@@ -400,7 +400,7 @@ TEST_CASE_METHOD(Fixture, "Presets set up a component", "[components]")
 
         const auto& component = Thing.GetComponent<MeshRendererComponent>();
         CHECK(component.MeshAsset == Assets.Database().Find<MeshAsset>("engine/meshes/SM_Cube.obj"));
-        CHECK(Assets.Get(component.MeshAsset));
+        CHECK(Assets.Loader().Get(component.MeshAsset));
     }
 }
 
@@ -416,7 +416,7 @@ TEST_CASE_METHOD(Fixture, "A material list has one item per slot of the mesh", "
     {
         Thing.GetComponent<MeshRendererComponent>().MaterialAssets.resize(2);
 
-        const std::vector<AssetListItem> items = materials.Items(renderer.Get(Thing), Assets);
+        const std::vector<AssetListItem> items = materials.Items(renderer.Get(Thing), Assets.Loader());
         REQUIRE(items.size() == 2);
         CHECK(items[0].Label == "Material 0");
         CHECK(items[1].Label == "Material 1");
@@ -428,7 +428,7 @@ TEST_CASE_METHOD(Fixture, "A material list has one item per slot of the mesh", "
         const MeshID two = Assets.Database().Find<MeshAsset>("two.obj");
         Thing.GetComponent<MeshRendererComponent>().MeshAsset = two;
 
-        const std::vector<AssetListItem> items = materials.Items(renderer.Get(Thing), Assets);
+        const std::vector<AssetListItem> items = materials.Items(renderer.Get(Thing), Assets.Loader());
         REQUIRE(items.size() == 2);
         CHECK(items[0].Label == "stone");
         CHECK(items[1].Label == "wood");
@@ -488,7 +488,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
     SECTION("Assigning pads the list to the mesh's slots and sets the first")
     {
         renderer.Add(Thing);
-        AssignAsset(renderer, spawn.Field, Thing, Assets.Database().Find<MeshAsset>("two.obj"), Assets);
+        AssignAsset(renderer, spawn.Field, Thing, Assets.Database().Find<MeshAsset>("two.obj"), Assets.Loader());
 
         const auto& component = Thing.GetComponent<MeshRendererComponent>();
         CHECK(component.MeshAsset == Assets.Database().Find<MeshAsset>("two.obj"));
@@ -496,7 +496,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
 
         const FieldRef drop = FindDropField(Registry, Thing, AssetType::Of<MaterialAsset>());
         const MaterialID material = Assets.Database().Find<MaterialAsset>("thing.mat");
-        AssignAsset(*drop.Type, drop.Field, Thing, material, Assets);
+        AssignAsset(*drop.Type, drop.Field, Thing, material, Assets.Loader());
 
         REQUIRE(component.MaterialAssets.size() == 2);
         CHECK(component.MaterialAssets[0] == material);
@@ -508,7 +508,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
         renderer.Add(Thing);
 
         const FieldRef drop = FindDropField(Registry, Thing, AssetType::Of<MaterialAsset>());
-        AssignAsset(*drop.Type, drop.Field, Thing, Assets.Database().Find<MaterialAsset>("thing.mat"), Assets);
+        AssignAsset(*drop.Type, drop.Field, Thing, Assets.Database().Find<MaterialAsset>("thing.mat"), Assets.Loader());
 
         CHECK(Thing.GetComponent<MeshRendererComponent>().MaterialAssets.empty());
     }

@@ -51,7 +51,7 @@ namespace crimson::editor
           m_recovery(m_project.DataDir() / "recovery"),
           m_assets(gpu, m_project.AssetsDir(), m_project.DataDir() / "cache"),
           m_assetEdits(m_assets),
-          m_sceneEdits(m_scene, m_assets, m_settings)
+          m_sceneEdits(m_scene, m_assets.Components(), m_assets.Loader(), m_settings)
     {
         // In the order the sources are collected from, which is the order a step's changes are redone in
         m_history.AddSource(m_sceneEdits);
@@ -75,7 +75,7 @@ namespace crimson::editor
 
     void ProjectSession::ReadProjectSettings()
     {
-        m_seenAssetsVersion = m_assets.Version();
+        m_seenAssetsVersion = m_assets.Database().Version();
         m_projectSettings = project_settings::Read(m_project.GetSettings(), m_assets.Database());
 
         // A moved asset has a new path, and a stale id or a path-only reference is written as it was found
@@ -97,7 +97,7 @@ namespace crimson::editor
 
     bool ProjectSession::CheckSceneChanged()
     {
-        m_sceneChanged = m_sceneAsset && CaptureScene(m_scene, m_settings, m_assets) != m_savedScene;
+        m_sceneChanged = m_sceneAsset && CaptureScene(m_scene, m_settings, m_assets.Components()) != m_savedScene;
         return m_sceneChanged;
     }
 
@@ -115,7 +115,7 @@ namespace crimson::editor
 
     void ProjectSession::Update(float deltaTime)
     {
-        if (m_assets.Version() != m_seenAssetsVersion)
+        if (m_assets.Database().Version() != m_seenAssetsVersion)
             ReadProjectSettings();
 
         // Between frames, as loading a scene and restoring a copy create GPU resources
@@ -233,7 +233,7 @@ namespace crimson::editor
         // What was done to the last scene can't be undone in this one
         m_history.Clear();
 
-        InstantiateScene(data, m_scene, {}, m_assets, id);
+        InstantiateScene(data, m_scene, {}, m_assets.Components(), m_assets.Loader(), id);
 
         m_missingAssets = CountMissing(data.Roots, m_assets.Database());
         m_settings = data.Settings;
@@ -246,7 +246,7 @@ namespace crimson::editor
         m_writtenRecovery.reset();
         m_offeredRecovery.reset();
 
-        const std::optional<SceneData> data = m_assets.Read(id);
+        const std::optional<SceneData> data = m_assets.Loader().Read(id);
         if (!data)
         {
             m_selected = {};
@@ -258,7 +258,7 @@ namespace crimson::editor
         ShowScene(*data, id);
 
         // Not the file's data, as loading can fill things in that shouldn't count as a change
-        m_savedScene = CaptureScene(m_scene, m_settings, m_assets);
+        m_savedScene = CaptureScene(m_scene, m_settings, m_assets.Components());
         m_sceneAsset = id;
 
         m_recents.SetLastScene(m_project.Root(), id);
@@ -294,7 +294,7 @@ namespace crimson::editor
             return;
 
         // On this thread, as they read the scene and the assets. Only the write to the disk is on another.
-        SceneData current = CaptureScene(m_scene, m_settings, m_assets);
+        SceneData current = CaptureScene(m_scene, m_settings, m_assets.Components());
 
         if (current == m_savedScene)
         {
@@ -303,7 +303,7 @@ namespace crimson::editor
         }
         else if (m_writtenRecovery != current)
         {
-            m_recovery.Write(RecoveryName(m_sceneAsset), m_assets.Write<SceneAsset>(current));
+            m_recovery.Write(RecoveryName(m_sceneAsset), m_assets.Loader().Write<SceneAsset>(current));
             m_writtenRecovery = std::move(current);
         }
     }
@@ -335,7 +335,7 @@ namespace crimson::editor
         const std::optional<std::string> text = m_recovery.Read(name);
         std::optional<SceneData> data;
         if (text && info)
-            data = m_assets.Parse<SceneAsset>(*text, info->Path);
+            data = m_assets.Loader().Parse<SceneAsset>(*text, info->Path);
 
         if (!data)
         {
@@ -347,7 +347,7 @@ namespace crimson::editor
 
         // The saved scene stays as it was, which makes what was restored an unsaved change
         ShowScene(*data, id);
-        m_writtenRecovery = CaptureScene(m_scene, m_settings, m_assets);
+        m_writtenRecovery = CaptureScene(m_scene, m_settings, m_assets.Components());
         m_offeredRecovery.reset();
         CheckSceneChanged();
     }
@@ -420,7 +420,7 @@ namespace crimson::editor
             return saved;
         }
 
-        SceneData current = CaptureScene(m_scene, m_settings, m_assets);
+        SceneData current = CaptureScene(m_scene, m_settings, m_assets.Components());
 
         if (current != m_savedScene)
         {

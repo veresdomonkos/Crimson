@@ -1,6 +1,5 @@
 #include "crimson/asset_manager/importers/shader_importer.hpp"
 
-#include "crimson/asset_manager/asset_manager.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/renderer/shader_compiler.hpp"
 

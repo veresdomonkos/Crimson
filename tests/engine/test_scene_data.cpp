@@ -90,9 +90,9 @@ namespace
         void Open(AssetManager& assets, std::string_view path, Scene& scene) const
         {
             const SceneID id = assets.Database().Find<SceneAsset>(path);
-            const auto data = assets.Read(id);
+            const auto data = assets.Loader().Read(id);
             REQUIRE(data);
-            InstantiateScene(*data, scene, {}, assets, id);
+            InstantiateScene(*data, scene, {}, assets.Components(), assets.Loader(), id);
         }
     };
 }
@@ -120,26 +120,26 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene dat
     renderer.MeshAsset = assets.Database().Find<MeshAsset>("meshes/thing.obj");
     renderer.MaterialAssets = { assets.Database().Find<MaterialAsset>("materials/thing.mat") };
     renderer.CastsShadows = false;
-    REQUIRE(assets.Get(renderer.MeshAsset));
+    REQUIRE(assets.Loader().Get(renderer.MeshAsset));
 
     const Entity camera = scene.CreateEntity("Camera");
     camera.AddComponent<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 45.0f, .NearClip = 0.3f, .FarClip = 250.0f });
 
     const SceneSettings settings{ .Ambient = glm::vec3(0.2f), .MainCamera = camera.GetComponent<NameComponent>().Id, .PostProcessing = { .Exposure = 2.5f, .Mapper = ToneMapper::None } };
-    const SceneData saved = CaptureScene(scene, settings, assets);
+    const SceneData saved = CaptureScene(scene, settings, assets.Components());
 
-    const auto parsed = assets.Parse<SceneAsset>(assets.Write<SceneAsset>(saved), "test");
+    const auto parsed = assets.Loader().Parse<SceneAsset>(assets.Loader().Write<SceneAsset>(saved), "test");
     REQUIRE(parsed);
     CHECK(*parsed == saved);
 
     Scene loaded;
-    InstantiateScene(*parsed, loaded, {}, assets, {});
-    CHECK(CaptureScene(loaded, settings, assets) == saved);
+    InstantiateScene(*parsed, loaded, {}, assets.Components(), assets.Loader(), {});
+    CHECK(CaptureScene(loaded, settings, assets.Components()) == saved);
 
     REQUIRE(loaded.GetRoots().size() == 3);
     const Entity loadedMesh = loaded.GetEntity(loaded.GetRoots()[1]);
     CHECK(loadedMesh.GetComponent<NameComponent>().Id == mesh.GetComponent<NameComponent>().Id);
-    CHECK(assets.Get(loadedMesh.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(assets.Loader().Get(loadedMesh.GetComponent<MeshRendererComponent>().MeshAsset));
 }
 
 TEST_CASE_METHOD(Fixture, "Numbers are written the short way", "[scene data]")
@@ -149,7 +149,7 @@ TEST_CASE_METHOD(Fixture, "Numbers are written the short way", "[scene data]")
     SceneData data;
     data.Settings.PostProcessing.Exposure = 0.1f;
 
-    const std::string text = assets.Write<SceneAsset>(data);
+    const std::string text = assets.Loader().Write<SceneAsset>(data);
     CHECK(text.find("\"exposure\": 0.1,") != std::string::npos);
     CHECK(text.find("0.100000") == std::string::npos);
     CHECK(text.find("\"ambient\": [0.05, 0.05, 0.05]") != std::string::npos);
@@ -164,7 +164,7 @@ TEST_CASE_METHOD(Fixture, "Every tone mapper survives a save", "[scene data]")
         SceneData data;
         data.Settings.PostProcessing.Mapper = mapper;
 
-        const auto parsed = assets.Parse<SceneAsset>(assets.Write<SceneAsset>(data), "test");
+        const auto parsed = assets.Loader().Parse<SceneAsset>(assets.Loader().Write<SceneAsset>(data), "test");
         REQUIRE(parsed);
         CHECK(parsed->Settings.PostProcessing.Mapper == mapper);
     }
@@ -174,7 +174,7 @@ TEST_CASE_METHOD(Fixture, "Scenes saved with ACES, the old tone mapper, load wit
 {
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(R"({ "version": 1, "environment": { "toneMapper": "aces" } })", "test");
+    const auto data = assets.Loader().Parse<SceneAsset>(R"({ "version": 1, "environment": { "toneMapper": "aces" } })", "test");
     REQUIRE(data);
     CHECK(data->Settings.PostProcessing.Mapper == ToneMapper::Gt7);
 }
@@ -184,28 +184,28 @@ TEST_CASE_METHOD(Fixture, "Scene files written by hand work", "[scene data]")
     Temp.Write("thing.obj", kTriangleObj);
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "name": "A", "meshRenderer": { "mesh": "thing.obj" } })")), "test");
+    const auto data = assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "name": "A", "meshRenderer": { "mesh": "thing.obj" } })")), "test");
 
     REQUIRE(data);
     REQUIRE(data->Roots.size() == 1);
     CHECK(data->Roots[0].Id);
     CHECK(data->Roots[0].Active);
-    CHECK(FieldOf<glm::vec3>(assets, data->Roots[0], "transform", "scale") == glm::vec3(1.0f));
-    CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == assets.Database().Find<MeshAsset>("thing.obj"));
+    CHECK(FieldOf<glm::vec3>(assets.Components(), data->Roots[0], "transform", "scale") == glm::vec3(1.0f));
+    CHECK(FieldOf<AssetID>(assets.Components(), data->Roots[0], "meshRenderer", "mesh") == assets.Database().Find<MeshAsset>("thing.obj"));
 }
 
 TEST_CASE_METHOD(Fixture, "A broken scene file doesn't load", "[scene data]")
 {
     AssetManager assets(Gpu, Temp.Path());
 
-    CHECK_FALSE(assets.Parse<SceneAsset>("{ not json", "test"));
-    CHECK_FALSE(assets.Parse<SceneAsset>(R"({ "version": 2 })", "test"));
-    CHECK_FALSE(assets.Parse<SceneAsset>(R"({ "version": 0 })", "test"));
-    CHECK_FALSE(assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "position": "here" })")), "test"));
-    CHECK_FALSE(assets.Parse<SceneAsset>(SceneWith(R"({ "id": "not hex" })"), "test"));
-    CHECK_FALSE(assets.Parse<SceneAsset>(SceneWith(R"({ "name": "A" })"), "test"));
-    CHECK_FALSE(assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": 5 })")), "test"));
-    CHECK_FALSE(assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": { "intensity": "bright" } })")), "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>("{ not json", "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(R"({ "version": 2 })", "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(R"({ "version": 0 })", "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "position": "here" })")), "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(SceneWith(R"({ "id": "not hex" })"), "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(SceneWith(R"({ "name": "A" })"), "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": 5 })")), "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": { "intensity": "bright" } })")), "test"));
 }
 
 TEST_CASE_METHOD(Fixture, "Entities without an id are given one", "[scene data]")
@@ -273,11 +273,11 @@ TEST_CASE_METHOD(Fixture, "An empty material slot stays empty in the file", "[sc
     renderer.MeshAsset = assets.Database().Find<MeshAsset>("thing.obj");
 
     // Not the material it draws with, so one made for the slot later gets used
-    const SceneData data = CaptureScene(scene, {}, assets);
-    CHECK(FieldOf<std::vector<AssetID>>(assets, data.Roots[0], "meshRenderer", "materials").empty());
+    const SceneData data = CaptureScene(scene, {}, assets.Components());
+    CHECK(FieldOf<std::vector<AssetID>>(assets.Components(), data.Roots[0], "meshRenderer", "materials").empty());
 
     Scene loaded;
-    InstantiateScene(*assets.Parse<SceneAsset>(assets.Write<SceneAsset>(data), "test"), loaded, {}, assets, {});
+    InstantiateScene(*assets.Loader().Parse<SceneAsset>(assets.Loader().Write<SceneAsset>(data), "test"), loaded, {}, assets.Components(), assets.Loader(), {});
 
     const Entity entity = loaded.GetEntity(loaded.GetRoots()[0]);
     CHECK(entity.GetComponent<MeshRendererComponent>().MaterialAssets.empty());
@@ -317,10 +317,10 @@ TEST_CASE_METHOD(Fixture, "An instance's entities come from its scene", "[scene 
     {
         root.GetComponent<TransformComponent>().Position = glm::vec3(9.0f);
 
-        const SceneData data = CaptureScene(scene, {}, assets);
+        const SceneData data = CaptureScene(scene, {}, assets.Components());
 
         REQUIRE(data.Roots.size() == 1);
-        CHECK(FieldOf<glm::vec3>(assets, data.Roots[0], "transform", "position") == glm::vec3(9.0f));
+        CHECK(FieldOf<glm::vec3>(assets.Components(), data.Roots[0], "transform", "position") == glm::vec3(9.0f));
         CHECK(data.Roots[0].Instance == assets.Database().Find<SceneAsset>("crate.scene"));
         CHECK(data.Roots[0].Children.empty());
     }
@@ -342,7 +342,7 @@ TEST_CASE_METHOD(Fixture, "An instance's entities come from its scene", "[scene 
         EmptySceneInstance(root, scene);
 
         CHECK(root.GetComponent<RelationshipComponent>().Children.empty());
-        CHECK(CaptureScene(scene, {}, assets).Roots[0].Instance == assets.Database().FindId("crate.scene"));
+        CHECK(CaptureScene(scene, {}, assets.Components()).Roots[0].Instance == assets.Database().FindId("crate.scene"));
     }
 }
 
@@ -353,14 +353,14 @@ TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed und
 
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");
-    const Entity instance = CreateSceneInstance(assets.Database().Find<SceneAsset>("props/crate.scene"), scene, parent, assets, {});
+    const Entity instance = CreateSceneInstance(assets.Database().Find<SceneAsset>("props/crate.scene"), scene, parent, assets.Components(), assets.Loader(), {});
 
     REQUIRE(instance);
     CHECK(instance.GetComponent<NameComponent>().Name == "crate");
     CHECK(instance.GetComponent<RelationshipComponent>().Parent == parent.GetHandle());
     CHECK(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
 
-    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets, {}));
+    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets.Components(), assets.Loader(), {}));
 }
 
 TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[scene data]")
@@ -400,13 +400,13 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
         const SceneID host = assets.Database().Find<SceneAsset>("host.scene");
         const SceneID usesHost = assets.Database().Find<SceneAsset>("uses_host.scene");
 
-        CHECK(SceneUses(usesHost, host, assets));
-        CHECK_FALSE(SceneUses(host, usesHost, assets));
+        CHECK(SceneUses(usesHost, host, assets.Loader()));
+        CHECK_FALSE(SceneUses(host, usesHost, assets.Loader()));
 
         Scene scene;
-        CHECK_FALSE(CreateSceneInstance(host, scene, {}, assets, host));
-        CHECK_FALSE(CreateSceneInstance(usesHost, scene, {}, assets, host));
-        CHECK(CreateSceneInstance(host, scene, {}, assets, usesHost));
+        CHECK_FALSE(CreateSceneInstance(host, scene, {}, assets.Components(), assets.Loader(), host));
+        CHECK_FALSE(CreateSceneInstance(usesHost, scene, {}, assets.Components(), assets.Loader(), host));
+        CHECK(CreateSceneInstance(host, scene, {}, assets.Components(), assets.Loader(), usesHost));
         CHECK(scene.GetRoots().size() == 1);
     }
 }
@@ -423,7 +423,7 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
         Open(assets, "level.scene", scene);
 
         REQUIRE(scene.GetRoots().size() == 1);
-        CHECK(CaptureScene(scene, {}, assets).Roots[0].Instance == assets.Database().Find<SceneAsset>("broken.scene"));
+        CHECK(CaptureScene(scene, {}, assets.Components()).Roots[0].Instance == assets.Database().Find<SceneAsset>("broken.scene"));
     }
 
     SECTION("A missing file keeps the reference too")
@@ -441,7 +441,7 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
         CHECK(assets.Database().IsMissing(root.GetComponent<SceneInstanceComponent>().Scene));
 
         // Written by hand as a path, so it is written back that way
-        const std::string text = assets.Write<SceneAsset>(CaptureScene(scene, {}, assets));
+        const std::string text = assets.Loader().Write<SceneAsset>(CaptureScene(scene, {}, assets.Components()));
         CHECK(text.find(R"("instance": "gone.scene")") != std::string::npos);
     }
 }
@@ -459,7 +459,7 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
         AssetManager assets(Gpu, Temp.Path());
         Scene scene;
         Open(assets, "level.scene", scene);
-        REQUIRE(assets.Save(assets.Database().Find<SceneAsset>("level.scene"), CaptureScene(scene, {}, assets)));
+        REQUIRE(assets.Save(assets.Database().Find<SceneAsset>("level.scene"), CaptureScene(scene, {}, assets.Components())));
     }
 
     const std::string saved = ReadFile(levelFile);
@@ -480,10 +480,10 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
         Scene scene;
         Open(assets, "level.scene", scene);
 
-        const SceneData captured = CaptureScene(scene, {}, assets);
+        const SceneData captured = CaptureScene(scene, {}, assets.Components());
         REQUIRE(captured.Roots.size() == 2);
-        CHECK(assets.Database().GetMissing(FieldOf<AssetID>(assets, captured.Roots[0], "meshRenderer", "mesh"))->Path == "thing.obj");
-        CHECK(assets.Database().GetMissing(FieldOf<std::vector<AssetID>>(assets, captured.Roots[0], "meshRenderer", "materials").at(0))->Path == "thing.mat");
+        CHECK(assets.Database().GetMissing(FieldOf<AssetID>(assets.Components(), captured.Roots[0], "meshRenderer", "mesh"))->Path == "thing.obj");
+        CHECK(assets.Database().GetMissing(FieldOf<std::vector<AssetID>>(assets.Components(), captured.Roots[0], "meshRenderer", "materials").at(0))->Path == "thing.mat");
         CHECK(assets.Database().GetMissing(captured.Roots[1].Instance)->Path == "crate.scene");
 
         REQUIRE(assets.Save(assets.Database().Find<SceneAsset>("level.scene"), captured));
@@ -500,9 +500,9 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
 
         const Entity mesh = scene.GetEntity(scene.GetRoots()[0]);
         const auto& renderer = mesh.GetComponent<MeshRendererComponent>();
-        CHECK(assets.Get(renderer.MeshAsset));
+        CHECK(assets.Loader().Get(renderer.MeshAsset));
         CHECK(renderer.MaterialAssets.at(0) == assets.Database().FindId("thing.mat"));
-        CHECK(CaptureScene(scene, {}, assets).Roots[1].Instance == assets.Database().FindId("crate.scene"));
+        CHECK(CaptureScene(scene, {}, assets.Components()).Roots[1].Instance == assets.Database().FindId("crate.scene"));
     }
 }
 
@@ -511,15 +511,15 @@ TEST_CASE_METHOD(Fixture, "A missing material stays in its slot", "[scene data]"
     Temp.Write("thing.obj", kTriangleObj);
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "meshRenderer": { "mesh": "thing.obj", "materials": [ "gone.mat" ] } })")), "test");
+    const auto data = assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "meshRenderer": { "mesh": "thing.obj", "materials": [ "gone.mat" ] } })")), "test");
     REQUIRE(data);
 
     Scene scene;
-    InstantiateScene(*data, scene, {}, assets, {});
+    InstantiateScene(*data, scene, {}, assets.Components(), assets.Loader(), {});
 
     const auto& renderer = scene.GetEntity(scene.GetRoots()[0]).GetComponent<MeshRendererComponent>();
     CHECK(assets.Database().IsMissing(renderer.MaterialAssets.at(0)));
-    CHECK(CaptureScene(scene, {}, assets) == *data);
+    CHECK(CaptureScene(scene, {}, assets.Components()) == *data);
 }
 
 TEST_CASE_METHOD(Fixture, "Scenes are assets", "[scene data]")
@@ -539,15 +539,15 @@ TEST_CASE_METHOD(Fixture, "Scenes are assets", "[scene data]")
 
     SECTION("A new one has a light")
     {
-        const auto data = assets.Read(id);
+        const auto data = assets.Loader().Read(id);
         REQUIRE(data);
         REQUIRE(data->Roots.size() == 1);
-        CHECK(FieldOf<int32_t>(assets, data->Roots[0], "light", "type") == static_cast<int32_t>(LightType::Directional));
+        CHECK(FieldOf<int32_t>(assets.Components(), data->Roots[0], "light", "type") == static_cast<int32_t>(LightType::Directional));
         CHECK(data->Roots[0].Name == "Sun");
 
         const SceneID other = assets.Create<SceneAsset>("scenes/other.scene");
         REQUIRE(other);
-        CHECK(assets.Read(other)->Roots[0].Id != data->Roots[0].Id);
+        CHECK(assets.Loader().Read(other)->Roots[0].Id != data->Roots[0].Id);
     }
 
     SECTION("Saving replaces the file")
@@ -556,7 +556,7 @@ TEST_CASE_METHOD(Fixture, "Scenes are assets", "[scene data]")
         data.Settings.PostProcessing.Exposure = 3.0f;
         REQUIRE(assets.Save(id, data));
 
-        CHECK(assets.Read(id)->Settings.PostProcessing.Exposure == 3.0f);
+        CHECK(assets.Loader().Read(id)->Settings.PostProcessing.Exposure == 3.0f);
         CHECK_FALSE(fs::exists(Temp.Path() / "scenes/new.scene.saving"));
         CHECK(AssetManager(Gpu, Temp.Path()).Database().Find<SceneAsset>("scenes/new.scene") == id);
     }
@@ -597,12 +597,12 @@ TEST_CASE_METHOD(Fixture, "Moving a file updates the scenes referencing it", "[s
     CHECK(ReadFile(unrelated) == other);
 
     AssetManager reopened(Gpu, Temp.Path());
-    const auto data = reopened.Read(reopened.Database().Find<SceneAsset>("level.scene"));
+    const auto data = reopened.Loader().Read(reopened.Database().Find<SceneAsset>("level.scene"));
 
     REQUIRE(data);
-    CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == mesh);
-    CHECK(FieldOf<std::vector<AssetID>>(assets, data->Roots[0], "meshRenderer", "materials")[0] == material);
-    CHECK_FALSE(FieldOf<std::vector<AssetID>>(assets, data->Roots[0], "meshRenderer", "materials")[1]);
+    CHECK(FieldOf<AssetID>(assets.Components(), data->Roots[0], "meshRenderer", "mesh") == mesh);
+    CHECK(FieldOf<std::vector<AssetID>>(assets.Components(), data->Roots[0], "meshRenderer", "materials")[0] == material);
+    CHECK_FALSE(FieldOf<std::vector<AssetID>>(assets.Components(), data->Roots[0], "meshRenderer", "materials")[1]);
     CHECK(data->Roots[0].Children[0].Instance == source);
 }
 
@@ -618,10 +618,10 @@ TEST_CASE_METHOD(Fixture, "A renamed folder keeps a scene's references working",
     CHECK(assets.Refresh().empty());
 
     AssetManager reopened(Gpu, Temp.Path());
-    const auto data = reopened.Read(reopened.Database().Find<SceneAsset>("renamed/crate.scene"));
+    const auto data = reopened.Loader().Read(reopened.Database().Find<SceneAsset>("renamed/crate.scene"));
 
     REQUIRE(data);
-    CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == mesh);
+    CHECK(FieldOf<AssetID>(assets.Components(), data->Roots[0], "meshRenderer", "mesh") == mesh);
 }
 
 TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was", "[scene data]")
@@ -629,7 +629,7 @@ TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was",
     const std::string text = WithIds(SceneWith(R"({ "name": "Door", "health": { "max": 3, "armor": [ 1, 2 ] }, "light": { "type": "spot" } })"));
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(text, "test");
+    const auto data = assets.Loader().Parse<SceneAsset>(text, "test");
     REQUIRE(data);
 
     const SceneComponent* health = data->Roots[0].FindComponent("health");
@@ -639,10 +639,10 @@ TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was",
 
     SECTION("Writing the file again keeps it")
     {
-        const std::string written = assets.Write<SceneAsset>(*data);
+        const std::string written = assets.Loader().Write<SceneAsset>(*data);
         CHECK(written.find(R"("max": 3)") != std::string::npos);
 
-        const auto again = assets.Parse<SceneAsset>(written, "test");
+        const auto again = assets.Loader().Parse<SceneAsset>(written, "test");
         REQUIRE(again);
         CHECK(*again == *data);
     }
@@ -650,9 +650,9 @@ TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was",
     SECTION("Loading the scene and saving it again keeps it")
     {
         Scene scene;
-        InstantiateScene(*data, scene, {}, assets, {});
+        InstantiateScene(*data, scene, {}, assets.Components(), assets.Loader(), {});
 
-        const SceneData captured = CaptureScene(scene, {}, assets);
+        const SceneData captured = CaptureScene(scene, {}, assets.Components());
         REQUIRE(captured.Roots.size() == 1);
         REQUIRE(captured.Roots[0].FindComponent("health"));
         CHECK(*captured.Roots[0].FindComponent("health") == *health);
@@ -677,16 +677,16 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
     health->Add(guard);
     WriteComponent(*health, guard, { int32_t{ 10 }, AssetID(sword) });
 
-    const std::string text = assets.Write<SceneAsset>(CaptureScene(scene, {}, assets));
+    const std::string text = assets.Loader().Write<SceneAsset>(CaptureScene(scene, {}, assets.Components()));
     CHECK(text.find(R"("health")") != std::string::npos);
 
-    const auto data = assets.Parse<SceneAsset>(text, "test");
+    const auto data = assets.Loader().Parse<SceneAsset>(text, "test");
     REQUIRE(data);
-    CHECK(FieldOf<int32_t>(assets, data->Roots[0], "health", "max") == 10);
-    CHECK(FieldOf<AssetID>(assets, data->Roots[0], "health", "weapon") == sword);
+    CHECK(FieldOf<int32_t>(assets.Components(), data->Roots[0], "health", "max") == 10);
+    CHECK(FieldOf<AssetID>(assets.Components(), data->Roots[0], "health", "weapon") == sword);
 
     Scene loaded;
-    InstantiateScene(*data, loaded, {}, assets, {});
+    InstantiateScene(*data, loaded, {}, assets.Components(), assets.Loader(), {});
 
     const Entity loadedGuard = loaded.GetEntity(loaded.GetRoots()[0]);
     REQUIRE(health->Has(loadedGuard));
@@ -697,10 +697,10 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
     {
         AssetManager other(Gpu, Temp.Path());
 
-        const auto unregistered = other.Parse<SceneAsset>(text, "test");
+        const auto unregistered = other.Loader().Parse<SceneAsset>(text, "test");
         REQUIRE(unregistered);
         CHECK_FALSE(unregistered->Roots[0].FindComponent("health")->Raw.empty());
-        CHECK(other.Write<SceneAsset>(*unregistered) == text);
+        CHECK(other.Loader().Write<SceneAsset>(*unregistered) == text);
     }
 }
 
@@ -708,12 +708,12 @@ TEST_CASE_METHOD(Fixture, "A light's fields are read from a file as they were wr
 {
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": { "type": "spot", "color": [ 1.0, 0.5, 0.2 ], "intensity": 10.0, "range": 12.0,
+    const auto data = assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": { "type": "spot", "color": [ 1.0, 0.5, 0.2 ], "intensity": 10.0, "range": 12.0,
         "innerCone": 20.0, "outerCone": 35.0, "castsShadow": true } })")), "test");
     REQUIRE(data);
 
     Scene scene;
-    InstantiateScene(*data, scene, {}, assets, {});
+    InstantiateScene(*data, scene, {}, assets.Components(), assets.Loader(), {});
 
     const LightComponent& light = scene.GetEntity(scene.GetRoots()[0]).GetComponent<LightComponent>();
     CHECK(light == LightComponent{ .Type = LightType::Spot, .Color = glm::vec3(1.0f, 0.5f, 0.2f), .Intensity = 10.0f, .Range = 12.0f,
@@ -721,9 +721,9 @@ TEST_CASE_METHOD(Fixture, "A light's fields are read from a file as they were wr
 
     SECTION("A type it doesn't know is a point light, with a warning")
     {
-        const auto unknown = assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": { "type": "laser" } })")), "test");
+        const auto unknown = assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "light": { "type": "laser" } })")), "test");
         REQUIRE(unknown);
-        CHECK(FieldOf<int32_t>(assets, unknown->Roots[0], "light", "type") == static_cast<int32_t>(LightType::Point));
+        CHECK(FieldOf<int32_t>(assets.Components(), unknown->Roots[0], "light", "type") == static_cast<int32_t>(LightType::Point));
     }
 }
 
@@ -731,19 +731,19 @@ TEST_CASE_METHOD(Fixture, "A transform's keys stay at the node's level", "[scene
 {
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "name": "A", "position": [1, 2, 3], "scale": [2, 2, 2] })")), "test");
+    const auto data = assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "name": "A", "position": [1, 2, 3], "scale": [2, 2, 2] })")), "test");
     REQUIRE(data);
     REQUIRE(data->Roots.size() == 1);
 
-    CHECK(FieldOf<glm::vec3>(assets, data->Roots[0], "transform", "position") == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK(FieldOf<glm::vec3>(assets, data->Roots[0], "transform", "rotation") == glm::vec3(0.0f));
-    CHECK(FieldOf<glm::vec3>(assets, data->Roots[0], "transform", "scale") == glm::vec3(2.0f));
+    CHECK(FieldOf<glm::vec3>(assets.Components(), data->Roots[0], "transform", "position") == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(FieldOf<glm::vec3>(assets.Components(), data->Roots[0], "transform", "rotation") == glm::vec3(0.0f));
+    CHECK(FieldOf<glm::vec3>(assets.Components(), data->Roots[0], "transform", "scale") == glm::vec3(2.0f));
 
-    const std::string text = assets.Write<SceneAsset>(*data);
+    const std::string text = assets.Loader().Write<SceneAsset>(*data);
     CHECK(text.find("\"position\": [1.0, 2.0, 3.0]") != std::string::npos);
     CHECK(text.find("\"transform\"") == std::string::npos);
 
-    CHECK(assets.Parse<SceneAsset>(text, "test") == *data);
+    CHECK(assets.Loader().Parse<SceneAsset>(text, "test") == *data);
 }
 
 TEST_CASE_METHOD(Fixture, "Every kind of field survives saving and loading", "[scene data]")
@@ -783,10 +783,10 @@ TEST_CASE_METHOD(Fixture, "Every kind of field survives saving and loading", "[s
     SceneData data;
     data.Roots.push_back(node);
 
-    const std::string text = assets.Write<SceneAsset>(data);
+    const std::string text = assets.Loader().Write<SceneAsset>(data);
     CHECK(text.find("\"kind\": \"second\"") != std::string::npos);
 
-    const auto parsed = assets.Parse<SceneAsset>(text, "test");
+    const auto parsed = assets.Loader().Parse<SceneAsset>(text, "test");
     REQUIRE(parsed);
     CHECK(*parsed == data);
 }
@@ -802,10 +802,10 @@ TEST_CASE_METHOD(Fixture, "A file saved before reads and writes back the same", 
 
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(text, "demo.scene");
+    const auto data = assets.Loader().Parse<SceneAsset>(text, "demo.scene");
     REQUIRE(data);
     CHECK_FALSE(data->Roots.empty());
-    CHECK(assets.Write<SceneAsset>(*data) == text);
+    CHECK(assets.Loader().Write<SceneAsset>(*data) == text);
 }
 
 TEST_CASE_METHOD(Fixture, "Moving a file updates a runtime component's asset field", "[scene data]")
@@ -843,40 +843,40 @@ TEST_CASE_METHOD(Fixture, "One entity can be captured and set from its node", "[
 
     SECTION("Without its children, or with them")
     {
-        CHECK(CaptureNode(lamp, scene, assets, false).Children.empty());
-        CHECK(CaptureNode(lamp, scene, assets, true).Children.size() == 1);
+        CHECK(CaptureNode(lamp, scene, assets.Components(), false).Children.empty());
+        CHECK(CaptureNode(lamp, scene, assets.Components(), true).Children.size() == 1);
     }
 
     SECTION("Setting a node puts its values back, and removes the components it doesn't have")
     {
-        const SceneNode before = CaptureNode(lamp, scene, assets, false);
+        const SceneNode before = CaptureNode(lamp, scene, assets.Components(), false);
 
         lamp.GetComponent<NameComponent>().Name = "Renamed";
         lamp.GetComponent<TransformComponent>().Position = glm::vec3(5.0f);
         lamp.GetComponent<LightComponent>().Intensity = 9.0f;
         lamp.AddComponent<MeshRendererComponent>();
 
-        ApplyNode(lamp, before, assets);
+        ApplyNode(lamp, before, assets.Components());
 
         CHECK(lamp.GetComponent<NameComponent>().Name == "Lamp");
         CHECK(lamp.GetComponent<TransformComponent>().Position == glm::vec3(0.0f));
         CHECK(lamp.GetComponent<LightComponent>().Intensity == 3.0f);
         CHECK_FALSE(lamp.HasComponent<MeshRendererComponent>());
         CHECK(lamp.GetComponent<RelationshipComponent>().Children.size() == 1);
-        CHECK(CaptureNode(lamp, scene, assets, false) == before);
+        CHECK(CaptureNode(lamp, scene, assets.Components(), false) == before);
     }
 
     SECTION("An instance root only takes its name and transform, and keeps what was expanded")
     {
-        const Entity crate = CreateSceneInstance(assets.Database().Find<SceneAsset>("crate.scene"), scene, {}, assets, {});
-        const SceneNode before = CaptureNode(crate, scene, assets, false);
+        const Entity crate = CreateSceneInstance(assets.Database().Find<SceneAsset>("crate.scene"), scene, {}, assets.Components(), assets.Loader(), {});
+        const SceneNode before = CaptureNode(crate, scene, assets.Components(), false);
 
         crate.GetComponent<NameComponent>().Name = "Renamed";
         crate.GetComponent<TransformComponent>().Position = glm::vec3(5.0f);
 
-        ApplyNode(crate, before, assets);
+        ApplyNode(crate, before, assets.Components());
 
-        CHECK(CaptureNode(crate, scene, assets, false) == before);
+        CHECK(CaptureNode(crate, scene, assets.Components(), false) == before);
         CHECK(crate.HasComponent<SceneInstanceComponent>());
         CHECK(crate.GetComponent<RelationshipComponent>().Children.size() == 1);
     }
@@ -886,7 +886,7 @@ TEST_CASE_METHOD(Fixture, "One entity can be captured and set from its node", "[
         CHECK(FindEntity(scene, lamp.GetComponent<NameComponent>().Id) == lamp);
         CHECK_FALSE(FindEntity(scene, AssetID::Generate()));
 
-        const Entity crate = CreateSceneInstance(assets.Database().Find<SceneAsset>("crate.scene"), scene, {}, assets, {});
+        const Entity crate = CreateSceneInstance(assets.Database().Find<SceneAsset>("crate.scene"), scene, {}, assets.Components(), assets.Loader(), {});
         const Entity lid = scene.GetEntity(crate.GetComponent<RelationshipComponent>().Children.at(0));
         CHECK_FALSE(FindEntity(scene, lid.GetComponent<NameComponent>().Id));
     }
@@ -901,14 +901,14 @@ TEST_CASE_METHOD(Fixture, "An orthographic camera survives being saved and loade
     Scene scene;
     scene.CreateEntity("Camera").AddComponent<CameraComponent>(camera);
 
-    const std::string text = assets.Write<SceneAsset>(CaptureScene(scene, {}, assets));
+    const std::string text = assets.Loader().Write<SceneAsset>(CaptureScene(scene, {}, assets.Components()));
     CHECK(text.find("\"projection\": \"orthographic\"") != std::string::npos);
 
-    const auto parsed = assets.Parse<SceneAsset>(text, "test");
+    const auto parsed = assets.Loader().Parse<SceneAsset>(text, "test");
     REQUIRE(parsed);
 
     Scene loaded;
-    InstantiateScene(*parsed, loaded, {}, assets, {});
+    InstantiateScene(*parsed, loaded, {}, assets.Components(), assets.Loader(), {});
 
     REQUIRE(loaded.GetRoots().size() == 1);
     CHECK(loaded.GetEntity(loaded.GetRoots()[0]).GetComponent<CameraComponent>() == camera);
@@ -918,12 +918,12 @@ TEST_CASE_METHOD(Fixture, "A scene file without a main camera loads it as unset"
 {
     AssetManager assets(Gpu, Temp.Path());
 
-    const auto data = assets.Parse<SceneAsset>(R"({ "version": 1, "environment": { "exposure": 2.0 }, "entities": [ { "id": "00000000-0000-4000-8000-0000000000a1", "name": "A" } ] })", "test");
+    const auto data = assets.Loader().Parse<SceneAsset>(R"({ "version": 1, "environment": { "exposure": 2.0 }, "entities": [ { "id": "00000000-0000-4000-8000-0000000000a1", "name": "A" } ] })", "test");
 
     REQUIRE(data);
     CHECK(data->Settings.MainCamera == AssetID{});
     CHECK(data->Settings.PostProcessing.Exposure == 2.0f);
-    CHECK(assets.Write<SceneAsset>(*data).find("mainCamera") == std::string::npos);
+    CHECK(assets.Loader().Write<SceneAsset>(*data).find("mainCamera") == std::string::npos);
 }
 
 TEST_CASE_METHOD(Fixture, "A main camera that isn't there keeps its reference", "[scene data]")
@@ -933,13 +933,13 @@ TEST_CASE_METHOD(Fixture, "A main camera that isn't there keeps its reference", 
     SceneData data;
     data.Settings.MainCamera = AssetID::Generate();
 
-    const std::string text = assets.Write<SceneAsset>(data);
+    const std::string text = assets.Loader().Write<SceneAsset>(data);
     CHECK(text.find("\"mainCamera\"") != std::string::npos);
 
-    const auto parsed = assets.Parse<SceneAsset>(text, "test");
+    const auto parsed = assets.Loader().Parse<SceneAsset>(text, "test");
     REQUIRE(parsed);
     CHECK(parsed->Settings.MainCamera == data.Settings.MainCamera);
-    CHECK(assets.Write<SceneAsset>(*parsed) == text);
+    CHECK(assets.Loader().Write<SceneAsset>(*parsed) == text);
 }
 
 TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene data]")
@@ -1032,7 +1032,7 @@ TEST_CASE_METHOD(Fixture, "A scene whose asset list isn't a list doesn't read", 
     AssetManager assets(Gpu, Temp.Path());
 
     const LogCounter errors(LogLevel::Error, "isn't a list");
-    CHECK_FALSE(assets.Parse<SceneAsset>(WithIds(SceneWith(R"({ "meshRenderer": { "materials": "thing.mat" } })")), "test"));
+    CHECK_FALSE(assets.Loader().Parse<SceneAsset>(WithIds(SceneWith(R"({ "meshRenderer": { "materials": "thing.mat" } })")), "test"));
     CHECK(errors.Count() == 1);
 }
 
@@ -1056,12 +1056,12 @@ TEST_CASE_METHOD(Fixture, "Parse reads every reference the walk fills", "[scene 
 
     for (const std::string& source : { text, *filled })
     {
-        const auto data = assets.Parse<SceneAsset>(source, "test");
+        const auto data = assets.Loader().Parse<SceneAsset>(source, "test");
         REQUIRE(data);
         REQUIRE(data->Roots.size() == 1);
 
-        CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == assets.Database().FindId("meshes/thing.obj"));
-        CHECK(FieldOf<std::vector<AssetID>>(assets, data->Roots[0], "meshRenderer", "materials") == std::vector{ assets.Database().FindId("materials/thing.mat") });
+        CHECK(FieldOf<AssetID>(assets.Components(), data->Roots[0], "meshRenderer", "mesh") == assets.Database().FindId("meshes/thing.obj"));
+        CHECK(FieldOf<std::vector<AssetID>>(assets.Components(), data->Roots[0], "meshRenderer", "materials") == std::vector{ assets.Database().FindId("materials/thing.mat") });
 
         REQUIRE(data->Roots[0].Children.size() == 1);
         CHECK(data->Roots[0].Children[0].Instance == assets.Database().Find<SceneAsset>("crate.scene"));

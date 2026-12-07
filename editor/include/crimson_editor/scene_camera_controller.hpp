@@ -18,7 +18,7 @@ namespace crimson::editor
         void SetPivot(const glm::vec3& pivot);
 
         // Moves the camera so the entity fills the view
-        void Frame(Entity entity, AssetManager& assets);
+        void Frame(Entity entity, AssetLoader& assets);
 
         void Update(float deltaTime);
 

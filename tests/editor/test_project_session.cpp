@@ -229,7 +229,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
 
         CHECK_FALSE(Session().IsSceneChanged());
         CHECK_FALSE(Session().CheckSceneChanged());
-        CHECK(Assets().Read(id)->Roots.back().Name == "New");
+        CHECK(Assets().Loader().Read(id)->Roots.back().Name == "New");
     }
 
     SECTION("The main camera is part of the scene")
@@ -246,7 +246,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         CHECK_FALSE(Session().CheckSceneChanged());
 
         // What a reopened scene is made from
-        CHECK(Assets().Read(id)->Settings.MainCamera == IdOf(camera));
+        CHECK(Assets().Loader().Read(id)->Settings.MainCamera == IdOf(camera));
     }
 
     SECTION("The mark follows the timer")
@@ -292,7 +292,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
         Session().DiscardAllAndClose();
 
         CHECK(closed == 2);
-        CHECK_FALSE(Assets().Read(id)->Properties.contains("Color"));
+        CHECK_FALSE(Assets().Loader().Read(id)->Properties.contains("Color"));
     }
 
     SECTION("Save writes it and closes")
@@ -300,7 +300,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
         CHECK(Session().SaveAllAndClose());
 
         CHECK(closed == 2);
-        CHECK(Assets().Read(id)->Properties.at("Color") == data.Properties.at("Color"));
+        CHECK(Assets().Loader().Read(id)->Properties.at("Color") == data.Properties.at("Color"));
     }
 }
 
@@ -332,7 +332,7 @@ TEST_CASE_METHOD(Fixture, "Opening another scene asks first, and replaces the on
     CHECK(Root(0).GetComponent<NameComponent>().Name == "Sun");
     CHECK_FALSE(Session().GetHistory().CanUndo());
     CHECK_FALSE(Session().GetHistory().CanRedo());
-    CHECK(Assets().Read(main)->Roots.back().Name == "Sun");
+    CHECK(Assets().Loader().Read(main)->Roots.back().Name == "Sun");
 }
 
 TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project session]")
@@ -503,8 +503,8 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 TEST_CASE_METHOD(Fixture, "A material's edits apply on Update, undo, redo and save", "[project session]")
 {
     const MaterialID id = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
-    const MaterialHandle handle = *Assets().Get(id);
-    const MaterialData original = *Assets().GetData(id);
+    const MaterialHandle handle = *Assets().Loader().Get(id);
+    const MaterialData original = *Assets().Loader().GetData(id);
 
     Session().SelectAsset(id);
 
@@ -513,30 +513,30 @@ TEST_CASE_METHOD(Fixture, "A material's edits apply on Update, undo, redo and sa
     data.Textures["ColorMap"] = Assets().Database().Find<TextureAsset>("textures/picture.bmp");
     Session().GetAssetEdits().Set(id, data);
 
-    CHECK(*Assets().GetData(id) == original);
+    CHECK(*Assets().Loader().GetData(id) == original);
     CHECK(Session().GetAssetEdits().IsDirty(id));
 
     Session().Update(0.0f);
 
-    CHECK(*Assets().Get(id) == handle);
-    CHECK(*Assets().GetData(id) == data);
+    CHECK(*Assets().Loader().Get(id) == handle);
+    CHECK(*Assets().Loader().GetData(id) == data);
     CHECK(Session().GetAssetEdits().IsDirty(id));
 
     Session().Undo();
     Session().Update(0.0f);
 
-    CHECK_FALSE(Assets().GetData(id)->Textures.contains("ColorMap"));
+    CHECK_FALSE(Assets().Loader().GetData(id)->Textures.contains("ColorMap"));
     CHECK_FALSE(Session().GetAssetEdits().IsDirty(id));
 
     Session().Redo();
     Session().Update(0.0f);
 
-    CHECK(*Assets().GetData(id) == data);
+    CHECK(*Assets().Loader().GetData(id) == data);
     CHECK(Session().GetAssetEdits().IsDirty(id));
 
     REQUIRE(Session().SaveAll());
     CHECK_FALSE(Session().GetAssetEdits().IsDirty(id));
-    CHECK(Assets().Read(id)->Properties.at("Color") == data.Properties.at("Color"));
+    CHECK(Assets().Loader().Read(id)->Properties.at("Color") == data.Properties.at("Color"));
 
     // A scene step undone with its entity still selected leaves no selection behind for a later step to undo into
     const Entity entity = Root(0);
@@ -632,7 +632,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
         const SceneID source = Assets().Database().Find<SceneAsset>("scenes/crate.scene");
         REQUIRE(source);
 
-        const Entity instance = CreateSceneInstance(source, World(), {}, Assets(), Session().GetSceneAsset());
+        const Entity instance = CreateSceneInstance(source, World(), {}, Assets().Components(), Assets().Loader(), Session().GetSceneAsset());
         REQUIRE(instance);
         REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
 
@@ -673,7 +673,7 @@ TEST_CASE_METHOD(Fixture, "Unsaved changes are copied on a timer, and offered af
     CHECK(ReadBytes(MainFile()) == savedBytes);
 
     REQUIRE(Session().SaveAll());
-    CHECK(Assets().Read(id)->Roots.back().Name == "Unsaved");
+    CHECK(Assets().Loader().Read(id)->Roots.back().Name == "Unsaved");
     CHECK_FALSE(fs::exists(CopyOf(id)));
 }
 

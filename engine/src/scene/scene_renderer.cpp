@@ -4,14 +4,14 @@
 #include <array>
 #include <cassert>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
 #include "crimson/asset_manager/slot_materials.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
 {
-    SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetManager& assets, ShadowAtlasSettings atlas)
+    SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetLoader& assets, ShadowAtlasSettings atlas)
         : m_resources(resources), m_assets(assets), m_atlas(atlas)
     {
         const RenderTargetInfo info{ .Width = atlas.AtlasSize, .Height = atlas.AtlasSize, .DepthFormat = TextureFormat::Depth32F };
@@ -55,7 +55,7 @@ namespace crimson
     // setUp does what it needs. That runs inside a frame, which is safe as a handle that changed was made between frames,
     // so none in flight uses it.
     template <typename SetUp>
-    static MaterialHandle FollowMaterial(AssetManager& assets, MaterialID id, MaterialHandle& setUp, SetUp&& setUpNew)
+    static MaterialHandle FollowMaterial(AssetLoader& assets, MaterialID id, MaterialHandle& setUp, SetUp&& setUpNew)
     {
         const MaterialHandle* found = assets.Get(id);
         if (!found)
@@ -173,15 +173,19 @@ namespace crimson
 
     const std::vector<MaterialID>& SceneRenderer::EmptySlotMaterials(MeshID mesh, const Mesh& loaded)
     {
-        auto [it, added] = m_emptySlotMaterials.try_emplace(mesh);
+        EmptySlots& cached = m_emptySlotMaterials[mesh];
 
-        if (added)
+        // A new entry has no slots, so it is worked out here too
+        if (cached.Slots != loaded.MaterialSlots)
         {
+            cached.Slots = loaded.MaterialSlots;
+            cached.Materials.clear();
+
             for (const std::string& slot : loaded.MaterialSlots)
-                it->second.push_back(slot_materials::ForEmptySlot(m_assets.Database(), mesh, slot));
+                cached.Materials.push_back(slot_materials::ForEmptySlot(m_assets.Database(), mesh, slot));
         }
 
-        return it->second;
+        return cached.Materials;
     }
 
     void SceneRenderer::Record(FrameRecorder& frame, Scene& scene, const PassInfo& mainPass, Entity outlined)
@@ -190,11 +194,11 @@ namespace crimson
         m_materials.clear();
 
         // What the empty slots use depends on which assets exist, so it is worked out again when those change
-        if (m_cachedVersion != m_assets.Version())
+        if (m_cachedVersion != m_assets.Database().Version())
         {
             m_emptySlotMaterials.clear();
             m_missingMaterial = slot_materials::MissingMaterial(m_assets.Database());
-            m_cachedVersion = m_assets.Version();
+            m_cachedVersion = m_assets.Database().Version();
         }
 
         const bool outlining = outlined && m_outlineMaskTarget;

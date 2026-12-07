@@ -4,18 +4,19 @@
 #include <filesystem>
 #include <vector>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
+#include "crimson/scene/component_registry.hpp"
 #include "crimson/core/log.hpp"
 
 namespace crimson
 {
     namespace
     {
-        void ApplyComponents(Entity entity, const std::vector<SceneComponent>& components, AssetManager& assets)
+        void ApplyComponents(Entity entity, const std::vector<SceneComponent>& components, const ComponentRegistry& registry)
         {
             for (const SceneComponent& component : components)
             {
-                const ComponentType* type = assets.Components().Find(component.Type);
+                const ComponentType* type = registry.Find(component.Type);
 
                 // Kept as it was read, to be saved again
                 if (!type || !component.Raw.empty())
@@ -32,7 +33,8 @@ namespace crimson
         struct Instantiation
         {
             Scene& Target;
-            AssetManager& Assets;
+            const ComponentRegistry& Components;
+            const AssetLoader& Loader;
             std::vector<SceneID> Chain;
 
             void CreateNode(const SceneNode& node, Entity parent, bool readOnly)
@@ -46,7 +48,7 @@ namespace crimson
                 if (readOnly)
                     Target.GetRegistry().emplace<InstancedComponent>(entity.GetHandle()); // empty, so AddComponent has no reference to give
 
-                ApplyComponents(entity, node.Components, Assets);
+                ApplyComponents(entity, node.Components, Components);
 
                 if (node.Instance)
                     Expand(entity, node.Instance);
@@ -61,12 +63,12 @@ namespace crimson
 
                 if (std::ranges::find(Chain, source) != Chain.end())
                 {
-                    const AssetInfo* info = Assets.Database().GetInfo(source);
+                    const AssetInfo* info = Loader.Database().GetInfo(source);
                     LOG_ERROR("[Scene] {} contains itself, so that instance stays empty", info ? info->Path : "A scene");
                     return;
                 }
 
-                const std::optional<SceneData> data = Assets.Read(source);
+                const std::optional<SceneData> data = Loader.Read(source);
                 if (!data)
                     return;
 
@@ -91,7 +93,7 @@ namespace crimson
         }
     }
 
-    SceneNode CaptureNode(Entity entity, Scene& scene, const AssetManager& assets, bool withChildren)
+    SceneNode CaptureNode(Entity entity, Scene& scene, const ComponentRegistry& components, bool withChildren)
     {
         const auto& name = entity.GetComponent<NameComponent>();
 
@@ -103,7 +105,7 @@ namespace crimson
         // An instance only has what can differ between instances, the rest comes from its scene
         const auto* instance = entity.TryGetComponent<SceneInstanceComponent>();
 
-        for (const ComponentType& type : assets.Components().Types())
+        for (const ComponentType& type : components.Types())
         {
             if (type.Has(entity) && (!instance || type.InlineInFile))
                 node.Components.push_back(CaptureComponent(type, entity));
@@ -121,37 +123,37 @@ namespace crimson
         if (withChildren)
         {
             for (const entt::entity child : entity.GetComponent<RelationshipComponent>().Children)
-                node.Children.push_back(CaptureNode(scene.GetEntity(child), scene, assets, true));
+                node.Children.push_back(CaptureNode(scene.GetEntity(child), scene, components, true));
         }
 
         return node;
     }
 
-    SceneData CaptureScene(Scene& scene, const SceneSettings& settings, const AssetManager& assets)
+    SceneData CaptureScene(Scene& scene, const SceneSettings& settings, const ComponentRegistry& components)
     {
         SceneData data;
         data.Settings = settings;
 
         for (const entt::entity root : scene.GetRoots())
-            data.Roots.push_back(CaptureNode(scene.GetEntity(root), scene, assets, true));
+            data.Roots.push_back(CaptureNode(scene.GetEntity(root), scene, components, true));
 
         return data;
     }
 
-    void ApplyNode(Entity entity, const SceneNode& node, AssetManager& assets)
+    void ApplyNode(Entity entity, const SceneNode& node, const ComponentRegistry& components)
     {
         auto& name = entity.GetComponent<NameComponent>();
         name.Name = node.Name;
         name.Active = node.Active;
 
-        for (const ComponentType& type : assets.Components().Types())
+        for (const ComponentType& type : components.Types())
         {
             if (!type.InlineInFile && type.Has(entity) && !node.FindComponent(type.Id))
                 type.Remove(entity);
         }
 
         entity.RemoveComponent<UnknownComponents>();
-        ApplyComponents(entity, node.Components, assets);
+        ApplyComponents(entity, node.Components, components);
     }
 
     Entity FindEntity(Scene& scene, AssetID id)
@@ -165,9 +167,9 @@ namespace crimson
         return {};
     }
 
-    void InstantiateScene(const SceneData& data, Scene& scene, Entity parent, AssetManager& assets, SceneID owner)
+    void InstantiateScene(const SceneData& data, Scene& scene, Entity parent, const ComponentRegistry& components, const AssetLoader& loader, SceneID owner)
     {
-        Instantiation instantiation{ scene, assets, {} };
+        Instantiation instantiation{ scene, components, loader, {} };
 
         if (owner)
             instantiation.Chain.push_back(owner);
@@ -176,13 +178,13 @@ namespace crimson
             instantiation.CreateNode(root, parent, false);
     }
 
-    Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, AssetManager& assets, SceneID owner)
+    Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const ComponentRegistry& components, const AssetLoader& loader, SceneID owner)
     {
-        const AssetInfo* info = assets.Database().GetInfo(source);
+        const AssetInfo* info = loader.Database().GetInfo(source);
         if (!info || !info->Type.Is<SceneAsset>())
             return {};
 
-        if (owner && SceneUses(source, owner, assets))
+        if (owner && SceneUses(source, owner, loader))
         {
             LOG_ERROR("[Scene] Can't put {} in here, as it would then contain itself", info->Path);
             return {};
@@ -190,7 +192,7 @@ namespace crimson
 
         const Entity entity = scene.CreateEntity(std::filesystem::path(info->Path).stem().string(), parent);
 
-        Instantiation instantiation{ scene, assets, {} };
+        Instantiation instantiation{ scene, components, loader, {} };
 
         if (owner)
             instantiation.Chain.push_back(owner);
@@ -199,7 +201,7 @@ namespace crimson
         return entity;
     }
 
-    bool SceneUses(SceneID scene, SceneID used, const AssetManager& assets)
+    bool SceneUses(SceneID scene, SceneID used, const AssetLoader& loader)
     {
         std::vector<SceneID> visited;
         std::vector<SceneID> pending = { scene };
@@ -217,7 +219,7 @@ namespace crimson
 
             visited.push_back(current);
 
-            if (const std::optional<SceneData> data = assets.Read(current))
+            if (const std::optional<SceneData> data = loader.Read(current))
                 CollectInstances(data->Roots, pending);
         }
 

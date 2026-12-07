@@ -12,7 +12,8 @@
 
 namespace crimson
 {
-    class AssetManager;
+    class AssetDatabase;
+    class AssetLoader;
     class ImportCache;
 
     // What loading a type of asset gives, as the type's struct names it
@@ -28,11 +29,11 @@ namespace crimson
 
     struct ImportContext
     {
-        GpuResourceManager& Gpu;
-        AssetManager&       Assets;
-        ImportCache&        Cache; // where this import's results are kept, chosen by where its source comes from
+        GpuResourceManager&  Gpu;
+        ImportCache&         Cache; // where this import's results are kept, chosen by where its source comes from
+        const AssetDatabase& Database;
+        const AssetLoader&   Loader; // for finding what is loaded already: an import never loads anything
         std::vector<std::filesystem::path> Dependencies{}; // other files the asset was made from, for reloading it when they change
-        std::vector<AssetID> Uses{}; // the assets this one was made from, for it to be updated when they change
     };
 
     // What loads the files of a type of asset. What its files hold, and what a new one starts as, is the type's format.
@@ -50,7 +51,7 @@ namespace crimson
         virtual void ReleaseShared(GpuResourceManager&) {}
     };
 
-    // One that also loads them. Errors go to the log and give nothing.
+    // One that loads the files of a type that holds no data itself. Errors go to the log and give nothing.
     template <typename T>
     class AssetImporter : public AssetImporterBase
     {
@@ -59,15 +60,30 @@ namespace crimson
 
         virtual std::optional<LoadedAsset<T>> Load(const AssetSource& source, ImportContext& ctx) = 0;
         virtual void Unload(LoadedAsset<T>& asset, GpuResourceManager& gpu) = 0;
+    };
 
-        // Makes the asset from data that may have been edited, instead of from its file. Nothing if the type can't.
-        virtual std::optional<LoadedAsset<T>> Create(const AssetData<T>&, const AssetSource&, ImportContext&) { return std::nullopt; }
+    // One that makes the assets of a type from its data, which the loader read through the format and kept. It never
+    // loads or parses: the assets Uses names are loaded before Create, and an importer only finds them (ctx.Loader).
+    // Errors go to the log and give nothing.
+    template <typename T>
+    class DataImporter : public AssetImporterBase
+    {
+    public:
+        [[nodiscard]] AssetType Type() const final { return AssetType::Of<T>(); }
+
+        // The assets the data is made from, for the loader to load first and to update this one when they change
+        [[nodiscard]] virtual std::vector<AssetID> Uses(const AssetData<T>& data) const = 0;
+
+        virtual std::optional<LoadedAsset<T>> Create(const AssetData<T>& data, const AssetSource& source, ImportContext& ctx) = 0;
 
         // Shows other data on the loaded asset without making it again. False means it has to be made again.
         virtual bool Update(LoadedAsset<T>&, const AssetData<T>& /*from*/, const AssetData<T>& /*to*/, ImportContext&) { return false; }
 
-        // Points the asset at one it uses that was loaded again or removed. False means it has to be made again.
-        virtual bool UpdateUse(LoadedAsset<T>&, const AssetInfo&, AssetID /*used*/, ImportContext&) { return false; }
+        // Points the asset, made from the data, at one it uses that was loaded again or removed. False means it has to be
+        // made again.
+        virtual bool UpdateUse(LoadedAsset<T>&, const AssetData<T>& /*data*/, AssetID /*used*/, ImportContext&) { return false; }
+
+        virtual void Unload(LoadedAsset<T>& asset, GpuResourceManager& gpu) = 0;
     };
 
     // Whether a type of asset loads as something. Scenes don't: they are read as data instead.
@@ -85,7 +101,9 @@ namespace crimson
         }
         && std::same_as<decltype(T::Name), const std::string_view>; // a constant, as it is the type's identity
 
-    // Whether an importer can make the assets of a type: it is made without arguments, and loads what the type says it loads
+    // Whether an importer can make the assets of a type: it is made without arguments, and is the kind of importer the type
+    // needs, one that makes it from data if its files hold any, and one that loads its files if not
     template <typename Importer, typename T>
-    concept ImporterFor = std::derived_from<Importer, AssetImporter<T>> && std::default_initializable<Importer>;
+    concept ImporterFor = std::default_initializable<Importer>
+        && ((HasAssetData<T> && std::derived_from<Importer, DataImporter<T>>) || (!HasAssetData<T> && std::derived_from<Importer, AssetImporter<T>>));
 }

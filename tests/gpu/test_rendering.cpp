@@ -161,8 +161,8 @@ float4 PSMain(VertexOutput input) : SV_Target { return Fetch(Albedo, input.UV); 
 
         Image RenderMesh(AssetManager& assets, const char* mesh, const char* material)
         {
-            const Mesh* loaded = assets.Get<MeshAsset>(mesh);
-            const MaterialHandle loadedMaterial = *assets.Get<MaterialAsset>(material);
+            const Mesh* loaded = assets.Loader().Get<MeshAsset>(mesh);
+            const MaterialHandle loadedMaterial = *assets.Loader().Get<MaterialAsset>(material);
             REQUIRE(loaded);
             REQUIRE(loadedMaterial);
 
@@ -217,13 +217,13 @@ TEST_CASE_METHOD(Fixture, "The nearer of two meshes wins, whichever is drawn fir
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
 
-    const Mesh* near = assets.Get<MeshAsset>("near.obj");
-    const Mesh* far = assets.Get<MeshAsset>("far.obj");
+    const Mesh* near = assets.Loader().Get<MeshAsset>("near.obj");
+    const Mesh* far = assets.Loader().Get<MeshAsset>("far.obj");
     REQUIRE(near);
     REQUIRE(far);
 
-    const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
-    const MaterialHandle green = *assets.Get<MaterialAsset>("green.mat");
+    const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
+    const MaterialHandle green = *assets.Loader().Get<MaterialAsset>("green.mat");
 
     SECTION("Near one sorts first")
     {
@@ -255,9 +255,9 @@ TEST_CASE_METHOD(Fixture, "An object's transform moves it", "[rendering]")
     Project.Write("small.obj", MakeQuad(-0.25f, -0.25f, 0.25f, 0.25f));
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
-    const Mesh* mesh = assets.Get<MeshAsset>("small.obj");
+    const Mesh* mesh = assets.Loader().Get<MeshAsset>("small.obj");
     REQUIRE(mesh);
-    const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
+    const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
@@ -277,13 +277,13 @@ TEST_CASE_METHOD(Fixture, "Materials keep their own properties", "[rendering]")
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
 
-    const Mesh* left = assets.Get<MeshAsset>("left.obj");
-    const Mesh* right = assets.Get<MeshAsset>("right.obj");
+    const Mesh* left = assets.Loader().Get<MeshAsset>("left.obj");
+    const Mesh* right = assets.Loader().Get<MeshAsset>("right.obj");
     REQUIRE(left);
     REQUIRE(right);
 
-    const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
-    const MaterialHandle green = *assets.Get<MaterialAsset>("green.mat");
+    const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
+    const MaterialHandle green = *assets.Loader().Get<MaterialAsset>("green.mat");
 
     const auto render = [&]
     {
@@ -320,8 +320,8 @@ TEST_CASE_METHOD(Fixture, "There can be more materials than one descriptor pool 
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
 
-    const Mesh* mesh = assets.Get<MeshAsset>("all.obj");
-    const ShaderHandle shader = *assets.Get<ShaderAsset>("flat.hlsl");
+    const Mesh* mesh = assets.Loader().Get<MeshAsset>("all.obj");
+    const ShaderHandle shader = *assets.Loader().Get<ShaderAsset>("flat.hlsl");
     REQUIRE(mesh);
     REQUIRE(shader);
 
@@ -377,13 +377,13 @@ TEST_CASE_METHOD(Fixture, "A transparent material blends over what is behind it"
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
 
-    const Mesh* back = assets.Get<MeshAsset>("back.obj");
-    const Mesh* front = assets.Get<MeshAsset>("front.obj");
+    const Mesh* back = assets.Loader().Get<MeshAsset>("back.obj");
+    const Mesh* front = assets.Loader().Get<MeshAsset>("front.obj");
     REQUIRE(back);
     REQUIRE(front);
 
-    const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
-    const MaterialHandle half = *assets.Get<MaterialAsset>("half.mat");
+    const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
+    const MaterialHandle half = *assets.Loader().Get<MaterialAsset>("half.mat");
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
@@ -409,13 +409,13 @@ TEST_CASE_METHOD(Fixture, "Overlapping transparent draws blend back to front, wh
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
 
-    const Mesh* back = assets.Get<MeshAsset>("back.obj");
-    const Mesh* front = assets.Get<MeshAsset>("front.obj");
+    const Mesh* back = assets.Loader().Get<MeshAsset>("back.obj");
+    const Mesh* front = assets.Loader().Get<MeshAsset>("front.obj");
     REQUIRE(back);
     REQUIRE(front);
 
-    const MaterialHandle halfRed = *assets.Get<MaterialAsset>("half_red.mat");
-    const MaterialHandle halfGreen = *assets.Get<MaterialAsset>("half_green.mat");
+    const MaterialHandle halfRed = *assets.Loader().Get<MaterialAsset>("half_red.mat");
+    const MaterialHandle halfGreen = *assets.Loader().Get<MaterialAsset>("half_green.mat");
 
     const auto render = [&](bool frontFirst)
     {
@@ -450,12 +450,12 @@ TEST_CASE_METHOD(Fixture, "Passes can read what an earlier pass of the frame ren
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
-    const Mesh* mesh = assets.Get<MeshAsset>("all.obj");
+    const Mesh* mesh = assets.Loader().Get<MeshAsset>("all.obj");
     REQUIRE(mesh);
 
     const OffscreenTarget source(kSize, kSize);
 
-    const MaterialHandle textured = *assets.Get<MaterialAsset>("textured.mat");
+    const MaterialHandle textured = *assets.Loader().Get<MaterialAsset>("textured.mat");
     REQUIRE(textured);
     Gpu().GPUResources->SetMaterialTexture(textured, "Albedo", Gpu().GPUResources->GetColorAttachment(source.Handle(), 0));
 
@@ -551,8 +551,8 @@ float4 PSMain(VertexOutput input) : SV_Target { return float4(input.Correct, 0.0
     Project.Write("full.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
-    const Mesh* mesh = assets.Get<MeshAsset>("full.obj");
-    const MaterialHandle material = *assets.Get<MaterialAsset>("round_trip.mat");
+    const Mesh* mesh = assets.Loader().Get<MeshAsset>("full.obj");
+    const MaterialHandle material = *assets.Loader().Get<MaterialAsset>("round_trip.mat");
     REQUIRE(mesh);
     REQUIRE(material);
 
@@ -605,10 +605,10 @@ TEST_CASE_METHOD(Fixture, "S_Unlit draws its color and texture, ignoring lights"
 
     SECTION("Transparent blends with its alpha")
     {
-        const Mesh* back = assets.Get<MeshAsset>("back.obj");
-        const Mesh* front = assets.Get<MeshAsset>("front.obj");
-        const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
-        const MaterialHandle half = *assets.Get<MaterialAsset>("half.mat");
+        const Mesh* back = assets.Loader().Get<MeshAsset>("back.obj");
+        const Mesh* front = assets.Loader().Get<MeshAsset>("front.obj");
+        const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
+        const MaterialHandle half = *assets.Loader().Get<MaterialAsset>("half.mat");
         REQUIRE(back);
         REQUIRE(front);
 
@@ -695,7 +695,7 @@ TEST_CASE_METHOD(Fixture, "A stream buffer updated every frame draws what it was
     GpuResourceManager& gpu = *Gpu().GPUResources;
     AssetManager assets(gpu, Project.Path());
 
-    const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
+    const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
     REQUIRE(red);
 
     const std::array<glm::vec3, 4> firstQuarter = QuarterCorners(0);
@@ -808,8 +808,8 @@ TEST_CASE_METHOD(Fixture, "Updating a region of a texture changes only that regi
     GpuResourceManager& gpu = *Gpu().GPUResources;
     AssetManager assets(gpu, Project.Path());
 
-    const Mesh* mesh = assets.Get<MeshAsset>("all.obj");
-    const MaterialHandle material = *assets.Get<MaterialAsset>("point.mat");
+    const Mesh* mesh = assets.Loader().Get<MeshAsset>("all.obj");
+    const MaterialHandle material = *assets.Loader().Get<MaterialAsset>("point.mat");
     REQUIRE(mesh);
     REQUIRE(material);
 
@@ -912,7 +912,7 @@ TEST_CASE_METHOD(Fixture, "A draw's scissor and base vertex pick what it draws a
     GpuResourceManager& gpu = *Gpu().GPUResources;
     AssetManager assets(gpu, Project.Path());
 
-    const MaterialHandle material = *assets.Get<MaterialAsset>("vertex_color.mat");
+    const MaterialHandle material = *assets.Loader().Get<MaterialAsset>("vertex_color.mat");
     REQUIRE(material);
 
     // The left half of the target and then its right half, in one buffer
@@ -973,13 +973,13 @@ TEST_CASE_METHOD(Fixture, "An overlay pass draws in recorded order, blended, wit
 
     AssetManager assets(*Gpu().GPUResources, Project.Path());
 
-    const Mesh* near = assets.Get<MeshAsset>("near.obj");
-    const Mesh* far = assets.Get<MeshAsset>("far.obj");
+    const Mesh* near = assets.Loader().Get<MeshAsset>("near.obj");
+    const Mesh* far = assets.Loader().Get<MeshAsset>("far.obj");
     REQUIRE(near);
     REQUIRE(far);
 
-    const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
-    const MaterialHandle halfGreen = *assets.Get<MaterialAsset>("half_green.mat");
+    const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
+    const MaterialHandle halfGreen = *assets.Loader().Get<MaterialAsset>("half_green.mat");
 
     const auto render = [&](PassKind kind)
     {
@@ -1050,9 +1050,9 @@ TEST_CASE_METHOD(Fixture, "Material properties change one draw, not its material
     GpuResourceManager& gpu = *Gpu().GPUResources;
     AssetManager assets(gpu, Project.Path());
 
-    const Mesh* left = assets.Get<MeshAsset>("left.obj");
-    const Mesh* right = assets.Get<MeshAsset>("right.obj");
-    const MaterialHandle red = *assets.Get<MaterialAsset>("red.mat");
+    const Mesh* left = assets.Loader().Get<MeshAsset>("left.obj");
+    const Mesh* right = assets.Loader().Get<MeshAsset>("right.obj");
+    const MaterialHandle red = *assets.Loader().Get<MaterialAsset>("red.mat");
     REQUIRE(left);
     REQUIRE(right);
     REQUIRE(red);
@@ -1096,8 +1096,8 @@ TEST_CASE_METHOD(Fixture, "Material properties change one draw, not its material
     CHECK(IsNear(without.AtClip(0.5f, 0.0f), kRed));
 
     // Textures: the blue image of the material, or the green one a draw brings
-    const Mesh* all = assets.Get<MeshAsset>("all.obj");
-    const MaterialHandle textured = *assets.Get<MaterialAsset>("textured.mat");
+    const Mesh* all = assets.Loader().Get<MeshAsset>("all.obj");
+    const MaterialHandle textured = *assets.Loader().Get<MaterialAsset>("textured.mat");
     REQUIRE(all);
     REQUIRE(textured);
 
@@ -1147,8 +1147,8 @@ TEST_CASE_METHOD(Fixture, "Many draws with their own properties, frame after fra
     GpuResourceManager& gpu = *Gpu().GPUResources;
     AssetManager assets(gpu, Project.Path());
 
-    const Mesh* cell = assets.Get<MeshAsset>("cell.obj");
-    const MaterialHandle textured = *assets.Get<MaterialAsset>("textured.mat");
+    const Mesh* cell = assets.Loader().Get<MeshAsset>("cell.obj");
+    const MaterialHandle textured = *assets.Loader().Get<MaterialAsset>("textured.mat");
     REQUIRE(cell);
     REQUIRE(textured);
 

@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <string>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
 #include "crimson/asset_manager/slot_materials.hpp"
 #include "crimson/scene/component_builder.hpp"
 
@@ -14,7 +14,7 @@ namespace crimson
 
         // One item per slot of the renderer's mesh, named after the slot, whose empty entry uses the material made for the
         // slot or else the default one. Without a mesh, one per entry it holds.
-        std::vector<AssetListItem> MaterialSlots(const MeshRendererComponent& renderer, AssetManager& assets)
+        std::vector<AssetListItem> MaterialSlots(const MeshRendererComponent& renderer, AssetLoader& assets)
         {
             std::vector<AssetListItem> items;
 

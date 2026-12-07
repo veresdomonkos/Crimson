@@ -402,7 +402,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
         FieldInfo{ .Key = "tint", .Label = "Tint", .Type = FieldType::Color, .Default = glm::vec3(1.0f) },
         FieldInfo{ .Key = "weapon", .Label = "Weapon", .Type = FieldType::Asset, .Default = AssetID{}, .Asset = AssetType::Of<MeshAsset>() },
         FieldInfo{ .Key = "drops", .Label = "Drops", .Type = FieldType::AssetList, .Default = std::vector<AssetID>{ AssetID{} }, .Asset = AssetType::Of<MaterialAsset>(),
-                   .Items = [](const void*, AssetManager&) { return std::vector<AssetListItem>{ { "Drop 0", AssetID{} } }; } },
+                   .Items = [](const void*, AssetLoader&) { return std::vector<AssetListItem>{ { "Drop 0", AssetID{} } }; } },
         FieldInfo{ .Key = "size", .Label = "Size", .Type = FieldType::Vec3, .Default = glm::vec3(1.0f), .UniformToggle = true }
     });
     REQUIRE(health);
@@ -441,7 +441,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
 
     SceneData withUnknown;
     withUnknown.Roots.push_back(SceneNode{ .Name = "Door", .Components = { SceneComponent{ .Type = "lock", .Raw = R"({ "code": 1234 })" } } });
-    InstantiateScene(withUnknown, scene, {}, Assets(), {});
+    InstantiateScene(withUnknown, scene, {}, Assets().Components(), Assets().Loader(), {});
     entities.push_back(scene.GetEntity(scene.GetRoots().back()));
 
     for (const entt::entity root : scene.GetRoots())
@@ -454,7 +454,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     Context().Deferred.emplace_back([&]
     {
         Assets().Refresh();
-        instance = CreateSceneInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), scene, {}, Assets(), Context().Session.GetSceneAsset());
+        instance = CreateSceneInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), scene, {}, Assets().Components(), Assets().Loader(), Context().Session.GetSceneAsset());
     });
     RunFrames(App);
 
@@ -517,7 +517,7 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Get(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Loader().Get(created.GetComponent<MeshRendererComponent>().MeshAsset));
 
     Context().Deferred.emplace_back([&]
     {
@@ -526,20 +526,20 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Get(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Loader().Get(created.GetComponent<MeshRendererComponent>().MeshAsset));
 }
 
 TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene drawing", "[editor]")
 {
     const MaterialID id = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
-    const MaterialHandle before = *Assets().Get(id);
+    const MaterialHandle before = *Assets().Loader().Get(id);
 
     MaterialData data = *Context().Session.GetAssetEdits().Get(id);
     data.Shader = Assets().Database().Find<ShaderAsset>("shaders/own.hlsl");
     Context().Session.GetAssetEdits().Set(id, data);
     RunFrames(App);
 
-    CHECK(*Assets().Get(id) != before);
+    CHECK(*Assets().Loader().Get(id) != before);
 
     // The floor uses this material, and it still has a valid handle or a draw would have failed
     CHECK(App.Services().Graphics.Renderer->GetStats().DrawCalls > 0);

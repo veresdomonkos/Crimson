@@ -27,7 +27,7 @@ namespace crimson::editor
         m_camera.LookAt(pivot);
     }
 
-    void SceneCameraController::Frame(Entity entity, AssetManager& assets)
+    void SceneCameraController::Frame(Entity entity, AssetLoader& assets)
     {
         constexpr float kDefaultRadius = 1.0f;
         constexpr float kMargin = 1.2f;

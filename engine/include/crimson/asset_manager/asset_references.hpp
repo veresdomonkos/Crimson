@@ -1,5 +1,4 @@
 #pragma once
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -8,47 +7,10 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/asset_manager/asset_database.hpp"
+#include "crimson/asset_manager/asset_format.hpp"
 
 namespace crimson
 {
-    class ReferenceWalk;
-
-    // Gets one reference of a file, the type it is expected to be, and where in the file it sits (like a texture's slot,
-    // empty if the file has no more than one place for it). Returns whether it changed the reference.
-    using RefVisitor = std::function<bool(nlohmann::ordered_json& ref, AssetType expected, std::string_view place)>;
-
-    // The assets a file's references name, found by where each is in the file, with the type each was expected to be. It
-    // holds no database: a format reads ids from it and nothing else of the asset system. The JSON must not change
-    // between resolving and reading, as that is what the addresses it is keyed by belong to.
-    class ResolvedRefs
-    {
-    public:
-        void Add(const nlohmann::ordered_json& ref, AssetID id, AssetType expected) { m_refs[&ref] = { id, expected }; }
-
-        // Invalid for a node the walk didn't visit
-        [[nodiscard]] AssetID At(const nlohmann::ordered_json& ref) const
-        {
-            const auto found = m_refs.find(&ref);
-            return found != m_refs.end() ? found->second.Id : AssetID{};
-        }
-
-        // Invalid too for one that was expected to be another type than T
-        template <typename T>
-        [[nodiscard]] TypedAssetID<T> At(const nlohmann::ordered_json& ref) const
-        {
-            const auto found = m_refs.find(&ref);
-            return found != m_refs.end() && found->second.Type.Is<T>() ? TypedAssetID<T>(found->second.Id) : TypedAssetID<T>();
-        }
-    private:
-        struct Entry
-        {
-            AssetID Id;
-            AssetType Type;
-        };
-
-        std::unordered_map<const nlohmann::ordered_json*, Entry> m_refs;
-    };
-
     // How the JSON asset formats point to other assets: { "guid": ..., "path": ... }, or only a path when written by hand.
     // Reading, updating after a move and filling guids are the same for every format, over its ReferenceWalk.
     namespace asset_references
@@ -66,9 +28,6 @@ namespace crimson
 
         [[nodiscard]] nlohmann::ordered_json Write(const AssetDatabase& assets, AssetID id);
 
-        // What a format's ToJson writes for a reference, the id alone, for Expand to give the rest. Null for no asset.
-        [[nodiscard]] nlohmann::ordered_json Bare(AssetID id);
-
         // Writes the references ToJson left bare as Write has them, with the asset's path too, so they survive either
         // changing. The walk is the format's, so only the places it names are expanded.
         void Expand(const ReferenceWalk& walk, nlohmann::ordered_json& file, const AssetDatabase& assets);
@@ -84,5 +43,27 @@ namespace crimson
         // written into each reference that finds its asset by path alone, or by a guid that is unreadable or stale.
         // Nothing if the text isn't an object, or it lacked none. The name is what warnings report.
         [[nodiscard]] std::optional<std::string> FillMissing(const ReferenceWalk& walk, std::string_view text, const AssetDatabase& assets, std::string_view name);
+
+        // What the text says as data, with its references resolved against the assets first. Missing references leave
+        // their fields empty, and only a file that can't be read gives nothing. The name is what errors report.
+        template <typename Data>
+        [[nodiscard]] std::optional<Data> ParseData(const DataFormat<Data>& format, std::string_view text, const AssetDatabase& assets, std::string_view name)
+        {
+            std::optional<nlohmann::ordered_json> file = ReadJsonObject(text, name);
+            if (!file)
+                return std::nullopt;
+
+            const ResolvedRefs refs = Resolve(format, *file, assets, name);
+            return format.FromJson(*file, refs, name);
+        }
+
+        // The text of the data, its references written with both id and path, so they survive either changing
+        template <typename Data>
+        [[nodiscard]] std::string WriteData(const DataFormat<Data>& format, const Data& data, const AssetDatabase& assets)
+        {
+            nlohmann::ordered_json file = format.ToJson(data);
+            Expand(format, file, assets);
+            return format.Dump(file);
+        }
     }
 }

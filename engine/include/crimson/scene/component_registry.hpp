@@ -19,7 +19,7 @@
 namespace crimson
 {
     class AssetDatabase;
-    class AssetManager;
+    class AssetLoader;
 
     enum class FieldType { Bool, Int, Float, Vec3, Color, Enum, String, Asset, AssetList };
 
@@ -74,7 +74,7 @@ namespace crimson
 
         // For an AssetList whose entries follow another of the component's assets, like a mesh's slots: one item per entry.
         // An edit sizes the list to them. When not set, each held id is an entry named "<Label> <index>".
-        std::function<std::vector<AssetListItem>(const void* component, AssetManager& assets)> Items;
+        std::function<std::vector<AssetListItem>(const void* component, AssetLoader& assets)> Items;
     };
 
     // A ready-made setup of a component, offered by the editor when creating an entity, like a light of one type
@@ -229,5 +229,5 @@ namespace crimson
 
     // Sets an Asset field, or the first entry of an AssetList one, then constrains the component. A list with items is sized
     // to them first, and one without any has nowhere to put it.
-    void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetManager& assets);
+    void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetLoader& assets);
 }

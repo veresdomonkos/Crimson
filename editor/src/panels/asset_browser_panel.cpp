@@ -56,7 +56,7 @@ namespace crimson::editor
     void AssetBrowserPanel::Rebuild()
     {
         m_builtOnce = true;
-        m_builtVersion = m_context.Session.GetAssets().Version();
+        m_builtVersion = m_context.Session.GetAssets().Database().Version();
         m_builtShowingEngine = m_settings.GetShowEngineContent();
         m_reservedFolderFound = false;
 
@@ -159,7 +159,7 @@ namespace crimson::editor
     {
         RefreshWhenRefocused();
 
-        if (!m_builtOnce || m_builtVersion != m_context.Session.GetAssets().Version() || m_builtShowingEngine != m_settings.GetShowEngineContent())
+        if (!m_builtOnce || m_builtVersion != m_context.Session.GetAssets().Database().Version() || m_builtShowingEngine != m_settings.GetShowEngineContent())
             Rebuild();
 
         DrawToolbar();

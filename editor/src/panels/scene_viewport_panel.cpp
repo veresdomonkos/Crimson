@@ -96,7 +96,7 @@ namespace crimson::editor
             return;
 
         Scene& scene = m_context.Session.GetScene();
-        Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets());
+        Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets().Loader());
 
         // What is inside an instance can't be changed here, so a click means the instance
         while (entity && entity.HasComponent<InstancedComponent>())
@@ -174,7 +174,7 @@ namespace crimson::editor
         entity.GetComponent<TransformComponent>().Position = GetDropPosition(origin, direction);
 
         spawn.Type->Add(entity);
-        AssignAsset(*spawn.Type, spawn.Field, entity, asset, m_context.Session.GetAssets());
+        AssignAsset(*spawn.Type, spawn.Field, entity, asset, m_context.Session.GetAssets().Loader());
 
         m_context.Session.GetSceneEdits().RecordCreated(entity);
         m_context.Session.SelectEntity(entity);
@@ -182,7 +182,7 @@ namespace crimson::editor
 
     void SceneViewportPanel::CreateInstanceOfScene(SceneID scene, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const Entity entity = CreateSceneInstance(scene, m_context.Session.GetScene(), {}, m_context.Session.GetAssets(), m_context.Session.GetSceneAsset());
+        const Entity entity = CreateSceneInstance(scene, m_context.Session.GetScene(), {}, m_context.Session.GetAssets().Components(), m_context.Session.GetAssets().Loader(), m_context.Session.GetSceneAsset());
         if (!entity)
             return;
 
@@ -194,14 +194,14 @@ namespace crimson::editor
 
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, AssetType type, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
+        const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets().Loader());
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
         if (const FieldRef target = FindDropField(m_context.Session.GetAssets().Components(), entity, type))
         {
             m_context.Session.GetSceneEdits().Record(entity);
-            AssignAsset(*target.Type, target.Field, entity, asset, m_context.Session.GetAssets());
+            AssignAsset(*target.Type, target.Field, entity, asset, m_context.Session.GetAssets().Loader());
         }
     }
 

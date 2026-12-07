@@ -78,7 +78,7 @@ namespace
     {
         Scene World;
         SceneSettings Settings;
-        SceneEdits SceneUndo{ World, Assets, Settings };
+        SceneEdits SceneUndo{ World, Assets.Components(), Assets.Loader(), Settings };
 
         SceneFixture()
         {
@@ -115,7 +115,7 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
 
         CHECK_FALSE(Edits.IsDirty(Id));
         CHECK(ReadFile(File) != before);
-        CHECK(AssetManager(Gpu, Temp.Path()).Read(Id)->Properties.at("Color") == changed.Properties.at("Color"));
+        CHECK(AssetManager(Gpu, Temp.Path()).Loader().Read(Id)->Properties.at("Color") == changed.Properties.at("Color"));
     }
 
     SECTION("Saving everything does the same")
@@ -151,7 +151,7 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
 
 TEST_CASE_METHOD(Fixture, "Edits reach the GPU when they are applied", "[asset edits]")
 {
-    const MaterialHandle handle = *Assets.Get(Id);
+    const MaterialHandle handle = *Assets.Loader().Get(Id);
     REQUIRE(handle);
 
     MaterialData changed = MakeChanged();
@@ -185,14 +185,14 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     changed.Shader = Assets.Database().Find<ShaderAsset>("own.hlsl");
     Edits.Set(Id, changed);
 
-    const MaterialHandle before = *Assets.Get(Id);
+    const MaterialHandle before = *Assets.Loader().Get(Id);
     Edits.Apply();
-    CHECK(*Assets.Get(Id) != before);
+    CHECK(*Assets.Loader().Get(Id) != before);
 
     // Not again on the next call
-    const MaterialHandle after = *Assets.Get(Id);
+    const MaterialHandle after = *Assets.Loader().Get(Id);
     Edits.Apply();
-    CHECK(*Assets.Get(Id) == after);
+    CHECK(*Assets.Loader().Get(Id) == after);
 }
 
 TEST_CASE_METHOD(Fixture, "An edit that can't be shown is undone", "[asset edits]")
@@ -228,7 +228,7 @@ TEST_CASE_METHOD(Fixture, "Engine materials can't be edited", "[asset edits]")
 
 TEST_CASE_METHOD(Fixture, "A material property change is undone and redone", "[asset edits]")
 {
-    const MaterialHandle handle = *Assets.Get(Id);
+    const MaterialHandle handle = *Assets.Loader().Get(Id);
     const MaterialData original = *Edits.Get(Id);
 
     MaterialData changed = MakeChanged();
@@ -332,7 +332,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     REQUIRE(History.Undo());
     Edits.Apply();
-    CHECK(Assets.GetData(Id)->Shader == Assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
+    CHECK(Assets.Loader().GetData(Id)->Shader == Assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
 }
 
 TEST_CASE_METHOD(Fixture, "A step for a forgotten material is skipped", "[asset edits]")

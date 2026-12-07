@@ -5,7 +5,8 @@
 #include <ranges>
 #include <utility>
 
-#include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/asset_loader.hpp>
+#include <crimson/scene/component_registry.hpp>
 #include <crimson/scene/scene_serializer.hpp>
 
 namespace crimson::editor
@@ -17,8 +18,8 @@ namespace crimson::editor
             CollectIds(child, ids);
     }
 
-    SceneEdits::SceneEdits(Scene& scene, AssetManager& assets, SceneSettings& settings)
-        : m_scene(scene), m_assets(assets), m_settings(settings)
+    SceneEdits::SceneEdits(Scene& scene, const ComponentRegistry& components, const AssetLoader& loader, SceneSettings& settings)
+        : m_scene(scene), m_components(components), m_loader(loader), m_settings(settings)
     {
     }
 
@@ -27,7 +28,7 @@ namespace crimson::editor
         const entt::entity parent = entity.GetComponent<RelationshipComponent>().Parent;
 
         return EntityState{
-            .Node = CaptureNode(entity, m_scene, m_assets, withChildren),
+            .Node = CaptureNode(entity, m_scene, m_components, withChildren),
             .Parent = parent != entt::null ? m_scene.GetEntity(parent).GetComponent<NameComponent>().Id : AssetID{},
             .Index = m_scene.GetSiblingIndex(entity)
         };
@@ -171,14 +172,14 @@ namespace crimson::editor
             // With the ids it had, and what was under it
             SceneData data;
             data.Roots.push_back(state->Node);
-            InstantiateScene(data, m_scene, parent, m_assets, {});
+            InstantiateScene(data, m_scene, parent, m_components, m_loader, {});
             entity = FindEntity(m_scene, id);
         }
         else
         {
             // The node's transform is relative to the parent it had then
             m_scene.SetParent(entity, parent);
-            ApplyNode(entity, state->Node, m_assets);
+            ApplyNode(entity, state->Node, m_components);
         }
 
         if (entity)

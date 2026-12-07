@@ -144,9 +144,9 @@ namespace crimson::editor
 
                     edit.Pending = false;
 
-                    if (m_assets.Apply(id, edit.Working) == AssetUpdate::Failed)
+                    if (m_assets.Loader().Apply(id, edit.Working) == AssetUpdate::Failed)
                     {
-                        if (const AssetData<T>* live = m_assets.GetData(id))
+                        if (const AssetData<T>* live = m_assets.Loader().GetData(id))
                             edit.Working = *live;
                     }
                 }
@@ -213,11 +213,11 @@ namespace crimson::editor
                 if (const auto it = m_edits.find(id); it != m_edits.end())
                     return &it->second;
 
-                const AssetData<T>* live = m_assets.GetData(id);
+                const AssetData<T>* live = m_assets.Loader().GetData(id);
                 if (!live)
                     return nullptr;
 
-                const auto saved = m_assets.Read(id);
+                const auto saved = m_assets.Loader().Read(id);
 
                 return &m_edits.emplace(id, Edit{ .Working = *live, .Saved = saved.value_or(*live) }).first->second;
             }

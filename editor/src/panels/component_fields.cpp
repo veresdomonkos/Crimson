@@ -20,7 +20,7 @@ namespace crimson::editor
 
         if (field.Items)
         {
-            items = field.Items(component, context.Session.GetAssets());
+            items = field.Items(component, context.Session.GetAssets().Loader());
         }
         else
         {

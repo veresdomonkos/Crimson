@@ -11,7 +11,7 @@
 
 #include <glm/glm.hpp>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_database.hpp"
 #include "crimson/scene/component_registry.hpp"
 
 namespace crimson
@@ -28,7 +28,7 @@ namespace crimson
         std::function<bool(const T&)> VisibleIf;
 
         // For an AssetList whose entries follow another of the component's assets, like a mesh's slots: one item per entry
-        std::function<std::vector<AssetListItem>(const T&, AssetManager&)> Items;
+        std::function<std::vector<AssetListItem>(const T&, AssetLoader&)> Items;
 
         // For a Vec3: a "Uniform <Label>" row, which makes all axes change together
         bool UniformToggle = false;
@@ -191,7 +191,7 @@ namespace crimson
                 info.Visible = [visible = std::move(options.VisibleIf)](const void* component) { return visible(*static_cast<const T*>(component)); };
 
             if (options.Items)
-                info.Items = [items = std::move(options.Items)](const void* component, AssetManager& assets) { return items(*static_cast<const T*>(component), assets); };
+                info.Items = [items = std::move(options.Items)](const void* component, AssetLoader& assets) { return items(*static_cast<const T*>(component), assets); };
 
             return info;
         }

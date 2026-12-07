@@ -52,7 +52,7 @@ namespace crimson::editor
     ProjectSessionMode::ProjectSessionMode(EditorServices& services, Project project)
         : m_services(services),
           m_session(std::move(project), GpuResources(), m_services.Recents, [this] { return IsEditing(); }),
-          m_assetThumbnails(std::make_unique<AssetThumbnails>(m_session.GetAssets(), GpuResources())),
+          m_assetThumbnails(std::make_unique<AssetThumbnails>(m_session.GetAssets().Database(), GpuResources())),
           m_sceneView(m_session.GetScene(), m_camera, static_cast<float>(kMainTargetWidth) / kMainTargetHeight),
           m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails,
                      .OnAssetsRemoved = [this](std::span<const AssetID> removed)
@@ -71,7 +71,7 @@ namespace crimson::editor
         // For code editors to find the engine's shader headers, which may have changed since the project was last open
         ExportShaderIncludes(m_session.GetProject());
 
-        m_sceneRenderer = std::make_unique<SceneRenderer>(GpuResources(), *m_services.Graphics.Renderer, m_session.GetAssets());
+        m_sceneRenderer = std::make_unique<SceneRenderer>(GpuResources(), *m_services.Graphics.Renderer, m_session.GetAssets().Loader());
         CreateRenderTargets();
         SetupRenderer();
         ApplyToneMapping();
@@ -157,7 +157,7 @@ namespace crimson::editor
                                      return m_session.GetSelected() && !m_sceneView.IsLookingThrough()
                                          && !m_services.AppInput.IsMouseButtonDown(MouseButton::Right);
                                  },
-                                 .Run = [this] { m_cameraController->Frame(m_session.GetSelected(), m_session.GetAssets()); } });
+                                 .Run = [this] { m_cameraController->Frame(m_session.GetSelected(), m_session.GetAssets().Loader()); } });
     }
 
     bool ProjectSessionMode::RunDeferred()
@@ -296,7 +296,7 @@ namespace crimson::editor
         {
             m_sinceShaderCheck = 0.0f;
 
-            m_session.GetAssets().ReloadChanged();
+            m_session.GetAssets().Loader().ReloadChanged();
         }
 
         if (const size_t missing = m_session.TakeMissingAssets())

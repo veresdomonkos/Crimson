@@ -6,7 +6,7 @@
 #include <fstream>
 #include <sstream>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_loader.hpp"
 #include "crimson/core/log.hpp"
 
 namespace fs = std::filesystem;
@@ -66,7 +66,7 @@ namespace crimson
         return materials;
     }
 
-    MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetManager& assets)
+    MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetLoader& assets)
     {
         MtlMaterial result;
         MaterialData& data = result.Data;

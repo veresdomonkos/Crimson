@@ -4,7 +4,6 @@
 #include <string>
 #include <utility>
 
-#include "crimson/asset_manager/asset_format.hpp"
 #include "crimson/core/log.hpp"
 
 namespace crimson

@@ -90,7 +90,7 @@ namespace crimson
                     continue;
                 }
 
-                MtlMaterial material = MaterialFromMtl(mtl, FolderOf(meshPath), assets);
+                MtlMaterial material = MaterialFromMtl(mtl, FolderOf(meshPath), assets.Loader());
 
                 if (const MaterialID created = assets.Create<MaterialAsset>(path, material.Data))
                 {

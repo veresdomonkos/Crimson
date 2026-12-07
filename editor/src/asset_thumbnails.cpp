@@ -6,17 +6,18 @@
 
 namespace crimson::editor
 {
-    TextureHandle CreateTexturePreview(GpuResourceManager& gpu, const AssetManager& assets, TextureID id)
+    TextureHandle CreateTexturePreview(GpuResourceManager& gpu, const AssetDatabase& database, TextureID id)
     {
-        const AssetInfo* info = assets.Database().GetInfo(id);
-        if (!info)
+        const std::optional<AssetSource> source = database.Source(id);
+        if (!source)
             return TextureHandle::Invalid();
 
-        const std::optional<std::string> file = assets.ReadSource(id);
+        // A texture has no references to fill in, so its bytes are its file
+        const std::optional<std::string> file = source->Read();
         if (!file)
             return TextureHandle::Invalid();
 
-        const TextureLoadOptions options{ .GenerateMips = true, .FlipY = info->Settings.value("flipY", false) };
+        const TextureLoadOptions options{ .GenerateMips = true, .FlipY = source->Info.Settings.value("flipY", false) };
         return CreateTextureFromMemory(gpu, std::as_bytes(std::span(*file)), options);
     }
 
@@ -35,7 +36,7 @@ namespace crimson::editor
             return it->second;
 
         // A file that can't be read is remembered too, so that it isn't decoded again every frame
-        const TextureHandle texture = CreateTexturePreview(m_gpu, m_assets, id);
+        const TextureHandle texture = CreateTexturePreview(m_gpu, m_database, id);
 
         m_thumbnails.emplace(id, texture);
         return texture;

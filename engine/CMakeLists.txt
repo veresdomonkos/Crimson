@@ -51,6 +51,7 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/asset_manager/asset_formats.hpp
     include/crimson/asset_manager/asset_id.hpp
     include/crimson/asset_manager/asset_importer.hpp
+    include/crimson/asset_manager/asset_loader.hpp
     include/crimson/asset_manager/asset_manager.hpp
     include/crimson/asset_manager/asset_references.hpp
     include/crimson/asset_manager/asset_store.hpp
@@ -93,6 +94,7 @@ set(ENGINE_SOURCES
     src/asset_manager/asset_format.cpp
     src/asset_manager/asset_formats.cpp
     src/asset_manager/asset_id.cpp
+    src/asset_manager/asset_loader.cpp
     src/asset_manager/asset_manager.cpp
     src/asset_manager/asset_references.cpp
     src/asset_manager/binary_io.hpp

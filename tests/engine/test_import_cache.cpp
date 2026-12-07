@@ -384,7 +384,7 @@ TEST_CASE("A fake importer caches through the import context", "[import cache]")
 
     const auto load = [&]
     {
-        ImportContext ctx{ gpu, assets, cache };
+        ImportContext ctx{ gpu, cache, assets.Database(), assets.Loader() };
         const auto texture = importer.Load(asset, ctx);
         CHECK(texture);
         CHECK(ctx.Dependencies == std::vector{ sibling });

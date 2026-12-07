@@ -465,19 +465,23 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
     }
 }
 
-TEST_CASE("A data format reads and writes only the ids it is given", "[asset formats]")
+TEST_CASE_METHOD(Fixture, "A data format reads and writes only the ids it is given", "[asset formats]")
 {
-    const AssetID shader = AssetID::Generate();
-    const AssetID image = AssetID::Generate();
+    Temp.Write("image.bmp", "");
+    AssetManager assets(Gpu, Temp.Path());
+    const AssetDatabase& database = assets.Database();
 
-    nlohmann::ordered_json file = Parsed(R"({ "shader": "a", "textures": { "ColorMap": "b" } })");
+    const AssetID shader = database.FindId(kLit);
+    const AssetID image = database.FindId("image.bmp");
+    REQUIRE(shader);
+    REQUIRE(image);
 
-    // No database: what a format finds in its references is what was resolved for it
-    ResolvedRefs refs;
-    refs.Add(file.at("shader"), shader, AssetType::Of<ShaderAsset>());
-    refs.Add(file.at("textures").at("ColorMap"), image, AssetType::Of<TextureAsset>());
+    nlohmann::ordered_json file = Parsed(R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
 
+    // No database in the format: what it finds in its references is what was resolved for it
     const MaterialFormat format;
+    const ResolvedRefs refs = asset_references::Resolve(format, file, database, "test.mat");
+
     const std::optional<MaterialData> data = format.FromJson(file, refs, "test.mat");
     REQUIRE(data);
     CHECK(AssetID(data->Shader) == shader);
@@ -564,8 +568,8 @@ TEST_CASE_METHOD(Fixture, "A format writes data that it reads back", "[asset for
         data.Properties["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
         data.Textures["ColorMap"] = database.Find<TextureAsset>("image.bmp");
 
-        const std::string text = assets.Write<MaterialAsset>(data);
-        CHECK(assets.Parse<MaterialAsset>(text, "test.mat") == data);
+        const std::string text = assets.Loader().Write<MaterialAsset>(data);
+        CHECK(assets.Loader().Parse<MaterialAsset>(text, "test.mat") == data);
 
         // The references have their path too
         CHECK(Parsed(text).at("shader") == asset_references::Write(database, database.FindId(kLit)));
@@ -589,11 +593,11 @@ TEST_CASE_METHOD(Fixture, "A format writes data that it reads back", "[asset for
         renderer.MaterialAssets = { database.Find<MaterialAsset>("thing.mat") };
 
         const SceneSettings settings{ .Ambient = glm::vec3(0.2f), .PostProcessing = { .Exposure = 1.5f, .Mapper = ToneMapper::None } };
-        const SceneData data = CaptureScene(scene, settings, assets);
+        const SceneData data = CaptureScene(scene, settings, assets.Components());
 
-        const std::string text = assets.Write<SceneAsset>(data);
+        const std::string text = assets.Loader().Write<SceneAsset>(data);
         CHECK(text.find("\"position\": [1.5, -2.25, 3.1]") != std::string::npos);
-        CHECK(assets.Parse<SceneAsset>(text, "test.scene") == data);
+        CHECK(assets.Loader().Parse<SceneAsset>(text, "test.scene") == data);
 
         // The mesh and its material are written with their paths, though the scene format wrote only their ids
         CHECK(text.find("\"path\": \"thing.obj\"") != std::string::npos);
@@ -605,12 +609,12 @@ TEST_CASE_METHOD(Fixture, "A format writes data that it reads back", "[asset for
         const LogCounter notJson(LogLevel::Error, "Invalid JSON in 'test'");
         const LogCounter notObject(LogLevel::Error, "'test': expected an object");
 
-        CHECK_FALSE(assets.Parse<MaterialAsset>("{ not json", "test"));
-        CHECK_FALSE(assets.Parse<SceneAsset>("{ not json", "test"));
+        CHECK_FALSE(assets.Loader().Parse<MaterialAsset>("{ not json", "test"));
+        CHECK_FALSE(assets.Loader().Parse<SceneAsset>("{ not json", "test"));
         CHECK(notJson.Count() == 2);
 
-        CHECK_FALSE(assets.Parse<MaterialAsset>("[]", "test"));
-        CHECK_FALSE(assets.Parse<SceneAsset>("5", "test"));
+        CHECK_FALSE(assets.Loader().Parse<MaterialAsset>("[]", "test"));
+        CHECK_FALSE(assets.Loader().Parse<SceneAsset>("5", "test"));
         CHECK(notObject.Count() == 2);
     }
 }
@@ -635,11 +639,11 @@ TEST_CASE_METHOD(Fixture, "A format says what a new file holds", "[asset formats
         const MaterialID made = assets.Create<MaterialAsset>("new.mat");
         REQUIRE(made);
 
-        const std::optional<std::string> saved = assets.ReadSource(made);
+        const std::optional<std::string> saved = assets.Loader().ReadSource(made);
         REQUIRE(saved);
         CHECK(Parsed(*saved).at("shader") == asset_references::Write(database, database.FindId(kLit)));
 
-        const auto data = assets.Read(made);
+        const auto data = assets.Loader().Read(made);
         REQUIRE(data);
         CHECK(data->Shader == database.Find<ShaderAsset>(kLit));
         CHECK(data->Properties.at("Color") == std::vector{ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -654,7 +658,7 @@ TEST_CASE_METHOD(Fixture, "A format says what a new file holds", "[asset formats
         REQUIRE(templateScene);
 
         // The format doesn't read the template, whoever makes the file gives it, with its references resolved
-        const auto templateText = assets.ReadSource(templateScene);
+        const auto templateText = assets.Loader().ReadSource(templateScene);
         REQUIRE(templateText);
 
         nlohmann::ordered_json templateFile = Parsed(*templateText);
@@ -665,9 +669,9 @@ TEST_CASE_METHOD(Fixture, "A format says what a new file holds", "[asset formats
         REQUIRE(first);
         REQUIRE(second);
 
-        const auto original = assets.Read(templateScene);
-        const auto one = assets.Parse<SceneAsset>(*first, "one");
-        const auto two = assets.Parse<SceneAsset>(*second, "two");
+        const auto original = assets.Loader().Read(templateScene);
+        const auto one = assets.Loader().Parse<SceneAsset>(*first, "one");
+        const auto two = assets.Loader().Parse<SceneAsset>(*second, "two");
         REQUIRE(original);
         REQUIRE(one);
         REQUIRE(two);
@@ -688,8 +692,8 @@ TEST_CASE_METHOD(Fixture, "A format says what a new file holds", "[asset formats
         {
             const SceneID made = assets.Create<SceneAsset>("a.scene");
             const SceneID other = assets.Create<SceneAsset>("b.scene");
-            const auto madeData = assets.Read(made);
-            const auto otherData = assets.Read(other);
+            const auto madeData = assets.Loader().Read(made);
+            const auto otherData = assets.Loader().Read(other);
             REQUIRE(madeData);
             REQUIRE(otherData);
             REQUIRE(madeData->Roots.size() == original->Roots.size());
@@ -760,7 +764,7 @@ TEST_CASE_METHOD(Fixture, "A new file keeps the references of its template", "[a
         const TypedAssetID<StampAsset> made = assets.Create<StampAsset>("new.stamp");
         REQUIRE(made);
 
-        const std::optional<std::string> saved = assets.ReadSource(made);
+        const std::optional<std::string> saved = assets.Loader().ReadSource(made);
         REQUIRE(saved);
         CHECK(Parsed(*saved).at("image") == asset_references::Write(database, database.FindId("image.bmp")));
     }
@@ -834,7 +838,7 @@ TEST_CASE_METHOD(Fixture, "A type registers with its format, and is refused when
 
         // With no importer or store, renaming, deleting and reloading leave it alone, and its format has no references to update
         CHECK(assets.Rename(info->Id, "b.note"));
-        CHECK(assets.ReloadChanged().empty());
+        CHECK(assets.Loader().ReloadChanged().empty());
         CHECK(assets.Delete(assets.Database().FindId("b.note")));
     }
 
