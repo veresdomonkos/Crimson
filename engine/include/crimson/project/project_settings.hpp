@@ -1,7 +1,7 @@
 #pragma once
 #include <nlohmann/json.hpp>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_database.hpp"
 #include "crimson/asset_manager/importers/scene_asset.hpp"
 
 namespace crimson
@@ -19,9 +19,9 @@ namespace crimson
     {
         // Each reference is read like one in an asset file, so a missing one is kept as a missing id. It never throws,
         // and a section that isn't an object reads as defaults.
-        [[nodiscard]] ProjectSettings Read(const nlohmann::ordered_json& section, const AssetManager& assets);
+        [[nodiscard]] ProjectSettings Read(const nlohmann::ordered_json& section, const AssetDatabase& assets);
 
         // An empty setting is left out, and a missing one is written back as it was read
-        [[nodiscard]] nlohmann::ordered_json Write(const ProjectSettings& settings, const AssetManager& assets);
+        [[nodiscard]] nlohmann::ordered_json Write(const ProjectSettings& settings, const AssetDatabase& assets);
     }
 }

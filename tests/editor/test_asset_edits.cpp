@@ -56,7 +56,7 @@ namespace
         AssetManager Assets{ Gpu, Temp.Path() };
         AssetEdits Edits{ Assets };
         EditHistory History;
-        MaterialID Id = Assets.Find<MaterialAsset>("mine.mat");
+        MaterialID Id = Assets.Database().Find<MaterialAsset>("mine.mat");
 
         MaterialData MakeChanged()
         {
@@ -182,7 +182,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     Assets.Refresh();
 
     MaterialData changed = *Edits.Get(Id);
-    changed.Shader = Assets.Find<ShaderAsset>("own.hlsl");
+    changed.Shader = Assets.Database().Find<ShaderAsset>("own.hlsl");
     Edits.Set(Id, changed);
 
     const MaterialHandle before = *Assets.Get(Id);
@@ -201,12 +201,12 @@ TEST_CASE_METHOD(Fixture, "An edit that can't be shown is undone", "[asset edits
     Assets.Refresh();
 
     MaterialData changed = *Edits.Get(Id);
-    changed.Shader = Assets.Find<ShaderAsset>("broken.hlsl");
+    changed.Shader = Assets.Database().Find<ShaderAsset>("broken.hlsl");
     Edits.Set(Id, changed);
 
     Edits.Apply();
 
-    CHECK(Edits.Get(Id)->Shader == Assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
+    CHECK(Edits.Get(Id)->Shader == Assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
     CHECK_FALSE(Edits.IsDirty(Id));
 
     // Nothing is left of it to undo
@@ -215,7 +215,7 @@ TEST_CASE_METHOD(Fixture, "An edit that can't be shown is undone", "[asset edits
 
 TEST_CASE_METHOD(Fixture, "Engine materials can't be edited", "[asset edits]")
 {
-    const MaterialID engine = slot_materials::DefaultMaterial(Assets);
+    const MaterialID engine = slot_materials::DefaultMaterial(Assets.Database());
 
     MaterialData changed = *Edits.Get(engine);
     changed.Settings.Cull = CullMode::None;
@@ -259,7 +259,7 @@ TEST_CASE_METHOD(Fixture, "A setting and a texture are undone", "[asset edits]")
 
     MaterialData changed = original;
     changed.Settings.Cull = CullMode::None;
-    changed.Textures["ColorMap"] = Assets.Find<TextureAsset>("picture.bmp");
+    changed.Textures["ColorMap"] = Assets.Database().Find<TextureAsset>("picture.bmp");
     Edits.Set(Id, changed);
     REQUIRE(History.Commit());
 
@@ -325,14 +325,14 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     Assets.Refresh();
 
     MaterialData changed = *Edits.Get(Id);
-    changed.Shader = Assets.Find<ShaderAsset>("own.hlsl");
+    changed.Shader = Assets.Database().Find<ShaderAsset>("own.hlsl");
     Edits.Set(Id, changed);
     REQUIRE(History.Commit());
     Edits.Apply();
 
     REQUIRE(History.Undo());
     Edits.Apply();
-    CHECK(Assets.GetData(Id)->Shader == Assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
+    CHECK(Assets.GetData(Id)->Shader == Assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
 }
 
 TEST_CASE_METHOD(Fixture, "A step for a forgotten material is skipped", "[asset edits]")

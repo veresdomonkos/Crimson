@@ -138,7 +138,7 @@ namespace crimson::editor
             if (!CanDrop(components, type))
                 continue;
 
-            if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets(), type))
+            if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets().Database(), type))
             {
                 dropped = id;
                 droppedType = type;
@@ -156,7 +156,7 @@ namespace crimson::editor
         m_context.Deferred.emplace_back([this, dropped, droppedType, origin, direction]
         {
             if (droppedType.Is<SceneAsset>())
-                CreateInstanceOfScene(m_context.Session.GetAssets().As<SceneAsset>(dropped), origin, direction);
+                CreateInstanceOfScene(m_context.Session.GetAssets().Database().As<SceneAsset>(dropped), origin, direction);
             else if (const FieldRef spawn = FindSpawnField(m_context.Session.GetAssets().Components(), droppedType))
                 CreateEntityFromAsset(spawn, dropped, origin, direction);
             else
@@ -166,7 +166,7 @@ namespace crimson::editor
 
     void SceneViewportPanel::CreateEntityFromAsset(FieldRef spawn, AssetID asset, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const AssetInfo* info = m_context.Session.GetAssets().GetInfo(asset);
+        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
         if (!info)
             return;
 

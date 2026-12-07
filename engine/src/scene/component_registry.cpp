@@ -196,7 +196,7 @@ namespace crimson
         return SceneComponent{ .Type = type.Id, .Values = ReadComponent(type, entity) };
     }
 
-    void ApplyPreset(const ComponentType& type, const ComponentPreset& preset, Entity entity, const AssetManager& assets)
+    void ApplyPreset(const ComponentType& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets)
     {
         type.Add(entity);
         preset.Apply(type.Get(entity), assets);

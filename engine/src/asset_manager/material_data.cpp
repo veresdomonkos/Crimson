@@ -116,7 +116,7 @@ namespace crimson
             data.Settings = ParseSettings(j, name);
 
             if (const auto shader = j.find("shader"); shader != j.end())
-                data.Shader = ReadAssetRef<ShaderAsset>(assets, *shader, name);
+                data.Shader = ReadAssetRef<ShaderAsset>(assets.Database(), *shader, name);
             else
                 LOG_ERROR("[MaterialImporter] '{}': missing 'shader'", name);
 
@@ -134,7 +134,7 @@ namespace crimson
                 for (const auto& [slot, ref] : textures->items())
                 {
                     // One that is missing stays, for the file not to lose it
-                    if (const TextureID texture = ReadAssetRef<TextureAsset>(assets, ref, std::string(name) + " " + slot))
+                    if (const TextureID texture = ReadAssetRef<TextureAsset>(assets.Database(), ref, std::string(name) + " " + slot))
                         data.Textures[slot] = texture;
                 }
             }
@@ -146,7 +146,7 @@ namespace crimson
         {
             nlohmann::ordered_json j;
 
-            j["shader"] = WriteAssetRef(assets, data.Shader);
+            j["shader"] = WriteAssetRef(assets.Database(), data.Shader);
             j["renderMode"] = data.Settings.RenderMode == MaterialRenderMode::Transparent ? "transparent"
                             : data.Settings.RenderMode == MaterialRenderMode::Cutout ? "cutout"
                             : "opaque";
@@ -167,7 +167,7 @@ namespace crimson
                 nlohmann::ordered_json textures = nlohmann::ordered_json::object();
 
                 for (const auto& [slot, texture] : data.Textures)
-                    textures[slot] = WriteAssetRef(assets, texture);
+                    textures[slot] = WriteAssetRef(assets.Database(), texture);
 
                 j["textures"] = std::move(textures);
             }
@@ -181,7 +181,7 @@ namespace crimson
             if (!j.is_object())
                 return std::nullopt;
 
-            const bool updated = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets); });
+            const bool updated = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets.Database()); });
             return updated ? std::optional(j.dump(2) + "\n") : std::nullopt;
         }
 
@@ -191,7 +191,7 @@ namespace crimson
             if (!j.is_object())
                 return std::nullopt;
 
-            const bool added = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets, type, name); });
+            const bool added = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets.Database(), type, name); });
             return added ? std::optional(j.dump(2) + "\n") : std::nullopt;
         }
     }

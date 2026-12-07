@@ -264,7 +264,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of asset can be selected", "[editor]"
     {
         CAPTURE(path);
 
-        const AssetID id = Assets().FindId(path);
+        const AssetID id = Assets().Database().FindId(path);
         REQUIRE(id);
 
         Context().Session.SelectAsset(id);
@@ -287,7 +287,7 @@ TEST_CASE_METHOD(AssetFixture, "The Assets panel draws with and without the engi
     });
     RunFrames(App);
 
-    CHECK_FALSE(Assets().FindId("engine/mine.mat"));
+    CHECK_FALSE(Assets().Database().FindId("engine/mine.mat"));
 
     for (const bool show : { true, false, true })
     {
@@ -361,7 +361,7 @@ TEST_CASE_METHOD(AssetFixture, "The asset picker opens from a field and draws bo
 
 TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[editor]")
 {
-    const AssetID selected = Assets().Find<MaterialAsset>("materials/floor.mat");
+    const AssetID selected = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
     Context().Session.SelectAsset(selected);
 
     // It opens the panel if it was closed
@@ -369,7 +369,7 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
     REQUIRE(assetsPanel != Session().GetWorkspace().Panels().end());
     (*assetsPanel)->Close();
 
-    const AssetID picture = Assets().FindId("textures/picture.bmp");
+    const AssetID picture = Assets().Database().FindId("textures/picture.bmp");
     REQUIRE(picture);
     Context().ShowAsset(picture);
     RunFrames(App);
@@ -381,7 +381,7 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
     EditorSettings& settings = App.Services().Settings;
     settings.SetShowEngineContent(false);
 
-    const AssetID engineMaterial = Assets().FindId("engine/materials/M_Default.mat");
+    const AssetID engineMaterial = Assets().Database().FindId("engine/materials/M_Default.mat");
     REQUIRE(engineMaterial);
     Context().ShowAsset(engineMaterial);
     RunFrames(App);
@@ -436,7 +436,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     REQUIRE(cube != renderer->Presets.end());
 
     const Entity cubeEntity = scene.CreateEntity("Cube");
-    ApplyPreset(*renderer, *cube, cubeEntity, Assets());
+    ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
     entities.push_back(cubeEntity);
 
     SceneData withUnknown;
@@ -454,7 +454,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     Context().Deferred.emplace_back([&]
     {
         Assets().Refresh();
-        instance = CreateSceneInstance(Assets().Find<SceneAsset>("scenes/crate.scene"), scene, {}, Assets(), Context().Session.GetSceneAsset());
+        instance = CreateSceneInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), scene, {}, Assets(), Context().Session.GetSceneAsset());
     });
     RunFrames(App);
 
@@ -511,7 +511,7 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     Context().Deferred.emplace_back([&]
     {
         created = Context().Session.GetScene().CreateEntity("Cube");
-        ApplyPreset(*renderer, *cube, created, Assets());
+        ApplyPreset(*renderer, *cube, created, Assets().Database());
         Context().Session.SelectEntity(created);
     });
     RunFrames(App);
@@ -531,11 +531,11 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
 
 TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene drawing", "[editor]")
 {
-    const MaterialID id = Assets().Find<MaterialAsset>("materials/floor.mat");
+    const MaterialID id = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
     const MaterialHandle before = *Assets().Get(id);
 
     MaterialData data = *Context().Session.GetAssetEdits().Get(id);
-    data.Shader = Assets().Find<ShaderAsset>("shaders/own.hlsl");
+    data.Shader = Assets().Database().Find<ShaderAsset>("shaders/own.hlsl");
     Context().Session.GetAssetEdits().Set(id, data);
     RunFrames(App);
 
@@ -547,24 +547,24 @@ TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene dra
 
 TEST_CASE_METHOD(AssetFixture, "Reimporting a texture a panel is showing", "[editor]")
 {
-    const TextureID id = Assets().Find<TextureAsset>("textures/picture.bmp");
+    const TextureID id = Assets().Database().Find<TextureAsset>("textures/picture.bmp");
 
     Context().Session.SelectAsset(id);
     RunFrames(App);
 
-    nlohmann::json settings = Assets().GetInfo(id)->Settings;
+    nlohmann::json settings = Assets().Database().GetInfo(id)->Settings;
     settings["flipY"] = true;
 
     Context().Deferred.emplace_back([&] { Context().Thumbnails.Release(id); Assets().Reimport(id, settings); });
     RunFrames(App);
 
-    CHECK(Assets().GetInfo(id)->Settings.at("flipY") == true);
+    CHECK(Assets().Database().GetInfo(id)->Settings.at("flipY") == true);
 }
 
 TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws keeps it drawing", "[editor]")
 {
     // The entity falls back to the default material
-    const MaterialID material = Assets().Find<MaterialAsset>("materials/floor.mat");
+    const MaterialID material = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
     Context().Session.SelectAsset(material);
     RunFrames(App);
 
@@ -580,7 +580,7 @@ TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws k
     CHECK(App.Services().Graphics.Renderer->GetStats().DrawCalls > 0);
 
     // The entity stops drawing its mesh
-    const MeshID mesh = Assets().Find<MeshAsset>("meshes/floor.obj");
+    const MeshID mesh = Assets().Database().Find<MeshAsset>("meshes/floor.obj");
 
     Context().Deferred.emplace_back([&]
     {

@@ -107,8 +107,8 @@ namespace crimson::editor
     {
         AssetManager& assets = m_session.GetAssets();
 
-        m_sceneRenderer->SetToneMapMaterial(assets.Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kMainTargetWidth, kMainTargetHeight);
-        m_sceneRenderer->SetOutlineMaterial(assets.Find<MaterialAsset>("engine/materials/internal/M_Outline.mat"), kMainTargetWidth, kMainTargetHeight);
+        m_sceneRenderer->SetToneMapMaterial(assets.Database().Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kMainTargetWidth, kMainTargetHeight);
+        m_sceneRenderer->SetOutlineMaterial(assets.Database().Find<MaterialAsset>("engine/materials/internal/M_Outline.mat"), kMainTargetWidth, kMainTargetHeight);
     }
 
     void ProjectSessionMode::SetupUI()
@@ -228,7 +228,7 @@ namespace crimson::editor
         if (!modal)
             return;
 
-        const AssetInfo* info = m_session.GetAssets().GetInfo(m_session.GetSceneAsset());
+        const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset());
 
         ui::Text(std::format("The editor didn't close normally after changes to {} that were never saved.", info ? info->Path : "this scene"));
         ui::Text(std::format("A copy of them from {} was kept.", FormatTime(*m_session.GetOfferedRecovery())));
@@ -273,7 +273,7 @@ namespace crimson::editor
         // Above the panels
         m_notifications.Draw();
 
-        m_context.Picker.Draw(m_session.GetAssets(), m_context.Thumbnails);
+        m_context.Picker.Draw(m_session.GetAssets().Database(), m_context.Thumbnails);
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
     }

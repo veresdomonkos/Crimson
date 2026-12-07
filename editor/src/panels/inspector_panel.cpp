@@ -122,9 +122,9 @@ namespace crimson::editor
 
         ui::Spacing();
 
-        const std::string label = "Instance of " + AssetLabel(m_context.Session.GetAssets(), instance->Scene);
+        const std::string label = "Instance of " + AssetLabel(m_context.Session.GetAssets().Database(), instance->Scene);
 
-        if (m_context.Session.GetAssets().IsMissing(instance->Scene))
+        if (m_context.Session.GetAssets().Database().IsMissing(instance->Scene))
         {
             ui::Text(label, ui::theme::Warning);
             ui::Text("It shows again once the file is back and the scene is opened again", ui::TextStyle::Muted);

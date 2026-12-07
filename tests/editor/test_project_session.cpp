@@ -128,7 +128,7 @@ namespace
             Open.emplace(Created, Gpu, Recents, [this] { return Editing; });
         }
 
-        SceneID MainScene() { return Assets().Find<SceneAsset>("scenes/main.scene"); }
+        SceneID MainScene() { return Assets().Database().Find<SceneAsset>("scenes/main.scene"); }
         fs::path MainFile() const { return Created.AssetsDir() / "scenes/main.scene"; }
         fs::path CopyOf(SceneID id) const { return Created.DataDir() / "recovery" / (id.ToString() + ".scene"); }
 
@@ -201,7 +201,7 @@ TEST_CASE_METHOD(Fixture, "A scene with missing assets says how many, once", "[p
 TEST_CASE_METHOD(Fixture, "Selecting an entity and an asset replace each other", "[project session]")
 {
     const Entity entity = World().CreateEntity("Thing");
-    const MaterialID material = Assets().Find<MaterialAsset>("materials/floor.mat");
+    const MaterialID material = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
 
     Session().SelectEntity(entity);
     CHECK(Session().GetSelected() == entity);
@@ -267,7 +267,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
     CHECK(closed == 1);
     CHECK_FALSE(Session().IsClosePending());
 
-    const MaterialID id = Assets().Find<MaterialAsset>("materials/floor.mat");
+    const MaterialID id = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
 
     MaterialData data = *Session().GetAssetEdits().Get(id);
     data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
@@ -502,7 +502,7 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
 TEST_CASE_METHOD(Fixture, "A material's edits apply on Update, undo, redo and save", "[project session]")
 {
-    const MaterialID id = Assets().Find<MaterialAsset>("materials/floor.mat");
+    const MaterialID id = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
     const MaterialHandle handle = *Assets().Get(id);
     const MaterialData original = *Assets().GetData(id);
 
@@ -510,7 +510,7 @@ TEST_CASE_METHOD(Fixture, "A material's edits apply on Update, undo, redo and sa
 
     MaterialData data = original;
     data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
-    data.Textures["ColorMap"] = Assets().Find<TextureAsset>("textures/picture.bmp");
+    data.Textures["ColorMap"] = Assets().Database().Find<TextureAsset>("textures/picture.bmp");
     Session().GetAssetEdits().Set(id, data);
 
     CHECK(*Assets().GetData(id) == original);
@@ -565,7 +565,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
 {
     SECTION("The selected material")
     {
-        const MaterialID id = Assets().Find<MaterialAsset>("materials/floor.mat");
+        const MaterialID id = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
 
         MaterialData data = *Session().GetAssetEdits().Get(id);
         data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
@@ -629,7 +629,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
         Temp.Write("Game/assets/scenes/crate.scene", R"({ "version": 1, "entities": [ { "name": "Crate", "meshRenderer": { "mesh": "meshes/floor.obj" } } ] })");
         Assets().Refresh();
 
-        const SceneID source = Assets().Find<SceneAsset>("scenes/crate.scene");
+        const SceneID source = Assets().Database().Find<SceneAsset>("scenes/crate.scene");
         REQUIRE(source);
 
         const Entity instance = CreateSceneInstance(source, World(), {}, Assets(), Session().GetSceneAsset());
@@ -644,7 +644,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
 
         CHECK(instance);
         CHECK_FALSE(child);
-        CHECK(Assets().IsMissing(instance.GetComponent<SceneInstanceComponent>().Scene));
+        CHECK(Assets().Database().IsMissing(instance.GetComponent<SceneInstanceComponent>().Scene));
     }
 }
 
@@ -878,8 +878,8 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
         Session().Update(0.0f);
 
         CHECK(Session().GetProjectSettings().MainScene == other);
-        CHECK(Assets().IsMissing(other));
-        CHECK(AssetFieldText(Assets(), other, AssetType::Of<SceneAsset>()) == "Missing: scenes/other.scene");
+        CHECK(Assets().Database().IsMissing(other));
+        CHECK(AssetFieldText(Assets().Database(), other, AssetType::Of<SceneAsset>()) == "Missing: scenes/other.scene");
         CHECK(MainScenePath(Created.Root()) == "scenes/other.scene");
         CHECK(Project::Load(Created.Root())->GetSettings().at("mainScene").at("guid") == AssetID(other).ToString());
         CHECK(warnings.Count() == 0);
@@ -921,8 +921,8 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
 
     const SceneID missing = Session().GetProjectSettings().MainScene;
     CHECK(AssetID(missing) == guid);
-    CHECK(Assets().IsMissing(missing));
-    CHECK(AssetFieldText(Assets(), missing, AssetType::Of<SceneAsset>()) == "Missing: scenes/gone.scene");
+    CHECK(Assets().Database().IsMissing(missing));
+    CHECK(AssetFieldText(Assets().Database(), missing, AssetType::Of<SceneAsset>()) == "Missing: scenes/gone.scene");
     CHECK(warnings.Count() == 1);
     CHECK(errors.Count() == 0);
     CHECK(ReadBytes(Created.Root() / Project::kFileName) == before);
@@ -934,7 +934,7 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
         Session().Update(0.0f);
 
         CHECK(Session().GetProjectSettings().MainScene == back);
-        CHECK_FALSE(Assets().IsMissing(Session().GetProjectSettings().MainScene));
+        CHECK_FALSE(Assets().Database().IsMissing(Session().GetProjectSettings().MainScene));
         CHECK(Project::Load(Created.Root())->GetSettings().at("mainScene").at("guid") == AssetID(back).ToString());
     }
 }

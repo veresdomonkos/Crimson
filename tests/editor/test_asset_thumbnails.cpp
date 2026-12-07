@@ -33,7 +33,7 @@ TEST_CASE("A texture preview shows what is stored, and belongs to the caller", "
 
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
-    const TextureID id = assets.Find<TextureAsset>("image.bmp");
+    const TextureID id = assets.Database().Find<TextureAsset>("image.bmp");
 
     REQUIRE(assets.Get(id));
     CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);

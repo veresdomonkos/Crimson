@@ -52,7 +52,7 @@ namespace crimson
     public:
         using Options = FieldOptions<T>;
 
-        ComponentBuilder(ComponentType& type, const AssetManager& assets) : m_type(type), m_assets(assets) {}
+        ComponentBuilder(ComponentType& type, const AssetDatabase& assets) : m_type(type), m_assets(assets) {}
 
         ComponentBuilder& Field(std::string key, std::string label, bool T::* member, Options options = {})
         {
@@ -157,12 +157,12 @@ namespace crimson
         }
 
         // A way to set it up that the editor offers when creating an entity, in the submenu of the same menu name
-        ComponentBuilder& Preset(std::string menu, std::string name, std::function<void(T&, const AssetManager&)> apply)
+        ComponentBuilder& Preset(std::string menu, std::string name, std::function<void(T&, const AssetDatabase&)> apply)
         {
             m_type.Presets.push_back(ComponentPreset{
                 .Menu = std::move(menu),
                 .Name = std::move(name),
-                .Apply = [apply = std::move(apply)](void* component, const AssetManager& assets) { apply(*static_cast<T*>(component), assets); } });
+                .Apply = [apply = std::move(apply)](void* component, const AssetDatabase& assets) { apply(*static_cast<T*>(component), assets); } });
             return *this;
         }
     private:
@@ -206,7 +206,7 @@ namespace crimson
         }
 
         ComponentType& m_type;
-        const AssetManager& m_assets;
+        const AssetDatabase& m_assets;
     };
 
     template <typename T>

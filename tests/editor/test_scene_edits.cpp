@@ -203,7 +203,7 @@ TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene e
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
     REQUIRE(instance);
 
     Edits.RecordDestroy(instance);
@@ -221,7 +221,7 @@ TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entiti
 
 TEST_CASE_METHOD(Fixture, "Entities inside an instance aren't recorded", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
     const Entity lid = Child(instance, 0);
 
     Edits.Record(lid);
@@ -267,9 +267,9 @@ TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
 
     const FieldRef spawn = FindSpawnField(Assets.Components(), AssetType::Of<MeshAsset>());
     REQUIRE(spawn);
-    AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Find<MeshAsset>("triangle.obj"), Assets);
+    AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Database().Find<MeshAsset>("triangle.obj"), Assets);
 
-    const MaterialID material = Assets.Find<MaterialAsset>("thing.mat");
+    const MaterialID material = Assets.Database().Find<MaterialAsset>("thing.mat");
     const FieldRef drop = FindDropField(Assets.Components(), thing, AssetType::Of<MaterialAsset>());
     REQUIRE(drop);
 

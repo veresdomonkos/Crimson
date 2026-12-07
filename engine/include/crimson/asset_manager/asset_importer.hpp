@@ -9,7 +9,6 @@
 #include <unordered_map>
 #include <vector>
 #include "crimson/asset_manager/asset_types.hpp"
-#include "crimson/core/embedded_resource.hpp"
 #include "crimson/renderer/resource_manager.hpp"
 
 namespace crimson
@@ -38,18 +37,6 @@ namespace crimson
         ImportCache&        Cache; // where this import's results are kept, chosen by where its source comes from
         std::vector<std::filesystem::path> Dependencies{}; // other files the asset was made from, for reloading it when they change
         std::vector<AssetID> Uses{}; // the assets this one was made from, for it to be updated when they change
-    };
-
-    // The asset an importer is loading. Importers get its bytes from here instead of opening the file,
-    // as an engine resource has no file.
-    struct AssetSource
-    {
-        const AssetInfo& Info;
-        std::filesystem::path File; // empty for an engine resource
-        const EmbeddedFile* Embedded = nullptr;
-
-        // Logs when it fails
-        [[nodiscard]] std::optional<std::string> Read() const;
     };
 
     // What makes files of some extensions into assets of a type

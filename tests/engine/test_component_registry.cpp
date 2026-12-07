@@ -170,8 +170,8 @@ TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", 
 TEST_CASE_METHOD(Fixture, "Asset fields keep their asset's type", "[components]")
 {
     const ComponentType& renderer = Type("meshRenderer");
-    const MeshID mesh = Assets.Find<MeshAsset>("thing.obj");
-    const MaterialID material = Assets.Find<MaterialAsset>("thing.mat");
+    const MeshID mesh = Assets.Database().Find<MeshAsset>("thing.obj");
+    const MaterialID material = Assets.Database().Find<MaterialAsset>("thing.mat");
     REQUIRE(mesh);
     REQUIRE(material);
 
@@ -327,13 +327,13 @@ TEST_CASE_METHOD(Fixture, "A builder's field takes its type and default from the
         std::vector<FieldValue> values = ReadFields(probe, &defaults);
         values[*probe.FindField("count")] = int32_t{ 9 };
         values[*probe.FindField("kind")] = static_cast<int32_t>(LightType::Point);
-        values[*probe.FindField("mesh")] = AssetID(Assets.Find<MeshAsset>("thing.obj"));
+        values[*probe.FindField("mesh")] = AssetID(Assets.Database().Find<MeshAsset>("thing.obj"));
         WriteComponent(probe, Thing, values);
 
         const Probe& written = *static_cast<const Probe*>(probe.Get(Thing));
         CHECK(written.Count == 9);
         CHECK(written.Kind == LightType::Point);
-        CHECK(written.Mesh == Assets.Find<MeshAsset>("thing.obj"));
+        CHECK(written.Mesh == Assets.Database().Find<MeshAsset>("thing.obj"));
     }
 }
 
@@ -378,7 +378,7 @@ TEST_CASE_METHOD(Fixture, "Presets set up a component", "[components]")
         const ComponentType& light = Type("light");
         CHECK(preset(light, "Directional").Menu == "Light");
 
-        ApplyPreset(light, preset(light, "Directional"), Thing, Assets);
+        ApplyPreset(light, preset(light, "Directional"), Thing, Assets.Database());
         CHECK(Thing.GetComponent<LightComponent>().Type == LightType::Directional);
     }
 
@@ -387,7 +387,7 @@ TEST_CASE_METHOD(Fixture, "Presets set up a component", "[components]")
         const ComponentType& camera = Type("camera");
         CHECK(preset(camera, "Camera").Menu == "Camera");
 
-        ApplyPreset(camera, preset(camera, "Camera"), Thing, Assets);
+        ApplyPreset(camera, preset(camera, "Camera"), Thing, Assets.Database());
         CHECK(Thing.GetComponent<CameraComponent>() == CameraComponent{});
     }
 
@@ -396,10 +396,10 @@ TEST_CASE_METHOD(Fixture, "Presets set up a component", "[components]")
         const ComponentType& renderer = Type("meshRenderer");
         CHECK(preset(renderer, "Cube").Menu == "3D Object");
 
-        ApplyPreset(renderer, preset(renderer, "Cube"), Thing, Assets);
+        ApplyPreset(renderer, preset(renderer, "Cube"), Thing, Assets.Database());
 
         const auto& component = Thing.GetComponent<MeshRendererComponent>();
-        CHECK(component.MeshAsset == Assets.Find<MeshAsset>("engine/meshes/SM_Cube.obj"));
+        CHECK(component.MeshAsset == Assets.Database().Find<MeshAsset>("engine/meshes/SM_Cube.obj"));
         CHECK(Assets.Get(component.MeshAsset));
     }
 }
@@ -420,19 +420,19 @@ TEST_CASE_METHOD(Fixture, "A material list has one item per slot of the mesh", "
         REQUIRE(items.size() == 2);
         CHECK(items[0].Label == "Material 0");
         CHECK(items[1].Label == "Material 1");
-        CHECK(items[1].Empty == AssetID(slot_materials::DefaultMaterial(Assets)));
+        CHECK(items[1].Empty == AssetID(slot_materials::DefaultMaterial(Assets.Database())));
     }
 
     SECTION("With one, named after its slots")
     {
-        const MeshID two = Assets.Find<MeshAsset>("two.obj");
+        const MeshID two = Assets.Database().Find<MeshAsset>("two.obj");
         Thing.GetComponent<MeshRendererComponent>().MeshAsset = two;
 
         const std::vector<AssetListItem> items = materials.Items(renderer.Get(Thing), Assets);
         REQUIRE(items.size() == 2);
         CHECK(items[0].Label == "stone");
         CHECK(items[1].Label == "wood");
-        CHECK(items[0].Empty == AssetID(slot_materials::ForEmptySlot(Assets, two, "stone")));
+        CHECK(items[0].Empty == AssetID(slot_materials::ForEmptySlot(Assets.Database(), two, "stone")));
     }
 }
 
@@ -440,11 +440,11 @@ TEST_CASE_METHOD(Fixture, "A component is captured as it is", "[components]")
 {
     const ComponentType& renderer = Type("meshRenderer");
     const size_t materials = *renderer.FindField("materials");
-    const MaterialID chosen = Assets.Find<MaterialAsset>("thing.mat");
+    const MaterialID chosen = Assets.Database().Find<MaterialAsset>("thing.mat");
 
     renderer.Add(Thing);
     auto& component = Thing.GetComponent<MeshRendererComponent>();
-    component.MeshAsset = Assets.Find<MeshAsset>("two.obj");
+    component.MeshAsset = Assets.Database().Find<MeshAsset>("two.obj");
 
     // An empty entry stays empty, and the default, once chosen, stays chosen
     component.MaterialAssets = { chosen, MaterialID{} };
@@ -453,10 +453,10 @@ TEST_CASE_METHOD(Fixture, "A component is captured as it is", "[components]")
     CHECK(saved[0] == AssetID(chosen));
     CHECK_FALSE(saved[1]);
 
-    component.MaterialAssets = { slot_materials::DefaultMaterial(Assets) };
+    component.MaterialAssets = { slot_materials::DefaultMaterial(Assets.Database()) };
     saved = std::get<std::vector<AssetID>>(CaptureComponent(renderer, Thing).Values[materials]);
     REQUIRE(saved.size() == 1);
-    CHECK(saved[0] == AssetID(slot_materials::DefaultMaterial(Assets)));
+    CHECK(saved[0] == AssetID(slot_materials::DefaultMaterial(Assets.Database())));
 }
 
 TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
@@ -488,14 +488,14 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
     SECTION("Assigning pads the list to the mesh's slots and sets the first")
     {
         renderer.Add(Thing);
-        AssignAsset(renderer, spawn.Field, Thing, Assets.Find<MeshAsset>("two.obj"), Assets);
+        AssignAsset(renderer, spawn.Field, Thing, Assets.Database().Find<MeshAsset>("two.obj"), Assets);
 
         const auto& component = Thing.GetComponent<MeshRendererComponent>();
-        CHECK(component.MeshAsset == Assets.Find<MeshAsset>("two.obj"));
+        CHECK(component.MeshAsset == Assets.Database().Find<MeshAsset>("two.obj"));
         CHECK(component.MaterialAssets.empty());
 
         const FieldRef drop = FindDropField(Registry, Thing, AssetType::Of<MaterialAsset>());
-        const MaterialID material = Assets.Find<MaterialAsset>("thing.mat");
+        const MaterialID material = Assets.Database().Find<MaterialAsset>("thing.mat");
         AssignAsset(*drop.Type, drop.Field, Thing, material, Assets);
 
         REQUIRE(component.MaterialAssets.size() == 2);
@@ -508,7 +508,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
         renderer.Add(Thing);
 
         const FieldRef drop = FindDropField(Registry, Thing, AssetType::Of<MaterialAsset>());
-        AssignAsset(*drop.Type, drop.Field, Thing, Assets.Find<MaterialAsset>("thing.mat"), Assets);
+        AssignAsset(*drop.Type, drop.Field, Thing, Assets.Database().Find<MaterialAsset>("thing.mat"), Assets);
 
         CHECK(Thing.GetComponent<MeshRendererComponent>().MaterialAssets.empty());
     }

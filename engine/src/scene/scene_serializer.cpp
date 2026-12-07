@@ -61,7 +61,7 @@ namespace crimson
 
                 if (std::ranges::find(Chain, source) != Chain.end())
                 {
-                    const AssetInfo* info = Assets.GetInfo(source);
+                    const AssetInfo* info = Assets.Database().GetInfo(source);
                     LOG_ERROR("[Scene] {} contains itself, so that instance stays empty", info ? info->Path : "A scene");
                     return;
                 }
@@ -178,7 +178,7 @@ namespace crimson
 
     Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, AssetManager& assets, SceneID owner)
     {
-        const AssetInfo* info = assets.GetInfo(source);
+        const AssetInfo* info = assets.Database().GetInfo(source);
         if (!info || !info->Type.Is<SceneAsset>())
             return {};
 

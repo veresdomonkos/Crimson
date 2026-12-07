@@ -21,12 +21,12 @@ namespace crimson
             if (const Mesh* mesh = assets.Get(renderer.MeshAsset))
             {
                 for (const std::string& slot : mesh->MaterialSlots)
-                    items.push_back({ slot, slot_materials::ForEmptySlot(assets, renderer.MeshAsset, slot) });
+                    items.push_back({ slot, slot_materials::ForEmptySlot(assets.Database(), renderer.MeshAsset, slot) });
             }
             else
             {
                 for (size_t index = 0; index < renderer.MaterialAssets.size(); ++index)
-                    items.push_back({ "Material " + std::to_string(index), slot_materials::DefaultMaterial(assets) });
+                    items.push_back({ "Material " + std::to_string(index), slot_materials::DefaultMaterial(assets.Database()) });
             }
 
             return items;
@@ -81,9 +81,9 @@ namespace crimson
             .Field("innerCone", "Inner Cone", &LightComponent::InnerConeDegrees, { .Range = std::pair(0.0f, 89.0f), .Speed = 0.25f, .VisibleIf = isSpot })
             .Field("castsShadow", "Casts Shadow", &LightComponent::CastsShadow)
             .Constrain([](LightComponent& light) { light.InnerConeDegrees = std::min(light.InnerConeDegrees, light.OuterConeDegrees); })
-            .Preset("Light", "Directional", [](LightComponent& light, const AssetManager&) { light.Type = LightType::Directional; })
-            .Preset("Light", "Point", [](LightComponent& light, const AssetManager&) { light.Type = LightType::Point; })
-            .Preset("Light", "Spot", [](LightComponent& light, const AssetManager&) { light.Type = LightType::Spot; });
+            .Preset("Light", "Directional", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Directional; })
+            .Preset("Light", "Point", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Point; })
+            .Preset("Light", "Spot", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Spot; });
 
         const auto isPerspective = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Perspective; };
         const auto isOrthographic = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Orthographic; };
@@ -96,7 +96,7 @@ namespace crimson
             .Field("near", "Near Clip", &CameraComponent::NearClip, { .Range = std::pair(0.001f, 10000.0f), .Speed = 0.01f })
             .Field("far", "Far Clip", &CameraComponent::FarClip, { .Range = std::pair(0.01f, 100000.0f), .Speed = 1.0f })
             .Constrain([](CameraComponent& camera) { camera.FarClip = std::max(camera.FarClip, camera.NearClip + kMinClipGap); })
-            .Preset("Camera", "Camera", [](CameraComponent&, const AssetManager&) {});
+            .Preset("Camera", "Camera", [](CameraComponent&, const AssetDatabase&) {});
 
         auto meshRenderer = registry.Register<MeshRendererComponent>("meshRenderer", "Mesh Renderer");
         meshRenderer.Icon("box")
@@ -106,7 +106,7 @@ namespace crimson
 
         for (const BuiltInMesh& mesh : kBuiltInMeshes)
         {
-            meshRenderer.Preset("3D Object", mesh.Name, [path = mesh.Path](MeshRendererComponent& renderer, const AssetManager& assets)
+            meshRenderer.Preset("3D Object", mesh.Name, [path = mesh.Path](MeshRendererComponent& renderer, const AssetDatabase& assets)
             {
                 renderer.MeshAsset = assets.Find<MeshAsset>(path);
             });

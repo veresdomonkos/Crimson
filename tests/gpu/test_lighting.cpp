@@ -67,9 +67,9 @@ namespace
             Assets = std::make_unique<AssetManager>(*Gpu().GPUResources, Project.Path());
             Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, *Assets, ShadowAtlasSettings{ .AtlasSize = 1024, .TileSize = 256 });
 
-            Subject->SetToneMapMaterial(Assets->Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
+            Subject->SetToneMapMaterial(Assets->Database().Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
             Subject->SetToneMapping(1.0f, ToneMapper::None); // so that expected colors only need the sRGB encoding
-            Subject->SetOutlineMaterial(Assets->Find<MaterialAsset>("engine/materials/internal/M_Outline.mat"), kSize, kSize);
+            Subject->SetOutlineMaterial(Assets->Database().Find<MaterialAsset>("engine/materials/internal/M_Outline.mat"), kSize, kSize);
 
             Lighting.AmbientColor = glm::vec3(0.0f);
         }
@@ -88,8 +88,8 @@ namespace
             transform.Scale = scale;
 
             auto& renderer = entity.AddComponent<MeshRendererComponent>();
-            renderer.MeshAsset = Assets->Find<MeshAsset>(mesh);
-            renderer.MaterialAssets = { Assets->Find<MaterialAsset>("white.mat") };
+            renderer.MeshAsset = Assets->Database().Find<MeshAsset>(mesh);
+            renderer.MaterialAssets = { Assets->Database().Find<MaterialAsset>("white.mat") };
             REQUIRE(Assets->Get(renderer.MeshAsset));
 
             return entity;
@@ -428,7 +428,7 @@ TEST_CASE_METHOD(ShadowFixture, "The last of 64 shadowed point lights still cast
     Gpu().Device->WaitIdle();
     Subject.reset();
     Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, *Assets, ShadowAtlasSettings{ .AtlasSize = 4096, .TileSize = 128 });
-    Subject->SetToneMapMaterial(Assets->Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
+    Subject->SetToneMapMaterial(Assets->Database().Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
 
     Lighting.AmbientColor = glm::vec3(0.1f);
 
@@ -480,8 +480,8 @@ namespace
 
             const Entity entity = World.CreateEntity(name);
             auto& renderer = entity.AddComponent<MeshRendererComponent>();
-            renderer.MeshAsset = Assets->Find<MeshAsset>(mesh);
-            renderer.MaterialAssets = { Assets->Find<MaterialAsset>(name) };
+            renderer.MeshAsset = Assets->Database().Find<MeshAsset>(mesh);
+            renderer.MaterialAssets = { Assets->Database().Find<MaterialAsset>(name) };
             REQUIRE(Assets->Get(renderer.MeshAsset));
 
             return entity;
@@ -492,7 +492,7 @@ namespace
         {
             Project.Write(name, MakeBmp(1, 1, { color }));
             Assets->Refresh();
-            REQUIRE(Assets->Reimport(Assets->Find<TextureAsset>(name), { { "srgb", false } }));
+            REQUIRE(Assets->Reimport(Assets->Database().Find<TextureAsset>(name), { { "srgb", false } }));
         }
 
         float RenderCenter()
@@ -640,7 +640,7 @@ TEST_CASE_METHOD(MaterialFixture, "A normal map bends the light the same way on 
         Assets->Refresh();
 
         auto& renderer = AddMesh("wall.obj").GetComponent<MeshRendererComponent>();
-        renderer.MaterialAssets = { Assets->Find<MaterialAsset>("nouv.mat") };
+        renderer.MaterialAssets = { Assets->Database().Find<MaterialAsset>("nouv.mat") };
 
         const float right = render(kFromRight);
         const float left = render(kFromLeft);
@@ -773,7 +773,7 @@ static std::string CutNothing(std::string_view shader)
 static void UseMaterial(Entity entity, AssetManager& assets, std::string_view path)
 {
     auto& renderer = entity.GetComponent<MeshRendererComponent>();
-    renderer.MaterialAssets = { assets.Find<MaterialAsset>(path) };
+    renderer.MaterialAssets = { assets.Database().Find<MaterialAsset>(path) };
 }
 
 TEST_CASE_METHOD(Fixture, "What a cutout material cuts away isn't drawn", "[lighting]")

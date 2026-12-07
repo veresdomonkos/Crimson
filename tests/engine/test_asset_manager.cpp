@@ -74,19 +74,19 @@ TEST_CASE("Scanning finds a folder's assets and skips the rest", "[assets]")
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    const MeshID mesh = assets.Find<MeshAsset>("meshes/nested/tri.obj");
+    const MeshID mesh = assets.Database().Find<MeshAsset>("meshes/nested/tri.obj");
     REQUIRE(mesh);
-    REQUIRE(assets.GetInfo(mesh));
-    CHECK(assets.GetInfo(mesh)->Type.Is<MeshAsset>());
-    CHECK(assets.GetInfo(mesh)->Path == "meshes/nested/tri.obj");
+    REQUIRE(assets.Database().GetInfo(mesh));
+    CHECK(assets.Database().GetInfo(mesh)->Type.Is<MeshAsset>());
+    CHECK(assets.Database().GetInfo(mesh)->Path == "meshes/nested/tri.obj");
 
     // The extension's case doesn't matter
-    CHECK(assets.Find<TextureAsset>("textures/a.BMP"));
+    CHECK(assets.Database().Find<TextureAsset>("textures/a.BMP"));
 
-    CHECK_FALSE(assets.FindId("notes.txt"));
-    CHECK_FALSE(assets.FindId("shaders/common.hlsli"));
-    CHECK_FALSE(assets.Find<MeshAsset>("no/such/asset.obj"));
-    CHECK(assets.GetInfo(AssetID{}) == nullptr);
+    CHECK_FALSE(assets.Database().FindId("notes.txt"));
+    CHECK_FALSE(assets.Database().FindId("shaders/common.hlsli"));
+    CHECK_FALSE(assets.Database().Find<MeshAsset>("no/such/asset.obj"));
+    CHECK(assets.Database().GetInfo(AssetID{}) == nullptr);
 }
 
 TEST_CASE("A folder that doesn't exist gives just the engine's assets", "[assets]")
@@ -96,8 +96,8 @@ TEST_CASE("A folder that doesn't exist gives just the engine's assets", "[assets
 
     AssetManager assets(gpu, temp.Path() / "nothing");
 
-    CHECK(assets.Find<MaterialAsset>("engine/materials/M_Default.mat"));
-    CHECK(std::ranges::all_of(assets.List(AssetType::Of<MeshAsset>()), [](const AssetInfo* info) { return info->ReadOnly && info->Path.starts_with("engine/"); }));
+    CHECK(assets.Database().Find<MaterialAsset>("engine/materials/M_Default.mat"));
+    CHECK(std::ranges::all_of(assets.Database().List(AssetType::Of<MeshAsset>()), [](const AssetInfo* info) { return info->ReadOnly && info->Path.starts_with("engine/"); }));
 }
 
 TEST_CASE("The engine's built-in meshes load, at the size they are meant to be", "[assets]")
@@ -128,9 +128,9 @@ TEST_CASE("The engine's built-in meshes load, at the size they are meant to be",
     {
         CAPTURE(expected.Path);
 
-        const MeshID id = assets.Find<MeshAsset>(expected.Path);
+        const MeshID id = assets.Database().Find<MeshAsset>(expected.Path);
         REQUIRE(id);
-        CHECK(assets.GetInfo(id)->ReadOnly);
+        CHECK(assets.Database().GetInfo(id)->ReadOnly);
 
         const Mesh* mesh = assets.Get(id);
         REQUIRE(mesh);
@@ -140,7 +140,7 @@ TEST_CASE("The engine's built-in meshes load, at the size they are meant to be",
         CHECK(near(mesh->Bounds.Max, expected.Max));
     }
 
-    CHECK(assets.List(AssetType::Of<MeshAsset>()).size() == kMeshes.size());
+    CHECK(assets.Database().List(AssetType::Of<MeshAsset>()).size() == kMeshes.size());
 }
 
 TEST_CASE("An asset keeps its id through its meta file", "[assets]")
@@ -149,14 +149,14 @@ TEST_CASE("An asset keeps its id through its meta file", "[assets]")
     const fs::path file = temp.Write("tri.obj", kTriangleObj);
     FakeGpuResourceManager gpu;
 
-    const AssetID first = AssetManager(gpu, temp.Path()).Find<MeshAsset>("tri.obj");
+    const AssetID first = AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj");
     REQUIRE(first);
 
     CHECK(fs::exists(fs::path(file) += ".meta"));
 
     SECTION("When reopened")
     {
-        CHECK(AssetManager(gpu, temp.Path()).Find<MeshAsset>("tri.obj") == first);
+        CHECK(AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj") == first);
     }
 
     SECTION("When the file is moved along with its meta")
@@ -167,14 +167,14 @@ TEST_CASE("An asset keeps its id through its meta file", "[assets]")
 
         AssetManager assets(gpu, temp.Path());
 
-        CHECK(assets.Find<MeshAsset>("moved/tri.obj") == first);
-        CHECK_FALSE(assets.Find<MeshAsset>("tri.obj"));
+        CHECK(assets.Database().Find<MeshAsset>("moved/tri.obj") == first);
+        CHECK_FALSE(assets.Database().Find<MeshAsset>("tri.obj"));
     }
 
     SECTION("Unless the meta is lost")
     {
         fs::remove(fs::path(file) += ".meta");
-        CHECK(AssetManager(gpu, temp.Path()).Find<MeshAsset>("tri.obj") != first);
+        CHECK(AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj") != first);
     }
 }
 
@@ -185,10 +185,10 @@ TEST_CASE("A corrupt meta file gets replaced", "[assets]")
     temp.Write("tri.obj.meta", "{ not json");
     FakeGpuResourceManager gpu;
 
-    const AssetID id = AssetManager(gpu, temp.Path()).Find<MeshAsset>("tri.obj");
+    const AssetID id = AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj");
 
     CHECK(id);
-    CHECK(AssetManager(gpu, temp.Path()).Find<MeshAsset>("tri.obj") == id);
+    CHECK(AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj") == id);
 }
 
 TEST_CASE("A file copied along with its meta gets its own id", "[assets]")
@@ -204,18 +204,18 @@ TEST_CASE("A file copied along with its meta gets its own id", "[assets]")
 
     AssetManager assets(gpu, temp.Path());
 
-    const MeshID a = assets.Find<MeshAsset>("a.obj");
-    const MeshID b = assets.Find<MeshAsset>("b.obj");
+    const MeshID a = assets.Database().Find<MeshAsset>("a.obj");
+    const MeshID b = assets.Database().Find<MeshAsset>("b.obj");
 
     REQUIRE(a);
     REQUIRE(b);
     CHECK(a != b);
-    CHECK(assets.GetInfo(a)->Path == "a.obj");
-    CHECK(assets.GetInfo(b)->Path == "b.obj");
+    CHECK(assets.Database().GetInfo(a)->Path == "a.obj");
+    CHECK(assets.Database().GetInfo(b)->Path == "b.obj");
 
     // And it sticks
     AssetManager reopened(gpu, temp.Path());
-    CHECK(reopened.Find<MeshAsset>("a.obj") != reopened.Find<MeshAsset>("b.obj"));
+    CHECK(reopened.Database().Find<MeshAsset>("a.obj") != reopened.Database().Find<MeshAsset>("b.obj"));
 }
 
 TEST_CASE("Listing is sorted by path and filtered by type", "[assets]")
@@ -231,7 +231,7 @@ TEST_CASE("Listing is sorted by path and filtered by type", "[assets]")
 
     // The engine's own meshes are listed too, but only the project's are under test here
     std::vector<std::string> paths;
-    for (const AssetInfo* info : assets.List(AssetType::Of<MeshAsset>()))
+    for (const AssetInfo* info : assets.Database().List(AssetType::Of<MeshAsset>()))
     {
         if (!info->ReadOnly)
             paths.push_back(info->Path);
@@ -253,14 +253,14 @@ TEST_CASE("Engine assets are always there, with the same id everywhere", "[asset
                               "engine/shaders/S_Lit.hlsl" })
     {
         CAPTURE(path);
-        CHECK(a.FindId(path));
-        CHECK(a.FindId(path) == b.FindId(path));
+        CHECK(a.Database().FindId(path));
+        CHECK(a.Database().FindId(path) == b.Database().FindId(path));
     }
 
-    CHECK(slot_materials::DefaultMaterial(a) == a.Find<MaterialAsset>("engine/materials/M_Default.mat"));
+    CHECK(slot_materials::DefaultMaterial(a.Database()) == a.Database().Find<MaterialAsset>("engine/materials/M_Default.mat"));
 
     // Includes aren't assets, and engine assets don't write metas anywhere
-    CHECK_FALSE(a.FindId("engine/shaders/crimson/bindings.hlsli"));
+    CHECK_FALSE(a.Database().FindId("engine/shaders/crimson/bindings.hlsli"));
     CHECK(fs::is_empty(projectA.Path()));
 }
 
@@ -270,13 +270,13 @@ TEST_CASE("Every engine material loads, without any project files", "[assets]")
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    const auto materials = assets.List(AssetType::Of<MaterialAsset>());
+    const auto materials = assets.Database().List(AssetType::Of<MaterialAsset>());
     REQUIRE_FALSE(materials.empty());
 
     for (const AssetInfo* info : materials)
     {
         CAPTURE(info->Path);
-        CHECK(assets.Get(assets.As<MaterialAsset>(info->Id)));
+        CHECK(assets.Get(assets.Database().As<MaterialAsset>(info->Id)));
     }
 }
 
@@ -343,9 +343,9 @@ TEST_CASE("A load only happens once", "[assets]")
 
     const MaterialHandle first = *assets.Get<MaterialAsset>("a.mat");
     CHECK(*assets.Get<MaterialAsset>("a.mat") == first);
-    CHECK(assets.Get(assets.Find<MaterialAsset>("a.mat")) == assets.Get(assets.Find<MaterialAsset>("a.mat")));
-    CHECK(assets.Get<MaterialAsset>("a.mat") == assets.Get(assets.Find<MaterialAsset>("a.mat")));
-    CHECK(*assets.Get(assets.Find<MaterialAsset>("a.mat")) == first);
+    CHECK(assets.Get(assets.Database().Find<MaterialAsset>("a.mat")) == assets.Get(assets.Database().Find<MaterialAsset>("a.mat")));
+    CHECK(assets.Get<MaterialAsset>("a.mat") == assets.Get(assets.Database().Find<MaterialAsset>("a.mat")));
+    CHECK(*assets.Get(assets.Database().Find<MaterialAsset>("a.mat")) == first);
     CHECK(gpu.LiveMaterials == 1);
 
     // Two materials share one shader
@@ -441,32 +441,32 @@ TEST_CASE("Typed ids only come from assets of their type", "[assets]")
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    const MeshID untyped = assets.Find<MeshAsset>("tri.obj");
-    const MeshID mesh = assets.Find<MeshAsset>("tri.obj");
+    const MeshID untyped = assets.Database().Find<MeshAsset>("tri.obj");
+    const MeshID mesh = assets.Database().Find<MeshAsset>("tri.obj");
 
     CHECK(mesh);
-    CHECK(mesh == assets.As<MeshAsset>(untyped));
+    CHECK(mesh == assets.Database().As<MeshAsset>(untyped));
     CHECK(static_cast<AssetID>(mesh) == untyped);
     CHECK(assets.Get(mesh) != nullptr);
     CHECK(assets.Get<MeshAsset>("tri.obj") == assets.Get(mesh));
 
     SECTION("Another type gives an empty id")
     {
-        CHECK_FALSE(assets.As<TextureAsset>(untyped));
-        CHECK_FALSE(assets.Find<MaterialAsset>("tri.obj"));
+        CHECK_FALSE(assets.Database().As<TextureAsset>(untyped));
+        CHECK_FALSE(assets.Database().Find<MaterialAsset>("tri.obj"));
         CHECK_FALSE(assets.Get<MaterialAsset>("tri.obj"));
     }
 
     SECTION("So does an id or path that doesn't exist")
     {
-        CHECK_FALSE(assets.As<MeshAsset>(AssetID::Generate()));
-        CHECK_FALSE(assets.Find<MeshAsset>("no/such.obj"));
+        CHECK_FALSE(assets.Database().As<MeshAsset>(AssetID::Generate()));
+        CHECK_FALSE(assets.Database().Find<MeshAsset>("no/such.obj"));
         CHECK(assets.Get(MeshID{}) == nullptr);
     }
 
     SECTION("Engine assets have types too")
     {
-        const ShaderID shader = assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl");
+        const ShaderID shader = assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl");
         REQUIRE(shader);
         CHECK(assets.Get(shader));
     }
@@ -567,7 +567,7 @@ TEST_CASE("A texture's srgb setting picks its format", "[assets]")
 
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
-    const TextureID id = assets.Find<TextureAsset>("image.bmp");
+    const TextureID id = assets.Database().Find<TextureAsset>("image.bmp");
 
     REQUIRE(assets.Get(id));
     CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);
@@ -618,23 +618,23 @@ TEST_CASE("A mesh's empty slots find the materials made for them", "[assets]")
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
 
-    const MeshID mesh = assets.Find<MeshAsset>("model/two.obj");
-    const MaterialID stone = assets.Find<MaterialAsset>("model/materials/stone.mat");
+    const MeshID mesh = assets.Database().Find<MeshAsset>("model/two.obj");
+    const MaterialID stone = assets.Database().Find<MaterialAsset>("model/materials/stone.mat");
 
-    CHECK(slot_materials::Find(assets, mesh, "stone") == stone);
-    CHECK_FALSE(slot_materials::Find(assets, mesh, "wood"));
-    CHECK_FALSE(slot_materials::Find(assets, MeshID{}, "stone"));
+    CHECK(slot_materials::Find(assets.Database(), mesh, "stone") == stone);
+    CHECK_FALSE(slot_materials::Find(assets.Database(), mesh, "wood"));
+    CHECK_FALSE(slot_materials::Find(assets.Database(), MeshID{}, "stone"));
 
     // What a renderer's empty slot draws with
-    const MaterialID defaultMaterial = slot_materials::DefaultMaterial(assets);
+    const MaterialID defaultMaterial = slot_materials::DefaultMaterial(assets.Database());
     REQUIRE(defaultMaterial);
-    CHECK(slot_materials::ForEmptySlot(assets, mesh, "stone") == stone);
-    CHECK(slot_materials::ForEmptySlot(assets, mesh, "wood") == defaultMaterial);
+    CHECK(slot_materials::ForEmptySlot(assets.Database(), mesh, "stone") == stone);
+    CHECK(slot_materials::ForEmptySlot(assets.Database(), mesh, "wood") == defaultMaterial);
 
     // What a missing material draws as is its own, in the engine's internal materials
-    CHECK(slot_materials::MissingMaterial(assets));
-    CHECK(slot_materials::MissingMaterial(assets) != defaultMaterial);
-    CHECK(assets.Get(slot_materials::MissingMaterial(assets)));
+    CHECK(slot_materials::MissingMaterial(assets.Database()));
+    CHECK(slot_materials::MissingMaterial(assets.Database()) != defaultMaterial);
+    CHECK(assets.Get(slot_materials::MissingMaterial(assets.Database())));
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -654,8 +654,8 @@ TEST_CASE("Engine assets saved under their old names still load", "[assets]")
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, fs::path("does/not/exist"));
 
-    const AssetID lit = assets.FindId("engine/shaders/S_Lit.hlsl");
-    const AssetID cube = assets.FindId("engine/meshes/SM_Cube.obj");
+    const AssetID lit = assets.Database().FindId("engine/shaders/S_Lit.hlsl");
+    const AssetID cube = assets.Database().FindId("engine/meshes/SM_Cube.obj");
     REQUIRE(lit);
     REQUIRE(cube);
 
@@ -680,7 +680,7 @@ TEST_CASE("Engine assets saved under their old names still load", "[assets]")
         const auto data = scene_data::Parse(text, assets, "test");
         REQUIRE(data);
         CHECK(FieldOf<AssetID>(assets, data->Roots.at(0), "meshRenderer", "mesh") == cube);
-        CHECK(FieldOf<std::vector<AssetID>>(assets, data->Roots.at(0), "meshRenderer", "materials").at(0) == slot_materials::DefaultMaterial(assets));
+        CHECK(FieldOf<std::vector<AssetID>>(assets, data->Roots.at(0), "meshRenderer", "materials").at(0) == slot_materials::DefaultMaterial(assets.Database()));
 
         const std::string written = scene_data::Write(*data, assets);
         CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/meshes/SM_Cube.obj"));
@@ -690,8 +690,8 @@ TEST_CASE("Engine assets saved under their old names still load", "[assets]")
     SECTION("An id that was never an engine asset's stays as it is")
     {
         const AssetID other = AssetID::Generate();
-        CHECK(assets.Redirect(other) == other);
-        CHECK(assets.Redirect(lit) == lit);
+        CHECK(assets.Database().Redirect(other) == other);
+        CHECK(assets.Database().Redirect(lit) == lit);
     }
 }
 
@@ -702,14 +702,14 @@ TEST_CASE("The renderer's own shaders and materials are internal", "[assets]")
 
     for (const std::string_view path : { "engine/shaders/internal/S_ToneMap.hlsl", "engine/materials/internal/M_Outline.mat", "engine/materials/internal/M_Missing.mat", "engine/scenes/internal/SC_NewScene.scene" })
     {
-        const AssetInfo* info = assets.GetInfo(assets.FindId(path));
+        const AssetInfo* info = assets.Database().GetInfo(assets.Database().FindId(path));
         REQUIRE(info);
         CHECK(IsInternal(*info));
     }
 
     for (const std::string_view path : { "engine/shaders/S_Lit.hlsl", "engine/materials/M_Default.mat", "engine/meshes/SM_Cube.obj" })
     {
-        const AssetInfo* info = assets.GetInfo(assets.FindId(path));
+        const AssetInfo* info = assets.Database().GetInfo(assets.Database().FindId(path));
         REQUIRE(info);
         CHECK_FALSE(IsInternal(*info));
     }
@@ -745,7 +745,7 @@ TEST_CASE("Opening a project writes the engine's new names into its files", "[as
 
     const std::string sceneText = ReadFile(scene);
     CHECK_THAT(sceneText, Catch::Matchers::ContainsSubstring(R"("path": "engine/meshes/SM_Cube.obj")"));
-    CHECK_THAT(sceneText, Catch::Matchers::ContainsSubstring(assets.FindId("engine/meshes/SM_Cube.obj").ToString()));
+    CHECK_THAT(sceneText, Catch::Matchers::ContainsSubstring(assets.Database().FindId("engine/meshes/SM_Cube.obj").ToString()));
     CHECK_THAT(sceneText, !Catch::Matchers::ContainsSubstring("meshes/cube.obj"));
 }
 
@@ -758,7 +758,7 @@ TEST_CASE("A scene file's entities get ids that stay", "[assets]")
 
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
-    const SceneID id = assets.Find<SceneAsset>("level.scene");
+    const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(id);
 
     const auto first = assets.Read(id);
@@ -772,7 +772,7 @@ TEST_CASE("A scene file's entities get ids that stay", "[assets]")
     SECTION("Another manager over the folder reads the same ids")
     {
         const AssetManager other(gpu, temp.Path());
-        const auto again = other.Read(other.Find<SceneAsset>("level.scene"));
+        const auto again = other.Read(other.Database().Find<SceneAsset>("level.scene"));
         REQUIRE(again);
         CHECK(*again == *first);
     }
@@ -796,7 +796,7 @@ TEST_CASE("A scene file that can't be given ids doesn't load", "[assets]")
 
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
-    const SceneID id = assets.Find<SceneAsset>("level.scene");
+    const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(id);
 
     // A directory where the temporary file goes, for the write to fail whatever the platform says about permissions
@@ -822,7 +822,7 @@ TEST_CASE("Every engine scene loads", "[assets]")
         ++scenes;
         DYNAMIC_SECTION(file.Path)
         {
-            CHECK(assets.Read(assets.Find<SceneAsset>("engine/" + std::string(file.Path))));
+            CHECK(assets.Read(assets.Database().Find<SceneAsset>("engine/" + std::string(file.Path))));
         }
     }
 
@@ -837,7 +837,7 @@ TEST_CASE("New scenes share no ids with each other or the template", "[assets]")
 
     const auto first = assets.Read(assets.Create<SceneAsset>("a.scene"));
     const auto second = assets.Read(assets.Create<SceneAsset>("b.scene"));
-    const auto base = assets.Read(assets.Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene"));
+    const auto base = assets.Read(assets.Database().Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene"));
     REQUIRE(first);
     REQUIRE(second);
     REQUIRE(base);
@@ -941,9 +941,9 @@ namespace
         const Importer importer;
         CHECK(importer.Type() == AssetType::Of<T>());
 
-        const AssetID id = assets.FindId(TypeFileName<T, Importer>().generic_string());
-        REQUIRE(assets.GetInfo(id));
-        CHECK(assets.GetInfo(id)->Type.Is<T>());
+        const AssetID id = assets.Database().FindId(TypeFileName<T, Importer>().generic_string());
+        REQUIRE(assets.Database().GetInfo(id));
+        CHECK(assets.Database().GetInfo(id)->Type.Is<T>());
 
         // The name goes into files and comes out as itself
         std::ifstream meta(meta::PathFor(temp.Path() / TypeFileName<T, Importer>()));
@@ -952,7 +952,7 @@ namespace
         // Its store loads it or fails to, and says which
         if constexpr (LoadableAsset<T>)
         {
-            const auto loaded = assets.Get(assets.As<T>(id));
+            const auto loaded = assets.Get(assets.Database().As<T>(id));
             CHECK(assets.IsLoaded(id) == static_cast<bool>(loaded));
         }
     }
@@ -1104,7 +1104,7 @@ TEST_CASE("A meta file naming another type is warned about, and its importer's t
 
     CHECK(warnings.Count() == 1);
 
-    const AssetInfo* info = assets.GetInfo(AssetID::FromString("00000000-0000-0000-0000-0000000000ab"));
+    const AssetInfo* info = assets.Database().GetInfo(AssetID::FromString("00000000-0000-0000-0000-0000000000ab"));
     REQUIRE(info);
     CHECK(info->Path == "tri.obj");
     CHECK(info->Type.Is<MeshAsset>());
@@ -1126,8 +1126,8 @@ TEST_CASE("The version changes when assets come, go, move or load again", "[asse
         return different;
     };
 
-    const MaterialID material = assets.Find<MaterialAsset>("a.mat");
-    const TextureID texture = assets.Find<TextureAsset>("image.bmp");
+    const MaterialID material = assets.Database().Find<MaterialAsset>("a.mat");
+    const TextureID texture = assets.Database().Find<TextureAsset>("image.bmp");
 
     SECTION("Not by looking things up, or by changing them in place")
     {
@@ -1162,7 +1162,7 @@ TEST_CASE("The version changes when assets come, go, move or load again", "[asse
         REQUIRE(assets.Get(texture));
         CHECK_FALSE(changed());
 
-        nlohmann::json settings = assets.GetInfo(texture)->Settings;
+        nlohmann::json settings = assets.Database().GetInfo(texture)->Settings;
         settings["flipY"] = true;
         REQUIRE(assets.Reimport(texture, settings));
         CHECK(changed());
@@ -1177,8 +1177,8 @@ TEST_CASE("A scene file's references found by path get their guids", "[assets]")
 
     FakeGpuResourceManager gpu;
     AssetManager assets(gpu, temp.Path());
-    const SceneID level = assets.Find<SceneAsset>("level.scene");
-    const SceneID crate = assets.Find<SceneAsset>("crate.scene");
+    const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
+    const SceneID crate = assets.Database().Find<SceneAsset>("crate.scene");
     REQUIRE(level);
     REQUIRE(crate);
 

@@ -77,7 +77,7 @@ namespace crimson::editor
 
             void Set(TypedAssetID<T> id, const AssetData<T>& data)
             {
-                const AssetInfo* info = m_assets.GetInfo(id);
+                const AssetInfo* info = m_assets.Database().GetInfo(id);
                 if (!info || info->ReadOnly)
                     return;
 
@@ -93,7 +93,7 @@ namespace crimson::editor
 
             [[nodiscard]] bool IsDirty(AssetID id) const override
             {
-                const auto it = m_edits.find(m_assets.As<T>(id));
+                const auto it = m_edits.find(m_assets.Database().As<T>(id));
                 return it != m_edits.end() && it->second.Working != it->second.Saved;
             }
 
@@ -102,7 +102,7 @@ namespace crimson::editor
                 return std::ranges::any_of(m_edits, [](const auto& entry) { return entry.second.Working != entry.second.Saved; });
             }
 
-            bool Save(AssetID id) override { return SaveEdit(m_assets.As<T>(id)); }
+            bool Save(AssetID id) override { return SaveEdit(m_assets.Database().As<T>(id)); }
 
             bool SaveAll() override
             {

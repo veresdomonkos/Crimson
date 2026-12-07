@@ -71,7 +71,7 @@ namespace crimson
         MtlMaterial result;
         MaterialData& data = result.Data;
 
-        data.Shader = assets.Find<ShaderAsset>(kLitShaderPath);
+        data.Shader = assets.Database().Find<ShaderAsset>(kLitShaderPath);
 
         // A value at the shader's own default isn't written, as the Inspector does
         const ShaderHandle* loadedShader = assets.Get(data.Shader);
@@ -96,7 +96,7 @@ namespace crimson
             std::ranges::replace(name, '\\', '/');
             const std::string path = fs::path(std::string(meshFolder) + name).lexically_normal().generic_string();
 
-            const TextureID id = assets.Find<TextureAsset>(path);
+            const TextureID id = assets.Database().Find<TextureAsset>(path);
             if (!id)
                 LOG_WARN("[Assets] '{}': texture '{}' not found", mtl.name, path);
 

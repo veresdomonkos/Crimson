@@ -38,12 +38,12 @@ namespace crimson
 
     namespace slot_materials
     {
-        MaterialID DefaultMaterial(const AssetManager& assets)
+        MaterialID DefaultMaterial(const AssetDatabase& assets)
         {
             return assets.Find<MaterialAsset>(kDefaultMaterialPath);
         }
 
-        MaterialID Find(const AssetManager& assets, MeshID mesh, std::string_view slot)
+        MaterialID Find(const AssetDatabase& assets, MeshID mesh, std::string_view slot)
         {
             const AssetInfo* info = assets.GetInfo(mesh);
             if (!info || !info->Type.Is<MeshAsset>())
@@ -52,12 +52,12 @@ namespace crimson
             return assets.Find<MaterialAsset>(SlotMaterialPath(info->Path, slot));
         }
 
-        MaterialID MissingMaterial(const AssetManager& assets)
+        MaterialID MissingMaterial(const AssetDatabase& assets)
         {
             return assets.Find<MaterialAsset>(kMissingMaterialPath);
         }
 
-        MaterialID ForEmptySlot(const AssetManager& assets, MeshID mesh, std::string_view slot)
+        MaterialID ForEmptySlot(const AssetDatabase& assets, MeshID mesh, std::string_view slot)
         {
             const MaterialID found = Find(assets, mesh, slot);
             return found ? found : DefaultMaterial(assets);
@@ -67,7 +67,8 @@ namespace crimson
         {
             SlotMaterials result;
 
-            const AssetInfo* info = assets.GetInfo(mesh);
+            const AssetDatabase& database = assets.Database();
+            const AssetInfo* info = database.GetInfo(mesh);
             if (!info || !info->Type.Is<MeshAsset>() || info->ReadOnly || !IsObj(info->Path))
             {
                 LOG_ERROR("[Assets] Only a project's .obj meshes can get materials from their .mtl");
@@ -78,12 +79,12 @@ namespace crimson
             const std::string meshPath = info->Path;
             std::vector<TextureID> dataTextures;
 
-            for (const tinyobj::material_t& mtl : ReadMtlMaterials(assets.GetFilePath(mesh)))
+            for (const tinyobj::material_t& mtl : ReadMtlMaterials(database.GetFilePath(mesh)))
             {
                 const std::string path = SlotMaterialPath(meshPath, mtl.name);
 
                 std::error_code error;
-                if (assets.FindId(path) || fs::exists(assets.GetRoot() / fs::path(path), error))
+                if (database.FindId(path) || fs::exists(database.GetRoot() / fs::path(path), error))
                 {
                     ++result.Kept;
                     continue;
@@ -101,7 +102,7 @@ namespace crimson
             // Normal maps hold directions, which sRGB decoding would bend
             for (const TextureID texture : dataTextures)
             {
-                const AssetInfo* textureInfo = assets.GetInfo(texture);
+                const AssetInfo* textureInfo = database.GetInfo(texture);
                 if (!textureInfo || textureInfo->ReadOnly || !textureInfo->Settings.value("srgb", true))
                     continue;
 

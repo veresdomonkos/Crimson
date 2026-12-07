@@ -55,7 +55,7 @@ static Entity CreateBox(Scene& scene, AssetManager& assets, const char* name, co
     transform.Position = position;
     transform.Scale = scale;
 
-    entity.AddComponent<MeshRendererComponent>().MeshAsset = assets.Find<MeshAsset>("box.obj");
+    entity.AddComponent<MeshRendererComponent>().MeshAsset = assets.Database().Find<MeshAsset>("box.obj");
 
     return entity;
 }

@@ -66,7 +66,7 @@ namespace
 
         void Open(AssetManager& assets, std::string_view path, Scene& scene) const
         {
-            const SceneID id = assets.Find<SceneAsset>(path);
+            const SceneID id = assets.Database().Find<SceneAsset>(path);
             const auto data = assets.Read(id);
             REQUIRE(data);
             InstantiateScene(*data, scene, {}, assets, id);
@@ -94,8 +94,8 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene dat
 
     const Entity mesh = scene.CreateEntity("Mesh");
     auto& renderer = mesh.AddComponent<MeshRendererComponent>();
-    renderer.MeshAsset = assets.Find<MeshAsset>("meshes/thing.obj");
-    renderer.MaterialAssets = { assets.Find<MaterialAsset>("materials/thing.mat") };
+    renderer.MeshAsset = assets.Database().Find<MeshAsset>("meshes/thing.obj");
+    renderer.MaterialAssets = { assets.Database().Find<MaterialAsset>("materials/thing.mat") };
     renderer.CastsShadows = false;
     REQUIRE(assets.Get(renderer.MeshAsset));
 
@@ -168,7 +168,7 @@ TEST_CASE_METHOD(Fixture, "Scene files written by hand work", "[scene data]")
     CHECK(data->Roots[0].Id);
     CHECK(data->Roots[0].Active);
     CHECK(FieldOf<glm::vec3>(assets, data->Roots[0], "transform", "scale") == glm::vec3(1.0f));
-    CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == assets.Find<MeshAsset>("thing.obj"));
+    CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == assets.Database().Find<MeshAsset>("thing.obj"));
 }
 
 TEST_CASE_METHOD(Fixture, "A broken scene file doesn't load", "[scene data]")
@@ -245,7 +245,7 @@ TEST_CASE_METHOD(Fixture, "An empty material slot stays empty in the file", "[sc
 
     Scene scene;
     auto& renderer = scene.CreateEntity("Mesh").AddComponent<MeshRendererComponent>();
-    renderer.MeshAsset = assets.Find<MeshAsset>("thing.obj");
+    renderer.MeshAsset = assets.Database().Find<MeshAsset>("thing.obj");
 
     // Not the material it draws with, so one made for the slot later gets used
     const SceneData data = CaptureScene(scene, {}, assets);
@@ -273,7 +273,7 @@ TEST_CASE_METHOD(Fixture, "An instance's entities come from its scene", "[scene 
     SECTION("It holds the source's roots, which can't be changed")
     {
         CHECK(root.GetComponent<NameComponent>().Name == "Here");
-        CHECK(root.GetComponent<SceneInstanceComponent>().Scene == assets.Find<SceneAsset>("crate.scene"));
+        CHECK(root.GetComponent<SceneInstanceComponent>().Scene == assets.Database().Find<SceneAsset>("crate.scene"));
         CHECK_FALSE(root.HasComponent<InstancedComponent>());
 
         const auto& children = root.GetComponent<RelationshipComponent>().Children;
@@ -296,7 +296,7 @@ TEST_CASE_METHOD(Fixture, "An instance's entities come from its scene", "[scene 
 
         REQUIRE(data.Roots.size() == 1);
         CHECK(FieldOf<glm::vec3>(assets, data.Roots[0], "transform", "position") == glm::vec3(9.0f));
-        CHECK(data.Roots[0].Instance == assets.Find<SceneAsset>("crate.scene"));
+        CHECK(data.Roots[0].Instance == assets.Database().Find<SceneAsset>("crate.scene"));
         CHECK(data.Roots[0].Children.empty());
     }
 
@@ -317,7 +317,7 @@ TEST_CASE_METHOD(Fixture, "An instance's entities come from its scene", "[scene 
         EmptySceneInstance(root, scene);
 
         CHECK(root.GetComponent<RelationshipComponent>().Children.empty());
-        CHECK(CaptureScene(scene, {}, assets).Roots[0].Instance == assets.FindId("crate.scene"));
+        CHECK(CaptureScene(scene, {}, assets).Roots[0].Instance == assets.Database().FindId("crate.scene"));
     }
 }
 
@@ -328,7 +328,7 @@ TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed und
 
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");
-    const Entity instance = CreateSceneInstance(assets.Find<SceneAsset>("props/crate.scene"), scene, parent, assets, {});
+    const Entity instance = CreateSceneInstance(assets.Database().Find<SceneAsset>("props/crate.scene"), scene, parent, assets, {});
 
     REQUIRE(instance);
     CHECK(instance.GetComponent<NameComponent>().Name == "crate");
@@ -372,8 +372,8 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
         Temp.Write("uses_host.scene", SceneWith(InstanceOf("Host", "host.scene")));
         assets.Refresh();
 
-        const SceneID host = assets.Find<SceneAsset>("host.scene");
-        const SceneID usesHost = assets.Find<SceneAsset>("uses_host.scene");
+        const SceneID host = assets.Database().Find<SceneAsset>("host.scene");
+        const SceneID usesHost = assets.Database().Find<SceneAsset>("uses_host.scene");
 
         CHECK(SceneUses(usesHost, host, assets));
         CHECK_FALSE(SceneUses(host, usesHost, assets));
@@ -398,7 +398,7 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
         Open(assets, "level.scene", scene);
 
         REQUIRE(scene.GetRoots().size() == 1);
-        CHECK(CaptureScene(scene, {}, assets).Roots[0].Instance == assets.Find<SceneAsset>("broken.scene"));
+        CHECK(CaptureScene(scene, {}, assets).Roots[0].Instance == assets.Database().Find<SceneAsset>("broken.scene"));
     }
 
     SECTION("A missing file keeps the reference too")
@@ -413,7 +413,7 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
         const Entity root = scene.GetEntity(scene.GetRoots()[0]);
         CHECK(root.GetComponent<NameComponent>().Name == "Crate");
         REQUIRE(root.HasComponent<SceneInstanceComponent>());
-        CHECK(assets.IsMissing(root.GetComponent<SceneInstanceComponent>().Scene));
+        CHECK(assets.Database().IsMissing(root.GetComponent<SceneInstanceComponent>().Scene));
 
         // Written by hand as a path, so it is written back that way
         const std::string text = scene_data::Write(CaptureScene(scene, {}, assets), assets);
@@ -434,7 +434,7 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
         AssetManager assets(Gpu, Temp.Path());
         Scene scene;
         Open(assets, "level.scene", scene);
-        REQUIRE(assets.Save(assets.Find<SceneAsset>("level.scene"), CaptureScene(scene, {}, assets)));
+        REQUIRE(assets.Save(assets.Database().Find<SceneAsset>("level.scene"), CaptureScene(scene, {}, assets)));
     }
 
     const std::string saved = ReadFile(levelFile);
@@ -457,11 +457,11 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
 
         const SceneData captured = CaptureScene(scene, {}, assets);
         REQUIRE(captured.Roots.size() == 2);
-        CHECK(assets.GetMissing(FieldOf<AssetID>(assets, captured.Roots[0], "meshRenderer", "mesh"))->Path == "thing.obj");
-        CHECK(assets.GetMissing(FieldOf<std::vector<AssetID>>(assets, captured.Roots[0], "meshRenderer", "materials").at(0))->Path == "thing.mat");
-        CHECK(assets.GetMissing(captured.Roots[1].Instance)->Path == "crate.scene");
+        CHECK(assets.Database().GetMissing(FieldOf<AssetID>(assets, captured.Roots[0], "meshRenderer", "mesh"))->Path == "thing.obj");
+        CHECK(assets.Database().GetMissing(FieldOf<std::vector<AssetID>>(assets, captured.Roots[0], "meshRenderer", "materials").at(0))->Path == "thing.mat");
+        CHECK(assets.Database().GetMissing(captured.Roots[1].Instance)->Path == "crate.scene");
 
-        REQUIRE(assets.Save(assets.Find<SceneAsset>("level.scene"), captured));
+        REQUIRE(assets.Save(assets.Database().Find<SceneAsset>("level.scene"), captured));
         CHECK(ReadFile(levelFile) == saved);
     }
 
@@ -476,8 +476,8 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
         const Entity mesh = scene.GetEntity(scene.GetRoots()[0]);
         const auto& renderer = mesh.GetComponent<MeshRendererComponent>();
         CHECK(assets.Get(renderer.MeshAsset));
-        CHECK(renderer.MaterialAssets.at(0) == assets.FindId("thing.mat"));
-        CHECK(CaptureScene(scene, {}, assets).Roots[1].Instance == assets.FindId("crate.scene"));
+        CHECK(renderer.MaterialAssets.at(0) == assets.Database().FindId("thing.mat"));
+        CHECK(CaptureScene(scene, {}, assets).Roots[1].Instance == assets.Database().FindId("crate.scene"));
     }
 }
 
@@ -493,7 +493,7 @@ TEST_CASE_METHOD(Fixture, "A missing material stays in its slot", "[scene data]"
     InstantiateScene(*data, scene, {}, assets, {});
 
     const auto& renderer = scene.GetEntity(scene.GetRoots()[0]).GetComponent<MeshRendererComponent>();
-    CHECK(assets.IsMissing(renderer.MaterialAssets.at(0)));
+    CHECK(assets.Database().IsMissing(renderer.MaterialAssets.at(0)));
     CHECK(CaptureScene(scene, {}, assets) == *data);
 }
 
@@ -502,11 +502,11 @@ TEST_CASE_METHOD(Fixture, "Scenes are assets", "[scene data]")
     AssetManager assets(Gpu, Temp.Path());
 
     // The engine's template for new scenes is listed too
-    const auto projectScenes = [&assets] { return std::ranges::count_if(assets.List(AssetType::Of<SceneAsset>()), [](const AssetInfo* scene) { return !scene->ReadOnly; }); };
+    const auto projectScenes = [&assets] { return std::ranges::count_if(assets.Database().List(AssetType::Of<SceneAsset>()), [](const AssetInfo* scene) { return !scene->ReadOnly; }); };
 
     const SceneID id = assets.Create<SceneAsset>("scenes/new.scene");
     REQUIRE(id);
-    CHECK(assets.GetInfo(id)->Type.Is<SceneAsset>());
+    CHECK(assets.Database().GetInfo(id)->Type.Is<SceneAsset>());
     CHECK(projectScenes() == 1);
     CHECK(fs::exists(Temp.Path() / "scenes/new.scene.meta"));
     CHECK_FALSE(assets.Create<SceneAsset>("scenes/new.scene"));
@@ -533,13 +533,13 @@ TEST_CASE_METHOD(Fixture, "Scenes are assets", "[scene data]")
 
         CHECK(assets.Read(id)->Settings.PostProcessing.Exposure == 3.0f);
         CHECK_FALSE(fs::exists(Temp.Path() / "scenes/new.scene.saving"));
-        CHECK(AssetManager(Gpu, Temp.Path()).Find<SceneAsset>("scenes/new.scene") == id);
+        CHECK(AssetManager(Gpu, Temp.Path()).Database().Find<SceneAsset>("scenes/new.scene") == id);
     }
 
     SECTION("Deleting removes it")
     {
         REQUIRE(assets.Delete(id));
-        CHECK_FALSE(assets.GetInfo(id));
+        CHECK_FALSE(assets.Database().GetInfo(id));
         CHECK(projectScenes() == 0);
     }
 }
@@ -561,9 +561,9 @@ TEST_CASE_METHOD(Fixture, "Moving a file updates the scenes referencing it", "[s
 
     AssetManager assets(Gpu, Temp.Path());
 
-    const MeshID mesh = assets.Find<MeshAsset>("old.obj");
-    const MaterialID material = assets.Find<MaterialAsset>("old.mat");
-    const SceneID source = assets.Find<SceneAsset>("old.scene");
+    const MeshID mesh = assets.Database().Find<MeshAsset>("old.obj");
+    const MaterialID material = assets.Database().Find<MaterialAsset>("old.mat");
+    const SceneID source = assets.Database().Find<SceneAsset>("old.scene");
 
     REQUIRE(assets.Rename(mesh, "folder/new.obj"));
     REQUIRE(assets.Rename(material, "folder/new.mat"));
@@ -572,7 +572,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file updates the scenes referencing it", "[s
     CHECK(ReadFile(unrelated) == other);
 
     AssetManager reopened(Gpu, Temp.Path());
-    const auto data = reopened.Read(reopened.Find<SceneAsset>("level.scene"));
+    const auto data = reopened.Read(reopened.Database().Find<SceneAsset>("level.scene"));
 
     REQUIRE(data);
     CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == mesh);
@@ -587,13 +587,13 @@ TEST_CASE_METHOD(Fixture, "A renamed folder keeps a scene's references working",
     Temp.Write("props/crate.scene", SceneWith(R"({ "meshRenderer": { "mesh": "props/crate.obj" } })"));
     AssetManager assets(Gpu, Temp.Path());
 
-    const MeshID mesh = assets.Find<MeshAsset>("props/crate.obj");
+    const MeshID mesh = assets.Database().Find<MeshAsset>("props/crate.obj");
 
     fs::rename(Temp.Path() / "props", Temp.Path() / "renamed");
     CHECK(assets.Refresh().empty());
 
     AssetManager reopened(Gpu, Temp.Path());
-    const auto data = reopened.Read(reopened.Find<SceneAsset>("renamed/crate.scene"));
+    const auto data = reopened.Read(reopened.Database().Find<SceneAsset>("renamed/crate.scene"));
 
     REQUIRE(data);
     CHECK(FieldOf<AssetID>(assets, data->Roots[0], "meshRenderer", "mesh") == mesh);
@@ -639,7 +639,7 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
 {
     Temp.Write("sword.obj", kTriangleObj);
     AssetManager assets(Gpu, Temp.Path());
-    const MeshID sword = assets.Find<MeshAsset>("sword.obj");
+    const MeshID sword = assets.Database().Find<MeshAsset>("sword.obj");
 
     const ComponentType* health = assets.Components().RegisterRuntime("health", "Health", {
         FieldInfo{ .Key = "max", .Label = "Max", .Type = FieldType::Int, .Default = int32_t{ 3 } },
@@ -752,8 +752,8 @@ TEST_CASE_METHOD(Fixture, "Every kind of field survives saving and loading", "[s
         { "tint", glm::vec3(0.5f, 0.25f, 0.125f) },
         { "title", std::string("hello") },
         { "kind", int32_t{ 1 } },
-        { "mesh", AssetID(assets.Find<MeshAsset>("meshes/thing.obj")) },
-        { "materials", std::vector<AssetID>{ assets.Find<MaterialAsset>("materials/thing.mat"), AssetID{} } } }));
+        { "mesh", AssetID(assets.Database().Find<MeshAsset>("meshes/thing.obj")) },
+        { "materials", std::vector<AssetID>{ assets.Database().Find<MaterialAsset>("materials/thing.mat"), AssetID{} } } }));
 
     SceneData data;
     data.Roots.push_back(node);
@@ -794,7 +794,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file updates a runtime component's asset fie
     }));
 
     const std::string text = SceneWith(R"({ "name": "A", "holder": { "mesh": "old/thing.obj", "title": "old/thing.obj" } })");
-    const std::unordered_map<std::string, AssetID> moved = { { "old/thing.obj", assets.Find<MeshAsset>("meshes/thing.obj") } };
+    const std::unordered_map<std::string, AssetID> moved = { { "old/thing.obj", assets.Database().Find<MeshAsset>("meshes/thing.obj") } };
 
     const auto updated = scene_data::UpdateReferences(text, moved, assets);
     REQUIRE(updated);
@@ -843,7 +843,7 @@ TEST_CASE_METHOD(Fixture, "One entity can be captured and set from its node", "[
 
     SECTION("An instance root only takes its name and transform, and keeps what was expanded")
     {
-        const Entity crate = CreateSceneInstance(assets.Find<SceneAsset>("crate.scene"), scene, {}, assets, {});
+        const Entity crate = CreateSceneInstance(assets.Database().Find<SceneAsset>("crate.scene"), scene, {}, assets, {});
         const SceneNode before = CaptureNode(crate, scene, assets, false);
 
         crate.GetComponent<NameComponent>().Name = "Renamed";
@@ -861,7 +861,7 @@ TEST_CASE_METHOD(Fixture, "One entity can be captured and set from its node", "[
         CHECK(FindEntity(scene, lamp.GetComponent<NameComponent>().Id) == lamp);
         CHECK_FALSE(FindEntity(scene, AssetID::Generate()));
 
-        const Entity crate = CreateSceneInstance(assets.Find<SceneAsset>("crate.scene"), scene, {}, assets, {});
+        const Entity crate = CreateSceneInstance(assets.Database().Find<SceneAsset>("crate.scene"), scene, {}, assets, {});
         const Entity lid = scene.GetEntity(crate.GetComponent<RelationshipComponent>().Children.at(0));
         CHECK_FALSE(FindEntity(scene, lid.GetComponent<NameComponent>().Id));
     }
@@ -925,8 +925,8 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene da
     Temp.Write("meshes/thing.obj", kTriangleObj);
     AssetManager assets(Gpu, Temp.Path());
 
-    const AssetID crate = assets.FindId("crate.scene");
-    const AssetID material = assets.FindId("materials/thing.mat");
+    const AssetID crate = assets.Database().FindId("crate.scene");
+    const AssetID material = assets.Database().FindId("materials/thing.mat");
     REQUIRE(crate);
     REQUIRE(material);
 

@@ -8,7 +8,7 @@ namespace crimson::editor
 {
     TextureHandle CreateTexturePreview(GpuResourceManager& gpu, const AssetManager& assets, TextureID id)
     {
-        const AssetInfo* info = assets.GetInfo(id);
+        const AssetInfo* info = assets.Database().GetInfo(id);
         if (!info)
             return TextureHandle::Invalid();
 

@@ -85,7 +85,7 @@ namespace crimson::editor
 
     void AssetInspector::Draw(AssetID id)
     {
-        const AssetInfo* info = m_context.Session.GetAssets().GetInfo(id);
+        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(id);
         if (!info)
         {
             ui::Text("Nothing selected", ui::TextStyle::Muted);
@@ -103,7 +103,7 @@ namespace crimson::editor
 
     void AssetInspector::DrawScene(const AssetInfo& info)
     {
-        const SceneID scene = m_context.Session.GetAssets().As<SceneAsset>(info.Id);
+        const SceneID scene = m_context.Session.GetAssets().Database().As<SceneAsset>(info.Id);
         const bool open = scene == m_context.Session.GetSceneAsset();
 
         DisabledSection("Scene", false, [&]
@@ -146,7 +146,7 @@ namespace crimson::editor
     void AssetInspector::DrawMaterial(const AssetInfo& info)
     {
         AssetEdits& edits = m_context.Session.GetAssetEdits();
-        const MaterialID id = m_context.Session.GetAssets().As<MaterialAsset>(info.Id);
+        const MaterialID id = m_context.Session.GetAssets().Database().As<MaterialAsset>(info.Id);
 
         const MaterialData* current = edits.Get(id);
         if (!current)
@@ -328,7 +328,7 @@ namespace crimson::editor
         if (!ui::props::BeginTable("##MaterialTextures"))
             return;
 
-        const AssetManager& assets = m_context.Session.GetAssets();
+        const AssetDatabase& assets = m_context.Session.GetAssets().Database();
 
         for (const ShaderMaterialTexture* texture : SortedByName(shader.Textures))
         {
@@ -373,7 +373,7 @@ namespace crimson::editor
         m_textureSize.reset();
         m_textureFileSize = 0;
 
-        const std::filesystem::path path = m_context.Session.GetAssets().GetFilePath(info.Id);
+        const std::filesystem::path path = m_context.Session.GetAssets().Database().GetFilePath(info.Id);
 
         std::ifstream file(path, std::ios::binary);
         if (!file)
@@ -395,7 +395,7 @@ namespace crimson::editor
             ? static_cast<float>(m_textureSize->first) / static_cast<float>(m_textureSize->second)
             : 1.0f;
 
-        if (const TextureHandle preview = m_context.Thumbnails.Get(m_context.Session.GetAssets().As<TextureAsset>(info.Id)))
+        if (const TextureHandle preview = m_context.Thumbnails.Get(m_context.Session.GetAssets().Database().As<TextureAsset>(info.Id)))
             ui::Image(preview, glm::vec2(available, available / aspect));
         else
             ui::Text("This image can't be read, see the console", ui::TextStyle::Muted);
@@ -458,7 +458,7 @@ namespace crimson::editor
 
         if (ui::PrimaryButton("Apply"))
         {
-            m_context.Deferred.emplace_back([this, id = m_context.Session.GetAssets().As<TextureAsset>(info.Id), settings = m_textureSettings]
+            m_context.Deferred.emplace_back([this, id = m_context.Session.GetAssets().Database().As<TextureAsset>(info.Id), settings = m_textureSettings]
             {
                 // Its id is about to stop working, and the next draw gets a new one
                 m_context.Thumbnails.Release(id);
@@ -472,7 +472,7 @@ namespace crimson::editor
 
     void AssetInspector::DrawMesh(const AssetInfo& info)
     {
-        const MeshID id = m_context.Session.GetAssets().As<MeshAsset>(info.Id);
+        const MeshID id = m_context.Session.GetAssets().Database().As<MeshAsset>(info.Id);
 
         if (!m_context.Session.GetAssets().IsLoaded(id))
         {
@@ -522,7 +522,7 @@ namespace crimson::editor
 
     void AssetInspector::DrawShader(const AssetInfo& info)
     {
-        const ShaderHandle* shader = m_context.Session.GetAssets().Get(m_context.Session.GetAssets().As<ShaderAsset>(info.Id));
+        const ShaderHandle* shader = m_context.Session.GetAssets().Get(m_context.Session.GetAssets().Database().As<ShaderAsset>(info.Id));
         if (!shader)
         {
             ui::Text("This shader doesn't compile, see the console", ui::TextStyle::Muted);

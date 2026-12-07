@@ -166,7 +166,7 @@ namespace crimson::editor
         m_fieldDrawn = false;
     }
 
-    void AssetPicker::Draw(const AssetManager& assets, AssetThumbnails& thumbnails)
+    void AssetPicker::Draw(const AssetDatabase& assets, AssetThumbnails& thumbnails)
     {
         EndFrame();
 
@@ -265,7 +265,7 @@ namespace crimson::editor
             popup.Close();
     }
 
-    void AssetPicker::DrawEntries(const AssetManager& assets, AssetThumbnails& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex)
+    void AssetPicker::DrawEntries(const AssetDatabase& assets, AssetThumbnails& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex)
     {
         const float width = std::round(ui::FontSize() * kBodyWidthEms);
         const float height = std::round(ui::FontSize() * kBodyHeightEms);

@@ -74,7 +74,7 @@ namespace crimson
     struct NoAssetData {};
 
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
-    // Only AssetManager makes one from an AssetID, after checking the type. Forgetting the type is always fine.
+    // Only AssetDatabase makes one from an AssetID, after checking the type. Forgetting the type is always fine.
     // Being of the right type doesn't make it loadable: its file can still be broken.
     template <typename T>
     class TypedAssetID
@@ -92,7 +92,7 @@ namespace crimson
 
         [[nodiscard]] std::string ToString() const { return m_id.ToString(); }
     private:
-        friend class AssetManager;
+        friend class AssetDatabase;
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;

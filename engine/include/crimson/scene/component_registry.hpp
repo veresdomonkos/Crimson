@@ -18,6 +18,7 @@
 
 namespace crimson
 {
+    class AssetDatabase;
     class AssetManager;
 
     enum class FieldType { Bool, Int, Float, Vec3, Color, Enum, String, Asset, AssetList };
@@ -81,7 +82,7 @@ namespace crimson
     {
         std::string Menu; // the submenu, like "Light"
         std::string Name; // the entry, and what the entity is called
-        std::function<void(void* component, const AssetManager& assets)> Apply;
+        std::function<void(void* component, const AssetDatabase& assets)> Apply;
     };
 
     // A kind of component, which scene files and the editor know by its fields. A C++ type registers with
@@ -140,11 +141,11 @@ namespace crimson
     class ComponentBuilder;
 
     // The kinds of components scene files and the editor know. The asset manager owns one, with the engine's own
-    // components in it, as asset references in fields are checked against it.
+    // components in it, built on its database, as asset references in fields are checked against it.
     class ComponentRegistry
     {
     public:
-        explicit ComponentRegistry(const AssetManager& assets) : m_assets(assets) {}
+        explicit ComponentRegistry(const AssetDatabase& assets) : m_assets(assets) {}
 
         ComponentRegistry(const ComponentRegistry&) = delete;
         ComponentRegistry& operator=(const ComponentRegistry&) = delete;
@@ -189,7 +190,7 @@ namespace crimson
     private:
         ComponentType* Add(std::string id, std::string name);
 
-        const AssetManager& m_assets;
+        const AssetDatabase& m_assets;
         std::deque<ComponentType> m_types; // a deque, for the types to stay where they are as more are added
     };
 
@@ -209,7 +210,7 @@ namespace crimson
     [[nodiscard]] SceneComponent CaptureComponent(const ComponentType& type, Entity entity);
 
     // Adds the component the preset is of, and sets it up with the preset
-    void ApplyPreset(const ComponentType& type, const ComponentPreset& preset, Entity entity, const AssetManager& assets);
+    void ApplyPreset(const ComponentType& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets);
 
     // A field of a type of component
     struct FieldRef

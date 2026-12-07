@@ -178,7 +178,7 @@ namespace crimson
         if (added)
         {
             for (const std::string& slot : loaded.MaterialSlots)
-                it->second.push_back(slot_materials::ForEmptySlot(m_assets, mesh, slot));
+                it->second.push_back(slot_materials::ForEmptySlot(m_assets.Database(), mesh, slot));
         }
 
         return it->second;
@@ -193,7 +193,7 @@ namespace crimson
         if (m_cachedVersion != m_assets.Version())
         {
             m_emptySlotMaterials.clear();
-            m_missingMaterial = slot_materials::MissingMaterial(m_assets);
+            m_missingMaterial = slot_materials::MissingMaterial(m_assets.Database());
             m_cachedVersion = m_assets.Version();
         }
 

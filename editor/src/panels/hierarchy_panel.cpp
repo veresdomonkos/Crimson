@@ -82,7 +82,7 @@ namespace crimson::editor
     {
         Scene& scene = m_context.Session.GetScene();
 
-        if (const AssetInfo* info = m_context.Session.GetAssets().GetInfo(m_context.Session.GetSceneAsset()))
+        if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(m_context.Session.GetSceneAsset()))
         {
             const std::string name = std::filesystem::path(info->Path).stem().string();
             ui::Text((m_context.Session.IsSceneChanged() ? "* " : "") + name, ui::TextStyle::Muted);
@@ -340,7 +340,7 @@ namespace crimson::editor
         {
             const Entity created = m_context.Session.GetScene().CreateEntity(option.Preset ? option.Preset->Name : "Entity", parent);
             if (option.Type)
-                ApplyPreset(*option.Type, *option.Preset, created, m_context.Session.GetAssets());
+                ApplyPreset(*option.Type, *option.Preset, created, m_context.Session.GetAssets().Database());
 
             m_context.Session.GetSceneEdits().RecordCreated(created);
             m_context.Session.SelectEntity(created);

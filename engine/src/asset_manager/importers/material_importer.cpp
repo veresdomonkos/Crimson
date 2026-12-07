@@ -46,7 +46,7 @@ namespace crimson
             // A missing one has been warned about when it was read
             if (!texture)
             {
-                if (!ctx.Assets.IsMissing(id))
+                if (!ctx.Assets.Database().IsMissing(id))
                     LOG_WARN("[MaterialImporter] Texture '{}' failed to load", slot);
 
                 continue;
@@ -143,7 +143,7 @@ namespace crimson
     std::optional<std::string> MaterialImporter::NewFile(const AssetManager& assets) const
     {
         MaterialData data;
-        data.Shader = assets.Find<ShaderAsset>(kDefaultShaderPath);
+        data.Shader = assets.Database().Find<ShaderAsset>(kDefaultShaderPath);
         data.Properties["Color"] = { 1.0f, 1.0f, 1.0f, 1.0f };
 
         return material_data::Write(data, assets);
@@ -243,7 +243,7 @@ namespace crimson
 
     bool MaterialImporter::UpdateUse(MaterialHandle& material, const AssetInfo& info, AssetID used, ImportContext& ctx)
     {
-        const MaterialData* data = ctx.Assets.GetData(ctx.Assets.As<MaterialAsset>(info.Id));
+        const MaterialData* data = ctx.Assets.GetData(ctx.Assets.Database().As<MaterialAsset>(info.Id));
         if (!data || used == data->Shader)
             return false;
 

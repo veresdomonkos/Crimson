@@ -46,6 +46,7 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/renderer/shadow_atlas.hpp
     include/crimson/renderer/texture.hpp
 
+    include/crimson/asset_manager/asset_database.hpp
     include/crimson/asset_manager/asset_id.hpp
     include/crimson/asset_manager/asset_importer.hpp
     include/crimson/asset_manager/asset_manager.hpp
@@ -83,6 +84,7 @@ set(ENGINE_PUBLIC_HEADERS
 )
 
 set(ENGINE_SOURCES
+    src/asset_manager/asset_database.cpp
     src/asset_manager/asset_id.cpp
     src/asset_manager/asset_manager.cpp
     src/asset_manager/asset_ref.cpp

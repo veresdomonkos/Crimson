@@ -5,7 +5,7 @@
 namespace crimson::project_settings
 {
     // A new setting is one member of ProjectSettings, and a line here and in Write
-    ProjectSettings Read(const nlohmann::ordered_json& section, const AssetManager& assets)
+    ProjectSettings Read(const nlohmann::ordered_json& section, const AssetDatabase& assets)
     {
         ProjectSettings settings;
 
@@ -18,7 +18,7 @@ namespace crimson::project_settings
         return settings;
     }
 
-    nlohmann::ordered_json Write(const ProjectSettings& settings, const AssetManager& assets)
+    nlohmann::ordered_json Write(const ProjectSettings& settings, const AssetDatabase& assets)
     {
         nlohmann::ordered_json section = nlohmann::ordered_json::object();
 

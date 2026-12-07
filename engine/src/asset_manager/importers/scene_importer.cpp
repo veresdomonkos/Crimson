@@ -16,7 +16,7 @@ namespace crimson
     std::optional<std::string> SceneImporter::NewFile(const AssetManager& assets) const
     {
         // The template's ids are its own, so each new scene gets new ones, for two new scenes not to share any
-        std::optional<SceneData> data = assets.Read(assets.Find<SceneAsset>(kNewSceneTemplate));
+        std::optional<SceneData> data = assets.Read(assets.Database().Find<SceneAsset>(kNewSceneTemplate));
         if (!data)
         {
             LOG_ERROR("[SceneImporter] Can't read {}", kNewSceneTemplate);

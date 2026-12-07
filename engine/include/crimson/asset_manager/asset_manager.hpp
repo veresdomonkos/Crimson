@@ -7,11 +7,11 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <type_traits>
 
+#include "crimson/asset_manager/asset_database.hpp"
 #include "crimson/asset_manager/asset_importer.hpp"
 #include "crimson/asset_manager/asset_store.hpp"
 #include "crimson/asset_manager/import_cache.hpp"
@@ -22,20 +22,12 @@
 
 namespace crimson
 {
-    // A reference to an asset that isn't there, with what it was written as, for a save to write it back the same way
-    struct MissingAssetRef
-    {
-        std::string Path;
-        bool PathOnly = false; // written by hand without a guid, so its id was made up from the path
-        AssetType Type; // what it was read as, so it keeps a typed id while its asset is away
-    };
-
-    // Knows every asset under one folder and loads them on first use. Destroying it frees what it loaded.
-    // The engine's own shaders, materials and scenes are always available too, read-only, under "engine/".
+    // Loads the assets of an AssetDatabase on first use, and changes them: it runs what spans the database, the loaded
+    // assets and the files that reference them. Destroying it frees what it loaded. What exists, and where, is the
+    // database's (Database()), which every lookup goes to.
     //
-    // Asset paths are relative to the folder, with forward slashes. A lookup that can't give the asset returns null, logs
-    // once and isn't tried again. An invalid id does the same without logging, so a
-    // component's empty asset slot needs no check.
+    // A load that can't give the asset returns null, logs once and isn't tried again. An invalid id does the same without
+    // logging, so a component's empty asset slot needs no check.
     //
     // What changes or removes GPU resources has to run between frames: Refresh, Delete, Apply, Reimport, ReloadChanged
     // and slot_materials::Create, which reimports.
@@ -62,41 +54,15 @@ namespace crimson
         // The registered types, in the order they were registered
         [[nodiscard]] std::vector<AssetType> Types() const;
 
-        // What exists. None of these load anything.
-        [[nodiscard]] const AssetInfo* GetInfo(AssetID id) const;
-        [[nodiscard]] AssetID FindId(std::string_view path) const; // an engine asset's old path finds it under its new one
+        // What exists and where, which nothing here changes: that goes through the manager, which also updates the references
+        // to an asset and what is loaded.
+        [[nodiscard]] const AssetDatabase& Database() const { return m_database; }
 
-        // The id an engine asset that was renamed has now, for one that was saved with its old id. Any other id stays.
-        [[nodiscard]] AssetID Redirect(AssetID id) const;
-        [[nodiscard]] std::vector<const AssetInfo*> List(AssetType type) const; // sorted by path
-        [[nodiscard]] std::vector<const AssetInfo*> ListAll() const; // sorted by path
-        [[nodiscard]] const std::filesystem::path& GetRoot() const { return m_root; }
-        [[nodiscard]] std::filesystem::path GetFilePath(AssetID id) const; // empty for an engine asset
         [[nodiscard]] bool IsLoaded(AssetID id) const;
 
         // Changes when assets are added, removed, renamed or loaded again (Refresh, Create, Rename, Delete, Reimport,
         // ReloadChanged). First loads and Apply leave it. For whatever keeps something worked out from the assets.
-        [[nodiscard]] uint64_t Version() const { return m_version; }
-
-        // A reference that was read while its asset wasn't there keeps its id, for it to be saved and work again once the
-        // file is back. Reading a reference is only a read of the project, so remembering one counts as const.
-        [[nodiscard]] bool IsMissing(AssetID id) const { return id && !GetInfo(id); }
-        [[nodiscard]] const MissingAssetRef* GetMissing(AssetID id) const; // null unless IsMissing
-        bool RememberMissing(AssetID id, MissingAssetRef ref) const; // whether it is new, for a warning only the first time
-        // The id with its type, or an empty one if there is no such asset or it is of another type. A missing one has the
-        // type it was read as, so a material can keep a texture that isn't there, and save it.
-        template <typename T>
-        [[nodiscard]] TypedAssetID<T> As(AssetID id) const
-        {
-            if (const AssetInfo* info = GetInfo(id))
-                return info->Type.Is<T>() ? TypedAssetID<T>(id) : TypedAssetID<T>();
-
-            const MissingAssetRef* missing = GetMissing(id);
-            return missing && missing->Type.Is<T>() ? TypedAssetID<T>(id) : TypedAssetID<T>();
-        }
-
-        template <typename T>
-        [[nodiscard]] TypedAssetID<T> Find(std::string_view path) const { return As<T>(FindId(path)); }
+        [[nodiscard]] uint64_t Version() const { return m_database.Version() + m_reloads; }
 
         // What it loaded as, loading it first if it isn't yet. Null if it can't be had: invalid, missing, of another type,
         // or failed to load. Valid until assets change between frames, so keep the id, not this.
@@ -130,7 +96,7 @@ namespace crimson
         template <typename T>
         [[nodiscard]] std::optional<AssetData<T>> Read(TypedAssetID<T> id) const
         {
-            const AssetInfo* info = GetInfo(id);
+            const AssetInfo* info = m_database.GetInfo(id);
             if (!info || !info->Type.Is<T>())
                 return std::nullopt;
 
@@ -142,16 +108,16 @@ namespace crimson
         template <typename T>
         bool Save(TypedAssetID<T> id, const AssetData<T>& data)
         {
-            return WriteFile(id, T::Write(data, *this));
+            return m_database.WriteFile(id, T::Write(data, *this));
         }
 
         // Makes a file at the path, a new one of the type or one with the data, and the asset for it. These report failures
         // in the log. Engine assets can't be changed, and project assets can't go under "engine/".
         template <typename T>
-        TypedAssetID<T> Create(std::string_view path) { return As<T>(CreateFile(path, AssetType::Of<T>(), std::nullopt)); }
+        TypedAssetID<T> Create(std::string_view path) { return m_database.As<T>(CreateFile(path, AssetType::Of<T>(), std::nullopt)); }
 
         template <typename T>
-        TypedAssetID<T> Create(std::string_view path, const AssetData<T>& data) { return As<T>(CreateFile(path, AssetType::Of<T>(), T::Write(data, *this))); }
+        TypedAssetID<T> Create(std::string_view path, const AssetData<T>& data) { return m_database.As<T>(CreateFile(path, AssetType::Of<T>(), T::Write(data, *this))); }
 
         // What the asset is using right now, which edits may have made different from its file
         template <typename T>
@@ -169,14 +135,6 @@ namespace crimson
         // what was loaded or made again.
         std::vector<AssetID> ReloadChanged();
     private:
-        // What is known about every asset, loaded or not. What it loads as is in its type's store.
-        struct Record
-        {
-            AssetInfo Info;
-            AssetImporterBase* Importer = nullptr;
-            const EmbeddedFile* Embedded = nullptr;
-        };
-
         // What a registered type is made of
         struct TypeRecord
         {
@@ -185,13 +143,8 @@ namespace crimson
             std::unique_ptr<AssetStoreBase> Store; // null for a type that doesn't load
         };
 
-        void RegisterEngineResources();
-        void Scan(std::unordered_set<AssetID>& seen);
-        void RegisterFile(const std::filesystem::path& file, std::unordered_set<AssetID>& seen);
         void RemoveAssets(std::span<const AssetID> ids);
         void UpdateReferencesTo(const std::unordered_map<std::string, AssetID>& moved); // old path to id
-
-        bool WriteFile(AssetID id, const std::string& contents);
 
         // The contents are a new file of the type if none are given
         AssetID CreateFile(std::string_view path, AssetType type, std::optional<std::string> contents);
@@ -213,41 +166,36 @@ namespace crimson
         template <typename T>
         typename AssetStore<T>::Slot* SlotFor(AssetID id);
 
-        [[nodiscard]] AssetSource SourceOf(const Record& record) const;
-
         // Writes what the importer says the file lacks (entity ids, guids of references) into it. False only when it lacked
         // some and the write failed. Engine files are never written.
-        bool WriteMissingIds(const Record& record) const;
-        [[nodiscard]] ImportCache& CacheFor(const Record& record) { return record.Embedded ? ImportCache::Engine() : m_cache; }
-        AssetID FindIdOrWarn(std::string_view path) const;
+        bool WriteMissingIds(const AssetSource& source) const;
+
+        // The engine's own assets have a cache of their own, as every project uses them
+        [[nodiscard]] ImportCache& CacheFor(const AssetInfo& info) { return info.ReadOnly ? ImportCache::Engine() : m_cache; }
 
         template <typename T>
         TypedAssetID<T> FindOrWarn(std::string_view path) const
         {
-            const AssetID id = FindIdOrWarn(path);
-            const TypedAssetID<T> typed = As<T>(id);
-            if (id && !typed)
-                WarnWrongType(path, AssetType::Of<T>());
+            const AssetID id = m_database.FindId(path);
+            if (!id)
+            {
+                LOG_WARN("[Assets] No asset at '{}'", path);
+                return {};
+            }
+
+            const TypedAssetID<T> typed = m_database.As<T>(id);
+            if (!typed)
+                LOG_WARN("[Assets] '{}' isn't a {}", path, AssetType::Of<T>().Name());
             return typed;
         }
 
-        void WarnWrongType(std::string_view path, AssetType wanted) const;
-
         GpuResourceManager& m_gpuResources;
-        ComponentRegistry m_components{ *this };
-        std::filesystem::path m_root;
+        AssetDatabase m_database;
+        ComponentRegistry m_components{ m_database };
         ImportCache m_cache;
 
-        std::unordered_map<std::string, AssetImporterBase*> m_importersByExtension;
-
-        std::unordered_map<AssetID, Record> m_assets;
-        std::unordered_map<std::string, AssetID> m_idsByPath;
-        std::unordered_map<std::string, AssetID> m_renamedPaths; // an engine asset's old path to its id
-        std::unordered_map<AssetID, AssetID> m_renamedIds; // the id made from an engine asset's old path to its id
-        mutable std::unordered_map<AssetID, MissingAssetRef> m_missing;
-
         std::vector<TypeRecord> m_types; // in the order they were registered, each after the types it uses
-        uint64_t m_version = 0;
+        uint64_t m_reloads = 0; // how many times assets were loaded again, for Version
     };
 
     template <typename T>
@@ -260,11 +208,11 @@ namespace crimson
     template <typename T>
     typename AssetStore<T>::Slot* AssetManager::SlotFor(AssetID id)
     {
-        const auto it = m_assets.find(id);
-        if (it == m_assets.end() || !it->second.Info.Type.Is<T>())
+        const AssetInfo* info = m_database.GetInfo(id);
+        if (!info || !info->Type.Is<T>())
             return nullptr;
 
-        return &Store<T>().GetOrCreate(id, static_cast<AssetImporter<T>&>(*it->second.Importer));
+        return &Store<T>().GetOrCreate(id, static_cast<AssetImporter<T>&>(*RecordOf(info->Type)->Importer));
     }
 
     template <LoadableAsset T>
@@ -272,7 +220,8 @@ namespace crimson
     {
         // Without a hash of anything but the id, nor any file access, as drawing looks up every frame. A removed one is
         // gone, even while it is still loaded for what used it to move off it.
-        if (!m_assets.contains(id))
+        const AssetInfo* info = m_database.GetInfo(id);
+        if (!info)
             return nullptr;
 
         const AssetStoreBase* base = StoreOf(AssetType::Of<T>());
@@ -286,16 +235,17 @@ namespace crimson
 
         if (slot && !slot->Tried())
         {
-            ImportContext ctx{ m_gpuResources, *this, CacheFor(m_assets.at(id)) };
+            ImportContext ctx{ m_gpuResources, *this, CacheFor(*info) };
+            const AssetSource source = *m_database.Source(id);
 
             // Materials and instanced scenes load here, not through ReadSource. A failed write was logged, and the file still loads.
-            WriteMissingIds(m_assets.at(id));
+            WriteMissingIds(source);
 
-            slot->Loaded = slot->Import(SourceOf(m_assets.at(id)), ctx);
+            slot->Loaded = slot->Import(source, ctx);
             slot->Failed = !slot->Loaded;
 
             if (slot->Failed)
-                LOG_ERROR("[Assets] Failed to load {}", GetInfo(id)->Path);
+                LOG_ERROR("[Assets] Failed to load {}", info->Path);
         }
 
         return slot && slot->Loaded ? &*slot->Loaded : nullptr;
@@ -317,7 +267,7 @@ namespace crimson
     template <typename T>
     AssetUpdate AssetManager::Apply(TypedAssetID<T> id, const AssetData<T>& data)
     {
-        const AssetInfo* info = GetInfo(id);
+        const AssetInfo* info = m_database.GetInfo(id);
         if (!info || info->ReadOnly)
             return AssetUpdate::Failed;
 
@@ -325,7 +275,7 @@ namespace crimson
         const AssetData<T>* current = GetData(id);
 
         auto& slot = *SlotFor<T>(id);
-        ImportContext ctx{ m_gpuResources, *this, CacheFor(m_assets.at(id)) };
+        ImportContext ctx{ m_gpuResources, *this, CacheFor(*info) };
 
         if (slot.Loaded && current && slot.Importer->Update(*slot.Loaded, *current, data, ctx))
         {
@@ -336,7 +286,7 @@ namespace crimson
 
         ctx.Uses.clear();
 
-        std::optional<LoadedAsset<T>> replacement = slot.Importer->Create(data, SourceOf(m_assets.at(id)), ctx);
+        std::optional<LoadedAsset<T>> replacement = slot.Importer->Create(data, *m_database.Source(id), ctx);
         if (!replacement)
             return AssetUpdate::Failed;
 
@@ -382,17 +332,8 @@ namespace crimson
             return false;
         }
 
-        for (const std::string_view extension : importer->Extensions())
-        {
-            if (m_importersByExtension.contains(std::string(extension)))
-            {
-                LOG_ERROR("[Assets] Can't register {}: {} files have an importer already", type.Name(), extension);
-                return false;
-            }
-        }
-
-        for (const std::string_view extension : importer->Extensions())
-            m_importersByExtension[std::string(extension)] = importer.get();
+        if (!m_database.AddFileType(type, importer->Extensions(), importer->DefaultSettings()))
+            return false;
 
         TypeRecord record{ .Type = type, .Importer = std::move(importer) };
 

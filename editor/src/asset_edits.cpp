@@ -4,7 +4,7 @@ namespace crimson::editor
 {
     AssetEdits::TableBase* AssetEdits::TableOf(AssetID id) const
     {
-        const AssetInfo* info = m_assets.GetInfo(id);
+        const AssetInfo* info = m_assets.Database().GetInfo(id);
         if (!info)
             return nullptr;
 

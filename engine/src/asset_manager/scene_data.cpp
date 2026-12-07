@@ -107,7 +107,7 @@ namespace crimson
     // A missing asset is worth a warning only if the file named one
     static AssetID ReadRef(const AssetManager& assets, const nlohmann::ordered_json& ref, AssetType type, std::string_view file)
     {
-        const AssetID id = ReadAssetRef(assets, ref, type, file);
+        const AssetID id = ReadAssetRef(assets.Database(), ref, type, file);
         if (!id && !ref.is_null())
             LOG_WARN("[Scene] '{}': no asset for {}", file, ref.dump());
 
@@ -158,7 +158,7 @@ namespace crimson
             case FieldType::Vec3:
             case FieldType::Color:  return WriteVec3(std::get<glm::vec3>(value));
             case FieldType::String: return std::get<std::string>(value);
-            case FieldType::Asset:  return WriteAssetRef(assets, std::get<AssetID>(value));
+            case FieldType::Asset:  return WriteAssetRef(assets.Database(), std::get<AssetID>(value));
             case FieldType::Enum:
             {
                 const auto index = static_cast<size_t>(std::get<int32_t>(value));
@@ -168,7 +168,7 @@ namespace crimson
             {
                 nlohmann::ordered_json refs = nlohmann::ordered_json::array();
                 for (const AssetID id : std::get<std::vector<AssetID>>(value))
-                    refs.push_back(WriteAssetRef(assets, id));
+                    refs.push_back(WriteAssetRef(assets.Database(), id));
                 return refs;
             }
         }
@@ -264,7 +264,7 @@ namespace crimson
         }
 
         if (const auto instance = j.find("instance"); instance != j.end())
-            node.Instance = assets.As<SceneAsset>(ReadRef(assets, *instance, AssetType::Of<SceneAsset>(), file));
+            node.Instance = assets.Database().As<SceneAsset>(ReadRef(assets, *instance, AssetType::Of<SceneAsset>(), file));
 
         if (const auto children = j.find("children"); children != j.end())
         {
@@ -296,7 +296,7 @@ namespace crimson
         }
 
         if (node.Instance)
-            j["instance"] = WriteAssetRef(assets, node.Instance);
+            j["instance"] = WriteAssetRef(assets.Database(), node.Instance);
 
         if (!node.Children.empty())
         {
@@ -497,7 +497,7 @@ namespace crimson
             if (!j.is_object())
                 return std::nullopt;
 
-            const bool updated = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets); });
+            const bool updated = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets.Database()); });
 
             return updated ? std::optional(DumpScene(j)) : std::nullopt;
         }
@@ -525,7 +525,7 @@ namespace crimson
             if (!j.is_object())
                 return std::nullopt;
 
-            const bool added = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets, type, name); });
+            const bool added = VisitSceneReferences(j, assets, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets.Database(), type, name); });
             return added ? std::optional(DumpScene(j)) : std::nullopt;
         }
 

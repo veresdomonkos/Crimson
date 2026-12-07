@@ -4,7 +4,7 @@
 #include <string>
 #include <utility>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_database.hpp"
 #include "crimson/core/log.hpp"
 
 namespace crimson
@@ -27,7 +27,7 @@ namespace crimson
 
     // The asset a reference's guid names, if it still exists
     template <typename Json>
-    static AssetID ReadGuid(const AssetManager& assets, const Json& ref)
+    static AssetID ReadGuid(const AssetDatabase& assets, const Json& ref)
     {
         const AssetID id = assets.Redirect(ReadGuid(ref));
         return id && assets.GetInfo(id) ? id : AssetID{};
@@ -50,7 +50,7 @@ namespace crimson
         return ref.is_object() && ref.contains("guid") && !ref["guid"].is_null() && !ReadGuid(ref);
     }
 
-    static AssetID RememberMissing(const AssetManager& assets, AssetID id, std::string path, AssetType type, std::string_view context)
+    static AssetID RememberMissing(const AssetDatabase& assets, AssetID id, std::string path, AssetType type, std::string_view context)
     {
         const bool pathOnly = !id;
         if (pathOnly)
@@ -65,7 +65,7 @@ namespace crimson
     }
 
     // A missing one is remembered as the type it was expected to be
-    static AssetID ReadAnyAssetRef(const AssetManager& assets, const nlohmann::json& ref, AssetType expected, std::string_view context)
+    static AssetID ReadAnyAssetRef(const AssetDatabase& assets, const nlohmann::json& ref, AssetType expected, std::string_view context)
     {
         if (ref.is_string())
         {
@@ -102,7 +102,7 @@ namespace crimson
         return guid || !path.empty() ? RememberMissing(assets, guid, std::move(path), expected, context) : AssetID{};
     }
 
-    AssetID ReadAssetRef(const AssetManager& assets, const nlohmann::json& ref, AssetType expected, std::string_view context)
+    AssetID ReadAssetRef(const AssetDatabase& assets, const nlohmann::json& ref, AssetType expected, std::string_view context)
     {
         if (!expected)
             return {};
@@ -111,7 +111,7 @@ namespace crimson
         if (!id)
             return id;
 
-        // What AssetManager::As checks
+        // What AssetDatabase::As checks
         const AssetInfo* info = assets.GetInfo(id);
         const MissingAssetRef* missing = info ? nullptr : assets.GetMissing(id);
         const AssetType actual = info ? info->Type : missing ? missing->Type : AssetType{};
@@ -124,7 +124,7 @@ namespace crimson
         return {};
     }
 
-    nlohmann::ordered_json WriteAssetRef(const AssetManager& assets, AssetID id)
+    nlohmann::ordered_json WriteAssetRef(const AssetDatabase& assets, AssetID id)
     {
         if (const AssetInfo* info = assets.GetInfo(id))
             return { { "guid", id.ToString() }, { "path", info->Path } };
@@ -145,7 +145,7 @@ namespace crimson
         return {};
     }
 
-    bool AddMissingGuid(nlohmann::ordered_json& ref, const AssetManager& assets, AssetType expected, std::string_view context)
+    bool AddMissingGuid(nlohmann::ordered_json& ref, const AssetDatabase& assets, AssetType expected, std::string_view context)
     {
         if (!expected || ReadGuid(assets, ref))
             return false;
@@ -168,7 +168,7 @@ namespace crimson
         return true;
     }
 
-    bool UpdateAssetRef(nlohmann::ordered_json& ref, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)
+    bool UpdateAssetRef(nlohmann::ordered_json& ref, const std::unordered_map<std::string, AssetID>& moved, const AssetDatabase& assets)
     {
         const bool hasPath = ref.is_object() && ref.contains("path") && ref["path"].is_string();
         if (!ref.is_string() && !hasPath)
