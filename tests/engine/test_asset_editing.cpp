@@ -1,5 +1,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1282,4 +1283,102 @@ TEST_CASE_METHOD(SlotFixture, "An .mtl alpha mask makes a cutout material", "[as
 
     CHECK(assets.GetData(slot_materials::Find(assets, mesh, "leaves"))->Settings.RenderMode == MaterialRenderMode::Cutout);
     CHECK(assets.GetData(slot_materials::Find(assets, mesh, "plain"))->Settings.RenderMode == MaterialRenderMode::Opaque);
+}
+
+TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds by path", "[asset editing]")
+{
+    const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
+    Temp.Write("image.bmp", MakeImage());
+    AssetManager assets(Gpu, Temp.Path());
+
+    const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+    const TextureID texture = assets.Find<TextureAsset>("image.bmp");
+    REQUIRE(material);
+    REQUIRE(texture);
+
+    REQUIRE(assets.Get(material));
+
+    const std::string text = ReadFile(file);
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring(texture.ToString()));
+    CHECK_THAT(text, Catch::Matchers::ContainsSubstring(assets.Find<ShaderAsset>("engine/shaders/S_Lit.hlsl").ToString()));
+
+    const auto data = assets.GetData(material);
+    const auto read = assets.Read(material);
+    REQUIRE(data);
+    REQUIRE(read);
+    CHECK(*data == *read);
+}
+
+TEST_CASE_METHOD(Fixture, "A material's unreadable or stale guid warns once and is repaired from its path", "[asset editing]")
+{
+    Temp.Write("image.bmp", MakeImage());
+    AssetManager assets(Gpu, Temp.Path());
+    const TextureID texture = assets.Find<TextureAsset>("image.bmp");
+    REQUIRE(texture);
+
+    std::string guid;
+    std::string warning;
+
+    SECTION("Unreadable")
+    {
+        guid = "not a guid";
+        warning = "unreadable guid";
+    }
+
+    SECTION("Stale")
+    {
+        guid = AssetID::Generate().ToString();
+        warning = "stale guid";
+    }
+
+    const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": { "guid": ")" + guid + R"(", "path": "image.bmp" } } })");
+    assets.Refresh();
+
+    const MaterialID material = assets.Find<MaterialAsset>("mine.mat");
+    REQUIRE(material);
+
+    const LogCounter warnings(LogLevel::Warn, warning);
+    REQUIRE(assets.Get(material));
+    const auto read = assets.Read(material);
+
+    REQUIRE(read);
+    CHECK(warnings.Count() == 1);
+    CHECK(read->Textures.at("ColorMap") == texture);
+    CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring(texture.ToString()));
+}
+
+TEST_CASE_METHOD(Fixture, "A material's reference to a missing file is left as it was read", "[asset editing]")
+{
+    const std::string text = R"({ "textures": { "Gone": "no/such.bmp", "Other": { "guid": ")"
+        + AssetID::Generate().ToString() + R"(", "path": "also/gone.bmp" } } })";
+    const fs::path file = Temp.Write("mine.mat", text);
+    AssetManager assets(Gpu, Temp.Path());
+
+    const std::string before = ReadFile(file);
+    assets.Get(assets.Find<MaterialAsset>("mine.mat"));
+    CHECK(ReadFile(file) == before);
+}
+
+TEST_CASE_METHOD(Fixture, "A reference that was path-only survives a move while nothing runs", "[asset editing]")
+{
+    const fs::path image = Temp.Write("old.bmp", MakeImage());
+    Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
+
+    TextureID texture;
+
+    {
+        AssetManager first(Gpu, Temp.Path());
+        texture = first.Find<TextureAsset>("old.bmp");
+        REQUIRE(first.Get(first.Find<MaterialAsset>("mine.mat")));
+    }
+
+    fs::create_directories(Temp.Path() / "folder");
+    fs::rename(image, Temp.Path() / "folder/new.bmp");
+    fs::rename(meta::PathFor(image), meta::PathFor(Temp.Path() / "folder/new.bmp"));
+
+    const AssetManager second(Gpu, Temp.Path());
+    const auto read = second.Read(second.Find<MaterialAsset>("mine.mat"));
+    REQUIRE(read);
+    CHECK(read->Textures.at("ColorMap") == texture);
+    CHECK_FALSE(second.IsMissing(read->Textures.at("ColorMap")));
 }

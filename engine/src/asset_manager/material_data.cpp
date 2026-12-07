@@ -72,6 +72,24 @@ namespace crimson
         return {};
     }
 
+    // The shader and texture references of a .mat file, with the type each is expected to be
+    template <typename Visit>
+    static bool VisitReferences(nlohmann::ordered_json& j, const Visit& visit)
+    {
+        bool visited = false;
+
+        if (const auto shader = j.find("shader"); shader != j.end())
+            visited = visit(*shader, AssetType::Of<ShaderAsset>());
+
+        if (const auto textures = j.find("textures"); textures != j.end() && textures->is_object())
+        {
+            for (auto& [slot, ref] : textures->items())
+                visited = visit(ref, AssetType::Of<TextureAsset>()) || visited;
+        }
+
+        return visited;
+    }
+
     namespace material_data
     {
         std::optional<MaterialData> Parse(std::string_view text, const AssetManager& assets, std::string_view name)
@@ -163,18 +181,18 @@ namespace crimson
             if (!j.is_object())
                 return std::nullopt;
 
-            bool updated = false;
-
-            if (const auto shader = j.find("shader"); shader != j.end())
-                updated = UpdateAssetRef(*shader, moved, assets);
-
-            if (const auto textures = j.find("textures"); textures != j.end() && textures->is_object())
-            {
-                for (auto& [slot, ref] : textures->items())
-                    updated = UpdateAssetRef(ref, moved, assets) || updated;
-            }
-
+            const bool updated = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType) { return UpdateAssetRef(ref, moved, assets); });
             return updated ? std::optional(j.dump(2) + "\n") : std::nullopt;
+        }
+
+        std::optional<std::string> AddMissingGuids(std::string_view text, const AssetManager& assets, std::string_view name)
+        {
+            nlohmann::ordered_json j = nlohmann::ordered_json::parse(text, nullptr, false);
+            if (!j.is_object())
+                return std::nullopt;
+
+            const bool added = VisitReferences(j, [&](nlohmann::ordered_json& ref, AssetType type) { return AddMissingGuid(ref, assets, type, name); });
+            return added ? std::optional(j.dump(2) + "\n") : std::nullopt;
         }
     }
 }

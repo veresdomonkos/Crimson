@@ -149,6 +149,12 @@ namespace crimson
         return material_data::Write(data, assets);
     }
 
+    std::optional<std::string> MaterialImporter::AddMissingIds(const AssetSource& source, const AssetManager& assets) const
+    {
+        const std::optional<std::string> text = source.Read();
+        return text ? material_data::AddMissingGuids(*text, assets, source.Info.Path) : std::nullopt;
+    }
+
     std::optional<std::string> MaterialImporter::UpdateReferences(const AssetSource& source, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets) const
     {
         const std::optional<std::string> text = source.Read();

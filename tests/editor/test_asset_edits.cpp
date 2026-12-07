@@ -98,8 +98,9 @@ TEST_CASE_METHOD(Fixture, "Looking at a material doesn't change anything", "[ass
 
 TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]")
 {
-    const std::string before = ReadFile(File);
+    // Reading the material writes the guid of its shader into the file, so the file is compared against what it is after that
     const MaterialData changed = MakeChanged();
+    const std::string before = ReadFile(File);
 
     Edits.Set(Id, changed);
 

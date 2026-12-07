@@ -617,24 +617,29 @@ namespace crimson
         if (it == m_assets.end())
             return std::nullopt;
 
-        const Record& record = it->second;
+        if (!WriteMissingIds(it->second))
+            return std::nullopt;
 
-        if (!record.Info.ReadOnly)
+        return SourceOf(it->second).Read();
+    }
+
+    bool AssetManager::WriteMissingIds(const Record& record) const
+    {
+        if (record.Info.ReadOnly)
+            return true;
+
+        const std::optional<std::string> filled = record.Importer->AddMissingIds(SourceOf(record), *this);
+        if (!filled)
+            return true;
+
+        if (!WriteFileSafely(m_root / fs::path(record.Info.Path), *filled))
         {
-            if (const std::optional<std::string> filled = record.Importer->AddMissingIds(SourceOf(record)))
-            {
-                if (!WriteFileSafely(m_root / fs::path(record.Info.Path), *filled))
-                {
-                    LOG_ERROR("[Assets] {} has entities without an id and can't be written to give them one", record.Info.Path);
-                    return std::nullopt;
-                }
-
-                LOG_INFO("[Assets] Gave the entities in {} their ids", record.Info.Path);
-                return filled;
-            }
+            LOG_ERROR("[Assets] Can't write the missing ids into {}", record.Info.Path);
+            return false;
         }
 
-        return SourceOf(record).Read();
+        LOG_INFO("[Assets] Wrote the missing ids into {}", record.Info.Path);
+        return true;
     }
 
     bool AssetManager::WriteFile(AssetID id, const std::string& contents)

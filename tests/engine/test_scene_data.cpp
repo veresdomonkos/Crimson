@@ -20,12 +20,14 @@
 #include <crimson/scene/scene_serializer.hpp>
 
 #include "support/fake_gpu.hpp"
+#include "support/log_counter.hpp"
 #include "support/scene_fields.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::FieldOf;
+using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
 
 namespace fs = std::filesystem;
@@ -913,4 +915,83 @@ TEST_CASE_METHOD(Fixture, "A main camera that isn't there keeps its reference", 
     REQUIRE(parsed);
     CHECK(parsed->Settings.MainCamera == data.Settings.MainCamera);
     CHECK(scene_data::Write(*parsed, assets) == text);
+}
+
+TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene data]")
+{
+    Temp.Write("crate.scene", SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000a1", "name": "Crate" })"));
+    Temp.Write("materials/thing.mat", kMaterial);
+    Temp.Write("materials/other.mat", kMaterial);
+    Temp.Write("meshes/thing.obj", kTriangleObj);
+    AssetManager assets(Gpu, Temp.Path());
+
+    const AssetID crate = assets.FindId("crate.scene");
+    const AssetID material = assets.FindId("materials/thing.mat");
+    REQUIRE(crate);
+    REQUIRE(material);
+
+    const auto refTo = [](AssetID id, std::string_view path)
+    {
+        return nlohmann::ordered_json{ { "guid", id.ToString() }, { "path", path } };
+    };
+
+    const auto guidOf = [](const nlohmann::ordered_json& text, const char* key)
+    {
+        return text.at("entities")[0].at(key);
+    };
+
+    SECTION("A path alone gets its guid, in an instance and in an asset field")
+    {
+        const std::string text = SceneWith(InstanceOf("Crate", "crate.scene") + R"(, { "meshRenderer": { "materials": [ "materials/thing.mat" ] } })");
+
+        const auto filled = scene_data::AddMissingGuids(text, assets, "test");
+        REQUIRE(filled);
+
+        const nlohmann::ordered_json j = nlohmann::ordered_json::parse(*filled);
+        CHECK(guidOf(j, "instance") == refTo(crate, "crate.scene"));
+        CHECK(j.at("entities")[1].at("meshRenderer").at("materials")[0] == refTo(material, "materials/thing.mat"));
+        CHECK_FALSE(scene_data::AddMissingGuids(*filled, assets, "test"));
+    }
+
+    SECTION("An unreadable guid warns once, and is repaired")
+    {
+        const LogCounter warnings(LogLevel::Warn, "unreadable guid");
+        const auto filled = scene_data::AddMissingGuids(SceneWith(R"({ "instance": { "guid": "not a guid", "path": "crate.scene" } })"), assets, "test");
+
+        REQUIRE(filled);
+        CHECK(guidOf(nlohmann::ordered_json::parse(*filled), "instance") == refTo(crate, "crate.scene"));
+        CHECK(warnings.Count() == 1);
+    }
+
+    SECTION("A stale guid warns once, and is repaired to the real one")
+    {
+        const LogCounter warnings(LogLevel::Warn, "stale guid");
+        const std::string text = SceneWith(R"({ "instance": { "guid": ")" + AssetID::Generate().ToString() + R"(", "path": "crate.scene" } })");
+        const auto filled = scene_data::AddMissingGuids(text, assets, "test");
+
+        REQUIRE(filled);
+        CHECK(guidOf(nlohmann::ordered_json::parse(*filled), "instance") == refTo(crate, "crate.scene"));
+        CHECK(warnings.Count() == 1);
+    }
+
+    SECTION("A good guid wins over a path that names another asset")
+    {
+        const std::string text = SceneWith(R"({ "instance": { "guid": ")" + crate.ToString() + R"(", "path": "materials/other.mat" } })");
+        CHECK_FALSE(scene_data::AddMissingGuids(text, assets, "test"));
+    }
+
+    SECTION("What finds nothing, or the wrong type, is left as it is")
+    {
+        const LogCounter warnings(LogLevel::Warn, "");
+
+        CHECK_FALSE(scene_data::AddMissingGuids(SceneWith(InstanceOf("A", "no/such.scene")), assets, "test"));
+        CHECK_FALSE(scene_data::AddMissingGuids(SceneWith(R"({ "instance": { "guid": ")" + AssetID::Generate().ToString() + R"(", "path": "gone.scene" } })"), assets, "test"));
+        CHECK_FALSE(scene_data::AddMissingGuids(SceneWith(InstanceOf("A", "materials/thing.mat")), assets, "test"));
+        CHECK(warnings.Count() == 0);
+    }
+
+    SECTION("Text that isn't a scene gives nothing")
+    {
+        CHECK_FALSE(scene_data::AddMissingGuids("{ not json", assets, "test"));
+    }
 }
