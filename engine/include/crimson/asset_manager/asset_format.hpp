@@ -93,6 +93,10 @@ namespace crimson
         [[nodiscard]] virtual std::span<const std::string_view> Extensions() const = 0;
         [[nodiscard]] virtual nlohmann::json DefaultSettings() const = 0;
 
+        // A type that holds data is its own source, edited and saved. One that doesn't is imported from an outside file
+        // using its import settings.
+        [[nodiscard]] virtual bool HoldsData() const { return false; }
+
         // The path of the asset a new file is made from, such as a template scene, or empty if it needs none. The format
         // doesn't read it, as it knows no sources: the one that makes the file does, resolves its references over the
         // walk, and passes both to NewFile.
@@ -118,6 +122,7 @@ namespace crimson
     {
     public:
         [[nodiscard]] const ReferenceWalk* References() const final { return this; }
+        [[nodiscard]] bool HoldsData() const final { return true; }
 
         // Nothing for data that can't be read, which logs why. A reference to an asset that isn't there keeps its id.
         [[nodiscard]] virtual std::optional<Data> FromJson(const nlohmann::ordered_json& file, const ResolvedRefs& refs, std::string_view name) const = 0;

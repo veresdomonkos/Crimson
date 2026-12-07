@@ -795,6 +795,22 @@ TEST_CASE_METHOD(Fixture, "The registered file formats are the ones described ne
     CHECK(shader->Extensions()[0] == ".hlsl");
 }
 
+TEST_CASE_METHOD(Fixture, "Only data formats hold data", "[asset formats]")
+{
+    AssetManager assets(Gpu, Temp.Path());
+
+    for (const AssetType type : { AssetType::Of<TextureAsset>(), AssetType::Of<MeshAsset>(), AssetType::Of<ShaderAsset>() })
+        CHECK_FALSE(assets.Formats().Find(type)->HoldsData());
+
+    for (const AssetType type : { AssetType::Of<MaterialAsset>(), AssetType::Of<SceneAsset>() })
+        CHECK(assets.Formats().Find(type)->HoldsData());
+
+    CHECK_FALSE(MakeAssetFormat(kTextureFormat)->HoldsData());
+    CHECK_FALSE(MakeAssetFormat(kMeshFormat)->HoldsData());
+    CHECK_FALSE(MakeAssetFormat(kShaderFormat)->HoldsData());
+    CHECK(MaterialFormat().HoldsData());
+}
+
 TEST_CASE("A file format has the extensions and settings it was given", "[asset formats]")
 {
     const std::unique_ptr<AssetFormat> format = MakeAssetFormat(FileFormat{ .Extensions = { ".note", ".memo" }, .DefaultSettings = { { "loud", true } }, .NewFile = "hello" });
