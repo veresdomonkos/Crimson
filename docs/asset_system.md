@@ -1,6 +1,6 @@
 # The asset system redesign
 
-This is the plan for [#249](https://github.com/veresdomonkos/Crimson/issues/249) while its slices land. Slice 3 moves what is left of it into [architecture.md](architecture.md) and deletes this page.
+This is the plan for [#249](https://github.com/veresdomonkos/Crimson/issues/249) while its slices land. Slice 4 moves what is left of it into [architecture.md](architecture.md) and deletes this page.
 
 ## Why
 
@@ -17,6 +17,7 @@ flowchart TD
     AM --> Fm[Formats]
     AM --> L[AssetLoader]
     CR --> DB
+    Fm --> DB
     Fm --> CR
     Fm --> Ref[Reference operations]
     Ref --> DB
@@ -29,8 +30,8 @@ flowchart TD
 |:------|:------------|:-----|:-----------|
 | `AssetDatabase` (`asset_database.hpp`) | which assets exist, where, and of what type | records (`AssetInfo`, embedded file), the path index, file types (extension to type and default import settings), engine renames, missing references, `.meta` files, the version of what exists | `asset_id`, `asset_types`, `meta_file`, engine resources. Nothing else in the asset system. |
 | `ComponentRegistry` (as now, in `scene/`) | the kinds of components scene files know | component types | `const AssetDatabase&` (typing ids in `Set`) |
-| Formats (`asset_format.hpp`, one class per file type) | what a file of the type says: parse, write, walk its references, a new file's contents | nothing beyond their own settings (the scene format holds `const ComponentRegistry&`) | `const AssetDatabase&` to resolve and write references |
-| Reference operations (`asset_references.hpp`, from `asset_ref`) | read, update after a move, and fill missing guids, generically over a format's walk | nothing | database, the walk interface |
+| `AssetFormats` (`asset_formats.hpp`) and one format per file type (`formats/`) | what a file of the type says: its JSON, where its references are, a new file's contents | the formats, which the facade owns in `AssetFormats`. Each has nothing beyond its own settings (the scene format holds `const ComponentRegistry&`). | nothing of the asset system: a format reads ids from the references that were resolved for it, and writes ids alone |
+| Reference operations (`asset_references.hpp`, from `asset_ref`) | resolve references to ids and expand ids back to references, update after a move, and fill missing guids, generically over a format's walk | nothing | database, the walk interface |
 | `AssetLoader` (`asset_loader.hpp`) | lazy loading, GPU resources, data in use and edits, use tracking, hot reload | importers, stores, import caches | `const AssetDatabase&`, formats, `GpuResourceManager` |
 | `AssetManager` (facade) | owns the pieces in dependency order and runs what spans them: register a type, refresh, create, rename, delete, save, reimport | the pieces | all of the above |
 
@@ -53,30 +54,37 @@ Remembering a missing reference stays `const`, with a `mutable` table, as readin
 
 ### Formats
 
-One object per file type, registered with the type. `AssetFormat` gives:
-- `Type()`, `Extensions()` and `DefaultSettings()`
-- `NewFile(const AssetDatabase&)`, the contents of a new file
-- `References()`, which returns the format's `ReferenceWalk`, or null for files that name no assets (textures, shaders, meshes)
+One object per file type, registered with the type. `AssetFormats` (`asset_formats.hpp`) holds them by type, owned by the facade, and `Of<T>()` gives the `DataFormat` of a type that has data. `AssetFormat` gives:
+- `Extensions()` and `DefaultSettings()`. It has no `Type()`, as the registry knows the type from the registration.
+- `NewFileTemplate()` and `NewFile(templateFile, refs)`, the contents of a new file. A type that is made from a template asset (a scene) names it in `NewFileTemplate()`, which is empty for the others. The format doesn't read it, as it knows no sources: the facade does, resolves its references with `Resolve`, and passes the JSON and the `ResolvedRefs`, so a new scene keeps the template's references. A reference in a new file may be bare (what `ToJson` writes) or only a path (a material's shader), for the facade to complete it with `Expand` and then `FillMissing`.
+- `References()`, which returns the format's `ReferenceWalk`, or null for files that name no assets
+
+`FileFormat` (`formats/file_format.hpp`) is a plain description for files that name no assets and hold no data (textures, shaders, meshes): `Extensions`, `DefaultSettings` and, if the type can make one, `NewFile`. It is written with designated initializers, and named next to its importer: `kTextureFormat`, `kMeshFormat` and `kShaderFormat`. `MakeAssetFormat` turns one into an `AssetFormat`, which `RegisterType` does.
 
 `ReferenceWalk` is the only place that knows where a format's references are:
-- `Walk(nlohmann::ordered_json& file, const RefVisitor&)` visits each reference with the type it is expected to be and where it is
+- `Walk(nlohmann::ordered_json& file, const RefVisitor&)` visits each reference with the type it is expected to be and where it is. `RefVisitor` is `bool(ordered_json& ref, AssetType expected, std::string_view place)`, and `place` is empty, or where in the file the reference is (a texture's slot), for messages. The visitor returns whether it changed the reference, and `Walk` whether any did.
 - `Dump(const ordered_json&)` writes the file out (scenes keep number lists on one line)
 - `FillIds(ordered_json&)` adds the ids besides references that a file needs (scene entity ids)
 
-`DataFormat<Data>` is an `AssetFormat` and a `ReferenceWalk` that adds `FromJson(const ordered_json&, const ResolvedRefs&, name)` and `ToJson(const Data&, const AssetDatabase&)`.
+`DataFormat<Data>` is an `AssetFormat` and a `ReferenceWalk` that adds `FromJson(const ordered_json&, const ResolvedRefs&, name)` and `ToJson(const Data&)`. A format knows no database. `FromJson` takes every reference as the id it was resolved to, and `ToJson` writes each reference as an id alone (`asset_references::Bare`). What turns references into ids and back is the same for every format, over its walk, and happens around it:
+- `Parse` reads the JSON object, `Resolve`s every reference through the walk into a `ResolvedRefs`, and gives both to `FromJson`. `ResolvedRefs` holds no database: it remembers the type each reference was expected to be, and makes the `TypedAssetID` itself (`At<T>(ref)`), as `TypedAssetID`'s friend.
+- `Write` takes what `ToJson` gives, `Expand`s each bare reference through the walk into `{ "guid", "path" }` with the path the database knows, and dumps it through the walk's `Dump`.
+
+The facade is the only place a format and the database meet: `AssetManager::Parse<T>(text, name)` and `Write<T>(data)`, next to `Read<T>(id)` and `Save<T>(id, data)`, are what callers use, and they don't reach through `Formats().Of<T>()`. They are for text from elsewhere, such as a recovery copy, or that goes elsewhere. The formats are `MaterialFormat` and `SceneFormat`, and the data (`MaterialData`, `SceneData`) stays a plain struct.
 
 The generic operations live in `asset_references.hpp`:
 
 | Operation | What it does |
 |:----------|:-------------|
-| read | `ResolveReferences` walks once and resolves every reference to an id, remembering the missing ones. `FromJson` then takes the ids by where they sit. |
-| update | `UpdateMovedReferences(walk, text, moved, db)` points the references to moved assets at where they are now |
-| fill | `FillMissingIds(walk, text, db, name)` calls `FillIds`, then `AddMissingGuid` on each reference |
-| data | `ParseData` and `WriteData` |
+| `Resolve(walk, file, db, name)` | walks once and reads every reference, remembering the missing ones. `ResolvedRefs` then gives each by where it is in the file (`At(ref)`, `At<T>(ref)`), so the JSON must not change in between. It holds no database. |
+| `UpdateMoved(walk, text, moved, db)` | points the references to moved assets at where they are now |
+| `FillMissing(walk, text, db, name)` | calls `FillIds`, then adds the guid to each reference found by path |
+| `Expand(walk, file, db)` | writes each reference `ToJson` left as an id alone (`Bare(id)`) as `{ "guid", "path" }`, with the guid first as files always had it |
+| `Read(db, ref, type, context)`, `Write(db, id)` | one reference. `Read` is the primitive under `Resolve`, and `project.crimson` uses it. |
 
-Reading the text of an asset whose file lacks ids writes them in first. That is a const operation on the database, as `ReadSource` is today: it changes the file, not what the database knows. `project.crimson` keeps using the reference primitives (`ReadAssetRef`, `WriteAssetRef`) on the database.
+Reading the text of an asset whose file lacks ids writes them in first. That is a const operation on the database, as `ReadSource` is today: it changes the file, not what the database knows.
 
-No format has its own update or fill code, and nothing is hooked up by member detection. A type registers with its format object, and the overload taken (`DataFormat<Data>` or plain `AssetFormat`) says whether it has data.
+No format has its own update or fill code, and nothing is hooked up by member detection. `RegisterType<T, Importer>(Format)` is for types that load, and `RegisterType<T>(Format)` for types that don't, with no importer (`requires LoadableAsset<T>` and its negation tell them apart). The format is given by value, and the facade owns it: a `FileFormat` description (only for a type with no data) or a format class. The `FormatFor<T>` constraint checks that a type with data registers a `DataFormat` of its `Data`, and `AssetFormats::Of<T>()` relies on that. `ImporterFor<T>` requires an `AssetImporter<T>`.
 
 ### Loader and importers
 
@@ -90,17 +98,67 @@ Hot reload, `Apply` with in-place updates, users updated before the old version 
 
 ### What stays the same
 
-- guids and paths, and the `.meta` format
+- guids and paths, and the `.meta` format (plus an optional `companions` list)
 - files moved while nothing runs keep their ids, and references are repaired the first time a file is read
 - read-only engine files and `kRenamedEngineAssets`
 - missing assets that come back
 - hot reload, and editor edits through `GetData` and `Apply`
 - the `.mat`, `.scene` and `project.crimson` files on disk, byte for byte
 
+## Companion assets and defaults
+
+This is the design of slice 4, which replaces the slot materials.
+
+### Why
+
+Today an empty renderer slot falls back to `materials/<slot>.mat` next to the mesh (`slot_materials::ForEmptySlot`), found by path at every draw and cached per mesh against `Version()`. The files come from a manual Assets panel command (**Create Materials from .mtl**). The model users have is different: importing an `.obj` with an `.mtl` makes its `.mat` files, and setting a mesh on a renderer fills its material list once with that mesh's materials. Other types will want the same two things, so it is one mechanism with two halves: an import makes companion assets, and assigning an asset to a field sets defaults.
+
+### Companions (import side)
+
+`AssetImporterBase::Companions(const AssetSource&, CompanionContext&)` returns `std::vector<CompanionFile>`, with `CompanionFile{ std::string Name; AssetType Type; std::string Path; std::string Contents; }`, plus the import settings it needs on assets it uses (a normal map's sRGB off).
+- It is the importer's job, as making companions is part of importing.
+- The facade runs it outside any load: after a scan registers new files (`AssetScan` gains `Added`) and after `Reimport`.
+- `CompanionContext{ const AssetDatabase&, const AssetFormats&, AssetLoader& }`. The `.mtl` materials are written through the material format and skip values at `S_Lit`'s defaults, which needs the shader loaded.
+- Mesh companions are named after the slot (the `.mtl` material name). They go to `materials/<slot>.mat` next to the `.obj`, made by `MaterialFromMtl` as today.
+
+### Where they are recorded
+
+A new optional top-level `"companions": [ { "name": ..., "guid": ... } ]` in the source's `.meta`, as `AssetInfo::Companions`, written by `AssetDatabase::SetCompanions`.
+- It is not in `settings`, so editing import settings can't drop it.
+- Older metas read as "never made". The `.meta` change only adds a key.
+
+### Reimport rules
+
+- A name already recorded is never made again, so a deleted `.mat` stays deleted and an edited one is never overwritten. A new name (the `.mtl` gained a material) is made.
+- A file already at a companion's path is adopted, not overwritten. This also links the `materials/<slot>.mat` files that projects made with the old command.
+- Companions are linked by guid, so they can be moved and renamed freely.
+
+### Defaults on assignment (component side)
+
+`FieldInfo::Assigned` is a `std::function<void(void* component, AssetLoader&)>`, set with a builder option `.Assigned`.
+- It runs when the editor gives an `Asset` field another asset: `AssignAsset` (drop on an entity, spawn from an asset) and `DrawComponentFields` (an Inspector pick).
+- It does not run when a scene is read, on undo or redo, or in `WriteComponent`, so it sets defaults once.
+- The mesh renderer's hook sizes `MaterialAssets` to the mesh's slots and sets each slot to the mesh's companion of that name that exists as a material, else empty. Hand-picked materials are replaced. The editor records the entity before the edit, so this is undoable.
+- A deleted companion leaves its slot empty.
+
+### What a slot draws
+
+The chosen material. An empty slot draws `M_Default`. A missing material, or one that fails to load, draws `M_Missing` (magenta). There is no other fallback.
+
+Existing scenes with empty slots get no fill on read. Filling would be the fallback under another name, and reading must not depend on companions. Such slots draw `M_Default` until the mesh is assigned again. The repo's sample scene sets every slot.
+
+### What it simplifies
+
+- `slot_materials.hpp/.cpp` goes (`Find`, `ForEmptySlot`, `Create`, `SlotMaterials`, the path convention as a lookup, `IsObj`). `DefaultMaterial` and `MissingMaterial` move next to `MaterialAsset` as `engine_materials::Default` and `Missing`.
+- In `SceneRenderer`, `m_emptySlotMaterials`, `EmptySlotMaterials` and the `Version()` watch (`m_cachedVersion`) go. Both ids are engine files, resolved once.
+- The per-slot lookups in the `MaterialSlots` items go: `Empty` is `M_Default`.
+- The Assets panel's **Create Materials from .mtl**, its deferred reimport, and `slot_materials::Create` needing `AssetManager&` between frames go. Refresh and Reimport already run between frames.
+
 ## Slices
 
-Each is its own pull request, with the build and the tests green and the behavior unchanged.
+All slices land as commits on `refactor/asset-system-redesign` under #249. Each slice leaves the build and the tests green. One pull request is opened after slice 4, not one per slice.
 
 1. **Database.** This page, and `AssetDatabase` out of `AssetManager`. The reference primitives, `project_settings`, the slot material lookups, `ComponentRegistry` and every lookup caller in the engine, the editor and the tests use the database. `*_data::Parse` and `Write` and the importers still take `AssetManager`, as they also need `Components()` or loading, which slices 2 and 3 remove.
-2. **Formats.** `AssetFormat`, `ReferenceWalk`, `DataFormat<Data>`, an `AssetFormats` registry owned by the facade, and the five formats. The reference walks of materials and scenes move into `MaterialFormat` and `SceneFormat`. `material_data` and `scene_data` lose `Parse`, `Write`, `UpdateReferences`, `AddMissingIds` and `AddMissingGuids` (`scene_data::GiveNewIds` stays). Importers lose `Extensions`, `DefaultSettings`, `NewFile`, `UpdateReferences` and `AddMissingIds`. The type structs lose `Parse` and `Write`, and `CompleteAssetType` checks only `Name` and `Uses`.
-3. **Loader and facade.** `AssetLoader`, `DataImporter<T>`, the new `ImportContext`, and `AssetStore` without the `if constexpr` in `ReadData`. What loads (the scene renderer, scenes, the serializer, thumbnails, `.mtl` materials, `ComponentType::Items`, `AssignAsset`) takes `AssetLoader&`. `AssetManager` keeps only `RegisterType`, `Types`, the piece accessors, `Refresh`, `Create`, `Rename`, `Delete`, `Save` and `Reimport`. `Version()` splits into the database's (what exists, which the renderer, the Assets panel and the session watch) and the loader's (reloads). [architecture.md](architecture.md) describes the system, and this page is deleted.
+2. **Formats.** `AssetFormat`, `ReferenceWalk`, `DataFormat<Data>`, an `AssetFormats` registry owned by the facade, `FileFormat`, `MaterialFormat` and `SceneFormat`. The reference walks of materials and scenes move into `MaterialFormat` and `SceneFormat`. `material_data` goes, and `scene_data` loses `Parse`, `Write`, `UpdateReferences`, `AddMissingIds` and `AddMissingGuids` (`scene_data::GiveNewIds` stays). Importers lose `Extensions`, `DefaultSettings`, `NewFile`, `UpdateReferences` and `AddMissingIds`, and `SceneImporter` is removed, as nothing would be left in it. The type structs lose `Parse` and `Write`, `CompleteAssetType` checks only `Name`, `Data` and `Uses`, and `ImporterFor` requires `AssetImporter<T>`.
+3. **Loader and facade.** `AssetLoader`, `DataImporter<T>`, the new `ImportContext`, and `AssetStore` without the `if constexpr` in `ReadData`. What loads (the scene renderer, scenes, the serializer, thumbnails, `.mtl` materials, `ComponentType::Items`, `AssignAsset`) takes `AssetLoader&`. `AssetManager` keeps only `RegisterType`, `Types`, the piece accessors, `Refresh`, `Create`, `Rename`, `Delete`, `Save` and `Reimport`. `Version()` splits into the database's (what exists, which the renderer, the Assets panel and the session watch) and the loader's (reloads).
+4. **Companion assets.** The mechanism above, in place of the slot materials. [architecture.md](architecture.md) describes the whole system, and this page is deleted.
