@@ -16,13 +16,14 @@ flowchart TD
     AM --> CR[ComponentRegistry]
     AM --> Fm[Formats]
     AM --> L[AssetLoader]
+    AM --> Ref[Reference operations]
     CR --> DB
-    Fm --> DB
     Fm --> CR
-    Fm --> Ref[Reference operations]
+    Ref --> Fm
     Ref --> DB
     L --> Fm
     L --> DB
+    L --> Ref
     L --> Res[GpuResourceManager]
 ```
 
@@ -30,9 +31,9 @@ flowchart TD
 |:------|:------------|:-----|:-----------|
 | `AssetDatabase` (`asset_database.hpp`) | which assets exist, where, and of what type | records (`AssetInfo`, embedded file), the path index, file types (extension to type and default import settings), engine renames, missing references, `.meta` files, the version of what exists | `asset_id`, `asset_types`, `meta_file`, engine resources. Nothing else in the asset system. |
 | `ComponentRegistry` (as now, in `scene/`) | the kinds of components scene files know | component types | `const AssetDatabase&` (typing ids in `Set`) |
-| `AssetFormats` (`asset_formats.hpp`) and one format per file type (`formats/`) | what a file of the type says: its JSON, where its references are, a new file's contents | the formats, which the facade owns in `AssetFormats`. Each has nothing beyond its own settings (the scene format holds `const ComponentRegistry&`). | nothing of the asset system: a format reads ids from the references that were resolved for it, and writes ids alone |
-| Reference operations (`asset_references.hpp`, from `asset_ref`) | resolve references to ids and expand ids back to references, update after a move, and fill missing guids, generically over a format's walk | nothing | database, the walk interface |
-| `AssetLoader` (`asset_loader.hpp`) | lazy loading, GPU resources, data in use and edits, use tracking, hot reload | importers, stores, import caches | `const AssetDatabase&`, formats, `GpuResourceManager` |
+| `AssetFormats` (`asset_formats.hpp`) and one format per file type (`formats/`) | what a file of the type says: its JSON, where its references are, a new file's contents | the formats, which the facade owns in `AssetFormats`. Each has nothing beyond its own settings (the scene format holds `const ComponentRegistry&`). | nothing of the asset system: a format reads ids from the references that were resolved for it, and writes ids alone. It includes nothing from the database: `asset_format.hpp` holds `RefVisitor`, `ResolvedRefs` and `Bare`, and needs only `asset_id.hpp`. |
+| Reference operations (`asset_references.hpp`, from `asset_ref`) | resolve references to ids and expand ids back to references, update after a move, fill missing guids, and parse and write a data format's text, generically over a format's walk | nothing | the database and the walk interface (`asset_format.hpp`) |
+| `AssetLoader` (`asset_loader.hpp`) | lazy loading, GPU resources, data in use and edits, use tracking, hot reload | importers and their stores, the import cache | `const AssetDatabase&`, formats, reference operations, `GpuResourceManager` |
 | `AssetManager` (facade) | owns the pieces in dependency order and runs what spans them: register a type, refresh, create, rename, delete, save, reimport | the pieces | all of the above |
 
 ### Dependency direction
@@ -70,9 +71,15 @@ One object per file type, registered with the type. `AssetFormats` (`asset_forma
 - `Parse` reads the JSON object, `Resolve`s every reference through the walk into a `ResolvedRefs`, and gives both to `FromJson`. `ResolvedRefs` holds no database: it remembers the type each reference was expected to be, and makes the `TypedAssetID` itself (`At<T>(ref)`), as `TypedAssetID`'s friend.
 - `Write` takes what `ToJson` gives, `Expand`s each bare reference through the walk into `{ "guid", "path" }` with the path the database knows, and dumps it through the walk's `Dump`.
 
-The facade is the only place a format and the database meet: `AssetManager::Parse<T>(text, name)` and `Write<T>(data)`, next to `Read<T>(id)` and `Save<T>(id, data)`, are what callers use, and they don't reach through `Formats().Of<T>()`. They are for text from elsewhere, such as a recovery copy, or that goes elsewhere. The formats are `MaterialFormat` and `SceneFormat`, and the data (`MaterialData`, `SceneData`) stays a plain struct.
+A format and the database meet only in the reference operations:
+- The loader's `Read<T>(id)`, `Parse<T>(text, name)` and `Write<T>(data)` call `ParseData` and `WriteData`. Callers use these, not `Formats().Of<T>()`. `Parse` and `Write` are for text from elsewhere, such as a recovery copy, or that goes elsewhere.
+- The facade's new files and moves call `Resolve`, `Expand`, `FillMissing` and `UpdateMoved`.
+- The facade keeps `Save<T>` and `Create<T>(path, data)`, which write through the loader's `Write<T>`.
+- `ResolvedRefs` is filled only by `Resolve`, its friend. `Add` is private, so nothing else can make a mistyped id.
 
-The generic operations live in `asset_references.hpp`:
+The formats are `MaterialFormat` and `SceneFormat`, and the data (`MaterialData`, `SceneData`) stays a plain struct.
+
+The generic operations live in `asset_references.hpp`, which includes the walk interface and the database. `ParseData` and `WriteData`, over a `DataFormat`, are there too:
 
 | Operation | What it does |
 |:----------|:-------------|
@@ -84,17 +91,21 @@ The generic operations live in `asset_references.hpp`:
 
 Reading the text of an asset whose file lacks ids writes them in first. That is a const operation on the database, as `ReadSource` is today: it changes the file, not what the database knows.
 
-No format has its own update or fill code, and nothing is hooked up by member detection. `RegisterType<T, Importer>(Format)` is for types that load, and `RegisterType<T>(Format)` for types that don't, with no importer (`requires LoadableAsset<T>` and its negation tell them apart). The format is given by value, and the facade owns it: a `FileFormat` description (only for a type with no data) or a format class. The `FormatFor<T>` constraint checks that a type with data registers a `DataFormat` of its `Data`, and `AssetFormats::Of<T>()` relies on that. `ImporterFor<T>` requires an `AssetImporter<T>`.
+No format has its own update or fill code, and nothing is hooked up by member detection. `RegisterType<T, Importer>(Format)` is for types that load, and `RegisterType<T>(Format)` for types that don't, with no importer (`requires LoadableAsset<T>` and its negation tell them apart). The format is given by value, and the facade owns it: a `FileFormat` description (only for a type with no data) or a format class. The `FormatFor<T>` constraint checks that a type with data registers a `DataFormat` of its `Data`, and `AssetFormats::Of<T>()` relies on that. `ImporterFor<T>` requires a `DataImporter<T>` for a type with data and an `AssetImporter<T>` for one without.
 
 ### Loader and importers
 
-`AssetLoader` owns one importer and one store per loadable type, in registration order, and the import caches. Importers only make GPU things:
-- `AssetImporter<T>` loads from the file (`Load(source, ctx)`, `Unload`), for textures, shaders and meshes.
-- `DataImporter<T>` makes the asset from parsed data (`Uses(const Data&)`, `Create`, `Update(from, to)`, `UpdateUse(loaded, data, used)`, `Unload`), for materials.
+`AssetLoader` owns one importer and one store per loadable type, in registration order, and the import cache. Importers only make GPU things:
+- `AssetImporter<T>` is `Load(source, ctx)` and `Unload`, for types with no data: textures, shaders and meshes.
+- `DataImporter<T>` is `Uses(const Data&)`, `Create(data, source, ctx)`, `Update(loaded, from, to, ctx)`, `UpdateUse(loaded, data, used, ctx)` and `Unload`, for materials. It never loads or parses.
+- The stores are `FileStore<T>` and `DataStore<T>` over `AssetStore<T>`, which holds the slots and the bookkeeping. `FileStore` runs an `AssetImporter`, and `DataStore` a `DataImporter`.
+- `ImporterFor<Importer, T>` picks which of the two a type registers, so `RegisterType` checks it at compile time.
 
-The loader parses the data through the format and loads everything `Uses` names before it calls the importer, so an importer never loads or parses. `ImportContext` becomes `{ GpuResourceManager&, ImportCache&, const AssetDatabase&, const AssetLoader&, Dependencies }`, with no `AssetManager`. The loader it holds finds what is loaded and never loads.
+The loader reads the data through the format, loads everything `Uses` names, then calls `Create`. A loaded data asset keeps the `Data` it was made from, so removing an asset needs no read of what its users say first: they still hold the path references of the data they were made with.
 
-Hot reload, `Apply` with in-place updates, users updated before the old version is freed, and failures that keep the last working version stay as they are, moved from the facade into the loader.
+`ImportContext` is `{ GpuResourceManager&, ImportCache&, const AssetDatabase&, const AssetLoader&, Dependencies }`, with no `AssetManager`. `Find<T>` is const and never loads, so an importer can find what the loader loaded for it, and can't load.
+
+Hot reload, `Apply` with in-place updates, users updated before the old version is freed, and failures that keep the last working version stay as they are, moved from the facade into the loader. `ReloadChanged` looks only at the slots that were tried, so it does no work for assets that were never loaded.
 
 ### What stays the same
 
@@ -160,5 +171,5 @@ All slices land as commits on `refactor/asset-system-redesign` under #249. Each 
 
 1. **Database.** This page, and `AssetDatabase` out of `AssetManager`. The reference primitives, `project_settings`, the slot material lookups, `ComponentRegistry` and every lookup caller in the engine, the editor and the tests use the database. `*_data::Parse` and `Write` and the importers still take `AssetManager`, as they also need `Components()` or loading, which slices 2 and 3 remove.
 2. **Formats.** `AssetFormat`, `ReferenceWalk`, `DataFormat<Data>`, an `AssetFormats` registry owned by the facade, `FileFormat`, `MaterialFormat` and `SceneFormat`. The reference walks of materials and scenes move into `MaterialFormat` and `SceneFormat`. `material_data` goes, and `scene_data` loses `Parse`, `Write`, `UpdateReferences`, `AddMissingIds` and `AddMissingGuids` (`scene_data::GiveNewIds` stays). Importers lose `Extensions`, `DefaultSettings`, `NewFile`, `UpdateReferences` and `AddMissingIds`, and `SceneImporter` is removed, as nothing would be left in it. The type structs lose `Parse` and `Write`, `CompleteAssetType` checks only `Name`, `Data` and `Uses`, and `ImporterFor` requires `AssetImporter<T>`.
-3. **Loader and facade.** `AssetLoader`, `DataImporter<T>`, the new `ImportContext`, and `AssetStore` without the `if constexpr` in `ReadData`. What loads (the scene renderer, scenes, the serializer, thumbnails, `.mtl` materials, `ComponentType::Items`, `AssignAsset`) takes `AssetLoader&`. `AssetManager` keeps only `RegisterType`, `Types`, the piece accessors, `Refresh`, `Create`, `Rename`, `Delete`, `Save` and `Reimport`. `Version()` splits into the database's (what exists, which the renderer, the Assets panel and the session watch) and the loader's (reloads).
+3. **Loader and facade.** `AssetLoader`, `DataImporter<T>`, the new `ImportContext`, and `AssetStore` without the `if constexpr` in `ReadData`. What loads (the scene renderer, scenes, `.mtl` materials, `ComponentType::Items`, `AssignAsset`) takes `AssetLoader&`. The serializer takes `const ComponentRegistry&` to capture and apply, and also `const AssetLoader&` to instance scenes, as that reads scene files. Thumbnails take `const AssetDatabase&`, as a texture's bytes need nothing more. `AssetManager` keeps only `RegisterType`, `Types`, the piece accessors, `Refresh`, `Create`, `Rename`, `Delete`, `Save` and `Reimport`. `Version()` stays only on the database (what exists, which the renderer, the Assets panel and the session watch). Nothing watches reloads, so the loader has no counter.
 4. **Companion assets.** The mechanism above, in place of the slot materials. [architecture.md](architecture.md) describes the whole system, and this page is deleted.
