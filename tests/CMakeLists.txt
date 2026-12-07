@@ -6,6 +6,7 @@ add_executable(CrimsonTests
     support/scene_fields.hpp
     support/temp_folder.hpp
 
+    engine/test_asset_database.cpp
     engine/test_asset_editing.cpp
     engine/test_asset_id.cpp
     engine/test_asset_manager.cpp
