@@ -33,6 +33,23 @@ namespace crimson
         return id && assets.GetInfo(id) ? id : AssetID{};
     }
 
+    // A string reference is its own path, an object's is its "path"
+    template <typename Json>
+    static std::string RefPath(const Json& ref)
+    {
+        if (ref.is_string())
+            return ref.template get<std::string>();
+
+        return ref.is_object() && ref.contains("path") && ref["path"].is_string() ? ref["path"].template get<std::string>() : std::string();
+    }
+
+    // A guid that is there, but isn't one
+    template <typename Json>
+    static bool HasBadGuid(const Json& ref)
+    {
+        return ref.is_object() && ref.contains("guid") && !ref["guid"].is_null() && !ReadGuid(ref);
+    }
+
     static AssetID RememberMissing(const AssetManager& assets, AssetID id, std::string path, AssetType type, std::string_view context)
     {
         const bool pathOnly = !id;
@@ -52,7 +69,7 @@ namespace crimson
     {
         if (ref.is_string())
         {
-            std::string path = ref.get<std::string>();
+            std::string path = RefPath(ref);
             if (const AssetID id = assets.FindId(path))
                 return id;
 
@@ -65,13 +82,21 @@ namespace crimson
         if (const AssetID id = ReadGuid(assets, ref))
             return id;
 
-        std::string path = ref.contains("path") && ref["path"].is_string() ? ref["path"].get<std::string>() : std::string();
+        std::string path = RefPath(ref);
+        const bool badGuid = HasBadGuid(ref);
 
         if (const AssetID byPath = path.empty() ? AssetID{} : assets.FindId(path))
         {
-            LOG_WARN("[Assets] {}: stale guid, found by path '{}'", context, path);
+            if (badGuid)
+                LOG_WARN("[Assets] {}: unreadable guid {}, found by path '{}'", context, ref["guid"].dump(), path);
+            else
+                LOG_WARN("[Assets] {}: stale guid, found by path '{}'", context, path);
+
             return byPath;
         }
+
+        if (badGuid)
+            LOG_WARN("[Assets] {}: unreadable guid {}", context, ref["guid"].dump());
 
         const AssetID guid = ReadGuid(ref);
         return guid || !path.empty() ? RememberMissing(assets, guid, std::move(path), expected, context) : AssetID{};
@@ -118,6 +143,29 @@ namespace crimson
         }
 
         return {};
+    }
+
+    bool AddMissingGuid(nlohmann::ordered_json& ref, const AssetManager& assets, AssetType expected, std::string_view context)
+    {
+        if (!expected || ReadGuid(assets, ref))
+            return false;
+
+        const std::string path = RefPath(ref);
+        if (path.empty())
+            return false;
+
+        const AssetID id = assets.FindId(path);
+        const AssetInfo* info = id ? assets.GetInfo(id) : nullptr;
+        if (!info || info->Type != expected)
+            return false;
+
+        if (HasBadGuid(ref))
+            LOG_WARN("[Assets] {}: unreadable guid {}, written from path '{}'", context, ref["guid"].dump(), path);
+        else if (ReadGuid(ref))
+            LOG_WARN("[Assets] {}: stale guid, written from path '{}'", context, path);
+
+        ref = WriteAssetRef(assets, id);
+        return true;
     }
 
     bool UpdateAssetRef(nlohmann::ordered_json& ref, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)

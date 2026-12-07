@@ -23,6 +23,11 @@ namespace crimson
 
     [[nodiscard]] nlohmann::ordered_json WriteAssetRef(const AssetManager& assets, AssetID id);
 
+    // Writes the guid of the asset a reference finds by its path into it, when its own guid is absent, can't be read or
+    // names an asset that no longer exists. One whose path finds nothing, or an asset of another type, is left as it is,
+    // for reading to handle. Returns whether it changed.
+    bool AddMissingGuid(nlohmann::ordered_json& ref, const AssetManager& assets, AssetType expected, std::string_view context);
+
     // Points a reference to an asset that moved (old path to id) at where it is now. Returns whether it changed.
     bool UpdateAssetRef(nlohmann::ordered_json& ref, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets);
 }
