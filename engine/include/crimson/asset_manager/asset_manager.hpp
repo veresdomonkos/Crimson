@@ -15,8 +15,6 @@
 #include "crimson/asset_manager/asset_importer.hpp"
 #include "crimson/asset_manager/asset_store.hpp"
 #include "crimson/asset_manager/import_cache.hpp"
-#include "crimson/asset_manager/material_data.hpp"
-#include "crimson/asset_manager/scene_data.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/component_registry.hpp"
 
@@ -183,7 +181,11 @@ namespace crimson
             AssetType Type;
             std::unique_ptr<AssetImporterBase> Importer;
             std::unique_ptr<AssetStoreBase> Store; // null for a type that doesn't load
+            AssetFileEdits FileEdits; // what its struct says to do to its files
         };
+
+        // Adds a type made by RegisterType, after the checks it says in its comment
+        bool AddType(TypeRecord record, std::span<const AssetType> uses);
 
         void RegisterEngineResources();
         void Scan(std::unordered_set<AssetID>& seen);
@@ -198,6 +200,9 @@ namespace crimson
 
         // Loads it again and updates what uses it. Returns it and what was replaced, or nothing if it didn't load.
         std::vector<AssetID> Reload(AssetID id);
+
+        // Imports an asset that wasn't tried yet, after writing in what its file lacks. Logs when it fails.
+        void LoadFirstTime(AssetID id, AssetStoreBase& store);
 
         // What uses the asset, which was loaded again or removed, gets updated. The ids of those that got a new handle go in replaced.
         void UpdateUsersOf(AssetID used, bool removed, std::vector<AssetID>* replaced);
@@ -215,9 +220,6 @@ namespace crimson
 
         [[nodiscard]] AssetSource SourceOf(const Record& record) const;
 
-        // Writes what the importer says the file lacks (entity ids, guids of references) into it. False only when it lacked
-        // some and the write failed. Engine files are never written.
-        bool WriteMissingIds(const Record& record) const;
         [[nodiscard]] ImportCache& CacheFor(const Record& record) { return record.Embedded ? ImportCache::Engine() : m_cache; }
         AssetID FindIdOrWarn(std::string_view path) const;
 
@@ -272,30 +274,21 @@ namespace crimson
     {
         // Without a hash of anything but the id, nor any file access, as drawing looks up every frame. A removed one is
         // gone, even while it is still loaded for what used it to move off it.
-        if (!m_assets.contains(id))
+        const auto record = m_assets.find(id);
+        if (record == m_assets.end() || !record->second.Info.Type.template Is<T>())
             return nullptr;
 
-        const AssetStoreBase* base = StoreOf(AssetType::Of<T>());
+        AssetStoreBase* base = StoreOf(AssetType::Of<T>());
         if (!base)
             return nullptr;
 
-        if (const auto* found = static_cast<const AssetStore<T>&>(*base).Find(id); found && found->Loaded)
-            return &*found->Loaded;
+        auto& store = static_cast<AssetStore<T>&>(*base);
+        const typename AssetStore<T>::Slot* slot = store.Find(id);
 
-        auto* slot = SlotFor<T>(id);
-
-        if (slot && !slot->Tried())
+        if (!slot || !slot->Tried())
         {
-            ImportContext ctx{ m_gpuResources, *this, CacheFor(m_assets.at(id)) };
-
-            // Materials and instanced scenes load here, not through ReadSource. A failed write was logged, and the file still loads.
-            WriteMissingIds(m_assets.at(id));
-
-            slot->Loaded = slot->Import(SourceOf(m_assets.at(id)), ctx);
-            slot->Failed = !slot->Loaded;
-
-            if (slot->Failed)
-                LOG_ERROR("[Assets] Failed to load {}", GetInfo(id)->Path);
+            LoadFirstTime(id, store);
+            slot = store.Find(id);
         }
 
         return slot && slot->Loaded ? &*slot->Loaded : nullptr;
@@ -322,85 +315,23 @@ namespace crimson
             return AssetUpdate::Failed;
 
         (void)Get(id);
-        const AssetData<T>* current = GetData(id);
+        (void)GetData(id);
 
-        auto& slot = *SlotFor<T>(id);
-        ImportContext ctx{ m_gpuResources, *this, CacheFor(m_assets.at(id)) };
+        const Record& record = m_assets.at(id);
+        ImportContext ctx{ m_gpuResources, *this, CacheFor(record) };
 
-        if (slot.Loaded && current && slot.Importer->Update(*slot.Loaded, *current, data, ctx))
-        {
-            slot.Data = data;
-            slot.Uses = std::move(ctx.Uses);
-            return AssetUpdate::Updated;
-        }
-
-        ctx.Uses.clear();
-
-        std::optional<LoadedAsset<T>> replacement = slot.Importer->Create(data, SourceOf(m_assets.at(id)), ctx);
-        if (!replacement)
-            return AssetUpdate::Failed;
-
-        slot.Unload(m_gpuResources);
-        slot.Loaded = std::move(replacement);
-        slot.Failed = false;
-        slot.Data = data;
-        slot.Uses = std::move(ctx.Uses);
-        return AssetUpdate::Replaced;
+        return Store<T>().Apply(id, data, SourceOf(record), ctx);
     }
 
     template <CompleteAssetType T, ImporterFor<T> Importer>
     bool AssetManager::RegisterType()
     {
-        const AssetType type = AssetType::Of<T>();
-
-        if (!type)
-        {
-            LOG_ERROR("[Assets] Can't register a type with no name");
-            return false;
-        }
-
-        if (RecordOf(type))
-        {
-            LOG_ERROR("[Assets] {} is registered already", type.Name());
-            return false;
-        }
-
-        for (const AssetType used : T::Uses)
-        {
-            if (!RecordOf(used))
-            {
-                LOG_ERROR("[Assets] Can't register {}: the {} it uses isn't registered yet", type.Name(), used.Name());
-                return false;
-            }
-        }
-
-        auto importer = std::make_unique<Importer>();
-
-        if (importer->Type() != type)
-        {
-            LOG_ERROR("[Assets] Can't register {}: its importer is for {}", type.Name(), importer->Type().Name());
-            return false;
-        }
-
-        for (const std::string_view extension : importer->Extensions())
-        {
-            if (m_importersByExtension.contains(std::string(extension)))
-            {
-                LOG_ERROR("[Assets] Can't register {}: {} files have an importer already", type.Name(), extension);
-                return false;
-            }
-        }
-
-        for (const std::string_view extension : importer->Extensions())
-            m_importersByExtension[std::string(extension)] = importer.get();
-
-        TypeRecord record{ .Type = type, .Importer = std::move(importer) };
+        TypeRecord record{ .Type = AssetType::Of<T>(), .Importer = std::make_unique<Importer>(), .FileEdits = AssetFileEdits::Of<T>() };
 
         if constexpr (LoadableAsset<T>)
             record.Store = std::make_unique<AssetStore<T>>();
 
-        m_types.push_back(std::move(record));
-        return true;
+        return AddType(std::move(record), T::Uses);
     }
 
     // Registers the engine's own types of asset, each after the types it uses. This is the one place that names them all,

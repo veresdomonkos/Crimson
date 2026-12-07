@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/scene_data.hpp>
 
 namespace crimson::tests
 {

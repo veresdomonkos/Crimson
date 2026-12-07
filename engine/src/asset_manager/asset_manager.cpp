@@ -12,6 +12,7 @@
 #include "crimson/core/log.hpp"
 
 #include "engine_renames.hpp"
+#include "reference_files.hpp"
 #include <crimson/core/file_write.hpp>
 
 namespace fs = std::filesystem;
@@ -74,6 +75,53 @@ namespace crimson
 
         for (const TypeRecord& record : m_types)
             record.Importer->ReleaseShared(m_gpuResources);
+    }
+
+    bool AssetManager::AddType(TypeRecord record, std::span<const AssetType> uses)
+    {
+        const AssetType type = record.Type;
+
+        if (!type)
+        {
+            LOG_ERROR("[Assets] Can't register a type with no name");
+            return false;
+        }
+
+        if (RecordOf(type))
+        {
+            LOG_ERROR("[Assets] {} is registered already", type.Name());
+            return false;
+        }
+
+        for (const AssetType used : uses)
+        {
+            if (!RecordOf(used))
+            {
+                LOG_ERROR("[Assets] Can't register {}: the {} it uses isn't registered yet", type.Name(), used.Name());
+                return false;
+            }
+        }
+
+        if (record.Importer->Type() != type)
+        {
+            LOG_ERROR("[Assets] Can't register {}: its importer is for {}", type.Name(), record.Importer->Type().Name());
+            return false;
+        }
+
+        for (const std::string_view extension : record.Importer->Extensions())
+        {
+            if (m_importersByExtension.contains(std::string(extension)))
+            {
+                LOG_ERROR("[Assets] Can't register {}: {} files have an importer already", type.Name(), extension);
+                return false;
+            }
+        }
+
+        for (const std::string_view extension : record.Importer->Extensions())
+            m_importersByExtension[std::string(extension)] = record.Importer.get();
+
+        m_types.push_back(std::move(record));
+        return true;
     }
 
     void AssetManager::RegisterEngineResources()
@@ -392,16 +440,7 @@ namespace crimson
             if (record.Info.ReadOnly)
                 continue;
 
-            const fs::path file = m_root / fs::path(record.Info.Path);
-
-            const std::optional<std::string> updated = record.Importer->UpdateReferences(AssetSource{ record.Info, file, nullptr }, moved, *this);
-            if (!updated)
-                continue;
-
-            if (!WriteFileSafely(file, *updated))
-                LOG_ERROR("[Assets] Can't write {}", record.Info.Path);
-            else
-                LOG_INFO("[Assets] Updated the references in {}", record.Info.Path);
+            UpdateReferencesInFile(RecordOf(record.Info.Type)->FileEdits, AssetSource{ record.Info, m_root / fs::path(record.Info.Path), nullptr }, moved, *this);
         }
     }
 
@@ -617,29 +656,25 @@ namespace crimson
         if (it == m_assets.end())
             return std::nullopt;
 
-        if (!WriteMissingIds(it->second))
+        const AssetSource source = SourceOf(it->second);
+
+        if (!AddMissingIdsToFile(RecordOf(it->second.Info.Type)->FileEdits, source, *this))
             return std::nullopt;
 
-        return SourceOf(it->second).Read();
+        return source.Read();
     }
 
-    bool AssetManager::WriteMissingIds(const Record& record) const
+    void AssetManager::LoadFirstTime(AssetID id, AssetStoreBase& store)
     {
-        if (record.Info.ReadOnly)
-            return true;
+        const Record& record = m_assets.at(id);
+        const AssetSource source = SourceOf(record);
+        ImportContext ctx{ m_gpuResources, *this, CacheFor(record) };
 
-        const std::optional<std::string> filled = record.Importer->AddMissingIds(SourceOf(record), *this);
-        if (!filled)
-            return true;
+        // Materials and instanced scenes load here, not through ReadSource. A failed write was logged, and the file still loads.
+        AddMissingIdsToFile(RecordOf(record.Info.Type)->FileEdits, source, *this);
 
-        if (!WriteFileSafely(m_root / fs::path(record.Info.Path), *filled))
-        {
-            LOG_ERROR("[Assets] Can't write the missing ids into {}", record.Info.Path);
-            return false;
-        }
-
-        LOG_INFO("[Assets] Wrote the missing ids into {}", record.Info.Path);
-        return true;
+        if (!store.Load(id, *record.Importer, source, ctx))
+            LOG_ERROR("[Assets] Failed to load {}", record.Info.Path);
     }
 
     bool AssetManager::WriteFile(AssetID id, const std::string& contents)

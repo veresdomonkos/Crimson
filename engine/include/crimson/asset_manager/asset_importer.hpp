@@ -52,6 +52,34 @@ namespace crimson
         [[nodiscard]] std::optional<std::string> Read() const;
     };
 
+    // What the manager does to a type's files without parsing them, as the type's struct names it: point references at
+    // assets that moved, and write in the ids the files need to stay the same across loads. Null where a type has none.
+    // Each takes the file's text and gives the changed text, or nothing if there is nothing to change.
+    struct AssetFileEdits
+    {
+        std::optional<std::string> (*UpdateReferences)(std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const AssetManager&) = nullptr; // moved is old path to id
+        std::optional<std::string> (*AddMissingIds)(std::string_view text) = nullptr; // ids of the file's own, like a scene's entities
+        std::optional<std::string> (*AddMissingGuids)(std::string_view text, const AssetManager&, std::string_view name) = nullptr; // of references found by path
+
+        // Takes each one the type's struct has
+        template <typename T>
+        static constexpr AssetFileEdits Of()
+        {
+            AssetFileEdits edits;
+
+            if constexpr (requires { T::UpdateReferences; })
+                edits.UpdateReferences = T::UpdateReferences;
+
+            if constexpr (requires { T::AddMissingIds; })
+                edits.AddMissingIds = T::AddMissingIds;
+
+            if constexpr (requires { T::AddMissingGuids; })
+                edits.AddMissingGuids = T::AddMissingGuids;
+
+            return edits;
+        }
+    };
+
     // What makes files of some extensions into assets of a type
     class AssetImporterBase
     {
@@ -64,17 +92,6 @@ namespace crimson
 
         // The contents of a new file of this type. Nothing means the type can't be created.
         [[nodiscard]] virtual std::optional<std::string> NewFile(const AssetManager&) const { return std::nullopt; }
-
-        // The file's text with its references to assets that moved (old path to id) pointed at where they are now.
-        // Nothing if it has none, or none moved. Only a type that has references reads its file.
-        [[nodiscard]] virtual std::optional<std::string> UpdateReferences(const AssetSource&, const std::unordered_map<std::string, AssetID>&, const AssetManager&) const
-        {
-            return std::nullopt;
-        }
-
-        // The file's text with the ids it needs to stay the same across loads filled in: its entities' ids, and the guids
-        // of references found by path. Nothing if it lacks none. Only a type whose file has such ids reads it.
-        [[nodiscard]] virtual std::optional<std::string> AddMissingIds(const AssetSource&, const AssetManager&) const { return std::nullopt; }
 
         // Whether a change to the file on disk should load the asset again
         [[nodiscard]] virtual bool ReloadsWhenChanged() const { return false; }
@@ -108,7 +125,8 @@ namespace crimson
     concept LoadableAsset = requires { typename T::Loaded; };
 
     // What the struct of an asset type has to say for AssetManager::RegisterType to take it: what it is called,
-    // what its file holds, how to parse and write that if it holds any, and the types it is made from
+    // what its file holds, how to parse and write that if it holds any, and the types it is made from. A type whose
+    // files hold references names how both to move and to fill them (see AssetFileEdits).
     template <typename T>
     concept CompleteAssetType =
         requires
@@ -117,7 +135,8 @@ namespace crimson
             { T::Uses } -> std::convertible_to<std::span<const AssetType>>;
         }
         && std::same_as<decltype(T::Name), const std::string_view> // a constant, as it is the type's identity
-        && (std::is_same_v<typename T::Data, NoAssetData> || requires { T::Parse; T::Write; });
+        && (std::is_same_v<typename T::Data, NoAssetData> || requires { T::Parse; T::Write; })
+        && (requires { T::UpdateReferences; } == requires { T::AddMissingGuids; });
 
     // Whether an importer can make the assets of a type: it is made without arguments, and loads what the type says it loads
     template <typename Importer, typename T>

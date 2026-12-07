@@ -104,6 +104,8 @@ set(ENGINE_SOURCES
     src/asset_manager/meta_file.cpp
     src/asset_manager/mtl_materials.cpp
     src/asset_manager/mtl_materials.hpp
+    src/asset_manager/reference_files.cpp
+    src/asset_manager/reference_files.hpp
     src/asset_manager/scene_data.cpp
     src/asset_manager/slot_materials.cpp
 

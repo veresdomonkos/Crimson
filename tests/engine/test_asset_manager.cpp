@@ -8,9 +8,11 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
@@ -1074,6 +1076,110 @@ TEST_CASE("An asset type is refused until what it uses is registered", "[assets]
         const LogCounter errors(LogLevel::Error, "with no name");
         CHECK_FALSE(assets.RegisterType<NamelessAsset, PartImporter>());
         CHECK(errors.Count() == 1);
+    }
+}
+
+namespace
+{
+    // A type made only for the test, whose files name assets by path and whose struct says how to rewrite them
+    struct NoteAsset
+    {
+        using Data = NoAssetData;
+
+        static constexpr std::string_view Name = "Note";
+        static constexpr std::array<AssetType, 0> Uses{};
+
+        static std::optional<std::string> UpdateReferences(std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets)
+        {
+            std::string result(text);
+            bool changed = false;
+
+            for (const auto& [from, id] : moved)
+            {
+                if (const size_t at = result.find(from); at != std::string::npos)
+                {
+                    result.replace(at, from.size(), assets.GetInfo(id)->Path);
+                    changed = true;
+                }
+            }
+
+            return changed ? std::optional(result) : std::nullopt;
+        }
+
+        static std::optional<std::string> AddMissingGuids(std::string_view text, const AssetManager&, std::string_view)
+        {
+            std::string result(text);
+            const size_t at = result.find("unwritten");
+
+            if (at == std::string::npos)
+                return std::nullopt;
+
+            result.replace(at, 9, "written");
+            return result;
+        }
+    };
+
+    // Says how to move references but not how to fill them
+    struct MovesOnlyAsset
+    {
+        using Data = NoAssetData;
+
+        static constexpr std::string_view Name = "MovesOnly";
+        static constexpr std::array<AssetType, 0> Uses{};
+
+        static constexpr auto UpdateReferences = &NoteAsset::UpdateReferences;
+    };
+
+    // Nothing but the base: what happens to the files comes from the struct
+    class NoteImporter final : public AssetImporterBase
+    {
+    public:
+        AssetType Type() const override { return AssetType::Of<NoteAsset>(); }
+        nlohmann::json DefaultSettings() const override { return nlohmann::json::object(); }
+
+        std::span<const std::string_view> Extensions() const override
+        {
+            static constexpr std::string_view exts[] = { ".testnote" };
+            return exts;
+        }
+    };
+}
+
+TEST_CASE("A type's files follow a moved asset through what its struct names", "[assets]")
+{
+    static_assert(CompleteAssetType<NoteAsset>);
+    static_assert(!CompleteAssetType<MovesOnlyAsset>);
+
+    const TempFolder temp;
+    temp.Write("a.bmp", MakeImage());
+    FakeGpuResourceManager gpu;
+    AssetManager assets(gpu, temp.Path());
+
+    REQUIRE(assets.RegisterType<NoteAsset, NoteImporter>());
+
+    temp.Write("x.testnote", "uses a.bmp, unwritten");
+    temp.Write("untouched.testnote", "uses nothing");
+    assets.Refresh();
+
+    const AssetID note = assets.FindId("x.testnote");
+    const AssetID untouched = assets.FindId("untouched.testnote");
+    REQUIRE(note);
+    REQUIRE(untouched);
+
+    SECTION("a rename rewrites the files that name the asset")
+    {
+        REQUIRE(assets.Rename(assets.FindId("a.bmp"), "folder/new.bmp"));
+
+        CHECK(assets.ReadSource(note).value_or("") == "uses folder/new.bmp, written");
+        CHECK(assets.ReadSource(untouched).value_or("") == "uses nothing");
+    }
+
+    SECTION("what a file lacks is written in when it is read")
+    {
+        CHECK(assets.ReadSource(note).value_or("") == "uses a.bmp, written");
+
+        std::ifstream file(temp.Path() / "x.testnote", std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()) == "uses a.bmp, written");
     }
 }
 

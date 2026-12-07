@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/material_data.hpp>
 #include <crimson/asset_manager/slot_materials.hpp>
 #include <crimson/scene/scene_renderer.hpp>
 

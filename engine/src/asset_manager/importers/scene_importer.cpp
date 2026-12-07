@@ -26,21 +26,4 @@ namespace crimson
         scene_data::GiveNewIds(*data);
         return scene_data::Write(*data, assets);
     }
-
-    std::optional<std::string> SceneImporter::AddMissingIds(const AssetSource& source, const AssetManager& assets) const
-    {
-        const std::optional<std::string> text = source.Read();
-        if (!text)
-            return std::nullopt;
-
-        const std::optional<std::string> ids = scene_data::AddMissingIds(*text);
-        const std::optional<std::string> guids = scene_data::AddMissingGuids(ids.value_or(*text), assets, source.Info.Path);
-        return guids ? guids : ids;
-    }
-
-    std::optional<std::string> SceneImporter::UpdateReferences(const AssetSource& source, const std::unordered_map<std::string, AssetID>& moved, const AssetManager& assets) const
-    {
-        const std::optional<std::string> text = source.Read();
-        return text ? scene_data::UpdateReferences(*text, moved, assets) : std::nullopt;
-    }
 }

@@ -21,6 +21,8 @@ namespace crimson
 
         static constexpr auto Parse = &material_data::Parse;
         static constexpr auto Write = &material_data::Write;
+        static constexpr auto UpdateReferences = &material_data::UpdateReferences;
+        static constexpr auto AddMissingGuids = &material_data::AddMissingGuids;
     };
 
     using MaterialID = TypedAssetID<MaterialAsset>;

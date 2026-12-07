@@ -6,6 +6,7 @@
 #include <utility>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/scene_data.hpp>
 #include <crimson/scene/scene_serializer.hpp>
 
 namespace crimson::editor

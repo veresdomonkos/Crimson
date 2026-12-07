@@ -17,6 +17,9 @@ namespace crimson
 
         static constexpr auto Parse = &scene_data::Parse;
         static constexpr auto Write = &scene_data::Write;
+        static constexpr auto UpdateReferences = &scene_data::UpdateReferences;
+        static constexpr auto AddMissingIds = &scene_data::AddMissingIds;
+        static constexpr auto AddMissingGuids = &scene_data::AddMissingGuids;
     };
 
     using SceneID = TypedAssetID<SceneAsset>;

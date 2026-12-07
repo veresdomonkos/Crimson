@@ -33,6 +33,9 @@ namespace crimson
         // as it may be in the middle of being saved.
         [[nodiscard]] virtual bool HasChangedOnDisk(AssetID id) const = 0;
 
+        // Imports one that wasn't tried yet, with the importer that is for its type. Returns whether it loaded.
+        virtual bool Load(AssetID id, AssetImporterBase& importer, const AssetSource& source, ImportContext& ctx) = 0;
+
         // Imports it again. One that fails keeps the version it had. On success the users are updated before the old
         // version is freed, as they may still be using it.
         virtual bool Reload(AssetID id, const AssetSource& source, ImportContext& ctx, const std::function<void()>& updateUsers) = 0;
@@ -161,6 +164,45 @@ namespace crimson
                 const std::filesystem::file_time_type now = std::filesystem::last_write_time(file.first, error);
                 return !error && now != file.second;
             });
+        }
+
+        bool Load(AssetID id, AssetImporterBase& importer, const AssetSource& source, ImportContext& ctx) override
+        {
+            Slot& slot = GetOrCreate(id, static_cast<AssetImporter<T>&>(importer));
+
+            slot.Loaded = slot.Import(source, ctx);
+            slot.Failed = !slot.Loaded;
+            return slot.Loaded.has_value();
+        }
+
+        // Shows the data on the asset, which is loaded, with what it is using as of GetData. Made again when it can't be shown.
+        AssetUpdate Apply(AssetID id, const AssetData<T>& data, const AssetSource& source, ImportContext& ctx)
+        {
+            Slot* found = Find(id);
+            if (!found)
+                return AssetUpdate::Failed;
+
+            Slot& slot = *found;
+
+            if (slot.Loaded && slot.Data && slot.Importer->Update(*slot.Loaded, *slot.Data, data, ctx))
+            {
+                slot.Data = data;
+                slot.Uses = std::move(ctx.Uses);
+                return AssetUpdate::Updated;
+            }
+
+            ctx.Uses.clear();
+
+            std::optional<LoadedAsset<T>> replacement = slot.Importer->Create(data, source, ctx);
+            if (!replacement)
+                return AssetUpdate::Failed;
+
+            slot.Unload(ctx.Gpu);
+            slot.Loaded = std::move(replacement);
+            slot.Failed = false;
+            slot.Data = data;
+            slot.Uses = std::move(ctx.Uses);
+            return AssetUpdate::Replaced;
         }
 
         bool Reload(AssetID id, const AssetSource& source, ImportContext& ctx, const std::function<void()>& updateUsers) override

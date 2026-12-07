@@ -24,8 +24,6 @@ namespace crimson
         std::span<const std::string_view> Extensions() const override;
         nlohmann::json DefaultSettings() const override;
         std::optional<std::string> NewFile(const AssetManager&) const override;
-        std::optional<std::string> AddMissingIds(const AssetSource& source, const AssetManager&) const override;
-        std::optional<std::string> UpdateReferences(const AssetSource& source, const std::unordered_map<std::string, AssetID>& moved, const AssetManager&) const override;
         void ReleaseShared(GpuResourceManager&) override;
 
         std::optional<MaterialHandle> Load(const AssetSource&, ImportContext&) override;
