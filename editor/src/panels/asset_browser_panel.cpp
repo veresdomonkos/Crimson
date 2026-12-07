@@ -453,11 +453,18 @@ namespace crimson::editor
         explainIfBuiltIn();
 
         // Imports it again from its file, so what its file gained since shows, such as a material in an .mtl
-        if (ui::MenuItem("Reimport", {}, !item.ReadOnly))
+        // A material or scene is its own file, so only what is imported from another one can be imported again
+        const bool imported = !item.ReadOnly && !m_context.Session.GetAssets().Formats().Find(item.Type)->HoldsData();
+
+        if (ui::MenuItem("Reimport", {}, imported))
             m_context.Reimport(item.Id);
 
-        ui::Tooltip(item.ReadOnly ? "Built into the editor, so there is nothing to import again"
-                                  : "Imports it again from its file, and makes companions it didn't have, like a material the .mtl gained");
+        if (item.ReadOnly)
+            ui::Tooltip("Built into the editor, so there is nothing to import again");
+        else if (!imported)
+            ui::Tooltip("A material or scene is its own file, so there is nothing to import. Save keeps its edits.");
+        else
+            ui::Tooltip("Imports it again from its file, and makes companions it didn't have, like a material the .mtl gained");
 
         if (item.ReadOnly)
             return;

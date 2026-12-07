@@ -148,7 +148,7 @@ TEST_CASE("A removed texture stays in its material's data as a missing reference
     CHECK(data->Textures.at("ColorMap") == texture);
 }
 
-TEST_CASE("Reimporting a material makes it again from its file", "[assets]")
+TEST_CASE("A material is its own source, so it isn't reimported", "[assets]")
 {
     const TempFolder temp;
     temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[1, 0, 0, 1]"));
@@ -164,11 +164,11 @@ TEST_CASE("Reimporting a material makes it again from its file", "[assets]")
     edited.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
     REQUIRE(loader.Apply(material, edited) == AssetUpdate::Updated);
 
-    REQUIRE(assets.Reimport(material, nlohmann::json::object()));
+    CHECK_FALSE(assets.Reimport(material, nlohmann::json::object()));
 
-    // Importing again starts over from the source: keeping unsaved edits is for saving
+    // The unsaved edits stay: keeping them is for saving, not for importing again
     REQUIRE(loader.IsLoaded(material));
-    CHECK(loader.GetData(material)->Properties.at("Color") == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+    CHECK(loader.GetData(material)->Properties.at("Color") == std::vector{ 0.0f, 0.0f, 1.0f, 1.0f });
 }
 
 TEST_CASE("Only assets that were loaded are checked for changes", "[assets]")

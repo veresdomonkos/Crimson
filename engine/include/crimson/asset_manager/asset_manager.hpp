@@ -97,7 +97,8 @@ namespace crimson
         TypedAssetID<T> Create(std::string_view path, const AssetData<T>& data) { return m_database.As<T>(CreateFile(path, AssetType::Of<T>(), m_loader.Write<T>(data))); }
 
         // Stores the settings in the asset's meta file, and if it is loaded, loads it again for what uses it. Makes the
-        // companions its importer names that it hasn't made before.
+        // companions its importer names that it hasn't made before. Fails for engine assets and for data assets such as
+        // materials, which are their own source.
         bool Reimport(AssetID id, nlohmann::json settings);
     private:
         // What both RegisterType do, in one place that isn't a template

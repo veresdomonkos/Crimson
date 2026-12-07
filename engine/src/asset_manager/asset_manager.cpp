@@ -281,6 +281,12 @@ namespace crimson
             return false;
         }
 
+        if (m_formats.Find(info->Type)->HoldsData())
+        {
+            LOG_ERROR("[Assets] {} is its own source, so there is nothing to import again", info->Path);
+            return false;
+        }
+
         if (!m_database.SetSettings(id, std::move(settings)))
             return false;
 

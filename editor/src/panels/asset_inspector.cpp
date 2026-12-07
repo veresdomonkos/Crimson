@@ -102,9 +102,9 @@ namespace crimson::editor
 
         DrawCompanions(*info);
 
-        // A texture's is with its import settings
-        if (!info->Type.Is<TextureAsset>())
-            DisabledSection("Import", false, [&] { DrawReimport(*info); });
+        // A material or scene is its own source, so only what is imported from a file has import settings
+        if (!m_context.Session.GetAssets().Formats().Find(info->Type)->HoldsData())
+            DisabledSection("Import Settings", false, [&] { DrawImportSettings(*info); });
     }
 
     void AssetInspector::DrawScene(const AssetInfo& info)
@@ -375,7 +375,6 @@ namespace crimson::editor
     void AssetInspector::ShowTexture(const AssetInfo& info)
     {
         m_shownTexture = info.Id;
-        m_textureSettings = info.Settings;
         m_textureSize.reset();
         m_textureFileSize = 0;
 
@@ -419,73 +418,83 @@ namespace crimson::editor
                 ui::props::EndTable();
             }
         });
-
-        DisabledSection("Import Settings", false, [&] { DrawImportSettings(info); });
     }
 
     void AssetInspector::DrawImportSettings(const AssetInfo& info)
     {
+        // Shown settings start over from the stored ones for another asset, and after a reimport changed them
+        if (m_settingsFor != info.Id || m_storedSettings != info.Settings)
+        {
+            m_settings = m_storedSettings = info.Settings;
+            m_settingsFor = info.Id;
+        }
+
+        // What each setting is called, and what it does if that isn't clear. Only the ones the type's format has are shown.
+        struct SettingLook
+        {
+            const char* Key;
+            const char* Label;
+            const char* Tooltip;
+        };
+
+        static constexpr std::array kLooks =
+        {
+            SettingLook{ "srgb", "sRGB", "On for colors. Off for data, like normal, roughness and occlusion maps." },
+            SettingLook{ "generateMips", "Generate Mips", nullptr },
+            SettingLook{ "flipY", "Flip Y", nullptr },
+            SettingLook{ "flipV", "Flip V", nullptr },
+        };
+
+        const nlohmann::json defaults = m_context.Session.GetAssets().Formats().Find(info.Type)->DefaultSettings();
+
         {
             const ui::Disabled disabled(info.ReadOnly);
-
-            const auto setting = [this](const char* label, const char* key, const char* tooltip)
-            {
-                // What a texture is imported with when it has no settings of its own
-                const bool reset = kTextureFormat.DefaultSettings.value(key, false);
-                bool value = m_textureSettings.value(key, reset);
-
-                if (ui::props::Checkbox(label, value, &reset))
-                    m_textureSettings[key] = value;
-
-                if (tooltip)
-                    ui::Tooltip(tooltip);
-            };
+            bool any = false;
 
             if (ui::props::BeginTable("##ImportSettings"))
             {
-                setting("sRGB", "srgb", "On for colors. Off for data, like normal, roughness and occlusion maps.");
-                setting("Generate Mips", "generateMips", nullptr);
-                setting("Flip Y", "flipY", nullptr);
+                for (const SettingLook& look : kLooks)
+                {
+                    if (!defaults.contains(look.Key))
+                        continue;
+
+                    any = true;
+
+                    // What the type is imported with when it has no settings of its own
+                    const bool reset = defaults.value(look.Key, false);
+                    bool value = m_settings.value(look.Key, reset);
+
+                    if (ui::props::Checkbox(look.Label, value, &reset))
+                        m_settings[look.Key] = value;
+
+                    if (look.Tooltip)
+                        ui::Tooltip(look.Tooltip);
+                }
+
                 ui::props::EndTable();
             }
-        }
 
-        if (!info.ReadOnly)
-        {
-            ui::Spacing();
-            ui::Separator();
-
-            const bool changed = m_textureSettings != info.Settings;
-            const ui::Disabled disabled(!changed);
-            const ui::Row row;
-
-            if (ui::PrimaryButton("Apply"))
-            {
-                m_context.Deferred.emplace_back([this, id = m_context.Session.GetAssets().Database().As<TextureAsset>(info.Id), settings = m_textureSettings]
-                {
-                    // Its id is about to stop working, and the next draw gets a new one
-                    m_context.Thumbnails.Release(id);
-                    m_context.Session.GetAssets().Reimport(id, settings);
-                });
-            }
-
-            if (ui::Button("Revert"))
-                m_textureSettings = info.Settings;
+            if (!any)
+                ui::Text("No settings", ui::TextStyle::Muted);
         }
 
         ui::Spacing();
-        DrawReimport(info);
-    }
+        ui::Separator();
 
-    void AssetInspector::DrawReimport(const AssetInfo& info)
-    {
-        const ui::Disabled disabled(info.ReadOnly);
+        const ui::Disabled disabled(info.ReadOnly || m_settings == info.Settings);
+        const ui::Row row;
 
-        if (ui::Button("Reimport"))
-            m_context.Reimport(info.Id);
+        if (ui::PrimaryButton("Apply"))
+            m_context.Reimport(info.Id, m_settings);
 
-        ui::Tooltip(info.ReadOnly ? "Built into the editor, so there is nothing to import again"
-                                  : "Imports it again from its file, and makes companions it didn't have, like a material the .mtl gained");
+        if (info.ReadOnly)
+            ui::Tooltip("Built into the editor");
+
+        if (ui::Button("Revert"))
+            m_settings = info.Settings;
+
+        if (info.ReadOnly)
+            ui::Tooltip("Built into the editor");
     }
 
     void AssetInspector::DrawCompanions(const AssetInfo& info)

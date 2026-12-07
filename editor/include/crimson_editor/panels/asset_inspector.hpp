@@ -29,8 +29,7 @@ namespace crimson::editor
         void DrawMaterialProperties(const ShaderInterface& shader, MaterialData& data, bool& changed);
         void DrawMaterialTextures(const ShaderInterface& shader, MaterialData& data, bool& changed);
         void DrawTexture(const AssetInfo& info);
-        void DrawImportSettings(const AssetInfo& info); // a texture's, with Apply and Revert, and Reimport
-        void DrawReimport(const AssetInfo& info);
+        void DrawImportSettings(const AssetInfo& info); // of what is imported from a file, with Apply and Revert
         void DrawCompanions(const AssetInfo& info); // the files its import made, which can be selected
         void DrawMesh(const AssetInfo& info);
         void DrawShader(const AssetInfo& info);
@@ -45,9 +44,13 @@ namespace crimson::editor
         MaterialID m_pickingShaderFor; // the material whose shader picker was open
         ui::WidgetId m_shaderField = 0;     // the shader field's id when it was last drawn, which the picker is open for
 
-        // What the selected texture's controls show, until Apply stores them
+        // What the selected asset's import settings show, until Apply stores them. The stored ones are kept to see when
+        // they change under it.
+        AssetID m_settingsFor;
+        nlohmann::json m_settings;
+        nlohmann::json m_storedSettings;
+
         AssetID m_shownTexture;
-        nlohmann::json m_textureSettings;
         std::optional<std::pair<int, int>> m_textureSize;
         std::uintmax_t m_textureFileSize = 0;
     };
