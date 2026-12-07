@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -402,4 +403,157 @@ TEST_CASE("The version changes when what exists does, and not on a lookup", "[as
     const std::array removed = { created };
     database.Remove(removed);
     CHECK(database.Version() != version);
+}
+
+static bool Contains(const std::vector<AssetID>& ids, AssetID id)
+{
+    return std::ranges::find(ids, id) != ids.end();
+}
+
+TEST_CASE("A scan reports the assets it gave a new id", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+    temp.Write("textures/b.png", kImage);
+
+    AssetDatabase database(temp.Path());
+    AddProjectFileTypes(database);
+
+    const AssetScan first = database.Scan();
+    REQUIRE(first.Added.size() == 2);
+    CHECK(Contains(first.Added, database.FindId("a.mat")));
+    CHECK(Contains(first.Added, database.FindId("textures/b.png")));
+
+    SECTION("Nothing changed")
+    {
+        CHECK(database.Scan().Added.empty());
+    }
+
+    SECTION("A new file")
+    {
+        temp.Write("c.mat", kMaterial);
+
+        const AssetScan scan = database.Scan();
+        REQUIRE(scan.Added.size() == 1);
+        CHECK(scan.Added[0] == database.FindId("c.mat"));
+    }
+
+    SECTION("A file moved with its meta, and one whose meta was deleted, keep their ids")
+    {
+        fs::create_directories(temp.Path() / "moved");
+        fs::rename(temp.Path() / "a.mat", temp.Path() / "moved/a.mat");
+        fs::rename(temp.Path() / "a.mat.meta", temp.Path() / "moved/a.mat.meta");
+        fs::remove(temp.Path() / "textures/b.png.meta");
+
+        const AssetID image = database.FindId("textures/b.png");
+
+        const AssetScan scan = database.Scan();
+        CHECK(scan.Added.empty());
+        CHECK(database.FindId("textures/b.png") == image);
+    }
+
+    SECTION("A copy with its meta is a new asset")
+    {
+        fs::copy_file(temp.Path() / "a.mat", temp.Path() / "b.mat");
+        fs::copy_file(temp.Path() / "a.mat.meta", temp.Path() / "b.mat.meta");
+
+        const AssetScan scan = database.Scan();
+        REQUIRE(scan.Added.size() == 1);
+        CHECK(scan.Added[0] == database.FindId("b.mat"));
+    }
+
+    SECTION("A file that already has its meta is not new to the project")
+    {
+        AssetDatabase reopened(temp.Path());
+        AddProjectFileTypes(reopened);
+
+        CHECK(reopened.Scan().Added.empty());
+        CHECK(reopened.FindId("a.mat") == database.FindId("a.mat"));
+    }
+}
+
+TEST_CASE("Companions are kept in the meta, and only when there are some", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+    temp.Write("b.mat", kMaterial);
+
+    AssetDatabase database(temp.Path());
+    AddProjectFileTypes(database);
+    database.Scan();
+
+    const AssetID a = database.FindId("a.mat");
+    const AssetID b = database.FindId("b.mat");
+    const std::string plainMeta = ReadFile(temp.Path() / "a.mat.meta");
+
+    CHECK_FALSE(plainMeta.contains("companions"));
+    CHECK(database.GetInfo(a)->Companions.empty());
+    CHECK_FALSE(database.GetInfo(a)->Companion("one"));
+
+    const uint64_t version = database.Version();
+    REQUIRE(database.SetCompanions(a, { { "one", b } }));
+    CHECK(database.Version() == version);
+    CHECK(database.GetInfo(a)->Companion("one") == b);
+
+    SECTION("A new database reads them back")
+    {
+        AssetDatabase reopened(temp.Path());
+        AddProjectFileTypes(reopened);
+        reopened.Scan();
+
+        const AssetInfo* info = reopened.GetInfo(a);
+        REQUIRE(info);
+        REQUIRE(info->Companions.size() == 1);
+        CHECK(info->Companions[0].Name == "one");
+        CHECK(info->Companions[0].Id == b);
+    }
+
+    SECTION("Changing the settings keeps them")
+    {
+        REQUIRE(database.SetSettings(a, nlohmann::json{ { "x", 1 } }));
+        CHECK(database.GetInfo(a)->Companion("one") == b);
+
+        const std::optional<AssetInfo> written = meta::Read(temp.Path() / "a.mat.meta", AssetType::Of<MaterialAsset>());
+        REQUIRE(written);
+        CHECK(written->Companion("one") == b);
+        CHECK(written->Settings.at("x") == 1);
+    }
+
+    SECTION("None, and the meta is as it was")
+    {
+        REQUIRE(database.SetCompanions(a, {}));
+        CHECK(ReadFile(temp.Path() / "a.mat.meta") == plainMeta);
+    }
+
+    SECTION("An entry with no guid is skipped, and the asset keeps its id")
+    {
+        nlohmann::json meta = nlohmann::json::parse(ReadFile(temp.Path() / "a.mat.meta"));
+        meta["companions"] = nlohmann::json::array({ { { "name", "broken" } }, { { "name", "fine" }, { "guid", b.ToString() } } });
+        temp.Write("a.mat.meta", meta.dump(2));
+
+        const LogCounter warnings(LogLevel::Warn, "Skipped a companion");
+
+        AssetDatabase reopened(temp.Path());
+        AddProjectFileTypes(reopened);
+        reopened.Scan();
+
+        CHECK(warnings.Count() == 1);
+        CHECK(reopened.FindId("a.mat") == a);
+
+        const AssetInfo* info = reopened.GetInfo(a);
+        REQUIRE(info);
+        REQUIRE(info->Companions.size() == 1);
+        CHECK(info->Companions[0].Name == "fine");
+    }
+
+    SECTION("An engine asset's are refused")
+    {
+        AssetDatabase engine(temp.Path());
+        AddEngineFileTypes(engine);
+        engine.AddEngineResources();
+
+        const LogCounter errors(LogLevel::Error, "can't be changed");
+        CHECK_FALSE(engine.SetCompanions(engine.FindId("engine/materials/M_Default.mat"), { { "one", b } }));
+        CHECK(errors.Count() == 1);
+    }
 }

@@ -23,40 +23,37 @@ using crimson::tests::TempFolder;
 
 namespace fs = std::filesystem;
 
-namespace
-{
-    constexpr std::string_view kShader = R"(
+constexpr std::string_view kShader = R"(
 float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
 float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 )";
 
-    // A 1x1 uncompressed BMP, as PNGs are hard to write out by hand
-    std::string MakeImage()
-    {
-        constexpr std::array<unsigned char, 58> kBytes = {
-            'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
-            40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 4, 0, 0, 0,
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            255, 0, 0, 0
-        };
-        return std::string(reinterpret_cast<const char*>(kBytes.data()), kBytes.size());
-    }
+// A 1x1 uncompressed BMP, as PNGs are hard to write out by hand
+static std::string MakeImage()
+{
+    constexpr std::array<unsigned char, 58> kBytes = {
+        'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+        40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 4, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        255, 0, 0, 0
+    };
+    return std::string(reinterpret_cast<const char*>(kBytes.data()), kBytes.size());
+}
 
-    // The file times can be too coarse to tell two quick saves apart, so the change is made to look later
-    void Touch(const fs::path& file, std::chrono::seconds ahead = std::chrono::seconds(2))
-    {
-        fs::last_write_time(file, fs::last_write_time(file) + ahead);
-    }
+// The file times can be too coarse to tell two quick saves apart, so the change is made to look later
+static void Touch(const fs::path& file, std::chrono::seconds ahead = std::chrono::seconds(2))
+{
+    fs::last_write_time(file, fs::last_write_time(file) + ahead);
+}
 
-    bool Contains(const std::vector<AssetID>& ids, AssetID id)
-    {
-        return std::ranges::find(ids, id) != ids.end();
-    }
+static bool Contains(const std::vector<AssetID>& ids, AssetID id)
+{
+    return std::ranges::find(ids, id) != ids.end();
+}
 
-    std::string MaterialWith(std::string_view shader, std::string_view color)
-    {
-        return std::string(R"({ "shader": ")") + std::string(shader) + R"(", "properties": { "Color": )" + std::string(color) + " } }";
-    }
+static std::string MaterialWith(std::string_view shader, std::string_view color)
+{
+    return std::string(R"({ "shader": ")") + std::string(shader) + R"(", "properties": { "Color": )" + std::string(color) + " } }";
 }
 
 TEST_CASE("A material's shader and textures are loaded before it is made", "[assets]")
