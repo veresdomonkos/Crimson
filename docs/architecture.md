@@ -150,7 +150,7 @@ Lights are kept in a GPU buffer, in the style of glTF's `KHR_lights_punctual`, a
 
 ### Materials of a slot
 
-A renderer's `MaterialAssets` hold the ids it chose. When it draws, an empty or absent entry uses `slot_materials::ForEmptySlot` (the material made for the slot, else the default), which `SceneRenderer` caches per mesh until `AssetDatabase::Version()` changes, as it builds paths. A chosen material that is missing, or exists but does not load (a broken shader or file), draws `engine/materials/internal/M_Missing.mat`, an unlit magenta one, in every pass, so a broken reference shows and nothing is left out. The tone map and outline materials are held by id too, and set up again in `Record` when their lookup gives a new handle.
+A renderer's `MaterialAssets` hold the ids it chose. When it draws, an empty or absent entry draws `engine_materials::Default` (`engine/materials/M_Default.mat`). A chosen material that is missing, or exists but does not load (a broken shader or file), draws `engine_materials::Missing` (`engine/materials/internal/M_Missing.mat`), an unlit magenta one, in every pass, so a broken reference shows and nothing is left out. Both are engine assets, so `SceneRenderer` resolves their ids once and caches nothing against `AssetDatabase::Version()`. What fills a renderer's materials when its mesh is assigned is described under [Companion assets and defaults](#companion-assets-and-defaults). The tone map and outline materials are held by id too, and set up again in `Record` when their lookup gives a new handle.
 
 ### The selection outline
 
@@ -188,7 +188,7 @@ A C++ component registers with `ComponentRegistry::Register<T>` (`component_buil
 ```cpp
 auto renderer = registry.Register<MeshRendererComponent>("meshRenderer", "Mesh Renderer");
 renderer.Icon("box")
-    .Asset("mesh", "Mesh", &MeshRendererComponent::MeshAsset, { .SpawnsFrom = true })
+    .Asset("mesh", "Mesh", &MeshRendererComponent::MeshAsset, { .SpawnsFrom = true, .Assigned = MeshDefaults })
     .AssetList("materials", "Materials", &MeshRendererComponent::MaterialAssets,
                { .Items = MaterialSlots, .DropTarget = true })
     .Field("castsShadows", "Casts Shadows", &MeshRendererComponent::CastsShadows)
@@ -199,9 +199,9 @@ registry.RegisterRuntime("health", "Health", { FieldInfo{ .Key = "max", .Label =
 
 - **Native components** register their fields through pointers to their members, which also give their defaults: `Field` for a bool, int, float, vector or string, and `Color`, `Enum`, `Asset` and `AssetList` for the others. Enums are stored as their index, and asset references as `AssetID`s, typed again when they are set. `native_components.cpp` registers Transform, Light, Camera and Mesh Renderer; Name, Relationship, Scene Instance and Instanced are part of what a node is rather than components a file lists. `ComponentRegistry::Find<T>()` finds the type of a C++ component.
 - **Runtime components** have no C++ type, like those a script will define (#36). Their values are a `RuntimeComponent` in a pool of the scene's named after their id.
-- **Options of a field:** `Range` and `Speed`, `VisibleIf` for what only matters with the component's other values, `Items` for a list whose entries follow another of the component's assets, like a mesh's material slots: one `AssetListItem` per entry, with its label and what it uses while empty, and `UniformToggle` for a vector that can change along all axes together.
+- **Options of a field:** `Range` and `Speed`, `VisibleIf` for what only matters with the component's other values, `Items` for a list whose entries follow another of the component's assets, like a mesh's material slots: one `AssetListItem` per entry, with its label and what it draws while empty, `UniformToggle` for a vector that can change along all axes together, and `Assigned` for a hook that runs when the editor gives the field a value, such as the mesh renderer's that fills its materials.
 - **What the editor does with a component:** `Icon` names a Lucide icon, which can depend on the values. `Preset` adds a way to set it up to the Create menu, under the menu name it is given. `SpawnsFrom` makes an asset dropped in the Scene view an entity with the component, and `DropTarget` sets it on the entity under the mouse.
-- **Hooks:** `Constrain` keeps fields consistent. A component holds asset ids only, so nothing has to be updated after an edit: `ApplyPreset`, `AssignAsset` and `CaptureComponent` just set and read the fields. `AssignAsset` first sizes a list to its `Items`.
+- **Hooks:** `Constrain` keeps fields consistent. A component holds asset ids only, so nothing has to be updated after an edit: `ApplyPreset` and `CaptureComponent` just set and read the fields. `AssignField` sets a field the way the editor does and runs its `Assigned` hook, which the Inspector and `AssignAsset` use; reading a scene, undo and `WriteComponent` don't, so what a hook sets is set once, when the user chooses. `AssignAsset` first sizes a list to its `Items`, then calls `AssignField`.
 - `ReadComponent`, `WriteComponent` and `CopyComponent` work on any registered component.
 
 In the editor, the Inspector draws each registered component an entity has from its fields (`DrawComponentFields`): a row per visible field, by its type, that resets to its default. An asset field is drawn by `AssetField`. No component has a look of its own, so a new one gets the same rows, entry names and uniform toggle by registering them. **Add Component** lists the types that can be added, and a component the editor doesn't know shows as a line that says it is kept. Icons come from `ComponentIcon`, which the Hierarchy uses too.
@@ -246,11 +246,48 @@ There are no prefabs, as any scene can be used inside another one as an instance
 
 Each component is a key of its entity, by its type's id, with its fields by their keys. A field the file doesn't have gets its default. The transform is a component like the others in a `SceneNode`, but a type can be part of the node (`PartOfNode`), which puts its fields among the node's own keys (`position`, `rotation`, `scale`). The ids of components can't be one of those keys, or `id`, `name`, `active`, `instance` or `children`. A component whose type isn't registered, such as one from a script that isn't loaded, is kept as it was: on the entity in `UnknownComponents`, and written back the same when the scene is saved. When a referenced asset moves, the references in the asset fields of the registered components are updated.
 
-Hand-written references can be plain paths. Saving writes both the id and the path, and an empty material slot stays empty in the file, so it can still find its material. A reference that can't be found is logged, and is gone once the scene is saved again. A file that can't be read, including one from a newer version, opens no scene at all, so that saving can't overwrite it.
+Hand-written references can be plain paths. Saving writes both the id and the path, and an empty material slot stays empty in the file and draws the default material. A reference that can't be found is logged, and is gone once the scene is saved again. A file that can't be read, including one from a newer version, opens no scene at all, so that saving can't overwrite it.
 
 ## Asset pipeline
 
-`AssetManager` owns the asset system's pieces and changes assets across them, and the system is being redesigned in pieces, as [asset_system.md](asset_system.md) says. The first piece is the `AssetDatabase` (`AssetManager::Database()`), which knows what exists, where, and as what type: the project's `assets/` folder, scanned into records, the engine's own files, the paths they were renamed from, and the references that are missing. It knows no formats and loads nothing, and does the file operations on assets and their `.meta` files. The second is the format of each type of file (`AssetFormat`, in `asset_format.hpp`): its extensions, the import settings a new asset starts with, what a new file holds, and where its references are. The third is the `AssetLoader` (`AssetManager::Loader()`), which loads on first use, keeps what is loaded and the data in use, and loads again. It owns the importers and the import cache, and hands out its `const AssetDatabase&`. The manager registers each type's format with the database, keeps the formats (`AssetManager::Formats()`), registers each importer with the loader, and runs what spans the pieces, such as updating references when an asset moves:
+The asset system is a few pieces that each do one job, and `AssetManager` is the facade that owns them in dependency order and runs what spans them. Nothing points back up the list below, and callers take the smallest piece that does what they need.
+
+```mermaid
+flowchart TD
+    AM[AssetManager] --> DB[AssetDatabase]
+    AM --> CR[ComponentRegistry]
+    AM --> Fm[Formats]
+    AM --> L[AssetLoader]
+    AM --> Ref[Reference operations]
+    CR --> DB
+    Fm --> CR
+    Ref --> Fm
+    Ref --> DB
+    L --> Fm
+    L --> DB
+    L --> Ref
+    L --> Res[GpuResourceManager]
+```
+
+| Piece | Its one job | Owns | Depends on |
+|:------|:------------|:-----|:-----------|
+| `AssetDatabase` (`asset_database.hpp`, `AssetManager::Database()`) | which assets exist, where, and of what type | the records (`AssetInfo`), the path index, the file types (extension to type and default import settings), the engine's renames, the missing references, the `.meta` files, and the version of what exists | `asset_id`, `asset_types`, `meta_file` and the engine's resources. Nothing else in the asset system. |
+| `ComponentRegistry` (`scene/`, `AssetManager::Components()`) | the kinds of components scene files know | the component types | `const AssetDatabase&`, to type ids when a field is set |
+| `AssetFormats` (`asset_formats.hpp`, `AssetManager::Formats()`) and one format per file type (`formats/`) | what a file of the type says: its JSON, where its references are, what a new file holds | the formats. Each has nothing beyond its own settings, and the scene format holds a `const ComponentRegistry&`. | nothing of the asset system. A format reads ids from references that were resolved for it and writes ids alone, and `asset_format.hpp` needs only `asset_id.hpp`. |
+| Reference operations (`asset_references.hpp`) | resolve references to ids and expand ids back to references, update them after a move, fill missing guids, and parse and write a data format's text, generically over a format's walk | nothing | the database and the walk interface |
+| `AssetLoader` (`asset_loader.hpp`, `AssetManager::Loader()`) | lazy loading, GPU resources, the data in use and its edits, use tracking, hot reload | the importers with their stores, and the import cache | `const AssetDatabase&`, the formats, the reference operations and `GpuResourceManager` |
+| `AssetManager` | register a type, refresh, create, rename, delete, save and reimport, which span the pieces | the pieces | all of them |
+
+The order, from what depends on nothing: the database, the component registry, the formats and reference operations, the loader with its importers, the manager, and then the engine's scene code and the editor. The manager has no lookup or load method of its own. Code that looks something up takes a `const AssetDatabase&`, code that loads takes an `AssetLoader&` (which hands out its database), and only code that changes files takes the `AssetManager&`.
+
+The database knows no formats and loads nothing. The manager tells it each type's file types when the type registers.
+- **Scan:** `Scan()` registers new files, and follows files moved along with their `.meta`, which keeps ids across moves made while nothing runs. It reports `AssetScan` without removing anything: `Gone` for the assets whose files are gone, `Moved` for the old path of each that moved, and `Added` for those it gave a new id, as their file or its `.meta` is new. The manager removes the gone ones from the database and the loader in one place (`RemoveAssets`), points the references to moved ones at their new paths, and makes the companions of the added ones (see [Companion assets and defaults](#companion-assets-and-defaults)).
+- **Remove:** `Remove(ids)` forgets assets, and remembers each as a missing reference with its path and type, so it works again when the file comes back. Remembering one stays `const` with a `mutable` table, as reading a file is a read of the project.
+- **File operations:** `CreateFile`, `Rename`, `DeleteFile`, `WriteFile`, `SetSettings` and `SetCompanions` change files and their `.meta`, and all refuse the read-only engine files.
+- **Typed ids:** it makes them (`As<T>`, `Find<T>`), as `TypedAssetID`'s friend.
+
+Each type of file has a format and, if it loads, an importer:
+
 
 | Format | Importer | Produces | Its file holds | New one |
 |:-------|:---------|:---------|:---------------|:--------|
@@ -260,11 +297,30 @@ Hand-written references can be plain paths. Saving writes both the id and the pa
 | `kMeshFormat` | `MeshImporter` | `Mesh` (vertex/index buffers, sub-meshes and slot names, e.g. `.obj`) | geometry, no data | no |
 | `SceneFormat` | none, as a scene isn't loaded to the GPU | nothing | `SceneData` | a copy of the engine's template scene |
 
+`FileFormat` (`formats/file_format.hpp`) is a plain description for the types whose files name no assets and hold no data: `Extensions`, `DefaultSettings` and, if the type can make one, `NewFile`. It is written with designated initializers next to its importer, and `RegisterType` turns it into an `AssetFormat`.
+
+A format's references are walked in one place, and everything that reads, updates or fills them is generic over that walk. `ReferenceWalk`, which a format with references implements, is the only code that knows where they are:
+- `Walk(file, visitor)` visits each reference with the type it is expected to be and where it is (`place`, which is empty or names a texture slot, for messages). The visitor says whether it changed the reference, and `Walk` whether any did.
+- `Dump(file)` writes the file out, as scenes keep number lists on one line.
+- `FillIds(file)` adds the ids a file needs besides references, which are a scene's entity ids.
+
+`DataFormat<Data>` adds `FromJson(file, refs, name)` and `ToJson(data)`, and knows no database: `FromJson` takes every reference as the id it was resolved to, and `ToJson` writes each as an id alone. `ResolvedRefs` holds what `Resolve` found, by where each reference is in the file, with the type each was expected to be, so it makes a `TypedAssetID` without the database. Only `Resolve` fills it. The reference operations, which are the only place a format and the database meet, besides the manager's new files and moves:
+
+| Operation | What it does |
+|:----------|:-------------|
+| `Resolve(walk, file, db, name)` | walks once and reads every reference, remembering the missing ones. The JSON must not change before `FromJson` reads it. |
+| `Expand(walk, file, db)` | writes each reference `ToJson` left as an id alone as `{ "guid", "path" }`, with the guid first as files always had it |
+| `UpdateMoved(walk, text, moved, db)` | points the references to moved assets at where they are now |
+| `FillMissing(walk, text, db, name)` | calls `FillIds`, then adds the guid to each reference found by path |
+| `ParseData`, `WriteData` | what the loader's `Parse<T>(text, name)` and `Write<T>(data)` call, for text from elsewhere (a recovery copy) or that goes elsewhere. `Read<T>(id)` parses a file the same way. |
+
+A new file has the format's `NewFile(template, refs)`. A type that is made from a template asset (a scene) names it in `NewFileTemplate()`, and the manager reads it, since a format knows no sources.
+
 Assets are addressed by a path relative to `assets/`, or by `AssetID`, and load on first use with the loader's `Get`. A load that fails is logged once and gives null. A file's id lives in the `.meta` written next to it, so those belong in version control. An id is a random 128-bit GUID (UUID version 4), written in its canonical text form. An engine resource has no `.meta`, so its id is the version 5 UUID of its path in a fixed namespace (`kAssetPathNamespace`), and so is the id of a missing reference written as only a path.
 
 Where the type is known, ids carry it: `TextureID`, `MeshID`, `ShaderID`, `MaterialID` and `SceneID` are `TypedAssetID<TextureAsset>` and so on, each defined in its type's header, so a material's shader can't be given a texture, and ids of different types don't compare. Only the database makes one, after checking the type, with `As<T>(id)` or `Find<T>(path)`, as it answers every lookup (`GetInfo`, `FindId`, `List`, `GetFilePath` and the rest), which the manager has none of. One turns back into a plain `AssetID` by itself, which is what the selection, drag and drop and the removed assets use. `AssetLoader::Get(id)` gives what that type loads as, and `Get<T>(path)` is the shortcut for code that knows the path. `Find(id)` gives it only if it is loaded already, and never loads. A reference that is missing keeps the type it was read as, so it stays typed until its file is back. `AssetType` is the type's name as files write it, made with `AssetType::Of<T>()` and asked with `Is<T>()`, and a default one means none. Each type that loads keeps what it loaded in its own store, over `AssetStore<T>` (`engine/include/crimson/asset_manager/asset_store.hpp`), which holds the slots and the bookkeeping: `FileStore<T>` for a type whose files hold no data, and `DataStore<T>` for one that does (both in `asset_loader.hpp`). Every asset has a slot there, and the slot also keeps the data it is using (`Data`, for the types whose files hold data, which a loaded asset keeps for as long as it is loaded), the files it was made from with their times (`Files`, which is how a change on disk is noticed), and the assets it was made from (`Uses`).
 
-Everything else holds ids and looks them up when it uses them: components, undo snapshots and the renderer never keep a loaded asset or a copy of one. `Get` and `Find` return a `const LoadedAsset<T>*`, the same for every type, or null when the asset can't be had: an invalid or missing id, one of another type, or one that failed to load. It loads on demand, and the pointer stays where it is while the asset is reloaded or updated (the contents change in place), but is gone once the asset is removed, so keep the id and look up again each frame. A lookup on a loaded asset costs a scan of the registered types, one hash lookup by id and a check, with no file access, parsing, allocation or string hashing. `AssetDatabase::Version()` changes when assets are added, removed or renamed: what exists, for whatever caches something worked out from it, like the Assets panel's tree and the renderer's empty-slot materials. Loading, `Apply` and loading again leave it, so a cache built from a loaded asset checks that asset as well: the renderer works a mesh's empty slots out again when its slot names differ from the ones it cached, as after a reimport.
+Everything else holds ids and looks them up when it uses them: components, undo snapshots and the renderer never keep a loaded asset or a copy of one. `Get` and `Find` return a `const LoadedAsset<T>*`, the same for every type, or null when the asset can't be had: an invalid or missing id, one of another type, or one that failed to load. It loads on demand, and the pointer stays where it is while the asset is reloaded or updated (the contents change in place), but is gone once the asset is removed, so keep the id and look up again each frame. A lookup on a loaded asset costs a scan of the registered types, one hash lookup by id and a check, with no file access, parsing, allocation or string hashing. `AssetDatabase::Version()` changes when assets are added, removed or renamed: what exists, for whatever caches something worked out from it, like the Assets panel's tree. Loading, `Apply` and loading again leave it, so a cache built from a loaded asset has to check that asset as well.
 
 The manager and the loader have no method of their own for a type. What a type's files say, and how it is made and updated, belongs to the type:
 - Its struct, such as `MaterialAsset`, beside its importer in `importers/<type>_asset.hpp`, says what is specific to the type: its `Name` in files, what loading gives (`Loaded`), what the file holds (`Data`, such as `MaterialData` and `SceneData`, and `NoAssetData` for the others) and the types it is made from (`Uses`). `CompleteAssetType` checks that a struct has all of it.
@@ -277,7 +333,7 @@ The manager and the loader change what they have while running with these, which
 - `Refresh` looks at the folder again, and `Rename` and `Delete` change files.
 - The loader's `Read` gives what a file says, and the manager's `Save` writes data to it and `Create` makes a new file, from the data if given, or else the format's `NewFile`, both through the loader's `Write<T>`. The loader's `ReadSource` gives a file's bytes, for what has no data.
 - The loader's `GetData` gives what an asset is using right now, which edits may have made different from its file, and `Apply` shows other data on it. A material's color changes in place, and only a different shader makes a new material. `Apply` says which it was: `AssetUpdate::Updated` or `Replaced`.
-- `Reimport` stores new import settings in the asset's `.meta`, and has the loader load it again if it was loaded, from its file. That includes meshes: what draws one looks it up by id.
+- `Reimport` stores new import settings in the asset's `.meta`, has the loader load it again if it was loaded, from its file, and makes the companions its importer names that it hasn't made before. That includes meshes: what draws one looks it up by id.
 - The loader's `ReloadChanged` loads the assets again whose file, or a file they include, changed, for the types that ask for it. That is the shaders, which also remake the materials using them. It only looks at the assets that were loaded, so it does no work for the others. One that no longer loads keeps its last working version.
 
 A loaded asset knows what it was made from (`DataImporter::Uses`: a material's shader and textures, which the loader loads before it calls `Create`, so the importer only finds them with `ctx.Loader.Find`). That is how a reload or a removal reaches the assets using it, without the loader naming a type: they are updated first, in place if their importer can, or else made again from their data, so unsaved edits survive. Only then is the old version freed, so nothing uses a handle that is gone. Removing a texture leaves its materials with the engine's empty texture in its place, and removing a shader unloads the materials using it.
@@ -290,7 +346,7 @@ Shaders are the first to use it, as glslang and SPIRV-Tools take most of the tim
 
 A file moved along with its `.meta` keeps its id. Moving an asset while the engine runs also updates the `.mat` and `.scene` files that reference it, even if they only name its path. Such a reference (an unreadable or stale guid warns) is repaired in the file the first time the file is read, so it survives a move made while nothing is running. One whose path finds nothing is left as it was. A reference to an asset that isn't there, because its file is gone or was deleted, keeps its id and path: it is saved as it was, shows as missing in the Inspector, and works again once the file is back. Opening a scene that has any warns about how many. Anything that changes GPU resources has to run between frames, which is why panels queue these in `EditorContext::Deferred`.
 
-A mesh's material slots fill themselves in when it is drawn, and stay empty in the file: an empty slot uses `materials/<slot name>.mat` next to the mesh if that file exists, and the default material if not. For an `.obj`, the slot names are the material names in its `.mtl`. **Create Materials from .mtl**, on an `.obj` in the Assets panel (`slot_materials::Create`, in `slot_materials.hpp`), writes those files from the `.mtl` for the slots that have none, and never replaces one. Each is a material on `S_Lit`:
+Importing an `.obj` makes a material for each material in its `.mtl`: `materials/<material>.mat` next to the mesh, as the mesh's companions (see [Companion assets and defaults](#companion-assets-and-defaults)). Assigning the mesh to a renderer fills its slots with them, and the **Reimport** item in the Assets panel makes the ones a project didn't have, such as a material the `.mtl` gained. Each is a material on `S_Lit`:
 
 | `.mtl` | Material |
 |:-------|:---------|
@@ -308,6 +364,24 @@ Texture paths are relative to the `.mtl`, and one that isn't there is logged and
 `.mat` files can also set `"renderMode"` (`"opaque"`, `"transparent"` or `"cutout"`) and `"cull"` (`"back"`, `"front"` or `"none"`), which default to opaque and back. Transparent materials are alpha blended using the alpha the shader outputs, don't write depth, and draw after opaque ones in the order they were submitted. Cutout materials draw like opaque ones, but where the alpha is under the shader's `AlphaCutoff` there is nothing.
 
 The shadow passes and the selection outline's mask only need depth, so they draw each mesh with its own material in `ShaderVariant::Depth`: its shader's `VSMain` and, if it declares one, its `PSDepth`, drawn as opaque. That is how a cutout's holes, or a shader that moves vertices, show up in its shadow. `shader_compiler::Compile` puts `PSDepth` in `ShaderBinary::PixelDepth`. Each backend makes a depth version of every shader from it: on Vulkan a pipeline with `GraphicsPipelineInfo::Variant`, and on OpenGL a second program, with only the vertex stage where there is no `PSDepth`. The outline mask is the outlined meshes' depth, which `S_Outline` reads as covered where it is under 1.
+
+### Companion assets and defaults
+
+Importing some files makes other files, and assigning some assets to a field sets other fields. Both are one mechanism, used so far by meshes and renderers: importing an `.obj` makes the materials of its `.mtl`, and giving a renderer that mesh fills its material list with them once, instead of any lookup at draw time.
+
+**Companions** are made by the importer: `AssetImporterBase::Companions(source, loader)` returns a `CompanionFile` for each one: a `Name` (what the source calls it, such as the `.mtl` material's name), its `Type`, its `Path`, and a `Make()` that gives its text and the `UsedSettings` it needs on the assets it uses, as `SettingsPatch`es merged into those assets' import settings (a normal map needs sRGB off). It runs outside any load, so it can load: the `.mtl` materials skip values that are `S_Lit`'s defaults, which needs the shader. `Make` is only called for a file that will be written, so one that exists already costs no `.mtl` conversion. The settings belong to their companion, so they apply only when it is made.
+- **When:** the manager makes them, for the assets a scan gave a new id (`AssetScan::Added`, from the construction scan and from `Refresh`) and for the asset `Reimport` ran on. A project that already has its `.meta` files is not touched when it opens, as nothing in it is new.
+- **Where they are recorded:** in the source's `.meta`, as an optional `"companions": [ { "guid": ..., "name": ... } ]`, which is `AssetInfo::Companions` (`AssetInfo::Companion(name)` finds one) and is written by `AssetDatabase::SetCompanions`. It is not in `settings`, so editing those can't drop it, it is left out of a `.meta` that has none, and an older `.meta` reads as having made none. An entry that can't be read is skipped with a warning and doesn't cost the asset its id.
+- **Reimport rules:** a name that is recorded is never made again, so a deleted file stays deleted and an edited one is never overwritten, while a new name (the `.mtl` gained a material) is made. A file already at a companion's path is linked, not overwritten, if it is an asset of that type, which links the `materials/<material>.mat` files an earlier version of the editor made. A file there that isn't an asset, or is of another type, is left alone with a warning. Companions are linked by guid, so they can be moved and renamed. Engine meshes have none.
+
+**Defaults on assignment** are set by a field's `Assigned` hook (`FieldInfo::Assigned`, the `.Assigned` option of the builder). `AssignField` sets a field the way the editor does and then runs its hook, and the Inspector (`DrawComponentFields`) and `AssignAsset` (an asset dropped on an entity, or one it spawns from) both call it. Reading a scene, undo and `WriteComponent` don't, so the defaults are set once, when the user chooses, and the editor records the entity before the edit, which makes it undoable.
+- The mesh renderer's hook (`MeshDefaults`) sizes `MaterialAssets` to the mesh's slots and sets each to the mesh's companion of that name, replacing what was picked. A companion that was deleted, or isn't a material, leaves its slot empty. With no mesh, or one that fails to load, it leaves the list as it is, so clearing the field by mistake loses nothing.
+- The presets set the mesh directly and don't run it, which is fine as the engine's meshes have no companions.
+- Existing scenes with empty slots are not filled when they are read. That would be the old fallback under another name, and reading would depend on companions. Such a slot draws the default material until the mesh is assigned again.
+
+**What a slot draws** is the material chosen for it. An empty or absent entry draws `M_Default` and a material that is missing or fails to load draws `M_Missing`. There is no other fallback.
+
+One asset is one file and one `.meta`, and a companion is for something the user edits, so it is a real file. A model with parts that aren't edited (extra meshes, animations, skeletons, the textures embedded in a glTF or FBX) would become sub-assets instead, addressed by the parent's guid and a name, such as `{ "guid": ..., "sub": "Wheel" }`, and recorded in the `.meta` next to `"companions"`. Nothing builds them until an importer needs them, and nothing here blocks it.
 
 ### Engine assets
 
