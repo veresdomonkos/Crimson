@@ -1,6 +1,5 @@
 #pragma once
 #include <array>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -46,15 +45,19 @@ namespace crimson
     // only a path share it on purpose: the same path is the same asset.
     inline constexpr AssetID kAssetPathNamespace{ { 0x15, 0xe9, 0x77, 0x74, 0x22, 0xc0, 0x47, 0xd0, 0x83, 0x83, 0x61, 0xa4, 0x5b, 0xeb, 0x95, 0xb2 } };
 
-    // A type of asset, known by the name its files have. Only AssetType::Of makes one, from a type's struct, so the name
-    // is always the type's own and lives as long as the program. A default one is no type.
+    // Everything about one kind of asset, written once for each kind (asset_traits.hpp). It has no definition for other types.
+    template <typename T>
+    struct AssetTraits;
+
+    // A type of asset, known by the name its files have. Only AssetType::Of makes one, from a kind's traits, so the name
+    // is always the kind's own and lives as long as the program. A default one is no type.
     class AssetType
     {
     public:
         constexpr AssetType() = default;
 
         template <typename T>
-        [[nodiscard]] static constexpr AssetType Of() { return AssetType(T::Name); }
+        [[nodiscard]] static constexpr AssetType Of() { return AssetType(AssetTraits<T>::Name); }
 
         template <typename T>
         [[nodiscard]] constexpr bool Is() const { return *this == Of<T>(); }
@@ -71,20 +74,9 @@ namespace crimson
         std::string_view m_name;
     };
 
-    // What an asset's file says, for the types whose files hold nothing to edit
-    struct NoAssetData {};
-
-    // What an asset type's file says, as the type's struct names it
-    template <typename T>
-    using AssetData = typename T::Data;
-
-    // Whether the type's files hold data to read and write, which its format then parses
-    template <typename T>
-    concept HasAssetData = !std::same_as<AssetData<T>, NoAssetData>;
-
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
-    // Only AssetDatabase and ResolvedRefs make one from an AssetID, after checking the type. Forgetting the type is always fine.
-    // Being of the right type doesn't make it loadable: its file can still be broken.
+    // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type. Forgetting the type is always fine.
+    // Being of the right type doesn't make it importable: its file can still be broken.
     template <typename T>
     class TypedAssetID
     {
@@ -102,7 +94,7 @@ namespace crimson
         [[nodiscard]] std::string ToString() const { return m_id.ToString(); }
     private:
         friend class AssetDatabase;
-        friend class ResolvedRefs;
+        friend class AssetManager;
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;

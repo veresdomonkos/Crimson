@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -7,7 +8,9 @@
 
 #include <glm/glm.hpp>
 
+#include <crimson/asset_manager/asset_manager.hpp>
 #include <crimson/core/window.hpp>
+#include <crimson/gpu_assets/gpu_assets.hpp>
 #include <crimson/graphics/graphics_backend.hpp>
 #include <crimson/renderer/frame_recorder.hpp>
 
@@ -57,6 +60,23 @@ namespace crimson::tests
 
     // An uncompressed BMP. The pixels go from the top row down, the file stores them the other way around.
     [[nodiscard]] std::string MakeBmp(uint32_t width, uint32_t height, const std::vector<Rgb>& pixels);
+
+    // A project's assets, and their GPU copies on the backend, which a test draws with. What it gives is synced first, as a
+    // frame would, so it is the assets as they are now.
+    class ProjectAssets : public AssetManager
+    {
+    public:
+        explicit ProjectAssets(const std::filesystem::path& root);
+        ProjectAssets(GpuResourceManager& gpu, const std::filesystem::path& root);
+
+        // Null, or invalid, for what isn't there
+        [[nodiscard]] const GpuMesh* GetMesh(std::string_view path);
+        [[nodiscard]] MaterialHandle GetMaterial(std::string_view path);
+        [[nodiscard]] ShaderHandle GetShader(std::string_view path);
+        [[nodiscard]] TextureHandle GetTexture(std::string_view path);
+
+        GpuAssets Resources;
+    };
 
     // A color and depth target to render into and read back
     class OffscreenTarget

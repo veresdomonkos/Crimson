@@ -11,9 +11,9 @@ TEST_CASE("A material keeps what its shader has and drops the rest", "[asset ins
     shader.Properties[PropertyId("Color")] = {};
     shader.Textures[PropertyId("ColorMap")] = {};
 
-    MaterialData data;
+    Material data;
     data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
-    data.Properties["Glow"] = { 1.0f };
+    data.Properties["Glow"] = 1.0f;
     data.Textures["ColorMap"] = {};
     data.Textures["NormalMap"] = {};
 

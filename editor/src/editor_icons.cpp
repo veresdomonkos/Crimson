@@ -1,7 +1,7 @@
 #include "crimson_editor/editor_icons.hpp"
 
-#include <crimson/asset_manager/importers/texture_importer.hpp>
 #include <crimson/core/log.hpp>
+#include <crimson/gpu_assets/texture_upload.hpp>
 #include <crimson/renderer/resource_manager.hpp>
 
 #include "crimson_editor/editor_resources.hpp"
@@ -32,7 +32,14 @@ namespace crimson::editor
         TextureHandle texture;
 
         if (const EmbeddedFile* file = FindEmbeddedFile(GetEditorResources(), path))
-            texture = CreateTextureFromMemory(m_gpuResources, file->Data);
+        {
+            // Not sRGB and without mips, as the UI draws it as it is
+            if (std::optional<Texture> decoded = textures::Decode(file->Data))
+            {
+                decoded->Settings = { .Srgb = false, .GenerateMips = false };
+                texture = gpu_textures::Create(m_gpuResources, *decoded);
+            }
+        }
         else
             LOG_ERROR("[Editor] No embedded icon at '{}'", path);
 

@@ -1,5 +1,7 @@
 #pragma once
+#include <array>
 #include <cstdint>
+#include "crimson/core/enum_names.hpp"
 #include "glm/glm.hpp"
 
 namespace crimson
@@ -9,6 +11,12 @@ namespace crimson
         Directional = 0,
         Point       = 1,
         Spot        = 2
+    };
+
+    template <>
+    struct EnumNames<LightType>
+    {
+        static constexpr std::array<EnumName, 3> Values = { { { "directional", "Directional" }, { "point", "Point" }, { "spot", "Spot" } } };
     };
 
     struct GpuLight

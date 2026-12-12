@@ -4,14 +4,14 @@
 #include <array>
 #include <cassert>
 
-#include "crimson/asset_manager/asset_loader.hpp"
-#include "crimson/asset_manager/importers/material_asset.hpp"
+#include "crimson/asset_manager/asset_database.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/gpu_assets/gpu_assets.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
 {
-    SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetLoader& assets, ShadowAtlasSettings atlas)
+    SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, GpuAssets& assets, const AssetDatabase& database, ShadowAtlasSettings atlas)
         : m_resources(resources), m_assets(assets), m_atlas(atlas)
     {
         const RenderTargetInfo info{ .Width = atlas.AtlasSize, .Height = atlas.AtlasSize, .DepthFormat = TextureFormat::Depth32F };
@@ -20,9 +20,9 @@ namespace crimson
 
         renderer.SetShadowAtlas(m_shadowAtlas);
 
-        // The engine's own, so they are the same for as long as there are assets
-        m_defaultMaterial = engine_materials::Default(assets.Database());
-        m_missingMaterial = engine_materials::Missing(assets.Database());
+        // The engine's own, so it is the same for as long as there are assets
+        m_defaultMaterial = engine_materials::Default(database);
+        m_missingMaterial = engine_materials::Missing(database);
     }
 
     SceneRenderer::~SceneRenderer()
@@ -59,19 +59,25 @@ namespace crimson
     // setUp does what it needs. That runs inside a frame, which is safe as a handle that changed was made between frames,
     // so none in flight uses it.
     template <typename SetUp>
-    static MaterialHandle FollowMaterial(AssetLoader& assets, MaterialID id, MaterialHandle& setUp, SetUp&& setUpNew)
+    static MaterialHandle FollowMaterial(MaterialHandle found, MaterialHandle& setUp, SetUp&& setUpNew)
     {
-        const MaterialHandle* found = assets.Get(id);
         if (!found)
             return {};
 
-        if (*found != setUp)
+        if (found != setUp)
         {
-            setUp = *found;
-            setUpNew(*found);
+            setUp = found;
+            setUpNew(found);
         }
 
-        return *found;
+        return found;
+    }
+
+    MaterialHandle SceneRenderer::FindMaterial(MaterialID id) const
+    {
+        // What GpuAssets gives for a material that isn't there is the missing one, which is no material for these
+        const MaterialHandle handle = m_assets.Get(id);
+        return handle == m_assets.Get(m_missingMaterial) ? MaterialHandle::Invalid() : handle;
     }
 
     void SceneRenderer::SetUpToneMap(MaterialHandle material)
@@ -93,7 +99,7 @@ namespace crimson
     {
         m_toneMapMaterial = material;
 
-        const MaterialHandle* handle = m_assets.Get(material);
+        const MaterialHandle handle = FindMaterial(material);
         if (!handle)
             return;
 
@@ -101,8 +107,8 @@ namespace crimson
         m_hdrTarget = m_resources.CreateRenderTarget(info);
         m_hdrColor = m_resources.GetColorAttachment(m_hdrTarget, 0);
 
-        m_toneMapSetUp = *handle;
-        SetUpToneMap(*handle);
+        m_toneMapSetUp = handle;
+        SetUpToneMap(handle);
 
         CreateScreenTriangle();
     }
@@ -119,7 +125,7 @@ namespace crimson
         if (m_hdrTarget)
         {
             // On the handle it has now, which a new one would have been set up on
-            const MaterialHandle handle = FollowMaterial(m_assets, m_toneMapMaterial, m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
+            const MaterialHandle handle = FollowMaterial(FindMaterial(m_toneMapMaterial), m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
             if (handle)
                 ApplyToneMapping(handle);
         }
@@ -129,7 +135,7 @@ namespace crimson
     {
         m_outlineMaterial = outline;
 
-        const MaterialHandle* handle = m_assets.Get(outline);
+        const MaterialHandle handle = FindMaterial(outline);
         if (!handle)
             return;
 
@@ -138,8 +144,8 @@ namespace crimson
         m_outlineMaskTarget = m_resources.CreateRenderTarget(info);
         m_outlineMask = m_resources.GetDepthAttachment(m_outlineMaskTarget).value();
 
-        m_outlineSetUp = *handle;
-        m_resources.SetMaterialTexture(*handle, "OutlineMask", m_outlineMask);
+        m_outlineSetUp = handle;
+        m_resources.SetMaterialTexture(handle, "OutlineMask", m_outlineMask);
 
         CreateScreenTriangle();
     }
@@ -157,7 +163,7 @@ namespace crimson
                 .Type = component.Type,
                 .Position = glm::vec3(transform.World[3]),
                 .Direction = glm::normalize(glm::mat3(transform.World) * glm::vec3(0.0f, 0.0f, -1.0f)),
-                .Color = component.Color,
+                .Color = component.Color.Rgb,
                 .Intensity = component.Intensity,
                 .Range = component.Range,
                 .InnerConeAngle = glm::radians(component.InnerConeDegrees),
@@ -189,8 +195,8 @@ namespace crimson
                 continue;
 
             // Looked up every frame, so a mesh or material that was made again is the one drawn
-            const Mesh* mesh = m_assets.Get(renderer.MeshAsset);
-            if (!mesh || mesh->SubMeshes.empty())
+            const GpuMesh& mesh = m_assets.Get(renderer.MeshAsset);
+            if (mesh.SubMeshes.empty())
                 continue;
 
             bool isOutlined = false;
@@ -205,20 +211,15 @@ namespace crimson
 
             const auto first = static_cast<uint32_t>(m_materials.size());
 
-            for (size_t slot = 0; slot < mesh->MaterialSlots.size(); ++slot)
+            for (size_t slot = 0; slot < mesh.MaterialSlots.size(); ++slot)
             {
                 const MaterialID chosen = slot < renderer.MaterialAssets.size() ? renderer.MaterialAssets[slot] : MaterialID{};
-                const MaterialID id = chosen ? chosen : m_defaultMaterial;
 
-                // One that isn't there or doesn't load is drawn as the missing material, to be seen, so no pass leaves it out
-                const MaterialHandle* material = m_assets.Get(id);
-                if (!material)
-                    material = m_assets.Get(m_missingMaterial);
-
-                m_materials.push_back(material ? *material : MaterialHandle::Invalid());
+                // One that isn't there or doesn't import is drawn as the missing material, to be seen, so no pass leaves it out
+                m_materials.push_back(chosen ? m_assets.Get(chosen) : m_assets.Get(m_defaultMaterial));
             }
 
-            m_drawables.push_back({ mesh, first, static_cast<uint32_t>(m_materials.size()) - first, frame.AddObject(transform.World), renderer.CastsShadows, isOutlined });
+            m_drawables.push_back({ &mesh, first, static_cast<uint32_t>(m_materials.size()) - first, frame.AddObject(transform.World), renderer.CastsShadows, isOutlined });
         }
 
         RecordShadows(frame);
@@ -253,7 +254,7 @@ namespace crimson
                 .Viewport = mainPass.Viewport,
                 .Reads = { m_hdrColor }
             };
-            const MaterialHandle toneMap = FollowMaterial(m_assets, m_toneMapMaterial, m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
+            const MaterialHandle toneMap = FollowMaterial(FindMaterial(m_toneMapMaterial), m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
             frame.AddPass(toneMapInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, toneMap });
         }
 
@@ -261,7 +262,7 @@ namespace crimson
         if (anyOutlined)
         {
             const PassInfo outlineInfo{ .Name = "Outline", .Target = mainPass.Target, .Viewport = mainPass.Viewport, .Reads = { m_outlineMask } };
-            const MaterialHandle outline = FollowMaterial(m_assets, m_outlineMaterial, m_outlineSetUp, [this](MaterialHandle made) { m_resources.SetMaterialTexture(made, "OutlineMask", m_outlineMask); });
+            const MaterialHandle outline = FollowMaterial(FindMaterial(m_outlineMaterial), m_outlineSetUp, [this](MaterialHandle made) { m_resources.SetMaterialTexture(made, "OutlineMask", m_outlineMask); });
             frame.AddPass(outlineInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, outline });
         }
     }

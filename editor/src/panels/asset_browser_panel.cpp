@@ -49,7 +49,7 @@ namespace crimson::editor
     // isn't meant to be changed by hand.
     static bool OpensOutside(AssetType type)
     {
-        return type.Is<ShaderAsset>() || type.Is<TextureAsset>() || type.Is<MeshAsset>();
+        return type.Is<Shader>() || type.Is<Texture>() || type.Is<Mesh>();
     }
 
     void AssetBrowserPanel::Rebuild()
@@ -233,7 +233,7 @@ namespace crimson::editor
     {
         const AssetDatabase& assets = m_context.Session.GetAssets().Database();
 
-        for (const AssetType type : { AssetType::Of<MaterialAsset>(), AssetType::Of<MeshAsset>(), AssetType::Of<ShaderAsset>(), AssetType::Of<TextureAsset>(), AssetType::Of<SceneAsset>() })
+        for (const AssetType type : { AssetType::Of<Material>(), AssetType::Of<Mesh>(), AssetType::Of<Shader>(), AssetType::Of<Texture>(), AssetType::Of<Scene>() })
         {
             if (const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type, look))
                 MoveAssetToFolder(dropped, folder);
@@ -397,7 +397,7 @@ namespace crimson::editor
 
         const auto openOutside = [&]
         {
-            if (item.Type.Is<ShaderAsset>() && m_context.OpenCodeFile)
+            if (item.Type.Is<Shader>() && m_context.OpenCodeFile)
                 m_context.OpenCodeFile(file);
             else
                 shell::OpenInDefaultApp(file);
@@ -405,7 +405,7 @@ namespace crimson::editor
 
         if (ui::item::DoubleClicked())
         {
-            if (const SceneID scene = m_context.Session.GetAssets().Database().As<SceneAsset>(item.Id))
+            if (const SceneID scene = m_context.Session.GetAssets().Database().As<Scene>(item.Id))
                 m_context.Session.OpenScene(scene);
             else if (editedOutside && !file.empty())
                 openOutside();
@@ -418,12 +418,12 @@ namespace crimson::editor
 
         // Only pictures that are on screen get loaded
         TextureHandle picture;
-        if (item.Type.Is<TextureAsset>() && ui::item::Visible())
-            picture = m_context.Thumbnails.Get(m_context.Session.GetAssets().Database().As<TextureAsset>(item.Id));
+        if (item.Type.Is<Texture>() && ui::item::Visible())
+            picture = m_context.Thumbnails.Get(m_context.Session.GetAssets().Database().As<Texture>(item.Id));
 
         DrawAssetPicture(painter, tile.Icon, item.Type, picture);
 
-        const bool dirty = m_context.Session.GetAssetEdits().IsDirty(item.Id);
+        const bool dirty = m_context.Session.GetAssets().IsUnsaved(item.Id);
         const std::string name = dirty ? "* " + item.Name : item.Name;
         painter.ClippedText(tile.LabelPosition, tile.LabelWidth, name, item.ReadOnly ? ui::theme::TextMuted : ui::theme::Text);
 
@@ -452,17 +452,13 @@ namespace crimson::editor
 
         explainIfBuiltIn();
 
-        // Imports it again from its file, so what its file gained since shows, such as a material in an .mtl
-        // A material or scene is its own file, so only what is imported from another one can be imported again
-        const bool imported = !item.ReadOnly && !m_context.Session.GetAssets().Formats().Find(item.Type)->HoldsData();
-
-        if (ui::MenuItem("Reimport", {}, imported))
+        // Imports it again from its file, so what its file gained since shows, such as a material in an .mtl, and what
+        // was edited and not saved is given up
+        if (ui::MenuItem("Reimport", {}, !item.ReadOnly))
             m_context.Reimport(item.Id);
 
         if (item.ReadOnly)
             ui::Tooltip("Built into the editor, so there is nothing to import again");
-        else if (!imported)
-            ui::Tooltip("A material or scene is its own file, so there is nothing to import. Save keeps its edits.");
         else
             ui::Tooltip("Imports it again from its file, and makes companions it didn't have, like a material the .mtl gained");
 
@@ -664,7 +660,8 @@ namespace crimson::editor
             case Dialog::NewMaterial:
                 refreshAfter([this, path = JoinToCurrent(name + ".mat")]
                 {
-                    if (const AssetID id = m_context.Session.GetAssets().Create<MaterialAsset>(path))
+                    AssetManager& assets = m_context.Session.GetAssets();
+                    if (const AssetID id = assets.Create<Material>(path, materials::New(assets.Database())))
                         m_context.Session.SelectAsset(id);
                 });
                 break;
@@ -672,7 +669,10 @@ namespace crimson::editor
             case Dialog::NewScene:
                 refreshAfter([this, path = JoinToCurrent(name + ".scene")]
                 {
-                    if (const AssetID id = m_context.Session.GetAssets().Create<SceneAsset>(path))
+                    AssetManager& assets = m_context.Session.GetAssets();
+                    const std::optional<Scene> scene = scene_files::New(assets);
+
+                    if (const AssetID id = scene ? assets.Create<Scene>(path, *scene) : SceneID{})
                         m_context.Session.SelectAsset(id);
                 });
                 break;
@@ -680,7 +680,7 @@ namespace crimson::editor
             case Dialog::NewShader:
                 refreshAfter([this, path = JoinToCurrent(name + ".hlsl")]
                 {
-                    if (const AssetID id = m_context.Session.GetAssets().Create<ShaderAsset>(path))
+                    if (const AssetID id = m_context.Session.GetAssets().CreateFile<Shader>(path, shaders::kNewSource))
                         m_context.Session.SelectAsset(id);
                 });
                 break;

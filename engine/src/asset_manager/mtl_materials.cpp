@@ -6,7 +6,8 @@
 #include <fstream>
 #include <sstream>
 
-#include "crimson/asset_manager/asset_loader.hpp"
+#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 
 namespace fs = std::filesystem;
@@ -18,14 +19,15 @@ namespace crimson
     bool MaterialFolderReader::operator()(const std::string& matId, std::vector<tinyobj::material_t>* materials,
                                           std::map<std::string, int>* matMap, std::string* warn, std::string* err)
     {
-        std::ifstream file(m_folder / fs::path(matId));
-        if (!file)
+        const std::optional<std::string> text = m_reader(m_folder / fs::path(matId));
+        if (!text)
         {
             if (warn)
                 *warn += "Material file '" + matId + "' not found\n";
             return false;
         }
 
+        std::istringstream file(*text);
         tinyobj::LoadMtl(matMap, materials, &file, warn, err);
         return true;
     }
@@ -41,7 +43,7 @@ namespace crimson
             return materials;
         }
 
-        MaterialFolderReader reader(objFile.parent_path());
+        MaterialFolderReader reader(objFile.parent_path(), [](const fs::path& file) { return ReadFile(file); });
         std::map<std::string, int> names;
         std::string warning, error;
 
@@ -66,26 +68,28 @@ namespace crimson
         return materials;
     }
 
-    MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetLoader& assets)
+    MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetManager& assets)
     {
         MtlMaterial result;
-        MaterialData& data = result.Data;
+        Material& data = result.Data;
 
-        data.Shader = assets.Database().Find<ShaderAsset>(kLitShaderPath);
+        data.Shader = assets.Database().Find<Shader>(kLitShaderPath);
+
+        // To know what the shader starts its properties at
+        assets.Load(data.Shader);
 
         // A value at the shader's own default isn't written, as the Inspector does
-        const ShaderHandle* loadedShader = assets.Get(data.Shader);
-        const ShaderHandle shader = loadedShader ? *loadedShader : ShaderHandle::Invalid();
+        const Shader* shader = assets.Find(data.Shader);
         const auto set = [&](const std::string& name, std::vector<float> values)
         {
             if (shader)
             {
-                const auto& properties = assets.GetShaderInterface(shader).Properties;
+                const auto& properties = shader->Interface.Properties;
                 if (const auto it = properties.find(PropertyId(name)); it != properties.end() && it->second.Default == values)
                     return;
             }
 
-            data.Properties[name] = std::move(values);
+            data.Properties[name] = MaterialPropertyValue{ std::move(values) };
         };
 
         const auto texture = [&](std::string name) -> TextureID
@@ -96,7 +100,7 @@ namespace crimson
             std::ranges::replace(name, '\\', '/');
             const std::string path = fs::path(std::string(meshFolder) + name).lexically_normal().generic_string();
 
-            const TextureID id = assets.Database().Find<TextureAsset>(path);
+            const TextureID id = assets.Database().Find<Texture>(path);
             if (!id)
                 LOG_WARN("[Assets] '{}': texture '{}' not found", mtl.name, path);
 

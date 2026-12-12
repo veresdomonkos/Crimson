@@ -3,6 +3,7 @@
 #include <memory>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/gpu_assets/gpu_assets.hpp>
 #include <crimson/project/project.hpp>
 #include <crimson/scene/scene_renderer.hpp>
 
@@ -38,6 +39,7 @@ namespace crimson::editor
         [[nodiscard]] EditorContext& GetContext() { return m_context; }
         [[nodiscard]] SceneView& GetSceneView() { return m_sceneView; }
         [[nodiscard]] ProjectSession& GetSession() { return m_session; }
+        [[nodiscard]] const GpuAssets& GetGpuAssets() const { return m_gpuAssets; }
         [[nodiscard]] ui::Workspace& GetWorkspace() { return m_workspace; }
     private:
         // --- Setup called from constructor ---
@@ -68,6 +70,7 @@ namespace crimson::editor
         // Declared so that whatever uses something is destroyed before it
         EditorServices& m_services;
         ProjectSession m_session;
+        GpuAssets m_gpuAssets;
         std::unique_ptr<AssetThumbnails> m_assetThumbnails;
 
         PerspectiveCamera m_camera;

@@ -1,10 +1,9 @@
 #include "crimson_editor/recovery_files.hpp"
 
-#include <fstream>
-#include <iterator>
 #include <system_error>
 #include <utility>
 
+#include <crimson/core/file_read.hpp>
 #include <crimson/core/file_write.hpp>
 #include <crimson/core/log.hpp>
 
@@ -63,10 +62,7 @@ namespace crimson::editor
         std::unique_lock lock(m_mutex);
         WaitFor(lock, name);
 
-        std::ifstream stream(m_folder / name, std::ios::binary);
-        if (!stream)
-            return std::nullopt;
-        return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+        return ReadFile(m_folder / name);
     }
 
     void RecoveryFiles::Work()

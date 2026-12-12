@@ -1,8 +1,7 @@
 #include <algorithm>
 #include <string>
 
-#include "crimson/asset_manager/asset_loader.hpp"
-#include "crimson/asset_manager/importers/material_asset.hpp"
+#include "crimson/asset_manager/asset_manager.hpp"
 #include "crimson/scene/component_builder.hpp"
 
 namespace crimson
@@ -12,32 +11,32 @@ namespace crimson
         // The smallest distance the far clip keeps beyond the near one
         constexpr float kMinClipGap = 0.01f;
 
-        // One item per slot of the renderer's mesh, named after the slot, whose empty entry draws the default material.
+        // One entry per slot of the renderer's mesh, named after the slot, whose empty entry draws the default material.
         // Without a mesh, one per entry it holds.
-        std::vector<AssetListItem> MaterialSlots(const MeshRendererComponent& renderer, AssetLoader& assets)
+        std::vector<ListEntry<MaterialID>> MaterialSlots(const MeshRendererComponent& renderer, const AssetManager& assets)
         {
-            std::vector<AssetListItem> items;
+            std::vector<ListEntry<MaterialID>> entries;
 
-            if (const Mesh* mesh = assets.Get(renderer.MeshAsset))
+            if (const Mesh* mesh = assets.Find(renderer.MeshAsset))
             {
                 for (const std::string& slot : mesh->MaterialSlots)
-                    items.push_back({ slot, engine_materials::Default(assets.Database()) });
+                    entries.push_back({ slot, engine_materials::Default(assets.Database()) });
             }
             else
             {
                 for (size_t index = 0; index < renderer.MaterialAssets.size(); ++index)
-                    items.push_back({ "Material " + std::to_string(index), engine_materials::Default(assets.Database()) });
+                    entries.push_back({ "Material " + std::to_string(index), engine_materials::Default(assets.Database()) });
             }
 
-            return items;
+            return entries;
         }
 
         // Gives each slot of a newly assigned mesh the material its import made for it, replacing what was picked. A slot
         // whose companion is gone stays empty. With no mesh, or one that doesn't load, the list is left as it is, so a
         // mistaken clear loses nothing.
-        void MeshDefaults(MeshRendererComponent& renderer, AssetLoader& assets)
+        void MeshDefaults(MeshRendererComponent& renderer, const AssetManager& assets)
         {
-            const Mesh* mesh = assets.Get(renderer.MeshAsset);
+            const Mesh* mesh = assets.Find(renderer.MeshAsset);
             if (!mesh)
                 return;
 
@@ -49,7 +48,7 @@ namespace crimson
                 // One that was deleted is still recorded, and still a typed id for a reference to keep, but isn't there to use
                 const AssetID companion = info->Companion(mesh->MaterialSlots[slot]);
                 if (assets.Database().GetInfo(companion))
-                    renderer.MaterialAssets[slot] = assets.Database().As<MaterialAsset>(companion);
+                    renderer.MaterialAssets[slot] = assets.Database().As<Material>(companion);
             }
         }
 
@@ -77,7 +76,7 @@ namespace crimson
             .Icon("move-3d")
             .Field("position", "Position", &TransformComponent::Position, { .Speed = 0.05f })
             .Field("rotation", "Rotation", &TransformComponent::RotationDegrees, { .Speed = 0.5f })
-            .Field("scale", "Scale", &TransformComponent::Scale, { .UniformToggle = true });
+            .Field("scale", "Scale", &TransformComponent::Scale, { .Uniform = true });
 
         const auto hasRange = [](const LightComponent& light) { return light.Type != LightType::Directional; };
         const auto isSpot = [](const LightComponent& light) { return light.Type == LightType::Spot; };
@@ -94,12 +93,12 @@ namespace crimson
 
                 return {};
             })
-            .Enum("type", "Type", &LightComponent::Type, { { "directional", "Directional" }, { "point", "Point" }, { "spot", "Spot" } })
-            .Color("color", "Color", &LightComponent::Color)
+            .Field("type", "Type", &LightComponent::Type)
+            .Field("color", "Color", &LightComponent::Color)
             .Field("intensity", "Intensity", &LightComponent::Intensity, { .Range = std::pair(0.0f, 1000.0f) })
-            .Field("range", "Range", &LightComponent::Range, { .Range = std::pair(0.01f, 10000.0f), .Speed = 0.05f, .VisibleIf = hasRange })
-            .Field("outerCone", "Outer Cone", &LightComponent::OuterConeDegrees, { .Range = std::pair(1.0f, 89.0f), .Speed = 0.25f, .VisibleIf = isSpot })
-            .Field("innerCone", "Inner Cone", &LightComponent::InnerConeDegrees, { .Range = std::pair(0.0f, 89.0f), .Speed = 0.25f, .VisibleIf = isSpot })
+            .Field("range", "Range", &LightComponent::Range, { .Range = std::pair(0.01f, 10000.0f), .Speed = 0.05f }, { .VisibleIf = hasRange })
+            .Field("outerCone", "Outer Cone", &LightComponent::OuterConeDegrees, { .Range = std::pair(1.0f, 89.0f), .Speed = 0.25f }, { .VisibleIf = isSpot })
+            .Field("innerCone", "Inner Cone", &LightComponent::InnerConeDegrees, { .Range = std::pair(0.0f, 89.0f), .Speed = 0.25f }, { .VisibleIf = isSpot })
             .Field("castsShadow", "Casts Shadow", &LightComponent::CastsShadow)
             .Constrain([](LightComponent& light) { light.InnerConeDegrees = std::min(light.InnerConeDegrees, light.OuterConeDegrees); })
             .Preset("Light", "Directional", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Directional; })
@@ -111,9 +110,9 @@ namespace crimson
 
         registry.Register<CameraComponent>("camera", "Camera")
             .Icon("video")
-            .Enum("projection", "Projection", &CameraComponent::Projection, { { "perspective", "Perspective" }, { "orthographic", "Orthographic" } })
-            .Field("fov", "Field of View", &CameraComponent::FieldOfViewDegrees, { .Range = std::pair(1.0f, 179.0f), .Speed = 0.25f, .VisibleIf = isPerspective })
-            .Field("orthographicSize", "Size", &CameraComponent::OrthographicSize, { .Range = std::pair(0.001f, 100000.0f), .Speed = 0.05f, .VisibleIf = isOrthographic })
+            .Field("projection", "Projection", &CameraComponent::Projection)
+            .Field("fov", "Field of View", &CameraComponent::FieldOfViewDegrees, { .Range = std::pair(1.0f, 179.0f), .Speed = 0.25f }, { .VisibleIf = isPerspective })
+            .Field("orthographicSize", "Size", &CameraComponent::OrthographicSize, { .Range = std::pair(0.001f, 100000.0f), .Speed = 0.05f }, { .VisibleIf = isOrthographic })
             .Field("near", "Near Clip", &CameraComponent::NearClip, { .Range = std::pair(0.001f, 10000.0f), .Speed = 0.01f })
             .Field("far", "Far Clip", &CameraComponent::FarClip, { .Range = std::pair(0.01f, 100000.0f), .Speed = 1.0f })
             .Constrain([](CameraComponent& camera) { camera.FarClip = std::max(camera.FarClip, camera.NearClip + kMinClipGap); })
@@ -121,15 +120,16 @@ namespace crimson
 
         auto meshRenderer = registry.Register<MeshRendererComponent>("meshRenderer", "Mesh Renderer");
         meshRenderer.Icon("box")
-            .Asset("mesh", "Mesh", &MeshRendererComponent::MeshAsset, { .SpawnsFrom = true, .Assigned = MeshDefaults })
-            .AssetList("materials", "Materials", &MeshRendererComponent::MaterialAssets, { .Items = MaterialSlots, .DropTarget = true })
-            .Field("castsShadows", "Casts Shadows", &MeshRendererComponent::CastsShadows);
+            .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset, { .SpawnsFrom = true })
+            .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets, { .Element = { .DropTarget = true }, .Entries = MaterialSlots })
+            .Field("castsShadows", "Casts Shadows", &MeshRendererComponent::CastsShadows)
+            .WhenAssigned(&MeshRendererComponent::MeshAsset, MeshDefaults);
 
         for (const BuiltInMesh& mesh : kBuiltInMeshes)
         {
             meshRenderer.Preset("3D Object", mesh.Name, [path = mesh.Path](MeshRendererComponent& renderer, const AssetDatabase& assets)
             {
-                renderer.MeshAsset = assets.Find<MeshAsset>(path);
+                renderer.MeshAsset = assets.Find<Mesh>(path);
             });
         }
     }

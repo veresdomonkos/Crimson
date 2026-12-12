@@ -6,17 +6,20 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
-#include <crimson/asset_manager/importers/shader_asset.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/shader.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
 
 #include <crimson/scene/scene_renderer.hpp>
 
 #include "gpu/gpu_test.hpp"
+#include "support/asset_loading.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
+using crimson::tests::LoadAll;
+using crimson::tests::SaveDocument;
 using namespace crimson::tests;
 
 namespace
@@ -77,16 +80,16 @@ float4 PSMain(VertexOutput input) : SV_Target
     }
 
     // Lit materials sample the shadow atlas, which comes from a scene renderer
-    SceneRenderer MakeSceneRenderer(AssetManager& assets)
+    SceneRenderer MakeSceneRenderer(ProjectAssets& assets)
     {
-        return { *Gpu().GPUResources, *Gpu().Renderer, assets.Loader(), ShadowAtlasSettings{ .AtlasSize = 256, .TileSize = 256 } };
+        return { *Gpu().GPUResources, *Gpu().Renderer, assets.Resources, assets.Database(), ShadowAtlasSettings{ .AtlasSize = 256, .TileSize = 256 } };
     }
 
     struct Fixture
     {
         TempFolder Project;
         OffscreenTarget Target{ kSize, kSize };
-        AssetManager SceneAssets{ *Gpu().GPUResources, Project.Path() }; // for the scene renderer, which only gives the shadow atlas here
+        ProjectAssets SceneAssets{ Project.Path() }; // for the scene renderer, which only gives the shadow atlas here
         SceneRenderer Shadows = MakeSceneRenderer(SceneAssets);
 
         // Full ambient light, so a lit material shows exactly what it is
@@ -100,10 +103,10 @@ float4 PSMain(VertexOutput input) : SV_Target
             Project.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 0, 0, 1] } })");
         }
 
-        Image Draw(AssetManager& assets, const OffscreenTarget& target, const char* material = "mine.mat")
+        Image Draw(ProjectAssets& assets, const OffscreenTarget& target, const char* material = "mine.mat")
         {
-            const Mesh* mesh = assets.Loader().Get<MeshAsset>("quad.obj");
-            const MaterialHandle handle = *assets.Loader().Get<MaterialAsset>(material);
+            const GpuMesh* mesh = assets.GetMesh("quad.obj");
+            const MaterialHandle handle = assets.GetMaterial(material);
             REQUIRE(mesh);
             REQUIRE(handle);
 
@@ -119,18 +122,18 @@ float4 PSMain(VertexOutput input) : SV_Target
 
 TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset editing]")
 {
-    AssetManager assets(*Gpu().GPUResources, Project.Path());
-    const MaterialID id = assets.Database().Find<MaterialAsset>("mine.mat");
+    ProjectAssets assets(Project.Path());
+    const MaterialID id = assets.Database().Find<Material>("mine.mat");
 
     REQUIRE(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(255, 0, 0), kLitTolerance));
 
-    MaterialData data = *assets.Loader().GetData(id);
+    Material data = assets.Get(id);
 
     SECTION("A property")
     {
         data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
 
-        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
+        assets.Edit(id) = data;
         CHECK(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
     }
 
@@ -138,13 +141,13 @@ TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset 
     {
         Project.Write("away.obj", "v -1 1 0.5\nv 1 1 0.5\nv 1 -1 0.5\nv -1 -1 0.5\nvn 0 0 1\nf 1//1 2//1 3//1 4//1\n");
         assets.Refresh();
-
+        LoadAll(assets);
         const auto drawAway = [&]
         {
-            const Mesh* mesh = assets.Loader().Get<MeshAsset>("away.obj");
+            const GpuMesh* mesh = assets.GetMesh("away.obj");
             REQUIRE(mesh);
 
-            const MaterialHandle handle = *assets.Loader().Get(id);
+            const MaterialHandle handle = assets.GetMaterial("mine.mat");
             const PassInfo pass{ .Target = Target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth }, .View = { .CameraPosition = glm::vec3(0.0f, 0.0f, 2.0f) } };
 
             RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(pass).DrawMesh(*mesh, {}, {}, { .MaterialOverride = handle }); }, Lighting);
@@ -155,11 +158,11 @@ TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset 
         const glm::ivec4 noCulling = drawAway();
 
         data.Settings.Cull = CullMode::Back;
-        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
+        assets.Edit(id) = data;
         const glm::ivec4 backCulling = drawAway();
 
         data.Settings.Cull = CullMode::Front;
-        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
+        assets.Edit(id) = data;
         const glm::ivec4 frontCulling = drawAway();
 
         CHECK(IsNear(noCulling, glm::ivec3(255, 0, 0), kLitTolerance));
@@ -176,23 +179,21 @@ float4 VSMain(float3 position : POSITION) : SV_Position { return mul(GetView().V
 float4 PSMain() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
 )");
         assets.Refresh();
-
-        data.Shader = assets.Database().Find<ShaderAsset>("green.hlsl");
+        LoadAll(assets);
+        data.Shader = assets.Database().Find<Shader>("green.hlsl");
         data.Properties.clear();
 
-        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Replaced);
+        assets.Edit(id) = data;
         CHECK(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
     }
 
     SECTION("Reverting to the file brings it back")
     {
         data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
-        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
+        assets.Edit(id) = data;
         REQUIRE(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
 
-        const auto saved = assets.Loader().Read(id);
-        REQUIRE(saved);
-        REQUIRE(assets.Loader().Apply(id, *saved) == AssetUpdate::Updated);
+        REQUIRE(assets.Revert(id));
         CHECK(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(255, 0, 0), kLitTolerance));
     }
 }
@@ -202,28 +203,28 @@ TEST_CASE_METHOD(Fixture, "A material's color map multiplies its color", "[asset
     Project.Write("blue.bmp", MakeBmp(1, 1, { Rgb{ 0, 0, 255 } }));
     Project.Write("white.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 1, 1, 1] } })");
 
-    AssetManager assets(*Gpu().GPUResources, Project.Path());
-    const MaterialID id = assets.Database().Find<MaterialAsset>("white.mat");
+    ProjectAssets assets(Project.Path());
+    const MaterialID id = assets.Database().Find<Material>("white.mat");
 
     REQUIRE(IsNear(Draw(assets, Target, "white.mat").AtClip(0.0f, 0.0f), glm::ivec3(255, 255, 255), kLitTolerance));
 
-    MaterialData data = *assets.Loader().GetData(id);
-    data.Textures["ColorMap"] = assets.Database().Find<TextureAsset>("blue.bmp");
-    REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
+    Material data = assets.Get(id);
+    data.Textures["ColorMap"] = assets.Database().Find<Texture>("blue.bmp");
+    assets.Edit(id) = data;
 
     CHECK(IsNear(Draw(assets, Target, "white.mat").AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255), kLitTolerance));
 
     SECTION("Clearing it goes back to white")
     {
         data.Textures.clear();
-        REQUIRE(assets.Loader().Apply(id, data) == AssetUpdate::Updated);
+        assets.Edit(id) = data;
 
         CHECK(IsNear(Draw(assets, Target, "white.mat").AtClip(0.0f, 0.0f), glm::ivec3(255, 255, 255), kLitTolerance));
     }
 
     SECTION("Deleting the texture goes back to white too")
     {
-        REQUIRE(assets.Delete(assets.Database().Find<TextureAsset>("blue.bmp")));
+        REQUIRE(assets.Delete(assets.Database().Find<Texture>("blue.bmp")));
 
         CHECK(IsNear(Draw(assets, Target, "white.mat").AtClip(0.0f, 0.0f), glm::ivec3(255, 255, 255), kLitTolerance));
     }
@@ -239,16 +240,16 @@ TEST_CASE("Mipmaps keep a shrunken texture from flickering", "[asset editing]")
     // A size that doesn't divide the texture evenly, so without mips the samples land on different mixes of the two colors
     const OffscreenTarget target(37, 37);
 
-    AssetManager assets(*Gpu().GPUResources, project.Path());
+    ProjectAssets assets(project.Path());
     const SceneRenderer shadows = MakeSceneRenderer(assets);
-    const TextureID texture = assets.Database().Find<TextureAsset>("checker.bmp");
+    const TextureID texture = assets.Database().Find<Texture>("checker.bmp");
     FrameLighting lighting;
     lighting.AmbientColor = glm::vec3(1.0f);
 
     const auto spread = [&]
     {
-        const Mesh* mesh = assets.Loader().Get<MeshAsset>("quad.obj");
-        const MaterialHandle material = *assets.Loader().Get<MaterialAsset>("mine.mat");
+        const GpuMesh* mesh = assets.GetMesh("quad.obj");
+        const MaterialHandle material = assets.GetMaterial("mine.mat");
         REQUIRE(mesh);
         REQUIRE(material);
 
@@ -271,14 +272,14 @@ TEST_CASE("Mipmaps keep a shrunken texture from flickering", "[asset editing]")
         return highest - lowest;
     };
 
-    nlohmann::json settings = assets.Database().GetInfo(texture)->Settings;
+    TextureSettings settings = assets.StoredDocument(texture);
 
-    settings["generateMips"] = false;
-    REQUIRE(assets.Reimport(texture, settings));
+    settings.GenerateMips = false;
+    REQUIRE(SaveDocument(assets, texture, settings));
     const int withoutMips = spread();
 
-    settings["generateMips"] = true;
-    REQUIRE(assets.Reimport(texture, settings));
+    settings.GenerateMips = true;
+    REQUIRE(SaveDocument(assets, texture, settings));
     const int withMips = spread();
 
     CAPTURE(withoutMips, withMips);
@@ -291,18 +292,18 @@ TEST_CASE_METHOD(Fixture, "Flip Y turns the picture upside down", "[asset editin
     Project.Write("rows.bmp", MakeBmp(1, 2, { Rgb{ 255, 0, 0 }, Rgb{ 0, 0, 255 } }));
     Project.Write("rows.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "rows.bmp" } })");
 
-    AssetManager assets(*Gpu().GPUResources, Project.Path());
-    const TextureID texture = assets.Database().Find<TextureAsset>("rows.bmp");
+    ProjectAssets assets(Project.Path());
+    const TextureID texture = assets.Database().Find<Texture>("rows.bmp");
 
-    nlohmann::json settings = assets.Database().GetInfo(texture)->Settings;
-    settings["generateMips"] = false;
+    TextureSettings settings = assets.StoredDocument(texture);
+    settings.GenerateMips = false;
 
-    settings["flipY"] = false;
-    REQUIRE(assets.Reimport(texture, settings));
+    settings.FlipY = false;
+    REQUIRE(SaveDocument(assets, texture, settings));
     const Image normal = Draw(assets, Target, "rows.mat");
 
-    settings["flipY"] = true;
-    REQUIRE(assets.Reimport(texture, settings));
+    settings.FlipY = true;
+    REQUIRE(SaveDocument(assets, texture, settings));
     const Image flipped = Draw(assets, Target, "rows.mat");
 
     const glm::ivec4 topBefore = normal.AtClip(0.0f, 0.9f);
@@ -321,15 +322,33 @@ TEST_CASE_METHOD(Fixture, "An sRGB texture is decoded to linear when sampled", "
     Project.Write("unlit.hlsl", kUnlitShader);
     Project.Write("unlit.mat", R"({ "shader": "unlit.hlsl", "cull": "none", "textures": { "Picture": "gray.bmp" } })");
 
-    AssetManager assets(*Gpu().GPUResources, Project.Path());
+    ProjectAssets assets(Project.Path());
 
     CHECK(IsNear(Draw(assets, Target, "unlit.mat").AtClip(0.0f, 0.0f), glm::ivec3(127, 127, 127), 2));
 
     SECTION("Not when it is turned off")
     {
-        REQUIRE(assets.Reimport(assets.Database().Find<TextureAsset>("gray.bmp"), { { "srgb", false } }));
+        REQUIRE(SaveDocument(assets, assets.Database().Find<Texture>("gray.bmp"), TextureSettings{ .Srgb = false }));
         CHECK(IsNear(Draw(assets, Target, "unlit.mat").AtClip(0.0f, 0.0f), glm::ivec3(188, 188, 188), 2));
     }
+
+    Gpu().Device->WaitIdle();
+}
+
+TEST_CASE_METHOD(Fixture, "Importing a texture again with new pixels changes what a quad using it shows", "[asset editing]")
+{
+    Project.Write("paint.bmp", MakeBmp(1, 1, { Rgb{ 255, 0, 0 } }));
+    Project.Write("paint.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "paint.bmp" } })");
+
+    ProjectAssets assets(Project.Path());
+
+    REQUIRE(IsNear(Draw(assets, Target, "paint.mat").AtClip(0.0f, 0.0f), glm::ivec3(255, 0, 0), kLitTolerance));
+
+    // The old texture goes after the material has the new one, so the frame after has nothing dangling
+    Project.Write("paint.bmp", MakeBmp(1, 1, { Rgb{ 0, 0, 255 } }));
+    REQUIRE(assets.Reimport(assets.Database().Find<Texture>("paint.bmp")));
+
+    CHECK(IsNear(Draw(assets, Target, "paint.mat").AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255), kLitTolerance));
 
     Gpu().Device->WaitIdle();
 }

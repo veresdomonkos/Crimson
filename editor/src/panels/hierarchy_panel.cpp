@@ -340,7 +340,12 @@ namespace crimson::editor
         {
             const Entity created = m_context.Session.GetScene().CreateEntity(option.Preset ? option.Preset->Name : "Entity", parent);
             if (option.Type)
+            {
                 ApplyPreset(*option.Type, *option.Preset, created, m_context.Session.GetAssets().Database());
+
+                // What the preset set it to, like a mesh, is what is drawn
+                LoadComponentAssets(m_context.Session.GetAssets(), created);
+            }
 
             m_context.Session.GetSceneEdits().RecordCreated(created);
             m_context.Session.SelectEntity(created);

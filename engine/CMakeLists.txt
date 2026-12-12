@@ -1,10 +1,13 @@
 find_package(Vulkan REQUIRED)
 
 set(ENGINE_PUBLIC_HEADERS
+    include/crimson/core/color.hpp
     include/crimson/core/core.hpp
     include/crimson/core/embedded_resource.hpp
     include/crimson/core/engine_resources.hpp
+    include/crimson/core/enum_names.hpp
     include/crimson/core/events.hpp
+    include/crimson/core/file_read.hpp
     include/crimson/core/file_write.hpp
     include/crimson/core/hash.hpp
     include/crimson/core/input.hpp
@@ -27,6 +30,7 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/renderer/frame_recorder.hpp
     include/crimson/renderer/frame_table.hpp
     include/crimson/renderer/frame_validation.hpp
+    include/crimson/renderer/gpu_mesh.hpp
     include/crimson/renderer/handle_registry.hpp
     include/crimson/renderer/light.hpp
     include/crimson/renderer/material_properties.hpp
@@ -47,40 +51,37 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/renderer/texture.hpp
 
     include/crimson/asset_manager/asset_database.hpp
-    include/crimson/asset_manager/asset_format.hpp
-    include/crimson/asset_manager/asset_formats.hpp
     include/crimson/asset_manager/asset_id.hpp
-    include/crimson/asset_manager/asset_importer.hpp
-    include/crimson/asset_manager/asset_loader.hpp
     include/crimson/asset_manager/asset_manager.hpp
     include/crimson/asset_manager/asset_references.hpp
-    include/crimson/asset_manager/asset_store.hpp
+    include/crimson/asset_manager/asset_traits.hpp
     include/crimson/asset_manager/asset_types.hpp
-    include/crimson/asset_manager/formats/file_format.hpp
-    include/crimson/asset_manager/formats/material_format.hpp
-    include/crimson/asset_manager/formats/scene_format.hpp
+    include/crimson/asset_manager/assets/material.hpp
+    include/crimson/asset_manager/assets/mesh.hpp
+    include/crimson/asset_manager/assets/scene.hpp
+    include/crimson/asset_manager/assets/shader.hpp
+    include/crimson/asset_manager/assets/texture.hpp
+    include/crimson/asset_manager/field_builder.hpp
+    include/crimson/asset_manager/field_info.hpp
+    include/crimson/asset_manager/field_traits.hpp
     include/crimson/asset_manager/import_cache.hpp
-    include/crimson/asset_manager/material_data.hpp
     include/crimson/asset_manager/meta_file.hpp
-    include/crimson/asset_manager/scene_data.hpp
-    include/crimson/asset_manager/importers/material_asset.hpp
-    include/crimson/asset_manager/importers/material_importer.hpp
-    include/crimson/asset_manager/importers/mesh_asset.hpp
-    include/crimson/asset_manager/importers/mesh_importer.hpp
-    include/crimson/asset_manager/importers/scene_asset.hpp
-    include/crimson/asset_manager/importers/shader_asset.hpp
-    include/crimson/asset_manager/importers/shader_importer.hpp
-    include/crimson/asset_manager/importers/texture_asset.hpp
-    include/crimson/asset_manager/importers/texture_importer.hpp
+
+    include/crimson/gpu_assets/gpu_assets.hpp
+    include/crimson/gpu_assets/texture_upload.hpp
 
     include/crimson/scene/component_builder.hpp
     include/crimson/scene/component_registry.hpp
     include/crimson/scene/components.hpp
     include/crimson/scene/entity.hpp
+    include/crimson/scene/entity_copy.hpp
+    include/crimson/scene/entity_id.hpp
     include/crimson/scene/scene.hpp
-    include/crimson/scene/scene_renderer.hpp
     include/crimson/scene/scene_camera.hpp
-    include/crimson/scene/scene_serializer.hpp
+    include/crimson/scene/scene_entities.hpp
+    include/crimson/scene/scene_file.hpp
+    include/crimson/scene/scene_instances.hpp
+    include/crimson/scene/scene_renderer.hpp
     include/crimson/scene/tone_mapper.hpp
 
     include/crimson/project/project.hpp
@@ -90,38 +91,36 @@ set(ENGINE_PUBLIC_HEADERS
 
 set(ENGINE_SOURCES
     src/asset_manager/asset_database.cpp
-    src/asset_manager/asset_format.cpp
-    src/asset_manager/asset_formats.cpp
     src/asset_manager/asset_id.cpp
-    src/asset_manager/asset_loader.cpp
     src/asset_manager/asset_manager.cpp
     src/asset_manager/asset_references.cpp
+    src/asset_manager/assets/material.cpp
+    src/asset_manager/assets/mesh.cpp
+    src/asset_manager/assets/scene.cpp
+    src/asset_manager/assets/shader.cpp
+    src/asset_manager/assets/texture.cpp
     src/asset_manager/binary_io.hpp
-    src/asset_manager/builtin_asset_types.cpp
     src/asset_manager/engine_renames.hpp
-    src/asset_manager/formats/file_format.cpp
-    src/asset_manager/formats/material_format.cpp
-    src/asset_manager/formats/scene_format.cpp
+    src/asset_manager/field_traits.cpp
     src/asset_manager/import_cache.cpp
-    src/asset_manager/importers/material_asset.cpp
-    src/asset_manager/importers/material_importer.cpp
-    src/asset_manager/importers/mesh_importer.cpp
+    src/asset_manager/import_source.cpp
     src/asset_manager/importers/mesh_tangents.cpp
     src/asset_manager/importers/mesh_tangents.hpp
     src/asset_manager/importers/shader_cache_format.cpp
     src/asset_manager/importers/shader_cache_format.hpp
-    src/asset_manager/importers/shader_importer.cpp
-    src/asset_manager/importers/texture_importer.cpp
     src/asset_manager/meta_file.cpp
     src/asset_manager/mtl_materials.cpp
     src/asset_manager/mtl_materials.hpp
-    src/asset_manager/scene_data.cpp
 
+    src/core/file_read.cpp
     src/core/file_write.cpp
     src/core/input.cpp
     src/core/log.cpp
     src/core/sha1.cpp
     src/core/sha1.hpp
+
+    src/gpu_assets/gpu_assets.cpp
+    src/gpu_assets/texture_upload.cpp
 
     src/graphics/create_graphics_backend.hpp
     src/graphics/graphics_backend.cpp
@@ -170,11 +169,14 @@ set(ENGINE_SOURCES
     src/renderer/update_validation.hpp
 
     src/scene/component_registry.cpp
+    src/scene/entity_copy.cpp
     src/scene/native_components.cpp
     src/scene/scene.cpp
-    src/scene/scene_renderer.cpp
     src/scene/scene_camera.cpp
-    src/scene/scene_serializer.cpp
+    src/scene/scene_entities.cpp
+    src/scene/scene_file.cpp
+    src/scene/scene_instances.cpp
+    src/scene/scene_renderer.cpp
 
     src/shader/hlsl_compiler.cpp
     src/shader/shader_annotations.cpp

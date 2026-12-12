@@ -6,8 +6,10 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/gpu_assets/gpu_assets.hpp>
 #include <crimson/scene/scene_renderer.hpp>
 
+#include "support/asset_loading.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -15,6 +17,8 @@
 using namespace crimson;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::FakeRenderer;
+using crimson::tests::LoadAll;
+using crimson::tests::SaveDocument;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
 using Catch::Approx;
@@ -47,28 +51,40 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        explicit Fixture(ShadowAtlasSettings atlas = {}) : Subject(Gpu, Renderer, Assets.Loader(), atlas) {}
+        explicit Fixture(ShadowAtlasSettings atlas = {}) : Subject(Gpu, Renderer, Resources, Assets.Database(), atlas)
+        {
+            // Drawing never loads what it draws, so what the project has is loaded for the cases
+            LoadAll(Assets);
+            Resources.Sync();
+        }
 
         FakeGpuResourceManager Gpu;
         FakeRenderer Renderer;
-        AssetManager Assets{ Gpu, Temp.Path() };
+        AssetManager Assets{ Temp.Path() };
+        GpuAssets Resources{ Assets, Gpu };
 
         // The renderer's own materials by id, as a project's would be
-        MeshID Triangle = Assets.Database().Find<MeshAsset>("tri.obj");
-        MeshID Slots = Assets.Database().Find<MeshAsset>("slots.obj");
-        MaterialID Mine = Assets.Database().Find<MaterialAsset>("mine.mat");
-        MaterialID ToneMap = Assets.Database().Find<MaterialAsset>("tone_map.mat");
-        MaterialID Outline = Assets.Database().Find<MaterialAsset>("outline.mat");
+        MeshID Triangle = Assets.Database().Find<Mesh>("tri.obj");
+        MeshID Slots = Assets.Database().Find<Mesh>("slots.obj");
+        MaterialID Mine = Assets.Database().Find<Material>("mine.mat");
+        MaterialID ToneMap = Assets.Database().Find<Material>("tone_map.mat");
+        MaterialID Outline = Assets.Database().Find<Material>("outline.mat");
 
         SceneRenderer Subject;
         Scene World;
         FrameLighting Lighting;
         PassInfo MainPass{ .Target = RenderTargetHandle{ 50, 1 } };
 
-        [[nodiscard]] MaterialHandle Handle(MaterialID id) { return *Assets.Loader().Get(id); }
+        // As the frame sees it, so after what changed was synced
+        [[nodiscard]] MaterialHandle Handle(MaterialID id)
+        {
+            Resources.Sync();
+            return Resources.Get(id);
+        }
 
         std::vector<const PassRecord*> Record(Entity outlined = {})
         {
+            Resources.Sync();
             World.UpdateWorldTransforms();
 
             FrameRecorder frame = Renderer.BeginRecording();
@@ -120,8 +136,12 @@ TEST_CASE("The shadow atlas is created, handed to the renderer and freed", "[sce
     FakeRenderer renderer;
 
     {
-        AssetManager assets(gpu, temp.Path());
-        const SceneRenderer sceneRenderer(gpu, renderer, assets.Loader());
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+        GpuAssets resources(assets, gpu);
+        resources.Sync();
+
+        const SceneRenderer sceneRenderer(gpu, renderer, resources, assets.Database());
         CHECK(sceneRenderer.GetShadowAtlas());
         CHECK(renderer.ShadowAtlas == sceneRenderer.GetShadowAtlas());
         CHECK(gpu.LiveRenderTargets == 1);
@@ -138,11 +158,17 @@ TEST_CASE("Outline resources are freed too", "[scene renderer]")
     FakeRenderer renderer;
 
     {
-        AssetManager assets(gpu, temp.Path());
-        SceneRenderer sceneRenderer(gpu, renderer, assets.Loader());
-        sceneRenderer.SetOutlineMaterial(assets.Database().Find<MaterialAsset>("outline.mat"), 64, 64);
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+        GpuAssets resources(assets, gpu);
+        resources.Sync();
+
+        SceneRenderer sceneRenderer(gpu, renderer, resources, assets.Database());
+        const int meshes = gpu.LiveVertexBuffers;
+
+        sceneRenderer.SetOutlineMaterial(assets.Database().Find<Material>("outline.mat"), 64, 64);
         CHECK(gpu.LiveRenderTargets == 2);
-        CHECK(gpu.LiveVertexBuffers == 1);
+        CHECK(gpu.LiveVertexBuffers == meshes + 1);
     }
 
     CHECK(gpu.NothingAlive());
@@ -355,7 +381,8 @@ TEST_CASE("Only active, loaded meshes are drawn", "[scene renderer]")
     const Entity notLoaded = AddMesh(fixture, "Not loaded");
     fixture.Temp.Write("gone.obj", kTriangleObj);
     fixture.Assets.Refresh();
-    const MeshID gone = fixture.Assets.Database().Find<MeshAsset>("gone.obj");
+    LoadAll(fixture.Assets);
+    const MeshID gone = fixture.Assets.Database().Find<Mesh>("gone.obj");
     notLoaded.GetComponent<MeshRendererComponent>().MeshAsset = gone;
     REQUIRE(fixture.Assets.Delete(gone));
 
@@ -553,7 +580,7 @@ TEST_CASE("An empty slot draws the default, even with a companion for it", "[sce
     const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
 
-    const MaterialID paint = fixture.Assets.Database().As<MaterialAsset>(fixture.Assets.Database().GetInfo(fixture.Slots)->Companion("Paint"));
+    const MaterialID paint = fixture.Assets.Database().As<Material>(fixture.Assets.Database().GetInfo(fixture.Slots)->Companion("Paint"));
     REQUIRE(paint);
     CHECK(fixture.Assets.Database().GetInfo(paint)->Path == "materials/Paint.mat");
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
@@ -583,9 +610,7 @@ TEST_CASE("A material made again draws with its new handle", "[scene renderer]")
     const MaterialHandle before = fixture.DrawnMaterials().front();
     CHECK(before == fixture.Handle(fixture.Mine));
 
-    MaterialData data = *fixture.Assets.Loader().GetData(fixture.Mine);
-    data.Shader = fixture.Assets.Database().Find<ShaderAsset>("engine/shaders/S_Unlit.hlsl");
-    REQUIRE(fixture.Assets.Loader().Apply(fixture.Mine, data) == AssetUpdate::Replaced);
+    fixture.Assets.Edit(fixture.Mine).Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
 
     const std::vector<MaterialHandle> after = fixture.DrawnMaterials();
     REQUIRE(after.size() == 1);
@@ -610,13 +635,13 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
 
     SECTION("One that exists but doesn't load")
     {
-        renderer.MaterialAssets = { fixture.Assets.Database().Find<MaterialAsset>("broken.mat") };
+        renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") };
         CHECK(fixture.DrawnMaterials() == std::vector{ missing });
     }
 
     SECTION("In the shadows and the outline mask too")
     {
-        renderer.MaterialAssets = { fixture.Assets.Database().Find<MaterialAsset>("broken.mat") };
+        renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") };
         AddLight(fixture.World, LightType::Directional, true);
         fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
 
@@ -644,10 +669,10 @@ TEST_CASE("The tone map and outline materials follow a new handle", "[scene rend
 
     for (const MaterialID id : { fixture.ToneMap, fixture.Outline })
     {
-        MaterialData data = *fixture.Assets.Loader().GetData(id);
-        data.Shader = fixture.Assets.Database().Find<ShaderAsset>("engine/shaders/S_Unlit.hlsl");
-        REQUIRE(fixture.Assets.Loader().Apply(id, data) == AssetUpdate::Replaced);
+        fixture.Assets.Edit(id).Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
     }
+
+    fixture.Resources.Sync();
 
     const std::vector<const PassRecord*> passes = fixture.Record(entity);
     REQUIRE(passes.size() == 4);
@@ -675,14 +700,14 @@ TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")
     const auto drawnBuffer = [&] { return fixture.Record().back()->GetDraws().front().VertexBuffer; };
 
     const VertexBufferHandle before = drawnBuffer();
-    CHECK(before == fixture.Assets.Loader().Get(fixture.Triangle)->VertexBuffer);
+    CHECK(before == fixture.Resources.Get(fixture.Triangle).VertexBuffer);
 
-    nlohmann::json settings = fixture.Assets.Database().GetInfo(fixture.Triangle)->Settings;
-    settings["flipV"] = !settings.value("flipV", true);
-    REQUIRE(fixture.Assets.Reimport(fixture.Triangle, settings));
+    MeshSettings settings = fixture.Assets.StoredDocument(fixture.Triangle);
+    settings.FlipV = !settings.FlipV;
+    REQUIRE(SaveDocument(fixture.Assets, fixture.Triangle, settings));
 
     const VertexBufferHandle after = drawnBuffer();
-    CHECK(after == fixture.Assets.Loader().Get(fixture.Triangle)->VertexBuffer);
+    CHECK(after == fixture.Resources.Get(fixture.Triangle).VertexBuffer);
     CHECK(after != before);
 }
 
@@ -700,13 +725,13 @@ TEST_CASE("Slots a reimport adds draw the default", "[scene renderer]")
     {
         fixture.Temp.Write("slots.obj", obj);
         fixture.Temp.Write("slots.mtl", "newmtl Paint\nKd 1 0 0\nnewmtl Wood\nKd 0 1 0\n");
-        REQUIRE(fixture.Assets.Reimport(fixture.Slots, fixture.Assets.Database().GetInfo(fixture.Slots)->Settings));
+        REQUIRE(fixture.Assets.Reimport(fixture.Slots));
     };
 
     SECTION("One more slot")
     {
         reimport("mtllib slots.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nusemtl Paint\nf 1 2 3\nusemtl Wood\nf 1 3 2\n");
-        REQUIRE(fixture.Assets.Loader().Get(fixture.Slots)->MaterialSlots.size() == 2);
+        REQUIRE(fixture.Assets.Get(fixture.Slots).MaterialSlots.size() == 2);
         CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial, defaultMaterial });
 
         // The new slot's material was made for the mesh, to be set when it is assigned again

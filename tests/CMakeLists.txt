@@ -3,16 +3,17 @@ add_executable(CrimsonTests
     support/fake_window.hpp
     support/imgui_context.hpp
     support/log_counter.hpp
-    support/scene_fields.hpp
     support/temp_folder.hpp
 
     engine/test_asset_database.cpp
     engine/test_asset_editing.cpp
-    engine/test_asset_formats.cpp
+    engine/test_asset_documents.cpp
     engine/test_asset_id.cpp
-    engine/test_asset_loader.cpp
     engine/test_asset_manager.cpp
     engine/test_component_registry.cpp
+    engine/test_entity_copy.cpp
+    engine/test_field_traits.cpp
+    engine/test_gpu_assets.cpp
     engine/test_frame.cpp
     engine/test_handle_registry.cpp
     engine/test_import_cache.cpp
@@ -22,7 +23,8 @@ add_executable(CrimsonTests
     engine/test_project.cpp
     engine/test_scene.cpp
     engine/test_scene_camera.cpp
-    engine/test_scene_data.cpp
+    engine/test_scene_files.cpp
+    engine/test_scene_instances.cpp
     engine/test_scene_renderer.cpp
     engine/test_sha1.cpp
     engine/test_shader_cache.cpp

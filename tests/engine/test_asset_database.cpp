@@ -12,11 +12,11 @@
 
 #include <crimson/asset_manager/asset_database.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
-#include <crimson/asset_manager/importers/scene_asset.hpp>
-#include <crimson/asset_manager/importers/shader_asset.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
+#include <crimson/asset_manager/assets/shader.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -41,17 +41,17 @@ constexpr std::string_view kSceneExtensions[] = { ".scene" };
 // What a project's files can be, as the manager tells the database when it registers the types
 static void AddProjectFileTypes(AssetDatabase& database)
 {
-    REQUIRE(database.AddFileType(AssetType::Of<MaterialAsset>(), kMaterialExtensions, nlohmann::json::object()));
-    REQUIRE(database.AddFileType(AssetType::Of<TextureAsset>(), kImageExtensions, nlohmann::json{ { "srgb", true } }));
+    REQUIRE(database.AddFileType(AssetType::Of<Material>(), kMaterialExtensions, nlohmann::json::object()));
+    REQUIRE(database.AddFileType(AssetType::Of<Texture>(), kImageExtensions, nlohmann::json{ { "srgb", true } }));
 }
 
 // And the engine's own, which has one of each, for its resources to be known
 static void AddEngineFileTypes(AssetDatabase& database)
 {
     AddProjectFileTypes(database);
-    REQUIRE(database.AddFileType(AssetType::Of<ShaderAsset>(), kShaderExtensions, nlohmann::json::object()));
-    REQUIRE(database.AddFileType(AssetType::Of<MeshAsset>(), kMeshExtensions, nlohmann::json::object()));
-    REQUIRE(database.AddFileType(AssetType::Of<SceneAsset>(), kSceneExtensions, nlohmann::json::object()));
+    REQUIRE(database.AddFileType(AssetType::Of<Shader>(), kShaderExtensions, nlohmann::json::object()));
+    REQUIRE(database.AddFileType(AssetType::Of<Mesh>(), kMeshExtensions, nlohmann::json::object()));
+    REQUIRE(database.AddFileType(AssetType::Of<Scene>(), kSceneExtensions, nlohmann::json::object()));
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -71,8 +71,8 @@ TEST_CASE("A scan registers the files of the registered types, each with a meta"
     AddProjectFileTypes(database);
     database.Scan();
 
-    const MaterialID material = database.Find<MaterialAsset>("a.mat");
-    const TextureID texture = database.Find<TextureAsset>("textures/b.PNG");
+    const MaterialID material = database.Find<Material>("a.mat");
+    const TextureID texture = database.Find<Texture>("textures/b.PNG");
 
     REQUIRE(material);
     REQUIRE(texture);
@@ -83,7 +83,7 @@ TEST_CASE("A scan registers the files of the registered types, each with a meta"
     CHECK_FALSE(database.FindId("notes.txt"));
 
     // An id of another type finds nothing
-    CHECK_FALSE(database.As<TextureAsset>(material));
+    CHECK_FALSE(database.As<Texture>(material));
 
     SECTION("A second database on the folder finds the same ids")
     {
@@ -102,12 +102,12 @@ TEST_CASE("A file type that is taken is refused, with none of its extensions add
     temp.Write("a.png", kImage);
 
     AssetDatabase database(temp.Path());
-    REQUIRE(database.AddFileType(AssetType::Of<MaterialAsset>(), kMaterialExtensions, nlohmann::json::object()));
+    REQUIRE(database.AddFileType(AssetType::Of<Material>(), kMaterialExtensions, nlohmann::json::object()));
 
     constexpr std::string_view extensions[] = { ".png", ".mat" };
     const LogCounter errors(LogLevel::Error, ".mat files have a format already");
 
-    CHECK_FALSE(database.AddFileType(AssetType::Of<TextureAsset>(), extensions, nlohmann::json::object()));
+    CHECK_FALSE(database.AddFileType(AssetType::Of<Texture>(), extensions, nlohmann::json::object()));
     CHECK(errors.Count() == 1);
 
     database.Scan();
@@ -169,11 +169,11 @@ TEST_CASE("An asset whose file is gone is known until it is removed, then missin
     REQUIRE(database.IsMissing(id));
     REQUIRE(database.GetMissing(id));
     CHECK(database.GetMissing(id)->Path == "a.mat");
-    CHECK(database.GetMissing(id)->Type.Is<MaterialAsset>());
+    CHECK(database.GetMissing(id)->Type.Is<Material>());
 
     // It stays typed while it is away, for a material to keep it
-    CHECK(database.As<MaterialAsset>(id));
-    CHECK_FALSE(database.As<TextureAsset>(id));
+    CHECK(database.As<Material>(id));
+    CHECK_FALSE(database.As<Texture>(id));
 
     SECTION("It is known again, with the same id, once its file and meta are back")
     {
@@ -227,13 +227,10 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
     const AssetInfo* info = database.GetInfo(id);
     REQUIRE(info);
     CHECK(info->ReadOnly);
-    CHECK(info->Type.Is<MaterialAsset>());
+    CHECK(info->Type.Is<Material>());
     CHECK(database.GetFilePath(id).empty());
 
-    const std::optional<AssetSource> source = database.Source(id);
-    REQUIRE(source);
-    CHECK(source->Embedded);
-    CHECK(source->File.empty());
+    CHECK(database.GetEmbedded(id));
 
     const LogCounter errors(LogLevel::Error, "");
 
@@ -284,7 +281,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("CreateFile writes the file and its meta")
     {
-        const AssetID id = database.CreateFile("materials/new.mat", AssetType::Of<MaterialAsset>(), kMaterial);
+        const AssetID id = database.CreateFile("materials/new.mat", AssetType::Of<Material>(), kMaterial);
 
         REQUIRE(id);
         CHECK(database.FindId("materials/new.mat") == id);
@@ -298,7 +295,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
         database.Scan();
 
         const LogCounter errors(LogLevel::Error, "");
-        const AssetType material = AssetType::Of<MaterialAsset>();
+        const AssetType material = AssetType::Of<Material>();
 
         CHECK_FALSE(database.CanCreate("engine/new.mat", material));
         CHECK_FALSE(database.CanCreate("../outside.mat", material));
@@ -314,7 +311,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("Rename moves the file and its meta, and keeps its extension")
     {
-        const AssetID id = database.CreateFile("a.mat", AssetType::Of<MaterialAsset>(), kMaterial);
+        const AssetID id = database.CreateFile("a.mat", AssetType::Of<Material>(), kMaterial);
         REQUIRE(id);
 
         {
@@ -336,7 +333,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("DeleteFile removes the file and its meta, and the asset stays known until Remove")
     {
-        const AssetID id = database.CreateFile("a.mat", AssetType::Of<MaterialAsset>(), kMaterial);
+        const AssetID id = database.CreateFile("a.mat", AssetType::Of<Material>(), kMaterial);
         REQUIRE(id);
 
         REQUIRE(database.DeleteFile(id));
@@ -354,7 +351,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("WriteFile and SetSettings write what they are given")
     {
-        const AssetID id = database.CreateFile("a.png", AssetType::Of<TextureAsset>(), kImage);
+        const AssetID id = database.CreateFile("a.png", AssetType::Of<Texture>(), kImage);
         REQUIRE(id);
 
         CHECK(database.WriteFile(id, "changed"));
@@ -363,7 +360,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
         CHECK(database.SetSettings(id, nlohmann::json{ { "srgb", false } }));
         CHECK_FALSE(database.GetInfo(id)->Settings.value("srgb", true));
 
-        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), AssetType::Of<TextureAsset>());
+        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), AssetType::Of<Texture>());
         REQUIRE(meta);
         CHECK(meta->Id == id);
         CHECK_FALSE(meta->Settings.value("srgb", true));
@@ -386,12 +383,12 @@ TEST_CASE("The version changes when what exists does, and not on a lookup", "[as
 
     const AssetID id = database.FindId("a.mat");
     (void)database.GetInfo(id);
-    (void)database.List(AssetType::Of<MaterialAsset>());
+    (void)database.List(AssetType::Of<Material>());
     (void)database.ListAll();
-    (void)database.As<MaterialAsset>(id);
+    (void)database.As<Material>(id);
     CHECK(database.Version() == version);
 
-    const AssetID created = database.CreateFile("b.mat", AssetType::Of<MaterialAsset>(), kMaterial);
+    const AssetID created = database.CreateFile("b.mat", AssetType::Of<Material>(), kMaterial);
     REQUIRE(created);
     CHECK(database.Version() != version);
     version = database.Version();
@@ -513,7 +510,7 @@ TEST_CASE("Companions are kept in the meta, and only when there are some", "[ass
         REQUIRE(database.SetSettings(a, nlohmann::json{ { "x", 1 } }));
         CHECK(database.GetInfo(a)->Companion("one") == b);
 
-        const std::optional<AssetInfo> written = meta::Read(temp.Path() / "a.mat.meta", AssetType::Of<MaterialAsset>());
+        const std::optional<AssetInfo> written = meta::Read(temp.Path() / "a.mat.meta", AssetType::Of<Material>());
         REQUIRE(written);
         CHECK(written->Companion("one") == b);
         CHECK(written->Settings.at("x") == 1);

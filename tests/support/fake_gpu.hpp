@@ -99,6 +99,7 @@ namespace crimson::tests
         void DestroyTexture(TextureHandle texture) override
         {
             --LiveTextures;
+            DestroyOrder.emplace_back("texture");
 
             for (const auto& [raw, material] : Materials)
             {

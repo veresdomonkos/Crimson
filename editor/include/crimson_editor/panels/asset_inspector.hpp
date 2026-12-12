@@ -3,16 +3,18 @@
 #include <optional>
 #include <string>
 
-#include <nlohmann/json.hpp>
-
-#include <crimson/asset_manager/importers/material_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
+#include <crimson/asset_manager/assets/shader.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
 
 #include "crimson_editor/editor_context.hpp"
 
 namespace crimson::editor
 {
     // Drops the properties and textures a shader doesn't have, as they would stay in the file forever. Returns true if any went.
-    bool PruneToShader(MaterialData& data, const ShaderInterface& shader);
+    bool PruneToShader(Material& data, const ShaderInterface& shader);
 
     // The Inspector's view of the selected asset
     class AssetInspector
@@ -24,12 +26,17 @@ namespace crimson::editor
     private:
         void DrawHeader(const AssetInfo& info);
         void DrawMaterial(const AssetInfo& info);
-        void DrawMaterialSettings(MaterialID id, bool readOnly, MaterialData& data, bool& changed);
-        void DrawMaterialSettingsFields(MaterialData& data, bool& changed);
-        void DrawMaterialProperties(const ShaderInterface& shader, MaterialData& data, bool& changed);
-        void DrawMaterialTextures(const ShaderInterface& shader, MaterialData& data, bool& changed);
+        void DrawMaterialSettings(MaterialID id, bool readOnly, Material& data, bool& changed);
+        void DrawMaterialSettingsFields(Material& data, bool& changed);
+        void DrawMaterialProperties(const ShaderInterface& shader, Material& data, bool& changed);
+        void DrawMaterialTextures(const ShaderInterface& shader, Material& data, bool& changed);
         void DrawTexture(const AssetInfo& info);
-        void DrawImportSettings(const AssetInfo& info); // of what is imported from a file, with Apply and Revert
+
+        // The settings an asset is imported with, with Apply and Revert. They are an edit of the asset, which Apply saves
+        // and imports it again with, and Revert goes back from, so nothing is kept here.
+        template <typename T>
+        void DrawImportSettings(TypedAssetID<T> id, const AssetInfo& info);
+
         void DrawCompanions(const AssetInfo& info); // the files its import made, which can be selected
         void DrawMesh(const AssetInfo& info);
         void DrawShader(const AssetInfo& info);
@@ -43,12 +50,6 @@ namespace crimson::editor
         // everything it had. What the shader picked last lacks is dropped once the picker closes.
         MaterialID m_pickingShaderFor; // the material whose shader picker was open
         ui::WidgetId m_shaderField = 0;     // the shader field's id when it was last drawn, which the picker is open for
-
-        // What the selected asset's import settings show, until Apply stores them. The stored ones are kept to see when
-        // they change under it.
-        AssetID m_settingsFor;
-        nlohmann::json m_settings;
-        nlohmann::json m_storedSettings;
 
         AssetID m_shownTexture;
         std::optional<std::pair<int, int>> m_textureSize;

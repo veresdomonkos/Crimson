@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +28,18 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 )";
 
 constexpr uint32_t kSpirvMagic = 0x07230203;
+
+// What a caller that has no use for knowing which files were read gives the compiler
+static std::optional<std::string> ReadFile(const std::filesystem::path& path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream)
+        return std::nullopt;
+
+    std::stringstream contents;
+    contents << stream.rdbuf();
+    return std::move(contents).str();
+}
 
 // Everything a backend does with a shader that doesn't need a GPU, so a shader that only breaks on one backend is caught too
 TEST_CASE("Every engine shader compiles, reflects and translates to GLSL", "[shaders]")
@@ -238,7 +253,7 @@ TEST_CASE("Shader includes look in the shader's folder, then in the engine's", "
     SECTION("The engine's are found from any folder")
     {
         const std::string source = "#include \"crimson/lighting.hlsli\"\n" + std::string(kMinimalShader);
-        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path()));
+        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile));
     }
 
     SECTION("And without any folder")
@@ -251,14 +266,14 @@ TEST_CASE("Shader includes look in the shader's folder, then in the engine's", "
     {
         temp.Write("helper.hlsli", "#define HELPER_VALUE 1.0\n");
         const std::string source = "#include \"helper.hlsli\"\n" + std::string(kMinimalShader);
-        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path()));
+        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile));
     }
 
     SECTION("And wins over the engine's")
     {
         temp.Write("crimson/bindings.hlsli", "this is not the engine's file");
         const std::string source = "#include \"crimson/bindings.hlsli\"\n" + std::string(kMinimalShader);
-        CHECK_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path()));
+        CHECK_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile));
     }
 }
 
@@ -290,14 +305,14 @@ TEST_CASE("A compile lists the includes it read", "[shaders]")
     SECTION("When it compiles")
     {
         const std::string source = "#include \"helper.hlsli\"\n" + std::string(kMinimalShader);
-        REQUIRE(shader_compiler::Compile("project.hlsl", source, temp.Path(), &included));
+        REQUIRE(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile, &included));
         checkIncludes();
     }
 
     SECTION("Even when it fails, as fixing an included file can fix it")
     {
         const std::string source = "#include \"helper.hlsli\"\nthis does not compile";
-        REQUIRE_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path(), &included));
+        REQUIRE_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile, &included));
         checkIncludes();
     }
 }

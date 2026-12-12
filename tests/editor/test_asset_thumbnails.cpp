@@ -4,7 +4,8 @@
 #include <string>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/gpu_assets/gpu_assets.hpp>
 #include <crimson_editor/asset_thumbnails.hpp>
 
 #include "support/fake_gpu.hpp"
@@ -33,15 +34,18 @@ TEST_CASE("A texture preview shows what is stored, and belongs to the caller", "
     temp.Write("image.bmp", MakeImage());
 
     FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-    const TextureID id = assets.Database().Find<TextureAsset>("image.bmp");
+    AssetManager assets(temp.Path());
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
-    REQUIRE(assets.Loader().Get(id));
-    CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);
+    REQUIRE(assets.Load(id));
+
+    GpuAssets gpuAssets(assets, gpu);
+    gpuAssets.Sync();
+    REQUIRE(gpuAssets.Get(id));
 
     const int before = gpu.LiveTextures;
 
-    const TextureHandle preview = CreateTexturePreview(gpu, assets.Database(), id);
+    const TextureHandle preview = CreateTexturePreview(gpu, assets, id);
     REQUIRE(preview);
     CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
     CHECK(gpu.LiveTextures == before + 1);

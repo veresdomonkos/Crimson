@@ -9,7 +9,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "crimson/asset_manager/asset_loader.hpp"
+#include "crimson/asset_manager/asset_manager.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
@@ -51,14 +51,7 @@ namespace crimson
 
     Entity Scene::CreateEntity(std::string name, Entity parent)
     {
-        const entt::entity handle = m_registry.create();
-
-        m_registry.emplace<NameComponent>(handle, std::move(name), true, AssetID::Generate());
-        m_registry.emplace<TransformComponent>(handle);
-        m_registry.emplace<RelationshipComponent>(handle);
-
-        Attach(handle, parent ? parent.GetHandle() : entt::null);
-        return { handle, this };
+        return m_entities.Create(std::move(name), EntityID::Generate(), parent);
     }
 
     Entity Scene::CreateEntity(std::string name)
@@ -68,65 +61,47 @@ namespace crimson
 
     void Scene::DestroyEntity(Entity entity)
     {
-        if (!entity)
-            return;
-
-        // Each child removes itself from this list, so it needs a copy
-        const std::vector<entt::entity> children = entity.GetComponent<RelationshipComponent>().Children;
-        for (const entt::entity child : children)
-            DestroyEntity({ child, this });
-
-        Detach(entity.GetHandle());
-        m_registry.destroy(entity.GetHandle());
-    }
-
-    void Scene::Clear()
-    {
-        m_registry.clear();
-        m_roots.clear();
+        m_entities.Destroy(entity);
     }
 
     bool Scene::SetParent(Entity entity, Entity parent)
     {
-        // A stale handle must not reach the registry, where it would act on whatever entity now holds its slot
-        if (!entity || (parent.GetScene() && !parent))
-            return false;
+        return m_entities.SetParent(entity, parent);
+    }
 
-        const entt::entity newParent = parent ? parent.GetHandle() : entt::null;
+    void Scene::SetSiblingIndex(Entity entity, size_t index)
+    {
+        m_entities.SetSiblingIndex(entity, index);
+    }
 
-        for (entt::entity ancestor = newParent; ancestor != entt::null; ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
-        {
-            if (ancestor == entity.GetHandle())
-                return false;
-        }
-
-        if (entity.GetComponent<RelationshipComponent>().Parent == newParent)
-            return true;
-
-        const glm::mat4 world = ComputeWorldMatrix(entity);
-        const glm::mat4 parentWorld = ComputeWorldMatrix(parent);
-
-        Detach(entity.GetHandle());
-        Attach(entity.GetHandle(), newParent);
-
-        entity.GetComponent<TransformComponent>().SetFromMatrix(glm::inverse(parentWorld) * world);
-        return true;
+    size_t Scene::GetSiblingIndex(Entity entity)
+    {
+        return m_entities.GetSiblingIndex(entity);
     }
 
     Entity Scene::GetEntity(entt::entity handle)
     {
-        return { handle, this };
+        return m_entities.GetEntity(handle);
     }
 
     glm::mat4 Scene::ComputeWorldMatrix(Entity entity)
     {
-        if (!entity)
-            return glm::mat4(1.0f);
+        return m_entities.ComputeWorldMatrix(entity);
+    }
 
-        const entt::entity parent = entity.GetComponent<RelationshipComponent>().Parent;
-        const glm::mat4 local = entity.GetComponent<TransformComponent>().GetLocalMatrix();
+    Entity Scene::FindEntity(EntityID id)
+    {
+        // An unset id would match any entity that has none
+        if (!id)
+            return {};
 
-        return parent == entt::null ? local : ComputeWorldMatrix({ parent, this }) * local;
+        for (const auto [handle, name] : GetRegistry().view<NameComponent>(entt::exclude<InstancedComponent>).each())
+        {
+            if (name.Id == id)
+                return GetEntity(handle);
+        }
+
+        return {};
     }
 
     // Returns how far along the ray it enters the box, or how far it leaves if it starts inside.
@@ -163,14 +138,14 @@ namespace crimson
         return startsInside ? exit : enter;
     }
 
-    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, AssetLoader& assets)
+    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
     {
         entt::entity closest = entt::null;
         float closestDistance = std::numeric_limits<float>::max();
 
-        for (const auto [handle, renderer, transform] : m_registry.view<MeshRendererComponent, TransformComponent>().each())
+        for (const auto [handle, renderer, transform] : GetRegistry().view<MeshRendererComponent, TransformComponent>().each())
         {
-            const Mesh* mesh = transform.ActiveInHierarchy ? assets.Get(renderer.MeshAsset) : nullptr;
+            const Mesh* mesh = transform.ActiveInHierarchy ? assets.Find(renderer.MeshAsset) : nullptr;
             if (!mesh || mesh->SubMeshes.empty())
                 continue;
 
@@ -188,14 +163,14 @@ namespace crimson
             }
         }
 
-        return closest == entt::null ? Entity{} : Entity{ closest, this };
+        return closest == entt::null ? Entity{} : Entity{ closest, &m_entities };
     }
 
-    std::optional<MeshBounds> Scene::WorldBounds(Entity entity, AssetLoader& assets) const
+    std::optional<MeshBounds> Scene::WorldBounds(Entity entity, const AssetManager& assets) const
     {
         const auto* renderer = entity.TryGetComponent<MeshRendererComponent>();
         const auto* transform = entity.TryGetComponent<TransformComponent>();
-        const Mesh* mesh = renderer ? assets.Get(renderer->MeshAsset) : nullptr;
+        const Mesh* mesh = renderer ? assets.Find(renderer->MeshAsset) : nullptr;
         if (!mesh || !transform || mesh->SubMeshes.empty())
             return std::nullopt;
 
@@ -217,54 +192,18 @@ namespace crimson
 
     void Scene::UpdateWorldTransforms()
     {
-        for (const entt::entity root : m_roots)
+        for (const entt::entity root : GetRoots())
             UpdateWorldTransform(root, glm::mat4(1.0f), true);
     }
 
     void Scene::UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive)
     {
-        TransformComponent& transform = m_registry.get<TransformComponent>(handle);
+        TransformComponent& transform = GetRegistry().get<TransformComponent>(handle);
 
         transform.World = parentWorld * transform.GetLocalMatrix();
-        transform.ActiveInHierarchy = parentActive && m_registry.get<NameComponent>(handle).Active;
+        transform.ActiveInHierarchy = parentActive && GetRegistry().get<NameComponent>(handle).Active;
 
-        for (const entt::entity child : m_registry.get<RelationshipComponent>(handle).Children)
+        for (const entt::entity child : GetRegistry().get<RelationshipComponent>(handle).Children)
             UpdateWorldTransform(child, transform.World, transform.ActiveInHierarchy);
-    }
-
-    void Scene::SetSiblingIndex(Entity entity, size_t index)
-    {
-        std::vector<entt::entity>& siblings = SiblingsOf(entity.GetHandle());
-
-        std::erase(siblings, entity.GetHandle());
-        siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(std::min(index, siblings.size())), entity.GetHandle());
-    }
-
-    size_t Scene::GetSiblingIndex(Entity entity)
-    {
-        const std::vector<entt::entity>& siblings = SiblingsOf(entity.GetHandle());
-        return static_cast<size_t>(std::ranges::find(siblings, entity.GetHandle()) - siblings.begin());
-    }
-
-    std::vector<entt::entity>& Scene::SiblingsOf(entt::entity handle)
-    {
-        const entt::entity parent = m_registry.get<RelationshipComponent>(handle).Parent;
-        return parent == entt::null ? m_roots : m_registry.get<RelationshipComponent>(parent).Children;
-    }
-
-    void Scene::Detach(entt::entity handle)
-    {
-        std::erase(SiblingsOf(handle), handle);
-        m_registry.get<RelationshipComponent>(handle).Parent = entt::null;
-    }
-
-    void Scene::Attach(entt::entity handle, entt::entity parent)
-    {
-        m_registry.get<RelationshipComponent>(handle).Parent = parent;
-
-        if (parent == entt::null)
-            m_roots.push_back(handle);
-        else
-            m_registry.get<RelationshipComponent>(parent).Children.push_back(handle);
     }
 }

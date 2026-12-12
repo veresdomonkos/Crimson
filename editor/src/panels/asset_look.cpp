@@ -2,11 +2,11 @@
 
 #include <algorithm>
 
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
-#include <crimson/asset_manager/importers/scene_asset.hpp>
-#include <crimson/asset_manager/importers/shader_asset.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
+#include <crimson/asset_manager/assets/shader.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
 
 #include "crimson_editor/ui/editor_theme.hpp"
 #include "crimson_editor/ui/icons.hpp"
@@ -15,22 +15,22 @@ namespace crimson::editor
 {
     ui::Color AssetColor(AssetType type)
     {
-        if (type.Is<MaterialAsset>()) return ui::theme::AssetMaterial;
-        if (type.Is<MeshAsset>())     return ui::theme::AssetMesh;
-        if (type.Is<ShaderAsset>())   return ui::theme::AssetShader;
-        if (type.Is<TextureAsset>())  return ui::theme::AssetTexture;
-        if (type.Is<SceneAsset>())    return ui::theme::AssetScene;
+        if (type.Is<Material>()) return ui::theme::AssetMaterial;
+        if (type.Is<Mesh>())     return ui::theme::AssetMesh;
+        if (type.Is<Shader>())   return ui::theme::AssetShader;
+        if (type.Is<Texture>())  return ui::theme::AssetTexture;
+        if (type.Is<Scene>())    return ui::theme::AssetScene;
 
         return ui::theme::AssetOther;
     }
 
     const char* AssetIcon(AssetType type)
     {
-        if (type.Is<MeshAsset>())     return ui::icons::kMesh;
-        if (type.Is<MaterialAsset>()) return ui::icons::kMaterial;
-        if (type.Is<ShaderAsset>())   return ui::icons::kShader;
-        if (type.Is<TextureAsset>())  return ui::icons::kTexture;
-        if (type.Is<SceneAsset>())    return ui::icons::kScene;
+        if (type.Is<Mesh>())     return ui::icons::kMesh;
+        if (type.Is<Material>()) return ui::icons::kMaterial;
+        if (type.Is<Shader>())   return ui::icons::kShader;
+        if (type.Is<Texture>())  return ui::icons::kTexture;
+        if (type.Is<Scene>())    return ui::icons::kScene;
 
         return ui::icons::kFile;
     }

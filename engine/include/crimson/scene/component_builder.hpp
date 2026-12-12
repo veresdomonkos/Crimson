@@ -1,50 +1,28 @@
 #pragma once
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include <entt/core/hashed_string.hpp>
 #include <glm/glm.hpp>
 
 #include "crimson/asset_manager/asset_database.hpp"
+#include "crimson/asset_manager/field_builder.hpp"
 #include "crimson/scene/component_registry.hpp"
 
 namespace crimson
 {
-    // What a field has besides its type, all of it optional
-    template <typename T>
-    struct FieldOptions
-    {
-        // For a number: what it can be, and how fast it changes when dragged
-        std::optional<std::pair<float, float>> Range;
-        float Speed = 0.01f;
-
-        // Whether it means anything with the component's other values, like a light's range with a directional one
-        std::function<bool(const T&)> VisibleIf;
-
-        // For an AssetList whose entries follow another of the component's assets, like a mesh's slots: one item per entry
-        std::function<std::vector<AssetListItem>(const T&, AssetLoader&)> Items;
-
-        // For a Vec3: a "Uniform <Label>" row, which makes all axes change together
-        bool UniformToggle = false;
-
-        // For an Asset: dropping such an asset in the Scene view makes an entity with this component
-        bool SpawnsFrom = false;
-
-        // For an Asset or AssetList: dropping such an asset on an entity sets it, the first entry of a list
-        bool DropTarget = false;
-
-        // Runs when the editor gives the field a value, to set what follows from it on the component, like a mesh's materials
-        std::function<void(T&, AssetLoader&)> Assigned;
-    };
-
     // Describes a C++ component to the registry, a call for each field. The member's type picks the field's kind, and a
-    // member of a type no kind holds doesn't compile. The fields' Get, Set and Default come from the member.
+    // member of a type no FieldTraits describes doesn't compile. The fields are the FieldBuilder's, which asset documents
+    // use too, and each also compares by its member.
     //
     //   registry.Register<LightComponent>("light", "Light")
     //       .Icon("sun")
@@ -55,80 +33,35 @@ namespace crimson
     public:
         using Options = FieldOptions<T>;
 
-        ComponentBuilder(ComponentType& type, const AssetDatabase& assets) : m_type(type), m_assets(assets) {}
+        explicit ComponentBuilder(ComponentType& type) : m_type(type), m_fields(type.Fields) {}
 
-        ComponentBuilder& Field(std::string key, std::string label, bool T::* member, Options options = {})
+        template <typename V>
+        ComponentBuilder& Field(std::string key, std::string label, V T::* member, HintsFor<T, V> hints = {}, Options options = {})
         {
-            return Plain(FieldType::Bool, std::move(key), std::move(label), member, std::move(options));
-        }
+            m_fields.Field(std::move(key), std::move(label), member, std::move(hints), std::move(options));
 
-        ComponentBuilder& Field(std::string key, std::string label, int32_t T::* member, Options options = {})
-        {
-            return Plain(FieldType::Int, std::move(key), std::move(label), member, std::move(options));
-        }
-
-        ComponentBuilder& Field(std::string key, std::string label, float T::* member, Options options = {})
-        {
-            return Plain(FieldType::Float, std::move(key), std::move(label), member, std::move(options));
-        }
-
-        ComponentBuilder& Field(std::string key, std::string label, glm::vec3 T::* member, Options options = {})
-        {
-            return Plain(FieldType::Vec3, std::move(key), std::move(label), member, std::move(options));
-        }
-
-        ComponentBuilder& Field(std::string key, std::string label, std::string T::* member, Options options = {})
-        {
-            return Plain(FieldType::String, std::move(key), std::move(label), member, std::move(options));
-        }
-
-        ComponentBuilder& Color(std::string key, std::string label, glm::vec3 T::* member, Options options = {})
-        {
-            return Plain(FieldType::Color, std::move(key), std::move(label), member, std::move(options));
-        }
-
-        // The values are in the order of the enum's
-        template <typename E> requires std::is_enum_v<E>
-        ComponentBuilder& Enum(std::string key, std::string label, E T::* member, std::vector<EnumOption> values, Options options = {})
-        {
-            FieldInfo info = Describe(FieldType::Enum, std::move(key), std::move(label), std::move(options));
-            info.EnumOptions = std::move(values);
-            info.Get = [member](const void* component) -> FieldValue { return static_cast<int32_t>(static_cast<const T*>(component)->*member); };
-            info.Set = [member](void* component, const FieldValue& value) { static_cast<T*>(component)->*member = static_cast<E>(std::get<int32_t>(value)); };
-            return Push(std::move(info));
-        }
-
-        template <typename A>
-        ComponentBuilder& Asset(std::string key, std::string label, TypedAssetID<A> T::* member, Options options = {})
-        {
-            FieldInfo info = Describe(FieldType::Asset, std::move(key), std::move(label), std::move(options));
-            info.Asset = AssetType::Of<A>();
-            info.Get = [member](const void* component) -> FieldValue { return AssetID(static_cast<const T*>(component)->*member); };
-            info.Set = [member, assets = &m_assets](void* component, const FieldValue& value)
+            m_type.Fields.back().Equal = [member](const void* a, const void* b)
             {
-                static_cast<T*>(component)->*member = assets->As<A>(std::get<AssetID>(value));
+                return static_cast<const T*>(a)->*member == static_cast<const T*>(b)->*member;
             };
-            return Push(std::move(info));
+
+            m_members.push_back(&((*m_defaults).*member));
+            return *this;
         }
 
-        template <typename A>
-        ComponentBuilder& AssetList(std::string key, std::string label, std::vector<TypedAssetID<A>> T::* member, Options options = {})
+        // Runs after the editor gives the field a value (AssignField): a pick in the Inspector, an asset dropped on an entity
+        // or spawned from. Not when a scene is read or on undo, so the defaults it sets are set once. The field is declared
+        // before this.
+        template <typename V>
+        ComponentBuilder& WhenAssigned(V T::* member, std::function<void(T&, const AssetManager&)> run)
         {
-            FieldInfo info = Describe(FieldType::AssetList, std::move(key), std::move(label), std::move(options));
-            info.Asset = AssetType::Of<A>();
-            info.Get = [member](const void* component) -> FieldValue
-            {
-                const auto& ids = static_cast<const T*>(component)->*member;
-                return std::vector<AssetID>(ids.begin(), ids.end());
-            };
-            info.Set = [member, assets = &m_assets](void* component, const FieldValue& value)
-            {
-                auto& ids = static_cast<T*>(component)->*member;
-                ids.clear();
-                for (const AssetID id : std::get<std::vector<AssetID>>(value))
-                    ids.push_back(assets->As<A>(id));
-            };
-            return Push(std::move(info));
+            const auto found = std::ranges::find(m_members, static_cast<const void*>(&((*m_defaults).*member)));
+            assert(found != m_members.end() && "The field has to be declared before it can be given a hook");
+
+            m_type.Assigned.push_back(AssignedHook{
+                .Field = static_cast<size_t>(found - m_members.begin()),
+                .Run = [run = std::move(run)](void* component, const AssetManager& assets) { run(*static_cast<T*>(component), assets); } });
+            return *this;
         }
 
         // Its fields are the node's own in scene files, and it can't be added or removed, like the transform
@@ -169,50 +102,64 @@ namespace crimson
             return *this;
         }
     private:
-        template <typename M>
-        ComponentBuilder& Plain(FieldType type, std::string key, std::string label, M T::* member, Options options)
+        ComponentType& m_type;
+        FieldBuilder<T> m_fields;
+
+        // A component with its defaults and the address of each field's member in it, to find a field by its member
+        std::shared_ptr<const T> m_defaults = std::make_shared<const T>();
+        std::vector<const void*> m_members;
+    };
+
+    // Describes a component that only exists as data, a call for each field, with the value it starts as. The value's type
+    // is what the field is, as for a C++ component, but only the types a RuntimeValue holds.
+    //
+    //   registry.RegisterRuntime("health", "Health").Field("max", "Max", 100.0f, { .Range = std::pair(1.0f, 1000.0f) });
+    class RuntimeComponentBuilder
+    {
+    public:
+        using Options = FieldOptions<RuntimeComponent>;
+
+        template <typename V>
+        RuntimeComponentBuilder& Field(std::string key, std::string label, V initial, HintsFor<RuntimeComponent, V> hints = {}, Options options = {})
         {
-            FieldInfo info = Describe(type, std::move(key), std::move(label), std::move(options));
-            info.Get = [member](const void* component) -> FieldValue { return static_cast<const T*>(component)->*member; };
-            info.Set = [member](void* component, const FieldValue& value) { static_cast<T*>(component)->*member = std::get<M>(value); };
-            return Push(std::move(info));
-        }
+            if (!m_type)
+                return *this;
 
-        FieldInfo Describe(FieldType type, std::string key, std::string label, Options options) const
-        {
-            FieldInfo info{
-                .Key = std::move(key),
-                .Label = std::move(label),
-                .Type = type,
-                .Range = options.Range,
-                .Speed = options.Speed,
-                .UniformToggle = options.UniformToggle,
-                .SpawnsFrom = options.SpawnsFrom,
-                .DropTarget = options.DropTarget };
+            const size_t index = m_defaults->size();
+            m_defaults->push_back(std::move(initial));
 
-            if (options.VisibleIf)
-                info.Visible = [visible = std::move(options.VisibleIf)](const void* component) { return visible(*static_cast<const T*>(component)); };
+            m_fields->template FieldAt<V>(
+                std::move(key), std::move(label),
+                [index](auto& component) -> auto& { return std::get<V>(component.Values[index]); },
+                [defaults = m_defaults] { return RuntimeComponent{ *defaults }; },
+                std::move(hints), std::move(options));
 
-            if (options.Items)
-                info.Items = [items = std::move(options.Items)](const void* component, AssetLoader& assets) { return items(*static_cast<const T*>(component), assets); };
+            m_type->Fields.back().Equal = [index](const void* a, const void* b)
+            {
+                return static_cast<const RuntimeComponent*>(a)->Values[index] == static_cast<const RuntimeComponent*>(b)->Values[index];
+            };
 
-            if (options.Assigned)
-                info.Assigned = [assigned = std::move(options.Assigned)](void* component, AssetLoader& assets) { assigned(*static_cast<T*>(component), assets); };
-
-            return info;
-        }
-
-        ComponentBuilder& Push(FieldInfo info)
-        {
-            const T defaults{};
-            info.Default = info.Get(&defaults);
-
-            m_type.Fields.push_back(std::move(info));
             return *this;
         }
 
-        ComponentType& m_type;
-        const AssetDatabase& m_assets;
+        // The registered type, or null if the id was taken
+        [[nodiscard]] const ComponentType* Type() const { return m_type; }
+        explicit operator bool() const { return m_type != nullptr; }
+    private:
+        friend class ComponentRegistry;
+
+        // Nothing if the id was taken, and then no field is added
+        explicit RuntimeComponentBuilder(ComponentType* type) : m_type(type)
+        {
+            if (type)
+                m_fields.emplace(type->Fields);
+        }
+
+        ComponentType* m_type;
+        std::optional<FieldBuilder<RuntimeComponent>> m_fields;
+
+        // What each field starts as, which a component added gets, and a reset goes back to
+        std::shared_ptr<std::vector<RuntimeValue>> m_defaults = std::make_shared<std::vector<RuntimeValue>>();
     };
 
     template <typename T>
@@ -226,7 +173,25 @@ namespace crimson
         type->Get = [](Entity entity) -> void* { return entity.TryGetComponent<T>(); };
         type->Add = [](Entity entity) { entity.AddComponent<T>(); };
         type->Remove = [](Entity entity) { entity.RemoveComponent<T>(); };
+        type->Peek = [](const entt::registry& registry, entt::entity entity) -> const void* { return registry.try_get<T>(entity); };
 
-        return ComponentBuilder<T>(*type, m_assets);
+        type->Copy = [](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
+        {
+            if (const T* component = from.try_get<T>(source))
+                to.emplace_or_replace<T>(target, *component);
+        };
+
+        type->Equal = [type](const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)
+        {
+            const T* x = a.try_get<T>(first);
+            const T* y = b.try_get<T>(second);
+
+            if (!x || !y)
+                return !x && !y;
+
+            return std::ranges::all_of(type->Fields, [&](const FieldInfo& field) { return !field.Equal || field.Equal(x, y); });
+        };
+
+        return ComponentBuilder<T>(*type);
     }
 }

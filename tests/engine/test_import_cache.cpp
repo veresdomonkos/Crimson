@@ -10,16 +10,14 @@
 #include <string_view>
 #include <vector>
 
-#include <crimson/asset_manager/asset_importer.hpp>
-#include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/asset_traits.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
 
 #include <crimson/core/engine_resources.hpp>
 #include <crimson/core/hash.hpp>
 #include <crimson/core/log.hpp>
 
-#include "support/fake_gpu.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -316,90 +314,68 @@ TEST_CASE("A broken cache file is a miss", "[import cache]")
 
 namespace
 {
-    // An importer with nothing shared with the engine's, to show that caching needs no change to anything else. Its source
+    // An import with nothing shared with the engine's, to show that caching needs no change to anything else. Its source
     // names a file next to it, which it reads and keeps the length of.
-    class CountingImporter final : public AssetImporter<TextureAsset>
+    struct CountingImport
     {
-    public:
-        std::optional<TextureHandle> Load(const AssetSource& source, ImportContext& ctx) override
+        std::optional<std::string> Run(ImportSource& source)
         {
             const auto text = source.Read();
             if (!text)
-                return {};
+                return std::nullopt;
 
-            const fs::path sibling = source.File.parent_path() / *text;
+            const fs::path sibling = source.File().parent_path() / *text;
             const uint64_t key = Fnv1a(*text);
 
-            if (const auto hit = ctx.Cache.Find("fake", key))
-            {
-                ctx.Dependencies.insert(ctx.Dependencies.end(), hit->Files.begin(), hit->Files.end());
-                return MakeTexture(ctx);
-            }
+            if (const auto hit = source.FindCached("fake", key))
+                return hit->Bytes;
 
             ++Imports;
-            const std::string contents = ReadAll(sibling);
-            ctx.Dependencies.push_back(sibling);
+            const std::string contents = source.Read(sibling).value_or("");
 
             const ImportDependency dependency = FileDependency(sibling, contents);
-            ctx.Cache.Store("fake", key, { &dependency, 1 }, contents);
-            return MakeTexture(ctx);
+            source.StoreCached("fake", key, { &dependency, 1 }, contents);
+            return contents;
         }
-
-        void Unload(TextureHandle& texture, GpuResourceManager& gpu) override { gpu.DestroyTexture(texture); }
 
         int Imports = 0;
-
-    private:
-        static TextureHandle MakeTexture(ImportContext& ctx)
-        {
-            TextureInfo info{};
-            info.Width = 1;
-            info.Height = 1;
-            info.Format = TextureFormat::RGBA8;
-            info.Usage = TextureUsage::Sampled;
-            info.MipLevels = 1;
-
-            const uint32_t pixel = 0;
-            return ctx.Gpu.CreateTexture(info, &pixel);
-        }
     };
 }
 
-TEST_CASE("A fake importer caches through the import context", "[import cache]")
+TEST_CASE("An import caches through the import source", "[import cache]")
 {
     ImportCache::ForgetMemory();
     const TempFolder temp;
     const fs::path sibling = temp.Write("input.txt", "one");
-    const fs::path source = temp.Write("thing.fake", "input.txt");
+    const fs::path file = temp.Write("thing.fake", "input.txt");
 
-    tests::FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
     ImportCache cache(temp.Path() / "cache", temp.Path());
-    CountingImporter importer;
+    CountingImport import;
 
     AssetInfo info;
-    info.Type = AssetType::Of<TextureAsset>();
+    info.Type = AssetType::Of<Texture>();
     info.Path = "thing.fake";
-    const AssetSource asset{ info, source, nullptr };
 
-    const auto load = [&]
+    const auto run = [&]
     {
-        ImportContext ctx{ gpu, cache, assets.Database(), assets.Loader() };
-        const auto texture = importer.Load(asset, ctx);
-        CHECK(texture);
-        CHECK(ctx.Dependencies == std::vector{ sibling });
+        ImportSource source(info, file, nullptr, cache);
+        const auto contents = import.Run(source);
+        CHECK(contents);
+
+        // What it read besides its own file, for the manager to watch
+        CHECK(source.TakeFiles() == std::vector{ sibling });
     };
 
-    load();
-    CHECK(importer.Imports == 1);
+    run();
+    CHECK(import.Imports == 1);
 
-    load();
-    CHECK(importer.Imports == 1);
+    run();
+    CHECK(import.Imports == 1);
 
     temp.Write("input.txt", "two");
-    load();
-    CHECK(importer.Imports == 2);
+    run();
+    CHECK(import.Imports == 2);
 
-    load();
-    CHECK(importer.Imports == 2);
+    run();
+    CHECK(import.Imports == 2);
 }

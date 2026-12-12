@@ -41,7 +41,7 @@ static Entity AddCamera(Scene& scene, const char* name, Entity parent = {})
     return entity;
 }
 
-static AssetID IdOf(Entity entity)
+static EntityID IdOf(Entity entity)
 {
     return entity.GetComponent<NameComponent>().Id;
 }
@@ -181,7 +181,7 @@ TEST_CASE("The main camera falls back to the first active camera in hierarchy or
 
     SECTION("A reference to nothing")
     {
-        CHECK(FindMainCamera(scene, AssetID::Generate()) == child);
+        CHECK(FindMainCamera(scene, EntityID::Generate()) == child);
     }
 
     SECTION("A reference to an entity without a camera")

@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/core/engine_resources.hpp"
+#include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 
 namespace fs = std::filesystem;
@@ -21,15 +22,6 @@ namespace crimson
     constexpr std::string_view kIncludesFolder = "shader_includes";
     constexpr std::string_view kConfigFileName = "shadertoolsconfig.json";
     constexpr std::string_view kIncludeDirectoriesKey = "hlsl.additionalIncludeDirectories";
-
-    static std::optional<std::string> ReadText(const fs::path& file)
-    {
-        std::ifstream stream(file, std::ios::binary);
-        if (!stream)
-            return std::nullopt;
-
-        return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
-    }
 
     static bool WriteText(const fs::path& file, std::string_view text)
     {
@@ -44,7 +36,7 @@ namespace crimson
     // Not made read-only, as that gets in the way of deleting the project. A changed copy is put back next time.
     static void WriteHeader(const fs::path& file, std::string_view text)
     {
-        if (ReadText(file) != text && !WriteText(file, text))
+        if (ReadFile(file) != text && !WriteText(file, text))
             LOG_WARN("[Project] Can't write {}", file.string());
     }
 
@@ -68,7 +60,7 @@ namespace crimson
     {
         nlohmann::ordered_json config = nlohmann::ordered_json::object();
 
-        if (const std::optional<std::string> text = ReadText(configFile))
+        if (const std::optional<std::string> text = ReadFile(configFile))
         {
             config = nlohmann::ordered_json::parse(*text, nullptr, false);
 

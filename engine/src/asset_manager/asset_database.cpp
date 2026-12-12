@@ -41,21 +41,6 @@ namespace crimson
         return std::ranges::none_of(parsed, [](const fs::path& part) { return part == ".."; });
     }
 
-    std::optional<std::string> AssetSource::Read() const
-    {
-        if (Embedded)
-            return std::string(Embedded->Text());
-
-        std::ifstream file(File, std::ios::binary);
-        if (!file)
-        {
-            LOG_ERROR("[Assets] Cannot open '{}'", File.string());
-            return std::nullopt;
-        }
-
-        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    }
-
     AssetDatabase::AssetDatabase(fs::path root)
         : m_root(fs::absolute(std::move(root)).lexically_normal())
     {
@@ -367,14 +352,10 @@ namespace crimson
         return info && !info->ReadOnly ? m_root / fs::path(info->Path) : fs::path();
     }
 
-    std::optional<AssetSource> AssetDatabase::Source(AssetID id) const
+    const EmbeddedFile* AssetDatabase::GetEmbedded(AssetID id) const
     {
         const auto it = m_assets.find(id);
-        if (it == m_assets.end())
-            return std::nullopt;
-
-        const Record& record = it->second;
-        return AssetSource{ record.Info, record.Embedded ? fs::path() : m_root / fs::path(record.Info.Path), record.Embedded };
+        return it != m_assets.end() ? it->second.Embedded : nullptr;
     }
 
     bool AssetDatabase::CanCreate(std::string_view path, AssetType type) const

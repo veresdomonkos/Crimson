@@ -12,16 +12,17 @@
 #include <crimson/core/log.hpp>
 #include <crimson/project/project.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
-#include <crimson/asset_manager/importers/scene_asset.hpp>
-#include <crimson/asset_manager/importers/shader_asset.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
+#include <crimson/asset_manager/assets/shader.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include <crimson/scene/scene_serializer.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/scene_instances.hpp>
 #include <crimson_editor/editor_application.hpp>
 #include <crimson_editor/editor_settings.hpp>
 #include <crimson_editor/project_manager_mode.hpp>
@@ -253,6 +254,7 @@ namespace
         ProjectSessionMode& Session() { return dynamic_cast<ProjectSessionMode&>(App.CurrentMode()); }
         EditorContext& Context() { return Session().GetContext(); }
         AssetManager& Assets() { return Context().Session.GetAssets(); }
+        const GpuAssets& Resources() { return Session().GetGpuAssets(); }
     };
 }
 
@@ -343,13 +345,13 @@ TEST_CASE_METHOD(AssetFixture, "The asset picker opens from a field and draws bo
     {
         const crimson::editor::ui::WindowScope window("Picker Field");
         owner = crimson::editor::ui::IdOf("##Asset");
-        AssetField("##Asset", Context(), AssetType::Of<TextureAsset>(), texture);
+        AssetField("##Asset", Context(), AssetType::Of<Texture>(), texture);
     });
 
     RunFrames(App, 1);
     REQUIRE(owner);
 
-    picker.Open(owner, AssetType::Of<TextureAsset>(), texture, {});
+    picker.Open(owner, AssetType::Of<Texture>(), texture, {});
     RunFrames(App);
     CHECK(picker.IsOpenFor(owner));
 
@@ -361,7 +363,7 @@ TEST_CASE_METHOD(AssetFixture, "The asset picker opens from a field and draws bo
 
 TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[editor]")
 {
-    const AssetID selected = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
+    const AssetID selected = Assets().Database().Find<Material>("materials/floor.mat");
     Context().Session.SelectAsset(selected);
 
     // It opens the panel if it was closed
@@ -396,15 +398,13 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
 // The Inspector draws components from their registered fields, so a field it can't draw would assert here
 TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[editor]")
 {
-    const ComponentType* health = Assets().Components().RegisterRuntime("health", "Health", {
-        FieldInfo{ .Key = "max", .Label = "Max", .Type = FieldType::Int, .Default = int32_t{ 3 } },
-        FieldInfo{ .Key = "title", .Label = "Title", .Type = FieldType::String, .Default = std::string("Guard") },
-        FieldInfo{ .Key = "tint", .Label = "Tint", .Type = FieldType::Color, .Default = glm::vec3(1.0f) },
-        FieldInfo{ .Key = "weapon", .Label = "Weapon", .Type = FieldType::Asset, .Default = AssetID{}, .Asset = AssetType::Of<MeshAsset>() },
-        FieldInfo{ .Key = "drops", .Label = "Drops", .Type = FieldType::AssetList, .Default = std::vector<AssetID>{ AssetID{} }, .Asset = AssetType::Of<MaterialAsset>(),
-                   .Items = [](const void*, AssetLoader&) { return std::vector<AssetListItem>{ { "Drop 0", AssetID{} } }; } },
-        FieldInfo{ .Key = "size", .Label = "Size", .Type = FieldType::Vec3, .Default = glm::vec3(1.0f), .UniformToggle = true }
-    });
+    const ComponentType* health = Assets().Components().RegisterRuntime("health", "Health")
+        .Field("max", "Max", int32_t{ 3 })
+        .Field("title", "Title", std::string("Guard"))
+        .Field("tint", "Tint", Color{})
+        .Field("size", "Size", glm::vec3(1.0f), { .Uniform = true })
+        .Field("owner", "Owner", EntityID{})
+        .Type();
     REQUIRE(health);
 
     Scene& scene = Context().Session.GetScene();
@@ -439,10 +439,9 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
     entities.push_back(cubeEntity);
 
-    SceneData withUnknown;
-    withUnknown.Roots.push_back(SceneNode{ .Name = "Door", .Components = { SceneComponent{ .Type = "lock", .Raw = R"({ "code": 1234 })" } } });
-    InstantiateScene(withUnknown, scene, {}, Assets().Components(), Assets().Loader(), {});
-    entities.push_back(scene.GetEntity(scene.GetRoots().back()));
+    const Entity door = scene.CreateEntity("Door");
+    door.GetRegistry().emplace<UnknownComponents>(door.GetHandle(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
+    entities.push_back(door);
 
     for (const entt::entity root : scene.GetRoots())
         entities.push_back(scene.GetEntity(root));
@@ -454,7 +453,8 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     Context().Deferred.emplace_back([&]
     {
         Assets().Refresh();
-        instance = CreateSceneInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), scene, {}, Assets().Components(), Assets().Loader(), Context().Session.GetSceneAsset());
+        Assets().Load<Scene>("scenes/crate.scene");
+        instance = CreateSceneInstance(Assets().Database().Find<Scene>("scenes/crate.scene"), scene, {}, Assets().Components(), Assets(), Context().Session.GetSceneAsset());
     });
     RunFrames(App);
 
@@ -512,12 +512,13 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     {
         created = Context().Session.GetScene().CreateEntity("Cube");
         ApplyPreset(*renderer, *cube, created, Assets().Database());
+        LoadComponentAssets(Assets(), created);
         Context().Session.SelectEntity(created);
     });
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Loader().Get(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Find(created.GetComponent<MeshRendererComponent>().MeshAsset));
 
     Context().Deferred.emplace_back([&]
     {
@@ -526,20 +527,21 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Loader().Get(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Find(created.GetComponent<MeshRendererComponent>().MeshAsset));
 }
 
 TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene drawing", "[editor]")
 {
-    const MaterialID id = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
-    const MaterialHandle before = *Assets().Loader().Get(id);
+    const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
+    const MaterialHandle before = Resources().Get(id);
 
-    MaterialData data = *Context().Session.GetAssetEdits().Get(id);
-    data.Shader = Assets().Database().Find<ShaderAsset>("shaders/own.hlsl");
+    Material data = *Context().Session.GetAssetEdits().Get(id);
+    data.Shader = Assets().Database().Find<Shader>("shaders/own.hlsl");
     Context().Session.GetAssetEdits().Set(id, data);
+    Context().Session.MarkEdited();
     RunFrames(App);
 
-    CHECK(*Assets().Loader().Get(id) != before);
+    CHECK(Resources().Get(id) != before);
 
     // The floor uses this material, and it still has a valid handle or a draw would have failed
     CHECK(App.Services().Graphics.Renderer->GetStats().DrawCalls > 0);
@@ -547,15 +549,13 @@ TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene dra
 
 TEST_CASE_METHOD(AssetFixture, "Reimporting a texture a panel is showing", "[editor]")
 {
-    const TextureID id = Assets().Database().Find<TextureAsset>("textures/picture.bmp");
+    const TextureID id = Assets().Database().Find<Texture>("textures/picture.bmp");
 
     Context().Session.SelectAsset(id);
     RunFrames(App);
 
-    nlohmann::json settings = Assets().Database().GetInfo(id)->Settings;
-    settings["flipY"] = true;
-
-    Context().Deferred.emplace_back([&] { Context().Thumbnails.Release(id); Assets().Reimport(id, settings); });
+    Context().Session.GetAssetEdits().Set(id, TextureSettings{ .FlipY = true });
+    Context().ApplyImportSettings(id);
     RunFrames(App);
 
     CHECK(Assets().Database().GetInfo(id)->Settings.at("flipY") == true);
@@ -564,7 +564,7 @@ TEST_CASE_METHOD(AssetFixture, "Reimporting a texture a panel is showing", "[edi
 TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws keeps it drawing", "[editor]")
 {
     // The entity falls back to the default material
-    const MaterialID material = Assets().Database().Find<MaterialAsset>("materials/floor.mat");
+    const MaterialID material = Assets().Database().Find<Material>("materials/floor.mat");
     Context().Session.SelectAsset(material);
     RunFrames(App);
 
@@ -580,7 +580,7 @@ TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws k
     CHECK(App.Services().Graphics.Renderer->GetStats().DrawCalls > 0);
 
     // The entity stops drawing its mesh
-    const MeshID mesh = Assets().Database().Find<MeshAsset>("meshes/floor.obj");
+    const MeshID mesh = Assets().Database().Find<Mesh>("meshes/floor.obj");
 
     Context().Deferred.emplace_back([&]
     {
@@ -645,7 +645,10 @@ TEST_CASE("A scene that wasn't closed normally is offered again", "[editor]")
         id = session.GetSceneAsset();
         REQUIRE(id);
 
-        session.GetScene().CreateEntity("Unsaved");
+        const Entity unsaved = session.GetScene().CreateEntity("Unsaved");
+        session.GetSceneEdits().RecordCreated(unsaved);
+        session.MarkEdited();
+        session.Update(0.0f);
         session.WriteRecovery();
 
         // Gone without closing, like a killed process. The recovery files finish what they were writing.

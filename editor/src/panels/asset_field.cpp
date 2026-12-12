@@ -99,7 +99,7 @@ namespace crimson::editor
         drawIcon(nameRight, ui::icons::kPicker, ui::theme::Text);
 
         // Not for a missing one, as the empty thumbnail would be kept after the file is back
-        const TextureHandle picture = type.Is<TextureAsset>() && info ? context.Thumbnails.Get(assets.As<TextureAsset>(shown)) : TextureHandle{};
+        const TextureHandle picture = type.Is<Texture>() && info ? context.Thumbnails.Get(assets.As<Texture>(shown)) : TextureHandle{};
 
         if (picture)
         {

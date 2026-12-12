@@ -2,70 +2,30 @@
 
 namespace crimson::editor
 {
-    AssetEdits::TableBase* AssetEdits::TableOf(AssetID id) const
-    {
-        const AssetInfo* info = m_assets.Database().GetInfo(id);
-        if (!info)
-            return nullptr;
-
-        const auto table = m_tables.find(info->Type);
-        return table != m_tables.end() ? table->second.get() : nullptr;
-    }
-
-    bool AssetEdits::IsDirty(AssetID id) const
-    {
-        const TableBase* table = TableOf(id);
-        return table && table->IsDirty(id);
-    }
-
-    bool AssetEdits::HasUnsavedChanges() const
-    {
-        return std::ranges::any_of(m_tables, [](const auto& table) { return table.second->HasUnsavedChanges(); });
-    }
-
-    bool AssetEdits::Save(AssetID id)
-    {
-        TableBase* table = TableOf(id);
-        return !table || table->Save(id);
-    }
-
-    bool AssetEdits::SaveAll()
-    {
-        bool saved = true;
-
-        for (const auto& [type, table] : m_tables)
-            saved = table->SaveAll() && saved;
-
-        return saved;
-    }
-
-    void AssetEdits::DiscardAll()
-    {
-        for (const auto& [type, table] : m_tables)
-            table->DiscardAll();
-    }
-
     void AssetEdits::Forget(AssetID id)
     {
-        for (const auto& [type, table] : m_tables)
-            table->Forget(id);
-    }
+        const auto pending = m_pendingByAsset.find(id);
+        if (pending == m_pendingByAsset.end())
+            return;
 
-    void AssetEdits::Apply()
-    {
-        for (const auto& [type, table] : m_tables)
-            table->Apply();
+        m_pending[pending->second].reset();
+        m_pendingByAsset.erase(pending);
     }
 
     void AssetEdits::Collect(std::vector<std::unique_ptr<EditChange>>& changes)
     {
-        for (const auto& [type, table] : m_tables)
-            table->Collect(changes);
+        for (std::unique_ptr<EditChange>& change : m_pending)
+        {
+            if (change)
+                changes.push_back(std::move(change));
+        }
+
+        Discard();
     }
 
     void AssetEdits::Discard()
     {
-        for (const auto& [type, table] : m_tables)
-            table->Discard();
+        m_pending.clear();
+        m_pendingByAsset.clear();
     }
 }

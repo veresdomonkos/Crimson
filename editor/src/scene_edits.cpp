@@ -5,36 +5,54 @@
 #include <ranges>
 #include <utility>
 
-#include <crimson/asset_manager/asset_loader.hpp>
+#include <crimson/asset_manager/asset_manager.hpp>
 #include <crimson/scene/component_registry.hpp>
-#include <crimson/scene/scene_serializer.hpp>
+#include <crimson/scene/entity_copy.hpp>
+#include <crimson/scene/scene_instances.hpp>
 
 namespace crimson::editor
 {
-    static void CollectIds(const SceneNode& node, std::vector<AssetID>& ids)
+    // Every entity of a snapshot, which is the one it is of and what is under it
+    static std::vector<EntityID> IdsOf(EntityState& state)
     {
-        ids.push_back(node.Id);
-        for (const SceneNode& child : node.Children)
-            CollectIds(child, ids);
+        std::vector<EntityID> ids;
+
+        for (const auto [handle, name] : state.Snapshot.GetRegistry().view<NameComponent>().each())
+            ids.push_back(name.Id);
+
+        return ids;
     }
 
-    SceneEdits::SceneEdits(Scene& scene, const ComponentRegistry& components, const AssetLoader& loader, SceneSettings& settings)
-        : m_scene(scene), m_components(components), m_loader(loader), m_settings(settings)
+    SceneEdits::SceneEdits(AssetManager& assets) : m_assets(assets)
     {
+    }
+
+    void SceneEdits::SetScene(Scene& scene, SceneID id)
+    {
+        m_scene = &scene;
+        m_sceneId = id;
+        Discard();
+    }
+
+    void SceneEdits::MarkScene()
+    {
+        if (m_sceneId)
+            m_assets.Edit(m_sceneId);
     }
 
     EntityState SceneEdits::Capture(Entity entity, bool withChildren)
     {
         const entt::entity parent = entity.GetComponent<RelationshipComponent>().Parent;
 
-        return EntityState{
-            .Node = CaptureNode(entity, m_scene, m_components, withChildren),
-            .Parent = parent != entt::null ? m_scene.GetEntity(parent).GetComponent<NameComponent>().Id : AssetID{},
-            .Index = m_scene.GetSiblingIndex(entity)
-        };
+        EntityState state;
+        CopyEntity(entity, state.Snapshot, {}, m_assets.Components(), withChildren);
+
+        state.Parent = parent != entt::null ? m_scene->GetEntity(parent).GetComponent<NameComponent>().Id : EntityID{};
+        state.Index = m_scene->GetSiblingIndex(entity);
+        return state;
     }
 
-    SceneEdits::Pending* SceneEdits::FindPending(AssetID id)
+    SceneEdits::Pending* SceneEdits::FindPending(EntityID id)
     {
         const auto found = std::ranges::find(m_pending, id, &Pending::Id);
         return found != m_pending.end() ? &*found : nullptr;
@@ -45,7 +63,7 @@ namespace crimson::editor
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
-        const AssetID id = entity.GetComponent<NameComponent>().Id;
+        const EntityID id = entity.GetComponent<NameComponent>().Id;
         if (!FindPending(id))
             m_pending.push_back({ id, Capture(entity, false) });
     }
@@ -55,7 +73,7 @@ namespace crimson::editor
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
-        const AssetID id = entity.GetComponent<NameComponent>().Id;
+        const EntityID id = entity.GetComponent<NameComponent>().Id;
         if (!FindPending(id))
             m_pending.push_back({ id, std::nullopt });
     }
@@ -66,35 +84,40 @@ namespace crimson::editor
             return;
 
         // What is under it comes back with it, so it isn't recorded on its own as well
-        const EntityState state = Capture(entity, true);
+        EntityState state = Capture(entity, true);
+        const EntityID id = state.Root().GetComponent<NameComponent>().Id;
 
-        std::vector<AssetID> ids;
-        CollectIds(state.Node, ids);
-        std::erase_if(m_pending, [&](const Pending& pending) { return pending.Id != state.Node.Id && std::ranges::find(ids, pending.Id) != ids.end(); });
+        const std::vector<EntityID> ids = IdsOf(state);
+        std::erase_if(m_pending, [&](const Pending& pending) { return pending.Id != id && std::ranges::find(ids, pending.Id) != ids.end(); });
 
-        if (Pending* pending = FindPending(state.Node.Id))
+        if (Pending* pending = FindPending(id))
         {
             // Recorded before in this step: as it was then, with what is under it now
             pending->Destroyed = true;
+
             if (pending->Before)
-                pending->Before->Node.Children = state.Node.Children;
+            {
+                OverwriteEntity(pending->Before->Root(), state.Root(), m_assets.Components());
+                pending->Before->Snapshot = std::move(state.Snapshot);
+            }
+
             return;
         }
 
-        m_pending.push_back({ state.Node.Id, state, true });
+        m_pending.push_back({ id, std::move(state), true });
     }
 
     void SceneEdits::RecordSettings()
     {
         if (!m_settingsBefore)
-            m_settingsBefore = m_settings;
+            m_settingsBefore = m_scene->Settings;
     }
 
     // What one commit took from the scene, which puts the entities and the settings back or forward again
     class SceneEdits::Change final : public EditChange
     {
     public:
-        Change(SceneEdits& edits, std::vector<EntityChange> entities, std::optional<std::pair<SceneSettings, SceneSettings>> settings, AssetID selected)
+        Change(SceneEdits& edits, std::vector<EntityChange> entities, std::optional<std::pair<SceneSettings, SceneSettings>> settings, EntityID selected)
             : m_edits(edits), m_entities(std::move(entities)), m_settings(std::move(settings)), m_selected(selected)
         {
         }
@@ -103,87 +126,93 @@ namespace crimson::editor
         {
             m_edits.m_restoredSelection = m_selected;
 
-            for (const EntityChange& change : std::views::reverse(m_entities))
+            for (EntityChange& change : std::views::reverse(m_entities))
                 m_edits.Apply(change.Id, change.Before);
 
             if (m_settings)
-            {
-                m_edits.m_settings = m_settings->first;
-            }
+                m_edits.m_scene->Settings = m_settings->first;
+
+            m_edits.MarkScene();
         }
 
         void Redo() override
         {
             m_edits.m_restoredSelection = m_selected;
 
-            for (const EntityChange& change : m_entities)
+            for (EntityChange& change : m_entities)
                 m_edits.Apply(change.Id, change.After);
 
             if (m_settings)
-            {
-                m_edits.m_settings = m_settings->second;
-            }
+                m_edits.m_scene->Settings = m_settings->second;
+
+            m_edits.MarkScene();
         }
     private:
         SceneEdits& m_edits;
         std::vector<EntityChange> m_entities; // in the order they were recorded
         std::optional<std::pair<SceneSettings, SceneSettings>> m_settings;
-        AssetID m_selected; // the entity that was selected before the edit, for undo to select again
+        EntityID m_selected; // the entity that was selected before the edit, for undo to select again
     };
 
     void SceneEdits::Collect(std::vector<std::unique_ptr<EditChange>>& changes)
     {
         std::vector<EntityChange> entities;
 
-        for (const Pending& pending : m_pending)
+        for (Pending& pending : m_pending)
         {
-            const Entity entity = pending.Destroyed ? Entity{} : FindEntity(m_scene, pending.Id);
-            const std::optional<EntityState> after = entity ? std::optional(Capture(entity, false)) : std::nullopt;
+            const Entity entity = pending.Destroyed ? Entity{} : m_scene->FindEntity(pending.Id);
+            std::optional<EntityState> after = entity ? std::optional(Capture(entity, false)) : std::nullopt;
 
-            if (after != pending.Before)
-                entities.push_back({ pending.Id, pending.Before, after });
+            // Whether it is the same as it was is the entity's fields, its place among the others, and its parent
+            const bool same = after && pending.Before
+                ? after->Parent == pending.Before->Parent && after->Index == pending.Before->Index && SameEntity(after->Root(), pending.Before->Root(), m_assets.Components())
+                : !after && !pending.Before;
+
+            if (!same)
+                entities.push_back({ pending.Id, std::move(pending.Before), std::move(after) });
         }
 
         std::optional<std::pair<SceneSettings, SceneSettings>> settings;
-        if (m_settingsBefore && *m_settingsBefore != m_settings)
-            settings = std::pair(*m_settingsBefore, m_settings);
+        if (m_settingsBefore && *m_settingsBefore != m_scene->Settings)
+            settings = std::pair(*m_settingsBefore, m_scene->Settings);
 
         m_pending.clear();
         m_settingsBefore.reset();
 
         if (!entities.empty() || settings)
+        {
             changes.push_back(std::make_unique<Change>(*this, std::move(entities), std::move(settings), m_selected));
+            MarkScene();
+        }
     }
 
-    void SceneEdits::Apply(AssetID id, const std::optional<EntityState>& state)
+    void SceneEdits::Apply(EntityID id, std::optional<EntityState>& state)
     {
-        Entity entity = FindEntity(m_scene, id);
+        Entity entity = m_scene->FindEntity(id);
 
         if (!state)
         {
-            m_scene.DestroyEntity(entity);
+            m_scene->DestroyEntity(entity);
             return;
         }
 
-        const Entity parent = state->Parent ? FindEntity(m_scene, state->Parent) : Entity{};
+        const Entity parent = state->Parent ? m_scene->FindEntity(state->Parent) : Entity{};
 
         if (!entity)
         {
-            // With the ids it had, and what was under it
-            SceneData data;
-            data.Roots.push_back(state->Node);
-            InstantiateScene(data, m_scene, parent, m_components, m_loader, {});
-            entity = FindEntity(m_scene, id);
+            // With the ids it had, and what was under it, and an instance among it gets what is under it again
+            entity = CopyEntity(state->Root(), m_scene->Entities(), parent, m_assets.Components(), true);
+            ExpandSceneInstances(*m_scene, m_assets, m_sceneId);
         }
         else
         {
-            // The node's transform is relative to the parent it had then
-            m_scene.SetParent(entity, parent);
-            ApplyNode(entity, state->Node, m_components);
+            // The entity's transform is relative to the parent it had then
+            m_scene->SetParent(entity, parent);
+            OverwriteEntity(state->Root(), entity, m_assets.Components());
         }
 
         if (entity)
-            m_scene.SetSiblingIndex(entity, state->Index);
+            m_scene->SetSiblingIndex(entity, state->Index);
     }
 
     void SceneEdits::Discard()

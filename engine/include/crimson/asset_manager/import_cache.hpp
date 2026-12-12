@@ -26,7 +26,7 @@ namespace crimson
     struct ImportCacheHit
     {
         std::string Bytes; // what the importer stored
-        std::vector<std::filesystem::path> Files; // the File dependencies that exist, absolute, for ImportContext::Dependencies
+        std::vector<std::filesystem::path> Files; // the File dependencies that exist, absolute, which ImportSource records as dependencies
     };
 
     struct ImportCacheStats

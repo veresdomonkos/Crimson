@@ -300,8 +300,8 @@ namespace crimson::editor
 
                 // Only pictures that are on screen get loaded
                 TextureHandle picture;
-                if (m_type.Is<TextureAsset>() && entry.Id && ui::item::Visible())
-                    picture = thumbnails.Get(assets.As<TextureAsset>(entry.Id));
+                if (m_type.Is<Texture>() && entry.Id && ui::item::Visible())
+                    picture = thumbnails.Get(assets.As<Texture>(entry.Id));
 
                 if (icon)
                     DrawAssetPicture(painter, tile.Icon, m_type, picture);

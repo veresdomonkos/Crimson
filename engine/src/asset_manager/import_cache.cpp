@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "crimson/core/engine_resources.hpp"
+#include "crimson/core/file_read.hpp"
 #include "crimson/core/hash.hpp"
 #include "crimson/core/log.hpp"
 
@@ -147,15 +148,6 @@ namespace crimson
         fs::path FileOf(const fs::path& folder, std::string_view kind, uint64_t key)
         {
             return folder / kind / std::format("{:016x}.bin", key);
-        }
-
-        std::optional<std::string> ReadFile(const fs::path& path)
-        {
-            std::ifstream file(path, std::ios::binary);
-            if (!file)
-                return std::nullopt;
-
-            return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         }
 
         fs::path ResolvedPath(const StoredDependency& dependency, const fs::path& root)
