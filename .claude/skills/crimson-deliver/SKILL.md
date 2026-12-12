@@ -1,7 +1,7 @@
 ---
 name: crimson-deliver
 description: Deliver a Crimson task end to end - plan, user approval, implementation, independent review, fix loop, commits - or enter the flow at one step (plan only, implement an approved plan, review hand-written changes, commit, resume). Use when the user runs /crimson-deliver with an issue number, a task description, or a step name.
-argument-hint: <issue | task text> | plan <issue | text> | implement | review [issue | what it should do] | commit | ship | resume | ask <question>
+argument-hint: <issue | task text> | plan <issue | text> | interview <issue | text> | implement | review [issue | what it should do] | commit | ship | resume | ask <question>
 model: sonnet
 effort: medium
 ---
@@ -19,6 +19,7 @@ The first word picks where you enter the graph. Anything else is a full run, sta
 |---|---|---|
 | `<issue number>` or `<task text>` | intake | ship (after your yes) |
 | `plan <issue \| text>` | intake | plan approved |
+| `interview <issue \| text>` | intake, then the interview even for an S task or a bug | ship (after your yes) |
 | `implement` | implement, using the approved `plan.md` already in `.git/deliver/` | ship (after your yes) |
 | `review [<issue number> \| what the change should do]` | review, for changes the user wrote by hand | ship, after your yes on the verdict |
 | `commit` | finish | commits |
@@ -31,7 +32,7 @@ If an entry needs a file that is missing (`implement` with no `plan.md`, `resume
 ## Files (`.git/deliver/`, untracked)
 | File | Written by | Holds |
 |---|---|---|
-| `task.md` | you | task text, size, branch, the user's decisions |
+| `task.md` | you | task text, size, branch, the user's decisions, and the interview's "Design decisions" |
 | `plan.md` | planner | steps, tests, docs, acceptance checklist |
 | `report.md` | implementer | what changed, build/test results (overwritten each round) |
 | `review.md` | reviewer | verdict and findings (overwritten each round) |
@@ -43,10 +44,12 @@ Machine-specific settings (build folder, PATH) and personal commit rules are not
 ```
 task text, no issue yet: draft issue -> [user says yes] -> create issue --> (intake, as an issue number)
 
-intake -> plan -> [user approves] -> implement -> review --PASS--> finish --> ship (one yes from the user)
-            ^                           ^           |
-            |                           +---fix-----+   (blocking findings routed "fix")
-            +-------replan--------------------------+   (routed "replan", or same finding twice)
+intake -> [interview] -> plan -> [user approves] -> implement -> review --PASS--> finish --> ship (one yes from the user)
+                          ^                           ^           |
+                          |                           +---fix-----+   (blocking findings routed "fix")
+                          +-------replan--------------------------+   (routed "replan", or same finding twice)
+
+interview: M and L tasks, and any task that changes an API or a design; skipped for S tasks and bugs unless asked
                                         ask --> user      (routed "ask")
 
 any node, after an interruption --resume--> re-run the node named in state.md
@@ -64,6 +67,7 @@ Entered by `/crimson-deliver resume` after an interruption (closed terminal, cra
 | Found | Node |
 |---|---|
 | no `task.md` | nothing to resume; start a run |
+| `task.md` needs an interview and has no `Design confirmed.` line | interview: show the decisions so far, ask the next open question |
 | `task.md`, no `plan.md` | plan |
 | `plan.md`, no `Plan approved.` line in `task.md` | the plan checkpoint: show the plan again |
 | approved, no `report.md` | implement round 1 |
@@ -85,7 +89,7 @@ Entered by `/crimson-deliver resume` after an interruption (closed terminal, cra
    3. From here the number is an issue number: steps 4 and 6 treat it like one, and `task.md` gets the line `Issue: #<n>`. The issue is already assigned, so skip `gh issue edit`.
 4. **Branch:** on `main`, create one named `<prefix>/<short-name>` per CONTRIBUTING.md, where the prefix comes from the issue's `type:` label (`bug` -> `fix`, the others use their own name): `gh issue develop <n> --name <prefix>/<short-name> --base main --checkout`, or `git switch -c`. On a task branch already, ask whether to use it.
 5. **Size:** S = one area, few files, no new design. L = design change across engine and editor, or an issue sized L. M = the rest.
-6. Write `task.md`, set `state.md`.
+6. Write `task.md`, set `state.md`. Then go to interview when it applies (see interview), otherwise to plan.
 
 | Agent | S | M | L |
 |---|---|---|---|
@@ -101,6 +105,25 @@ Pass these with the Agent tool's `model` and `effort` parameters. Your size here
 - Fix rounds: retry one step up, since a failure is the signal that the cheap setting wasn't enough. The implementer becomes opus, medium. The delta is small, so this costs little.
 - Round 2+ reviews: an Opus reviewer drops to low and a Sonnet reviewer to medium, since they only check the fixes.
 - Same finding in two consecutive rounds: raise the size one step (S to M to L) for the replan and everything after it.
+
+## interview
+Runs after intake for M and L tasks, for any task that changes an API or a design, and whenever the user asks (`interview <issue>`, or mid-run: "let's interview on X"). Skipped for S tasks and bugs otherwise. It settles the design with the user before a planner commits to one, because a design flaw found after implementing costs a whole replan.
+
+You hold the conversation yourself: subagents can't talk to the user, and a cold agent per question loses the thread. You still don't read code: whenever a question depends on what the code does, spawn a read-only `Explore` agent (`sonnet`, low) with a narrow question and pass on only its short findings. Ground every proposal in those findings, never in a guess about the code.
+
+How to ask:
+- **Start from the calling code** the user wants to write (what game, engine or editor code looks like when it uses the thing), not from the mechanism. The mechanism follows from it.
+- **One question at a time.** Each answer changes the next question. Explain any unfamiliar term or name you introduce before asking about it.
+- **Concrete options with small code**, and one recommendation with its honest trade-offs. When asked whether something is a hack, a workaround or a good solution, say which and why.
+- **Look for what is mixed together that shouldn't be** (runtime state inside data, editor concerns inside engine types, two hand-kept lists describing one thing). That is usually the smell the user is feeling.
+- **Internals the user doesn't need to choose** (how a container is stored inside a class) are left to the planner, within the user's rules. Say so instead of asking.
+- **Scope:** when a question opens a separate design problem (one with its own issue, or one too big for this task), offer to carry today's behaviour over unchanged and design it in its own issue.
+
+Persist as you go: append each answer to `task.md` under "Design decisions", one line each, as soon as it is given. A later decision that replaces an earlier one says so ("supersedes ..."). Nothing may live only in the chat.
+
+End: when nothing open is left, show a short summary of the decisions and the rules, and ask once: "Is this the design to plan?" On yes, append `Design confirmed.` to `task.md` and go to plan; the planner treats "Design decisions" as fixed and lists anything it can't fit under open questions.
+
+A second interview can start at any checkpoint (plan review, a review verdict, before finish) when the user asks for one. Its decisions go into `task.md` the same way, and a planner then revises `plan.md` from them.
 
 ## plan
 Spawn `crimson-planner`: "Plan `.git/deliver/task.md` (size S/M/L)." For a revision, add: "Revise for the findings in `.git/deliver/review.md` and the user's feedback: <feedback>."
