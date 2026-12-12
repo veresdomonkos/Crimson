@@ -250,6 +250,33 @@ namespace crimson::editor::ui
         ImGui::EndDisabled();
     }
 
+    bool IsDisabled()
+    {
+        return (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+    }
+
+    ReadOnlyScope::ReadOnlyScope(bool readOnly) : m_enabled(readOnly && IsDisabled()), m_greyed(readOnly && !m_enabled)
+    {
+        // Clears only the flag, so the alpha the Disabled scope set keeps them greyed
+        if (m_enabled)
+            ImGui::PushItemFlag(ImGuiItemFlags_Disabled, false);
+
+        if (m_greyed)
+        {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, style.Alpha * style.DisabledAlpha);
+        }
+    }
+
+    ReadOnlyScope::~ReadOnlyScope()
+    {
+        if (m_enabled)
+            ImGui::PopItemFlag();
+
+        if (m_greyed)
+            ImGui::PopStyleVar();
+    }
+
     FontScope::FontScope(Font font, float size)
     {
         ImGui::PushFont(theme::FontOf(font), size);

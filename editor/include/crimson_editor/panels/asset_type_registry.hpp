@@ -51,7 +51,7 @@ namespace crimson::editor
         // Whether it is drawn at all, which is when the asset imported unless it says otherwise
         [[nodiscard]] virtual bool Visible(const AssetDraw<T>& draw) const { return draw.Asset != nullptr; }
 
-        // Whether it changes the asset, so a read-only one is drawn disabled. One that only selects something isn't.
+        // Whether it changes the asset, so a read-only one is drawn disabled. One that only shows something isn't.
         [[nodiscard]] virtual bool EditsAsset() const { return true; }
 
         // Returns whether it changed the document

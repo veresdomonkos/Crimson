@@ -10,6 +10,7 @@
 #include <imgui_internal.h>
 
 #include "crimson_editor/ui/editor_theme.hpp"
+#include "crimson_editor/ui/layout.hpp"
 #include "crimson_editor/ui/linear_color.hpp"
 #include "crimson_editor/ui/widgets.hpp"
 #include "imgui_convert.hpp"
@@ -20,6 +21,35 @@ namespace crimson::editor::ui::props
 
     // Rows don't nest, so the one being drawn can keep its state here
     static bool s_resetClicked = false;
+    static bool s_rowDisabled = false;
+
+    // Where the row being drawn ends so far, as the table only knows once the next row starts
+    static float RowBottom(const ImGuiTable* table)
+    {
+        return std::max(table->RowPosY2, ImGui::GetCurrentWindow()->DC.CursorMaxPos.y + table->RowCellPaddingY);
+    }
+
+    // How far bands and tints reach left of the label column: the gutter a list's fold arrow sits in
+    static float BandInset()
+    {
+        return ImGui::GetStyle().ItemInnerSpacing.x + ImGui::GetFontSize();
+    }
+
+    // Row bands and list tints both take this rect, so their edges line up at every depth
+    static ImRect RowBand(const ImGuiTable* table, float labelX, float top, float bottom)
+    {
+        const float left = labelX - BandInset();
+        const float right = ImGui::TableGetCellBgRect(table, 1).Max.x - ImGui::GetStyle().CellPadding.x;
+        return ImRect(ImVec2(left, top), ImVec2(right, bottom));
+    }
+
+    // Drawn on the table's background, under both cells' contents
+    static void FillBand(const ImRect& band, float alpha)
+    {
+        ImGui::TablePushBackgroundChannel();
+        ImGui::GetWindowDrawList()->AddRectFilled(band.Min, band.Max, ToImU32(WithAlpha(theme::Text, alpha)), theme::Scaled(theme::Radius));
+        ImGui::TablePopBackgroundChannel();
+    }
 
     static bool RightClickedLastItem()
     {
@@ -44,9 +74,9 @@ namespace crimson::editor::ui::props
         if (!ImGui::BeginTable(id, 2, flags))
             return false;
 
-        // Wide enough for most labels, without squeezing the values in a narrow panel
+        // A share of the width keeps a wide panel balanced, clamped so neither column gets squeezed or overly wide
         const float fontSize = ImGui::GetFontSize();
-        const float labelWidth = std::clamp(ImGui::GetContentRegionAvail().x * 0.35f, fontSize * 4.0f, fontSize * 8.0f);
+        const float labelWidth = std::clamp(ImGui::GetContentRegionAvail().x * 0.4f, fontSize * 5.0f, fontSize * 16.0f);
 
         ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
@@ -62,6 +92,8 @@ namespace crimson::editor::ui::props
     {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
+
+        s_rowDisabled = ui::IsDisabled();
 
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label);
@@ -97,6 +129,17 @@ namespace crimson::editor::ui::props
                 ImGui::EndPopup();
             }
         }
+
+        // The whole row lights under the pointer, so its label and value read as one; a disabled one has nothing to point at
+        ImGuiTable* table = ImGui::GetCurrentTable();
+        const ImRect band = RowBand(table, table->Columns[0].WorkMinX + table->RowIndentOffsetX, table->RowPosY1, RowBottom(table));
+
+        // Hit-tested against where the band is drawn, as the current clip rect is only the value cell's
+        ImRect hit = band;
+        hit.ClipWith(table->Bg2ClipRectForDrawCmd);
+
+        if (!s_rowDisabled && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(hit.Min, hit.Max, false))
+            FillBand(band, theme::RowHoverAlpha);
 
         s_resetClicked = false;
         ImGui::PopID();
@@ -337,29 +380,89 @@ namespace crimson::editor::ui::props
         EndRow(false);
     }
 
+    // How big a list's fold arrow is next to the text, smaller than a tree node's as it sits in the gutter
+    constexpr float kListArrowScale = 0.7f;
+
     List::List(std::string_view label, size_t count)
     {
-        ImGui::TableNextRow();
+        // As tall as a field row, which is its frame and the spacing below it
+        ImGui::TableNextRow(0, ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y);
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
 
-        // Its entries are rows of this table, so the node doesn't push a level of its own and the list indents them instead
-        constexpr ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        ImGuiTable* table = ImGui::GetCurrentTable();
 
         const std::string text(label);
-        m_open = ImGui::TreeNodeEx(text.c_str(), flags);
+        const ImGuiID id = ImGui::GetID(text.c_str());
+        ImGuiStorage* storage = ImGui::GetStateStorage();
+        m_open = storage->GetBool(id, true);
+
+        // The arrow is in a box as big as the text, in the gutter left of the label, so the name lines up with the other
+        // labels and the entries' labels line up under it
+        const float arrowBox = ImGui::GetFontSize();
+        const ImVec2 labelPosition = ImGui::GetCursorScreenPos();
+        const float arrowLeft = labelPosition.x - BandInset();
+        const ImRect row = RowBand(table, labelPosition.x, labelPosition.y, labelPosition.y + ImGui::GetFrameHeight());
+
+        // The row spans both columns and the gutter, which only the table's background is drawn and hovered over
+        ImGui::TablePushBackgroundChannel();
+
+        bool hovered = false;
+        bool held = false;
+
+        if (ImGui::ItemAdd(row, id))
+        {
+            if (ImGui::ButtonBehavior(row, id, &hovered, &held))
+            {
+                m_open = !m_open;
+                storage->SetBool(id, m_open);
+            }
+        }
+
+        if (hovered || held)
+            window->DrawList->AddRectFilled(row.Min, row.Max, ImGui::GetColorU32(held ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered), theme::Scaled(theme::Radius));
+
+        const float middle = (row.Min.y + row.Max.y) * 0.5f;
+        const ImVec2 arrowPosition(arrowLeft, middle - arrowBox * 0.5f * kListArrowScale);
+        ImGui::RenderArrow(window->DrawList, arrowPosition, ImGui::GetColorU32(ImGuiCol_Text), m_open ? ImGuiDir_Down : ImGuiDir_Right, kListArrowScale);
+
+        ImGui::TablePopBackgroundChannel();
+
+        ImGui::TextUnformatted(text.c_str());
 
         ImGui::TableNextColumn();
         ImGui::AlignTextToFramePadding();
+
+        // Starts where the text inside a value box does
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().FramePadding.x);
         ImGui::TextDisabled("%zu %s", count, count == 1 ? "entry" : "entries");
 
+        // The entries' labels are set in from the name, so they read as part of the list
         if (m_open)
-            ImGui::Indent(theme::Scaled(theme::SpaceL));
+        {
+            m_entriesTop = RowBottom(table);
+            ImGui::Indent(theme::Scaled(theme::SpaceM));
+        }
     }
 
     List::~List()
     {
-        if (m_open)
-            ImGui::Unindent(theme::Scaled(theme::SpaceL));
+        if (!m_open)
+            return;
+
+        // The entries sit on a faint tint, which a nested list's entries get once more, so they read as the list's
+        ImGuiTable* table = ImGui::GetCurrentTable();
+        const float entriesLabelX = table->Columns[0].WorkMinX + ImGui::GetCurrentWindow()->DC.Indent.x - table->HostIndentX;
+
+        ImGui::Unindent(theme::Scaled(theme::SpaceM));
+
+        const float bottom = RowBottom(table);
+
+        if (bottom > m_entriesTop)
+            FillBand(RowBand(table, entriesLabelX, m_entriesTop, bottom), theme::ListTintAlpha);
+
+        // The same gap under the tint as between two rows
+        ImGui::Dummy(ImVec2(0.0f, ImGui::GetStyle().ItemSpacing.y));
     }
 }

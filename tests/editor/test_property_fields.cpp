@@ -138,3 +138,37 @@ TEST_CASE_METHOD(FieldRig, "A list is open at first, and its entries are rows un
     CHECK(open);
     CHECK(entryDrawn);
 }
+
+TEST_CASE_METHOD(FieldRig, "Clicking anywhere on a list's header row folds it", "[property fields]")
+{
+    bool open = true;
+    ImVec2 count{};
+
+    const auto draw = [&]
+    {
+        const props::List list("Slots", 1);
+        open = static_cast<bool>(list);
+
+        // The entry count, in the value column, is the last item the header draws
+        count = ImGui::GetItemRectMin();
+
+        if (list)
+            props::Text("Slot 0", "Default");
+    };
+
+    Frame(draw);
+    REQUIRE(open);
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(count.x + 2.0f, count.y + 2.0f);
+    Frame(draw);
+
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    Frame(draw);
+
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    Frame(draw);
+    Frame(draw);
+
+    CHECK_FALSE(open);
+}

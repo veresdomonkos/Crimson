@@ -20,7 +20,10 @@ The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor
 - **Three type sizes and two weights**: `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
 - **One icon size** (`IconSize`, the body size). An icon is muted unless it carries meaning: a status, a kind of asset or an axis.
 - **Sliders always have a number field next to them** (`props::Slider`, or `props::SliderField` outside a props table), so a value can be typed as well as dragged.
+- **A props table's label column is 40% of its width**, held between 5 and 16 type sizes, and the values fill the rest, so components, assets and preferences stay balanced in a narrow or wide panel.
 - **Grey means a field can't be modified**, and nothing else. A field that can be changed draws normal text, even if it holds something that is the engine's, and one that can't (a texture's size, an engine asset's settings) is greyed. A greyed text box can still be selected and copied (`props::Text`, `InputOptions::ReadOnly`).
+- **No lines in the Inspector**: its sections, lists and buttons are told apart by spacing, indent and their header's background, never by a separator or a guide line.
+- **Rows light up, they aren't boxed**: the props row under the pointer gets a faint rounded band anywhere over its label and value (`RowHoverAlpha`), a disabled one gets none, and an open list's entries sit on a fainter tint (`ListTintAlpha`) with the same edges as the band, once more for each nested list. No row has a line, a stripe or a container of its own.
 - **Surfaces** go back to front as `AppBackground` (the dock space, tab bars and menu bar), `PanelBackground`, `FrameBackground` (fields, buttons and component headers) and `PopupBackground` (popups, menus and notifications).
 
 ## Tokens
@@ -54,7 +57,7 @@ Inter stays, in Regular and Bold, at its 18 pt optical size, the smallest that i
 - `ui::Painter` for what is drawn by hand, such as a thumbnail or a highlight. It takes only `ui::Color`s, so a panel has no ImGui types to write.
 - Nothing else: a panel includes only `crimson_editor/ui/`, whose headers hold no ImGui. [architecture.md](architecture.md#the-ui-layer) says why.
 - `ui::WithAlpha` for a status color as a tint.
-- `AssetField` for any reference to an asset, never a combo. Its picker marks the engine's assets with a `TextMuted` name and an `Engine` label, and the field has the accent border while its picker is open.
+- `AssetField` for any reference to an asset, never a combo. Its picker marks the engine's assets with a `TextMuted` name and an `Engine` label, and the field has the accent border while its picker is open. One that can't be changed (`ReadOnlyAssetField`, or any `AssetField` in a `ui::Disabled` scope) looks the same but greyed, with nothing to pick or drop, and clicking it shows the asset in the Assets panel as an editable one does.
 
 ## Next
 

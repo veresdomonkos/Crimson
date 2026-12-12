@@ -8,12 +8,14 @@
 
 #include <crimson/project/project.hpp>
 
+#include "crimson_editor/panels/asset_field.hpp"
 #include "crimson_editor/panels/asset_type_registry.hpp"
 #include "crimson_editor/panels/asset_view.hpp"
 #include "crimson_editor/panels/material_sections.hpp"
 #include "crimson_editor/project_session.hpp"
 #include "crimson_editor/recent_projects.hpp"
 #include "crimson_editor/ui/icons.hpp"
+#include "crimson_editor/ui/layout.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
@@ -77,18 +79,41 @@ namespace
 
         [[nodiscard]] AssetID Find(const char* path) { return Assets().Database().FindId(path); }
 
-        // One frame with the view drawn in a window
-        void Frame(AssetView& view)
+        // One frame with what draw draws in a window
+        template <typename Draw>
+        void FrameOf(Draw&& draw)
         {
             ImGui::NewFrame();
             ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
             ImGui::SetNextWindowSize(ImVec2(400.0f, 600.0f));
             ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
-            view.Draw(Context);
+            draw();
 
             ImGui::End();
             ImGui::EndFrame();
+        }
+
+        // One frame with the view drawn in a window
+        void Frame(AssetView& view)
+        {
+            FrameOf([&] { view.Draw(Context); });
+        }
+
+        // Moves the mouse to the point and clicks there, a frame of draw for each step
+        template <typename Draw>
+        void ClickAt(ImVec2 point, Draw&& draw)
+        {
+            ImGuiIO& io = ImGui::GetIO();
+
+            io.AddMousePosEvent(point.x, point.y);
+            FrameOf(draw);
+
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+            FrameOf(draw);
+
+            io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+            FrameOf(draw);
         }
 
         // The edits made since the last step, which is none if nothing was changed
@@ -167,7 +192,7 @@ TEST_CASE_METHOD(ViewRig, "Each kind's view has the sections its traits and its 
     CHECK(TitlesOf(*this, FloorMaterial) == Titles{ "Material", "Properties", "Textures" });
     CHECK(TitlesOf(*this, OwnShader) == Titles{ "Properties", "Textures", "Import Settings" });
     CHECK(TitlesOf(*this, Picture) == Titles{ "Preview", "Import Settings" });
-    CHECK(TitlesOf(*this, Find("engine/meshes/SM_Cube.obj")) == Titles{ "Details", "Material Slots", "Companions", "Import Settings" });
+    CHECK(TitlesOf(*this, Find("engine/meshes/SM_Cube.obj")) == Titles{ "Details", "Import Settings" });
 
     // A scene is edited where it is open, so it has no fields to edit here
     CHECK(TitlesOf(*this, MainScene) == Titles{ "Scene" });
@@ -271,5 +296,47 @@ TEST_CASE_METHOD(ViewRig, "An edit waits for the picker to close before it is co
     {
         view.Leave(Context);
         CHECK_FALSE(Assets().Find(FloorMaterial)->Properties.contains("Stray"));
+    }
+}
+
+TEST_CASE_METHOD(ViewRig, "A read-only asset field shows its asset when clicked, as an editable one does", "[asset types]")
+{
+    ImVec2 field{};
+
+    AssetID shown;
+    Context.ShowAsset = [&](AssetID asset) { shown = asset; };
+
+    SECTION("A companion's")
+    {
+        const auto draw = [&]
+        {
+            ReadOnlyAssetField("##Asset", Context, AssetType::Of<Texture>(), Picture);
+            field = ImGui::GetItemRectMin();
+        };
+
+        FrameOf(draw);
+        ClickAt(ImVec2(field.x + 4.0f, field.y + 4.0f), draw);
+
+        CHECK(shown == Picture);
+    }
+
+    SECTION("One in a Disabled scope, which still can't be changed")
+    {
+        AssetID current = Picture;
+        bool changed = false;
+
+        const auto draw = [&]
+        {
+            const ui::Disabled disabled(true);
+            changed = AssetField("##Asset", Context, AssetType::Of<Texture>(), current) || changed;
+            field = ImGui::GetItemRectMin();
+        };
+
+        FrameOf(draw);
+        ClickAt(ImVec2(field.x + 4.0f, field.y + 4.0f), draw);
+
+        CHECK(shown == Picture);
+        CHECK_FALSE(changed);
+        CHECK(current == Picture);
     }
 }

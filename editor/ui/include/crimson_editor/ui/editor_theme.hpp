@@ -25,6 +25,10 @@ namespace crimson::editor::ui
         inline constexpr Color Pressed = { 0.300f, 0.305f, 0.320f, 1.00f };
         inline constexpr Color Border  = { 0.070f, 0.070f, 0.080f, 1.00f };
 
+        // Inspector rows are lit by Text at these alphas: the row under the pointer, and an open list's entries per level
+        inline constexpr float RowHoverAlpha = 0.04f;
+        inline constexpr float ListTintAlpha = 0.025f;
+
         inline constexpr Color Text         = { 0.92f, 0.92f, 0.92f, 1.00f };
         inline constexpr Color TextMuted    = { 0.50f, 0.50f, 0.50f, 1.00f };
         inline constexpr Color TextOnAccent = { 0.98f, 0.98f, 0.98f, 1.00f };

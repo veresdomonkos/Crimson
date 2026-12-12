@@ -35,9 +35,7 @@ namespace crimson::editor
         registry.Register<Mesh>()
             .Icon(ui::icons::kMesh).Color(ui::theme::AssetMesh)
             .Open(OpenOutside)
-            .Section<MeshDetailsSection>()
-            .Section<MeshSlotsSection>()
-            .Section<CompanionsSection<Mesh>>();
+            .Section<MeshDetailsSection>();
 
         registry.Register<Shader>()
             .Icon(ui::icons::kShader).Color(ui::theme::AssetShader)

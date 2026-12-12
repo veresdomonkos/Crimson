@@ -1,5 +1,6 @@
 #include "crimson_editor/panels/texture_sections.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <span>
@@ -49,8 +50,20 @@ namespace crimson::editor
             ? static_cast<float>(m_size->first) / static_cast<float>(m_size->second)
             : 1.0f;
 
+        // Tall images fit a square box (capped) so they don't push the details far down; wide ones fill the width.
+        constexpr float MaxTallHeight = 512.0f;
+        glm::vec2 size(available, available / aspect);
+        if (aspect < 1.0f)
+        {
+            size.y = std::min(available, MaxTallHeight);
+            size.x = size.y * aspect;
+        }
+
         if (const TextureHandle preview = draw.Context.Thumbnails.Get(draw.Id))
-            ui::Image(preview, glm::vec2(available, available / aspect));
+        {
+            ui::SetCursor(ui::Cursor() + glm::vec2((available - size.x) * 0.5f, 0.0f));
+            ui::Image(preview, size);
+        }
         else
             ui::Text("This image can't be read, see the console", ui::TextStyle::Muted);
 

@@ -170,6 +170,24 @@ namespace crimson::editor::ui
         Disabled& operator=(const Disabled&) = delete;
     };
 
+    // Whether items drawn now are in a Disabled scope
+    [[nodiscard]] bool IsDisabled();
+
+    // Items drawn while it lives are greyed as disabled ones are, but can still be hovered and clicked, for a value that
+    // can't be changed but can be selected. In a Disabled scope, which greys them already, it only lets them be used.
+    class ReadOnlyScope
+    {
+    public:
+        explicit ReadOnlyScope(bool readOnly);
+        ~ReadOnlyScope();
+
+        ReadOnlyScope(const ReadOnlyScope&) = delete;
+        ReadOnlyScope& operator=(const ReadOnlyScope&) = delete;
+    private:
+        bool m_enabled;
+        bool m_greyed;
+    };
+
     // A font and size for one scope. The size is a type token, before the monitor's scale, and 0 keeps the current one.
     class FontScope
     {

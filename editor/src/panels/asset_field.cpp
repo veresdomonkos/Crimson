@@ -27,9 +27,13 @@ namespace crimson::editor
         return id ? "Missing" : "None (" + std::string(type.Name()) + ")";
     }
 
-    bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty)
+    // Both fields, which look and click the same apart from a read-only one being greyed, with no picker and taking no drop
+    static bool DrawAssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty, bool readOnly)
     {
         const AssetDatabase& assets = context.Session.GetAssets().Database();
+
+        // Greyed, but still clicked, even in a Disabled scope
+        const ui::ReadOnlyScope readOnlyScope(readOnly);
 
         const ui::WidgetId owner = ui::IdOf(id);
         const float height = ui::FrameHeight();
@@ -41,10 +45,11 @@ namespace crimson::editor
         const bool frameHovered = ui::item::Hovered();
         const ui::Rect frame = ui::item::Bounds();
 
-        const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type, ui::drag_drop::DropLook::None);
+        const AssetID dropped = readOnly ? AssetID{} : asset_drag::AcceptOnLastItem(assets, type, ui::drag_drop::DropLook::None);
 
+        // A read-only one's button does nothing, so all of it is the name
         const float nameRight = frame.Max.x - height;
-        const bool overName = ui::input::MousePosition().x < nameRight;
+        const bool overName = readOnly || ui::input::MousePosition().x < nameRight;
         const bool hovered = frameHovered && overName;
 
         // What it shows, which is what an empty one uses if it says so. Choices are compared with what is stored.
@@ -76,18 +81,21 @@ namespace crimson::editor
         // The picker button, a square at the right end whose icon is centered by what it draws
         const ui::Rect button{ glm::vec2(nameRight, frame.Min.y), frame.Max };
 
-        ui::SetCursor(button.Min);
-        const bool pickerClicked = [&]
+        if (!readOnly)
         {
-            const ui::IdScope scope(id);
-            return ui::HitArea("##Pick", glm::vec2(height, height));
-        }();
+            ui::SetCursor(button.Min);
+            const bool pickerClicked = [&]
+            {
+                const ui::IdScope scope(id);
+                return ui::HitArea("##Pick", glm::vec2(height, height));
+            }();
 
-        if (pickerClicked)
-            context.Picker.Open(owner, type, shown, glm::vec2(frame.Min.x, frame.Max.y));
+            if (pickerClicked)
+                context.Picker.Open(owner, type, shown, glm::vec2(frame.Min.x, frame.Max.y));
 
-        if (ui::item::Hovered())
-            painter.FillRect(button, ui::item::Active() ? ui::theme::Pressed : ui::theme::Hover, rounding, ui::Corners::Right);
+            if (ui::item::Hovered())
+                painter.FillRect(button, ui::item::Active() ? ui::theme::Pressed : ui::theme::Hover, rounding, ui::Corners::Right);
+        }
 
         // Icons are as big as the text, in a box of that size at the middle of their square
         const float iconSize = ui::FontSize();
@@ -122,6 +130,9 @@ namespace crimson::editor
             painter.Text(glm::vec2(frame.Min.x + height, frame.Min.y + ui::FramePadding().y), textColor, text);
         }
 
+        if (readOnly)
+            return false;
+
         asset_drag::DrawDropHighlight(assets, type, frame, rounding);
 
         bool changed = false;
@@ -139,5 +150,16 @@ namespace crimson::editor
         }
 
         return changed;
+    }
+
+    bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty)
+    {
+        // A field in a Disabled scope, like a read-only asset's, can't be changed either
+        return DrawAssetField(id, context, type, current, whenEmpty, ui::IsDisabled());
+    }
+
+    void ReadOnlyAssetField(const char* id, EditorContext& context, AssetType type, AssetID shown)
+    {
+        DrawAssetField(id, context, type, shown, {}, true);
     }
 }

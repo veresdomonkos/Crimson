@@ -52,8 +52,10 @@ namespace crimson::editor::ui::props
     // be selected and copied.
     void Text(const char* label, std::string_view value);
 
-    // A list's header row: a fold arrow and its name in the label column, and how many entries it has beside it. The rows
-    // drawn while it is open are its entries, which are indented under it. It is open at first, and stays as it was left.
+    // A list's header row: its name in the label column, with a fold arrow in the gutter left of it so the name lines up
+    // with the other labels, and how many entries it has beside it. The rows drawn while it is open are its entries, whose
+    // labels are indented under the name so they read as part of it. The whole row is hovered and clicked to fold it. It is
+    // open at first, and stays as it was left.
     //
     //   if (const props::List list("Slots", slots.size()); list)
     //   {
@@ -72,5 +74,6 @@ namespace crimson::editor::ui::props
         explicit operator bool() const { return m_open; }
     private:
         bool m_open;
+        float m_entriesTop = 0.0f;
     };
 }

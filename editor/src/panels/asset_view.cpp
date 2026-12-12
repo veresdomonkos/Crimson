@@ -28,7 +28,6 @@ namespace crimson::editor
     void DrawImportButtons(EditorContext& context, const AssetInfo& info)
     {
         ui::Spacing();
-        ui::Separator();
 
         // The settings an asset has been given are what it is edited to, so it is unsaved until they are applied
         const ui::Disabled disabled(info.ReadOnly || !context.Session.GetAssets().IsUnsaved(info.Id));
