@@ -12,6 +12,7 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/asset_manager/asset_types.hpp"
+#include "crimson/core/embedded_resource.hpp"
 
 namespace crimson
 {
@@ -67,8 +68,8 @@ namespace crimson
         [[nodiscard]] const std::filesystem::path& GetRoot() const { return m_root; }
         [[nodiscard]] std::filesystem::path GetFilePath(AssetID id) const; // empty for an engine asset
 
-        // Where an asset's bytes are, or nothing if there is no such asset
-        [[nodiscard]] std::optional<AssetSource> Source(AssetID id) const;
+        // The executable's copy of an engine asset's file, and null for any other, or if there is no such asset
+        [[nodiscard]] const EmbeddedFile* GetEmbedded(AssetID id) const;
 
         // An engine asset's old path to its id, for the files that still name it
         [[nodiscard]] const std::unordered_map<std::string, AssetID>& RenamedEnginePaths() const { return m_renamedPaths; }

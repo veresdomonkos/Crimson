@@ -8,50 +8,22 @@
 #include "crimson_editor/ui/icons.hpp"
 #include "crimson_editor/ui/layout.hpp"
 #include "crimson_editor/ui/property_fields.hpp"
+#include "crimson_editor/ui/widgets.hpp"
 
 namespace crimson::editor
 {
-    // One row per entry, as a list of assets is usually short and each entry has a meaning of its own, like a slot.
-    // An entry that is empty shows what it uses instead. The list is sized to its rows only in the copy, so looking at it
-    // changes nothing, and an edit takes the whole copy.
-    static bool DrawAssetList(const FieldInfo& field, const void* component, std::vector<AssetID>& ids, EditorContext& context)
+    // The entities that are accepted, in the order the Hierarchy shows them. What is inside an instance can't be referenced.
+    static void CollectEntities(Scene& scene, entt::entity handle, const std::function<bool(Entity)>& accepts, std::vector<Entity>& entities)
     {
-        std::vector<AssetListItem> items;
+        const Entity entity = scene.GetEntity(handle);
+        if (entity.HasComponent<InstancedComponent>())
+            return;
 
-        if (field.Items)
-        {
-            items = field.Items(component, context.Session.GetAssets().Loader());
-        }
-        else
-        {
-            for (size_t index = 0; index < ids.size(); ++index)
-                items.push_back({ field.Label + " " + std::to_string(index), AssetID{} });
-        }
+        if (accepts(entity))
+            entities.push_back(entity);
 
-        ids.resize(items.size());
-
-        bool changed = false;
-
-        for (size_t index = 0; index < items.size(); ++index)
-        {
-            const ui::IdScope scope(static_cast<int>(index));
-            ui::props::BeginRow(items[index].Label.c_str());
-
-            // The stored id is compared with the pick, so choosing what an empty entry shows stores it
-            if (AssetField("##Asset", context, field.Asset, ids[index], items[index].Empty))
-                changed = true;
-
-            ui::props::ResetTarget();
-
-            if (ui::props::EndRow(true) && ids[index])
-            {
-                ids[index] = {};
-                changed = true;
-            }
-
-        }
-
-        return changed;
+        for (const entt::entity child : entity.GetComponent<RelationshipComponent>().Children)
+            CollectEntities(scene, child, accepts, entities);
     }
 
     const char* ComponentIcon(const ComponentType& type, const void* component)
@@ -73,106 +45,197 @@ namespace crimson::editor
         return edited;
     }
 
-    bool DrawField(const FieldInfo& field, const void* component, FieldValue& value, EditorContext& context)
+    bool EntityField(std::string_view label, EditorContext& context, EntityID& id, const EntityFieldText& text, const std::function<bool(Entity)>& accepts)
     {
-        const char* label = field.Label.c_str();
-        const float min = field.Range ? field.Range->first : 0.0f;
-        const float max = field.Range ? field.Range->second : 0.0f;
+        Scene& scene = context.Session.GetScene();
 
-        switch (field.Type)
+        const auto nameOf = [](Entity entity) { return entity.GetComponent<NameComponent>().Name; };
+
+        std::string preview;
+        if (!id)
+            preview = text.Unset;
+        else if (const Entity referenced = scene.FindEntity(id); referenced && accepts(referenced))
+            preview = nameOf(referenced);
+        else
+            preview = text.Missing;
+
+        const ui::Combo combo(label, preview);
+        if (!combo)
+            return false;
+
+        EntityID chosen = id;
+
+        if (ui::Selectable(text.None, !id))
+            chosen = {};
+
+        std::vector<Entity> entities;
+        for (const entt::entity root : scene.GetRoots())
+            CollectEntities(scene, root, accepts, entities);
+
+        for (const Entity entity : entities)
         {
-            case FieldType::Bool:
-                return ui::props::Checkbox(label, std::get<bool>(value), &std::get<bool>(field.Default));
-            case FieldType::Int:
-                return ui::props::Int(label, std::get<int32_t>(value), field.Speed, static_cast<int>(min), static_cast<int>(max), &std::get<int32_t>(field.Default));
-            case FieldType::Float:
-                return ui::props::Float(label, std::get<float>(value), field.Speed, min, max, &std::get<float>(field.Default));
-            case FieldType::Vec3:
-            {
-                glm::vec3& vector = std::get<glm::vec3>(value);
-                const glm::vec3 previous = vector;
+            const EntityID entityId = entity.GetComponent<NameComponent>().Id;
 
-                const bool changed = ui::props::Vec3(label, vector, field.Speed, &std::get<glm::vec3>(field.Default));
-                if (!field.UniformToggle)
-                    return changed;
-
-                // Kept by the window, as it belongs to the editor rather than the component
-                bool uniform = ui::stored::GetBool("##Uniform");
-
-                // The last proportions that weren't all zero, for growing back from zero
-                static constexpr std::array kShapeIds = { "##ShapeX", "##ShapeY", "##ShapeZ" };
-                glm::vec3 shape;
-                for (int axis = 0; axis < 3; ++axis)
-                    shape[axis] = ui::stored::GetFloat(kShapeIds[axis], 1.0f);
-
-                if (changed && uniform)
-                    vector = ScaleUniformly(previous, vector, shape);
-
-                if (vector != glm::vec3(0.0f))
-                {
-                    for (int axis = 0; axis < 3; ++axis)
-                        ui::stored::SetFloat(kShapeIds[axis], vector[axis]);
-                }
-
-                ui::props::Checkbox(("Uniform " + field.Label).c_str(), uniform);
-                ui::stored::SetBool("##Uniform", uniform);
-                return changed;
-            }
-            case FieldType::Color:
-                return ui::props::Color(label, &std::get<glm::vec3>(value).x, 3, &std::get<glm::vec3>(field.Default).x);
-            case FieldType::String:
-                return ui::props::String(label, std::get<std::string>(value), &std::get<std::string>(field.Default));
-            case FieldType::Enum:
-            {
-                std::vector<const char*> labels;
-                for (const EnumOption& option : field.EnumOptions)
-                    labels.push_back(option.Label.c_str());
-
-                return ui::props::Combo(label, std::get<int32_t>(value), labels.data(), static_cast<int>(labels.size()), &std::get<int32_t>(field.Default));
-            }
-            case FieldType::Asset:
-            {
-                AssetID& id = std::get<AssetID>(value);
-
-                ui::props::BeginRow(label);
-                bool changed = AssetField("##Asset", context, field.Asset, id);
-                ui::props::ResetTarget();
-
-                const AssetID reset = std::get<AssetID>(field.Default);
-                if (ui::props::EndRow(true) && id != reset)
-                {
-                    id = reset;
-                    changed = true;
-                }
-
-                return changed;
-            }
-            case FieldType::AssetList:
-                return DrawAssetList(field, component, std::get<std::vector<AssetID>>(value), context);
+            const ui::IdScope scope(entityId.ToString());
+            if (ui::Selectable(nameOf(entity), entityId == id))
+                chosen = entityId;
         }
 
-        return false;
+        if (chosen == id)
+            return false;
+
+        id = chosen;
+        return true;
     }
 
-    bool DrawComponentFields(const ComponentType& type, void* component, EditorContext& context)
+    FieldWidgets MakeFieldWidgets(EditorContext& context)
     {
+        FieldWidgets widgets;
+
+        widgets.Checkbox = [](std::string_view label, bool& value, bool reset)
+        {
+            return ui::props::Checkbox(std::string(label).c_str(), value, &reset);
+        };
+
+        widgets.Int = [](std::string_view label, int32_t& value, const NumberHints& hints, int32_t reset)
+        {
+            const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
+            return ui::props::Int(std::string(label).c_str(), value, hints.Speed, static_cast<int>(min), static_cast<int>(max), &reset);
+        };
+
+        widgets.Float = [](std::string_view label, float& value, const NumberHints& hints, float reset)
+        {
+            const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
+            return ui::props::Float(std::string(label).c_str(), value, hints.Speed, min, max, &reset);
+        };
+
+        widgets.Vec3 = [](std::string_view label, glm::vec3& value, const Vec3Hints& hints, const glm::vec3& reset)
+        {
+            const std::string text(label);
+            const glm::vec3 previous = value;
+
+            const bool changed = ui::props::Vec3(text.c_str(), value, hints.Speed, &reset);
+            if (!hints.Uniform)
+                return changed;
+
+            // Kept by the window, as it belongs to the editor rather than the component
+            bool uniform = ui::stored::GetBool("##Uniform");
+
+            // The last proportions that weren't all zero, for growing back from zero
+            static constexpr std::array kShapeIds = { "##ShapeX", "##ShapeY", "##ShapeZ" };
+            glm::vec3 shape;
+            for (int axis = 0; axis < 3; ++axis)
+                shape[axis] = ui::stored::GetFloat(kShapeIds[axis], 1.0f);
+
+            if (changed && uniform)
+                value = ScaleUniformly(previous, value, shape);
+
+            if (value != glm::vec3(0.0f))
+            {
+                for (int axis = 0; axis < 3; ++axis)
+                    ui::stored::SetFloat(kShapeIds[axis], value[axis]);
+            }
+
+            ui::props::Checkbox(("Uniform " + text).c_str(), uniform);
+            ui::stored::SetBool("##Uniform", uniform);
+            return changed;
+        };
+
+        widgets.Color = [](std::string_view label, Color& value, const Color& reset)
+        {
+            return ui::props::Color(std::string(label).c_str(), &value.Rgb.x, 3, &reset.Rgb.x);
+        };
+
+        widgets.Text = [](std::string_view label, std::string& value, const std::string& reset)
+        {
+            return ui::props::String(std::string(label).c_str(), value, &reset);
+        };
+
+        widgets.Choice = [](std::string_view label, size_t& index, std::span<const EnumName> names, size_t reset)
+        {
+            std::vector<std::string> labels;
+            std::vector<const char*> items;
+
+            for (const EnumName& name : names)
+                labels.emplace_back(name.Label);
+
+            for (const std::string& text : labels)
+                items.push_back(text.c_str());
+
+            int current = static_cast<int>(index);
+            const int resetTo = static_cast<int>(reset);
+
+            if (!ui::props::Combo(std::string(label).c_str(), current, items.data(), static_cast<int>(items.size()), &resetTo))
+                return false;
+
+            index = static_cast<size_t>(current);
+            return true;
+        };
+
+        widgets.Asset = [&context](std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset)
+        {
+            ui::props::BeginRow(std::string(label).c_str());
+
+            // The stored id is compared with the pick, so choosing what an empty one shows stores it
+            bool changed = AssetField("##Asset", context, type, id, empty);
+            ui::props::ResetTarget();
+
+            if (ui::props::EndRow(true) && id != reset)
+            {
+                id = reset;
+                changed = true;
+            }
+
+            return changed;
+        };
+
+        widgets.Entity = [&context](std::string_view label, EntityID& id)
+        {
+            return EntityField(label, context, id, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](Entity) { return true; });
+        };
+
+        widgets.Entry = [](size_t index, const std::function<bool()>& draw)
+        {
+            const ui::IdScope scope(static_cast<int>(index));
+            return draw();
+        };
+
+        widgets.Assets = &context.Session.GetAssets();
+        return widgets;
+    }
+
+    bool DrawField(const FieldInfo& field, void* object, const FieldWidgets& widgets)
+    {
+        const bool changed = field.Draw(object, widgets);
+
+        if (!field.Tooltip.empty())
+            ui::Tooltip(field.Tooltip);
+
+        return changed;
+    }
+
+    bool DrawComponentFields(const ComponentType& type, Entity entity, EditorContext& context)
+    {
+        void* component = type.Get(entity);
+        if (!component)
+            return false;
+
+        const FieldWidgets widgets = MakeFieldWidgets(context);
         bool changed = false;
 
-        for (const FieldInfo& field : type.Fields)
+        for (size_t index = 0; index < type.Fields.size(); ++index)
         {
+            const FieldInfo& field = type.Fields[index];
+
             if (field.Visible && !field.Visible(component))
                 continue;
 
-            FieldValue value = field.Get(component);
-            if (!DrawField(field, component, value, context))
+            if (!DrawField(field, component, widgets))
                 continue;
 
-            AssignField(field, component, value, context.Session.GetAssets().Loader());
+            AssignField(type, index, entity, context.Session.GetAssets());
             changed = true;
         }
-
-        if (changed && type.Constrain)
-            type.Constrain(component);
 
         return changed;
     }

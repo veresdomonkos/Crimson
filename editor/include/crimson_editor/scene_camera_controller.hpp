@@ -6,6 +6,11 @@
 
 #include "crimson_editor/panels/viewport_panel.hpp"
 
+namespace crimson
+{
+    class AssetManager;
+}
+
 namespace crimson::editor
 {
     // Moves the scene camera with controls based on Unity's scene view
@@ -18,7 +23,7 @@ namespace crimson::editor
         void SetPivot(const glm::vec3& pivot);
 
         // Moves the camera so the entity fills the view
-        void Frame(Entity entity, AssetLoader& assets);
+        void Frame(Scene& scene, Entity entity, const AssetManager& assets);
 
         void Update(float deltaTime);
 

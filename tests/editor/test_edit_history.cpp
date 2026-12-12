@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -155,4 +156,88 @@ TEST_CASE_METHOD(Fixture, "Clear forgets the steps and what the sources recorded
     CHECK(First.Discarded == 1);
     CHECK(Second.Discarded == 1);
     CHECK_FALSE(History.Commit());
+}
+
+TEST_CASE_METHOD(Fixture, "A position comes back after undo and redo, and a commit makes a new one", "[edit history]")
+{
+    const uint64_t start = History.Position();
+
+    First.Value = 1;
+    REQUIRE(History.Commit());
+    const uint64_t first = History.Position();
+    CHECK(first != start);
+
+    First.Value = 2;
+    REQUIRE(History.Commit());
+    const uint64_t second = History.Position();
+    CHECK(second != first);
+
+    REQUIRE(History.Undo());
+    CHECK(History.Position() == first);
+
+    REQUIRE(History.Undo());
+    CHECK(History.Position() == start);
+
+    REQUIRE(History.Redo());
+    REQUIRE(History.Redo());
+    CHECK(History.Position() == second);
+
+    // What isn't a step has no position of its own
+    CHECK_FALSE(History.Commit());
+    CHECK(History.Position() == second);
+}
+
+TEST_CASE_METHOD(Fixture, "A step that cut off what could be redone never gets that position again", "[edit history]")
+{
+    First.Value = 1;
+    REQUIRE(History.Commit());
+    const uint64_t cutOff = History.Position();
+
+    REQUIRE(History.Undo());
+    const uint64_t start = History.Position();
+
+    First.Value = 5;
+    REQUIRE(History.Commit());
+
+    CHECK(History.Position() != cutOff);
+    CHECK(History.Position() != start);
+
+    REQUIRE(History.Undo());
+    CHECK(History.Position() == start);
+    CHECK(History.Position() != cutOff);
+}
+
+TEST_CASE_METHOD(Fixture, "Clearing starts over with a position of its own", "[edit history]")
+{
+    const uint64_t before = History.Position();
+
+    First.Value = 1;
+    REQUIRE(History.Commit());
+    const uint64_t step = History.Position();
+
+    History.Clear();
+
+    CHECK(History.Position() != before);
+    CHECK(History.Position() != step);
+}
+
+TEST_CASE_METHOD(Fixture, "When the oldest steps are dropped, undo stops at the position they left", "[edit history]")
+{
+    for (size_t i = 0; i < EditHistory::kMaxSteps + 5; ++i)
+    {
+        ++First.Value;
+        REQUIRE(History.Commit());
+    }
+
+    const uint64_t last = History.Position();
+
+    size_t undone = 0;
+    while (History.Undo())
+        ++undone;
+
+    CHECK(undone == EditHistory::kMaxSteps);
+
+    // The state after the steps that were dropped, which is not the last one
+    CHECK(History.Position() != last);
+    REQUIRE(History.Redo());
 }

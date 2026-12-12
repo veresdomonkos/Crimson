@@ -1,4 +1,7 @@
 #pragma once
+#include <array>
+
+#include "crimson/core/enum_names.hpp"
 
 namespace crimson
 {
@@ -7,5 +10,11 @@ namespace crimson
     {
         Gt7,
         None // only clamps
+    };
+
+    template <>
+    struct EnumNames<ToneMapper>
+    {
+        static constexpr std::array<EnumName, 2> Values = { { { "gt7", "GT7" }, { "none", "None" } } };
     };
 }

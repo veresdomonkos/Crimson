@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 
-#include <crimson/scene/scene_serializer.hpp>
+#include <crimson/scene/scene_instances.hpp>
 
 #include <format>
 #include <optional>
@@ -30,12 +30,12 @@ namespace crimson::editor
     // entity from them or takes them
     static bool CanDrop(const ComponentRegistry& components, AssetType type)
     {
-        if (type.Is<SceneAsset>() || FindSpawnField(components, type))
+        if (type.Is<Scene>() || FindSpawnField(components, type))
             return true;
 
         return std::ranges::any_of(components.Types(), [type](const ComponentType& component)
         {
-            return std::ranges::any_of(component.Fields, [type](const FieldInfo& field) { return field.DropTarget && field.Asset == type; });
+            return std::ranges::any_of(component.Fields, [type](const FieldInfo& field) { return field.Drop && field.Drop->DropTarget && field.Drop->Type == type; });
         });
     }
 
@@ -96,7 +96,7 @@ namespace crimson::editor
             return;
 
         Scene& scene = m_context.Session.GetScene();
-        Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets().Loader());
+        Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets());
 
         // What is inside an instance can't be changed here, so a click means the instance
         while (entity && entity.HasComponent<InstancedComponent>())
@@ -113,7 +113,7 @@ namespace crimson::editor
         if (uv.x < 0.0f || uv.x > 1.0f || uv.y < 0.0f || uv.y > 1.0f)
             return false;
 
-        const CameraView view = m_view.GetView();
+        const CameraView view = m_view.GetView(m_context.Session.GetScene());
         const glm::mat4 clipToWorld = glm::inverse(view.GetViewProj());
 
         // The panel shows the image flipped, so the top of it is the top of clip space
@@ -133,17 +133,18 @@ namespace crimson::editor
         AssetID dropped;
         AssetType droppedType;
 
-        for (const AssetType type : m_context.Session.GetAssets().Types())
+        m_context.Session.GetAssets().ForEachKind([&]<typename T>(std::type_identity<T>)
         {
+            const AssetType type = AssetType::Of<T>();
             if (!CanDrop(components, type))
-                continue;
+                return;
 
             if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets().Database(), type))
             {
                 dropped = id;
                 droppedType = type;
             }
-        }
+        });
 
         if (!dropped)
             return;
@@ -155,8 +156,8 @@ namespace crimson::editor
 
         m_context.Deferred.emplace_back([this, dropped, droppedType, origin, direction]
         {
-            if (droppedType.Is<SceneAsset>())
-                CreateInstanceOfScene(m_context.Session.GetAssets().Database().As<SceneAsset>(dropped), origin, direction);
+            if (droppedType.Is<Scene>())
+                CreateInstanceOfScene(m_context.Session.GetAssets().Database().As<Scene>(dropped), origin, direction);
             else if (const FieldRef spawn = FindSpawnField(m_context.Session.GetAssets().Components(), droppedType))
                 CreateEntityFromAsset(spawn, dropped, origin, direction);
             else
@@ -174,7 +175,7 @@ namespace crimson::editor
         entity.GetComponent<TransformComponent>().Position = GetDropPosition(origin, direction);
 
         spawn.Type->Add(entity);
-        AssignAsset(*spawn.Type, spawn.Field, entity, asset, m_context.Session.GetAssets().Loader());
+        AssignAsset(*spawn.Type, spawn.Field, entity, asset, m_context.Session.GetAssets());
 
         m_context.Session.GetSceneEdits().RecordCreated(entity);
         m_context.Session.SelectEntity(entity);
@@ -182,7 +183,10 @@ namespace crimson::editor
 
     void SceneViewportPanel::CreateInstanceOfScene(SceneID scene, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const Entity entity = CreateSceneInstance(scene, m_context.Session.GetScene(), {}, m_context.Session.GetAssets().Components(), m_context.Session.GetAssets().Loader(), m_context.Session.GetSceneAsset());
+        // What it shows is the scene's own entities, so it has to be imported to copy them
+        m_context.Session.GetAssets().Load(scene);
+
+        const Entity entity = CreateSceneInstance(scene, m_context.Session.GetScene(), {}, m_context.Session.GetAssets().Components(), m_context.Session.GetAssets(), m_context.Session.GetSceneAsset());
         if (!entity)
             return;
 
@@ -194,14 +198,14 @@ namespace crimson::editor
 
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, AssetType type, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets().Loader());
+        const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
         if (const FieldRef target = FindDropField(m_context.Session.GetAssets().Components(), entity, type))
         {
             m_context.Session.GetSceneEdits().Record(entity);
-            AssignAsset(*target.Type, target.Field, entity, asset, m_context.Session.GetAssets().Loader());
+            AssignAsset(*target.Type, target.Field, entity, asset, m_context.Session.GetAssets());
         }
     }
 
@@ -276,7 +280,7 @@ namespace crimson::editor
 
         Scene& scene = m_context.Session.GetScene();
 
-        const CameraView view = m_view.GetView();
+        const CameraView view = m_view.GetView(scene);
         glm::mat4 world = scene.ComputeWorldMatrix(entity);
 
         m_context.GizmoInUse = ui::Gizmo(ui::Rect{ position, position + size }, view.View, view.Projection, world, ui::GizmoOptions{

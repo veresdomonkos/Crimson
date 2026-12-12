@@ -20,7 +20,7 @@ namespace
     {
         Scene World;
         PerspectiveCamera Camera{ glm::vec3(0.0f, 3.0f, 8.0f), 70.0f, kAspect };
-        SceneView View{ World, Camera, kAspect };
+        SceneView View{ Camera, kAspect };
         Entity Eye = MakeEye();
 
         Entity MakeEye()
@@ -36,7 +36,7 @@ namespace
 TEST_CASE_METHOD(Fixture, "The Scene view shows the editor camera unless looking through one", "[scene view]")
 {
     CHECK_FALSE(View.IsLookingThrough());
-    CHECK(SameView(View.GetView(), Camera.GetCameraView()));
+    CHECK(SameView(View.GetView(World), Camera.GetCameraView()));
 }
 
 TEST_CASE_METHOD(Fixture, "Looking through a camera shows its view and leaves the editor camera where it was", "[scene view]")
@@ -46,15 +46,15 @@ TEST_CASE_METHOD(Fixture, "Looking through a camera shows its view and leaves th
     View.LookThrough(Eye);
     CHECK(View.IsLookingThrough());
     CHECK(View.GetLookThrough() == Eye);
-    CHECK(SameView(View.GetView(), ComputeCameraView(Eye.GetComponent<CameraComponent>(), World.ComputeWorldMatrix(Eye), kAspect)));
+    CHECK(SameView(View.GetView(World), ComputeCameraView(Eye.GetComponent<CameraComponent>(), World.ComputeWorldMatrix(Eye), kAspect)));
 
     // Moving the camera moves the view at once
     Eye.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 9.0f, 0.0f);
-    CHECK(View.GetView().Position == glm::vec3(0.0f, 9.0f, 0.0f));
+    CHECK(View.GetView(World).Position == glm::vec3(0.0f, 9.0f, 0.0f));
 
     View.StopLookingThrough();
     CHECK_FALSE(View.IsLookingThrough());
-    CHECK(SameView(View.GetView(), before));
+    CHECK(SameView(View.GetView(World), before));
 }
 
 TEST_CASE_METHOD(Fixture, "Only a camera can be looked through", "[scene view]")
@@ -82,24 +82,24 @@ TEST_CASE_METHOD(Fixture, "Looking through stops when the camera goes", "[scene 
     {
         World.DestroyEntity(Eye);
 
-        CHECK(SameView(View.GetView(), Camera.GetCameraView()));
-        View.Update();
+        CHECK(SameView(View.GetView(World), Camera.GetCameraView()));
+        View.Update(World);
         CHECK_FALSE(View.IsLookingThrough());
 
         // A new entity taking the slot isn't the camera that was looked through
         const Entity other = World.CreateEntity("Other");
         other.AddComponent<CameraComponent>();
-        View.Update();
+        View.Update(World);
         CHECK_FALSE(View.IsLookingThrough());
-        CHECK(SameView(View.GetView(), Camera.GetCameraView()));
+        CHECK(SameView(View.GetView(World), Camera.GetCameraView()));
     }
 
     SECTION("It loses its camera")
     {
         Eye.RemoveComponent<CameraComponent>();
 
-        CHECK(SameView(View.GetView(), Camera.GetCameraView()));
-        View.Update();
+        CHECK(SameView(View.GetView(World), Camera.GetCameraView()));
+        View.Update(World);
         CHECK_FALSE(View.IsLookingThrough());
     }
 }

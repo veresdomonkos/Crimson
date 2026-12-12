@@ -1,22 +1,23 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
-#include <crimson/asset_manager/importers/scene_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
 
 #include <crimson/scene/scene_camera.hpp>
-#include <crimson/scene/scene_serializer.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/scene_instances.hpp>
 #include <crimson_editor/edit_history.hpp>
 #include <crimson_editor/scene_edits.hpp>
 
-#include "support/fake_gpu.hpp"
+#include "support/asset_loading.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::editor::EditHistory;
 using crimson::editor::SceneEdits;
-using crimson::tests::FakeGpuResourceManager;
+using crimson::tests::LoadAll;
 using crimson::tests::TempFolder;
 
 namespace
@@ -36,20 +37,24 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        FakeGpuResourceManager Gpu;
-        AssetManager Assets{ Gpu, Temp.Path() };
+        AssetManager Assets{ Temp.Path() };
         Scene World;
-        SceneSettings Settings;
-        SceneEdits Edits{ World, Assets.Components(), Assets.Loader(), Settings };
+        SceneEdits Edits{ Assets };
         EditHistory History;
 
-        Fixture() { History.AddSource(Edits); }
+        Fixture()
+        {
+            LoadAll(Assets);
+            Edits.SetScene(World, {});
+            History.AddSource(Edits);
+        }
 
-        SceneData Capture() { return CaptureScene(World, Settings, Assets.Components()); }
+        // What the scene would save as
+        std::string Capture() { return Assets.WriteDocument<Scene>(World); }
 
         Entity Child(Entity parent, size_t index) { return World.GetEntity(parent.GetComponent<RelationshipComponent>().Children.at(index)); }
 
-        static AssetID IdOf(Entity entity) { return entity.GetComponent<NameComponent>().Id; }
+        static EntityID IdOf(Entity entity) { return entity.GetComponent<NameComponent>().Id; }
     };
 }
 
@@ -59,14 +64,14 @@ TEST_CASE_METHOD(Fixture, "A change to an entity is undone and redone", "[scene 
     lamp.AddComponent<LightComponent>();
     const Entity other = World.CreateEntity("Other");
 
-    const SceneData before = Capture();
+    const std::string before = Capture();
 
     Edits.Record(lamp);
     lamp.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
     lamp.GetComponent<LightComponent>().Intensity = 5.0f;
     REQUIRE(History.Commit());
 
-    const SceneData after = Capture();
+    const std::string after = Capture();
 
     REQUIRE(History.Undo());
     CHECK(Capture() == before);
@@ -92,9 +97,7 @@ TEST_CASE_METHOD(Fixture, "Nothing changed is no step", "[scene edits]")
 
 TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", "[scene edits]")
 {
-    const ComponentType* health = Assets.Components().RegisterRuntime("health", "Health", {
-        FieldInfo{ .Key = "max", .Label = "Max", .Type = FieldType::Int, .Default = int32_t{ 3 } }
-    });
+    const ComponentType* health = Assets.Components().RegisterRuntime("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
     REQUIRE(health);
 
     World.CreateEntity("First");
@@ -102,12 +105,13 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     const Entity light = World.CreateEntity("Light", parent);
     light.AddComponent<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 3.0f });
     const Entity guard = World.CreateEntity("Guard", parent);
-    WriteComponent(*health, guard, { int32_t{ 10 } });
+    health->Add(guard);
+    std::get<int32_t>(static_cast<RuntimeComponent*>(health->Get(guard))->Values[0]) = 10;
     World.CreateEntity("Last");
 
-    const AssetID parentId = IdOf(parent);
-    const AssetID guardId = IdOf(guard);
-    const SceneData before = Capture();
+    const EntityID parentId = IdOf(parent);
+    const EntityID guardId = IdOf(guard);
+    const std::string before = Capture();
 
     Edits.RecordDestroy(parent);
     World.DestroyEntity(parent);
@@ -121,11 +125,11 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     CHECK(IdOf(restored) == parentId);
     CHECK(Child(restored, 0).GetComponent<LightComponent>().Type == LightType::Spot);
     CHECK(IdOf(Child(restored, 1)) == guardId);
-    CHECK(std::get<int32_t>(ReadComponent(*health, Child(restored, 1))[0]) == 10);
+    CHECK(std::get<int32_t>(static_cast<RuntimeComponent*>(health->Get(Child(restored, 1)))->Values[0]) == 10);
 
     REQUIRE(History.Redo());
-    CHECK_FALSE(FindEntity(World, parentId));
-    CHECK_FALSE(FindEntity(World, guardId));
+    CHECK_FALSE(World.FindEntity(parentId));
+    CHECK_FALSE(World.FindEntity(guardId));
     CHECK(World.GetRoots().size() == 2);
 }
 
@@ -138,16 +142,16 @@ TEST_CASE_METHOD(Fixture, "A created entity goes on undo and comes back on redo"
     Edits.RecordCreated(created);
     REQUIRE(History.Commit());
 
-    const AssetID id = IdOf(created);
-    const SceneData after = Capture();
+    const EntityID id = IdOf(created);
+    const std::string after = Capture();
 
     REQUIRE(History.Undo());
-    CHECK_FALSE(FindEntity(World, id));
+    CHECK_FALSE(World.FindEntity(id));
     CHECK(parent.GetComponent<RelationshipComponent>().Children.empty());
 
     REQUIRE(History.Redo());
     CHECK(Capture() == after);
-    CHECK(FindEntity(World, id).HasComponent<LightComponent>());
+    CHECK(World.FindEntity(id).HasComponent<LightComponent>());
 }
 
 TEST_CASE_METHOD(Fixture, "A reparented entity goes back where it was", "[scene edits]")
@@ -158,7 +162,7 @@ TEST_CASE_METHOD(Fixture, "A reparented entity goes back where it was", "[scene 
     moved.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 0.0f, 0.0f);
     World.CreateEntity("Last");
 
-    const SceneData before = Capture();
+    const std::string before = Capture();
 
     Edits.Record(moved);
     World.SetParent(moved, first);
@@ -203,7 +207,7 @@ TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene e
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets.Components(), Assets.Loader(), {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<Scene>("crate.scene"), World, {}, Assets.Components(), Assets, {});
     REQUIRE(instance);
 
     Edits.RecordDestroy(instance);
@@ -221,7 +225,7 @@ TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entiti
 
 TEST_CASE_METHOD(Fixture, "Entities inside an instance aren't recorded", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets.Components(), Assets.Loader(), {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<Scene>("crate.scene"), World, {}, Assets.Components(), Assets, {});
     const Entity lid = Child(instance, 0);
 
     Edits.Record(lid);
@@ -232,14 +236,14 @@ TEST_CASE_METHOD(Fixture, "Entities inside an instance aren't recorded", "[scene
 TEST_CASE_METHOD(Fixture, "The scene's settings are part of a step", "[scene edits]")
 {
     Edits.RecordSettings();
-    Settings.PostProcessing.Exposure = 2.0f;
+    World.Settings.PostProcessing.Exposure = 2.0f;
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(Settings.PostProcessing.Exposure == PostProcessSettings{}.Exposure);
+    CHECK(World.Settings.PostProcessing.Exposure == PostProcessSettings{}.Exposure);
 
     REQUIRE(History.Redo());
-    CHECK(Settings.PostProcessing.Exposure == 2.0f);
+    CHECK(World.Settings.PostProcessing.Exposure == 2.0f);
 }
 
 TEST_CASE_METHOD(Fixture, "The selection before a step comes back with its undo, once", "[scene edits]")
@@ -265,18 +269,18 @@ TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
     const Entity thing = World.CreateEntity("Thing");
     renderer->Add(thing);
 
-    const FieldRef spawn = FindSpawnField(Assets.Components(), AssetType::Of<MeshAsset>());
+    const FieldRef spawn = FindSpawnField(Assets.Components(), AssetType::Of<Mesh>());
     REQUIRE(spawn);
-    AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Database().Find<MeshAsset>("triangle.obj"), Assets.Loader());
+    AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Database().Find<Mesh>("triangle.obj"), Assets);
 
-    const MaterialID material = Assets.Database().Find<MaterialAsset>("thing.mat");
-    const FieldRef drop = FindDropField(Assets.Components(), thing, AssetType::Of<MaterialAsset>());
+    const MaterialID material = Assets.Database().Find<Material>("thing.mat");
+    const FieldRef drop = FindDropField(Assets.Components(), thing, AssetType::Of<Material>());
     REQUIRE(drop);
 
-    const SceneData before = Capture();
+    const std::string before = Capture();
 
     Edits.Record(thing);
-    AssignAsset(*drop.Type, drop.Field, thing, material, Assets.Loader());
+    AssignAsset(*drop.Type, drop.Field, thing, material, Assets);
     REQUIRE(History.Commit());
 
     const auto& component = thing.GetComponent<MeshRendererComponent>();
@@ -296,34 +300,81 @@ TEST_CASE_METHOD(Fixture, "Changing the main camera is a step", "[scene edits]")
     camera.AddComponent<CameraComponent>();
 
     Edits.RecordSettings();
-    Settings.MainCamera = IdOf(camera);
+    World.Settings.MainCamera = IdOf(camera);
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK_FALSE(Settings.MainCamera);
+    CHECK_FALSE(World.Settings.MainCamera);
 
     REQUIRE(History.Redo());
-    CHECK(Settings.MainCamera == IdOf(camera));
+    CHECK(World.Settings.MainCamera == IdOf(camera));
 }
 
 TEST_CASE_METHOD(Fixture, "A deleted main camera comes back as the main camera", "[scene edits]")
 {
     const Entity camera = World.CreateEntity("Camera");
     camera.AddComponent<CameraComponent>();
-    Settings.MainCamera = IdOf(camera);
+    World.Settings.MainCamera = IdOf(camera);
 
     Edits.RecordDestroy(camera);
     World.DestroyEntity(camera);
     REQUIRE(History.Commit());
 
     // The reference stays, and the scene falls back meanwhile
-    CHECK(Settings.MainCamera);
-    CHECK_FALSE(FindMainCamera(World, Settings.MainCamera));
+    CHECK(World.Settings.MainCamera);
+    CHECK_FALSE(FindMainCamera(World, World.Settings.MainCamera));
 
     REQUIRE(History.Undo());
 
-    const Entity restored = FindMainCamera(World, Settings.MainCamera);
+    const Entity restored = FindMainCamera(World, World.Settings.MainCamera);
     REQUIRE(restored);
-    CHECK(IdOf(restored) == Settings.MainCamera);
+    CHECK(IdOf(restored) == World.Settings.MainCamera);
     CHECK(restored.HasComponent<CameraComponent>());
+}
+
+TEST_CASE_METHOD(Fixture, "A step marks the scene as edited, and so does undoing and redoing it", "[scene edits]")
+{
+    const std::optional<Scene> fresh = scene_files::New(Assets);
+    REQUIRE(fresh);
+
+    const SceneID id = Assets.Create<Scene>("level.scene", *fresh);
+    REQUIRE(id);
+
+    Scene& scene = Assets.Edit(id);
+    Assets.MarkSaved(id);
+    Edits.SetScene(scene, id);
+
+    const Entity lamp = scene.GetEntity(scene.GetRoots()[0]);
+
+    SECTION("Nothing changed leaves it as it is")
+    {
+        Edits.Record(lamp);
+        CHECK_FALSE(History.Commit());
+        CHECK_FALSE(Assets.IsUnsaved(id));
+    }
+
+    SECTION("A recorded change marks it")
+    {
+        Edits.Record(lamp);
+        lamp.GetComponent<TransformComponent>().Position = glm::vec3(4.0f, 0.0f, 0.0f);
+        REQUIRE(History.Commit());
+        CHECK(Assets.IsUnsaved(id));
+
+        // Whether it is as saved again is for whoever knows where it was saved
+        Assets.MarkSaved(id);
+        REQUIRE(History.Undo());
+        CHECK(Assets.IsUnsaved(id));
+
+        Assets.MarkSaved(id);
+        REQUIRE(History.Redo());
+        CHECK(Assets.IsUnsaved(id));
+    }
+
+    SECTION("A change to the settings marks it too")
+    {
+        Edits.RecordSettings();
+        scene.Settings.PostProcessing.Exposure = 7.0f;
+        REQUIRE(History.Commit());
+        CHECK(Assets.IsUnsaved(id));
+    }
 }

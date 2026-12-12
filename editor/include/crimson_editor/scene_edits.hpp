@@ -1,36 +1,39 @@
 #pragma once
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
 
-#include <crimson/asset_manager/scene_data.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
 #include <crimson/scene/entity.hpp>
+#include <crimson/scene/scene_entities.hpp>
 
 #include "crimson_editor/edit_history.hpp"
 
 namespace crimson
 {
-    class AssetLoader;
-    class ComponentRegistry;
+    class AssetManager;
 }
 
 namespace crimson::editor
 {
-    // One entity as an edit found it or left it
+    // One entity as an edit found it or left it, as a copy of it that has nothing else to do with the scene. What is under
+    // it is in the copy only when it was deleted, as only then it comes back with it.
     struct EntityState
     {
-        SceneNode Node;  // what is under it only when it was deleted, as only then it comes back with it
-        AssetID Parent;  // invalid for a root
-        size_t Index = 0; // among its siblings
+        SceneEntities Snapshot; // the entity as its one root
+        EntityID Parent;        // invalid for a root
+        size_t Index = 0;       // among its siblings
 
-        bool operator==(const EntityState&) const = default;
+        // The entity the snapshot is of
+        [[nodiscard]] Entity Root() { return Entity(Snapshot.GetRoots().front(), &Snapshot); }
     };
 
     // No Before for an entity the edit created, no After for one it deleted
     struct EntityChange
     {
-        AssetID Id;
+        EntityID Id;
         std::optional<EntityState> Before;
         std::optional<EntityState> After;
     };
@@ -38,12 +41,16 @@ namespace crimson::editor
     // The scene's part of the edit history, by the entities each edit changed, as Unity's Undo.RecordObject does it. Code
     // that changes the scene records what it is about to change, and the history's Commit takes what did change once the
     // edit is done. A step keeps the entities' states rather than what was done to them, so an edit that wasn't recorded
-    // only means that one can't be undone.
+    // only means that one can't be undone. A step that changes anything marks the scene as edited, and so does undoing and
+    // redoing it.
     class SceneEdits final : public EditSource
     {
     public:
-        // The settings are the scene's, which a step puts back
-        SceneEdits(Scene& scene, const ComponentRegistry& components, const AssetLoader& loader, SceneSettings& settings);
+        explicit SceneEdits(AssetManager& assets);
+
+        // The scene the edits are of, which is an asset the manager has, so it is where it is while the edits are
+        // about. Anything recorded and not taken before is forgotten. An empty id is a scene with no asset, which nothing marks.
+        void SetScene(Scene& scene, SceneID id);
 
         // Before changing an entity. Only its first state in a step counts, so recording it again is cheap.
         // Entities inside instances are left out, as they can't be changed.
@@ -59,10 +66,10 @@ namespace crimson::editor
         void RecordSettings();
 
         // The entity that is selected before the edit, for undo to select again
-        void RecordSelection(AssetID selected) { m_selected = selected; }
+        void RecordSelection(EntityID selected) { m_selected = selected; }
 
         // The entity that was selected before the step that was undone or redone last, once
-        [[nodiscard]] AssetID TakeRestoredSelection() { return std::exchange(m_restoredSelection, {}); }
+        [[nodiscard]] EntityID TakeRestoredSelection() { return std::exchange(m_restoredSelection, {}); }
 
         void Collect(std::vector<std::unique_ptr<EditChange>>& changes) override;
         void Discard() override;
@@ -71,23 +78,25 @@ namespace crimson::editor
 
         struct Pending
         {
-            AssetID Id;
+            EntityID Id;
             std::optional<EntityState> Before;
             bool Destroyed = false;
         };
 
         [[nodiscard]] EntityState Capture(Entity entity, bool withChildren);
-        [[nodiscard]] Pending* FindPending(AssetID id);
-        void Apply(AssetID id, const std::optional<EntityState>& state);
+        [[nodiscard]] Pending* FindPending(EntityID id);
+        void Apply(EntityID id, std::optional<EntityState>& state);
 
-        Scene& m_scene;
-        const ComponentRegistry& m_components;
-        const AssetLoader& m_loader;
-        SceneSettings& m_settings;
+        // Marks the scene as edited, as the manager keeps it
+        void MarkScene();
+
+        AssetManager& m_assets;
+        Scene* m_scene = nullptr;
+        SceneID m_sceneId;
 
         std::vector<Pending> m_pending;
         std::optional<SceneSettings> m_settingsBefore;
-        AssetID m_selected;
-        AssetID m_restoredSelection;
+        EntityID m_selected;
+        EntityID m_restoredSelection;
     };
 }

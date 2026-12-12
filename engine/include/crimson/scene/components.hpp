@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <string>
 #include <vector>
 
@@ -6,21 +7,23 @@
 #include <glm/glm.hpp>
 
 #include "crimson/asset_manager/asset_id.hpp"
-#include "crimson/asset_manager/importers/material_asset.hpp"
-#include "crimson/asset_manager/importers/mesh_asset.hpp"
+#include "crimson/asset_manager/assets/material.hpp"
+#include "crimson/asset_manager/assets/mesh.hpp"
+#include "crimson/asset_manager/assets/scene.hpp"
+#include "crimson/core/color.hpp"
+#include "crimson/core/enum_names.hpp"
 #include "crimson/renderer/light.hpp"
+#include "crimson/scene/entity_id.hpp"
 
 namespace crimson
 {
-    struct SceneAsset; // a scene instance refers back to a scene, and a SceneID needs only this declaration
-
     // Every entity has a name, a transform and a relationship, they can't be removed
 
     struct NameComponent
     {
         std::string Name;
         bool Active = true; // false also disables the children
-        AssetID Id; // stays the same through saving and loading
+        EntityID Id; // stays the same through saving and loading
     };
 
     struct TransformComponent
@@ -51,7 +54,7 @@ namespace crimson
     struct LightComponent
     {
         LightType Type = LightType::Point;
-        glm::vec3 Color{1.0f};
+        crimson::Color Color;
         float Intensity = 1.0f;
         float Range = 10.0f;
         float InnerConeDegrees = 20.0f;
@@ -62,6 +65,12 @@ namespace crimson
     };
 
     enum class CameraProjection { Perspective, Orthographic };
+
+    template <>
+    struct EnumNames<CameraProjection>
+    {
+        static constexpr std::array<EnumName, 2> Values = { { { "perspective", "Perspective" }, { "orthographic", "Orthographic" } } };
+    };
 
     // Position and orientation come from the transform, it looks along its -Z axis like a light
     struct CameraComponent
@@ -88,7 +97,7 @@ namespace crimson
     // Everything below this entity comes from a scene's file, and is created when this is loaded
     struct SceneInstanceComponent
     {
-        TypedAssetID<SceneAsset> Scene; // a SceneID
+        SceneID Scene;
     };
 
     // This entity came from an instance's scene, so it can't be changed here and isn't saved here

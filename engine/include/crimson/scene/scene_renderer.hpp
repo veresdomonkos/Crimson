@@ -6,8 +6,8 @@
 #include <vector>
 
 #include "crimson/asset_manager/asset_id.hpp"
-#include "crimson/asset_manager/importers/material_asset.hpp"
-#include "crimson/asset_manager/importers/mesh_asset.hpp"
+#include "crimson/asset_manager/assets/material.hpp"
+#include "crimson/asset_manager/assets/mesh.hpp"
 #include "crimson/renderer/frame_recorder.hpp"
 #include "crimson/renderer/renderer.hpp"
 #include "crimson/renderer/resource_manager.hpp"
@@ -18,14 +18,15 @@
 
 namespace crimson
 {
-    class AssetLoader; // only its name, as its header is heavy
+    class AssetDatabase;
+    class GpuAssets;
     class Scene;
 
     // Turns a scene into the frame's lighting data and render passes
     class SceneRenderer
     {
     public:
-        SceneRenderer(GpuResourceManager& resources, Renderer& renderer, AssetLoader& assets, ShadowAtlasSettings atlas = {});
+        SceneRenderer(GpuResourceManager& resources, Renderer& renderer, GpuAssets& assets, const AssetDatabase& database, ShadowAtlasSettings atlas = {});
         ~SceneRenderer();
 
         SceneRenderer(const SceneRenderer&) = delete;
@@ -58,13 +59,16 @@ namespace crimson
         // The materials of a drawable are m_materials[FirstMaterial, FirstMaterial + MaterialCount), as offsets since the vector grows meanwhile
         struct Drawable
         {
-            const crimson::Mesh* Mesh = nullptr;
+            const GpuMesh* Mesh = nullptr; // as GpuAssets has it, until its next Sync
             uint32_t FirstMaterial = 0;
             uint32_t MaterialCount = 0;
             ObjectId Object;
             bool CastsShadows = false;
             bool Outlined = false;
         };
+
+        // The material of the id, or none if it isn't there
+        [[nodiscard]] MaterialHandle FindMaterial(MaterialID id) const;
 
         void CreateScreenTriangle();
         void SetUpToneMap(MaterialHandle material);
@@ -78,7 +82,7 @@ namespace crimson
         }
 
         GpuResourceManager& m_resources;
-        AssetLoader& m_assets;
+        GpuAssets& m_assets;
         ShadowAtlasSettings m_atlas;
         RenderTargetHandle m_shadowTarget;
         TextureHandle m_shadowAtlas;
@@ -101,7 +105,7 @@ namespace crimson
         std::vector<Drawable> m_drawables;
         std::vector<MaterialHandle> m_materials; // every drawable's, one per slot of its mesh
         MaterialID m_defaultMaterial; // what an empty slot draws
-        MaterialID m_missingMaterial; // what a material that isn't there or doesn't load draws
+        MaterialID m_missingMaterial; // what GpuAssets draws for one that isn't there
         bool m_atlasFullLogged = false;
     };
 }

@@ -15,7 +15,7 @@
 #include "frame_gpu_data.hpp"
 #include "frame_table.hpp"
 #include "material_properties.hpp"
-#include "mesh.hpp"
+#include "gpu_mesh.hpp"
 #include "shader_variant.hpp"
 
 namespace crimson
@@ -230,7 +230,7 @@ namespace crimson
 
         // One draw per submesh, with the material at its slot in materials (one per slot of the mesh, by SubMesh::MaterialSlot).
         // A slot past the end has none, and is skipped like one that failed to load. They sort by the distance to the mesh's center.
-        void DrawMesh(const Mesh& mesh, std::span<const MaterialHandle> materials, ObjectId object = {}, const DrawOptions& options = {})
+        void DrawMesh(const GpuMesh& mesh, std::span<const MaterialHandle> materials, ObjectId object = {}, const DrawOptions& options = {})
         {
             const glm::vec3 localCenter = (mesh.Bounds.Min + mesh.Bounds.Max) * 0.5f;
             const glm::vec3 center = glm::vec3(m_packet->GetObject(ResolveObject(object)).Transform * glm::vec4(localCenter, 1.0f));

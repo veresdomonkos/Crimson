@@ -1,5 +1,5 @@
 #pragma once
-#include "crimson/asset_manager/importers/scene_asset.hpp"
+#include "crimson/asset_manager/assets/scene.hpp"
 #include "crimson/renderer/camera_data.hpp"
 #include "crimson_editor/editor_context.hpp"
 #include "crimson_editor/scene_view.hpp"

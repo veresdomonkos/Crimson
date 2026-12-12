@@ -10,19 +10,17 @@
 
 #include <crimson/asset_manager/asset_manager.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
-#include <crimson/asset_manager/importers/shader_asset.hpp>
+#include <crimson/asset_manager/assets/shader.hpp>
 
 #include <crimson/core/log.hpp>
 #include <crimson/renderer/shader_compiler.hpp>
 
 #include "asset_manager/importers/shader_cache_format.hpp"
 
-#include "support/fake_gpu.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
-using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
 
@@ -87,9 +85,8 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
         bool Load() const
         {
-            FakeGpuResourceManager gpu;
-            AssetManager assets(gpu, Assets(), Cache());
-            return static_cast<bool>(assets.Loader().Get<ShaderAsset>("mine.hlsl"));
+            AssetManager assets(Assets(), Cache());
+            return assets.Find(assets.Load<Shader>("mine.hlsl")) != nullptr;
         }
 
     private:

@@ -115,7 +115,7 @@ TEST_CASE("A draw without a material is left out", "[frame]")
 
 TEST_CASE("Drawing a mesh makes one draw per submesh", "[frame]")
 {
-    Mesh mesh;
+    GpuMesh mesh;
     const std::array materials = { kMaterial, MaterialHandle::Invalid() };
     mesh.SubMeshes = { { .FirstIndex = 0, .IndexCount = 3, .MaterialSlot = 0 }, { .FirstIndex = 3, .IndexCount = 6, .MaterialSlot = 1 } };
 
@@ -417,7 +417,7 @@ TEST_CASE("A transparent material's depth version sorts like an opaque one", "[d
 
 TEST_CASE("A mesh's draws sort by the distance from the camera to its center", "[frame]")
 {
-    Mesh mesh;
+    GpuMesh mesh;
     const std::array materials = { kMaterial, kOverride };
     mesh.SubMeshes = { { .MaterialSlot = 0 }, { .MaterialSlot = 1 } };
     mesh.Bounds = { glm::vec3(-1.0f), glm::vec3(3.0f) }; // centered on (1, 1, 1)
@@ -482,7 +482,7 @@ TEST_CASE("A draw uses its pass's view unless it names one", "[frame]")
 
 TEST_CASE("A mesh drawn with a view of its own sorts by the distance from that view", "[frame]")
 {
-    Mesh mesh;
+    GpuMesh mesh;
     const std::array materials = { kMaterial };
     mesh.SubMeshes = { { .MaterialSlot = 0 } };
     mesh.Bounds = { glm::vec3(-1.0f), glm::vec3(1.0f) };
@@ -690,7 +690,7 @@ TEST_CASE("Material properties are kept for the frame, by id", "[frame]")
 
 TEST_CASE("A mesh drawn with properties puts them on every submesh draw", "[frame]")
 {
-    Mesh mesh;
+    GpuMesh mesh;
     mesh.SubMeshes = { { .FirstIndex = 0, .IndexCount = 3, .MaterialSlot = 0 }, { .FirstIndex = 3, .IndexCount = 6, .MaterialSlot = 0 } };
 
     FramePacket packet;

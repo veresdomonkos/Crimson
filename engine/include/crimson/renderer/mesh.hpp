@@ -1,9 +1,6 @@
 #pragma once
 #include <cstdint>
-#include <string>
-#include <vector>
 #include <glm/glm.hpp>
-#include "crimson/renderer/resource_handles.hpp"
 
 namespace crimson
 {
@@ -30,15 +27,5 @@ namespace crimson
     {
         glm::vec3 Min{ 0.0f };
         glm::vec3 Max{ 0.0f };
-    };
-
-    struct Mesh
-    {
-        VertexBufferHandle VertexBuffer;
-        IndexBufferHandle  IndexBuffer;
-
-        std::vector<SubMesh> SubMeshes;
-        std::vector<std::string> MaterialSlots; // one name per material slot, which SubMesh::MaterialSlot and a renderer's MaterialAssets index
-        MeshBounds Bounds;
     };
 }

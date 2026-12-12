@@ -2,18 +2,16 @@
 
 #include <vector>
 
-#include <crimson/asset_manager/importers/material_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
 #include <crimson_editor/panels/asset_field.hpp>
 #include <crimson_editor/panels/asset_picker.hpp>
 
-#include "support/fake_gpu.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::editor::AssetFieldText;
 using crimson::editor::AssetPicker;
 using crimson::editor::PickerEntry;
-using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::TempFolder;
 
 namespace asset_picker = crimson::editor::asset_picker;
@@ -36,19 +34,19 @@ static std::vector<std::string> NamesOf(const std::vector<PickerEntry>& entries)
     return names;
 }
 
-static AssetInfo Material(const char* path, bool engine = false)
+static AssetInfo MaterialInfo(const char* path, bool engine = false)
 {
-    return AssetInfo{ .Id = AssetID::Generate(), .Type = AssetType::Of<MaterialAsset>(), .Path = path, .ReadOnly = engine };
+    return AssetInfo{ .Id = AssetID::Generate(), .Type = AssetType::Of<Material>(), .Path = path, .ReadOnly = engine };
 }
 
 TEST_CASE("The picker lists None first, then the project's assets, then the engine's", "[asset picker]")
 {
     const std::vector<AssetInfo> assets = {
-        Material("materials/wood.mat"),
-        Material("engine/materials/M_Default.mat", true),
-        Material("Brick.mat"),
-        Material("engine/materials/internal/M_Sky.mat", true),
-        Material("materials/alpha.mat"),
+        MaterialInfo("materials/wood.mat"),
+        MaterialInfo("engine/materials/M_Default.mat", true),
+        MaterialInfo("Brick.mat"),
+        MaterialInfo("engine/materials/internal/M_Sky.mat", true),
+        MaterialInfo("materials/alpha.mat"),
     };
 
     const std::vector<const AssetInfo*> pointers = Pointers(assets);
@@ -68,7 +66,7 @@ TEST_CASE("The picker lists None first, then the project's assets, then the engi
 
 TEST_CASE("The picker's search matches names, ignoring case", "[asset picker]")
 {
-    const std::vector<AssetInfo> assets = { Material("materials/wood.mat"), Material("materials/stone.mat") };
+    const std::vector<AssetInfo> assets = { MaterialInfo("materials/wood.mat"), MaterialInfo("materials/stone.mat") };
     const std::vector<const AssetInfo*> pointers = Pointers(assets);
 
     CHECK(NamesOf(asset_picker::Entries(pointers, "WOOD")) == std::vector<std::string>{ "None", "wood.mat" });
@@ -116,7 +114,7 @@ TEST_CASE("A choice reaches only the field that opened the picker, once", "[asse
     const AssetID chosen = AssetID::Generate();
 
     AssetPicker picker;
-    picker.Open(1, AssetType::Of<TextureAsset>(), {}, {});
+    picker.Open(1, AssetType::Of<Texture>(), {}, {});
     picker.Choose(chosen);
 
     CHECK_FALSE(picker.TakeChoice(2));
@@ -137,7 +135,7 @@ TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset
 
     SECTION("Opening highlights the current asset and has nothing to apply")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
 
         CHECK(picker.IsOpen());
         CHECK(picker.IsOpenFor(1));
@@ -148,16 +146,16 @@ TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset
 
     SECTION("Opening forgets a choice nobody took")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
         picker.Choose(chosen);
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
 
         CHECK_FALSE(picker.TakeChoice(1));
     }
 
     SECTION("Confirm applies the selection and closes")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
         picker.Choose(chosen);
         picker.Confirm();
 
@@ -167,7 +165,7 @@ TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset
 
     SECTION("Close keeps the choice")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
         picker.Choose(chosen);
         picker.Close();
 
@@ -177,7 +175,7 @@ TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset
 
     SECTION("Cancel goes back to what the field had before the picker opened")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
         picker.Choose(chosen);
         picker.Choose(AssetID::Generate());
         picker.Cancel();
@@ -189,7 +187,7 @@ TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset
 
     SECTION("Cancel without a choice leaves the field alone")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
         picker.Cancel();
 
         CHECK_FALSE(picker.IsOpen());
@@ -198,7 +196,7 @@ TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset
 
     SECTION("Cancel after the choice was taken still goes back")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), current, {});
+        picker.Open(1, AssetType::Of<Material>(), current, {});
         picker.Choose(chosen);
         REQUIRE(picker.TakeChoice(1));
 
@@ -215,7 +213,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("It stays open while its field asks for a choice every frame")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), {}, {});
+        picker.Open(1, AssetType::Of<Material>(), {}, {});
 
         for (int frame = 0; frame < 3; ++frame)
         {
@@ -227,7 +225,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("It closes once its field is not drawn for a frame")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), {}, {});
+        picker.Open(1, AssetType::Of<Material>(), {}, {});
         picker.EndFrame();
         CHECK(picker.IsOpen());
 
@@ -240,7 +238,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("Another field asking doesn't keep it open")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), {}, {});
+        picker.Open(1, AssetType::Of<Material>(), {}, {});
         picker.EndFrame();
 
         CHECK_FALSE(picker.TakeChoice(2));
@@ -251,7 +249,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("A choice made as it closed is dropped if its field is gone the next frame")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), {}, {});
+        picker.Open(1, AssetType::Of<Material>(), {}, {});
         picker.EndFrame();
 
         picker.Choose(chosen);
@@ -263,7 +261,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("A choice made as it closed reaches its field when that is drawn the next frame")
     {
-        picker.Open(1, AssetType::Of<MaterialAsset>(), {}, {});
+        picker.Open(1, AssetType::Of<Material>(), {}, {});
         picker.EndFrame();
 
         picker.Choose(chosen);
@@ -278,17 +276,16 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[asset p
     const TempFolder temp;
     temp.Write("floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
+    AssetManager assets(temp.Path());
 
-    const MaterialID floor = assets.Database().Find<MaterialAsset>("floor.mat");
+    const MaterialID floor = assets.Database().Find<Material>("floor.mat");
     REQUIRE(floor);
 
-    CHECK(AssetFieldText(assets.Database(), floor, AssetType::Of<MaterialAsset>()) == "floor.mat");
-    CHECK(AssetFieldText(assets.Database(), {}, AssetType::Of<MaterialAsset>()) == "None (Material)");
-    CHECK(AssetFieldText(assets.Database(), {}, AssetType::Of<TextureAsset>()) == "None (Texture)");
+    CHECK(AssetFieldText(assets.Database(), floor, AssetType::Of<Material>()) == "floor.mat");
+    CHECK(AssetFieldText(assets.Database(), {}, AssetType::Of<Material>()) == "None (Material)");
+    CHECK(AssetFieldText(assets.Database(), {}, AssetType::Of<Texture>()) == "None (Texture)");
 
     const AssetID gone = AssetID::Generate();
-    assets.Database().RememberMissing(gone, { .Path = "textures/a.png", .Type = AssetType::Of<TextureAsset>() });
-    CHECK(AssetFieldText(assets.Database(), gone, AssetType::Of<TextureAsset>()) == "Missing: textures/a.png");
+    assets.Database().RememberMissing(gone, { .Path = "textures/a.png", .Type = AssetType::Of<Texture>() });
+    CHECK(AssetFieldText(assets.Database(), gone, AssetType::Of<Texture>()) == "Missing: textures/a.png");
 }

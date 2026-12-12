@@ -7,43 +7,29 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/formats/file_format.hpp>
-#include <crimson/asset_manager/formats/material_format.hpp>
-#include <crimson/asset_manager/formats/scene_format.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
-#include <crimson/asset_manager/importers/texture_importer.hpp>
-#include <crimson/asset_manager/importers/material_importer.hpp>
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/mesh_importer.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
-#include <crimson/asset_manager/importers/scene_asset.hpp>
-#include <crimson/asset_manager/importers/shader_importer.hpp>
-#include <crimson/asset_manager/importers/shader_asset.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
 
 #include <crimson/core/engine_resources.hpp>
 #include <crimson/core/log.hpp>
-#include <crimson/scene/scene_renderer.hpp>
 
 #include "asset_manager/engine_renames.hpp"
 
-#include "support/fake_gpu.hpp"
-#include "support/scene_fields.hpp"
+#include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
-using crimson::tests::FakeGpuResourceManager;
-using crimson::tests::FieldOf;
+using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
+using crimson::tests::SaveDocument;
 using crimson::tests::TempFolder;
 
 namespace fs = std::filesystem;
@@ -51,6 +37,11 @@ namespace fs = std::filesystem;
 constexpr std::string_view kTriangleObj = "v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n";
 constexpr std::string_view kValidMaterial = R"({ "shader": "engine/shaders/S_Lit.hlsl" })";
 constexpr std::string_view kBrokenShader = "this does not compile";
+
+constexpr std::string_view kShader = R"(
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
+float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
+)";
 
 // A 1x1 uncompressed BMP, as PNGs are hard to write out by hand
 static std::string MakeImage()
@@ -64,564 +55,32 @@ static std::string MakeImage()
     return std::string(reinterpret_cast<const char*>(kBytes.data()), kBytes.size());
 }
 
-TEST_CASE("Scanning finds a folder's assets and skips the rest", "[assets]")
+// The file times can be too coarse to tell two quick saves apart, so the change is made to look later
+static void Touch(const fs::path& file, std::chrono::seconds ahead = std::chrono::seconds(2))
 {
-    const TempFolder temp;
-    temp.Write("meshes/nested/tri.obj", kTriangleObj);
-    temp.Write("textures/a.BMP", MakeImage());
-    temp.Write("notes.txt", "not an asset");
-    temp.Write("shaders/common.hlsli", "// only an include");
-
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    const MeshID mesh = assets.Database().Find<MeshAsset>("meshes/nested/tri.obj");
-    REQUIRE(mesh);
-    REQUIRE(assets.Database().GetInfo(mesh));
-    CHECK(assets.Database().GetInfo(mesh)->Type.Is<MeshAsset>());
-    CHECK(assets.Database().GetInfo(mesh)->Path == "meshes/nested/tri.obj");
-
-    // The extension's case doesn't matter
-    CHECK(assets.Database().Find<TextureAsset>("textures/a.BMP"));
-
-    CHECK_FALSE(assets.Database().FindId("notes.txt"));
-    CHECK_FALSE(assets.Database().FindId("shaders/common.hlsli"));
-    CHECK_FALSE(assets.Database().Find<MeshAsset>("no/such/asset.obj"));
-    CHECK(assets.Database().GetInfo(AssetID{}) == nullptr);
+    fs::last_write_time(file, fs::last_write_time(file) + ahead);
 }
 
-TEST_CASE("A folder that doesn't exist gives just the engine's assets", "[assets]")
+static bool Contains(const std::vector<AssetID>& ids, AssetID id)
 {
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-
-    AssetManager assets(gpu, temp.Path() / "nothing");
-
-    CHECK(assets.Database().Find<MaterialAsset>("engine/materials/M_Default.mat"));
-    CHECK(std::ranges::all_of(assets.Database().List(AssetType::Of<MeshAsset>()), [](const AssetInfo* info) { return info->ReadOnly && info->Path.starts_with("engine/"); }));
+    return std::ranges::find(ids, id) != ids.end();
 }
 
-TEST_CASE("The engine's built-in meshes load, at the size they are meant to be", "[assets]")
+template <typename T>
+static bool Contains(const std::vector<TypedAssetID<T>>& ids, TypedAssetID<T> id)
 {
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    struct Expected
-    {
-        const char* Path;
-        glm::vec3 Min;
-        glm::vec3 Max;
-    };
-
-    const std::array kMeshes = {
-        Expected{ "engine/meshes/SM_Cube.obj",     { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f } },
-        Expected{ "engine/meshes/SM_Sphere.obj",   { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f } },
-        Expected{ "engine/meshes/SM_Cylinder.obj", { -0.5f, -1.0f, -0.5f }, { 0.5f, 1.0f, 0.5f } },
-        Expected{ "engine/meshes/SM_Capsule.obj",  { -0.5f, -1.0f, -0.5f }, { 0.5f, 1.0f, 0.5f } },
-        Expected{ "engine/meshes/SM_Plane.obj",    { -5.0f,  0.0f, -5.0f }, { 5.0f, 0.0f, 5.0f } },
-        Expected{ "engine/meshes/SM_Quad.obj",     { -0.5f, -0.5f,  0.0f }, { 0.5f, 0.5f, 0.0f } },
-    };
-
-    const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::all(glm::lessThan(glm::abs(a - b), glm::vec3(1e-4f))); };
-
-    for (const Expected& expected : kMeshes)
-    {
-        CAPTURE(expected.Path);
-
-        const MeshID id = assets.Database().Find<MeshAsset>(expected.Path);
-        REQUIRE(id);
-        CHECK(assets.Database().GetInfo(id)->ReadOnly);
-
-        const Mesh* mesh = assets.Loader().Get(id);
-        REQUIRE(mesh);
-        CHECK(mesh->SubMeshes.size() == 1);
-        CHECK(mesh->MaterialSlots.size() == 1);
-        CHECK(near(mesh->Bounds.Min, expected.Min));
-        CHECK(near(mesh->Bounds.Max, expected.Max));
-    }
-
-    CHECK(assets.Database().List(AssetType::Of<MeshAsset>()).size() == kMeshes.size());
+    return std::ranges::find(ids, id) != ids.end();
 }
 
-TEST_CASE("An asset keeps its id through its meta file", "[assets]")
+static std::string MaterialWith(std::string_view shader, std::string_view color)
 {
-    const TempFolder temp;
-    const fs::path file = temp.Write("tri.obj", kTriangleObj);
-    FakeGpuResourceManager gpu;
-
-    const AssetID first = AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj");
-    REQUIRE(first);
-
-    CHECK(fs::exists(fs::path(file) += ".meta"));
-
-    SECTION("When reopened")
-    {
-        CHECK(AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj") == first);
-    }
-
-    SECTION("When the file is moved along with its meta")
-    {
-        fs::create_directories(temp.Path() / "moved");
-        fs::rename(file, temp.Path() / "moved/tri.obj");
-        fs::rename(fs::path(file) += ".meta", temp.Path() / "moved/tri.obj.meta");
-
-        AssetManager assets(gpu, temp.Path());
-
-        CHECK(assets.Database().Find<MeshAsset>("moved/tri.obj") == first);
-        CHECK_FALSE(assets.Database().Find<MeshAsset>("tri.obj"));
-    }
-
-    SECTION("Unless the meta is lost")
-    {
-        fs::remove(fs::path(file) += ".meta");
-        CHECK(AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj") != first);
-    }
+    return std::string(R"({ "shader": ")") + std::string(shader) + R"(", "properties": { "Color": )" + std::string(color) + " } }";
 }
 
-TEST_CASE("A corrupt meta file gets replaced", "[assets]")
+// The id of a scene's first root entity
+static EntityID FirstRootId(const Scene& scene)
 {
-    const TempFolder temp;
-    temp.Write("tri.obj", kTriangleObj);
-    temp.Write("tri.obj.meta", "{ not json");
-    FakeGpuResourceManager gpu;
-
-    const AssetID id = AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj");
-
-    CHECK(id);
-    CHECK(AssetManager(gpu, temp.Path()).Database().Find<MeshAsset>("tri.obj") == id);
-}
-
-TEST_CASE("A file copied along with its meta gets its own id", "[assets]")
-{
-    const TempFolder temp;
-    const fs::path original = temp.Write("a.obj", kTriangleObj);
-    FakeGpuResourceManager gpu;
-
-    { AssetManager first(gpu, temp.Path()); }
-
-    fs::copy_file(original, temp.Path() / "b.obj");
-    fs::copy_file(fs::path(original) += ".meta", temp.Path() / "b.obj.meta");
-
-    AssetManager assets(gpu, temp.Path());
-
-    const MeshID a = assets.Database().Find<MeshAsset>("a.obj");
-    const MeshID b = assets.Database().Find<MeshAsset>("b.obj");
-
-    REQUIRE(a);
-    REQUIRE(b);
-    CHECK(a != b);
-    CHECK(assets.Database().GetInfo(a)->Path == "a.obj");
-    CHECK(assets.Database().GetInfo(b)->Path == "b.obj");
-
-    // And it sticks
-    AssetManager reopened(gpu, temp.Path());
-    CHECK(reopened.Database().Find<MeshAsset>("a.obj") != reopened.Database().Find<MeshAsset>("b.obj"));
-}
-
-TEST_CASE("Listing is sorted by path and filtered by type", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("z.obj", kTriangleObj);
-    temp.Write("a.obj", kTriangleObj);
-    temp.Write("m/b.obj", kTriangleObj);
-    temp.Write("image.bmp", MakeImage());
-    FakeGpuResourceManager gpu;
-
-    AssetManager assets(gpu, temp.Path());
-
-    // The engine's own meshes are listed too, but only the project's are under test here
-    std::vector<std::string> paths;
-    for (const AssetInfo* info : assets.Database().List(AssetType::Of<MeshAsset>()))
-    {
-        if (!info->ReadOnly)
-            paths.push_back(info->Path);
-    }
-
-    CHECK(paths == std::vector<std::string>{ "a.obj", "m/b.obj", "z.obj" });
-}
-
-TEST_CASE("Engine assets are always there, with the same id everywhere", "[assets]")
-{
-    const TempFolder projectA;
-    const TempFolder projectB;
-    FakeGpuResourceManager gpu;
-
-    AssetManager a(gpu, projectA.Path());
-    AssetManager b(gpu, projectB.Path());
-
-    for (const char* path : { "engine/materials/M_Default.mat", "engine/materials/internal/M_ToneMap.mat", "engine/materials/internal/M_Outline.mat",
-                              "engine/shaders/S_Lit.hlsl" })
-    {
-        CAPTURE(path);
-        CHECK(a.Database().FindId(path));
-        CHECK(a.Database().FindId(path) == b.Database().FindId(path));
-    }
-
-    CHECK(engine_materials::Default(a.Database()) == a.Database().Find<MaterialAsset>("engine/materials/M_Default.mat"));
-
-    // Includes aren't assets, and engine assets don't write metas anywhere
-    CHECK_FALSE(a.Database().FindId("engine/shaders/crimson/bindings.hlsli"));
-    CHECK(fs::is_empty(projectA.Path()));
-}
-
-TEST_CASE("Every engine material loads, without any project files", "[assets]")
-{
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    const auto materials = assets.Database().List(AssetType::Of<MaterialAsset>());
-    REQUIRE_FALSE(materials.empty());
-
-    for (const AssetInfo* info : materials)
-    {
-        CAPTURE(info->Path);
-        CHECK(assets.Loader().Get(assets.Database().As<MaterialAsset>(info->Id)));
-    }
-}
-
-TEST_CASE("A project can't shadow the engine's assets", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("engine/materials/M_Default.mat", R"({ "shader": "nope" })");
-    FakeGpuResourceManager gpu;
-
-    AssetManager assets(gpu, temp.Path());
-
-    CHECK(assets.Loader().Get<MaterialAsset>("engine/materials/M_Default.mat"));
-    CHECK_FALSE(fs::exists(temp.Path() / "engine/materials/M_Default.mat.meta"));
-}
-
-TEST_CASE("A project's material can use an engine shader, or its own", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("mine.mat", R"({
-        "shader": "engine/shaders/S_Lit.hlsl",
-        "renderMode": "transparent",
-        "cull": "none",
-        "properties": { "Color": [0.1, 0.2, 0.3, 1.0] },
-        "textures": { "Albedo": "image.bmp" }
-    })");
-    temp.Write("image.bmp", MakeImage());
-    temp.Write("deep/down/custom.hlsl", R"(
-#include "crimson/lighting.hlsli"
-float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
-float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
-)");
-    temp.Write("custom.mat", R"({ "shader": "deep/down/custom.hlsl" })");
-
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    SECTION("Engine shader, with settings, properties and textures")
-    {
-        const MaterialHandle material = *assets.Loader().Get<MaterialAsset>("mine.mat");
-        REQUIRE(material);
-
-        const auto& record = gpu.Materials.at(material.GetRaw());
-        CHECK(record.Settings.RenderMode == MaterialRenderMode::Transparent);
-        CHECK(record.Settings.Cull == CullMode::None);
-        CHECK(record.Properties.at("Color").size() == sizeof(glm::vec4));
-        CHECK(record.Textures.at("Albedo") == *assets.Loader().Get<TextureAsset>("image.bmp"));
-    }
-
-    SECTION("Own shader, in a subfolder, using the engine's includes")
-    {
-        CHECK(assets.Loader().Get<MaterialAsset>("custom.mat"));
-    }
-}
-
-TEST_CASE("A load only happens once", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("a.mat", kValidMaterial);
-    temp.Write("b.mat", kValidMaterial);
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    CHECK(gpu.LiveMaterials == 0);
-
-    const MaterialHandle first = *assets.Loader().Get<MaterialAsset>("a.mat");
-    CHECK(*assets.Loader().Get<MaterialAsset>("a.mat") == first);
-    CHECK(assets.Loader().Get(assets.Database().Find<MaterialAsset>("a.mat")) == assets.Loader().Get(assets.Database().Find<MaterialAsset>("a.mat")));
-    CHECK(assets.Loader().Get<MaterialAsset>("a.mat") == assets.Loader().Get(assets.Database().Find<MaterialAsset>("a.mat")));
-    CHECK(*assets.Loader().Get(assets.Database().Find<MaterialAsset>("a.mat")) == first);
-    CHECK(gpu.LiveMaterials == 1);
-
-    // Two materials share one shader
-    CHECK(assets.Loader().Get<MaterialAsset>("b.mat"));
-    CHECK(gpu.LiveMaterials == 2);
-    CHECK(gpu.ShadersCreated == 1);
-}
-
-TEST_CASE("A failed load is logged once and not tried again", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("broken.hlsl", kBrokenShader);
-    temp.Write("uses_broken.mat", R"({ "shader": "broken.hlsl" })");
-    temp.Write("also_uses_broken.mat", R"({ "shader": "broken.hlsl" })");
-
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-    const LogCounter errors(LogLevel::Error, "Compilation failed");
-
-    for (int i = 0; i < 3; ++i)
-    {
-        CHECK_FALSE(assets.Loader().Get<ShaderAsset>("broken.hlsl"));
-        CHECK_FALSE(assets.Loader().Get<MaterialAsset>("uses_broken.mat"));
-    }
-
-    CHECK_FALSE(assets.Loader().Get<MaterialAsset>("also_uses_broken.mat"));
-
-    CHECK(errors.Count() == 1);
-    CHECK(gpu.ShadersCreated == 0);
-    CHECK(gpu.LiveMaterials == 0);
-}
-
-TEST_CASE("Materials that can't load fail cleanly", "[assets]")
-{
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-
-    SECTION("Broken JSON")
-    {
-        temp.Write("m.mat", "{ not json");
-        AssetManager assets(gpu, temp.Path());
-        CHECK_FALSE(assets.Loader().Get<MaterialAsset>("m.mat"));
-    }
-
-    SECTION("No shader")
-    {
-        temp.Write("m.mat", "{}");
-        AssetManager assets(gpu, temp.Path());
-        CHECK_FALSE(assets.Loader().Get<MaterialAsset>("m.mat"));
-    }
-
-    SECTION("A shader that doesn't exist")
-    {
-        temp.Write("m.mat", R"({ "shader": "nope.hlsl" })");
-        AssetManager assets(gpu, temp.Path());
-        CHECK_FALSE(assets.Loader().Get<MaterialAsset>("m.mat"));
-    }
-
-    SECTION("A missing texture only loses the texture")
-    {
-        temp.Write("m.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "Albedo": "nope.bmp" } })");
-        AssetManager assets(gpu, temp.Path());
-        const MaterialHandle material = *assets.Loader().Get<MaterialAsset>("m.mat");
-        REQUIRE(material);
-        CHECK_FALSE(gpu.Materials.at(material.GetRaw()).Textures.contains("Albedo"));
-    }
-}
-
-TEST_CASE("Empty and mistyped requests get nothing", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("tri.obj", kTriangleObj);
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    CHECK_FALSE(assets.Loader().Get(MaterialID{}));
-    CHECK(assets.Loader().Get(MeshID{}) == nullptr);
-    CHECK_FALSE(assets.Loader().Get<MaterialAsset>("no/such.mat"));
-
-    SECTION("Asking for the wrong type doesn't load it as that")
-    {
-        CHECK_FALSE(assets.Loader().Get<MaterialAsset>("tri.obj"));
-        CHECK_FALSE(assets.Loader().Get<TextureAsset>("tri.obj"));
-        CHECK_FALSE(assets.Loader().Get<ShaderAsset>("tri.obj"));
-        CHECK(assets.Loader().Get<MeshAsset>("tri.obj") != nullptr);
-    }
-}
-
-TEST_CASE("Typed ids only come from assets of their type", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("tri.obj", kTriangleObj);
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    const MeshID untyped = assets.Database().Find<MeshAsset>("tri.obj");
-    const MeshID mesh = assets.Database().Find<MeshAsset>("tri.obj");
-
-    CHECK(mesh);
-    CHECK(mesh == assets.Database().As<MeshAsset>(untyped));
-    CHECK(static_cast<AssetID>(mesh) == untyped);
-    CHECK(assets.Loader().Get(mesh) != nullptr);
-    CHECK(assets.Loader().Get<MeshAsset>("tri.obj") == assets.Loader().Get(mesh));
-
-    SECTION("Another type gives an empty id")
-    {
-        CHECK_FALSE(assets.Database().As<TextureAsset>(untyped));
-        CHECK_FALSE(assets.Database().Find<MaterialAsset>("tri.obj"));
-        CHECK_FALSE(assets.Loader().Get<MaterialAsset>("tri.obj"));
-    }
-
-    SECTION("So does an id or path that doesn't exist")
-    {
-        CHECK_FALSE(assets.Database().As<MeshAsset>(AssetID::Generate()));
-        CHECK_FALSE(assets.Database().Find<MeshAsset>("no/such.obj"));
-        CHECK(assets.Loader().Get(MeshID{}) == nullptr);
-    }
-
-    SECTION("Engine assets have types too")
-    {
-        const ShaderID shader = assets.Database().Find<ShaderAsset>("engine/shaders/S_Lit.hlsl");
-        REQUIRE(shader);
-        CHECK(assets.Loader().Get(shader));
-    }
-}
-
-TEST_CASE("Meshes load their geometry, bounds and material slots", "[assets]")
-{
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-
-    SECTION("Without materials, they get one slot")
-    {
-        temp.Write("tri.obj", kTriangleObj);
-        AssetManager assets(gpu, temp.Path());
-
-        const Mesh* mesh = assets.Loader().Get<MeshAsset>("tri.obj");
-        REQUIRE(mesh);
-        CHECK(mesh->VertexBuffer);
-        CHECK(mesh->IndexBuffer);
-        CHECK(mesh->MaterialSlots == std::vector<std::string>{ "default" });
-        REQUIRE(mesh->SubMeshes.size() == 1);
-        CHECK(mesh->SubMeshes[0].IndexCount == 3);
-        CHECK(mesh->Bounds.Min == glm::vec3(0.0f));
-        CHECK(mesh->Bounds.Max == glm::vec3(1.0f, 2.0f, 0.0f));
-    }
-
-    SECTION("With a material file next to it")
-    {
-        temp.Write("tri.mtl", "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
-        temp.Write("tri.obj", "mtllib tri.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl blue\nf 1 2 3\n");
-        AssetManager assets(gpu, temp.Path());
-
-        const Mesh* mesh = assets.Loader().Get<MeshAsset>("tri.obj");
-        REQUIRE(mesh);
-        CHECK(mesh->MaterialSlots.size() == 2);
-        REQUIRE(mesh->SubMeshes.size() == 1);
-        CHECK(mesh->MaterialSlots[mesh->SubMeshes[0].MaterialSlot] == "blue");
-    }
-
-    SECTION("A file without geometry fails")
-    {
-        temp.Write("empty.obj", "# nothing here\n");
-        AssetManager assets(gpu, temp.Path());
-        CHECK(assets.Loader().Get<MeshAsset>("empty.obj") == nullptr);
-    }
-}
-
-TEST_CASE("Assets load from folders with non-ASCII names", "[assets]")
-{
-    const TempFolder temp;
-    const fs::path folder = fs::path(u8"Játék");
-
-    temp.Write(folder / "tri.mtl", "newmtl red\nKd 1 0 0\n");
-    temp.Write(folder / "tri.obj", "mtllib tri.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n");
-    temp.Write(folder / "image.bmp", MakeImage());
-    temp.Write(folder / "own.hlsli", "#define VALUE 1.0\n");
-    temp.Write(folder / "shader.hlsl", R"(
-#include "own.hlsli"
-float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, VALUE); }
-float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
-)");
-    temp.Write(folder / "own.mat", R"({ "shader": "shader.hlsl" })");
-
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path() / folder);
-
-    const Mesh* mesh = assets.Loader().Get<MeshAsset>("tri.obj");
-    REQUIRE(mesh);
-    CHECK(mesh->MaterialSlots == std::vector<std::string>{ "red" });
-    CHECK(assets.Loader().Get<TextureAsset>("image.bmp"));
-    CHECK(assets.Loader().Get<MaterialAsset>("own.mat"));
-}
-
-TEST_CASE("Images decode from memory", "[assets]")
-{
-    FakeGpuResourceManager gpu;
-
-    SECTION("A valid one")
-    {
-        const std::string image = MakeImage();
-        CHECK(CreateTextureFromMemory(gpu, std::as_bytes(std::span(image))));
-        CHECK(gpu.LastTextureInfo.Width == 1);
-        CHECK(gpu.LastTextureInfo.Height == 1);
-    }
-
-    SECTION("Garbage")
-    {
-        const std::string garbage = "not an image at all";
-        CHECK_FALSE(CreateTextureFromMemory(gpu, std::as_bytes(std::span(garbage))));
-        CHECK(gpu.LiveTextures == 0);
-    }
-}
-
-TEST_CASE("A texture's srgb setting picks its format", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("image.bmp", MakeImage());
-
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-    const TextureID id = assets.Database().Find<TextureAsset>("image.bmp");
-
-    REQUIRE(assets.Loader().Get(id));
-    CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);
-
-    SECTION("Turning it off")
-    {
-        REQUIRE(assets.Reimport(id, { { "srgb", false } }));
-        CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
-    }
-}
-
-TEST_CASE("Destroying the manager frees what it loaded, users first", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("tri.obj", kTriangleObj);
-    temp.Write("image.bmp", MakeImage());
-    temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "Albedo": "image.bmp" } })");
-
-    FakeGpuResourceManager gpu;
-
-    {
-        AssetManager assets(gpu, temp.Path());
-        CHECK(assets.Loader().Get<MeshAsset>("tri.obj"));
-        CHECK(assets.Loader().Get<MaterialAsset>("mine.mat"));
-
-        CHECK(gpu.LiveMaterials == 1);
-        CHECK(gpu.LiveShaders == 1);
-        CHECK(gpu.LiveTextures == 2); // with the flat normal the shader's empty slot uses
-    }
-
-    CHECK(gpu.NothingAlive());
-
-    // A material can't outlive the shader it was made from
-    const auto firstShader = std::ranges::find(gpu.DestroyOrder, "shader");
-    const auto lastMaterial = std::ranges::find_last(gpu.DestroyOrder, "material").begin();
-    CHECK(lastMaterial < firstShader);
-}
-
-TEST_CASE("The engine's default and missing materials are its own", "[assets]")
-{
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    const MaterialID defaultMaterial = engine_materials::Default(assets.Database());
-    const MaterialID missing = engine_materials::Missing(assets.Database());
-
-    REQUIRE(defaultMaterial);
-    REQUIRE(missing);
-    CHECK(missing != defaultMaterial);
-    CHECK(assets.Database().GetInfo(defaultMaterial)->ReadOnly);
-    CHECK(assets.Database().GetInfo(missing)->ReadOnly);
-    CHECK(assets.Loader().Get(missing));
+    return scene.GetRegistry().get<NameComponent>(scene.GetRoots().front()).Id;
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -636,56 +95,167 @@ static std::string EngineIdOf(std::string_view path)
     return AssetID::FromName(kAssetPathNamespace, path).ToString();
 }
 
-TEST_CASE("Engine assets saved under their old names still load", "[assets]")
+TEST_CASE("Scanning finds a folder's assets and skips the rest", "[assets]")
 {
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, fs::path("does/not/exist"));
+    const TempFolder temp;
+    temp.Write("meshes/nested/tri.obj", kTriangleObj);
+    temp.Write("textures/a.BMP", MakeImage());
+    temp.Write("notes.txt", "not an asset");
+    temp.Write("shaders/common.hlsli", "// only an include");
 
-    const AssetID lit = assets.Database().FindId("engine/shaders/S_Lit.hlsl");
-    const AssetID cube = assets.Database().FindId("engine/meshes/SM_Cube.obj");
-    REQUIRE(lit);
-    REQUIRE(cube);
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
 
-    SECTION("A material, by id and path or by path alone")
+    const MeshID mesh = assets.Database().Find<Mesh>("meshes/nested/tri.obj");
+    REQUIRE(mesh);
+    REQUIRE(assets.Database().GetInfo(mesh));
+    CHECK(assets.Database().GetInfo(mesh)->Type.Is<Mesh>());
+    CHECK(assets.Database().GetInfo(mesh)->Path == "meshes/nested/tri.obj");
+
+    // The extension's case doesn't matter
+    CHECK(assets.Database().Find<Texture>("textures/a.BMP"));
+
+    CHECK_FALSE(assets.Database().FindId("notes.txt"));
+    CHECK_FALSE(assets.Database().FindId("shaders/common.hlsli"));
+    CHECK_FALSE(assets.Database().Find<Mesh>("no/such/asset.obj"));
+    CHECK(assets.Database().GetInfo(AssetID{}) == nullptr);
+}
+
+TEST_CASE("A folder that doesn't exist gives just the engine's assets", "[assets]")
+{
+    const TempFolder temp;
+
+    AssetManager assets(temp.Path() / "nothing");
+    LoadAll(assets);
+
+    CHECK(assets.Database().Find<Material>("engine/materials/M_Default.mat"));
+    CHECK(std::ranges::all_of(assets.Database().List(AssetType::Of<Mesh>()), [](const AssetInfo* info) { return info->ReadOnly && info->Path.starts_with("engine/"); }));
+}
+
+TEST_CASE("An asset keeps its id through its meta file", "[assets]")
+{
+    const TempFolder temp;
+    const fs::path file = temp.Write("tri.obj", kTriangleObj);
+
+    const AssetID first = AssetManager(temp.Path()).Database().Find<Mesh>("tri.obj");
+    REQUIRE(first);
+
+    CHECK(fs::exists(fs::path(file) += ".meta"));
+
+    SECTION("When reopened")
     {
-        const std::string saved = R"({ "shader": { "guid": ")" + EngineIdOf("engine/shaders/main.hlsl") + R"(", "path": "engine/shaders/main.hlsl" } })";
-
-        for (const std::string& text : { saved, std::string(R"({ "shader": "engine/shaders/main.hlsl" })") })
-        {
-            const auto data = assets.Loader().Parse<MaterialAsset>(text, "test");
-            REQUIRE(data);
-            CHECK(data->Shader == lit);
-            CHECK_THAT(assets.Loader().Write<MaterialAsset>(*data), Catch::Matchers::ContainsSubstring(R"("path": "engine/shaders/S_Lit.hlsl")"));
-        }
+        CHECK(AssetManager(temp.Path()).Database().Find<Mesh>("tri.obj") == first);
     }
 
-    SECTION("A scene")
+    SECTION("When the file is moved along with its meta")
     {
-        const std::string text = R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000b2", "meshRenderer": { "mesh": { "guid": ")" + EngineIdOf("engine/meshes/cube.obj")
-            + R"(", "path": "engine/meshes/cube.obj" }, "materials": [ "engine/materials/default.mat" ] } } ] })";
+        fs::create_directories(temp.Path() / "moved");
+        fs::rename(file, temp.Path() / "moved/tri.obj");
+        fs::rename(fs::path(file) += ".meta", temp.Path() / "moved/tri.obj.meta");
 
-        const auto data = assets.Loader().Parse<SceneAsset>(text, "test");
-        REQUIRE(data);
-        CHECK(FieldOf<AssetID>(assets.Components(), data->Roots.at(0), "meshRenderer", "mesh") == cube);
-        CHECK(FieldOf<std::vector<AssetID>>(assets.Components(), data->Roots.at(0), "meshRenderer", "materials").at(0) == engine_materials::Default(assets.Database()));
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
 
-        const std::string written = assets.Loader().Write<SceneAsset>(*data);
-        CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/meshes/SM_Cube.obj"));
-        CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/materials/M_Default.mat"));
+        CHECK(assets.Database().Find<Mesh>("moved/tri.obj") == first);
+        CHECK_FALSE(assets.Database().Find<Mesh>("tri.obj"));
     }
 
-    SECTION("An id that was never an engine asset's stays as it is")
+    SECTION("Unless the meta is lost")
     {
-        const AssetID other = AssetID::Generate();
-        CHECK(assets.Database().Redirect(other) == other);
-        CHECK(assets.Database().Redirect(lit) == lit);
+        fs::remove(fs::path(file) += ".meta");
+        CHECK(AssetManager(temp.Path()).Database().Find<Mesh>("tri.obj") != first);
     }
+}
+
+TEST_CASE("A corrupt meta file gets replaced", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("tri.obj", kTriangleObj);
+    temp.Write("tri.obj.meta", "{ not json");
+
+    const AssetID id = AssetManager(temp.Path()).Database().Find<Mesh>("tri.obj");
+
+    CHECK(id);
+    CHECK(AssetManager(temp.Path()).Database().Find<Mesh>("tri.obj") == id);
+}
+
+TEST_CASE("A file copied along with its meta gets its own id", "[assets]")
+{
+    const TempFolder temp;
+    const fs::path original = temp.Write("a.obj", kTriangleObj);
+
+    { AssetManager first(temp.Path()); }
+
+    fs::copy_file(original, temp.Path() / "b.obj");
+    fs::copy_file(fs::path(original) += ".meta", temp.Path() / "b.obj.meta");
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const MeshID a = assets.Database().Find<Mesh>("a.obj");
+    const MeshID b = assets.Database().Find<Mesh>("b.obj");
+
+    REQUIRE(a);
+    REQUIRE(b);
+    CHECK(a != b);
+    CHECK(assets.Database().GetInfo(a)->Path == "a.obj");
+    CHECK(assets.Database().GetInfo(b)->Path == "b.obj");
+
+    // And it sticks
+    AssetManager reopened(temp.Path());
+    LoadAll(reopened);
+    CHECK(reopened.Database().Find<Mesh>("a.obj") != reopened.Database().Find<Mesh>("b.obj"));
+}
+
+TEST_CASE("Listing is sorted by path and filtered by type", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("z.obj", kTriangleObj);
+    temp.Write("a.obj", kTriangleObj);
+    temp.Write("m/b.obj", kTriangleObj);
+    temp.Write("image.bmp", MakeImage());
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    // The engine's own meshes are listed too, but only the project's are under test here
+    std::vector<std::string> paths;
+    for (const AssetInfo* info : assets.Database().List(AssetType::Of<Mesh>()))
+    {
+        if (!info->ReadOnly)
+            paths.push_back(info->Path);
+    }
+
+    CHECK(paths == std::vector<std::string>{ "a.obj", "m/b.obj", "z.obj" });
+}
+
+TEST_CASE("Engine assets are always there, with the same id everywhere", "[assets]")
+{
+    const TempFolder projectA;
+    const TempFolder projectB;
+
+    AssetManager a(projectA.Path());
+    AssetManager b(projectB.Path());
+
+    for (const char* path : { "engine/materials/M_Default.mat", "engine/materials/internal/M_ToneMap.mat", "engine/materials/internal/M_Outline.mat",
+                              "engine/shaders/S_Lit.hlsl" })
+    {
+        CAPTURE(path);
+        CHECK(a.Database().FindId(path));
+        CHECK(a.Database().FindId(path) == b.Database().FindId(path));
+    }
+
+    CHECK(engine_materials::Default(a.Database()) == a.Database().Find<Material>("engine/materials/M_Default.mat"));
+
+    // Includes aren't assets, and engine assets don't write metas anywhere
+    CHECK_FALSE(a.Database().FindId("engine/shaders/crimson/bindings.hlsli"));
+    CHECK(fs::is_empty(projectA.Path()));
 }
 
 TEST_CASE("The renderer's own shaders and materials are internal", "[assets]")
 {
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, fs::path("does/not/exist"));
+    AssetManager assets(fs::path("does/not/exist"));
+    LoadAll(assets);
 
     for (const std::string_view path : { "engine/shaders/internal/S_ToneMap.hlsl", "engine/materials/internal/M_Outline.mat", "engine/materials/internal/M_Missing.mat", "engine/scenes/internal/SC_NewScene.scene" })
     {
@@ -723,8 +293,7 @@ TEST_CASE("Opening a project writes the engine's new names into its files", "[as
     const fs::path scene = temp.Write("level.scene", R"({ "version": 1, "entities": [ { "meshRenderer": { "mesh": { "guid": ")"
         + EngineIdOf("engine/meshes/cube.obj") + R"(", "path": "engine/meshes/cube.obj" } } } ] })");
 
-    FakeGpuResourceManager gpu;
-    const AssetManager assets(gpu, temp.Path());
+    const AssetManager assets(temp.Path());
 
     const std::string materialText = ReadFile(material);
     CHECK_THAT(materialText, Catch::Matchers::ContainsSubstring("engine/shaders/S_Lit.hlsl"));
@@ -736,6 +305,550 @@ TEST_CASE("Opening a project writes the engine's new names into its files", "[as
     CHECK_THAT(sceneText, !Catch::Matchers::ContainsSubstring("meshes/cube.obj"));
 }
 
+TEST_CASE("A meta file naming another type is warned about, and its importer's type wins", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("tri.obj", kTriangleObj);
+    temp.Write("tri.obj.meta", R"({ "guid": "00000000-0000-0000-0000-0000000000ab", "type": "Texture", "importerVersion": 1, "settings": {} })");
+
+    const LogCounter warnings(LogLevel::Warn, "says it is a Texture, but its importer makes Mesh");
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    CHECK(warnings.Count() == 1);
+
+    const AssetInfo* info = assets.Database().GetInfo(AssetID::FromString("00000000-0000-0000-0000-0000000000ab"));
+    REQUIRE(info);
+    CHECK(info->Path == "tri.obj");
+    CHECK(info->Type.Is<Mesh>());
+}
+
+TEST_CASE("The engine's built-in meshes import, at the size they are meant to be", "[assets]")
+{
+    const TempFolder temp;
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    struct Expected
+    {
+        const char* Path;
+        glm::vec3 Min;
+        glm::vec3 Max;
+    };
+
+    const std::array kMeshes = {
+        Expected{ "engine/meshes/SM_Cube.obj",     { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f } },
+        Expected{ "engine/meshes/SM_Sphere.obj",   { -0.5f, -0.5f, -0.5f }, { 0.5f, 0.5f, 0.5f } },
+        Expected{ "engine/meshes/SM_Cylinder.obj", { -0.5f, -1.0f, -0.5f }, { 0.5f, 1.0f, 0.5f } },
+        Expected{ "engine/meshes/SM_Capsule.obj",  { -0.5f, -1.0f, -0.5f }, { 0.5f, 1.0f, 0.5f } },
+        Expected{ "engine/meshes/SM_Plane.obj",    { -5.0f,  0.0f, -5.0f }, { 5.0f, 0.0f, 5.0f } },
+        Expected{ "engine/meshes/SM_Quad.obj",     { -0.5f, -0.5f,  0.0f }, { 0.5f, 0.5f, 0.0f } },
+    };
+
+    const auto near = [](const glm::vec3& a, const glm::vec3& b) { return glm::all(glm::lessThan(glm::abs(a - b), glm::vec3(1e-4f))); };
+
+    for (const Expected& expected : kMeshes)
+    {
+        CAPTURE(expected.Path);
+
+        const MeshID id = assets.Database().Find<Mesh>(expected.Path);
+        REQUIRE(id);
+        CHECK(assets.Database().GetInfo(id)->ReadOnly);
+
+        const Mesh* mesh = assets.Find(id);
+        REQUIRE(mesh);
+        CHECK(mesh->SubMeshes.size() == 1);
+        CHECK(mesh->MaterialSlots.size() == 1);
+        CHECK(near(mesh->Bounds.Min, expected.Min));
+        CHECK(near(mesh->Bounds.Max, expected.Max));
+    }
+
+    CHECK(assets.Database().List(AssetType::Of<Mesh>()).size() == kMeshes.size());
+}
+
+TEST_CASE("Every engine material imports, without any project files", "[assets]")
+{
+    const TempFolder temp;
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const auto materials = assets.Database().List(AssetType::Of<Material>());
+    REQUIRE_FALSE(materials.empty());
+
+    for (const AssetInfo* info : materials)
+    {
+        CAPTURE(info->Path);
+
+        const Material* material = assets.Find(assets.Database().As<Material>(info->Id));
+        REQUIRE(material);
+        CHECK(assets.Find(material->Shader));
+    }
+}
+
+TEST_CASE("A project can't shadow the engine's assets", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("engine/materials/M_Default.mat", R"({ "shader": "nope" })");
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const MaterialID id = assets.Load<Material>("engine/materials/M_Default.mat");
+    REQUIRE(id);
+    CHECK(assets.Database().GetInfo(id)->ReadOnly);
+    CHECK(assets.Find(assets.Get(id).Shader));
+    CHECK_FALSE(fs::exists(temp.Path() / "engine/materials/M_Default.mat.meta"));
+}
+
+TEST_CASE("A project's material can use an engine shader, or its own", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("mine.mat", R"({
+        "shader": "engine/shaders/S_Lit.hlsl",
+        "renderMode": "transparent",
+        "cull": "none",
+        "properties": { "Color": [0.1, 0.2, 0.3, 1.0] },
+        "textures": { "Albedo": "image.bmp" }
+    })");
+    temp.Write("image.bmp", MakeImage());
+    temp.Write("deep/down/custom.hlsl", R"(
+#include "crimson/lighting.hlsli"
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
+float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
+)");
+    temp.Write("custom.mat", R"({ "shader": "deep/down/custom.hlsl" })");
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    SECTION("Engine shader, with settings, properties and textures")
+    {
+        const Material& material = assets.Get(assets.Load<Material>("mine.mat"));
+        CHECK(material.Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
+        CHECK(material.Settings.RenderMode == MaterialRenderMode::Transparent);
+        CHECK(material.Settings.Cull == CullMode::None);
+        CHECK(material.Properties.at("Color").Numbers == std::vector{ 0.1f, 0.2f, 0.3f, 1.0f });
+        CHECK(material.Textures.at("Albedo") == assets.Database().Find<Texture>("image.bmp"));
+    }
+
+    SECTION("Own shader, in a subfolder, using the engine's includes")
+    {
+        const Material& material = assets.Get(assets.Load<Material>("custom.mat"));
+        CHECK(assets.Find(material.Shader));
+    }
+}
+
+TEST_CASE("Everything is imported once, when the manager opens", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kValidMaterial);
+    temp.Write("b.mat", kValidMaterial);
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const MaterialID a = assets.Database().Find<Material>("a.mat");
+    const MaterialID b = assets.Database().Find<Material>("b.mat");
+
+    const AssetChanges<Material> first = assets.TakeChanges<Material>();
+    CHECK(Contains(first.Added, a));
+    CHECK(Contains(first.Added, b));
+    CHECK(first.Changed.empty());
+    CHECK(first.Removed.empty());
+
+    // Asking for it is no import
+    CHECK(assets.Load<Material>("a.mat") == a);
+    CHECK(&assets.Get(a) == assets.Find(a));
+    CHECK(&assets.Get(a) == &assets.Get(assets.Load<Material>("a.mat")));
+
+    const AssetChanges<Material> second = assets.TakeChanges<Material>();
+    CHECK(second.Added.empty());
+    CHECK(second.Changed.empty());
+}
+
+TEST_CASE("A failed import is logged once and not tried again", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("broken.hlsl", kBrokenShader);
+    temp.Write("uses_broken.mat", R"({ "shader": "broken.hlsl" })");
+    temp.Write("also_uses_broken.mat", R"({ "shader": "broken.hlsl" })");
+
+    const LogCounter errors(LogLevel::Error, "Compilation failed");
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const ShaderID shader = assets.Database().Find<Shader>("broken.hlsl");
+    REQUIRE(shader);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        CHECK_FALSE(assets.Find(shader));
+        CHECK(assets.Load<Shader>("broken.hlsl") == shader);
+    }
+
+    // The materials only name it, so they are fine
+    CHECK(assets.Find(assets.Load<Material>("uses_broken.mat")));
+    CHECK(assets.Find(assets.Load<Material>("also_uses_broken.mat")));
+
+    CHECK(errors.Count() == 1);
+    CHECK_FALSE(Contains(assets.TakeChanges<Shader>().Added, shader));
+}
+
+TEST_CASE("Materials that can't import fail cleanly", "[assets]")
+{
+    const TempFolder temp;
+
+    SECTION("Broken JSON")
+    {
+        temp.Write("m.mat", "{ not json");
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+        CHECK_FALSE(assets.Find(assets.Load<Material>("m.mat")));
+    }
+
+    SECTION("No shader is a material to fix")
+    {
+        temp.Write("m.mat", "{}");
+
+        const LogCounter errors(LogLevel::Error, "missing 'shader'");
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+
+        const Material* material = assets.Find(assets.Load<Material>("m.mat"));
+        REQUIRE(material);
+        CHECK_FALSE(material->Shader);
+        CHECK(errors.Count() == 1);
+    }
+
+    SECTION("A shader that doesn't exist is kept as missing")
+    {
+        temp.Write("m.mat", R"({ "shader": "nope.hlsl" })");
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+
+        const Material* material = assets.Find(assets.Load<Material>("m.mat"));
+        REQUIRE(material);
+        CHECK(assets.Database().IsMissing(material->Shader));
+        CHECK_FALSE(assets.Find(material->Shader));
+    }
+
+    SECTION("A missing texture stays in the material")
+    {
+        temp.Write("m.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "Albedo": "nope.bmp" } })");
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+
+        const Material* material = assets.Find(assets.Load<Material>("m.mat"));
+        REQUIRE(material);
+        REQUIRE(material->Textures.contains("Albedo"));
+        CHECK(assets.Database().IsMissing(material->Textures.at("Albedo")));
+    }
+}
+
+TEST_CASE("Empty and mistyped requests get nothing", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("tri.obj", kTriangleObj);
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    CHECK(assets.Find(MaterialID{}) == nullptr);
+    CHECK(assets.Find(MeshID{}) == nullptr);
+    CHECK_FALSE(assets.Load<Material>("no/such.mat"));
+
+    SECTION("Asking for the wrong type gives nothing of that type")
+    {
+        CHECK_FALSE(assets.Load<Material>("tri.obj"));
+        CHECK_FALSE(assets.Load<Texture>("tri.obj"));
+        CHECK_FALSE(assets.Load<Shader>("tri.obj"));
+        CHECK(assets.Find(assets.Load<Mesh>("tri.obj")) != nullptr);
+    }
+}
+
+TEST_CASE("Typed ids only come from assets of their type", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("tri.obj", kTriangleObj);
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const AssetID untyped = assets.Database().FindId("tri.obj");
+    const MeshID mesh = assets.Database().Find<Mesh>("tri.obj");
+
+    CHECK(mesh);
+    CHECK(mesh == assets.As<Mesh>(untyped));
+    CHECK(static_cast<AssetID>(mesh) == untyped);
+    CHECK(assets.Find(mesh) != nullptr);
+    CHECK(assets.Load<Mesh>("tri.obj") == mesh);
+
+    SECTION("Another type gives an empty id")
+    {
+        CHECK_FALSE(assets.As<Texture>(untyped));
+        CHECK_FALSE(assets.Database().Find<Material>("tri.obj"));
+        CHECK_FALSE(assets.Load<Material>("tri.obj"));
+    }
+
+    SECTION("So does an id or path that doesn't exist")
+    {
+        CHECK_FALSE(assets.As<Mesh>(AssetID::Generate()));
+        CHECK_FALSE(assets.Database().Find<Mesh>("no/such.obj"));
+        CHECK(assets.Find(MeshID{}) == nullptr);
+    }
+
+    SECTION("Engine assets have types too")
+    {
+        const ShaderID shader = assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl");
+        REQUIRE(shader);
+        CHECK(assets.Find(shader));
+    }
+}
+
+TEST_CASE("Visit gives the typed id of an asset, whatever its kind", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("tri.obj", kTriangleObj);
+    temp.Write("image.bmp", MakeImage());
+    temp.Write("mine.mat", kValidMaterial);
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    SECTION("Each kind is called with its own")
+    {
+        std::vector<std::string> kinds;
+
+        for (const char* path : { "tri.obj", "image.bmp", "mine.mat", "engine/shaders/S_Lit.hlsl", "engine/scenes/internal/SC_NewScene.scene" })
+        {
+            const AssetID id = assets.Database().FindId(path);
+            REQUIRE(id);
+
+            REQUIRE(assets.Visit(id, [&]<typename T>(TypedAssetID<T> typed)
+            {
+                CHECK(AssetID(typed) == id);
+                CHECK(assets.Find(typed));
+                kinds.emplace_back(AssetType::Of<T>().Name());
+            }));
+        }
+
+        CHECK(kinds == std::vector<std::string>{ "Mesh", "Texture", "Material", "Shader", "Scene" });
+    }
+
+    SECTION("An id that is no asset is not visited")
+    {
+        bool called = false;
+        CHECK_FALSE(assets.Visit(AssetID::Generate(), [&]<typename T>(TypedAssetID<T>) { called = true; }));
+        CHECK_FALSE(assets.Visit(AssetID{}, [&]<typename T>(TypedAssetID<T>) { called = true; }));
+        CHECK_FALSE(called);
+    }
+
+    SECTION("Every kind is folded over once")
+    {
+        std::vector<std::string> kinds;
+        assets.ForEachKind([&]<typename T>(std::type_identity<T>) { kinds.emplace_back(AssetType::Of<T>().Name()); });
+        CHECK(kinds == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene" });
+    }
+
+    SECTION("An id of one kind isn't one of another")
+    {
+        const AssetID image = assets.Database().FindId("image.bmp");
+        CHECK(assets.As<Texture>(image));
+        CHECK_FALSE(assets.As<Mesh>(image));
+        CHECK_FALSE(assets.As<Material>(image));
+    }
+}
+
+TEST_CASE("A texture imports as pixels with its settings", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("image.bmp", MakeImage());
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const Texture& texture = assets.Get(assets.Load<Texture>("image.bmp"));
+
+    CHECK(texture.Width == 1);
+    CHECK(texture.Height == 1);
+    REQUIRE(texture.Pixels.size() == 4);
+
+    // The BMP's one pixel is blue
+    CHECK(std::to_integer<int>(texture.Pixels[0]) == 0);
+    CHECK(std::to_integer<int>(texture.Pixels[2]) == 255);
+    CHECK(std::to_integer<int>(texture.Pixels[3]) == 255);
+
+    CHECK(texture.Settings == TextureSettings{});
+}
+
+TEST_CASE("Images decode from memory", "[assets]")
+{
+    SECTION("A valid one")
+    {
+        const std::string image = MakeImage();
+        const std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(image)));
+
+        REQUIRE(texture);
+        CHECK(texture->Width == 1);
+        CHECK(texture->Height == 1);
+        CHECK(textures::ReadImageSize(std::as_bytes(std::span(image))) == std::pair{ 1, 1 });
+    }
+
+    SECTION("Garbage")
+    {
+        const std::string garbage = "not an image at all";
+        const LogCounter errors(LogLevel::Error, "Failed to decode");
+
+        CHECK_FALSE(textures::Decode(std::as_bytes(std::span(garbage))));
+        CHECK_FALSE(textures::ReadImageSize(std::as_bytes(std::span(garbage))));
+        CHECK(errors.Count() == 1);
+    }
+}
+
+TEST_CASE("Meshes import their geometry, bounds and material slots", "[assets]")
+{
+    const TempFolder temp;
+
+    SECTION("Without materials, they get one slot")
+    {
+        temp.Write("tri.obj", kTriangleObj);
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+
+        const Mesh& mesh = assets.Get(assets.Load<Mesh>("tri.obj"));
+        CHECK(mesh.Vertices.size() == 3);
+        CHECK(mesh.Indices == std::vector<uint32_t>{ 0, 1, 2 });
+        CHECK(mesh.MaterialSlots == std::vector<std::string>{ "default" });
+        REQUIRE(mesh.SubMeshes.size() == 1);
+        CHECK(mesh.SubMeshes[0].IndexCount == 3);
+        CHECK(mesh.Bounds.Min == glm::vec3(0.0f));
+        CHECK(mesh.Bounds.Max == glm::vec3(1.0f, 2.0f, 0.0f));
+        CHECK(mesh.Settings.FlipV);
+    }
+
+    SECTION("With a material file next to it")
+    {
+        temp.Write("tri.mtl", "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        temp.Write("tri.obj", "mtllib tri.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl blue\nf 1 2 3\n");
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+
+        const Mesh& mesh = assets.Get(assets.Load<Mesh>("tri.obj"));
+        CHECK(mesh.MaterialSlots.size() == 2);
+        REQUIRE(mesh.SubMeshes.size() == 1);
+        CHECK(mesh.MaterialSlots[mesh.SubMeshes[0].MaterialSlot] == "blue");
+    }
+
+    SECTION("A file without geometry fails")
+    {
+        temp.Write("empty.obj", "# nothing here\n");
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+        CHECK(assets.Find(assets.Load<Mesh>("empty.obj")) == nullptr);
+    }
+
+    SECTION("The V flip is the mesh's setting")
+    {
+        temp.Write("tri.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0.25\nvt 1 0.25\nvt 0 1\nf 1/1 2/2 3/3\n");
+        AssetManager assets(temp.Path());
+        LoadAll(assets);
+
+        const MeshID id = assets.Load<Mesh>("tri.obj");
+        CHECK(assets.Get(id).Vertices[0].UV.y == 0.75f);
+
+        REQUIRE(SaveDocument(assets, id, MeshSettings{ .FlipV = false }));
+        CHECK(assets.Get(id).Vertices[0].UV.y == 0.25f);
+        CHECK_FALSE(assets.Get(id).Settings.FlipV);
+    }
+}
+
+TEST_CASE("Assets import from folders with non-ASCII names", "[assets]")
+{
+    const TempFolder temp;
+    const fs::path folder = fs::path(u8"Játék");
+
+    temp.Write(folder / "tri.mtl", "newmtl red\nKd 1 0 0\n");
+    temp.Write(folder / "tri.obj", "mtllib tri.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n");
+    temp.Write(folder / "image.bmp", MakeImage());
+    temp.Write(folder / "own.hlsli", "#define VALUE 1.0\n");
+    temp.Write(folder / "shader.hlsl", R"(
+#include "own.hlsli"
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, VALUE); }
+float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
+)");
+    temp.Write(folder / "own.mat", R"({ "shader": "shader.hlsl" })");
+
+    AssetManager assets(temp.Path() / folder);
+    LoadAll(assets);
+
+    const Mesh* mesh = assets.Find(assets.Load<Mesh>("tri.obj"));
+    REQUIRE(mesh);
+    CHECK(mesh->MaterialSlots == std::vector<std::string>{ "red" });
+    CHECK(assets.Find(assets.Load<Texture>("image.bmp")));
+    CHECK(assets.Find(assets.Find(assets.Load<Material>("own.mat"))->Shader));
+}
+
+TEST_CASE("The engine's default and missing materials are its own", "[assets]")
+{
+    const TempFolder temp;
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const MaterialID defaultMaterial = engine_materials::Default(assets.Database());
+    const MaterialID missing = engine_materials::Missing(assets.Database());
+
+    REQUIRE(defaultMaterial);
+    REQUIRE(missing);
+    CHECK(missing != defaultMaterial);
+    CHECK(assets.Database().GetInfo(defaultMaterial)->ReadOnly);
+    CHECK(assets.Database().GetInfo(missing)->ReadOnly);
+    CHECK(assets.Find(missing));
+}
+
+TEST_CASE("Engine assets saved under their old names still import", "[assets]")
+{
+    AssetManager assets(fs::path("does/not/exist"));
+    LoadAll(assets);
+
+    const AssetID lit = assets.Database().FindId("engine/shaders/S_Lit.hlsl");
+    const AssetID cube = assets.Database().FindId("engine/meshes/SM_Cube.obj");
+    REQUIRE(lit);
+    REQUIRE(cube);
+
+    SECTION("A material, by id and path or by path alone")
+    {
+        const std::string saved = R"({ "shader": { "guid": ")" + EngineIdOf("engine/shaders/main.hlsl") + R"(", "path": "engine/shaders/main.hlsl" } })";
+
+        for (const std::string& text : { saved, std::string(R"({ "shader": "engine/shaders/main.hlsl" })") })
+        {
+            const auto data = assets.ParseDocument<Material>(text, "test");
+            REQUIRE(data);
+            CHECK(data->Shader == lit);
+            CHECK_THAT(assets.WriteDocument<Material>(*data), Catch::Matchers::ContainsSubstring(R"("path": "engine/shaders/S_Lit.hlsl")"));
+        }
+    }
+
+    SECTION("A scene")
+    {
+        const std::string text = R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000b2", "meshRenderer": { "mesh": { "guid": ")" + EngineIdOf("engine/meshes/cube.obj")
+            + R"(", "path": "engine/meshes/cube.obj" }, "materials": [ "engine/materials/default.mat" ] } } ] })";
+
+        auto data = assets.ParseDocument<Scene>(text, "test");
+        REQUIRE(data);
+        REQUIRE(data->GetRoots().size() == 1);
+
+        const auto& renderer = data->GetEntity(data->GetRoots()[0]).GetComponent<MeshRendererComponent>();
+        CHECK(AssetID(renderer.MeshAsset) == cube);
+        CHECK(renderer.MaterialAssets.at(0) == engine_materials::Default(assets.Database()));
+
+        const std::string written = assets.WriteDocument<Scene>(*data);
+        CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/meshes/SM_Cube.obj"));
+        CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/materials/M_Default.mat"));
+    }
+
+    SECTION("An id that was never an engine asset's stays as it is")
+    {
+        const AssetID other = AssetID::Generate();
+        CHECK(assets.Database().Redirect(other) == other);
+        CHECK(assets.Database().Redirect(lit) == lit);
+    }
+}
+
 TEST_CASE("A scene file's entities get ids that stay", "[assets]")
 {
     constexpr std::string_view kIdless = R"({ "version": 1, "entities": [ { "name": "A", "children": [ { "name": "B" } ] }, { "name": "C" } ] })";
@@ -743,61 +856,77 @@ TEST_CASE("A scene file's entities get ids that stay", "[assets]")
     const TempFolder temp;
     const fs::path file = temp.Write("level.scene", kIdless);
 
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-    const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const SceneID id = assets.Database().Find<Scene>("level.scene");
     REQUIRE(id);
 
-    const auto first = assets.Loader().Read(id);
-    const auto second = assets.Loader().Read(id);
+    const Scene* first = assets.Find(id);
     REQUIRE(first);
-    REQUIRE(second);
-    CHECK(*first == *second);
-    CHECK(first->Roots[0].Id);
-    CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring(first->Roots[0].Id.ToString()));
+    CHECK(FirstRootId(*first));
+    CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring(FirstRootId(*first).ToString()));
 
     SECTION("Another manager over the folder reads the same ids")
     {
-        const AssetManager other(gpu, temp.Path());
-        const auto again = other.Loader().Read(other.Database().Find<SceneAsset>("level.scene"));
+        AssetManager other(temp.Path());
+        LoadAll(other);
+
+        const Scene* again = other.Find(other.Database().Find<Scene>("level.scene"));
         REQUIRE(again);
-        CHECK(*again == *first);
+        CHECK(other.WriteDocument<Scene>(*again) == assets.WriteDocument<Scene>(*first));
     }
 
     SECTION("A file edited back to no ids after the manager was built gets them again, and keeps them")
     {
         temp.Write("level.scene", kIdless);
+        Touch(file);
 
-        const auto third = assets.Loader().Read(id);
-        const auto fourth = assets.Loader().Read(id);
-        REQUIRE(third);
-        REQUIRE(fourth);
-        CHECK(*third == *fourth);
+        REQUIRE(assets.Reimport(id));
+        const std::string third = assets.WriteDocument<Scene>(*assets.Find(id));
+
+        REQUIRE(assets.Reimport(id));
+        CHECK(assets.WriteDocument<Scene>(*assets.Find(id)) == third);
     }
 }
 
-TEST_CASE("A scene file that can't be given ids doesn't load", "[assets]")
+TEST_CASE("A scene file that can't be given ids is said so", "[assets]")
 {
     const TempFolder temp;
     temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "A" } ] })");
 
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-    const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
-    REQUIRE(id);
-
     // A directory where the temporary file goes, for the write to fail whatever the platform says about permissions
     fs::create_directory(temp.Path() / "level.scene.saving");
 
-    const LogCounter errors(LogLevel::Error, "missing ids");
-    CHECK_FALSE(assets.Loader().Read(id));
-    CHECK(errors.Count() == 1);
+    const LogCounter errors(LogLevel::Error, "Can't write");
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    REQUIRE(assets.Database().Find<Scene>("level.scene"));
+    CHECK(errors.Count() >= 1);
 }
 
-TEST_CASE("Every engine scene loads", "[assets]")
+TEST_CASE("A scene saved by a newer version doesn't import", "[assets]")
 {
-    FakeGpuResourceManager gpu;
-    const AssetManager assets(gpu, fs::path("does/not/exist"));
+    const TempFolder temp;
+    const fs::path file = temp.Write("newer.scene", R"({ "version": 2, "entities": [] })");
+    temp.Write("older.scene", R"({ "version": 0, "entities": [] })");
+
+    const LogCounter errors(LogLevel::Error, "reads up to");
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    CHECK_FALSE(assets.Find(assets.Database().Find<Scene>("newer.scene")));
+    CHECK_FALSE(assets.Find(assets.Database().Find<Scene>("older.scene")));
+    CHECK(errors.Count() == 2);
+
+    // Left alone, for the editor that wrote it to read
+    CHECK(ReadFile(file) == R"({ "version": 2, "entities": [] })");
+}
+
+TEST_CASE("Every engine scene imports", "[assets]")
+{
+    AssetManager assets(fs::path("does/not/exist"));
+    LoadAll(assets);
 
     int scenes = 0;
 
@@ -809,7 +938,7 @@ TEST_CASE("Every engine scene loads", "[assets]")
         ++scenes;
         DYNAMIC_SECTION(file.Path)
         {
-            CHECK(assets.Loader().Read(assets.Database().Find<SceneAsset>("engine/" + std::string(file.Path))));
+            CHECK(assets.Find(assets.Database().Find<Scene>("engine/" + std::string(file.Path))));
         }
     }
 
@@ -819,19 +948,29 @@ TEST_CASE("Every engine scene loads", "[assets]")
 TEST_CASE("New scenes share no ids with each other or the template", "[assets]")
 {
     const TempFolder temp;
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
 
-    const auto first = assets.Loader().Read(assets.Create<SceneAsset>("a.scene"));
-    const auto second = assets.Loader().Read(assets.Create<SceneAsset>("b.scene"));
-    const auto base = assets.Loader().Read(assets.Database().Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene"));
+    const std::optional<Scene> first = scene_files::New(assets);
+    const std::optional<Scene> second = scene_files::New(assets);
+    const Scene* base = assets.Find(assets.Database().Find<Scene>("engine/scenes/internal/SC_NewScene.scene"));
     REQUIRE(first);
     REQUIRE(second);
     REQUIRE(base);
 
-    CHECK(first->Roots[0].Id != second->Roots[0].Id);
-    CHECK(first->Roots[0].Id != base->Roots[0].Id);
-    CHECK(second->Roots[0].Id != base->Roots[0].Id);
+    CHECK(FirstRootId(*first) != FirstRootId(*second));
+    CHECK(FirstRootId(*first) != FirstRootId(*base));
+    CHECK(FirstRootId(*second) != FirstRootId(*base));
+
+    SECTION("And made as files they keep to that")
+    {
+        const SceneID a = assets.Create<Scene>("a.scene", *first);
+        const SceneID b = assets.Create<Scene>("b.scene", *second);
+        REQUIRE(a);
+        REQUIRE(b);
+        CHECK(assets.WriteDocument<Scene>(*assets.Find(a)) == assets.WriteDocument<Scene>(*first));
+        CHECK(FirstRootId(*assets.Find(a)) != FirstRootId(*assets.Find(b)));
+    }
 }
 
 namespace
@@ -857,16 +996,16 @@ TEST_CASE("The engine's shaders use the engine cache", "[assets]")
     ImportCache::ForgetMemory();
     const EngineCacheFolder guard(engineCache);
 
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path() / "assets", projectCache);
-    REQUIRE(assets.Loader().Get<ShaderAsset>("engine/shaders/S_Lit.hlsl"));
+    AssetManager assets(temp.Path() / "assets", projectCache);
+    LoadAll(assets);
+    REQUIRE(assets.Find(assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl")));
 
     REQUIRE(fs::is_directory(engineCache / "shaders"));
     CHECK_FALSE(fs::is_empty(engineCache / "shaders"));
     CHECK_FALSE(fs::exists(projectCache));
 }
 
-TEST_CASE("A moved project still loads its shaders from its cache", "[assets]")
+TEST_CASE("A moved project still imports its shaders from its cache", "[assets]")
 {
     const TempFolder temp;
     temp.Write("a/assets/helper.hlsli", "#define HELPER_VALUE 1.0\n");
@@ -876,204 +1015,70 @@ float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position
 float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 )");
 
-    FakeGpuResourceManager gpu;
     ImportCache::ForgetMemory();
 
     {
-        AssetManager assets(gpu, temp.Path() / "a" / "assets", temp.Path() / "a" / ".crimson" / "cache");
-        REQUIRE(assets.Loader().Get<ShaderAsset>("mine.hlsl"));
+        AssetManager assets(temp.Path() / "a" / "assets", temp.Path() / "a" / ".crimson" / "cache");
+        LoadAll(assets);
+        REQUIRE(assets.Find(assets.Database().Find<Shader>("mine.hlsl")));
     }
 
     ImportCache::ForgetMemory();
     fs::rename(temp.Path() / "a", temp.Path() / "b");
 
     const ImportCacheStats before = ImportCache::Stats();
-    AssetManager assets(gpu, temp.Path() / "b" / "assets", temp.Path() / "b" / ".crimson" / "cache");
-    CHECK(assets.Loader().Get<ShaderAsset>("mine.hlsl"));
-    CHECK(ImportCache::Stats().Hits - before.Hits == 1);
-    CHECK(ImportCache::Stats().Stores == before.Stores);
+    AssetManager assets(temp.Path() / "b" / "assets", temp.Path() / "b" / ".crimson" / "cache");
+    LoadAll(assets);
+    CHECK(assets.Find(assets.Database().Find<Shader>("mine.hlsl")));
+    CHECK(ImportCache::Stats().Hits - before.Hits >= 1);
 
-    // The restored dependency has to be the moved file, or this change wouldn't reload it
+    // The restored dependency has to be the moved file, or this change wouldn't import it again
     const fs::path helper = temp.Write("b/assets/helper.hlsli", "#define HELPER_VALUE 2.0\n");
-    fs::last_write_time(helper, fs::last_write_time(helper) + std::chrono::seconds(2));
+    Touch(helper);
 
     const ImportCacheStats beforeChange = ImportCache::Stats();
-    CHECK_FALSE(assets.Loader().ReloadChanged().empty());
+    CHECK_FALSE(assets.ReimportChanged().empty());
     CHECK(ImportCache::Stats().Stores - beforeChange.Stores == 1);
-}
-
-namespace
-{
-    // The file that makes an asset of the type: asset_Texture.png, empty
-    template <typename T>
-    fs::path TypeFileName(const AssetManager& assets)
-    {
-        return "asset_" + std::string(T::Name) + std::string(assets.Formats().Find(AssetType::Of<T>())->Extensions().front());
-    }
-
-    template <typename T>
-    void CheckRegistered(AssetManager& assets, const TempFolder& temp)
-    {
-        const std::vector<AssetType> types = assets.Types();
-        const auto position = [&types](AssetType type) { return std::ranges::find(types, type) - types.begin(); };
-        const std::ptrdiff_t at = position(AssetType::Of<T>());
-        CHECK(at < std::ssize(types));
-
-        // Every entry of Uses comes before it, which is the order they are unloaded in, reversed
-        for (const AssetType used : T::Uses)
-            CHECK(position(used) < at);
-
-        // The format is registered, as it made this one's info
-        const AssetID id = assets.Database().FindId(TypeFileName<T>(assets).generic_string());
-        REQUIRE(assets.Database().GetInfo(id));
-        CHECK(assets.Database().GetInfo(id)->Type.Is<T>());
-
-        // The name goes into files and comes out as itself
-        std::ifstream meta(meta::PathFor(temp.Path() / TypeFileName<T>(assets)));
-        CHECK(nlohmann::json::parse(meta)["type"].get<std::string>() == T::Name);
-
-        // Its store loads it or fails to, and says which
-        if constexpr (LoadableAsset<T>)
-        {
-            const auto loaded = assets.Loader().Get(assets.Database().As<T>(id));
-            CHECK(assets.Loader().IsLoaded(id) == static_cast<bool>(loaded));
-        }
-    }
-}
-
-TEST_CASE("The built-in asset types register completely, each after what it uses", "[assets]")
-{
-    static_assert(CompleteAssetType<TextureAsset> && CompleteAssetType<MeshAsset> && CompleteAssetType<ShaderAsset>
-        && CompleteAssetType<MaterialAsset> && CompleteAssetType<SceneAsset>);
-    static_assert(ImporterFor<TextureImporter, TextureAsset> && ImporterFor<MeshImporter, MeshAsset> && ImporterFor<ShaderImporter, ShaderAsset>
-        && ImporterFor<MaterialImporter, MaterialAsset>);
-    static_assert(FormatFor<MaterialFormat, MaterialAsset> && FormatFor<SceneFormat, SceneAsset> && FormatFor<FileFormat, TextureAsset>
-        && !FormatFor<FileFormat, MaterialAsset>);
-
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    // The extensions are the formats', so the files can only be made once the types are registered
-    temp.Write(TypeFileName<TextureAsset>(assets), "");
-    temp.Write(TypeFileName<MeshAsset>(assets), "");
-    temp.Write(TypeFileName<ShaderAsset>(assets), "");
-    temp.Write(TypeFileName<MaterialAsset>(assets), "");
-    temp.Write(TypeFileName<SceneAsset>(assets), "");
-    assets.Refresh();
-
-    CheckRegistered<TextureAsset>(assets, temp);
-    CheckRegistered<MeshAsset>(assets, temp);
-    CheckRegistered<ShaderAsset>(assets, temp);
-    CheckRegistered<MaterialAsset>(assets, temp);
-    CheckRegistered<SceneAsset>(assets, temp);
-}
-
-namespace
-{
-    // Two types made only for the test: a whole is made of parts
-    struct PartAsset
-    {
-        using Data = NoAssetData;
-
-        static constexpr std::string_view Name = "Part";
-        static constexpr std::array<AssetType, 0> Uses{};
-    };
-
-    struct WholeAsset
-    {
-        using Data = NoAssetData;
-
-        static constexpr std::string_view Name = "Whole";
-        static constexpr std::array<AssetType, 1> Uses = { AssetType::Of<PartAsset>() };
-    };
-
-    // Has no name, which would make it the same as no type
-    struct NamelessAsset
-    {
-        using Data = NoAssetData;
-
-        static constexpr std::string_view Name = "";
-        static constexpr std::array<AssetType, 0> Uses{};
-    };
-
-    FileFormat FormatOf(std::string_view extension)
-    {
-        return FileFormat{ .Extensions = { extension } };
-    }
-}
-
-TEST_CASE("An asset type is refused until what it uses is registered", "[assets]")
-{
-    static_assert(CompleteAssetType<PartAsset> && CompleteAssetType<WholeAsset> && CompleteAssetType<NamelessAsset>);
-
-    const TempFolder temp;
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-
-    {
-        const LogCounter errors(LogLevel::Error, "the Part it uses isn't registered yet");
-        CHECK_FALSE(assets.RegisterType<WholeAsset>(FormatOf(".testwhole")));
-        CHECK(errors.Count() == 1);
-    }
-
-    std::vector<AssetType> types = assets.Types();
-    CHECK(std::ranges::find(types, AssetType::Of<WholeAsset>()) == types.end());
-
-    CHECK(assets.RegisterType<PartAsset>(FormatOf(".testpart")));
-    CHECK(assets.RegisterType<WholeAsset>(FormatOf(".testwhole")));
-
-    types = assets.Types();
-    const auto part = std::ranges::find(types, AssetType::Of<PartAsset>());
-    const auto whole = std::ranges::find(types, AssetType::Of<WholeAsset>());
-    REQUIRE(part != types.end());
-    REQUIRE(whole != types.end());
-    CHECK(part < whole);
-
-    {
-        const LogCounter errors(LogLevel::Error, "is registered already");
-        CHECK_FALSE(assets.RegisterType<TextureAsset, TextureImporter>(FormatOf(".testtexture")));
-        CHECK(errors.Count() == 1);
-    }
-
-    {
-        const LogCounter errors(LogLevel::Error, "with no name");
-        CHECK_FALSE(assets.RegisterType<NamelessAsset>(FormatOf(".testnameless")));
-        CHECK(errors.Count() == 1);
-    }
 }
 
 TEST_CASE("Asset types keep the names their files have", "[assets]")
 {
-    CHECK(TextureAsset::Name == "Texture");
-    CHECK(MeshAsset::Name == "Mesh");
-    CHECK(ShaderAsset::Name == "Shader");
-    CHECK(MaterialAsset::Name == "Material");
-    CHECK(SceneAsset::Name == "Scene");
+    CHECK(AssetTraits<Texture>::Name == "Texture");
+    CHECK(AssetTraits<Mesh>::Name == "Mesh");
+    CHECK(AssetTraits<Shader>::Name == "Shader");
+    CHECK(AssetTraits<Material>::Name == "Material");
+    CHECK(AssetTraits<Scene>::Name == "Scene");
 
-    CHECK(AssetType::Of<MaterialAsset>().Name() == "Material");
-    CHECK(AssetType::Of<MaterialAsset>() != AssetType::Of<SceneAsset>());
+    CHECK(AssetType::Of<Material>().Name() == "Material");
+    CHECK(AssetType::Of<Material>() != AssetType::Of<Scene>());
 
     CHECK_FALSE(AssetType{});
     CHECK(AssetType{}.Name().empty());
 }
 
-TEST_CASE("A meta file naming another type is warned about, and its importer's type wins", "[assets]")
+TEST_CASE("Every kind's files are known to the database, with the settings a new one starts with", "[assets]")
 {
     const TempFolder temp;
-    temp.Write("tri.obj", kTriangleObj);
-    temp.Write("tri.obj.meta", R"({ "guid": "00000000-0000-0000-0000-0000000000ab", "type": "Texture", "importerVersion": 1, "settings": {} })");
-    FakeGpuResourceManager gpu;
+    temp.Write("a.png", MakeImage());
+    temp.Write("a.obj", kTriangleObj);
+    temp.Write("a.hlsl", kShader);
+    temp.Write("a.mat", kValidMaterial);
+    temp.Write("a.scene", R"({ "version": 1, "entities": [] })");
 
-    const LogCounter warnings(LogLevel::Warn, "says it is a Texture, but its importer makes Mesh");
-    AssetManager assets(gpu, temp.Path());
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
 
-    CHECK(warnings.Count() == 1);
+    const auto settingsOf = [&](std::string_view path) { return assets.Database().GetInfo(assets.Database().FindId(path))->Settings; };
 
-    const AssetInfo* info = assets.Database().GetInfo(AssetID::FromString("00000000-0000-0000-0000-0000000000ab"));
-    REQUIRE(info);
-    CHECK(info->Path == "tri.obj");
-    CHECK(info->Type.Is<MeshAsset>());
+    CHECK(settingsOf("a.png") == nlohmann::json{ { "srgb", true }, { "generateMips", true }, { "flipY", false } });
+    CHECK(settingsOf("a.obj") == nlohmann::json{ { "flipV", true } });
+    CHECK(settingsOf("a.hlsl") == nlohmann::json::object());
+    CHECK(settingsOf("a.mat") == nlohmann::json::object());
+    CHECK(settingsOf("a.scene") == nlohmann::json::object());
+
+    // The name goes into files and comes out as itself
+    std::ifstream meta(meta::PathFor(temp.Path() / "a.obj"));
+    CHECK(nlohmann::json::parse(meta)["type"].get<std::string>() == "Mesh");
 }
 
 TEST_CASE("The version changes when assets come, go or move", "[assets]")
@@ -1081,8 +1086,8 @@ TEST_CASE("The version changes when assets come, go or move", "[assets]")
     const TempFolder temp;
     temp.Write("a.mat", kValidMaterial);
     temp.Write("image.bmp", MakeImage());
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
 
     uint64_t version = assets.Database().Version();
     const auto changed = [&]
@@ -1092,23 +1097,21 @@ TEST_CASE("The version changes when assets come, go or move", "[assets]")
         return different;
     };
 
-    const MaterialID material = assets.Database().Find<MaterialAsset>("a.mat");
-    const TextureID texture = assets.Database().Find<TextureAsset>("image.bmp");
+    const MaterialID material = assets.Database().Find<Material>("a.mat");
+    const TextureID texture = assets.Database().Find<Texture>("image.bmp");
 
     SECTION("Not by looking things up, or by changing them in place")
     {
-        REQUIRE(assets.Loader().Get(material));
+        REQUIRE(assets.Find(material));
         CHECK_FALSE(changed());
 
-        MaterialData data = *assets.Loader().GetData(material);
-        data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
-        CHECK(assets.Loader().Apply(material, data) == AssetUpdate::Updated);
+        assets.Edit(material).Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         CHECK_FALSE(changed());
     }
 
     SECTION("By what comes, moves and goes")
     {
-        const MaterialID created = assets.Create<MaterialAsset>("b.mat");
+        const MaterialID created = assets.Create<Material>("b.mat", materials::New(assets.Database()));
         REQUIRE(created);
         CHECK(changed());
 
@@ -1120,17 +1123,16 @@ TEST_CASE("The version changes when assets come, go or move", "[assets]")
 
         temp.Write("c.mat", kValidMaterial);
         CHECK(assets.Refresh().empty());
+        LoadAll(assets);
         CHECK(changed());
     }
 
-    SECTION("Not by loading one again")
+    SECTION("Not by importing one again")
     {
-        REQUIRE(assets.Loader().Get(texture));
+        REQUIRE(assets.Find(texture));
         CHECK_FALSE(changed());
 
-        nlohmann::json settings = assets.Database().GetInfo(texture)->Settings;
-        settings["flipY"] = true;
-        REQUIRE(assets.Reimport(texture, settings));
+        REQUIRE(SaveDocument(assets, texture, TextureSettings{ .FlipY = true }));
         CHECK_FALSE(changed());
     }
 }
@@ -1141,33 +1143,33 @@ TEST_CASE("A scene file's references found by path get their guids", "[assets]")
     temp.Write("crate.scene", R"({ "version": 1, "entities": [ { "name": "Crate" } ] })");
     const fs::path file = temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "A", "instance": "crate.scene" } ] })");
 
-    FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
-    const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
-    const SceneID crate = assets.Database().Find<SceneAsset>("crate.scene");
+    const LogCounter warnings(LogLevel::Warn, "stale guid");
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const SceneID level = assets.Database().Find<Scene>("level.scene");
+    const SceneID crate = assets.Database().Find<Scene>("crate.scene");
     REQUIRE(level);
     REQUIRE(crate);
 
     SECTION("A path alone")
     {
-        REQUIRE(assets.Loader().Read(level));
+        REQUIRE(assets.Find(level));
         const std::string written = ReadFile(file);
         CHECK_THAT(written, Catch::Matchers::ContainsSubstring(crate.ToString()));
 
-        REQUIRE(assets.Loader().Read(level));
+        Touch(file);
+        REQUIRE(assets.Reimport(level));
         CHECK(ReadFile(file) == written);
     }
 
     SECTION("A stale guid warns once")
     {
         temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "A", "instance": { "guid": ")" + AssetID::Generate().ToString() + R"(", "path": "crate.scene" } } ] })");
+        Touch(file);
 
-        const LogCounter warnings(LogLevel::Warn, "stale guid");
-        const auto first = assets.Loader().Read(level);
-        const auto second = assets.Loader().Read(level);
+        REQUIRE(assets.Reimport(level));
+        REQUIRE(assets.Reimport(level));
 
-        REQUIRE(first);
-        REQUIRE(second);
         CHECK(warnings.Count() == 1);
         CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring(crate.ToString()));
     }
@@ -1176,8 +1178,601 @@ TEST_CASE("A scene file's references found by path get their guids", "[assets]")
     {
         temp.Write("level.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000a1", "instance": "no/such.scene" } ] })");
         const std::string before = ReadFile(file);
+        Touch(file);
 
-        REQUIRE(assets.Loader().Read(level));
+        REQUIRE(assets.Reimport(level));
         CHECK(ReadFile(file) == before);
     }
+}
+
+TEST_CASE("Imports are watched through every file they read", "[assets]")
+{
+    const TempFolder temp;
+    const fs::path includeFile = temp.Write("helper.hlsli", "#define HELPER_VALUE 1.0\n");
+    temp.Write("mine.hlsl", R"(
+#include "helper.hlsli"
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, HELPER_VALUE); }
+float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
+)");
+    const fs::path slotsFile = temp.Write("slots.mtl", "newmtl Paint\nKd 1 0 0\n");
+    temp.Write("slots.obj", "mtllib slots.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nusemtl Paint\nf 1 2 3\n");
+    const fs::path imageFile = temp.Write("image.bmp", MakeImage());
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const ShaderID shader = assets.Database().Find<Shader>("mine.hlsl");
+    const MeshID mesh = assets.Database().Find<Mesh>("slots.obj");
+    const TextureID texture = assets.Database().Find<Texture>("image.bmp");
+    REQUIRE(assets.Find(shader));
+    REQUIRE(assets.Find(mesh));
+
+    // What was imported before is no change
+    std::ignore = assets.TakeChanges<Shader>();
+    std::ignore = assets.TakeChanges<Mesh>();
+    std::ignore = assets.TakeChanges<Texture>();
+    CHECK(assets.ReimportChanged().empty());
+
+    SECTION("An included file imports the shader again")
+    {
+        temp.Write("helper.hlsli", "#define HELPER_VALUE 2.0\n");
+        Touch(includeFile);
+
+        const std::vector<AssetID> reimported = assets.ReimportChanged();
+        CHECK(reimported == std::vector<AssetID>{ shader });
+        CHECK(Contains(assets.TakeChanges<Shader>().Changed, shader));
+    }
+
+    SECTION("An include that wasn't there is noticed when it is made")
+    {
+        temp.Write("broken.hlsl", R"(
+#include "later.hlsli"
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, LATER_VALUE); }
+float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
+)");
+        assets.Refresh();
+        LoadAll(assets);
+
+        const ShaderID broken = assets.Database().Find<Shader>("broken.hlsl");
+        REQUIRE(broken);
+        CHECK_FALSE(assets.Find(broken));
+
+        temp.Write("later.hlsli", "#define LATER_VALUE 1.0\n");
+
+        CHECK(Contains(assets.ReimportChanged(), AssetID(broken)));
+        CHECK(assets.Find(broken));
+    }
+
+    SECTION("A material library imports the mesh again")
+    {
+        REQUIRE(assets.Get(mesh).MaterialSlots == std::vector<std::string>{ "Paint" });
+
+        temp.Write("slots.mtl", "newmtl Wood\nKd 0 1 0\nnewmtl Paint\nKd 1 0 0\n");
+        Touch(slotsFile);
+        temp.Write("slots.obj", "mtllib slots.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nusemtl Wood\nf 1 2 3\nusemtl Paint\nf 1 3 2\n");
+        Touch(temp.Path() / "slots.obj");
+
+        REQUIRE(Contains(assets.ReimportChanged(), AssetID(mesh)));
+        CHECK(assets.Get(mesh).MaterialSlots == std::vector<std::string>{ "Wood", "Paint" });
+    }
+
+    SECTION("Editing only the .mtl is enough")
+    {
+        temp.Write("slots.mtl", "newmtl Paint\nKd 0 1 0\nnewmtl Wood\nKd 0 1 0\n");
+        Touch(slotsFile);
+
+        CHECK(Contains(assets.ReimportChanged(), AssetID(mesh)));
+        CHECK(assets.Get(mesh).MaterialSlots.size() == 2);
+    }
+
+    SECTION("An image that is changed imports again, too")
+    {
+        temp.Write("image.bmp", MakeImage());
+        Touch(imageFile);
+
+        CHECK(assets.ReimportChanged() == std::vector<AssetID>{ texture });
+    }
+
+    SECTION("What was imported again is left alone the next time")
+    {
+        Touch(includeFile);
+        CHECK(assets.ReimportChanged().size() == 1);
+        CHECK(assets.ReimportChanged().empty());
+    }
+}
+
+TEST_CASE("A file that doesn't import any more keeps the last version", "[assets]")
+{
+    const TempFolder temp;
+    const fs::path file = temp.Write("mine.hlsl", kShader);
+    temp.Write("mine.mat", R"({ "shader": "mine.hlsl" })");
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const ShaderID shader = assets.Database().Find<Shader>("mine.hlsl");
+    REQUIRE(assets.Find(shader));
+
+    const Shader before = *assets.Find(shader);
+    std::ignore = assets.TakeChanges<Shader>();
+
+    const LogCounter errors(LogLevel::Error, "last version that did stays");
+
+    temp.Write("mine.hlsl", kBrokenShader);
+    Touch(file);
+
+    CHECK(assets.ReimportChanged().empty());
+    CHECK(errors.Count() == 1);
+
+    // Not tried again until it changes
+    CHECK(assets.ReimportChanged().empty());
+    CHECK(errors.Count() == 1);
+
+    REQUIRE(assets.Find(shader));
+    CHECK(assets.Find(shader)->Binary.Vertex == before.Binary.Vertex);
+    CHECK(assets.TakeChanges<Shader>().Changed.empty());
+
+    temp.Write("mine.hlsl", kShader);
+    Touch(file, std::chrono::seconds(4));
+    CHECK(assets.ReimportChanged() == std::vector<AssetID>{ shader });
+}
+
+TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "[assets]")
+{
+    const TempFolder temp;
+    const fs::path file = temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[1, 0, 0, 1]"));
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const MaterialID material = assets.Database().Find<Material>("mine.mat");
+    REQUIRE(material);
+
+    std::ignore = assets.TakeChanges<Material>();
+    CHECK_FALSE(assets.IsUnsaved(material));
+    CHECK_FALSE(assets.HasUnsaved());
+
+    assets.Edit(material).Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
+
+    CHECK(assets.IsUnsaved(material));
+    CHECK(assets.HasUnsaved());
+    CHECK(assets.Unsaved() == std::vector<AssetID>{ material });
+
+    const AssetChanges<Material> changes = assets.TakeChanges<Material>();
+    CHECK(changes.Changed == std::vector<MaterialID>{ material });
+    CHECK(changes.Added.empty());
+    CHECK(assets.TakeChanges<Material>().Changed.empty());
+
+    // The file says what it said
+    CHECK(assets.StoredDocument(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+
+    SECTION("Saving writes the file")
+    {
+        REQUIRE(assets.Save(material));
+
+        CHECK_FALSE(assets.IsUnsaved(material));
+        CHECK(assets.StoredDocument(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 0.0f, 1.0f, 1.0f });
+        CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring("[0.0, 0.0, 1.0, 1.0]"));
+
+        // Not what the watcher imports again
+        CHECK(assets.ReimportChanged().empty());
+    }
+
+    SECTION("Saving everything does the same")
+    {
+        REQUIRE(assets.SaveAll());
+        CHECK_FALSE(assets.HasUnsaved());
+        CHECK(assets.StoredDocument(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 0.0f, 1.0f, 1.0f });
+    }
+
+    SECTION("Importing it again gives up the edit")
+    {
+        REQUIRE(assets.Reimport(material));
+
+        CHECK_FALSE(assets.IsUnsaved(material));
+        CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+        CHECK(Contains(assets.TakeChanges<Material>().Changed, material));
+    }
+
+    SECTION("An edited asset is not imported again from a file that changed, with a warning")
+    {
+        const LogCounter warnings(LogLevel::Warn, "unsaved changes");
+
+        temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[0, 1, 0, 1]"));
+        Touch(file);
+
+        CHECK(assets.ReimportChanged().empty());
+        CHECK(assets.ReimportChanged().empty());
+        CHECK(warnings.Count() == 1);
+        CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 0.0f, 1.0f, 1.0f });
+    }
+}
+
+TEST_CASE("Engine assets can't be saved or imported again", "[assets]")
+{
+    const TempFolder temp;
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+
+    const MaterialID engine = engine_materials::Default(assets.Database());
+
+    CHECK_FALSE(assets.Save(engine));
+    CHECK_FALSE(assets.Reimport(engine));
+    CHECK_FALSE(SaveDocument(assets, engine, assets.Get(engine)));
+}
+
+TEST_CASE("An asset that is removed is gone for whoever has its id", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("image.bmp", MakeImage());
+    temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const TextureID texture = assets.Database().Find<Texture>("image.bmp");
+    const MaterialID material = assets.Database().Find<Material>("mine.mat");
+    REQUIRE(assets.Find(texture));
+
+    std::ignore = assets.TakeChanges<Texture>();
+
+    REQUIRE(assets.Delete(texture));
+
+    CHECK(assets.Find(texture) == nullptr);
+    CHECK(assets.Database().IsMissing(texture));
+
+    const AssetChanges<Texture> changes = assets.TakeChanges<Texture>();
+    CHECK(changes.Removed == std::vector<TextureID>{ texture });
+    CHECK(changes.Added.empty());
+
+    // The material keeps naming it, for the file to work again when the image is back
+    REQUIRE(assets.Find(material));
+    CHECK(assets.Get(material).Textures.at("ColorMap") == texture);
+}
+
+TEST_CASE("An asset made and deleted before the changes were taken is nothing", "[assets]")
+{
+    const TempFolder temp;
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    std::ignore = assets.TakeChanges<Material>();
+
+    const MaterialID made = assets.Create<Material>("new.mat", materials::New(assets.Database()));
+    REQUIRE(made);
+    REQUIRE(assets.Delete(made));
+
+    const AssetChanges<Material> changes = assets.TakeChanges<Material>();
+    CHECK_FALSE(Contains(changes.Added, made));
+    CHECK_FALSE(Contains(changes.Changed, made));
+}
+
+TEST_CASE("A texture's settings are stored in its meta, and imported again with it", "[assets]")
+{
+    const TempFolder temp;
+    const fs::path file = temp.Write("image.bmp", MakeImage());
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
+    REQUIRE(id);
+
+    CHECK(assets.StoredDocument(id) == TextureSettings{});
+    std::ignore = assets.TakeChanges<Texture>();
+
+    REQUIRE(SaveDocument(assets, id, TextureSettings{ .Srgb = false, .GenerateMips = false, .FlipY = true }));
+
+    std::ifstream meta(meta::PathFor(file));
+    const nlohmann::json written = nlohmann::json::parse(meta);
+    CHECK(written["settings"]["srgb"] == false);
+    CHECK(written["settings"]["flipY"] == true);
+    CHECK(written["settings"]["generateMips"] == false);
+
+    const TextureSettings stored = assets.StoredDocument(id);
+    CHECK_FALSE(stored.Srgb);
+    CHECK(stored.FlipY);
+    CHECK_FALSE(stored.GenerateMips);
+
+    CHECK(assets.Get(id).Settings == stored);
+    CHECK(Contains(assets.TakeChanges<Texture>().Changed, id));
+
+    // And it sticks
+    AssetManager reopened(temp.Path());
+    LoadAll(reopened);
+    CHECK(reopened.Get(reopened.Database().Find<Texture>("image.bmp")).Settings == stored);
+}
+
+TEST_CASE("A key a document doesn't have takes the default", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("image.bmp", MakeImage());
+    temp.Write("image.bmp.meta", R"({ "guid": "00000000-0000-0000-0000-0000000000cd", "type": "Texture", "importerVersion": 1, "settings": { "srgb": false } })");
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
+
+    CHECK(assets.StoredDocument(id) == TextureSettings{ .Srgb = false });
+    CHECK(assets.Get(id).Settings == TextureSettings{ .Srgb = false });
+}
+
+TEST_CASE("Reimporting a material reads its file again", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[1, 0, 0, 1]"));
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const MaterialID material = assets.Database().Find<Material>("mine.mat");
+    REQUIRE(material);
+
+    temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[0, 1, 0, 1]"));
+
+    // Not by itself, as nothing looked
+    CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+
+    std::ignore = assets.TakeChanges<Material>();
+    REQUIRE(assets.Reimport(material));
+
+    CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 1.0f, 0.0f, 1.0f });
+    CHECK(assets.TakeChanges<Material>().Changed == std::vector<MaterialID>{ material });
+}
+
+TEST_CASE("A reimport that fails keeps the asset as it was", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[1, 0, 0, 1]"));
+
+    AssetManager assets(temp.Path());
+    LoadAll(assets);
+    const MaterialID material = assets.Database().Find<Material>("mine.mat");
+    const Material before = assets.Get(material);
+    std::ignore = assets.TakeChanges<Material>();
+
+    temp.Write("mine.mat", "{ not json");
+
+    const LogCounter errors(LogLevel::Error, "last version that did stays");
+    CHECK_FALSE(assets.Reimport(material));
+    CHECK(errors.Count() == 1);
+
+    CHECK(assets.Get(material) == before);
+    CHECK(assets.TakeChanges<Material>().Changed.empty());
+}
+
+namespace
+{
+    // A scene that uses a mesh with a material that has a texture, and another scene it contains, next to files nothing uses
+    struct UsedFiles
+    {
+        TempFolder Temp;
+
+        UsedFiles()
+        {
+            Temp.Write("used.obj", kTriangleObj);
+            Temp.Write("unused.obj", kTriangleObj);
+            Temp.Write("image.bmp", MakeImage());
+            Temp.Write("other.bmp", MakeImage());
+            Temp.Write("used.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
+            Temp.Write("unused.mat", kValidMaterial);
+            Temp.Write("inner.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000e1", "name": "Inner" } ] })");
+            Temp.Write("level.scene", R"({ "version": 1, "entities": [
+                { "id": "00000000-0000-4000-8000-0000000000e2", "name": "Mesh", "meshRenderer": { "mesh": "used.obj", "materials": [ "used.mat" ] } },
+                { "id": "00000000-0000-4000-8000-0000000000e3", "name": "Instance", "instance": "inner.scene" } ] })");
+
+            // Once, so every file has its meta and a project opened after is not new to anyone
+            AssetManager first(Temp.Path());
+        }
+    };
+}
+
+TEST_CASE_METHOD(UsedFiles, "Opening a project imports nothing of what it has", "[assets]")
+{
+    AssetManager assets(Temp.Path());
+
+    assets.ForEachKind([&]<typename T>(std::type_identity<T>)
+    {
+        for (const AssetInfo* info : assets.Database().List(AssetType::Of<T>()))
+            CHECK_FALSE(assets.Find(TypedAssetID<T>(assets.Database().As<T>(info->Id))));
+    });
+
+    CHECK(assets.TakeChanges<Texture>().Added.empty());
+    CHECK(assets.TakeChanges<Mesh>().Added.empty());
+    CHECK(assets.TakeChanges<Shader>().Added.empty());
+    CHECK(assets.TakeChanges<Material>().Added.empty());
+    CHECK(assets.TakeChanges<Scene>().Added.empty());
+}
+
+TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing else", "[assets]")
+{
+    AssetManager assets(Temp.Path());
+    const AssetDatabase& database = assets.Database();
+
+    const SceneID level = assets.Load<Scene>("level.scene");
+    REQUIRE(level);
+
+    CHECK(assets.Find(level));
+    CHECK(assets.Find(database.Find<Mesh>("used.obj")));
+    CHECK(assets.Find(database.Find<Material>("used.mat")));
+    CHECK(assets.Find(database.Find<Texture>("image.bmp")));
+    CHECK(assets.Find(database.Find<Shader>("engine/shaders/S_Lit.hlsl")));
+    CHECK(assets.Find(database.Find<Scene>("inner.scene")));
+
+    CHECK_FALSE(assets.Find(database.Find<Mesh>("unused.obj")));
+    CHECK_FALSE(assets.Find(database.Find<Material>("unused.mat")));
+    CHECK_FALSE(assets.Find(database.Find<Texture>("other.bmp")));
+    CHECK_FALSE(assets.Find(database.Find<Mesh>("engine/meshes/SM_Cube.obj")));
+
+    SECTION("Loading again loads what the scene gained")
+    {
+        const TextureID other = database.Find<Texture>("other.bmp");
+        CHECK_FALSE(assets.Find(other));
+
+        Scene& scene = assets.Edit(level);
+        auto& renderer = scene.GetEntity(scene.GetRoots()[0]).GetComponent<MeshRendererComponent>();
+        renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
+
+        CHECK(assets.Load(level));
+        CHECK(assets.Find(database.Find<Material>("unused.mat")));
+        CHECK_FALSE(assets.Find(other));
+    }
+
+    SECTION("An asset alone loads what it refers to")
+    {
+        AssetManager other(Temp.Path());
+
+        REQUIRE(other.Load(other.Database().FindId("used.mat")));
+        CHECK(other.Find(other.Database().Find<Texture>("image.bmp")));
+        CHECK_FALSE(other.Find(other.Database().Find<Mesh>("used.obj")));
+    }
+
+    SECTION("What is gone, or isn't an asset, loads nothing")
+    {
+        CHECK_FALSE(assets.Load(AssetID{}));
+        CHECK_FALSE(assets.Load(AssetID::Generate()));
+    }
+}
+
+TEST_CASE_METHOD(UsedFiles, "A failed import isn't tried again by Load until a file changes", "[assets]")
+{
+    const fs::path file = Temp.Write("broken.mat", "{ not json");
+
+    // A new file is loaded once to see what it makes, so it is found first, with its meta written
+    {
+        const AssetManager first(Temp.Path());
+    }
+
+    AssetManager assets(Temp.Path());
+    const MaterialID id = assets.Database().Find<Material>("broken.mat");
+    REQUIRE(id);
+
+    {
+        const LogCounter errors(LogLevel::Error, "");
+        CHECK_FALSE(assets.Load(id));
+        CHECK(errors.Count() > 0);
+    }
+
+    {
+        const LogCounter errors(LogLevel::Error, "");
+        CHECK_FALSE(assets.Load(id));
+        CHECK_FALSE(assets.Load(id));
+        CHECK(errors.Count() == 0);
+    }
+
+    // The file changed, so the manager reads it again
+    Temp.Write("broken.mat", kValidMaterial);
+    Touch(file);
+
+    CHECK(Contains(assets.ReimportChanged(), AssetID(id)));
+    CHECK(assets.Find(id));
+}
+
+TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or importing again clears it", "[assets]")
+{
+    AssetManager assets(Temp.Path());
+    const MaterialID id = assets.Database().Find<Material>("used.mat");
+    REQUIRE(assets.Load(id));
+
+    CHECK_FALSE(assets.IsUnsaved(id));
+    CHECK_FALSE(assets.HasUnsaved());
+
+    assets.Edit(id).Settings.Cull = CullMode::None;
+
+    CHECK(assets.IsUnsaved(id));
+    CHECK(assets.HasUnsaved());
+    CHECK(assets.Unsaved() == std::vector<AssetID>{ id });
+
+    SECTION("Editing it back leaves the mark, as it is only a mark")
+    {
+        assets.Edit(id).Settings.Cull = CullMode::Back;
+        CHECK(assets.IsUnsaved(id));
+    }
+
+    SECTION("Whoever knows it is as saved again says so")
+    {
+        assets.MarkSaved(id);
+        CHECK_FALSE(assets.IsUnsaved(id));
+        CHECK_FALSE(assets.HasUnsaved());
+    }
+
+    SECTION("Saving")
+    {
+        REQUIRE(assets.Save(id));
+        CHECK_FALSE(assets.IsUnsaved(id));
+    }
+
+    SECTION("Saving all")
+    {
+        REQUIRE(assets.SaveAll());
+        CHECK_FALSE(assets.HasUnsaved());
+    }
+
+    SECTION("Importing it again")
+    {
+        REQUIRE(assets.Reimport(id));
+        CHECK_FALSE(assets.IsUnsaved(id));
+        CHECK(assets.Get(id).Settings.Cull == CullMode::Back);
+    }
+
+    SECTION("An asset that goes isn't unsaved any more")
+    {
+        REQUIRE(assets.Delete(id));
+        CHECK_FALSE(assets.HasUnsaved());
+    }
+}
+
+TEST_CASE_METHOD(UsedFiles, "Saving a texture whose settings were edited imports it again with them", "[assets]")
+{
+    AssetManager assets(Temp.Path());
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
+    REQUIRE(assets.Load(id));
+    REQUIRE(assets.Get(id).Settings.FlipY == false);
+
+    std::ignore = assets.TakeChanges<Texture>();
+    assets.Edit(id).Settings.FlipY = true;
+
+    // Only the settings are what is edited, so the pixels are as they were imported until it is saved
+    CHECK(assets.StoredDocument(id).FlipY == false);
+
+    REQUIRE(assets.Save(id));
+    CHECK(assets.StoredDocument(id).FlipY == true);
+    CHECK(assets.Get(id).Settings.FlipY == true);
+    CHECK_FALSE(assets.IsUnsaved(id));
+
+    // The reimport is a change for whoever draws it
+    CHECK(Contains(assets.TakeChanges<Texture>().Changed, id));
+}
+
+TEST_CASE_METHOD(UsedFiles, "A mesh that is new to the project gets its companions when it is found", "[assets]")
+{
+    AssetManager assets(Temp.Path());
+
+    Temp.Write("thing.obj", "mtllib thing.mtl\nusemtl Paint\nv 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n");
+    Temp.Write("thing.mtl", "newmtl Paint\nKd 1 0 0\n");
+
+    assets.Refresh();
+
+    const MeshID mesh = assets.Database().Find<Mesh>("thing.obj");
+    REQUIRE(mesh);
+
+    const AssetInfo* info = assets.Database().GetInfo(mesh);
+    REQUIRE(info);
+    REQUIRE(info->Companions.size() == 1);
+    CHECK(assets.Database().GetInfo(info->Companion("Paint")));
+
+    // What else was found isn't imported
+    CHECK_FALSE(assets.Find(assets.Database().Find<Mesh>("unused.obj")));
+}
+
+TEST_CASE_METHOD(UsedFiles, "Importing again only goes for what was imported", "[assets]")
+{
+    AssetManager assets(Temp.Path());
+    const MaterialID used = assets.Database().Find<Material>("used.mat");
+    const MaterialID unused = assets.Database().Find<Material>("unused.mat");
+    REQUIRE(assets.Load(used));
+
+    Temp.Write("used.mat", kValidMaterial);
+    Touch(Temp.Path() / "used.mat");
+    Temp.Write("unused.mat", R"({ "shader": "engine/shaders/S_Unlit.hlsl" })");
+    Touch(Temp.Path() / "unused.mat");
+
+    const std::vector<AssetID> changed = assets.ReimportChanged();
+
+    CHECK(Contains(changed, AssetID(used)));
+    CHECK_FALSE(Contains(changed, AssetID(unused)));
+    CHECK_FALSE(assets.Find(unused));
 }

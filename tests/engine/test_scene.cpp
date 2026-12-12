@@ -9,15 +9,13 @@
 #include <glm/glm.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
 #include <crimson/scene/entity.hpp>
 
-#include "support/fake_gpu.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using Catch::Approx;
-using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::TempFolder;
 
 static void CheckNear(const glm::vec3& a, const glm::vec3& b)
@@ -43,8 +41,7 @@ namespace
     {
         TempFolder Temp;
         std::filesystem::path BoxFile = Temp.Write("box.obj", kBoxObj); // before the manager, for it to find the file
-        FakeGpuResourceManager Gpu;
-        AssetManager Assets{ Gpu, Temp.Path() };
+        AssetManager Assets{ Temp.Path() };
     };
 }
 
@@ -55,7 +52,7 @@ static Entity CreateBox(Scene& scene, AssetManager& assets, const char* name, co
     transform.Position = position;
     transform.Scale = scale;
 
-    entity.AddComponent<MeshRendererComponent>().MeshAsset = assets.Database().Find<MeshAsset>("box.obj");
+    entity.AddComponent<MeshRendererComponent>().MeshAsset = assets.Database().Find<Mesh>("box.obj");
 
     return entity;
 }
@@ -319,14 +316,14 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     {
         CreateBox(scene, boxes.Assets, "Aside", glm::vec3(5.0f, 0.0f, 0.0f));
         scene.UpdateWorldTransforms();
-        CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets.Loader()));
+        CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets));
     }
 
     SECTION("Doesn't hit what is behind it")
     {
         CreateBox(scene, boxes.Assets, "Behind", glm::vec3(0.0f, 0.0f, 20.0f));
         scene.UpdateWorldTransforms();
-        CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets.Loader()));
+        CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets));
     }
 
     SECTION("Picks the nearer of two")
@@ -334,7 +331,7 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
         CreateBox(scene, boxes.Assets, "Far", glm::vec3(0.0f));
         const Entity near = CreateBox(scene, boxes.Assets, "Near", glm::vec3(0.0f, 0.0f, 5.0f));
         scene.UpdateWorldTransforms();
-        CHECK(scene.Raycast(origin, forward, boxes.Assets.Loader()) == near);
+        CHECK(scene.Raycast(origin, forward, boxes.Assets) == near);
     }
 
     SECTION("Skips inactive entities")
@@ -343,7 +340,7 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
         const Entity near = CreateBox(scene, boxes.Assets, "Near", glm::vec3(0.0f, 0.0f, 5.0f));
         near.GetComponent<NameComponent>().Active = false;
         scene.UpdateWorldTransforms();
-        CHECK(scene.Raycast(origin, forward, boxes.Assets.Loader()) == far);
+        CHECK(scene.Raycast(origin, forward, boxes.Assets) == far);
     }
 
     SECTION("Skips entities without a loaded mesh")
@@ -351,14 +348,14 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
         const Entity box = CreateBox(scene, boxes.Assets, "Box", glm::vec3(0.0f));
         box.GetComponent<MeshRendererComponent>().MeshAsset = {};
         scene.UpdateWorldTransforms();
-        CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets.Loader()));
+        CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets));
     }
 
     SECTION("Respects the transform's scale")
     {
         const Entity wide = CreateBox(scene, boxes.Assets, "Wide", glm::vec3(0.0f), glm::vec3(10.0f, 1.0f, 1.0f));
         scene.UpdateWorldTransforms();
-        CHECK(scene.Raycast(glm::vec3(5.0f, 0.0f, 10.0f), forward, boxes.Assets.Loader()) == wide);
+        CHECK(scene.Raycast(glm::vec3(5.0f, 0.0f, 10.0f), forward, boxes.Assets) == wide);
     }
 
     SECTION("Prefers what is in front over a box the camera is standing in")
@@ -366,7 +363,7 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
         CreateBox(scene, boxes.Assets, "Room", glm::vec3(0.0f, 0.0f, 10.0f), glm::vec3(100.0f));
         const Entity ahead = CreateBox(scene, boxes.Assets, "Ahead", glm::vec3(0.0f, 0.0f, 5.0f));
         scene.UpdateWorldTransforms();
-        CHECK(scene.Raycast(origin, forward, boxes.Assets.Loader()) == ahead);
+        CHECK(scene.Raycast(origin, forward, boxes.Assets) == ahead);
     }
 }
 
@@ -378,7 +375,7 @@ TEST_CASE("The bounds of an entity's mesh are in the world", "[scene]")
     const Entity box = CreateBox(scene, boxes.Assets, "Box", glm::vec3(10.0f, 0.0f, 0.0f), glm::vec3(2.0f));
     scene.UpdateWorldTransforms();
 
-    const std::optional<MeshBounds> bounds = scene.WorldBounds(box, boxes.Assets.Loader());
+    const std::optional<MeshBounds> bounds = scene.WorldBounds(box, boxes.Assets);
     REQUIRE(bounds);
     CheckNear(bounds->Min, glm::vec3(8.0f, -2.0f, -2.0f));
     CheckNear(bounds->Max, glm::vec3(12.0f, 2.0f, 2.0f));
@@ -387,12 +384,12 @@ TEST_CASE("The bounds of an entity's mesh are in the world", "[scene]")
     {
         const Entity gone = CreateBox(scene, boxes.Assets, "Gone", glm::vec3(0.0f));
         gone.GetComponent<MeshRendererComponent>().MeshAsset = {};
-        CHECK_FALSE(scene.WorldBounds(gone, boxes.Assets.Loader()));
+        CHECK_FALSE(scene.WorldBounds(gone, boxes.Assets));
     }
 
     SECTION("An entity without a renderer has none")
     {
-        CHECK_FALSE(scene.WorldBounds(scene.CreateEntity("Empty"), boxes.Assets.Loader()));
+        CHECK_FALSE(scene.WorldBounds(scene.CreateEntity("Empty"), boxes.Assets));
     }
 }
 

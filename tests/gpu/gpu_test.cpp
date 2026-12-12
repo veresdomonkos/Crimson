@@ -9,6 +9,8 @@
 
 #include <crimson/core/log.hpp>
 
+#include "support/asset_loading.hpp"
+
 namespace crimson::tests
 {
     static GraphicsApi s_backend = GraphicsApi::OpenGL;
@@ -204,5 +206,48 @@ namespace crimson::tests
         }
 
         FAIL("The renderer kept skipping frames");
+    }
+
+    ProjectAssets::ProjectAssets(const std::filesystem::path& root)
+        : ProjectAssets(*Gpu().GPUResources, root)
+    {
+    }
+
+    ProjectAssets::ProjectAssets(GpuResourceManager& gpu, const std::filesystem::path& root)
+        : AssetManager(root), Resources(*this, gpu)
+    {
+        // What a test draws is loaded, as nothing in drawing does
+        LoadAll(*this);
+        Resources.Sync();
+    }
+
+    const GpuMesh* ProjectAssets::GetMesh(std::string_view path)
+    {
+        Resources.Sync();
+
+        const MeshID id = Database().Find<Mesh>(path);
+        Load(id);
+        return id && Find(id) ? &Resources.Get(id) : nullptr;
+    }
+
+    MaterialHandle ProjectAssets::GetMaterial(std::string_view path)
+    {
+        Resources.Sync();
+
+        const MaterialID id = Database().Find<Material>(path);
+        Load(id);
+        return id && Find(id) ? Resources.Get(id) : MaterialHandle::Invalid();
+    }
+
+    ShaderHandle ProjectAssets::GetShader(std::string_view path)
+    {
+        Resources.Sync();
+        return Resources.Get(Database().Find<Shader>(path));
+    }
+
+    TextureHandle ProjectAssets::GetTexture(std::string_view path)
+    {
+        Resources.Sync();
+        return Resources.Get(Database().Find<Texture>(path));
     }
 }

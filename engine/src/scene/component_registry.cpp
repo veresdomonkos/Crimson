@@ -5,29 +5,12 @@
 
 #include <entt/core/hashed_string.hpp>
 
-#include "crimson/asset_manager/asset_loader.hpp"
+#include "crimson/asset_manager/asset_manager.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/scene/component_builder.hpp"
 
 namespace crimson
 {
-    FieldValue EmptyValue(FieldType type)
-    {
-        switch (type)
-        {
-            case FieldType::Bool:      return false;
-            case FieldType::Int:
-            case FieldType::Enum:      return int32_t{0};
-            case FieldType::Float:     return 0.0f;
-            case FieldType::Vec3:
-            case FieldType::Color:     return glm::vec3(0.0f);
-            case FieldType::String:    return std::string();
-            case FieldType::Asset:     return AssetID{};
-            case FieldType::AssetList: return std::vector<AssetID>();
-        }
-
-        return false;
-    }
-
     std::optional<size_t> ComponentType::FindField(std::string_view key) const
     {
         const auto found = std::ranges::find(Fields, key, &FieldInfo::Key);
@@ -54,32 +37,17 @@ namespace crimson
         return &type;
     }
 
-    const ComponentType* ComponentRegistry::RegisterRuntime(std::string id, std::string name, std::vector<FieldInfo> fields)
+    RuntimeComponentBuilder ComponentRegistry::RegisterRuntime(std::string id, std::string name)
     {
         ComponentType* type = Add(std::move(id), std::move(name));
+        RuntimeComponentBuilder builder(type);
+
         if (!type)
-            return nullptr;
-
-        std::vector<FieldValue> defaults;
-
-        for (size_t index = 0; index < fields.size(); ++index)
-        {
-            FieldInfo& field = fields[index];
-
-            // Set would otherwise give the scene a value of another type than the field's
-            if (field.Default.index() != EmptyValue(field.Type).index())
-                field.Default = EmptyValue(field.Type);
-
-            field.Get = [index](const void* component) { return static_cast<const RuntimeComponent*>(component)->Values[index]; };
-            field.Set = [index](void* component, const FieldValue& value) { static_cast<RuntimeComponent*>(component)->Values[index] = value; };
-            defaults.push_back(field.Default);
-        }
-
-        type->Fields = std::move(fields);
+            return builder;
 
         // Each runtime type has its own pool, named after its id
         const entt::id_type pool = entt::hashed_string::value(type->Id.c_str());
-        const auto storage = [pool](Entity entity) -> auto& { return entity.GetScene()->GetRegistry().storage<RuntimeComponent>(pool); };
+        const auto storage = [pool](Entity entity) -> auto& { return entity.GetRegistry().storage<RuntimeComponent>(pool); };
 
         type->Has = [storage](Entity entity) { return storage(entity).contains(entity.GetHandle()); };
         type->Get = [storage](Entity entity) -> void*
@@ -87,26 +55,49 @@ namespace crimson
             auto& values = storage(entity);
             return values.contains(entity.GetHandle()) ? &values.get(entity.GetHandle()) : nullptr;
         };
-        type->Add = [storage, defaults](Entity entity) { storage(entity).emplace(entity.GetHandle(), RuntimeComponent{ defaults }); };
+        type->Add = [storage, defaults = builder.m_defaults](Entity entity) { storage(entity).emplace(entity.GetHandle(), RuntimeComponent{ *defaults }); };
         type->Remove = [storage](Entity entity) { storage(entity).remove(entity.GetHandle()); };
 
-        return type;
+        type->Peek = [pool](const entt::registry& registry, entt::entity entity) -> const void*
+        {
+            const auto* values = registry.storage<RuntimeComponent>(pool);
+            return values && values->contains(entity) ? &values->get(entity) : nullptr;
+        };
+
+        type->Copy = [pool](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
+        {
+            const auto* values = from.storage<RuntimeComponent>(pool);
+            if (!values || !values->contains(source))
+                return;
+
+            auto& targets = to.storage<RuntimeComponent>(pool);
+
+            if (targets.contains(target))
+                targets.get(target) = values->get(source);
+            else
+                targets.emplace(target, values->get(source));
+        };
+
+        type->Equal = [pool, type](const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)
+        {
+            const auto* x = a.storage<RuntimeComponent>(pool);
+            const auto* y = b.storage<RuntimeComponent>(pool);
+            const bool hasX = x && x->contains(first);
+            const bool hasY = y && y->contains(second);
+
+            if (!hasX || !hasY)
+                return !hasX && !hasY;
+
+            return std::ranges::all_of(type->Fields, [&](const FieldInfo& field) { return !field.Equal || field.Equal(&x->get(first), &y->get(second)); });
+        };
+
+        return builder;
     }
 
     const ComponentType* ComponentRegistry::Find(std::string_view id) const
     {
         const auto found = std::ranges::find(m_types, id, &ComponentType::Id);
         return found != m_types.end() ? &*found : nullptr;
-    }
-
-    const FieldValue* ComponentRegistry::FieldOf(const SceneComponent& component, std::string_view key) const
-    {
-        const ComponentType* type = Find(component.Type);
-        if (!type)
-            return nullptr;
-
-        const std::optional<size_t> index = type->FindField(key);
-        return index && *index < component.Values.size() ? &component.Values[*index] : nullptr;
     }
 
     bool ComponentRegistry::IsNodeKey(std::string_view key) const
@@ -121,79 +112,10 @@ namespace crimson
         });
     }
 
-    SceneComponent ComponentRegistry::Compose(std::string_view id, std::initializer_list<std::pair<std::string_view, FieldValue>> overrides) const
-    {
-        const ComponentType* type = Find(id);
-        if (!type)
-        {
-            LOG_ERROR("[Components] There is no component with the id '{}'", id);
-            return SceneComponent{ .Type = std::string(id) };
-        }
-
-        SceneComponent component{ .Type = type->Id };
-
-        for (const FieldInfo& field : type->Fields)
-            component.Values.push_back(field.Default);
-
-        for (const auto& [key, value] : overrides)
-        {
-            const std::optional<size_t> index = type->FindField(key);
-            if (!index)
-                LOG_ERROR("[Components] '{}' has no field '{}'", id, key);
-            else if (value.index() != type->Fields[*index].Default.index())
-                LOG_ERROR("[Components] '{}' of '{}' was given a value of another type", key, id);
-            else
-                component.Values[*index] = value;
-        }
-
-        return component;
-    }
-
-    std::vector<FieldValue> ReadFields(const ComponentType& type, const void* component)
-    {
-        std::vector<FieldValue> values;
-        values.reserve(type.Fields.size());
-
-        for (const FieldInfo& field : type.Fields)
-            values.push_back(field.Get(component));
-
-        return values;
-    }
-
-    std::vector<FieldValue> ReadComponent(const ComponentType& type, Entity entity)
-    {
-        const void* component = type.Get(entity);
-        return component ? ReadFields(type, component) : std::vector<FieldValue>();
-    }
-
-    void WriteComponent(const ComponentType& type, Entity entity, const std::vector<FieldValue>& values)
-    {
-        if (!type.Has(entity))
-            type.Add(entity);
-
-        void* component = type.Get(entity);
-
-        for (size_t index = 0; index < std::min(values.size(), type.Fields.size()); ++index)
-        {
-            // A value of another type, like from a file that was edited by hand, keeps the field as it was
-            const FieldInfo& field = type.Fields[index];
-            if (values[index].index() == field.Default.index())
-                field.Set(component, values[index]);
-        }
-
-        if (type.Constrain)
-            type.Constrain(component);
-    }
-
     void CopyComponent(const ComponentType& type, Entity from, Entity to)
     {
         if (type.Has(from))
-            WriteComponent(type, to, ReadComponent(type, from));
-    }
-
-    SceneComponent CaptureComponent(const ComponentType& type, Entity entity)
-    {
-        return SceneComponent{ .Type = type.Id, .Values = ReadComponent(type, entity) };
+            type.Copy(from.GetRegistry(), from.GetHandle(), to.GetRegistry(), to.GetHandle());
     }
 
     void ApplyPreset(const ComponentType& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets)
@@ -208,7 +130,9 @@ namespace crimson
         {
             for (size_t index = 0; index < type.Fields.size(); ++index)
             {
-                if (type.Fields[index].SpawnsFrom && type.Fields[index].Asset == asset)
+                const std::optional<AssetDrop>& drop = type.Fields[index].Drop;
+
+                if (drop && drop->SpawnsFrom && drop->Type == asset)
                     return { &type, index };
             }
         }
@@ -225,7 +149,9 @@ namespace crimson
 
             for (size_t index = 0; index < type.Fields.size(); ++index)
             {
-                if (type.Fields[index].DropTarget && type.Fields[index].Asset == asset)
+                const std::optional<AssetDrop>& drop = type.Fields[index].Drop;
+
+                if (drop && drop->DropTarget && drop->Type == asset)
                     return { &type, index };
             }
         }
@@ -233,44 +159,54 @@ namespace crimson
         return {};
     }
 
-    void AssignField(const FieldInfo& field, void* component, const FieldValue& value, AssetLoader& assets)
+    void LoadComponentAssets(AssetManager& assets, Entity entity)
     {
-        field.Set(component, value);
+        for (const ComponentType& type : assets.Components().Types())
+        {
+            const void* component = type.Has(entity) ? type.Get(entity) : nullptr;
+            if (!component)
+                continue;
 
-        if (field.Assigned)
-            field.Assigned(component, assets);
+            for (const FieldInfo& field : type.Fields)
+                field.ForEachReference(component, assets.Context(), [&assets](AssetID id) { assets.Load(id); });
+        }
     }
 
-    void AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetLoader& assets)
+    void AssignField(const ComponentType& type, size_t field, Entity entity, AssetManager& assets)
     {
         void* component = type.Get(entity);
         if (!component)
             return;
 
-        const FieldInfo& info = type.Fields[field];
-        FieldValue value = info.Get(component);
+        // The hooks look at what the field refers to, and set fields that refer to more
+        LoadComponentAssets(assets, entity);
 
-        if (auto* ids = std::get_if<std::vector<AssetID>>(&value))
+        for (const AssignedHook& hook : type.Assigned)
         {
-            // A list without entries has nowhere to put it, like a mesh renderer without its mesh's slots. The ones a
-            // list has items for are made, as the first may be the only one chosen.
-            const size_t count = info.Items ? info.Items(component, assets).size() : ids->size();
-            if (count == 0)
-                return;
-
-            if (ids->size() < count)
-                ids->resize(count);
-
-            ids->front() = asset;
-        }
-        else
-        {
-            value = asset;
+            if (hook.Field == field)
+                hook.Run(component, assets);
         }
 
-        AssignField(info, component, value, assets);
+        LoadComponentAssets(assets, entity);
 
         if (type.Constrain)
             type.Constrain(component);
+    }
+
+    bool AssignAsset(const ComponentType& type, size_t field, Entity entity, AssetID asset, AssetManager& assets)
+    {
+        void* component = type.Get(entity);
+        const std::optional<AssetDrop>& drop = type.Fields[field].Drop;
+
+        if (!component || !drop)
+            return false;
+
+        assets.Load(asset);
+
+        if (!drop->Assign(component, asset, assets))
+            return false;
+
+        AssignField(type, field, entity, assets);
+        return true;
     }
 }

@@ -86,7 +86,7 @@ namespace crimson::editor
 
             if (section && ui::props::BeginTable(type.Id.c_str()))
             {
-                if (DrawComponentFields(type, component, m_context))
+                if (DrawComponentFields(type, entity, m_context))
                     m_context.Session.MarkEdited();
 
                 ui::props::EndTable();
@@ -107,7 +107,7 @@ namespace crimson::editor
             return;
 
         // Like one from a script that isn't loaded. It can't be shown, but the scene keeps it.
-        for (const SceneComponent& component : unknown->Components)
+        for (const UnknownComponent& component : unknown->Components)
         {
             ui::Text(std::string(ui::icons::kWarning) + "  " + component.Type, ui::TextStyle::Muted);
             ui::Tooltip("A component this editor doesn't know. It stays as it is when the scene is saved.");

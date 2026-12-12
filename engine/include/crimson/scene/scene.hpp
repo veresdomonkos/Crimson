@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -7,16 +8,51 @@
 #include <entt/entity/registry.hpp>
 #include <glm/glm.hpp>
 
+#include "crimson/core/color.hpp"
 #include "crimson/renderer/mesh.hpp"
+#include "crimson/scene/entity_id.hpp"
+#include "crimson/scene/scene_entities.hpp"
+#include "crimson/scene/tone_mapper.hpp"
 
 namespace crimson
 {
-    class AssetLoader; // only its name, as its header is heavy
+    class AssetManager;
     class Entity;
 
+    // Post-processing of what the scene's cameras see
+    struct PostProcessSettings
+    {
+        float Exposure = 2.5f; // GT7 takes 1.0 as 100 nits of SDR white's 250, so this brings 1.0 about to where the old ACES curve had it
+        ToneMapper Mapper = ToneMapper::Gt7;
+
+        bool operator==(const PostProcessSettings&) const = default;
+    };
+
+    // What a scene saves apart from its entities
+    struct SceneSettings
+    {
+        Color Ambient{ glm::vec3(0.05f) };
+        EntityID MainCamera; // unset means the first active camera (FindMainCamera)
+        PostProcessSettings PostProcessing;
+
+        bool operator==(const SceneSettings&) const = default;
+    };
+
+    namespace scene_files
+    {
+        // The newest file version this reads
+        inline constexpr int32_t kVersion = 1;
+    }
+
+    // What a .scene file says, and the asset a scene is: its settings and its entities, with their hierarchy and components.
+    // It has no GPU resources, systems or physics, which are for whatever runs it. It can't be copied, and entities point
+    // to it, so it stays where it is while any is in use.
     class Scene
     {
     public:
+        SceneSettings Settings;
+        int32_t Version = scene_files::kVersion; // of the file it was read from
+
         Entity CreateEntity(std::string name, Entity parent);
         Entity CreateEntity(std::string name);
 
@@ -24,7 +60,7 @@ namespace crimson
         void DestroyEntity(Entity entity);
 
         // Destroys every entity
-        void Clear();
+        void Clear() { m_entities.Clear(); }
 
         // An invalid parent makes the entity a root. It stays where it is in the world.
         // Returns false without changing anything if the parent is the entity or one of its children, or if the entity,
@@ -38,30 +74,35 @@ namespace crimson
         [[nodiscard]] size_t GetSiblingIndex(Entity entity);
 
         [[nodiscard]] Entity GetEntity(entt::entity handle);
-        [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_roots; }
+        [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_entities.GetRoots(); }
+
+        // The entity with that id, not counting those inside instances, whose ids are their scene's. Invalid if there is none.
+        [[nodiscard]] Entity FindEntity(EntityID id);
 
         // Always current, unlike TransformComponent::World. An invalid entity gives the identity.
         [[nodiscard]] glm::mat4 ComputeWorldMatrix(Entity entity);
 
         // The nearest active mesh renderer whose bounds the ray hits, or an invalid entity.
         // Uses the world transforms of the last UpdateWorldTransforms.
-        [[nodiscard]] Entity Raycast(const glm::vec3& origin, const glm::vec3& direction, AssetLoader& assets);
+        [[nodiscard]] Entity Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets);
 
         // The box around the entity's mesh, in the world, or nothing without one.
         // Uses the world transforms of the last UpdateWorldTransforms.
-        [[nodiscard]] std::optional<MeshBounds> WorldBounds(Entity entity, AssetLoader& assets) const;
+        [[nodiscard]] std::optional<MeshBounds> WorldBounds(Entity entity, const AssetManager& assets) const;
 
         // Call once a frame before reading TransformComponent::World or ActiveInHierarchy
         void UpdateWorldTransforms();
 
-        [[nodiscard]] entt::registry& GetRegistry() { return m_registry; }
+        [[nodiscard]] entt::registry& GetRegistry() { return m_entities.GetRegistry(); }
+        [[nodiscard]] const entt::registry& GetRegistry() const { return m_entities.GetRegistry(); }
+
+        [[nodiscard]] SceneEntities& Entities() { return m_entities; }
+        [[nodiscard]] const SceneEntities& Entities() const { return m_entities; }
     private:
+        friend struct AssetTraits<Scene>;
+
         void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
-        std::vector<entt::entity>& SiblingsOf(entt::entity handle);
-        void Detach(entt::entity handle);
-        void Attach(entt::entity handle, entt::entity parent);
     private:
-        entt::registry m_registry;
-        std::vector<entt::entity> m_roots;
+        SceneEntities m_entities;
     };
 }

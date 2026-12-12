@@ -18,10 +18,16 @@ namespace crimson::editor
 
         // What could be redone was undone before this, and goes
         m_steps.erase(m_steps.begin() + static_cast<std::ptrdiff_t>(m_done), m_steps.end());
+
+        step.Id = m_nextId++;
         m_steps.push_back(std::move(step));
 
         if (m_steps.size() > kMaxSteps)
+        {
+            // What it left is where undo stops now
+            m_baseId = m_steps.front().Id;
             m_steps.pop_front();
+        }
 
         m_done = m_steps.size();
         return true;
@@ -56,5 +62,6 @@ namespace crimson::editor
 
         m_steps.clear();
         m_done = 0;
+        m_baseId = m_nextId++;
     }
 }

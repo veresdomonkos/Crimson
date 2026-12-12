@@ -13,17 +13,19 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/mesh_asset.hpp>
-#include <crimson/asset_manager/importers/texture_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/texture.hpp>
 
 #include <crimson/scene/scene_renderer.hpp>
 
 #include "gpu/gpu_test.hpp"
-#include "support/scene_fields.hpp"
+#include "support/asset_loading.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
+using crimson::tests::LoadAll;
+using crimson::tests::SaveDocument;
 using namespace crimson::tests;
 
 namespace
@@ -55,7 +57,7 @@ namespace
         Scene World;
         FrameLighting Lighting;
 
-        std::unique_ptr<AssetManager> Assets;
+        std::unique_ptr<ProjectAssets> Assets;
         std::unique_ptr<SceneRenderer> Subject;
 
         Fixture()
@@ -64,12 +66,12 @@ namespace
             Project.Write("floor.obj", kFloor);
             Project.Write("white.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [1, 1, 1, 1] } })");
 
-            Assets = std::make_unique<AssetManager>(*Gpu().GPUResources, Project.Path());
-            Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, Assets->Loader(), ShadowAtlasSettings{ .AtlasSize = 1024, .TileSize = 256 });
+            Assets = std::make_unique<ProjectAssets>(Project.Path());
+            Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, Assets->Resources, Assets->Database(), ShadowAtlasSettings{ .AtlasSize = 1024, .TileSize = 256 });
 
-            Subject->SetToneMapMaterial(Assets->Database().Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
+            Subject->SetToneMapMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
             Subject->SetToneMapping(1.0f, ToneMapper::None); // so that expected colors only need the sRGB encoding
-            Subject->SetOutlineMaterial(Assets->Database().Find<MaterialAsset>("engine/materials/internal/M_Outline.mat"), kSize, kSize);
+            Subject->SetOutlineMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_Outline.mat"), kSize, kSize);
 
             Lighting.AmbientColor = glm::vec3(0.0f);
         }
@@ -88,9 +90,9 @@ namespace
             transform.Scale = scale;
 
             auto& renderer = entity.AddComponent<MeshRendererComponent>();
-            renderer.MeshAsset = Assets->Database().Find<MeshAsset>(mesh);
-            renderer.MaterialAssets = { Assets->Database().Find<MaterialAsset>("white.mat") };
-            REQUIRE(Assets->Loader().Get(renderer.MeshAsset));
+            renderer.MeshAsset = Assets->Database().Find<Mesh>(mesh);
+            renderer.MaterialAssets = { Assets->Database().Find<Material>("white.mat") };
+            REQUIRE(Assets->Find(renderer.MeshAsset));
 
             return entity;
         }
@@ -109,6 +111,8 @@ namespace
 
         Image Render(Entity outlined = {})
         {
+            Assets->Resources.Sync();
+
             World.UpdateWorldTransforms();
             Subject->BuildLighting(World, Lighting);
 
@@ -427,8 +431,8 @@ TEST_CASE_METHOD(ShadowFixture, "The last of 64 shadowed point lights still cast
     // 1024 tiles, for 384 views. Far more than a frame has passes, they are all drawn by one.
     Gpu().Device->WaitIdle();
     Subject.reset();
-    Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, Assets->Loader(), ShadowAtlasSettings{ .AtlasSize = 4096, .TileSize = 128 });
-    Subject->SetToneMapMaterial(Assets->Database().Find<MaterialAsset>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
+    Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, Assets->Resources, Assets->Database(), ShadowAtlasSettings{ .AtlasSize = 4096, .TileSize = 128 });
+    Subject->SetToneMapMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
 
     Lighting.AmbientColor = glm::vec3(0.1f);
 
@@ -477,12 +481,12 @@ namespace
             const std::string name = "wall" + std::to_string(MaterialCount++) + ".mat";
             Project.Write(name, R"({ "shader": ")" + shader + R"(", "properties": )" + properties + R"(, "textures": )" + textures + " }");
             Assets->Refresh();
-
+            LoadAll(*Assets);
             const Entity entity = World.CreateEntity(name);
             auto& renderer = entity.AddComponent<MeshRendererComponent>();
-            renderer.MeshAsset = Assets->Database().Find<MeshAsset>(mesh);
-            renderer.MaterialAssets = { Assets->Database().Find<MaterialAsset>(name) };
-            REQUIRE(Assets->Loader().Get(renderer.MeshAsset));
+            renderer.MeshAsset = Assets->Database().Find<Mesh>(mesh);
+            renderer.MaterialAssets = { Assets->Database().Find<Material>(name) };
+            REQUIRE(Assets->Find(renderer.MeshAsset));
 
             return entity;
         }
@@ -492,7 +496,8 @@ namespace
         {
             Project.Write(name, MakeBmp(1, 1, { color }));
             Assets->Refresh();
-            REQUIRE(Assets->Reimport(Assets->Database().Find<TextureAsset>(name), { { "srgb", false } }));
+            LoadAll(*Assets);
+            REQUIRE(SaveDocument(*Assets, Assets->Database().Find<Texture>(name), TextureSettings{ .Srgb = false }));
         }
 
         float RenderCenter()
@@ -638,9 +643,9 @@ TEST_CASE_METHOD(MaterialFixture, "A normal map bends the light the same way on 
         WriteDataTexture("lean.bmp", Rgb{ 218, 128, 218 });
         Project.Write("nouv.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 1 }, "textures": { "NormalMap": "lean.bmp" } })");
         Assets->Refresh();
-
+        LoadAll(*Assets);
         auto& renderer = AddMesh("wall.obj").GetComponent<MeshRendererComponent>();
-        renderer.MaterialAssets = { Assets->Database().Find<MaterialAsset>("nouv.mat") };
+        renderer.MaterialAssets = { Assets->Database().Find<Material>("nouv.mat") };
 
         const float right = render(kFromRight);
         const float left = render(kFromLeft);
@@ -770,10 +775,10 @@ static std::string CutNothing(std::string_view shader)
     return fmt::format(R"({{ "shader": "engine/shaders/{}.hlsl", "renderMode": "cutout", "properties": {{ "Color": [1, 1, 1, 1] }} }})", shader);
 }
 
-static void UseMaterial(Entity entity, AssetManager& assets, std::string_view path)
+static void UseMaterial(Entity entity, ProjectAssets& assets, std::string_view path)
 {
     auto& renderer = entity.GetComponent<MeshRendererComponent>();
-    renderer.MaterialAssets = { assets.Database().Find<MaterialAsset>(path) };
+    renderer.MaterialAssets = { assets.Database().Find<Material>(path) };
 }
 
 TEST_CASE_METHOD(Fixture, "What a cutout material cuts away isn't drawn", "[lighting]")
@@ -787,7 +792,7 @@ TEST_CASE_METHOD(Fixture, "What a cutout material cuts away isn't drawn", "[ligh
             Project.Write("cut_away.mat", CutAway(shader));
             Project.Write("cut_nothing.mat", CutNothing(shader));
             Assets->Refresh();
-
+            LoadAll(*Assets);
             const Entity wall = AddMesh("wall.obj", glm::vec3(0.0f), glm::vec3(0.5f));
 
             UseMaterial(wall, *Assets, "cut_away.mat");
@@ -813,7 +818,7 @@ TEST_CASE_METHOD(ShadowFixture, "What a cutout material cuts away casts no shado
             Project.Write("cut_away.mat", CutAway(shader));
             Project.Write("cut_nothing.mat", CutNothing(shader));
             Assets->Refresh();
-
+            LoadAll(*Assets);
             SECTION("All of it cut away, so no shadow")
             {
                 UseMaterial(Roof, *Assets, "cut_away.mat");
@@ -846,7 +851,7 @@ TEST_CASE_METHOD(Fixture, "What a cutout material cuts away has no outline", "[l
     Lighting.AmbientColor = glm::vec3(0.3f);
     Project.Write("cut_away.mat", CutAway("S_Lit"));
     Assets->Refresh();
-
+    LoadAll(*Assets);
     const Entity wall = AddMesh("wall.obj", glm::vec3(0.0f), glm::vec3(0.5f));
     UseMaterial(wall, *Assets, "cut_away.mat");
 
@@ -881,6 +886,7 @@ void PSDepth() { clip(-1.0); }
 )");
         Project.Write("ghost.mat", R"({ "shader": "ghost.hlsl" })");
         Assets->Refresh();
+        LoadAll(*Assets);
         UseMaterial(Roof, *Assets, "ghost.mat");
 
         const Image image = Render();
@@ -901,6 +907,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 )");
         Project.Write("moved.mat", R"({ "shader": "moved.hlsl" })");
         Assets->Refresh();
+        LoadAll(*Assets);
         UseMaterial(Roof, *Assets, "moved.mat");
 
         const Image image = Render();

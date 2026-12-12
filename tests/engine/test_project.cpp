@@ -11,8 +11,8 @@
 #include <nlohmann/json.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/importers/material_asset.hpp>
-#include <crimson/asset_manager/importers/scene_asset.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
 #include <crimson/core/engine_resources.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/project/project.hpp>
@@ -348,9 +348,9 @@ TEST_CASE("Project settings are read through the assets", "[project]")
     temp.Write("materials/a.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
     FakeGpuResourceManager gpu;
-    AssetManager assets(gpu, temp.Path());
+    AssetManager assets(temp.Path());
 
-    const SceneID level = assets.Database().Find<SceneAsset>("scenes/level.scene");
+    const SceneID level = assets.Database().Find<Scene>("scenes/level.scene");
     REQUIRE(level);
 
     const auto section = [](const AssetID id, std::string_view path)
@@ -422,7 +422,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         CHECK(settings.MainScene != level);
         CHECK(assets.Database().IsMissing(settings.MainScene));
         REQUIRE(assets.Database().GetMissing(settings.MainScene));
-        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == AssetType::Of<SceneAsset>());
+        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == AssetType::Of<Scene>());
         CHECK(warnings.Count() == 1);
 
         // Said once, not each time the assets change
@@ -453,7 +453,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
 
     SECTION("An asset of another type is none, with a warning")
     {
-        const MaterialID material = assets.Database().Find<MaterialAsset>("materials/a.mat");
+        const MaterialID material = assets.Database().Find<Material>("materials/a.mat");
         REQUIRE(material);
 
         const LogCounter warnings(LogLevel::Warn, "isn't a");

@@ -2,7 +2,7 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/asset_manager/asset_database.hpp"
-#include "crimson/asset_manager/importers/scene_asset.hpp"
+#include "crimson/asset_manager/assets/scene.hpp"
 
 namespace crimson
 {

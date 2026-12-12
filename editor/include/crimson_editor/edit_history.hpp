@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -52,16 +53,24 @@ namespace crimson::editor
         [[nodiscard]] bool CanUndo() const { return m_done > 0; }
         [[nodiscard]] bool CanRedo() const { return m_done < m_steps.size(); }
 
+        // Which state everything is in, as the id of the last step that is done, or of what came before the first one. A
+        // position is never given twice, so a step that was cut off with the rest of what could be redone never matches.
+        // What was saved at a position is as saved again when undo or redo comes back to it.
+        [[nodiscard]] uint64_t Position() const { return m_done > 0 ? m_steps[m_done - 1].Id : m_baseId; }
+
         // Forgets every step and what the sources recorded, like when another scene is opened
         void Clear();
     private:
         struct Step
         {
+            uint64_t Id = 0;
             std::vector<std::unique_ptr<EditChange>> Changes;
         };
 
         std::vector<EditSource*> m_sources;
         std::deque<Step> m_steps;
         size_t m_done = 0; // the steps before this are done, the rest can be redone
+        uint64_t m_nextId = 1;
+        uint64_t m_baseId = 0; // the position before the first step, which is the one that came before it if the oldest was dropped
     };
 }

@@ -1,6 +1,6 @@
 #include "crimson/scene/scene_camera.hpp"
 
-#include "crimson/scene/scene_serializer.hpp"
+#include "crimson/scene/scene.hpp"
 
 namespace crimson
 {
@@ -18,10 +18,11 @@ namespace crimson
 
     static bool IsActiveInHierarchy(Entity entity)
     {
-        for (entt::entity handle = entity.GetHandle(); handle != entt::null;
-             handle = entity.GetScene()->GetRegistry().get<RelationshipComponent>(handle).Parent)
+        entt::registry& registry = entity.GetRegistry();
+
+        for (entt::entity handle = entity.GetHandle(); handle != entt::null; handle = registry.get<RelationshipComponent>(handle).Parent)
         {
-            if (!entity.GetScene()->GetRegistry().get<NameComponent>(handle).Active)
+            if (!registry.get<NameComponent>(handle).Active)
                 return false;
         }
 
@@ -80,10 +81,9 @@ namespace crimson
         return view;
     }
 
-    Entity FindMainCamera(Scene& scene, AssetID mainCamera)
+    Entity FindMainCamera(Scene& scene, EntityID mainCamera)
     {
-        // An unset id would match any entity that has no id yet
-        const Entity referenced = mainCamera ? FindEntity(scene, mainCamera) : Entity{};
+        const Entity referenced = scene.FindEntity(mainCamera);
         if (referenced && referenced.HasComponent<CameraComponent>() && IsActiveInHierarchy(referenced))
             return referenced;
 
