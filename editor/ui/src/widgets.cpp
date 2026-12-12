@@ -221,12 +221,25 @@ namespace crimson::editor::ui
         if (options.EnterConfirms)
             flags |= ImGuiInputTextFlags_EnterReturnsTrue;
 
+        // Greyed as a disabled item is, which BeginDisabled would do too, but it would keep the text from being selected
+        if (options.ReadOnly)
+        {
+            flags |= ImGuiInputTextFlags_ReadOnly;
+
+            const ImGuiStyle& style = ImGui::GetStyle();
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, style.Alpha * style.DisabledAlpha);
+        }
+
         const std::string label(id);
 
-        if (options.Hint.empty())
-            return ImGui::InputText(label.c_str(), text.data(), text.capacity() + 1, flags, ResizeText, &text);
+        const bool changed = options.Hint.empty()
+            ? ImGui::InputText(label.c_str(), text.data(), text.capacity() + 1, flags, ResizeText, &text)
+            : ImGui::InputTextWithHint(label.c_str(), std::string(options.Hint).c_str(), text.data(), text.capacity() + 1, flags, ResizeText, &text);
 
-        return ImGui::InputTextWithHint(label.c_str(), std::string(options.Hint).c_str(), text.data(), text.capacity() + 1, flags, ResizeText, &text);
+        if (options.ReadOnly)
+            ImGui::PopStyleVar();
+
+        return changed;
     }
 
     struct SearchFilter::Impl

@@ -60,7 +60,8 @@ namespace crimson
 
     void AssetTraits<Material>::Fields(FieldBuilder<Material>& fields)
     {
-        fields.Field("shader", "Shader", &Material::Shader)
+        // Useless without one, so there is nothing to reset it to
+        fields.Field("shader", "Shader", &Material::Shader, { .Resettable = false })
             .In(&Material::Settings, [](FieldBuilder<MaterialSettings>& settings)
             {
                 settings

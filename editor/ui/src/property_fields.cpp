@@ -127,13 +127,7 @@ namespace crimson::editor::ui::props
     {
         BeginRow(label);
 
-        std::array<char, 256> buffer{};
-        value.copy(buffer.data(), buffer.size() - 1);
-
-        bool changed = ImGui::InputText("##Value", buffer.data(), buffer.size());
-        if (changed)
-            value = buffer.data();
-
+        bool changed = ui::InputText("##Value", value);
         ResetTarget();
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);
@@ -332,10 +326,40 @@ namespace crimson::editor::ui::props
         return changed;
     }
 
-    void Text(const char* label, const char* value)
+    void Text(const char* label, std::string_view value)
     {
         BeginRow(label);
-        ImGui::TextUnformatted(value);
+
+        // The box shows a copy, which a read-only one never changes
+        std::string text(value);
+        ui::InputText("##Value", text, InputOptions{ .ReadOnly = true });
+
         EndRow(false);
+    }
+
+    List::List(std::string_view label, size_t count)
+    {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+
+        // Its entries are rows of this table, so the node doesn't push a level of its own and the list indents them instead
+        constexpr ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
+
+        const std::string text(label);
+        m_open = ImGui::TreeNodeEx(text.c_str(), flags);
+
+        ImGui::TableNextColumn();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%zu %s", count, count == 1 ? "entry" : "entries");
+
+        if (m_open)
+            ImGui::Indent(theme::Scaled(theme::SpaceL));
+    }
+
+    List::~List()
+    {
+        if (m_open)
+            ImGui::Unindent(theme::Scaled(theme::SpaceL));
     }
 }

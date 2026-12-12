@@ -102,7 +102,7 @@ namespace
             FieldWidgets widgets;
             widgets.Assets = Assets;
 
-            widgets.Asset = [this](std::string_view label, AssetID&, AssetType, AssetID empty, AssetID)
+            widgets.Asset = [this](std::string_view label, AssetID&, AssetType, AssetID empty, AssetID, bool)
             {
                 Labels.emplace_back(label);
                 Empties.push_back(empty);
@@ -110,6 +110,7 @@ namespace
             };
 
             widgets.Entry = [](size_t, const std::function<bool()>& draw) { return draw(); };
+            widgets.List = [](std::string_view, size_t, const std::function<bool()>& entries) { return entries(); };
             return widgets;
         }
     };

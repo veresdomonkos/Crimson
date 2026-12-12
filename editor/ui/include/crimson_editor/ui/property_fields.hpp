@@ -1,5 +1,7 @@
 #pragma once
+#include <cstddef>
 #include <string>
+#include <string_view>
 
 #include <glm/vec3.hpp>
 
@@ -38,7 +40,7 @@ namespace crimson::editor::ui::props
     // Each returns true when the value changed, by editing or by a reset
     bool Float(const char* label, float& value, float speed, float min = 0.0f, float max = 0.0f, const float* reset = nullptr);
     bool Int(const char* label, int& value, float speed, int min = 0, int max = 0, const int* reset = nullptr);
-    bool String(const char* label, std::string& value, const std::string* reset = nullptr); // up to 255 bytes
+    bool String(const char* label, std::string& value, const std::string* reset = nullptr);
     bool Slider(const char* label, float& value, float min, float max, const float* reset = nullptr, SliderScale scale = SliderScale::Linear);
     bool Floats(const char* label, float* values, int count, float speed, float min = 0.0f, float max = 0.0f, const float* reset = nullptr);
     bool Vec3(const char* label, glm::vec3& value, float speed, const glm::vec3* reset = nullptr);
@@ -46,6 +48,29 @@ namespace crimson::editor::ui::props
     bool Checkbox(const char* label, bool& value, const bool* reset = nullptr);
     bool Combo(const char* label, int& value, const char* const* items, int count, const int* reset = nullptr);
 
-    // A read-only row, for details such as a texture's size
-    void Text(const char* label, const char* value);
+    // A read-only row, for details such as a texture's size. The text is greyed, as nothing can change it, but it can still
+    // be selected and copied.
+    void Text(const char* label, std::string_view value);
+
+    // A list's header row: a fold arrow and its name in the label column, and how many entries it has beside it. The rows
+    // drawn while it is open are its entries, which are indented under it. It is open at first, and stays as it was left.
+    //
+    //   if (const props::List list("Slots", slots.size()); list)
+    //   {
+    //       props::Text("Slot 0", slots[0]);
+    //   }
+    class List
+    {
+    public:
+        List(std::string_view label, size_t count);
+        ~List();
+
+        List(const List&) = delete;
+        List& operator=(const List&) = delete;
+
+        // Whether it is open, and its entries are to be drawn
+        explicit operator bool() const { return m_open; }
+    private:
+        bool m_open;
+    };
 }

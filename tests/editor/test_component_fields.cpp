@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <crimson/asset_manager/field_builder.hpp>
 #include <crimson/project/project.hpp>
@@ -195,10 +197,89 @@ TEST_CASE_METHOD(DrawRig, "A list of assets shows an entry for each of its entri
         return entry(index, draw);
     };
 
+    // The header is told the list's name and size, and the entries are drawn under it
+    std::vector<std::string> lists;
+    const auto list = widgets.List;
+    widgets.List = [&](std::string_view label, size_t count, const std::function<bool()>& drawEntries)
+    {
+        lists.push_back(std::string(label) + " " + std::to_string(count));
+        CHECK(entries.empty());
+        return list(label, count, drawEntries);
+    };
+
     Draw(widgets);
 
+    CHECK(lists == std::vector<std::string>{ "Materials 3" });
     CHECK(entries == std::vector<size_t>{ 0, 1, 2 });
 
     // Looking at it sized nothing but its own copy
     CHECK(Target.Materials.empty());
+}
+
+TEST_CASE_METHOD(DrawRig, "A list that is folded draws no entries and changes nothing", "[component fields]")
+{
+    FieldWidgets widgets = MakeFieldWidgets(Context);
+
+    std::vector<size_t> entries;
+    widgets.Entry = [&](size_t index, const std::function<bool()>& draw)
+    {
+        entries.push_back(index);
+        return draw();
+    };
+
+    // Whatever an entry would do, nothing is asked of it while the list is folded
+    widgets.Asset = [](std::string_view, AssetID&, AssetType, AssetID, AssetID, bool) { return true; };
+    widgets.List = [](std::string_view, size_t, const std::function<bool()>&) { return false; };
+
+    const std::vector<bool> changed = Draw(widgets);
+
+    REQUIRE(changed.size() == 4);
+    CHECK_FALSE(changed[3]);
+    CHECK(entries.empty());
+    CHECK(Target.Materials.empty());
+}
+
+TEST_CASE_METHOD(DrawRig, "A list's header folds it, and its entries come back when it opens again", "[component fields]")
+{
+    FieldWidgets widgets = MakeFieldWidgets(Context);
+
+    int drawn = 0;
+    const auto entry = widgets.Entry;
+    widgets.Entry = [&](size_t index, const std::function<bool()>& draw)
+    {
+        ++drawn;
+        return entry(index, draw);
+    };
+
+    Draw(widgets);
+    CHECK(drawn == 3);
+
+    // The state is the tree node's, found by its id in the table the list is in
+    ImGuiStorage* storage = nullptr;
+    ImGuiID node = 0;
+    const auto find = widgets.List;
+    widgets.List = [&](std::string_view label, size_t count, const std::function<bool()>& drawEntries)
+    {
+        const bool changed = find(label, count, drawEntries);
+        storage = ImGui::GetStateStorage();
+        node = ImGui::GetCurrentWindow()->GetID(std::string(label).c_str());
+        return changed;
+    };
+
+    drawn = 0;
+    Draw(widgets);
+    REQUIRE(node != 0);
+    CHECK(drawn == 3);
+
+    storage->SetInt(node, 0);
+
+    drawn = 0;
+    Draw(widgets);
+    CHECK(drawn == 0);
+
+    storage->SetInt(node, 1);
+
+    drawn = 0;
+    Draw(widgets);
+    CHECK(drawn == 3);
 }

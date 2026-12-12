@@ -52,6 +52,9 @@ namespace crimson
     {
         bool SpawnsFrom = false;
         bool DropTarget = false;
+
+        // Whether the Inspector offers to empty it, which a field that is useless without one, like a material's shader, doesn't
+        bool Resettable = true;
     };
 
     // One entry of a list in the Inspector
@@ -121,9 +124,13 @@ namespace crimson
         // An enum's value is its index among the names
         std::function<bool(std::string_view label, size_t& index, std::span<const EnumName> names, size_t reset)> Choice;
 
-        // An empty one shows what it is given for it, and a reset goes to its own reset value
-        std::function<bool(std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset)> Asset;
+        // An empty one shows what it is given for it, and a reset (if it is resettable) goes to its own reset value
+        std::function<bool(std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset, bool resettable)> Asset;
         std::function<bool(std::string_view label, EntityID& id)> Entity;
+
+        // Draws a list's header with its name and how many entries it has, and the entries while it is open. Returns whether
+        // any entry changed.
+        std::function<bool(std::string_view label, size_t count, const std::function<bool()>& entries)> List;
 
         // Draws one entry of a list, which has an id of its own, so that the entries' widgets don't share one
         std::function<bool(size_t index, const std::function<bool()>& draw)> Entry;
@@ -353,10 +360,10 @@ namespace crimson
 
         // An empty field shows its reset value in its place, as a list's entries show what they use, and a reset empties it
         template <typename T>
-        static bool Draw(std::string_view label, TypedAssetID<A>& value, const HintsFor<T, TypedAssetID<A>>&, const T&, const TypedAssetID<A>& reset, const FieldWidgets& widgets)
+        static bool Draw(std::string_view label, TypedAssetID<A>& value, const HintsFor<T, TypedAssetID<A>>& hints, const T&, const TypedAssetID<A>& reset, const FieldWidgets& widgets)
         {
             AssetID id = value;
-            if (!widgets.Asset(label, id, AssetType::Of<A>(), reset, AssetID{}))
+            if (!widgets.Asset(label, id, AssetType::Of<A>(), reset, AssetID{}, hints.Resettable))
                 return false;
 
             value = DatabaseOf(*widgets.Assets).As<A>(id);
@@ -439,15 +446,20 @@ namespace crimson
             std::vector<V> shown = values;
             shown.resize(entries.size());
 
-            bool changed = false;
-
-            for (size_t index = 0; index < entries.size(); ++index)
+            const bool changed = widgets.List(label, entries.size(), [&]
             {
-                changed = widgets.Entry(index, [&]
+                bool anyChanged = false;
+
+                for (size_t index = 0; index < entries.size(); ++index)
                 {
-                    return FieldTraits<V>::template Draw<T>(entries[index].Label, shown[index], hints.Element, owner, entries[index].Empty, widgets);
-                }) || changed;
-            }
+                    anyChanged = widgets.Entry(index, [&]
+                    {
+                        return FieldTraits<V>::template Draw<T>(entries[index].Label, shown[index], hints.Element, owner, entries[index].Empty, widgets);
+                    }) || anyChanged;
+                }
+
+                return anyChanged;
+            });
 
             if (changed)
                 values = std::move(shown);

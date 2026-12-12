@@ -58,6 +58,9 @@ namespace crimson::editor::ui
 
         // Takes the keyboard this frame
         bool Focus = false;
+
+        // The text can be selected and copied but not changed, and is greyed like a disabled field
+        bool ReadOnly = false;
     };
 
     // A text field for a string of any length. Returns true when the text changed.

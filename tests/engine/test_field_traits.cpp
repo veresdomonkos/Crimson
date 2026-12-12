@@ -110,6 +110,7 @@ namespace
     {
         std::vector<std::string> Seen;
         std::vector<size_t> Entries;
+        std::vector<std::string> Lists;
 
         [[nodiscard]] FieldWidgets Widgets(const AssetManager& assets)
         {
@@ -123,9 +124,10 @@ namespace
             widgets.Color = [this](std::string_view label, Color&, const Color&) { Seen.push_back("color " + std::string(label)); return false; };
             widgets.Text = [this](std::string_view label, std::string&, const std::string&) { Seen.push_back("text " + std::string(label)); return false; };
             widgets.Choice = [this](std::string_view label, size_t& index, std::span<const EnumName> names, size_t reset) { Seen.push_back("choice " + std::string(label) + " of " + std::to_string(names.size()) + " at " + std::to_string(index) + " reset " + std::to_string(reset)); return false; };
-            widgets.Asset = [this](std::string_view label, AssetID&, AssetType type, AssetID, AssetID) { Seen.push_back("asset " + std::string(label) + " " + std::string(type.Name())); return false; };
+            widgets.Asset = [this](std::string_view label, AssetID&, AssetType type, AssetID, AssetID, bool) { Seen.push_back("asset " + std::string(label) + " " + std::string(type.Name())); return false; };
             widgets.Entity = [this](std::string_view label, EntityID&) { Seen.push_back("entity " + std::string(label)); return false; };
             widgets.Entry = [this](size_t index, const std::function<bool()>& draw) { Entries.push_back(index); return draw(); };
+            widgets.List = [this](std::string_view label, size_t count, const std::function<bool()>& entries) { Lists.push_back(std::string(label) + " of " + std::to_string(count)); return entries(); };
             return widgets;
         }
     };
@@ -379,6 +381,9 @@ TEST_CASE_METHOD(Fixture, "Each value is drawn with the widget of its type, and 
     CHECK(calls.Seen[9] == "entity Owner");
 
     CHECK(calls.Entries == std::vector<size_t>{ 0 });
+
+    // The list is told its name and how many entries it has
+    CHECK(calls.Lists == std::vector<std::string>{ "Materials of 1" });
 }
 
 TEST_CASE_METHOD(Fixture, "An enum is drawn at its index, and a new choice sets it", "[field traits]")
@@ -408,7 +413,7 @@ TEST_CASE_METHOD(Fixture, "A list is sized to its entries only when something in
     CHECK_FALSE(Find(Fields, "materials").Draw(&sample, widgets));
     CHECK(sample.Materials.empty());
 
-    widgets.Asset = [&](std::string_view, AssetID& id, AssetType, AssetID, AssetID)
+    widgets.Asset = [&](std::string_view, AssetID& id, AssetType, AssetID, AssetID, bool)
     {
         id = material;
         return true;
@@ -416,4 +421,27 @@ TEST_CASE_METHOD(Fixture, "A list is sized to its entries only when something in
 
     CHECK(Find(Fields, "materials").Draw(&sample, widgets));
     CHECK(sample.Materials == std::vector{ material });
+}
+
+TEST_CASE_METHOD(Fixture, "An asset field says whether it can be reset, and a material's shader can't", "[field traits]")
+{
+    Sample sample;
+    std::vector<bool> resettable;
+
+    FieldWidgets widgets;
+    widgets.Assets = &Assets;
+    widgets.Asset = [&](std::string_view, AssetID&, AssetType, AssetID, AssetID, bool canReset)
+    {
+        resettable.push_back(canReset);
+        return false;
+    };
+
+    // Most can, going back to nothing
+    Find(Fields, "image").Draw(&sample, widgets);
+
+    const std::vector<FieldInfo> materialFields = documents::FieldsOf<Material>();
+    Material material;
+    Find(materialFields, "shader").Draw(&material, widgets);
+
+    CHECK(resettable == std::vector<bool>{ true, false });
 }

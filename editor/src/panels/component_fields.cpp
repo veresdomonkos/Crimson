@@ -172,7 +172,7 @@ namespace crimson::editor
             return true;
         };
 
-        widgets.Asset = [&context](std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset)
+        widgets.Asset = [&context](std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset, bool resettable)
         {
             ui::props::BeginRow(std::string(label).c_str());
 
@@ -180,7 +180,7 @@ namespace crimson::editor
             bool changed = AssetField("##Asset", context, type, id, empty);
             ui::props::ResetTarget();
 
-            if (ui::props::EndRow(true) && id != reset)
+            if (ui::props::EndRow(resettable) && id != reset)
             {
                 id = reset;
                 changed = true;
@@ -192,6 +192,12 @@ namespace crimson::editor
         widgets.Entity = [&context](std::string_view label, EntityID& id)
         {
             return EntityField(label, context, id, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](Entity) { return true; });
+        };
+
+        widgets.List = [](std::string_view label, size_t count, const std::function<bool()>& entries)
+        {
+            const ui::props::List list(label, count);
+            return list && entries();
         };
 
         widgets.Entry = [](size_t index, const std::function<bool()>& draw)
