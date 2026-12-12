@@ -6,6 +6,7 @@
 
 #include "crimson_editor/asset_thumbnails.hpp"
 #include "crimson_editor/panels/asset_look.hpp"
+#include "crimson_editor/panels/asset_type_registry.hpp"
 #include "crimson_editor/panels/asset_tiles.hpp"
 #include "crimson_editor/ui/editor_theme.hpp"
 #include "crimson_editor/ui/icons.hpp"
@@ -166,7 +167,7 @@ namespace crimson::editor
         m_fieldDrawn = false;
     }
 
-    void AssetPicker::Draw(const AssetDatabase& assets, AssetThumbnails& thumbnails)
+    void AssetPicker::Draw(const AssetDatabase& assets, AssetThumbnails& thumbnails, const AssetTypeRegistry& types)
     {
         EndFrame();
 
@@ -259,13 +260,13 @@ namespace crimson::editor
             Confirm();
 
         if (m_open)
-            DrawEntries(assets, thumbnails, entries, selectedIndex);
+            DrawEntries(assets, thumbnails, types, entries, selectedIndex);
 
         if (!m_open)
             popup.Close();
     }
 
-    void AssetPicker::DrawEntries(const AssetDatabase& assets, AssetThumbnails& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex)
+    void AssetPicker::DrawEntries(const AssetDatabase& assets, AssetThumbnails& thumbnails, const AssetTypeRegistry& types, const std::vector<PickerEntry>& entries, int selectedIndex)
     {
         const float width = std::round(ui::FontSize() * kBodyWidthEms);
         const float height = std::round(ui::FontSize() * kBodyHeightEms);
@@ -276,12 +277,13 @@ namespace crimson::editor
         const ui::Region region("##Entries", glm::vec2(width, height));
         const ui::TileGrid tiles(tileSize);
 
+        const EditorAssetType* type = types.Find(m_type);
+
         for (int index = 0; index < static_cast<int>(entries.size()); ++index)
         {
             const PickerEntry& entry = entries[index];
             const bool selected = index == selectedIndex;
-            const ui::Color nameColor = entry.Engine ? ui::theme::TextMuted : ui::theme::Text;
-            const char* icon = entry.Id ? AssetIcon(m_type) : nullptr; // None has none
+            const char* icon = entry.Id ? types.IconOf(m_type) : nullptr; // None has none
 
             const ui::IdScope scope(index);
             ui::Painter painter;
@@ -300,13 +302,13 @@ namespace crimson::editor
 
                 // Only pictures that are on screen get loaded
                 TextureHandle picture;
-                if (m_type.Is<Texture>() && entry.Id && ui::item::Visible())
-                    picture = thumbnails.Get(assets.As<Texture>(entry.Id));
+                if (type && type->Thumbnail && entry.Id && ui::item::Visible())
+                    picture = type->Thumbnail(thumbnails, assets, entry.Id);
 
                 if (icon)
-                    DrawAssetPicture(painter, tile.Icon, m_type, picture);
+                    DrawAssetPicture(painter, tile.Icon, icon, types.ColorOf(m_type), picture);
 
-                painter.ClippedText(tile.LabelPosition, tile.LabelWidth, entry.Name, nameColor);
+                painter.ClippedText(tile.LabelPosition, tile.LabelWidth, entry.Name, ui::theme::Text);
             }
             else
             {
@@ -335,11 +337,11 @@ namespace crimson::editor
 
                 if (icon)
                 {
-                    painter.Text(glm::vec2(x, y), AssetColor(m_type), icon);
+                    painter.Text(glm::vec2(x, y), types.ColorOf(m_type), icon);
                     x += ui::TextSize(icon).x + ui::InnerSpacing().x;
                 }
 
-                painter.Text(glm::vec2(x, y), nameColor, entry.Name);
+                painter.Text(glm::vec2(x, y), ui::theme::Text, entry.Name);
 
                 if (entry.Engine)
                 {

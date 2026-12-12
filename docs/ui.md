@@ -20,6 +20,7 @@ The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor
 - **Three type sizes and two weights**: `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
 - **One icon size** (`IconSize`, the body size). An icon is muted unless it carries meaning: a status, a kind of asset or an axis.
 - **Sliders always have a number field next to them** (`props::Slider`, or `props::SliderField` outside a props table), so a value can be typed as well as dragged.
+- **Grey means a field can't be modified**, and nothing else. A field that can be changed draws normal text, even if it holds something that is the engine's, and one that can't (a texture's size, an engine asset's settings) is greyed. A greyed text box can still be selected and copied (`props::Text`, `InputOptions::ReadOnly`).
 - **Surfaces** go back to front as `AppBackground` (the dock space, tab bars and menu bar), `PanelBackground`, `FrameBackground` (fields, buttons and component headers) and `PopupBackground` (popups, menus and notifications).
 
 ## Tokens

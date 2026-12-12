@@ -290,7 +290,7 @@ namespace crimson::editor
         // Above the panels
         m_notifications.Draw();
 
-        m_context.Picker.Draw(m_session.GetAssets().Database(), m_context.Thumbnails);
+        m_context.Picker.Draw(m_session.GetAssets().Database(), m_context.Thumbnails, m_context.AssetTypes);
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
     }

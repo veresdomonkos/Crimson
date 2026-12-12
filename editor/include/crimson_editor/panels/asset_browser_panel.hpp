@@ -49,9 +49,7 @@ namespace crimson::editor
         {
             None,
             NewFolder,
-            NewMaterial,
-            NewScene,
-            NewShader,
+            NewAsset,
             RenameAsset,
             RenameFolder,
             DeleteAsset,
@@ -70,6 +68,10 @@ namespace crimson::editor
         void DrawAssetTile(const Item& item, float tileSize);
         void DrawFolderMenu(const std::string& folder);
         void DrawBackgroundMenu();
+
+        // The entries that make a new asset of each type that can be, and a new folder. They go in the folder, if there is one,
+        // and otherwise in the one that is shown.
+        void DrawCreateItems(const std::string* folder);
         void DrawDialogs();
         void AcceptMovedAsset(const std::string& folder, ui::drag_drop::DropLook look);
 
@@ -102,5 +104,6 @@ namespace crimson::editor
         std::string m_dialogName;
         AssetID m_dialogAsset;
         std::string m_dialogFolder;
+        const EditorAssetType* m_dialogType = nullptr; // what a new asset is of, for NewAsset
     };
 }

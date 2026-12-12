@@ -14,6 +14,7 @@
 namespace crimson::editor
 {
     class AssetThumbnails;
+    class AssetTypeRegistry;
 }
 
 namespace crimson::editor
@@ -56,6 +57,9 @@ namespace crimson::editor
         [[nodiscard]] bool IsOpen() const { return m_open; }
         [[nodiscard]] bool IsOpenFor(ui::WidgetId owner) const { return m_open && m_owner == owner; }
 
+        // The field it was opened for
+        [[nodiscard]] ui::WidgetId Owner() const { return m_owner; }
+
         // Selects and applies (a click, the arrow keys)
         void Choose(AssetID id);
 
@@ -77,12 +81,12 @@ namespace crimson::editor
         void EndFrame();
 
         // Call once a frame, after the panels
-        void Draw(const AssetDatabase& assets, AssetThumbnails& thumbnails);
+        void Draw(const AssetDatabase& assets, AssetThumbnails& thumbnails, const AssetTypeRegistry& types);
     private:
         // Closes and drops a choice, as the field it was for is gone
         void Drop();
 
-        void DrawEntries(const AssetDatabase& assets, AssetThumbnails& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex);
+        void DrawEntries(const AssetDatabase& assets, AssetThumbnails& thumbnails, const AssetTypeRegistry& types, const std::vector<PickerEntry>& entries, int selectedIndex);
 
         ui::WidgetId m_owner = 0;
         AssetType m_type;

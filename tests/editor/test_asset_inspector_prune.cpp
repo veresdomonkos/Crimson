@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <crimson_editor/panels/asset_inspector.hpp>
+#include <crimson_editor/panels/material_sections.hpp>
 
 using namespace crimson;
 using crimson::editor::PruneToShader;

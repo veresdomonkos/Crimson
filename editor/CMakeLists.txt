@@ -32,17 +32,24 @@ set(EDITOR_HEADERS
     include/crimson_editor/panels/asset_field.hpp
     include/crimson_editor/panels/asset_inspector.hpp
     include/crimson_editor/panels/asset_picker.hpp
+    include/crimson_editor/panels/asset_type_registry.hpp
+    include/crimson_editor/panels/asset_view.hpp
     include/crimson_editor/panels/asset_tiles.hpp
     include/crimson_editor/panels/component_fields.hpp
     include/crimson_editor/panels/console_panel.hpp
     include/crimson_editor/panels/hierarchy_panel.hpp
     include/crimson_editor/panels/inspector_panel.hpp
+    include/crimson_editor/panels/material_sections.hpp
+    include/crimson_editor/panels/mesh_sections.hpp
     include/crimson_editor/panels/notifications.hpp
     include/crimson_editor/panels/preferences_panel.hpp
     include/crimson_editor/panels/project_settings_panel.hpp
+    include/crimson_editor/panels/scene_sections.hpp
     include/crimson_editor/panels/scene_settings_panel.hpp
     include/crimson_editor/panels/scene_viewport_panel.hpp
+    include/crimson_editor/panels/shader_sections.hpp
     include/crimson_editor/panels/stats_panel.hpp
+    include/crimson_editor/panels/texture_sections.hpp
     include/crimson_editor/panels/viewport_panel.hpp
 )
 
@@ -72,17 +79,25 @@ set(EDITOR_SOURCES
     src/panels/asset_field.cpp
     src/panels/asset_inspector.cpp
     src/panels/asset_picker.cpp
+    src/panels/asset_type_registry.cpp
+    src/panels/asset_view.cpp
     src/panels/asset_tiles.cpp
     src/panels/component_fields.cpp
     src/panels/console_panel.cpp
     src/panels/hierarchy_panel.cpp
+    src/panels/editor_asset_types.cpp
     src/panels/inspector_panel.cpp
+    src/panels/material_sections.cpp
+    src/panels/mesh_sections.cpp
     src/panels/notifications.cpp
     src/panels/preferences_panel.cpp
     src/panels/project_settings_panel.cpp
+    src/panels/scene_sections.cpp
     src/panels/scene_settings_panel.cpp
     src/panels/scene_viewport_panel.cpp
+    src/panels/shader_sections.cpp
     src/panels/stats_panel.cpp
+    src/panels/texture_sections.cpp
     src/panels/viewport_panel.cpp
 )
 

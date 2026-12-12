@@ -274,6 +274,18 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of asset can be selected", "[editor]"
 
         CHECK(Context().Session.GetSelectedAsset() == id);
     }
+
+    // Leaving an asset's view, for another kind, for nothing, and for the same kind again
+    for (const char* path : { "scenes/main.scene", "materials/floor.mat" })
+    {
+        CAPTURE(path);
+
+        Context().Session.SelectAsset(Assets().Database().FindId(path));
+        RunFrames(App);
+
+        Context().Session.SelectEntity({});
+        RunFrames(App);
+    }
 }
 
 // What it lists is checked by the ListsAsset unit test, as nothing here can click in it

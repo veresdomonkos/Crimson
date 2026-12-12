@@ -45,13 +45,6 @@ namespace crimson::editor
         return !IsInternal(info) && (showEngineContent || !info.ReadOnly);
     }
 
-    // Whether an asset is edited in another program. Scenes and materials are edited in the editor, and their JSON
-    // isn't meant to be changed by hand.
-    static bool OpensOutside(AssetType type)
-    {
-        return type.Is<Shader>() || type.Is<Texture>() || type.Is<Mesh>();
-    }
-
     void AssetBrowserPanel::Rebuild()
     {
         m_builtOnce = true;
@@ -233,13 +226,13 @@ namespace crimson::editor
     {
         const AssetDatabase& assets = m_context.Session.GetAssets().Database();
 
-        for (const AssetType type : { AssetType::Of<Material>(), AssetType::Of<Mesh>(), AssetType::Of<Shader>(), AssetType::Of<Texture>(), AssetType::Of<Scene>() })
+        for (const EditorAssetType& type : m_context.AssetTypes.Types())
         {
-            if (const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type, look))
+            if (const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type.Type, look))
                 MoveAssetToFolder(dropped, folder);
 
             if (look == ui::drag_drop::DropLook::None)
-                asset_drag::DrawDropHighlight(assets, type, ui::item::Bounds(), ui::theme::Scaled(ui::theme::Radius));
+                asset_drag::DrawDropHighlight(assets, type.Type, ui::item::Bounds(), ui::theme::Scaled(ui::theme::Radius));
         }
     }
 
@@ -390,26 +383,14 @@ namespace crimson::editor
             }
         }
 
-        // A scene opens in the editor. Shaders open in the script editor from the preferences, and textures and
-        // meshes in the program the system has for them. A material's editor is the Inspector, so it only gets selected.
+        // What opening does is the type's: a scene opens in the editor, a shader in the script editor from the preferences, and
+        // textures and meshes in the program the system has for them. A material's editor is the Inspector, so it only gets
+        // selected.
         const fs::path file = m_context.Session.GetAssets().Database().GetFilePath(item.Id);
-        const bool editedOutside = OpensOutside(item.Type);
+        const EditorAssetType* type = m_context.AssetTypes.Find(item.Type);
 
-        const auto openOutside = [&]
-        {
-            if (item.Type.Is<Shader>() && m_context.OpenCodeFile)
-                m_context.OpenCodeFile(file);
-            else
-                shell::OpenInDefaultApp(file);
-        };
-
-        if (ui::item::DoubleClicked())
-        {
-            if (const SceneID scene = m_context.Session.GetAssets().Database().As<Scene>(item.Id))
-                m_context.Session.OpenScene(scene);
-            else if (editedOutside && !file.empty())
-                openOutside();
-        }
+        if (ui::item::DoubleClicked() && type && type->Open)
+            type->Open(m_context, item.Id);
 
         ui::Tooltip(item.Path, ui::TooltipDelay::None);
 
@@ -418,14 +399,14 @@ namespace crimson::editor
 
         // Only pictures that are on screen get loaded
         TextureHandle picture;
-        if (item.Type.Is<Texture>() && ui::item::Visible())
-            picture = m_context.Thumbnails.Get(m_context.Session.GetAssets().Database().As<Texture>(item.Id));
+        if (type && type->Thumbnail && ui::item::Visible())
+            picture = type->Thumbnail(m_context.Thumbnails, m_context.Session.GetAssets().Database(), item.Id);
 
-        DrawAssetPicture(painter, tile.Icon, item.Type, picture);
+        DrawAssetPicture(painter, tile.Icon, m_context.AssetTypes.IconOf(item.Type), m_context.AssetTypes.ColorOf(item.Type), picture);
 
         const bool dirty = m_context.Session.GetAssets().IsUnsaved(item.Id);
         const std::string name = dirty ? "* " + item.Name : item.Name;
-        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, name, item.ReadOnly ? ui::theme::TextMuted : ui::theme::Text);
+        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, name, ui::theme::Text);
 
         const ui::ContextMenu menu("##AssetMenu");
         if (!menu)
@@ -439,10 +420,10 @@ namespace crimson::editor
                 ui::Tooltip("Built into the editor, so there is no file");
         };
 
-        if (editedOutside)
+        if (type && type->Open)
         {
             if (ui::MenuItem("Open", {}, onDisk))
-                openOutside();
+                type->Open(m_context, item.Id);
 
             explainIfBuiltIn();
         }
@@ -491,30 +472,7 @@ namespace crimson::editor
 
         ui::Separator();
 
-        // New things go where the folder is, so that is where the grid shows them
-        if (ui::MenuItem("New Material"))
-        {
-            m_currentFolder = folder;
-            OpenDialog(Dialog::NewMaterial, "New Material");
-        }
-
-        if (ui::MenuItem("New Scene"))
-        {
-            m_currentFolder = folder;
-            OpenDialog(Dialog::NewScene, "New Scene");
-        }
-
-        if (ui::MenuItem("New Shader"))
-        {
-            m_currentFolder = folder;
-            OpenDialog(Dialog::NewShader, "New Shader");
-        }
-
-        if (ui::MenuItem("New Folder"))
-        {
-            m_currentFolder = folder;
-            OpenDialog(Dialog::NewFolder, "New Folder");
-        }
+        DrawCreateItems(&folder);
 
         ui::Separator();
 
@@ -546,17 +504,36 @@ namespace crimson::editor
 
         ui::Separator();
 
-        if (ui::MenuItem("New Material"))
-            OpenDialog(Dialog::NewMaterial, "New Material");
+        DrawCreateItems(nullptr);
+    }
 
-        if (ui::MenuItem("New Scene"))
-            OpenDialog(Dialog::NewScene, "New Scene");
+    void AssetBrowserPanel::DrawCreateItems(const std::string* folder)
+    {
+        // New things go where the folder is, so that is where the grid shows them
+        const auto goTo = [this, folder]
+        {
+            if (folder)
+                m_currentFolder = *folder;
+        };
 
-        if (ui::MenuItem("New Shader"))
-            OpenDialog(Dialog::NewShader, "New Shader");
+        for (const EditorAssetType& type : m_context.AssetTypes.Types())
+        {
+            if (!type.Create)
+                continue;
+
+            if (ui::MenuItem("New " + type.Create->Name))
+            {
+                goTo();
+                m_dialogType = &type;
+                OpenDialog(Dialog::NewAsset, "New " + type.Create->Name);
+            }
+        }
 
         if (ui::MenuItem("New Folder"))
+        {
+            goTo();
             OpenDialog(Dialog::NewFolder, "New Folder");
+        }
     }
 
     void AssetBrowserPanel::OpenDialog(Dialog dialog, std::string name)
@@ -567,14 +544,12 @@ namespace crimson::editor
 
     void AssetBrowserPanel::DrawDialogs()
     {
-        const auto getTitle = [this]
+        const auto getTitle = [this]() -> std::string
         {
             switch (m_dialog)
             {
                 case Dialog::NewFolder:    return "New Folder";
-                case Dialog::NewMaterial:  return "New Material";
-                case Dialog::NewScene:     return "New Scene";
-                case Dialog::NewShader:    return "New Shader";
+                case Dialog::NewAsset:     return "New " + m_dialogType->Create->Name;
                 case Dialog::RenameAsset:
                 case Dialog::RenameFolder: return "Rename";
                 case Dialog::DeleteAsset:
@@ -657,30 +632,10 @@ namespace crimson::editor
                 });
                 break;
 
-            case Dialog::NewMaterial:
-                refreshAfter([this, path = JoinToCurrent(name + ".mat")]
+            case Dialog::NewAsset:
+                refreshAfter([this, make = m_dialogType->Create->Make, path = JoinToCurrent(name + m_dialogType->Create->Extension)]
                 {
-                    AssetManager& assets = m_context.Session.GetAssets();
-                    if (const AssetID id = assets.Create<Material>(path, materials::New(assets.Database())))
-                        m_context.Session.SelectAsset(id);
-                });
-                break;
-
-            case Dialog::NewScene:
-                refreshAfter([this, path = JoinToCurrent(name + ".scene")]
-                {
-                    AssetManager& assets = m_context.Session.GetAssets();
-                    const std::optional<Scene> scene = scene_files::New(assets);
-
-                    if (const AssetID id = scene ? assets.Create<Scene>(path, *scene) : SceneID{})
-                        m_context.Session.SelectAsset(id);
-                });
-                break;
-
-            case Dialog::NewShader:
-                refreshAfter([this, path = JoinToCurrent(name + ".hlsl")]
-                {
-                    if (const AssetID id = m_context.Session.GetAssets().CreateFile<Shader>(path, shaders::kNewSource))
+                    if (const AssetID id = make(m_context.Session.GetAssets(), path))
                         m_context.Session.SelectAsset(id);
                 });
                 break;

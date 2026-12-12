@@ -16,6 +16,10 @@ namespace crimson::editor
 {
     void InspectorPanel::Draw()
     {
+        // An edit of the asset left behind is finished, as nothing draws it any more
+        if (!m_context.Session.GetSelectedAsset())
+            m_assetInspector.Leave();
+
         // Each selection's fields have ids of their own, so what the asset picker chose for one can't reach another's
         if (m_context.Session.GetSelectedAsset())
         {

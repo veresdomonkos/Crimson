@@ -66,8 +66,8 @@ It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.c
 |:------|:--------------|
 | **Scene** | the scene, with a gizmo on the selection. The camera button in its toolbar looks through the selected camera. |
 | **Hierarchy** | the scene's entities. Drag to reparent, `F2` or double-click to rename, `Delete` to delete, and search at the top. |
-| **Inspector** | the selected entity or asset. Right-click any field to reset it. Pick assets with the button next to a field, or drop them on it. |
-| **Assets** | the project's files. Drag them into the scene or the Inspector, and right-click for more. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
+| **Inspector** | the selected entity or asset. Right-click any field to reset it, and fold a list by its header. Pick assets with the button next to a field, or drop them on it. Text that can't be changed, like a texture's size, is greyed but can be copied. |
+| **Assets** | the project's files. Drag them into the scene or the Inspector, and right-click for more: **Open** works for scenes, shaders, textures and meshes. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
 | **Console** | everything the engine logs |
 | **Scene Settings** | ambient light, the main camera and post-processing (exposure and tone mapping), saved with the scene |
 | **Project Settings** | settings saved with the project and shared by everyone on it, for now the main scene, the one a built game starts with. Opened from **Edit > Project Settings**. |

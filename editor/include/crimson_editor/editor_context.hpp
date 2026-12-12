@@ -11,6 +11,7 @@
 #include "crimson_editor/asset_thumbnails.hpp"
 #include "crimson_editor/project_session.hpp"
 #include "crimson_editor/panels/asset_picker.hpp"
+#include "crimson_editor/panels/asset_type_registry.hpp"
 
 namespace crimson::editor
 {
@@ -20,6 +21,9 @@ namespace crimson::editor
         // The open project's document: everything panels read and change goes through it
         ProjectSession& Session;
         AssetThumbnails& Thumbnails;
+
+        // What the editor knows about each type of asset, which everything that would switch on the type asks instead
+        const AssetTypeRegistry& AssetTypes = EditorAssetTypes();
 
         // Call after assets are gone, so nothing keeps using them
         std::function<void(std::span<const AssetID>)> OnAssetsRemoved;

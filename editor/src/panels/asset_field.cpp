@@ -5,6 +5,7 @@
 
 #include "crimson_editor/panels/asset_drag.hpp"
 #include "crimson_editor/panels/asset_look.hpp"
+#include "crimson_editor/panels/asset_type_registry.hpp"
 #include "crimson_editor/panels/asset_tiles.hpp"
 #include "crimson_editor/ui/editor_theme.hpp"
 #include "crimson_editor/ui/icons.hpp"
@@ -99,7 +100,8 @@ namespace crimson::editor
         drawIcon(nameRight, ui::icons::kPicker, ui::theme::Text);
 
         // Not for a missing one, as the empty thumbnail would be kept after the file is back
-        const TextureHandle picture = type.Is<Texture>() && info ? context.Thumbnails.Get(assets.As<Texture>(shown)) : TextureHandle{};
+        const EditorAssetType* registered = context.AssetTypes.Find(type);
+        const TextureHandle picture = registered && registered->Thumbnail && info ? registered->Thumbnail(context.Thumbnails, assets, shown) : TextureHandle{};
 
         if (picture)
         {
@@ -109,10 +111,10 @@ namespace crimson::editor
         }
         else
         {
-            drawIcon(frame.Min.x, AssetIcon(type), AssetColor(type));
+            drawIcon(frame.Min.x, context.AssetTypes.IconOf(type), context.AssetTypes.ColorOf(type));
         }
 
-        const ui::Color textColor = missing ? ui::theme::Warning : showsFallback || (info && info->ReadOnly) ? ui::theme::TextMuted : ui::theme::Text;
+        const ui::Color textColor = missing ? ui::theme::Warning : ui::theme::Text;
         const std::string text = AssetFieldText(assets, shown, type);
 
         {
