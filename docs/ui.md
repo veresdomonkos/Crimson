@@ -6,7 +6,7 @@ The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor
 
 | Editor | What the Crimson editor takes from it |
 | --- | --- |
-| **Unity 6** | Inspector rows and component headers, and a muted color for each kind of asset |
+| **Unity 6** | Inspector rows and component headers, and a color for each kind of asset |
 | **Godot 4** | A few levels of surface, the accent kept for focus and selection, and flat tabs |
 | **Blender** | Dense spacing, 1 px splitters, and regions told apart by contrast rather than by lines |
 | **JetBrains IDEs, New UI** | A 13 to 14 px body, grey hovers, an underline on the active tab, and monochrome muted icons |
@@ -31,7 +31,8 @@ The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor
 | Text | `Text`, `TextMuted`, `TextOnAccent` |
 | Accent | `Accent`, `AccentHover`, `AccentPressed`, `Selection`, `TextSelection` |
 | Status | `Success`, `Warning`, `Error`, with `TintAlpha`, `TintHoverAlpha` and `WithAlpha` for tinted controls |
-| Category | `AssetMaterial`, `AssetMesh`, `AssetShader`, `AssetTexture`, `AssetScene`, `AssetOther`, `Folder`, `FolderTab`, and `AxisX` to `AxisW` |
+| Category | `AssetOther` (what an asset type with no color of its own is drawn in: a type registers its own), `Folder`, `FolderTab`, and `AxisX` to `AxisW` |
+| Rows | `RowHover` (the band behind a row of the Inspector the pointer is over) and `ListTint` (the tint behind the entries of an open list), both a faint white, and `RowInset`, how far the band and the tint reach out from the labels |
 | Spacing | `SpaceXS` 4, `SpaceS` 8, `SpaceM` 12, `SpaceL` 16, `SpaceXL` 24 |
 | Shape | `Radius` 4, `BorderSize` 1, `AccentLineSize` 2 |
 | Type | `FontBody` 14, `FontSmall` 12, `FontHeading` 16, `IconSize` 14 |
@@ -53,7 +54,17 @@ Inter stays, in Regular and Bold, at its 18 pt optical size, the smallest that i
 - `ui::Painter` for what is drawn by hand, such as a thumbnail or a highlight. It takes only `ui::Color`s, so a panel has no ImGui types to write.
 - Nothing else: a panel includes only `crimson_editor/ui/`, whose headers hold no ImGui. [architecture.md](architecture.md#the-ui-layer) says why.
 - `ui::WithAlpha` for a status color as a tint.
-- `AssetField` for any reference to an asset, never a combo. Its picker marks the engine's assets with a `TextMuted` name and an `Engine` label, and the field has the accent border while its picker is open.
+- `AssetField` for any reference to an asset, never a combo. Its picker marks the engine's assets with an `Engine` label, and the field has the accent border while its picker is open. With `ReadOnly` it is greyed, takes no drop and has no picker, and clicking it still shows the asset.
+- `ui::props` for the Inspector's rows (`BeginTable`, `BeginRow`, `BeginList`...).
+
+
+## The Inspector
+
+- **Grey means that it can't be changed**, and nothing else is grey. A field that can be changed draws normal text, also an asset field that is empty or has an engine asset; one that can't (an engine asset's, a sub-asset's, a read-only detail) is greyed, and a read-only text can still be selected and copied.
+- **No lines.** Sections have a title and no separators; rows are told apart by a faint rounded band that follows the pointer over the whole row, the label too, and not on a row that can't be used.
+- **The label column is about 40% of the width**, kept between 5 and 14 em, and the values fill the rest.
+- **Lists fold**: the header is as high as a field row, with the arrow in the gutter so the name lines up with the other labels, and its count where the values' text starts. While it is open the entries are a step in, on a `ListTint` that has the same inset as the row bands, and one more step for each list inside it. The same space follows it as between rows.
+- **Text fields** have no length limit. An image preview fits the width and is never taller than it is wide.
 
 ## Next
 
