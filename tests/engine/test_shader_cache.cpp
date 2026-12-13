@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
 #include <crimson/asset_manager/assets/shader.hpp>
 
@@ -83,9 +84,12 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
         void Write(const fs::path& relative, std::string_view contents) const { m_temp.Write(Assets() / relative, contents); }
 
+        // As a run of the editor: opening the project compiles a shader that is new or changed, and loading it reads that
+        // from the cache
         bool Load() const
         {
-            AssetManager assets(Assets(), Cache());
+            ProjectRuntime assetsRuntime(Assets(), Cache());
+            AssetManager& assets = assetsRuntime.Assets();
             return assets.Find(assets.Load<Shader>("mine.hlsl")) != nullptr;
         }
 
@@ -148,7 +152,7 @@ TEST_CASE("A second load of the same shader is reused", "[shader cache]")
     const ImportCacheStats before = ImportCache::Stats();
     REQUIRE(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 
     const ImportCacheStats beforeSecond = ImportCache::Stats();
     REQUIRE(project.Load());
@@ -176,7 +180,7 @@ TEST_CASE("Changing the source compiles again", "[shader cache]")
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 }
 
 TEST_CASE("Changing an include in the shader's folder compiles again", "[shader cache]")
@@ -201,7 +205,7 @@ TEST_CASE("Changing an include in the shader's folder compiles again", "[shader 
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 }
 
 TEST_CASE("A project file shadowing an engine header compiles again", "[shader cache]")
@@ -216,7 +220,7 @@ TEST_CASE("A project file shadowing an engine header compiles again", "[shader c
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 }
 
 TEST_CASE("A changed engine header compiles again", "[shader cache]")
@@ -233,7 +237,7 @@ TEST_CASE("A changed engine header compiles again", "[shader cache]")
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 }
 
 TEST_CASE("An unknown annotation warns on a cache hit too", "[shader cache]")
@@ -251,15 +255,17 @@ float4 PSMain() : SV_Target { return float4(Amount, 1.0, 1.0, 1.0); }
 )");
 
     const LogCounter warnings(LogLevel::Warn, "can't be understood");
-    const ImportCacheStats before = ImportCache::Stats();
 
     REQUIRE(project.Load());
     const int afterFirst = warnings.Count();
     CHECK(afterFirst > 0);
 
+    // Only read from the cache this time
+    const ImportCacheStats beforeSecond = ImportCache::Stats();
     REQUIRE(project.Load());
-    CHECK(warnings.Count() == afterFirst * 2);
-    CHECK(Since(before).Hits == 1);
+    CHECK(warnings.Count() > afterFirst);
+    CHECK(Since(beforeSecond).Hits == 1);
+    CHECK(Since(beforeSecond).Stores == 0);
 }
 
 TEST_CASE("A failed compile isn't cached", "[shader cache]")

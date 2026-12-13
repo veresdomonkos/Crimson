@@ -3,6 +3,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson_editor/panels/asset_field.hpp>
 #include <crimson_editor/panels/asset_picker.hpp>
 
@@ -276,7 +277,8 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[asset p
     const TempFolder temp;
     temp.Write("floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    AssetManager assets(temp.Path());
+    ProjectRuntime assetsRuntime(temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     const MaterialID floor = assets.Database().Find<Material>("floor.mat");
     REQUIRE(floor);

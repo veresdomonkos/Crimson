@@ -14,12 +14,17 @@
 
 namespace crimson::editor
 {
+    class TypePlugins;
+
     // What the panels share
     struct EditorContext
     {
         // The open project's document: everything panels read and change goes through it
         ProjectSession& Session;
         AssetThumbnails& Thumbnails;
+
+        // The custom editor code of the types that have some, which everything that is drawn from a type's registration asks
+        const TypePlugins& Plugins;
 
         // Call after assets are gone, so nothing keeps using them
         std::function<void(std::span<const AssetID>)> OnAssetsRemoved;
@@ -40,7 +45,7 @@ namespace crimson::editor
         // Panels draw in the middle of a frame, when GPU resources can't change. These run right after it.
         std::vector<std::function<void()>> Deferred;
 
-        // Imports the asset again from its file, and makes the companions it didn't have. Runs after the frame (Deferred),
+        // Imports the asset again from its file, which records the sub-assets it makes. Runs after the frame (Deferred),
         // and lets go of a texture's thumbnail first, as its handle is about to stop working.
         void Reimport(AssetID id)
         {

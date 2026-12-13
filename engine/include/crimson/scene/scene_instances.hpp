@@ -5,7 +5,7 @@
 
 namespace crimson
 {
-    class ComponentRegistry;
+    class TypeRegistry;
 
     // Gives each instance in the scene that has nothing under it yet the entities of its scene, copied under it and marked
     // as instanced, with the instances in those expanded the same way. The scenes the instances use have to be loaded (Load
@@ -15,7 +15,7 @@ namespace crimson
 
     // A new instance of a scene, named after its file, and expanded. Invalid if the source uses the owner, as that would
     // be a loop.
-    Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const ComponentRegistry& components, const AssetManager& assets, SceneID owner);
+    Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const TypeRegistry& types, const AssetManager& assets, SceneID owner);
 
     // Whether a scene has an instance of another one, at any depth, or is that one. Only scenes that are loaded are looked into.
     [[nodiscard]] bool SceneUses(SceneID scene, SceneID used, const AssetManager& assets);

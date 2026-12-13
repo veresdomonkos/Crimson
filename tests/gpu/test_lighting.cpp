@@ -25,7 +25,8 @@
 
 using namespace crimson;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveDocument;
+using crimson::tests::SaveAsset;
+using crimson::tests::SaveImportSettings;
 using namespace crimson::tests;
 
 namespace
@@ -497,7 +498,7 @@ namespace
             Project.Write(name, MakeBmp(1, 1, { color }));
             Assets->Refresh();
             LoadAll(*Assets);
-            REQUIRE(SaveDocument(*Assets, Assets->Database().Find<Texture>(name), TextureSettings{ .Srgb = false }));
+            REQUIRE(SaveImportSettings(*Assets, Assets->Database().Find<Texture>(name), TextureImporter{ .Srgb = false }));
         }
 
         float RenderCenter()

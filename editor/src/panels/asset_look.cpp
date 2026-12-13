@@ -2,44 +2,36 @@
 
 #include <algorithm>
 
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/mesh.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/types/type_registry.hpp>
 
 #include "crimson_editor/ui/editor_theme.hpp"
 #include "crimson_editor/ui/icons.hpp"
 
 namespace crimson::editor
 {
-    ui::Color AssetColor(AssetType type)
+    ui::Color AssetColor(const TypeRegistry& types, AssetType type)
     {
-        if (type.Is<Material>()) return ui::theme::AssetMaterial;
-        if (type.Is<Mesh>())     return ui::theme::AssetMesh;
-        if (type.Is<Shader>())   return ui::theme::AssetShader;
-        if (type.Is<Texture>())  return ui::theme::AssetTexture;
-        if (type.Is<Scene>())    return ui::theme::AssetScene;
+        const TypeRegistration* registration = types.Find(type);
+
+        if (registration && registration->Color)
+            return { registration->Color->x, registration->Color->y, registration->Color->z, 1.0f };
 
         return ui::theme::AssetOther;
     }
 
-    const char* AssetIcon(AssetType type)
+    const char* AssetIcon(const TypeRegistry& types, AssetType type)
     {
-        if (type.Is<Mesh>())     return ui::icons::kMesh;
-        if (type.Is<Material>()) return ui::icons::kMaterial;
-        if (type.Is<Shader>())   return ui::icons::kShader;
-        if (type.Is<Texture>())  return ui::icons::kTexture;
-        if (type.Is<Scene>())    return ui::icons::kScene;
+        const TypeRegistration* registration = types.Find(type);
+        const char* icon = registration && registration->Icon ? ui::icons::Named(registration->Icon(nullptr)) : nullptr;
 
-        return ui::icons::kFile;
+        return icon ? icon : ui::icons::kFile;
     }
 
-    void DrawAssetPicture(ui::Painter& painter, const ui::Rect& icon, AssetType type, TextureHandle picture)
+    void DrawAssetPicture(ui::Painter& painter, const ui::Rect& icon, const TypeRegistry& types, AssetType type, TextureHandle picture)
     {
         if (!picture)
         {
-            painter.Icon(icon, AssetIcon(type), AssetColor(type));
+            painter.Icon(icon, AssetIcon(types, type), AssetColor(types, type));
             return;
         }
 

@@ -25,6 +25,9 @@ set(EDITOR_HEADERS
     include/crimson_editor/script_editor.hpp
     include/crimson_editor/system_shell.hpp
 
+    include/crimson_editor/inspector/inspector_view.hpp
+    include/crimson_editor/inspector/type_plugin.hpp
+
     include/crimson_editor/panels/asset_look.hpp
 
     include/crimson_editor/panels/asset_browser_panel.hpp
@@ -65,6 +68,15 @@ set(EDITOR_SOURCES
     src/scene_camera_controller.cpp
     src/script_editor.cpp
     src/system_shell.cpp
+
+    src/inspector/inspector_view.cpp
+    src/inspector/material_plugin.cpp
+    src/inspector/mesh_plugin.cpp
+    src/inspector/scene_plugin.cpp
+    src/inspector/shader_plugin.cpp
+    src/inspector/texture_plugin.cpp
+    src/inspector/type_plugins.cpp
+    src/inspector/plugins.hpp
 
     src/panels/asset_look.cpp
 

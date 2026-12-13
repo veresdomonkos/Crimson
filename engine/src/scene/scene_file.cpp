@@ -4,22 +4,22 @@
 #include <stdexcept>
 
 #include "crimson/asset_manager/assets/scene.hpp"
-#include "crimson/scene/component_registry.hpp"
+#include "crimson/types/type_registry.hpp"
 
 namespace crimson
 {
     namespace
     {
         // A registered type whose fields aren't the node's own
-        const ComponentType* FindComponentType(const ComponentRegistry& components, std::string_view id)
+        const TypeRegistration* FindComponentType(const TypeRegistry& types, std::string_view id)
         {
-            const ComponentType* type = components.Find(id);
-            return type && !type->InlineInFile ? type : nullptr;
+            const TypeRegistration* type = types.Find(id);
+            return type && type->Component && !type->Component->InlineInFile ? type : nullptr;
         }
 
         // From the object that has the type's fields: the component's, or the node's for an inline type. A value of the
         // wrong type throws, which fails the file.
-        void ReadFieldsFrom(const ComponentType& type, const nlohmann::ordered_json& j, void* component, const FieldReadContext& context)
+        void ReadFieldsFrom(const TypeRegistration& type, const nlohmann::ordered_json& j, void* component, const FieldReadContext& context)
         {
             for (const FieldInfo& field : type.Fields)
             {
@@ -27,8 +27,8 @@ namespace crimson
                     field.Read(*value, component, FieldReadContext{ context.Document, context.File, field.Key });
             }
 
-            if (type.Constrain)
-                type.Constrain(component);
+            if (type.Component->Constrain)
+                type.Component->Constrain(component);
         }
 
         void AddUnknown(Entity entity, const std::string& type, const nlohmann::ordered_json& value)
@@ -38,7 +38,7 @@ namespace crimson
 
         void ReadNode(const nlohmann::ordered_json& j, SceneEntities& entities, Entity parent, const FieldReadContext& context)
         {
-            const ComponentRegistry& components = context.Document.Components;
+            const TypeRegistry& types = context.Document.Types;
 
             const std::string name = j.value("name", std::string{});
 
@@ -51,24 +51,24 @@ namespace crimson
             entity.GetComponent<NameComponent>().Active = j.value("active", true);
 
             // The fields of the components that are part of the node, like the transform, are the node's own keys
-            for (const ComponentType& type : components.Types())
+            for (const TypeRegistration& type : types.Components())
             {
-                if (!type.InlineInFile)
+                if (!type.Component->InlineInFile)
                     continue;
 
-                if (!type.Has(entity))
-                    type.Add(entity);
+                if (!type.Component->Has(entity))
+                    type.Component->Add(entity);
 
-                ReadFieldsFrom(type, j, type.Get(entity), context);
+                ReadFieldsFrom(type, j, type.Component->Get(entity), context);
             }
 
             // Everything else is a component, by its type's id
             for (const auto& [key, value] : j.items())
             {
-                if (components.IsNodeKey(key))
+                if (types.IsNodeKey(key))
                     continue;
 
-                const ComponentType* type = FindComponentType(components, key);
+                const TypeRegistration* type = FindComponentType(types, key);
                 if (!type)
                 {
                     AddUnknown(entity, key, value);
@@ -78,10 +78,10 @@ namespace crimson
                 if (!value.is_object())
                     throw std::runtime_error(std::format("'{}' isn't an object", key));
 
-                if (!type->Has(entity))
-                    type->Add(entity);
+                if (!type->Component->Has(entity))
+                    type->Component->Add(entity);
 
-                ReadFieldsFrom(*type, value, type->Get(entity), context);
+                ReadFieldsFrom(*type, value, type->Component->Get(entity), context);
             }
 
             if (const auto instance = j.find("instance"); instance != j.end())
@@ -103,7 +103,7 @@ namespace crimson
         }
 
         // Adds the object's fields to the node, each under its key, which for an inline type is the node's own
-        void WriteFieldsTo(const ComponentType& type, const void* component, const DocumentContext& context, nlohmann::ordered_json& j)
+        void WriteFieldsTo(const TypeRegistration& type, const void* component, const DocumentContext& context, nlohmann::ordered_json& j)
         {
             for (const FieldInfo& field : type.Fields)
             {
@@ -126,23 +126,23 @@ namespace crimson
             j["name"] = name.Name;
             j["active"] = name.Active;
 
-            for (const ComponentType& type : context.Components.Types())
+            for (const TypeRegistration& type : context.Types.Components())
             {
-                if (!type.InlineInFile)
+                if (!type.Component->InlineInFile)
                     continue;
 
-                if (const void* component = type.Peek(registry, handle))
+                if (const void* component = type.Component->Peek(registry, handle))
                     WriteFieldsTo(type, component, context, j);
             }
 
             if (!instance)
             {
-                for (const ComponentType& type : context.Components.Types())
+                for (const TypeRegistration& type : context.Types.Components())
                 {
-                    if (type.InlineInFile)
+                    if (type.Component->InlineInFile)
                         continue;
 
-                    if (const void* component = type.Peek(registry, handle))
+                    if (const void* component = type.Component->Peek(registry, handle))
                     {
                         nlohmann::ordered_json object = nlohmann::ordered_json::object();
                         WriteFieldsTo(type, component, context, object);
@@ -187,15 +187,15 @@ namespace crimson
             bool visited = false;
 
             // The asset fields of the components that are registered. Those of the others can't be told from other values.
-            for (const ComponentType& type : context.Components.Types())
+            for (const TypeRegistration& type : context.Types.Components())
             {
-                if (type.InlineInFile)
+                if (type.Component->InlineInFile)
                     visited = documents::WalkReferences(node, type.Fields, context, visit) || visited;
             }
 
             for (auto& [key, component] : node.items())
             {
-                const ComponentType* type = context.Components.IsNodeKey(key) ? nullptr : FindComponentType(context.Components, key);
+                const TypeRegistration* type = context.Types.IsNodeKey(key) ? nullptr : FindComponentType(context.Types, key);
                 if (type && component.is_object())
                     visited = documents::WalkReferences(component, type->Fields, context, visit) || visited;
             }
@@ -294,9 +294,9 @@ namespace crimson
 
         for (const entt::entity handle : registry.view<NameComponent>(entt::exclude<InstancedComponent>))
         {
-            for (const ComponentType& type : context.Components.Types())
+            for (const TypeRegistration& type : context.Types.Components())
             {
-                if (const void* component = type.Peek(registry, handle))
+                if (const void* component = type.Component->Peek(registry, handle))
                 {
                     for (const FieldInfo& field : type.Fields)
                         field.ForEachReference(component, context, visit);

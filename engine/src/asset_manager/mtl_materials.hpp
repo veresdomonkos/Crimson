@@ -14,7 +14,7 @@
 
 namespace crimson
 {
-    class AssetManager;
+    class AssetDatabase;
 
     // What gives the text of a file, or nothing if it isn't there
     using MtlFileReader = std::function<std::optional<std::string>(const std::filesystem::path&)>;
@@ -33,16 +33,7 @@ namespace crimson
         MtlFileReader m_reader;
     };
 
-    // The materials in the .mtl files an .obj names, without reading its geometry, which can take seconds
-    [[nodiscard]] std::vector<tinyobj::material_t> ReadMtlMaterials(const std::filesystem::path& objFile);
-
-    struct MtlMaterial
-    {
-        Material Data;
-        std::vector<TextureID> DataTextures; // the textures it uses that hold values rather than colors, which need sRGB off
-    };
-
     // An .mtl material as one on the default lit shader. Its texture paths are relative to meshFolder, the asset folder of
     // the .obj with a slash at the end, or empty at the top. One that isn't there is logged and left out.
-    [[nodiscard]] MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetManager& assets);
+    [[nodiscard]] Material MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, const AssetDatabase& assets);
 }

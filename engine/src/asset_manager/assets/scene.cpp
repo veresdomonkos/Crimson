@@ -4,18 +4,37 @@
 
 #include "crimson/asset_manager/asset_manager.hpp"
 #include "crimson/asset_manager/field_builder.hpp"
+#include "crimson/asset_manager/import_source.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/scene/component_registry.hpp"
+#include "crimson/types/type_builder.hpp"
 #include "crimson/scene/scene_file.hpp"
+
+#include "types/native_types.hpp"
 
 namespace crimson
 {
     constexpr std::string_view kNewSceneTemplate = "engine/scenes/internal/SC_NewScene.scene";
 
-    void AssetTraits<Scene>::Fields(FieldBuilder<Scene>& fields)
+    // Refuses one saved by a newer version, for a file that can't be read to be left alone rather than saved over
+    static bool CheckScene(Scene& scene, ImportSource& source)
     {
-        fields.Field("version", "Version", &Scene::Version)
+        if (scene.Version < 1 || scene.Version > scene_files::kVersion)
+        {
+            LOG_ERROR("[Scene] '{}' has version {}, and this editor reads up to {}", source.Info().Path, scene.Version, scene_files::kVersion);
+            return false;
+        }
+
+        return true;
+    }
+
+    void RegisterSceneTypes(TypeRegistry& types)
+    {
+        types.Register<Scene>("Scene", "Scene")
+            .Asset({ ".scene" })
+            .Icon("clapperboard")
+            .Color({ 0.70f, 0.50f, 0.36f })
+            .Field("version", "Version", &Scene::Version)
             .In(&Scene::Settings, [](FieldBuilder<SceneSettings>& settings)
             {
                 settings.Field("environment.ambient", "Ambient", &SceneSettings::Ambient)
@@ -27,18 +46,9 @@ namespace crimson
                     })
                     .Field("mainCamera", "Main Camera", &SceneSettings::MainCamera);
             })
-            .Field("entities", "Entities", &Scene::m_entities);
-    }
-
-    std::optional<Scene> AssetTraits<Scene>::Import(Scene document, ImportSource& source)
-    {
-        if (document.Version < 1 || document.Version > scene_files::kVersion)
-        {
-            LOG_ERROR("[Scene] '{}' has version {}, and this editor reads up to {}", source.Info().Path, document.Version, scene_files::kVersion);
-            return std::nullopt;
-        }
-
-        return std::optional<Scene>(std::move(document));
+            .Field("entities", "Entities", &Scene::m_entities)
+            .Check(CheckScene)
+            .Creatable(scene_files::New);
     }
 
     namespace scene_files
@@ -64,7 +74,7 @@ namespace crimson
             const EmbeddedFile* embedded = id ? assets.Database().GetEmbedded(id) : nullptr;
 
             std::optional<std::string> text = embedded ? std::optional(std::string(embedded->Text())) : ReadFile(assets.Database().GetFilePath(id));
-            std::optional<Scene> scene = text ? assets.ParseDocument<Scene>(*text, kNewSceneTemplate) : std::nullopt;
+            std::optional<Scene> scene = text ? assets.ParseAsset<Scene>(*text, kNewSceneTemplate) : std::nullopt;
 
             if (!scene)
             {

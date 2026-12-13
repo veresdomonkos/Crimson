@@ -9,6 +9,7 @@
 #include <crimson/asset_manager/field_builder.hpp>
 #include <crimson/project/project.hpp>
 
+#include "crimson_editor/inspector/type_plugin.hpp"
 #include "crimson_editor/panels/component_fields.hpp"
 #include "crimson_editor/project_session.hpp"
 #include "crimson_editor/recent_projects.hpp"
@@ -87,7 +88,8 @@ namespace
         ProjectSession Session{ Created, Recents, [] { return false; } };
         crimson::tests::FakeGpuResourceManager Gpu;
         AssetThumbnails Thumbnails{ Session.GetAssets(), Gpu };
-        EditorContext Context{ .Session = Session, .Thumbnails = Thumbnails };
+        TypePlugins Plugins = MakeTypePlugins();
+        EditorContext Context{ .Session = Session, .Thumbnails = Thumbnails, .Plugins = Plugins };
 
         std::vector<FieldInfo> Fields;
         Settings Target;

@@ -33,6 +33,8 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kSuccess = "\xEE\x88\xA6"; // circle-check, U+E226
     inline constexpr const char* kInfo = "\xEE\x83\xB9"; // info, U+E0F9
     inline constexpr const char* kPicker = "\xEE\x8D\x85"; // circle-dot, U+E345
+    inline constexpr const char* kChevronRight = "\xEE\x81\xAF"; // chevron-right, U+E06F
+    inline constexpr const char* kChevronDown = "\xEE\x81\xAD"; // chevron-down, U+E06D
 
     // An icon by its Lucide name, which is how a component registers its own. Null for a name that isn't here.
     inline const char* Named(std::string_view name)
@@ -50,7 +52,8 @@ namespace crimson::editor::ui::icons
             { "cone", kSpotLight }, { "video", kCamera }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
             { "scaling", kScale }, { "axis-3d", kLocalSpace }, { "globe", kWorldSpace }, { "move-3d", kTransform },
             { "search", kSearch }, { "circle-alert", kError }, { "triangle-alert", kWarning },
-            { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker },
+            { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight },
+            { "chevron-down", kChevronDown },
         };
 
         for (const Entry& entry : kEntries)

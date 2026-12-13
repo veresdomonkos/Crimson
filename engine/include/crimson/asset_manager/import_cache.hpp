@@ -27,6 +27,7 @@ namespace crimson
     {
         std::string Bytes; // what the importer stored
         std::vector<std::filesystem::path> Files; // the File dependencies that exist, absolute, which ImportSource records as dependencies
+        std::vector<ImportDependency> Dependencies; // all of them, with File paths absolute, for an import to pass on as what it read
     };
 
     struct ImportCacheStats
@@ -54,11 +55,19 @@ namespace crimson
         // Memory, and the folder if there is one, written atomically. A failed write is only a warning.
         void Store(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies, std::string_view bytes);
 
+        // The same for a stamp, an entry without bytes that only says an import ran with those files, which isn't counted
+        // in Stats, as those are of what importers made
+        [[nodiscard]] std::optional<ImportCacheHit> FindStamp(std::string_view kind, uint64_t key) const;
+        void StoreStamp(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies);
+
         static ImportCache& Engine(); // the engine's own assets: no root, memory only until SetFolder
         static ImportCacheStats Stats(); // for the whole process
         static void ForgetMemory(); // as a new process would start
 
     private:
+        [[nodiscard]] std::optional<ImportCacheHit> Lookup(std::string_view kind, uint64_t key, bool counted) const;
+        void Keep(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies, std::string_view bytes, bool counted);
+
         std::filesystem::path m_folder;
         std::filesystem::path m_root;
     };

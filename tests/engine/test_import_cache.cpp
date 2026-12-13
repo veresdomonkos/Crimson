@@ -10,7 +10,9 @@
 #include <string_view>
 #include <vector>
 
-#include <crimson/asset_manager/asset_traits.hpp>
+#include <crimson/asset_manager/asset_database.hpp>
+#include <crimson/asset_manager/import_source.hpp>
+#include <crimson/types/type_registry.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
 #include <crimson/asset_manager/assets/texture.hpp>
 
@@ -352,18 +354,21 @@ TEST_CASE("An import caches through the import source", "[import cache]")
     ImportCache cache(temp.Path() / "cache", temp.Path());
     CountingImport import;
 
+    TypeRegistry types;
+    const AssetDatabase database(types, temp.Path());
+
     AssetInfo info;
     info.Type = AssetType::Of<Texture>();
     info.Path = "thing.fake";
 
     const auto run = [&]
     {
-        ImportSource source(info, file, nullptr, cache);
+        ImportSource source(info, file, nullptr, cache, database);
         const auto contents = import.Run(source);
         CHECK(contents);
 
         // What it read besides its own file, for the manager to watch
-        CHECK(source.TakeFiles() == std::vector{ sibling });
+        CHECK(source.OtherFiles() == std::vector{ sibling });
     };
 
     run();

@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -8,12 +9,16 @@
 #include <glm/vec2.hpp>
 
 #include <crimson/asset_manager/asset_database.hpp>
+#include <crimson/renderer/resource_handles.hpp>
 
 #include "crimson_editor/ui/types.hpp"
 
 namespace crimson::editor
 {
     class AssetThumbnails;
+
+    // The picture an asset is shown as, or none for its icon
+    using ThumbnailFunction = std::function<TextureHandle(const AssetInfo&)>;
 }
 
 namespace crimson::editor
@@ -77,12 +82,12 @@ namespace crimson::editor
         void EndFrame();
 
         // Call once a frame, after the panels
-        void Draw(const AssetDatabase& assets, AssetThumbnails& thumbnails);
+        void Draw(const AssetDatabase& assets, const ThumbnailFunction& thumbnails);
     private:
         // Closes and drops a choice, as the field it was for is gone
         void Drop();
 
-        void DrawEntries(const AssetDatabase& assets, AssetThumbnails& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex);
+        void DrawEntries(const AssetDatabase& assets, const ThumbnailFunction& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex);
 
         ui::WidgetId m_owner = 0;
         AssetType m_type;

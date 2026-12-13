@@ -63,7 +63,15 @@ namespace crimson::tests
 
     // A project's assets, and their GPU copies on the backend, which a test draws with. What it gives is synced first, as a
     // frame would, so it is the assets as they are now.
-    class ProjectAssets : public AssetManager
+    // The engine's own types, made before the manager that is made from them
+    struct NativeTypes
+    {
+        NativeTypes() { RegisterNativeTypes(Types); }
+
+        TypeRegistry Types;
+    };
+
+    class ProjectAssets : private NativeTypes, public AssetManager
     {
     public:
         explicit ProjectAssets(const std::filesystem::path& root);

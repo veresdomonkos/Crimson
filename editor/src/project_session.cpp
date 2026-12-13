@@ -7,7 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include <crimson/asset_manager/field_builder.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/scene/scene_instances.hpp>
 
@@ -27,7 +26,7 @@ namespace crimson::editor
     {
         size_t missing = 0;
 
-        for (const FieldInfo& field : documents::FieldsOf<Scene>())
+        for (const FieldInfo& field : assets.Types().Find<Scene>()->Fields)
             field.ForEachReference(&scene, assets.Context(), [&](AssetID id) { missing += assets.Database().IsMissing(id); });
 
         return missing;
@@ -38,17 +37,17 @@ namespace crimson::editor
           m_recents(recents),
           m_isEditing(std::move(isEditing)),
           m_recovery(m_project.DataDir() / "recovery"),
-          m_assets(m_project.AssetsDir(), m_project.DataDir() / "cache"),
-          m_assetEdits(m_assets),
-          m_sceneEdits(m_assets)
+          m_runtime(m_project.AssetsDir(), m_project.DataDir() / "cache"),
+          m_assetEdits(m_runtime.Assets()),
+          m_sceneEdits(m_runtime.Assets())
     {
         // In the order the sources are collected from, which is the order a step's changes are redone in
         m_history.AddSource(m_sceneEdits);
         m_history.AddSource(m_assetEdits);
 
         // What is drawn instead of a material that is empty or missing
-        m_assets.Load(engine_materials::Default(m_assets.Database()));
-        m_assets.Load(engine_materials::Missing(m_assets.Database()));
+        m_runtime.Assets().Load(engine_materials::Default(m_runtime.Assets().Database()));
+        m_runtime.Assets().Load(engine_materials::Missing(m_runtime.Assets().Database()));
 
         LoadScene(ChooseScene(m_recents.GetLastScene(m_project.Root())));
 
@@ -68,8 +67,8 @@ namespace crimson::editor
 
     void ProjectSession::ReadProjectSettings()
     {
-        m_seenAssetsVersion = m_assets.Database().Version();
-        m_projectSettings = project_settings::Read(m_project.GetSettings(), m_assets.Database());
+        m_seenAssetsVersion = m_runtime.Assets().Database().Version();
+        m_projectSettings = project_settings::Read(m_project.GetSettings(), m_runtime.Assets().Database());
 
         // A moved asset has a new path, and a stale id or a path-only reference is written as it was found
         SaveProjectSettings();
@@ -77,7 +76,7 @@ namespace crimson::editor
 
     bool ProjectSession::SaveProjectSettings()
     {
-        nlohmann::ordered_json written = project_settings::Write(m_projectSettings, m_assets.Database());
+        nlohmann::ordered_json written = project_settings::Write(m_projectSettings, m_runtime.Assets().Database());
         if (written == m_project.GetSettings())
             return true;
 
@@ -101,32 +100,32 @@ namespace crimson::editor
 
         // To be shown, which is what selecting it is for
         if (asset)
-            m_assets.Load(asset);
+            m_runtime.Assets().Load(asset);
     }
 
     bool ProjectSession::Commit()
     {
         // What is unsaved and has no position yet was as saved where it is now, before the edit that this step holds
-        for (const AssetID id : m_assets.Unsaved())
+        for (const AssetID id : m_runtime.Assets().Unsaved())
             m_savedAt.try_emplace(id, m_history.Position());
 
         const bool committed = m_history.Commit();
 
         // What the step made the scene refer to
         if (committed)
-            m_assets.Load(m_sceneAsset);
+            m_runtime.Assets().Load(m_sceneAsset);
 
         return committed;
     }
 
     void ProjectSession::Update(float deltaTime)
     {
-        if (m_assets.Database().Version() != m_seenAssetsVersion)
+        if (m_runtime.Assets().Database().Version() != m_seenAssetsVersion)
         {
             ReadProjectSettings();
 
             // What came back, like an asset the scene used that was missing
-            m_assets.Load(m_sceneAsset);
+            m_runtime.Assets().Load(m_sceneAsset);
         }
 
         // Between frames, as loading a scene and restoring a copy change what is drawn
@@ -225,18 +224,18 @@ namespace crimson::editor
 
     SceneID ProjectSession::ChooseScene(AssetID preferred)
     {
-        if (const SceneID scene = m_assets.Database().As<Scene>(preferred))
+        if (const SceneID scene = m_runtime.Assets().Database().As<Scene>(preferred))
             return scene;
 
         // Not the engine's template, which is listed too
-        const std::vector<const AssetInfo*> scenes = m_assets.Database().List(AssetType::Of<Scene>());
+        const std::vector<const AssetInfo*> scenes = m_runtime.Assets().Database().List(AssetType::Of<Scene>());
         const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return !scene->ReadOnly; });
 
         if (first != scenes.end())
-            return m_assets.Database().As<Scene>((*first)->Id);
+            return m_runtime.Assets().Database().As<Scene>((*first)->Id);
 
-        const std::optional<Scene> created = scene_files::New(m_assets);
-        return created ? m_assets.Create<Scene>("scenes/main.scene", *created) : SceneID{};
+        const std::optional<Scene> created = scene_files::New(m_runtime.Assets());
+        return created ? m_runtime.Assets().Create<Scene>("scenes/main.scene", *created) : SceneID{};
     }
 
     void ProjectSession::OpenScene(SceneID id)
@@ -256,12 +255,12 @@ namespace crimson::editor
         m_savedAt.clear();
 
         // What is unsaved still is, but when it was as saved is gone with the steps
-        for (const AssetID unsaved : m_assets.Unsaved())
+        for (const AssetID unsaved : m_runtime.Assets().Unsaved())
             m_savedAt[unsaved] = kUnknownPosition;
 
         // What the instances use is loaded with the scene. They show it as it is now, which can have changed since the
         // scene was expanded.
-        m_assets.Load(id);
+        m_runtime.Assets().Load(id);
 
         std::vector<Entity> instances;
 
@@ -271,12 +270,12 @@ namespace crimson::editor
         for (const Entity instance : instances)
             EmptySceneInstance(instance, scene);
 
-        ExpandSceneInstances(scene, m_assets, id);
+        ExpandSceneInstances(scene, m_runtime.Assets(), id);
 
         m_scene = &scene;
         m_sceneEdits.SetScene(scene, id);
         m_savedAt[id] = matchesFile ? m_history.Position() : kUnknownPosition;
-        m_missingAssets = CountMissing(scene, m_assets);
+        m_missingAssets = CountMissing(scene, m_runtime.Assets());
     }
 
     void ProjectSession::LoadScene(SceneID id)
@@ -285,7 +284,7 @@ namespace crimson::editor
         m_recoveryAt.reset();
         m_offeredRecovery.reset();
 
-        if (!id || !m_assets.Load(id))
+        if (!id || !m_runtime.Assets().Load(id))
         {
             m_selected = {};
             m_scene = &m_emptyScene;
@@ -296,11 +295,11 @@ namespace crimson::editor
         }
 
         // The scene is the manager's and is changed in place, which edits mark it as, so it is taken as one that wasn't
-        const bool wasUnsaved = m_assets.IsUnsaved(id);
-        Scene& scene = m_assets.Edit(id);
+        const bool wasUnsaved = m_runtime.Assets().IsUnsaved(id);
+        Scene& scene = m_runtime.Assets().Edit(id);
 
         if (!wasUnsaved)
-            m_assets.MarkSaved(id);
+            m_runtime.Assets().MarkSaved(id);
 
         ShowScene(scene, id, !wasUnsaved);
         m_sceneAsset = id;
@@ -319,7 +318,7 @@ namespace crimson::editor
             return;
 
         std::error_code error;
-        const std::filesystem::file_time_type saved = std::filesystem::last_write_time(m_assets.Database().GetFilePath(id), error);
+        const std::filesystem::file_time_type saved = std::filesystem::last_write_time(m_runtime.Assets().Database().GetFilePath(id), error);
 
         // A copy older than the file has nothing the file doesn't, as saving removes it. One with the same time is kept, as
         // some file systems only keep whole seconds, which a copy written right after the file shares.
@@ -350,7 +349,7 @@ namespace crimson::editor
 
         if (m_recoveryAt != position)
         {
-            m_recovery.Write(RecoveryName(m_sceneAsset), m_assets.WriteDocument<Scene>(*m_scene));
+            m_recovery.Write(RecoveryName(m_sceneAsset), m_runtime.Assets().WriteAsset<Scene>(*m_scene));
             m_recoveryAt = position;
         }
     }
@@ -377,12 +376,12 @@ namespace crimson::editor
 
         const SceneID id = m_sceneAsset;
         const std::string name = RecoveryName(id);
-        const AssetInfo* info = m_assets.Database().GetInfo(id);
+        const AssetInfo* info = m_runtime.Assets().Database().GetInfo(id);
 
         const std::optional<std::string> text = m_recovery.Read(name);
         std::optional<Scene> restored;
         if (text && info)
-            restored = m_assets.ParseDocument<Scene>(*text, info->Path);
+            restored = m_runtime.Assets().ParseAsset<Scene>(*text, info->Path);
 
         if (!restored)
         {
@@ -393,7 +392,7 @@ namespace crimson::editor
         }
 
         // In the scene's place, which makes what was restored an unsaved change of the scene that is saved
-        Scene& scene = m_assets.Edit(id);
+        Scene& scene = m_runtime.Assets().Edit(id);
         scene = std::move(*restored);
 
         ShowScene(scene, id, false);
@@ -459,11 +458,11 @@ namespace crimson::editor
         for (const auto& [id, position] : m_savedAt)
         {
             if (position == m_history.Position())
-                m_assets.MarkSaved(id);
+                m_runtime.Assets().MarkSaved(id);
         }
 
         // What an undone or redone step refers to
-        m_assets.Load(m_sceneAsset);
+        m_runtime.Assets().Load(m_sceneAsset);
 
         RecordWatched();
     }
@@ -472,7 +471,7 @@ namespace crimson::editor
     {
         Commit();
 
-        if (!m_assets.Save(id))
+        if (!m_runtime.Assets().Save(id))
             return false;
 
         m_savedAt[id] = m_history.Position();
@@ -493,7 +492,7 @@ namespace crimson::editor
 
         bool saved = true;
 
-        for (const AssetID id : m_assets.Unsaved())
+        for (const AssetID id : m_runtime.Assets().Unsaved())
             saved = Save(id) && saved;
 
         return saved;
@@ -525,7 +524,7 @@ namespace crimson::editor
         // What was just edited counts
         Commit();
 
-        if (!m_assets.HasUnsaved())
+        if (!m_runtime.Assets().HasUnsaved())
         {
             proceed();
             return;
@@ -547,10 +546,10 @@ namespace crimson::editor
 
     void ProjectSession::DiscardAllAndClose()
     {
-        const std::vector<AssetID> unsaved = m_assets.Unsaved();
+        const std::vector<AssetID> unsaved = m_runtime.Assets().Unsaved();
 
         for (const AssetID id : unsaved)
-            m_assets.Revert(id);
+            m_runtime.Assets().Revert(id);
 
         AssetsReimported(unsaved);
 

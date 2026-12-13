@@ -60,7 +60,8 @@ namespace crimson::editor
           m_gpuAssets(m_session.GetAssets(), GpuResources()),
           m_assetThumbnails(std::make_unique<AssetThumbnails>(m_session.GetAssets(), GpuResources())),
           m_sceneView(m_camera, static_cast<float>(kMainTargetWidth) / kMainTargetHeight),
-          m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails,
+          m_plugins(MakeTypePlugins()),
+          m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails, .Plugins = m_plugins,
                      .OnAssetsRemoved = [this](std::span<const AssetID> removed)
                      {
                          // The camera may be in the scene that goes
@@ -290,7 +291,7 @@ namespace crimson::editor
         // Above the panels
         m_notifications.Draw();
 
-        m_context.Picker.Draw(m_session.GetAssets().Database(), m_context.Thumbnails);
+        m_context.Picker.Draw(m_session.GetAssets().Database(), [this](const AssetInfo& info) { return m_plugins.Thumbnail(info, m_context); });
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
     }

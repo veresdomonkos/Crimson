@@ -10,7 +10,9 @@
 #include <nlohmann/json.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/asset_manager/assets/mesh.hpp>
 #include <crimson/asset_manager/assets/texture.hpp>
 #include <crimson/asset_manager/field_builder.hpp>
 #include <crimson/renderer/light.hpp>
@@ -91,7 +93,8 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        AssetManager Assets{ Temp.Path() };
+        ProjectRuntime Runtime{ Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
         std::vector<FieldInfo> Fields = SampleFields();
 
         [[nodiscard]] nlohmann::ordered_json Write(const Sample& sample) const
@@ -123,7 +126,8 @@ namespace
             widgets.Color = [this](std::string_view label, Color&, const Color&) { Seen.push_back("color " + std::string(label)); return false; };
             widgets.Text = [this](std::string_view label, std::string&, const std::string&) { Seen.push_back("text " + std::string(label)); return false; };
             widgets.Choice = [this](std::string_view label, size_t& index, std::span<const EnumName> names, size_t reset) { Seen.push_back("choice " + std::string(label) + " of " + std::to_string(names.size()) + " at " + std::to_string(index) + " reset " + std::to_string(reset)); return false; };
-            widgets.Asset = [this](std::string_view label, AssetID&, AssetType type, AssetID, AssetID) { Seen.push_back("asset " + std::string(label) + " " + std::string(type.Name())); return false; };
+            widgets.Asset = [this, &assets](std::string_view label, AssetID&, AssetType type, AssetID, AssetID, bool) { Seen.push_back("asset " + std::string(label) + " " + std::string(assets.Types().NameOf(type))); return false; };
+            widgets.List = [this](std::string_view label, size_t count, const std::function<bool()>& entries) { Seen.push_back("list " + std::string(label) + " of " + std::to_string(count)); return entries(); };
             widgets.Entity = [this](std::string_view label, EntityID&) { Seen.push_back("entity " + std::string(label)); return false; };
             widgets.Entry = [this](size_t index, const std::function<bool()>& draw) { Entries.push_back(index); return draw(); };
             return widgets;
@@ -280,7 +284,7 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
 
     CHECK_FALSE(documents::WalkReferences(file, Fields, Assets.Context(), [&](nlohmann::ordered_json&, AssetType type, std::string_view place)
     {
-        visits.emplace_back(std::string(type.Name()), std::string(place));
+        visits.emplace_back(std::string(Assets.Types().NameOf(type)), std::string(place));
         return false;
     }));
 
@@ -293,7 +297,8 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
 TEST_CASE("The walk goes into the fields of a member struct, and its keys can be nested", "[field traits]")
 {
     const TempFolder temp;
-    AssetManager assets(temp.Path());
+    ProjectRuntime assetsRuntime(temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     std::vector<FieldInfo> fields;
     FieldBuilder<Wrapper> builder(fields);
@@ -366,7 +371,7 @@ TEST_CASE_METHOD(Fixture, "Each value is drawn with the widget of its type, and 
     CHECK_FALSE(Find(Fields, "textures").Draw(&sample, widgets));
     CHECK_FALSE(Find(Fields, "values").Draw(&sample, widgets));
 
-    REQUIRE(calls.Seen.size() == 10);
+    REQUIRE(calls.Seen.size() == 11);
     CHECK(calls.Seen[0] == "checkbox Flag reset off");
     CHECK(calls.Seen[1] == "int Count speed 1 max 9 reset 0");
     CHECK(calls.Seen[2] == "float Amount");
@@ -375,8 +380,9 @@ TEST_CASE_METHOD(Fixture, "Each value is drawn with the widget of its type, and 
     CHECK(calls.Seen[5] == "color Tint");
     CHECK(calls.Seen[6] == "choice Kind of 3 at 1 reset 1");
     CHECK(calls.Seen[7] == "asset Image Texture");
-    CHECK(calls.Seen[8] == "asset Slot 0 Material");
-    CHECK(calls.Seen[9] == "entity Owner");
+    CHECK(calls.Seen[8] == "list Materials of 1");
+    CHECK(calls.Seen[9] == "asset Slot 0 Material");
+    CHECK(calls.Seen[10] == "entity Owner");
 
     CHECK(calls.Entries == std::vector<size_t>{ 0 });
 }
@@ -408,7 +414,7 @@ TEST_CASE_METHOD(Fixture, "A list is sized to its entries only when something in
     CHECK_FALSE(Find(Fields, "materials").Draw(&sample, widgets));
     CHECK(sample.Materials.empty());
 
-    widgets.Asset = [&](std::string_view, AssetID& id, AssetType, AssetID, AssetID)
+    widgets.Asset = [&](std::string_view, AssetID& id, AssetType, AssetID, AssetID, bool)
     {
         id = material;
         return true;
@@ -416,4 +422,94 @@ TEST_CASE_METHOD(Fixture, "A list is sized to its entries only when something in
 
     CHECK(Find(Fields, "materials").Draw(&sample, widgets));
     CHECK(sample.Materials == std::vector{ material });
+}
+
+namespace
+{
+    struct Remapping
+    {
+        SubAssetRemap<Material> Remap;
+        std::map<std::string, MaterialID> Plain;
+    };
+}
+
+TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references, and visits them", "[field traits]")
+{
+    std::vector<FieldInfo> fields;
+    FieldBuilder<Remapping>(fields)
+        .Field("replaced", "Remap", &Remapping::Remap)
+        .Field("plain", "Plain", &Remapping::Plain);
+
+    const MaterialID material = Assets.Database().Find<Material>("engine/materials/M_Default.mat");
+
+    Remapping remapping;
+    remapping.Remap.Assets = { { "stone", material } };
+    remapping.Plain = remapping.Remap.Assets;
+
+    const nlohmann::ordered_json written = documents::WriteFields(fields, &remapping, Assets.Context());
+    CHECK(written.at("replaced") == written.at("plain"));
+
+    Remapping read;
+    REQUIRE(documents::ReadFields(fields, written, &read, Assets.Context(), "test"));
+    CHECK(read.Remap == remapping.Remap);
+
+    std::vector<AssetID> visited;
+    Find(fields, "replaced").ForEachReference(&remapping, Assets.Context(), [&](AssetID id) { visited.push_back(id); });
+    CHECK(visited == std::vector{ AssetID(material) });
+}
+
+TEST_CASE("A remap draws a row for each output of its type that the owner's import made", "[field traits]")
+{
+    const TempFolder temp;
+    temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 3\n");
+    temp.Write("model.mtl", "newmtl stone\nKd 1 1 1\n\nnewmtl wood\nKd 1 0 0\n");
+    temp.Write("own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+
+    ProjectRuntime runtime(temp.Path());
+    const AssetManager& assets = runtime.Assets();
+    const AssetID mesh = assets.Database().FindId("model.obj");
+    const MaterialID own = assets.Database().Find<Material>("own.mat");
+    const FieldInfo& field = Find(runtime.Types().Find<MeshImporter>()->Fields, "materials");
+
+    MeshImporter settings;
+    Calls calls;
+    FieldWidgets widgets = calls.Widgets(assets);
+
+    // Without an owner, there is nothing to make rows of
+    CHECK_FALSE(field.Draw(&settings, widgets));
+    CHECK(calls.Seen.empty());
+
+    widgets.Owner = mesh;
+    CHECK_FALSE(field.Draw(&settings, widgets));
+    CHECK(calls.Seen == std::vector<std::string>{ "list Materials of 2", "asset stone Material", "asset wood Material" });
+
+    SECTION("Picking another material replaces the output")
+    {
+        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID, bool)
+        {
+            if (label == "wood")
+                id = own;
+
+            return label == "wood";
+        };
+
+        CHECK(field.Draw(&settings, widgets));
+        CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "wood", own } });
+    }
+
+    SECTION("Picking the output's own sub-asset gives it back to the import")
+    {
+        settings.Materials.Assets = { { "wood", own } };
+
+        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID, bool)
+        {
+            if (label == "wood")
+                id = AssetID::FromName(mesh, "wood");
+
+            return label == "wood";
+        };
+
+        CHECK(field.Draw(&settings, widgets));
+        CHECK(settings.Materials.Assets.empty());
+    }
 }

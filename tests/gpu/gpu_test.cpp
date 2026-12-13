@@ -214,7 +214,7 @@ namespace crimson::tests
     }
 
     ProjectAssets::ProjectAssets(GpuResourceManager& gpu, const std::filesystem::path& root)
-        : AssetManager(root), Resources(*this, gpu)
+        : AssetManager(NativeTypes::Types, root), Resources(*this, gpu)
     {
         // What a test draws is loaded, as nothing in drawing does
         LoadAll(*this);

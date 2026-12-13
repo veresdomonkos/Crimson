@@ -89,7 +89,7 @@ namespace crimson
     {
         MeshID MeshAsset;
         // The material chosen for each of the mesh's slots, by index. An empty or absent entry draws the default material.
-        // Assigning a mesh fills them with its companion materials.
+        // Assigning a mesh fills them with the materials its import made, or what replaces them.
         std::vector<MaterialID> MaterialAssets;
         bool CastsShadows = true;
     };

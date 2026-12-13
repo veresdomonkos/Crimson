@@ -23,7 +23,7 @@ namespace crimson::editor
         {
             std::string Menu; // empty for Create Empty
             std::string Name;
-            const ComponentType* Type = nullptr;
+            const TypeRegistration* Type = nullptr;
             const ComponentPreset* Preset = nullptr;
         };
 

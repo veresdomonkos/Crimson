@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/assets/material.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/shader.hpp>
 #include <crimson/asset_manager/assets/texture.hpp>
 
@@ -55,7 +56,8 @@ namespace
         FakeGpuResourceManager Gpu;
         std::filesystem::path File = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [1, 0, 0, 1] } })");
         std::filesystem::path Picture = Temp.Write("picture.bmp", MakeImage());
-        AssetManager Assets{ Temp.Path() };
+        ProjectRuntime Runtime{ Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
         GpuAssets Resources{ Assets, Gpu };
         AssetEdits Edits{ Assets };
         EditHistory History;
@@ -136,7 +138,8 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
         CHECK_FALSE(Assets.IsUnsaved(Id));
         CHECK(ReadFile(File) != before);
 
-        AssetManager reopened(Temp.Path());
+        ProjectRuntime reopenedRuntime(Temp.Path());
+        AssetManager& reopened = reopenedRuntime.Assets();
         LoadAll(reopened);
         CHECK(reopened.Get(Id).Properties.at("Color") == changed.Properties.at("Color"));
     }
@@ -459,34 +462,34 @@ TEST_CASE_METHOD(SceneFixture, "Scene and material edits undo in the order they 
     CHECK(*Edits.Get(Id) == changed);
 }
 
-TEST_CASE_METHOD(Fixture, "A texture's import settings are an edit of its document, which copies no pixels", "[asset edits]")
+TEST_CASE_METHOD(Fixture, "A texture's import settings are an edit of what is stored for it, which copies no pixels", "[asset edits]")
 {
     const std::byte* pixels = Assets.Get(Image).Pixels.data();
-    const TextureSettings original = Assets.Get(Image).Settings;
+    const TextureImporter original = *Assets.ImportSettings<TextureImporter>(Image);
 
-    TextureSettings changed = original;
+    TextureImporter changed = original;
     changed.Srgb = !original.Srgb;
     changed.GenerateMips = !original.GenerateMips;
 
-    Edits.Set(Image, changed);
+    Edits.Set(AssetID(Image), &changed);
     REQUIRE(History.Commit());
 
-    CHECK(Assets.Get(Image).Settings == changed);
+    CHECK(*Assets.ImportSettings<TextureImporter>(Image) == changed);
     CHECK(Assets.IsUnsaved(Image));
     CHECK(Assets.Get(Image).Pixels.data() == pixels);
 
     REQUIRE(History.Undo());
-    CHECK(Assets.Get(Image).Settings == original);
+    CHECK(*Assets.ImportSettings<TextureImporter>(Image) == original);
     CHECK(Assets.Get(Image).Pixels.data() == pixels);
 
     REQUIRE(History.Redo());
-    CHECK(Assets.Get(Image).Settings == changed);
+    CHECK(*Assets.ImportSettings<TextureImporter>(Image) == changed);
     CHECK(Assets.Get(Image).Pixels.data() == pixels);
 }
 
 TEST_CASE_METHOD(Fixture, "A document equal to the asset's is no step", "[asset edits]")
 {
-    Edits.Set(Image, Assets.Get(Image).Settings);
+    Edits.Set(AssetID(Image), Assets.ImportSettings<TextureImporter>(Image));
 
     CHECK_FALSE(Assets.IsUnsaved(Image));
     CHECK_FALSE(History.Commit());

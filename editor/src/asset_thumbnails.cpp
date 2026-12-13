@@ -30,13 +30,13 @@ namespace crimson::editor
         }
 
         // As it is stored, which can differ from what it was imported as until its settings are applied
-        std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(file)), assets.StoredDocument(id).FlipY);
+        std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(file)), assets.SavedImportSettings<TextureImporter>(id).FlipY);
         if (!texture)
             return TextureHandle::Invalid();
 
         // As stored, so not decoded from sRGB
-        texture->Settings.Srgb = false;
-        texture->Settings.GenerateMips = true;
+        texture->Srgb = false;
+        texture->Mips = true;
         return gpu_textures::Create(gpu, *texture);
     }
 

@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "crimson/asset_manager/asset_references.hpp"
-#include "crimson/asset_manager/asset_traits.hpp"
 #include "crimson/asset_manager/field_info.hpp"
 #include "crimson/asset_manager/field_traits.hpp"
 
@@ -26,7 +25,7 @@ namespace crimson
 
     // Describes the fields of a struct, a call for each one. The member's type picks everything about the field, through
     // FieldTraits, and its hints are the ones that type takes. A member of a type with no FieldTraits doesn't compile.
-    // Components declare their fields with it through ComponentBuilder, and the documents of assets through AssetTraits.
+    // Every registered type declares its fields with it, through the builder of its facet (type_builder.hpp).
     //
     //   builder.Field("intensity", "Intensity", &LightComponent::Intensity, { .Range = std::pair(0.0f, 1000.0f) });
     template <typename T>
@@ -183,54 +182,4 @@ namespace crimson
 
         std::vector<FieldInfo>& m_fields;
     };
-
-    // Reading and writing the documents of the asset kinds as the kind's own struct, over the fields it says it has
-    namespace documents
-    {
-        // What the kind says its document has
-        template <typename T>
-        [[nodiscard]] std::vector<FieldInfo> FieldsOf()
-        {
-            std::vector<FieldInfo> fields;
-            FieldBuilder<typename AssetTraits<T>::Document> builder(fields);
-            AssetTraits<T>::Fields(builder);
-            return fields;
-        }
-
-        // Nothing if the document can't be read, which is logged under the name. A key that isn't there has the document's
-        // default, and a reference to an asset that isn't there keeps its id.
-        template <typename T>
-        [[nodiscard]] std::optional<typename AssetTraits<T>::Document> Read(const nlohmann::ordered_json& file, const DocumentContext& context, std::string_view name)
-        {
-            using Document = typename AssetTraits<T>::Document;
-
-            const std::vector<FieldInfo> fields = FieldsOf<T>();
-
-            Document document{};
-            if (!ReadFields(fields, file, &document, context, name))
-                return std::nullopt;
-
-            return std::optional<Document>(std::move(document));
-        }
-
-        template <typename T>
-        [[nodiscard]] std::optional<typename AssetTraits<T>::Document> Read(std::string_view text, const DocumentContext& context, std::string_view name)
-        {
-            const std::optional<nlohmann::ordered_json> file = ReadJsonObject(text, name);
-            return file ? Read<T>(*file, context, name) : std::nullopt;
-        }
-
-        template <typename T>
-        [[nodiscard]] nlohmann::ordered_json ToJson(const typename AssetTraits<T>::Document& document, const DocumentContext& context)
-        {
-            return WriteFields(FieldsOf<T>(), &document, context);
-        }
-
-        // Each reference with both its id and its path, so they survive either changing
-        template <typename T>
-        [[nodiscard]] std::string Write(const typename AssetTraits<T>::Document& document, const DocumentContext& context)
-        {
-            return Dump(ToJson<T>(document, context));
-        }
-    }
 }

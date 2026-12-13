@@ -26,9 +26,9 @@ namespace crimson::editor
             CollectEntities(scene, child, accepts, entities);
     }
 
-    const char* ComponentIcon(const ComponentType& type, const void* component)
+    const char* TypeIcon(const TypeRegistration& type, const void* object)
     {
-        return ui::icons::Named(type.Icon ? type.Icon(component) : std::string_view());
+        return ui::icons::Named(type.Icon ? type.Icon(object) : std::string_view());
     }
 
     glm::vec3 ScaleUniformly(glm::vec3 previous, glm::vec3 edited, glm::vec3 shape)
@@ -88,9 +88,10 @@ namespace crimson::editor
         return true;
     }
 
-    FieldWidgets MakeFieldWidgets(EditorContext& context)
+    FieldWidgets MakeFieldWidgets(EditorContext& context, AssetID owner)
     {
         FieldWidgets widgets;
+        widgets.Owner = owner;
 
         widgets.Checkbox = [](std::string_view label, bool& value, bool reset)
         {
@@ -172,15 +173,15 @@ namespace crimson::editor
             return true;
         };
 
-        widgets.Asset = [&context](std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset)
+        widgets.Asset = [&context, owner](std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset, bool resettable)
         {
             ui::props::BeginRow(std::string(label).c_str());
 
             // The stored id is compared with the pick, so choosing what an empty one shows stores it
-            bool changed = AssetField("##Asset", context, type, id, empty);
+            bool changed = AssetField("##Asset", context, type, id, empty, { .Within = owner });
             ui::props::ResetTarget();
 
-            if (ui::props::EndRow(true) && id != reset)
+            if (ui::props::EndRow(resettable) && id != reset)
             {
                 id = reset;
                 changed = true;
@@ -192,6 +193,16 @@ namespace crimson::editor
         widgets.Entity = [&context](std::string_view label, EntityID& id)
         {
             return EntityField(label, context, id, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](Entity) { return true; });
+        };
+
+        widgets.List = [](std::string_view label, size_t count, const std::function<bool()>& entries)
+        {
+            if (!ui::props::BeginList(std::string(label).c_str(), count))
+                return false;
+
+            const bool changed = entries();
+            ui::props::EndList();
+            return changed;
         };
 
         widgets.Entry = [](size_t index, const std::function<bool()>& draw)
@@ -210,32 +221,6 @@ namespace crimson::editor
 
         if (!field.Tooltip.empty())
             ui::Tooltip(field.Tooltip);
-
-        return changed;
-    }
-
-    bool DrawComponentFields(const ComponentType& type, Entity entity, EditorContext& context)
-    {
-        void* component = type.Get(entity);
-        if (!component)
-            return false;
-
-        const FieldWidgets widgets = MakeFieldWidgets(context);
-        bool changed = false;
-
-        for (size_t index = 0; index < type.Fields.size(); ++index)
-        {
-            const FieldInfo& field = type.Fields[index];
-
-            if (field.Visible && !field.Visible(component))
-                continue;
-
-            if (!DrawField(field, component, widgets))
-                continue;
-
-            AssignField(type, index, entity, context.Session.GetAssets());
-            changed = true;
-        }
 
         return changed;
     }

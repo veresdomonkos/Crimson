@@ -3,12 +3,14 @@
 #include <filesystem>
 #include <string>
 
-#include "crimson/asset_manager/field_builder.hpp"
+#include "crimson/asset_manager/import_source.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/renderer/shader_compiler.hpp"
+#include "crimson/types/type_builder.hpp"
 
 #include "asset_manager/importers/shader_cache_format.hpp"
 #include "shader/shader_reflection.hpp"
+#include "types/native_types.hpp"
 
 namespace fs = std::filesystem;
 
@@ -80,15 +82,24 @@ float4 PSMain(VertexOutput input) : SV_Target
         const std::string_view kNewSource = kNewShaderText;
     }
 
-    void AssetTraits<Shader>::Fields(FieldBuilder<ShaderSettings>&)
+    void RegisterShaderTypes(TypeRegistry& types)
     {
+        types.Register<Shader>("Shader", "Shader")
+            .Asset()
+            .Icon("file-code")
+            .Color({ 0.52f, 0.46f, 0.70f });
+
+        types.Register<ShaderImporter>("ShaderImporter", "Shader Importer")
+            .Importer({ ".hlsl" })
+            .Produces<Shader>()
+            .Creatable(shaders::kNewSource);
     }
 
-    std::optional<Shader> AssetTraits<Shader>::Import(ShaderSettings document, ImportSource& source)
+    bool ShaderImporter::Import(ImportSource& source, ImportOutputs& outputs) const
     {
         const auto text = source.Read();
         if (!text)
-            return std::nullopt;
+            return false;
 
         const uint64_t key = ShaderCacheKey(source.Info().Path, *text);
         std::optional<ShaderBinary> binary;
@@ -111,7 +122,7 @@ float4 PSMain(VertexOutput input) : SV_Target
             if (!binary)
             {
                 LOG_ERROR("[ShaderImporter] Compilation failed for '{}'", source.Info().Path);
-                return std::nullopt;
+                return false;
             }
 
             source.StoreCached(kShaderCacheKind, key, ShaderDependencies(includes, directory), WriteShaderBinary(*binary));
@@ -121,9 +132,10 @@ float4 PSMain(VertexOutput input) : SV_Target
         if (!shaderInterface)
         {
             LOG_ERROR("[ShaderImporter] '{}' doesn't fit the engine's shader interface", source.Info().Path);
-            return std::nullopt;
+            return false;
         }
 
-        return Shader{ .Binary = std::move(*binary), .Interface = std::move(*shaderInterface), .Settings = document };
+        outputs.Main(Shader{ .Binary = std::move(*binary), .Interface = std::move(*shaderInterface) });
+        return true;
     }
 }

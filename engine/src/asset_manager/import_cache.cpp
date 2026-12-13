@@ -195,7 +195,7 @@ namespace crimson
         }
 
         // The hit if every dependency is unchanged
-        std::optional<ImportCacheHit> CheckedHit(const Entry& entry, const fs::path& root)
+        std::optional<ImportCacheHit> CheckedHit(const Entry& entry, const fs::path& root, bool counted)
         {
             ImportCacheHit hit;
 
@@ -204,12 +204,18 @@ namespace crimson
                 if (!Unchanged(dependency, root))
                     return std::nullopt;
 
-                if (dependency.From == ImportDependency::Origin::File && dependency.Hash)
+                const bool isFile = dependency.From == ImportDependency::Origin::File;
+
+                if (isFile && dependency.Hash)
                     hit.Files.push_back(ResolvedPath(dependency, root));
+
+                hit.Dependencies.push_back({ dependency.From, isFile ? ResolvedPath(dependency, root).generic_string() : dependency.Path, dependency.Hash });
             }
 
             hit.Bytes = entry.Bytes;
-            ++s_hits;
+            if (counted)
+                ++s_hits;
+
             return hit;
         }
     }
@@ -226,6 +232,26 @@ namespace crimson
 
     std::optional<ImportCacheHit> ImportCache::Find(std::string_view kind, uint64_t key) const
     {
+        return Lookup(kind, key, true);
+    }
+
+    void ImportCache::Store(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies, std::string_view bytes)
+    {
+        Keep(kind, key, dependencies, bytes, true);
+    }
+
+    std::optional<ImportCacheHit> ImportCache::FindStamp(std::string_view kind, uint64_t key) const
+    {
+        return Lookup(kind, key, false);
+    }
+
+    void ImportCache::StoreStamp(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies)
+    {
+        Keep(kind, key, dependencies, {}, false);
+    }
+
+    std::optional<ImportCacheHit> ImportCache::Lookup(std::string_view kind, uint64_t key, bool counted) const
+    {
         Memory& memory = GetMemory();
         const std::pair<std::string, uint64_t> id(kind, key);
 
@@ -237,7 +263,7 @@ namespace crimson
         }
 
         if (found)
-            return CheckedHit(*found, m_root);
+            return CheckedHit(*found, m_root, counted);
 
         if (m_folder.empty())
             return std::nullopt;
@@ -255,17 +281,18 @@ namespace crimson
             memory.Entries.insert_or_assign(id, entry);
         }
 
-        return CheckedHit(*entry, m_root);
+        return CheckedHit(*entry, m_root, counted);
     }
 
-    void ImportCache::Store(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies, std::string_view bytes)
+    void ImportCache::Keep(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies, std::string_view bytes, bool counted)
     {
         auto entry = std::make_shared<Entry>();
         entry->Bytes = std::string(bytes);
         for (const ImportDependency& dependency : dependencies)
             entry->Dependencies.push_back(Stored(dependency, m_root));
 
-        ++s_stores;
+        if (counted)
+            ++s_stores;
 
         {
             Memory& memory = GetMemory();

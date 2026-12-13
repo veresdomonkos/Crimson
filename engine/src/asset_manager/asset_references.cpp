@@ -6,28 +6,14 @@
 #include <utility>
 
 #include "crimson/core/log.hpp"
+#include "crimson/types/type_registry.hpp"
 
 namespace crimson
 {
-    // The guid a reference was written with, whether its asset exists or not
-    static AssetID ReadGuid(const nlohmann::ordered_json& ref)
-    {
-        if (ref.contains("guid") && ref["guid"].is_string())
-        {
-            try
-            {
-                return AssetID::FromString(ref["guid"].get<std::string>());
-            }
-            catch (const std::exception&) {}
-        }
-
-        return {};
-    }
-
     // The asset a reference's guid names, if it still exists
     static AssetID ReadGuid(const AssetDatabase& assets, const nlohmann::ordered_json& ref)
     {
-        const AssetID id = assets.Redirect(ReadGuid(ref));
+        const AssetID id = assets.Redirect(asset_references::WrittenId(ref));
         return id && assets.GetInfo(id) ? id : AssetID{};
     }
 
@@ -43,7 +29,7 @@ namespace crimson
     // A guid that is there, but isn't one
     static bool HasBadGuid(const nlohmann::ordered_json& ref)
     {
-        return ref.is_object() && ref.contains("guid") && !ref["guid"].is_null() && !ReadGuid(ref);
+        return ref.is_object() && ref.contains("guid") && !ref["guid"].is_null() && !asset_references::WrittenId(ref);
     }
 
     static AssetID RememberMissing(const AssetDatabase& assets, AssetID id, std::string path, AssetType type, std::string_view context)
@@ -94,7 +80,7 @@ namespace crimson
         if (badGuid)
             LOG_WARN("[Assets] {}: unreadable guid {}", context, ref["guid"].dump());
 
-        const AssetID guid = ReadGuid(ref);
+        const AssetID guid = asset_references::WrittenId(ref);
         return guid || !path.empty() ? RememberMissing(assets, guid, std::move(path), expected, context) : AssetID{};
     }
 
@@ -117,7 +103,7 @@ namespace crimson
 
         if (HasBadGuid(ref))
             LOG_WARN("[Assets] {}: unreadable guid {}, written from path '{}'", context, ref["guid"].dump(), path);
-        else if (ReadGuid(ref))
+        else if (asset_references::WrittenId(ref))
             LOG_WARN("[Assets] {}: stale guid, written from path '{}'", context, path);
 
         ref = asset_references::Write(assets, id);
@@ -189,6 +175,20 @@ namespace crimson
 
     namespace asset_references
     {
+        AssetID WrittenId(const nlohmann::ordered_json& ref)
+        {
+            if (ref.is_object() && ref.contains("guid") && ref["guid"].is_string())
+            {
+                try
+                {
+                    return AssetID::FromString(ref["guid"].get<std::string>());
+                }
+                catch (const std::exception&) {}
+            }
+
+            return {};
+        }
+
         AssetID Read(const AssetDatabase& assets, const nlohmann::ordered_json& ref, AssetType expected, std::string_view context)
         {
             if (!expected)
@@ -207,7 +207,7 @@ namespace crimson
                 return id;
 
             // A broken file rather than one that is away for a while, so it isn't kept
-            LOG_WARN("[Assets] {}: {} isn't a {}", context, info ? info->Path : id.ToString(), expected.Name());
+            LOG_WARN("[Assets] {}: {} isn't a {}", context, info ? info->Path : id.ToString(), assets.Types().NameOf(expected));
             return {};
         }
 

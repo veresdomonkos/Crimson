@@ -24,6 +24,8 @@ namespace crimson::editor
         }
         else if (const Entity entity = m_context.Session.GetSelected())
         {
+            m_assetInspector.Leave();
+
             const ui::IdScope scope(entity.GetComponent<NameComponent>().Id.ToString());
 
             {
@@ -31,10 +33,7 @@ namespace crimson::editor
                 const ui::Disabled disabled(entity.HasComponent<InstancedComponent>());
 
                 DrawHeader(entity);
-
-                for (const ComponentType& type : m_context.Session.GetAssets().Components().Types())
-                    DrawComponent(entity, type);
-
+                DrawComponents(entity);
                 DrawUnknownComponents(entity);
 
                 // An instance's own components wouldn't be saved
@@ -46,6 +45,7 @@ namespace crimson::editor
         }
         else
         {
+            m_assetInspector.Leave();
             ui::EmptyHint("Select an entity in the Hierarchy or the Scene view, or an asset in the Assets panel");
         }
     }
@@ -64,40 +64,27 @@ namespace crimson::editor
             m_context.Session.MarkEdited();
     }
 
-    void InspectorPanel::DrawComponent(Entity entity, const ComponentType& type)
+    void InspectorPanel::DrawComponents(Entity entity)
     {
-        void* component = type.Get(entity);
-        if (!component)
-            return;
+        const TypeRegistry& types = m_context.Session.GetTypes();
 
-        const char* icon = ComponentIcon(type, component);
-
-        // What can be added can be removed, which every entity's own, like the transform, can't
-        bool removed = false;
-
+        // A view is of one entity's component of a type, so they are made again for another entity or for other types
+        if (entity != m_viewedEntity || m_viewedTypes != types.Version())
         {
-            const ui::Section section(type.Name, icon ? icon : ui::icons::kEntity);
+            for (const std::unique_ptr<InspectorView>& view : m_componentViews)
+                view->Leave();
 
-            if (type.Addable)
-            {
-                if (const ui::ContextMenu menu; menu && ui::MenuItem("Remove Component"))
-                    removed = true;
-            }
+            m_componentViews.clear();
 
-            if (section && ui::props::BeginTable(type.Id.c_str()))
-            {
-                if (DrawComponentFields(type, entity, m_context))
-                    m_context.Session.MarkEdited();
+            for (const TypeRegistration& type : types.Components())
+                m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
 
-                ui::props::EndTable();
-            }
+            m_viewedEntity = entity;
+            m_viewedTypes = types.Version();
         }
 
-        if (removed)
-        {
-            type.Remove(entity);
-            m_context.Session.MarkEdited();
-        }
+        for (const std::unique_ptr<InspectorView>& view : m_componentViews)
+            view->Draw();
     }
 
     void InspectorPanel::DrawUnknownComponents(Entity entity)
@@ -146,20 +133,20 @@ namespace crimson::editor
 
         if (const ui::Popup popup("AddComponent"); popup)
         {
-            for (const ComponentType& type : m_context.Session.GetAssets().Components().Types())
+            for (const TypeRegistration& type : m_context.Session.GetTypes().Components())
             {
-                if (!type.Addable)
+                if (!type.Component->Addable)
                     continue;
 
                 // Between frames, as adding a component can move the others, which this frame's panels still point to
-                if (ui::MenuItem(type.Name, {}, !type.Has(entity)))
+                if (ui::MenuItem(type.Name, {}, !type.Component->Has(entity)))
                 {
                     m_context.Deferred.emplace_back([this, &type, entity]
                     {
-                        if (!entity || type.Has(entity))
+                        if (!entity || type.Component->Has(entity))
                             return;
 
-                        type.Add(entity);
+                        type.Component->Add(entity);
                     });
                 }
             }

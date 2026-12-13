@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/scene.hpp>
 #include <crimson/scene/scene_instances.hpp>
 
@@ -52,7 +53,8 @@ TEST_CASE_METHOD(Fixture, "An instance's entities are copies of its scene's, whi
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "position": [0, 1, 0], "children": [ { "name": "Knob" } ] }, { "name": "Base" })"));
     Temp.Write("level.scene", SceneWith(R"({ "name": "Here", "position": [5, 0, 0], "instance": "crate.scene" })"));
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
 
@@ -108,7 +110,8 @@ TEST_CASE_METHOD(Fixture, "An instance inside an instance is expanded from its o
     Temp.Write("knob.scene", SceneWith(R"({ "name": "Knob" })"));
     Temp.Write("lid.scene", SceneWith(R"({ "name": "Lid" }, )" + InstanceOf("Handle", "knob.scene")));
     Temp.Write("level.scene", SceneWith(InstanceOf("Crate", "lid.scene")));
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
 
@@ -127,20 +130,21 @@ TEST_CASE_METHOD(Fixture, "An instance inside an instance is expanded from its o
 TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed under the parent", "[scene instances]")
 {
     Temp.Write("props/crate.scene", SceneWith(R"({ "name": "Lid" })"));
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     const SceneID crate = assets.Load<Scene>("props/crate.scene");
 
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");
-    const Entity instance = CreateSceneInstance(crate, scene, parent, assets.Components(), assets, {});
+    const Entity instance = CreateSceneInstance(crate, scene, parent, assets.Types(), assets, {});
 
     REQUIRE(instance);
     CHECK(instance.GetComponent<NameComponent>().Name == "crate");
     CHECK(instance.GetComponent<RelationshipComponent>().Parent == parent.GetHandle());
     CHECK(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
 
-    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets.Components(), assets, {}));
+    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets.Types(), assets, {}));
 }
 
 TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[scene instances]")
@@ -148,7 +152,8 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
     Temp.Write("self.scene", SceneWith(InstanceOf("Me", "self.scene")));
     Temp.Write("a.scene", SceneWith(InstanceOf("B", "b.scene")));
     Temp.Write("b.scene", SceneWith(InstanceOf("A", "a.scene")));
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     SECTION("In itself")
     {
@@ -186,9 +191,9 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
 
         Scene scene;
         const LogCounter errors(LogLevel::Error, "contain itself");
-        CHECK_FALSE(CreateSceneInstance(host, scene, {}, assets.Components(), assets, host));
-        CHECK_FALSE(CreateSceneInstance(usesHost, scene, {}, assets.Components(), assets, host));
-        CHECK(CreateSceneInstance(host, scene, {}, assets.Components(), assets, usesHost));
+        CHECK_FALSE(CreateSceneInstance(host, scene, {}, assets.Types(), assets, host));
+        CHECK_FALSE(CreateSceneInstance(usesHost, scene, {}, assets.Types(), assets, host));
+        CHECK(CreateSceneInstance(host, scene, {}, assets.Types(), assets, usesHost));
         CHECK(scene.GetRoots().size() == 1);
         CHECK(errors.Count() == 2);
     }
@@ -202,7 +207,8 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
         Temp.Write("level.scene", SceneWith(InstanceOf("Crate", "broken.scene")));
 
         const LogCounter errors(LogLevel::Error, "");
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
 
         Scene& scene = Open(assets, "level.scene");
 
@@ -216,7 +222,8 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
     SECTION("A missing file")
     {
         Temp.Write("level.scene", SceneWith(InstanceOf("Crate", "gone.scene")));
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
 
         Scene& scene = Open(assets, "level.scene");
 
@@ -227,7 +234,7 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
         CHECK(assets.Database().IsMissing(root.GetComponent<SceneInstanceComponent>().Scene));
 
         // Written by hand as a path, so it is written back that way
-        CHECK(assets.WriteDocument<Scene>(scene).find(R"("instance": "gone.scene")") != std::string::npos);
+        CHECK(assets.WriteAsset<Scene>(scene).find(R"("instance": "gone.scene")") != std::string::npos);
     }
 }
 
@@ -235,7 +242,8 @@ TEST_CASE_METHOD(Fixture, "A changed source shows when the instance is expanded 
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid" })"));
     Temp.Write("level.scene", SceneWith(InstanceOf("Here", "crate.scene")));
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
     const Entity root = scene.GetEntity(scene.GetRoots()[0]);

@@ -52,6 +52,9 @@ namespace crimson
     {
         bool SpawnsFrom = false;
         bool DropTarget = false;
+
+        // Whether the field offers to empty itself. Off for one that is no good empty, like a material's shader.
+        bool Resettable = true;
     };
 
     // One entry of a list in the Inspector
@@ -122,18 +125,28 @@ namespace crimson
         std::function<bool(std::string_view label, size_t& index, std::span<const EnumName> names, size_t reset)> Choice;
 
         // An empty one shows what it is given for it, and a reset goes to its own reset value
-        std::function<bool(std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset)> Asset;
+        std::function<bool(std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset, bool resettable)> Asset;
         std::function<bool(std::string_view label, EntityID& id)> Entity;
+
+        // A list that folds, with its name and count in its header. It draws the entries it is given when it is open, and returns
+        // whether they changed.
+        std::function<bool(std::string_view label, size_t count, const std::function<bool()>& entries)> List;
 
         // Draws one entry of a list, which has an id of its own, so that the entries' widgets don't share one
         std::function<bool(size_t index, const std::function<bool()>& draw)> Entry;
 
         // What entries of a list are made from
         const AssetManager* Assets = nullptr;
+
+        // The asset whose import settings these are, for fields about what its import made. Empty everywhere else.
+        AssetID Owner;
     };
 
     // The asset database of an AssetManager, for what only has the manager declared
     [[nodiscard]] const AssetDatabase& DatabaseOf(const AssetManager& assets);
+
+    // What reading and writing the manager's documents needs, for the same
+    [[nodiscard]] DocumentContext ContextOf(const AssetManager& assets);
 
     // Where the text of a number comes from, as the shortest one that reads back the same, for every field that is written
     // as a number to have the same text
@@ -353,10 +366,10 @@ namespace crimson
 
         // An empty field shows its reset value in its place, as a list's entries show what they use, and a reset empties it
         template <typename T>
-        static bool Draw(std::string_view label, TypedAssetID<A>& value, const HintsFor<T, TypedAssetID<A>>&, const T&, const TypedAssetID<A>& reset, const FieldWidgets& widgets)
+        static bool Draw(std::string_view label, TypedAssetID<A>& value, const HintsFor<T, TypedAssetID<A>>& hints, const T&, const TypedAssetID<A>& reset, const FieldWidgets& widgets)
         {
             AssetID id = value;
-            if (!widgets.Asset(label, id, AssetType::Of<A>(), reset, AssetID{}))
+            if (!widgets.Asset(label, id, AssetType::Of<A>(), reset, AssetID{}, hints.Resettable))
                 return false;
 
             value = DatabaseOf(*widgets.Assets).As<A>(id);
@@ -439,15 +452,20 @@ namespace crimson
             std::vector<V> shown = values;
             shown.resize(entries.size());
 
-            bool changed = false;
-
-            for (size_t index = 0; index < entries.size(); ++index)
+            const bool changed = widgets.List(label, entries.size(), [&]
             {
-                changed = widgets.Entry(index, [&]
+                bool entriesChanged = false;
+
+                for (size_t index = 0; index < entries.size(); ++index)
                 {
-                    return FieldTraits<V>::template Draw<T>(entries[index].Label, shown[index], hints.Element, owner, entries[index].Empty, widgets);
-                }) || changed;
-            }
+                    entriesChanged = widgets.Entry(index, [&]
+                    {
+                        return FieldTraits<V>::template Draw<T>(entries[index].Label, shown[index], hints.Element, owner, entries[index].Empty, widgets);
+                    }) || entriesChanged;
+                }
+
+                return entriesChanged;
+            });
 
             if (changed)
                 values = std::move(shown);
@@ -522,6 +540,85 @@ namespace crimson
         static bool Draw(std::string_view, std::map<std::string, V>&, const HintsFor<T, std::map<std::string, V>>&, const T&, const std::map<std::string, V>&, const FieldWidgets&)
         {
             return false;
+        }
+    };
+
+    // What an importer's settings use in place of some of the outputs of type A its import makes, by the output's name: a
+    // file a sub-asset was extracted to, or any asset picked for it. An output without an entry is its own sub-asset.
+    template <typename A>
+    struct SubAssetRemap
+    {
+        std::map<std::string, TypedAssetID<A>> Assets;
+
+        bool operator==(const SubAssetRemap&) const = default;
+    };
+
+    // Written as the map it holds. Drawn as one row per output of type A that the owner's last import made, which shows the
+    // embedded sub-asset while the row is empty.
+    template <typename A>
+    struct FieldTraits<SubAssetRemap<A>>
+    {
+        using Map = FieldTraits<std::map<std::string, TypedAssetID<A>>>;
+        using Hints = NoHints;
+
+        static bool Read(const nlohmann::ordered_json& j, SubAssetRemap<A>& value, const FieldReadContext& context) { return Map::Read(j, value.Assets, context); }
+        static std::optional<nlohmann::ordered_json> Write(const SubAssetRemap<A>& value, const DocumentContext& context) { return Map::Write(value.Assets, context); }
+        static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit, std::string_view place) { return Map::WalkReferences(j, context, visit, place); }
+        static bool FillIds(nlohmann::ordered_json&) { return false; }
+
+        static void ForEachReference(const SubAssetRemap<A>& value, const DocumentContext& context, const std::function<void(AssetID)>& visit)
+        {
+            Map::ForEachReference(value.Assets, context, visit);
+        }
+
+        template <typename T>
+        static bool Draw(std::string_view label, SubAssetRemap<A>& value, const HintsFor<T, SubAssetRemap<A>>&, const T&, const SubAssetRemap<A>&, const FieldWidgets& widgets)
+        {
+            if (!widgets.Owner || !widgets.Assets)
+                return false;
+
+            const AssetDatabase& database = DatabaseOf(*widgets.Assets);
+
+            std::vector<std::string> names;
+            for (const ImportedOutput& output : database.OutputsOf(widgets.Owner))
+            {
+                if (output.Type == AssetType::Of<A>())
+                    names.push_back(output.Name);
+            }
+
+            if (names.empty())
+                return false;
+
+            return widgets.List(label, names.size(), [&]
+            {
+                bool changed = false;
+
+                for (size_t index = 0; index < names.size(); ++index)
+                {
+                    changed = widgets.Entry(index, [&]
+                    {
+                        const std::string& name = names[index];
+                        const AssetID own = AssetID::FromName(widgets.Owner, name);
+                        const AssetID embedded = database.GetInfo(own) ? own : AssetID{};
+
+                        const auto found = value.Assets.find(name);
+                        AssetID picked = found != value.Assets.end() ? AssetID(found->second) : AssetID{};
+
+                        if (!widgets.Asset(name, picked, AssetType::Of<A>(), embedded, AssetID{}, true))
+                            return false;
+
+                        // Picking the embedded one, or emptying the row, gives the output back to the import
+                        if (picked && picked != own)
+                            value.Assets[name] = database.As<A>(picked);
+                        else
+                            value.Assets.erase(name);
+
+                        return true;
+                    }) || changed;
+                }
+
+                return changed;
+            });
         }
     };
 }

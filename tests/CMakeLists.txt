@@ -10,7 +10,10 @@ add_executable(CrimsonTests
     engine/test_asset_documents.cpp
     engine/test_asset_id.cpp
     engine/test_asset_manager.cpp
-    engine/test_component_registry.cpp
+    engine/test_asset_store.cpp
+    engine/test_asset_types.cpp
+    engine/test_type_registry.cpp
+    engine/test_types.cpp
     engine/test_entity_copy.cpp
     engine/test_field_traits.cpp
     engine/test_gpu_assets.cpp
@@ -19,12 +22,14 @@ add_executable(CrimsonTests
     engine/test_import_cache.cpp
     engine/test_input.cpp
     engine/test_log.cpp
+    engine/test_material_prune.cpp
     engine/test_mesh_tangents.cpp
     engine/test_project.cpp
     engine/test_scene.cpp
     engine/test_scene_camera.cpp
     engine/test_scene_files.cpp
     engine/test_scene_instances.cpp
+    engine/test_sub_assets.cpp
     engine/test_scene_renderer.cpp
     engine/test_sha1.cpp
     engine/test_shader_cache.cpp
@@ -33,7 +38,6 @@ add_executable(CrimsonTests
 
     editor/test_asset_browser.cpp
     editor/test_asset_edits.cpp
-    editor/test_asset_inspector_prune.cpp
     editor/test_asset_picker.cpp
     editor/test_asset_thumbnails.cpp
     editor/test_command_menu.cpp
@@ -45,6 +49,9 @@ add_executable(CrimsonTests
     editor/test_linear_color.cpp
     editor/test_platform.cpp
     editor/test_project_session.cpp
+    editor/test_property_fields.cpp
+    editor/test_inspector_view.cpp
+    editor/test_type_plugins.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp
     editor/test_scene_edits.cpp

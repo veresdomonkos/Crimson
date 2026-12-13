@@ -17,6 +17,7 @@
 #include <crimson/asset_manager/assets/scene.hpp>
 #include <crimson/asset_manager/assets/shader.hpp>
 #include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/types/type_registry.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -32,26 +33,11 @@ constexpr std::string_view kMaterial = R"({ "shader": "engine/shaders/S_Lit.hlsl
 // The database never reads what is in a file, so anything stands in for an image
 constexpr std::string_view kImage = "not really an image";
 
-constexpr std::string_view kMaterialExtensions[] = { ".mat" };
-constexpr std::string_view kImageExtensions[] = { ".png", ".bmp" };
-constexpr std::string_view kShaderExtensions[] = { ".hlsl" };
-constexpr std::string_view kMeshExtensions[] = { ".obj" };
-constexpr std::string_view kSceneExtensions[] = { ".scene" };
-
-// What a project's files can be, as the manager tells the database when it registers the types
-static void AddProjectFileTypes(AssetDatabase& database)
+// The engine's own types, which every project has
+static const TypeRegistry& Types()
 {
-    REQUIRE(database.AddFileType(AssetType::Of<Material>(), kMaterialExtensions, nlohmann::json::object()));
-    REQUIRE(database.AddFileType(AssetType::Of<Texture>(), kImageExtensions, nlohmann::json{ { "srgb", true } }));
-}
-
-// And the engine's own, which has one of each, for its resources to be known
-static void AddEngineFileTypes(AssetDatabase& database)
-{
-    AddProjectFileTypes(database);
-    REQUIRE(database.AddFileType(AssetType::Of<Shader>(), kShaderExtensions, nlohmann::json::object()));
-    REQUIRE(database.AddFileType(AssetType::Of<Mesh>(), kMeshExtensions, nlohmann::json::object()));
-    REQUIRE(database.AddFileType(AssetType::Of<Scene>(), kSceneExtensions, nlohmann::json::object()));
+    static const TypeRegistry types = [] { TypeRegistry registry; RegisterNativeTypes(registry); return registry; }();
+    return types;
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -67,8 +53,7 @@ TEST_CASE("A scan registers the files of the registered types, each with a meta"
     temp.Write("textures/b.PNG", kImage);
     temp.Write("notes.txt", "not an asset");
 
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
     database.Scan();
 
     const MaterialID material = database.Find<Material>("a.mat");
@@ -87,8 +72,7 @@ TEST_CASE("A scan registers the files of the registered types, each with a meta"
 
     SECTION("A second database on the folder finds the same ids")
     {
-        AssetDatabase reopened(temp.Path());
-        AddProjectFileTypes(reopened);
+        AssetDatabase reopened(Types(), temp.Path());
         reopened.Scan();
 
         CHECK(reopened.FindId("a.mat") == AssetID(material));
@@ -96,31 +80,12 @@ TEST_CASE("A scan registers the files of the registered types, each with a meta"
     }
 }
 
-TEST_CASE("A file type that is taken is refused, with none of its extensions added", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("a.png", kImage);
-
-    AssetDatabase database(temp.Path());
-    REQUIRE(database.AddFileType(AssetType::Of<Material>(), kMaterialExtensions, nlohmann::json::object()));
-
-    constexpr std::string_view extensions[] = { ".png", ".mat" };
-    const LogCounter errors(LogLevel::Error, ".mat files have a format already");
-
-    CHECK_FALSE(database.AddFileType(AssetType::Of<Texture>(), extensions, nlohmann::json::object()));
-    CHECK(errors.Count() == 1);
-
-    database.Scan();
-    CHECK_FALSE(database.FindId("a.png"));
-}
-
 TEST_CASE("A file moved along with its meta between scans keeps its id", "[assets]")
 {
     const TempFolder temp;
     temp.Write("a.mat", kMaterial);
 
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
     database.Scan();
 
     const AssetID id = database.FindId("a.mat");
@@ -144,8 +109,7 @@ TEST_CASE("An asset whose file is gone is known until it is removed, then missin
     const TempFolder temp;
     temp.Write("a.mat", kMaterial);
 
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
     database.Scan();
 
     const AssetID id = database.FindId("a.mat");
@@ -193,8 +157,7 @@ TEST_CASE("A file copied along with its meta gets a new id, and the original kee
     const TempFolder temp;
     temp.Write("a.mat", kMaterial);
 
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
     database.Scan();
 
     const AssetID original = database.FindId("a.mat");
@@ -217,8 +180,7 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
 {
     const TempFolder temp;
 
-    AssetDatabase database(temp.Path());
-    AddEngineFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
     database.AddEngineResources();
 
     const AssetID id = database.FindId("engine/materials/M_Default.mat");
@@ -250,8 +212,7 @@ TEST_CASE("A renamed engine asset is found by its old path and old id", "[assets
 {
     const TempFolder temp;
 
-    AssetDatabase database(temp.Path());
-    AddEngineFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
     database.AddEngineResources();
 
     const AssetID now = database.FindId("engine/materials/M_Default.mat");
@@ -275,8 +236,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 {
     const TempFolder temp;
 
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
     database.Scan();
 
     SECTION("CreateFile writes the file and its meta")
@@ -360,7 +320,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
         CHECK(database.SetSettings(id, nlohmann::json{ { "srgb", false } }));
         CHECK_FALSE(database.GetInfo(id)->Settings.value("srgb", true));
 
-        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), AssetType::Of<Texture>());
+        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), AssetType::Of<Texture>(), Types());
         REQUIRE(meta);
         CHECK(meta->Id == id);
         CHECK_FALSE(meta->Settings.value("srgb", true));
@@ -372,8 +332,7 @@ TEST_CASE("The version changes when what exists does, and not on a lookup", "[as
     const TempFolder temp;
     temp.Write("a.mat", kMaterial);
 
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
 
     uint64_t version = database.Version();
 
@@ -413,8 +372,7 @@ TEST_CASE("A scan reports the assets it gave a new id", "[assets]")
     temp.Write("a.mat", kMaterial);
     temp.Write("textures/b.png", kImage);
 
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
+    AssetDatabase database(Types(), temp.Path());
 
     const AssetScan first = database.Scan();
     REQUIRE(first.Added.size() == 2);
@@ -461,96 +419,9 @@ TEST_CASE("A scan reports the assets it gave a new id", "[assets]")
 
     SECTION("A file that already has its meta is not new to the project")
     {
-        AssetDatabase reopened(temp.Path());
-        AddProjectFileTypes(reopened);
+        AssetDatabase reopened(Types(), temp.Path());
 
         CHECK(reopened.Scan().Added.empty());
         CHECK(reopened.FindId("a.mat") == database.FindId("a.mat"));
-    }
-}
-
-TEST_CASE("Companions are kept in the meta, and only when there are some", "[assets]")
-{
-    const TempFolder temp;
-    temp.Write("a.mat", kMaterial);
-    temp.Write("b.mat", kMaterial);
-
-    AssetDatabase database(temp.Path());
-    AddProjectFileTypes(database);
-    database.Scan();
-
-    const AssetID a = database.FindId("a.mat");
-    const AssetID b = database.FindId("b.mat");
-    const std::string plainMeta = ReadFile(temp.Path() / "a.mat.meta");
-
-    CHECK_FALSE(plainMeta.contains("companions"));
-    CHECK(database.GetInfo(a)->Companions.empty());
-    CHECK_FALSE(database.GetInfo(a)->Companion("one"));
-
-    const uint64_t version = database.Version();
-    REQUIRE(database.SetCompanions(a, { { "one", b } }));
-    CHECK(database.Version() == version);
-    CHECK(database.GetInfo(a)->Companion("one") == b);
-
-    SECTION("A new database reads them back")
-    {
-        AssetDatabase reopened(temp.Path());
-        AddProjectFileTypes(reopened);
-        reopened.Scan();
-
-        const AssetInfo* info = reopened.GetInfo(a);
-        REQUIRE(info);
-        REQUIRE(info->Companions.size() == 1);
-        CHECK(info->Companions[0].Name == "one");
-        CHECK(info->Companions[0].Id == b);
-    }
-
-    SECTION("Changing the settings keeps them")
-    {
-        REQUIRE(database.SetSettings(a, nlohmann::json{ { "x", 1 } }));
-        CHECK(database.GetInfo(a)->Companion("one") == b);
-
-        const std::optional<AssetInfo> written = meta::Read(temp.Path() / "a.mat.meta", AssetType::Of<Material>());
-        REQUIRE(written);
-        CHECK(written->Companion("one") == b);
-        CHECK(written->Settings.at("x") == 1);
-    }
-
-    SECTION("None, and the meta is as it was")
-    {
-        REQUIRE(database.SetCompanions(a, {}));
-        CHECK(ReadFile(temp.Path() / "a.mat.meta") == plainMeta);
-    }
-
-    SECTION("An entry with no guid is skipped, and the asset keeps its id")
-    {
-        nlohmann::json meta = nlohmann::json::parse(ReadFile(temp.Path() / "a.mat.meta"));
-        meta["companions"] = nlohmann::json::array({ { { "name", "broken" } }, { { "name", "fine" }, { "guid", b.ToString() } } });
-        temp.Write("a.mat.meta", meta.dump(2));
-
-        const LogCounter warnings(LogLevel::Warn, "Skipped a companion");
-
-        AssetDatabase reopened(temp.Path());
-        AddProjectFileTypes(reopened);
-        reopened.Scan();
-
-        CHECK(warnings.Count() == 1);
-        CHECK(reopened.FindId("a.mat") == a);
-
-        const AssetInfo* info = reopened.GetInfo(a);
-        REQUIRE(info);
-        REQUIRE(info->Companions.size() == 1);
-        CHECK(info->Companions[0].Name == "fine");
-    }
-
-    SECTION("An engine asset's are refused")
-    {
-        AssetDatabase engine(temp.Path());
-        AddEngineFileTypes(engine);
-        engine.AddEngineResources();
-
-        const LogCounter errors(LogLevel::Error, "can't be changed");
-        CHECK_FALSE(engine.SetCompanions(engine.FindId("engine/materials/M_Default.mat"), { { "one", b } }));
-        CHECK(errors.Count() == 1);
     }
 }

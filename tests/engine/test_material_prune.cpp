@@ -1,11 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <crimson_editor/panels/asset_inspector.hpp>
+#include <crimson/asset_manager/assets/material.hpp>
 
 using namespace crimson;
-using crimson::editor::PruneToShader;
 
-TEST_CASE("A material keeps what its shader has and drops the rest", "[asset inspector]")
+TEST_CASE("A material keeps what its shader has and drops the rest", "[materials]")
 {
     ShaderInterface shader;
     shader.Properties[PropertyId("Color")] = {};
@@ -17,12 +16,12 @@ TEST_CASE("A material keeps what its shader has and drops the rest", "[asset ins
     data.Textures["ColorMap"] = {};
     data.Textures["NormalMap"] = {};
 
-    CHECK(PruneToShader(data, shader));
+    CHECK(materials::PruneToShader(data, shader));
     CHECK(data.Properties.size() == 1);
     CHECK(data.Properties.contains("Color"));
     CHECK(data.Textures.size() == 1);
     CHECK(data.Textures.contains("ColorMap"));
 
     // Going back to a shader that has everything drops nothing
-    CHECK_FALSE(PruneToShader(data, shader));
+    CHECK_FALSE(materials::PruneToShader(data, shader));
 }

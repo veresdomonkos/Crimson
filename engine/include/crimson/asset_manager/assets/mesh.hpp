@@ -1,24 +1,17 @@
 #pragma once
-#include <array>
 #include <cstdint>
-#include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "crimson/asset_manager/asset_id.hpp"
-#include "crimson/asset_manager/asset_traits.hpp"
+#include "crimson/asset_manager/assets/material.hpp"
+#include "crimson/asset_manager/field_traits.hpp"
 #include "crimson/renderer/mesh.hpp"
 
 namespace crimson
 {
-    // What a model is imported with
-    struct MeshSettings
-    {
-        bool FlipV = true;
-
-        bool operator==(const MeshSettings&) const = default;
-    };
+    class ImportOutputs;
+    class ImportSource;
 
     // A model's geometry, as it is read from its file, whole and not yet on the GPU
     struct Mesh
@@ -28,29 +21,22 @@ namespace crimson
         std::vector<SubMesh> SubMeshes;
         std::vector<std::string> MaterialSlots; // one name per material slot, which SubMesh::MaterialSlot and a renderer's MaterialAssets index
         MeshBounds Bounds;
-        MeshSettings Settings; // what it was imported with
     };
 
     using MeshID = TypedAssetID<Mesh>;
 
-    template <>
-    struct AssetTraits<Mesh>
+    // Reads an .obj into a mesh, and the materials its .mtl files name into sub-assets named after them. Reads the .mtl
+    // files through the source too, so changing one imports the model again.
+    struct MeshImporter
     {
-        static constexpr std::string_view Name = "Mesh"; // as files have it
-        static constexpr std::array<std::string_view, 1> Extensions = { ".obj" };
+        bool FlipV = true;
 
-        using Document = MeshSettings;
-        static constexpr DocumentFile Stored = DocumentFile::Meta;
+        // What is used for a material of the model in place of the one its import makes, by the name of the material: one
+        // that was extracted, or picked from other files
+        SubAssetRemap<Material> Materials;
 
-        static void Fields(FieldBuilder<MeshSettings>& fields);
+        bool Import(ImportSource& source, ImportOutputs& outputs) const;
 
-        // Reads the .mtl files the model names through the source too, so changing one imports the model again
-        static std::optional<Mesh> Import(MeshSettings document, ImportSource& source);
-
-        static const MeshSettings& DocumentOf(const Mesh& mesh) { return mesh.Settings; }
-        static MeshSettings& DocumentOf(Mesh& mesh) { return mesh.Settings; }
-
-        // A material for each one the .obj's .mtl files name, in materials/ next to it. Temporary (see AssetTraits).
-        static std::vector<CompanionFile> Companions(const Mesh& mesh, const AssetInfo& info, AssetManager& assets);
+        bool operator==(const MeshImporter&) const = default;
     };
 }

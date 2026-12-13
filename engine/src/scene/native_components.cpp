@@ -2,7 +2,9 @@
 #include <string>
 
 #include "crimson/asset_manager/asset_manager.hpp"
-#include "crimson/scene/component_builder.hpp"
+#include "crimson/types/type_builder.hpp"
+
+#include "types/native_types.hpp"
 
 namespace crimson
 {
@@ -32,7 +34,7 @@ namespace crimson
         }
 
         // Gives each slot of a newly assigned mesh the material its import made for it, replacing what was picked. A slot
-        // whose companion is gone stays empty. With no mesh, or one that doesn't load, the list is left as it is, so a
+        // whose material is gone stays empty. With no mesh, or one that doesn't load, the list is left as it is, so a
         // mistaken clear loses nothing.
         void MeshDefaults(MeshRendererComponent& renderer, const AssetManager& assets)
         {
@@ -40,15 +42,14 @@ namespace crimson
             if (!mesh)
                 return;
 
-            const AssetInfo* info = assets.Database().GetInfo(renderer.MeshAsset);
             renderer.MaterialAssets.assign(mesh->MaterialSlots.size(), {});
 
             for (size_t slot = 0; slot < mesh->MaterialSlots.size(); ++slot)
             {
-                // One that was deleted is still recorded, and still a typed id for a reference to keep, but isn't there to use
-                const AssetID companion = info->Companion(mesh->MaterialSlots[slot]);
-                if (assets.Database().GetInfo(companion))
-                    renderer.MaterialAssets[slot] = assets.Database().As<Material>(companion);
+                // What the import made for the slot, or the file it was extracted into. One that was deleted isn't there to use.
+                const AssetID output = assets.Database().Output(renderer.MeshAsset, mesh->MaterialSlots[slot]);
+                if (assets.Database().GetInfo(output))
+                    renderer.MaterialAssets[slot] = assets.Database().As<Material>(output);
             }
         }
 
@@ -69,9 +70,10 @@ namespace crimson
         };
     }
 
-    void RegisterNativeComponents(ComponentRegistry& registry)
+    void RegisterNativeComponents(TypeRegistry& types)
     {
-        registry.Register<TransformComponent>("transform", "Transform")
+        types.Register<TransformComponent>("transform", "Transform")
+            .Component()
             .PartOfNode()
             .Icon("move-3d")
             .Field("position", "Position", &TransformComponent::Position, { .Speed = 0.05f })
@@ -81,7 +83,8 @@ namespace crimson
         const auto hasRange = [](const LightComponent& light) { return light.Type != LightType::Directional; };
         const auto isSpot = [](const LightComponent& light) { return light.Type == LightType::Spot; };
 
-        registry.Register<LightComponent>("light", "Light")
+        types.Register<LightComponent>("light", "Light")
+            .Component()
             .Icon([](const LightComponent& light) -> std::string_view
             {
                 switch (light.Type)
@@ -108,7 +111,8 @@ namespace crimson
         const auto isPerspective = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Perspective; };
         const auto isOrthographic = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Orthographic; };
 
-        registry.Register<CameraComponent>("camera", "Camera")
+        types.Register<CameraComponent>("camera", "Camera")
+            .Component()
             .Icon("video")
             .Field("projection", "Projection", &CameraComponent::Projection)
             .Field("fov", "Field of View", &CameraComponent::FieldOfViewDegrees, { .Range = std::pair(1.0f, 179.0f), .Speed = 0.25f }, { .VisibleIf = isPerspective })
@@ -118,7 +122,7 @@ namespace crimson
             .Constrain([](CameraComponent& camera) { camera.FarClip = std::max(camera.FarClip, camera.NearClip + kMinClipGap); })
             .Preset("Camera", "Camera", [](CameraComponent&, const AssetDatabase&) {});
 
-        auto meshRenderer = registry.Register<MeshRendererComponent>("meshRenderer", "Mesh Renderer");
+        auto meshRenderer = types.Register<MeshRendererComponent>("meshRenderer", "Mesh Renderer").Component();
         meshRenderer.Icon("box")
             .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset, { .SpawnsFrom = true })
             .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets, { .Element = { .DropTarget = true }, .Entries = MaterialSlots })

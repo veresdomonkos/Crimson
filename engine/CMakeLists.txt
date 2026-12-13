@@ -54,7 +54,7 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/asset_manager/asset_id.hpp
     include/crimson/asset_manager/asset_manager.hpp
     include/crimson/asset_manager/asset_references.hpp
-    include/crimson/asset_manager/asset_traits.hpp
+    include/crimson/asset_manager/asset_store.hpp
     include/crimson/asset_manager/asset_types.hpp
     include/crimson/asset_manager/assets/material.hpp
     include/crimson/asset_manager/assets/mesh.hpp
@@ -65,13 +65,13 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/asset_manager/field_info.hpp
     include/crimson/asset_manager/field_traits.hpp
     include/crimson/asset_manager/import_cache.hpp
+    include/crimson/asset_manager/import_source.hpp
     include/crimson/asset_manager/meta_file.hpp
 
     include/crimson/gpu_assets/gpu_assets.hpp
     include/crimson/gpu_assets/texture_upload.hpp
 
-    include/crimson/scene/component_builder.hpp
-    include/crimson/scene/component_registry.hpp
+    include/crimson/scene/component_types.hpp
     include/crimson/scene/components.hpp
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
@@ -85,8 +85,12 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/scene/tone_mapper.hpp
 
     include/crimson/project/project.hpp
+    include/crimson/project/project_runtime.hpp
     include/crimson/project/project_settings.hpp
     include/crimson/project/shader_includes.hpp
+
+    include/crimson/types/type_builder.hpp
+    include/crimson/types/type_registry.hpp
 )
 
 set(ENGINE_SOURCES
@@ -162,13 +166,14 @@ set(ENGINE_SOURCES
     src/platform/vulkan/vulkan_resources.hpp
 
     src/project/project.cpp
+    src/project/project_runtime.cpp
     src/project/project_settings.cpp
     src/project/shader_includes.cpp
 
     src/renderer/draw_material.hpp
     src/renderer/update_validation.hpp
 
-    src/scene/component_registry.cpp
+    src/scene/component_types.cpp
     src/scene/entity_copy.cpp
     src/scene/native_components.cpp
     src/scene/scene.cpp
@@ -182,6 +187,10 @@ set(ENGINE_SOURCES
     src/shader/shader_annotations.cpp
     src/shader/shader_reflection.cpp
     src/shader/shader_reflection.hpp
+
+    src/types/native_types.cpp
+    src/types/native_types.hpp
+    src/types/type_registry.cpp
 )
 
 add_library(Engine STATIC ${ENGINE_PUBLIC_HEADERS} ${ENGINE_SOURCES})

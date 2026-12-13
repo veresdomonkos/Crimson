@@ -18,6 +18,7 @@ namespace crimson
 {
     class AssetManager;
     class Entity;
+    class TypeRegistry;
 
     // Post-processing of what the scene's cameras see
     struct PostProcessSettings
@@ -99,7 +100,7 @@ namespace crimson
         [[nodiscard]] SceneEntities& Entities() { return m_entities; }
         [[nodiscard]] const SceneEntities& Entities() const { return m_entities; }
     private:
-        friend struct AssetTraits<Scene>;
+        friend void RegisterSceneTypes(TypeRegistry& types);
 
         void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
     private:

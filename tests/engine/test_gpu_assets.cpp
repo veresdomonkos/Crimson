@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/gpu_assets/gpu_assets.hpp>
 
 #include "support/asset_loading.hpp"
@@ -21,7 +22,8 @@
 using namespace crimson;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveDocument;
+using crimson::tests::SaveAsset;
+using crimson::tests::SaveImportSettings;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
 
@@ -101,7 +103,8 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     struct Fixture : ProjectFiles
     {
         FakeGpuResourceManager Gpu;
-        AssetManager Assets{ Temp.Path() };
+        ProjectRuntime Runtime{ Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
         GpuAssets Resources{ Assets, Gpu };
 
         TextureID Image = Assets.Database().Find<Texture>("image.bmp");
@@ -240,21 +243,21 @@ TEST_CASE_METHOD(Fixture, "A texture's settings pick its format and its mips", "
     SECTION("sRGB on is the default")
     {
         std::ignore = Assets.TakeChanges<Texture>();
-        REQUIRE(SaveDocument(Assets, Image, TextureSettings{ .Srgb = true }));
+        REQUIRE(SaveImportSettings(Assets, Image, TextureImporter{ .Srgb = true }));
         Resources.Sync();
         CHECK(Gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);
     }
 
     SECTION("Turning it off")
     {
-        REQUIRE(SaveDocument(Assets, Image, TextureSettings{ .Srgb = false }));
+        REQUIRE(SaveImportSettings(Assets, Image, TextureImporter{ .Srgb = false }));
         Resources.Sync();
         CHECK(Gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
     }
 
     SECTION("A 1x1 image can only have one level, whatever the setting says")
     {
-        REQUIRE(SaveDocument(Assets, Image, TextureSettings{ .GenerateMips = true }));
+        REQUIRE(SaveImportSettings(Assets, Image, TextureImporter{ .GenerateMips = true }));
         Resources.Sync();
         CHECK(Gpu.LastTextureInfo.MipLevels == 1);
         CHECK(Gpu.LastTextureInfo.Width == 1);
@@ -396,7 +399,7 @@ TEST_CASE_METHOD(Fixture, "A texture imported again is pointed at by what uses i
 
     const size_t destroyedBefore = Gpu.DestroyOrder.size();
 
-    REQUIRE(SaveDocument(Assets, Image, TextureSettings{ .FlipY = true }));
+    REQUIRE(SaveImportSettings(Assets, Image, TextureImporter{ .FlipY = true }));
 
     // Not until the sync
     CHECK(Resources.Get(Image) == before);
@@ -549,7 +552,7 @@ TEST_CASE_METHOD(Fixture, "A mesh imported again, or removed, is uploaded again,
 
     SECTION("Imported again")
     {
-        REQUIRE(SaveDocument(Assets, Triangle, MeshSettings{ .FlipV = false }));
+        REQUIRE(SaveImportSettings(Assets, Triangle, MeshImporter{ .FlipV = false }));
         CHECK(Resources.Get(Triangle).VertexBuffer == before);
 
         Resources.Sync();
@@ -611,7 +614,9 @@ TEST_CASE("Destroying the GPU assets frees everything, the materials before what
     FakeGpuResourceManager gpu;
 
     {
-        AssetManager assets(files.Temp.Path());
+        ProjectRuntime assetsRuntime(files.Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
+        LoadAll(assets);
         GpuAssets resources(assets, gpu);
         resources.Sync();
 

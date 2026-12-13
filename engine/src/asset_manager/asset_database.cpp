@@ -1,5 +1,6 @@
 #include "crimson/asset_manager/asset_database.hpp"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -8,6 +9,7 @@
 #include "crimson/asset_manager/meta_file.hpp"
 #include "crimson/core/engine_resources.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/types/type_registry.hpp"
 
 #include "engine_renames.hpp"
 #include <crimson/core/file_write.hpp>
@@ -41,26 +43,123 @@ namespace crimson
         return std::ranges::none_of(parsed, [](const fs::path& part) { return part == ".."; });
     }
 
-    AssetDatabase::AssetDatabase(fs::path root)
-        : m_root(fs::absolute(std::move(root)).lexically_normal())
+    // Whether the asset is a part of an import, which says so in the log, as nothing can be done to one
+    static bool RefuseSubAsset(const AssetInfo& info, std::string_view action)
+    {
+        if (!info.IsSubAsset())
+            return false;
+
+        LOG_ERROR("[Assets] {} can't be {}, as it is part of its source", info.Path, action);
+        return true;
+    }
+
+    AssetDatabase::AssetDatabase(const TypeRegistry& types, fs::path root)
+        : m_types(types), m_root(fs::absolute(std::move(root)).lexically_normal())
     {
     }
 
-    bool AssetDatabase::AddFileType(AssetType type, std::span<const std::string_view> extensions, nlohmann::json defaultSettings)
+    const AssetDatabase::FileType* AssetDatabase::FileTypeOf(const std::string& extension) const
     {
-        for (const std::string_view extension : extensions)
+        if (m_fileTypesVersion != m_types.Version())
         {
-            if (m_fileTypes.contains(std::string(extension)))
+            m_fileTypes.clear();
+            m_fileTypesVersion = m_types.Version();
+
+            const DocumentContext context{ *this, m_types };
+
+            // The first to claim an extension has it, and a later one is refused
+            const auto claim = [&](const TypeRegistration& type, const std::vector<std::string>& extensions, AssetType main, AssetType importer, const nlohmann::json& defaults)
             {
-                LOG_ERROR("[Assets] Can't register {}: {} files have a format already", type.Name(), extension);
-                return false;
+                for (const std::string& claimed : extensions)
+                {
+                    if (const auto taken = m_fileTypes.find(claimed); taken != m_fileTypes.end())
+                    {
+                        LOG_ERROR("[Assets] Can't register {}: {} files have a format already", type.Name, claimed);
+                        continue;
+                    }
+
+                    m_fileTypes[claimed] = FileType{ .Type = main, .Importer = importer, .DefaultSettings = defaults };
+                }
+            };
+
+            // What a new file has in its meta is its importer's defaults, and nothing for a file that is the asset
+            for (const TypeRegistration& type : m_types.AssetTypes())
+            {
+                if (type.Asset->IsData())
+                    claim(type, type.Asset->Extensions, type.Key, {}, nlohmann::json::object());
+            }
+
+            for (const TypeRegistration& type : m_types.Importers())
+            {
+                if (!type.Importer->Main || !m_types.Find(type.Importer->Main) || !type.Value)
+                {
+                    LOG_ERROR("[Assets] {} can't be used: it needs to produce a registered asset, and to be copyable and comparable", type.Name);
+                    continue;
+                }
+
+                entt::any settings = type.Value->Construct();
+                claim(type, type.Importer->Extensions, type.Importer->Main, type.Key, documents::WriteFields(type.Fields, settings.data(), context));
             }
         }
 
-        for (const std::string_view extension : extensions)
-            m_fileTypes[std::string(extension)] = FileType{ .Type = type, .DefaultSettings = defaultSettings };
+        const auto found = m_fileTypes.find(extension);
+        return found != m_fileTypes.end() ? &found->second : nullptr;
+    }
 
-        return true;
+    AssetDatabase::TypeSync AssetDatabase::SyncTypes()
+    {
+        TypeSync sync;
+
+        if (m_syncedVersion == m_types.Version())
+            return sync;
+
+        m_syncedVersion = m_types.Version();
+
+        // What was read by a type or importer that is gone isn't an asset until it is back, as its file can still be there
+        std::vector<AssetID> dropped;
+
+        for (const auto& [id, record] : m_assets)
+        {
+            if (record.Info.ReadOnly || record.Info.IsSubAsset())
+                continue;
+
+            const FileType* fileType = FileTypeOf(NormalizeExt(fs::path(record.Info.Path)));
+            if (!fileType || fileType->Type != record.Info.Type || fileType->Importer != record.Info.Importer)
+                dropped.push_back(id);
+        }
+
+        for (const AssetID id : dropped)
+        {
+            const AssetInfo info = m_assets.at(id).Info;
+            sync.Dropped.push_back(info);
+
+            // Its sub-assets are dropped by Remove, which also keeps the references to it for when it is back
+            const std::array one = { id };
+            Remove(one);
+
+            m_unimported.insert((m_root / fs::path(info.Path)).string());
+        }
+
+        // The files that were waiting for an importer, which only the ones of the new types are made assets
+        const std::vector<std::string> waiting(m_unimported.begin(), m_unimported.end());
+        std::unordered_set<AssetID> seen;
+
+        for (const std::string& file : waiting)
+        {
+            const fs::path path(file);
+            if (!FileTypeOf(NormalizeExt(path)))
+                continue;
+
+            RegisterFile(path, seen);
+
+            if (const AssetID id = FindId(fs::relative(path, m_root).generic_string()))
+                sync.Added.push_back(id);
+        }
+
+        if (!sync.Added.empty() || !sync.Dropped.empty())
+            ++m_version;
+
+        return sync;
     }
 
     void AssetDatabase::AddEngineResources()
@@ -68,15 +167,16 @@ namespace crimson
         for (const EmbeddedFile& file : GetEngineResources())
         {
             // Shader includes have no file type, the shader compiler finds those itself
-            const auto fileType = m_fileTypes.find(NormalizeExt(file.Path));
-            if (fileType == m_fileTypes.end())
+            const FileType* fileType = FileTypeOf(NormalizeExt(file.Path));
+            if (!fileType)
                 continue;
 
             AssetInfo info;
             info.Path = std::string(kEnginePathPrefix) + std::string(file.Path);
             info.Id = EngineResourceId(info.Path);
-            info.Type = fileType->second.Type;
-            info.Settings = fileType->second.DefaultSettings;
+            info.Type = fileType->Type;
+            info.Importer = fileType->Importer;
+            info.Settings = fileType->DefaultSettings;
             info.ReadOnly = true;
 
             const AssetID id = info.Id;
@@ -107,7 +207,7 @@ namespace crimson
         std::unordered_map<std::string, AssetID> before;
 
         for (const auto& [id, record] : m_assets)
-            if (!record.Info.ReadOnly)
+            if (!record.Info.ReadOnly && !record.Info.IsSubAsset())
                 before.emplace(record.Info.Path, id);
 
         AssetScan scan;
@@ -116,7 +216,7 @@ namespace crimson
         ScanFolder(seen, scan.Added);
 
         for (const auto& [id, record] : m_assets)
-            if (!record.Info.ReadOnly && !seen.contains(id))
+            if (!record.Info.ReadOnly && !record.Info.IsSubAsset() && !seen.contains(id))
                 scan.Gone.push_back(id);
 
         // Only now, as a file moved with its folder doesn't know where it is until the scan has been past it
@@ -134,6 +234,9 @@ namespace crimson
     void AssetDatabase::ScanFolder(std::unordered_set<AssetID>& seen, std::vector<AssetID>& added)
     {
         LOG_INFO("[Assets] Scanning {}", m_root.string());
+
+        // Every file is looked at again, so the ones that still have no importer are found again
+        m_unimported.clear();
 
         // An unreadable folder must not take the editor down, so errors are checked instead of thrown
         std::error_code error;
@@ -177,15 +280,18 @@ namespace crimson
             return {};
         }
 
-        const auto fileType = m_fileTypes.find(extension);
-        if (fileType == m_fileTypes.end())
+        const FileType* fileType = FileTypeOf(extension);
+        if (!fileType)
         {
-            LOG_WARN("[Assets] Skipped (no importer): {}", path);
+            // Kept, for an importer that is registered later to find it
+            if (m_unimported.insert(file.string()).second)
+                LOG_WARN("[Assets] No importer for {} yet, so it isn't imported", path);
+
             return {};
         }
 
         const fs::path metaPath = meta::PathFor(file);
-        std::optional<AssetInfo> existing = meta::Read(metaPath, fileType->second.Type);
+        std::optional<AssetInfo> existing = meta::Read(metaPath, fileType->Type, m_types);
 
         // Already known from an earlier scan. If only its meta is gone, it keeps the id it has.
         if (const AssetID known = FindId(path); known && (!existing || existing->Id == known))
@@ -211,6 +317,7 @@ namespace crimson
                 {
                     m_idsByPath.erase(other->second.Info.Path);
                     other->second.Info.Path = path;
+                    RebuildOutputs(other->second.Info, other->second.Info.Outputs);
                     m_idsByPath[path] = existing->Id;
                     seen.insert(existing->Id);
                     return {};
@@ -232,10 +339,11 @@ namespace crimson
         }
         else
         {
-            info.Settings = fileType->second.DefaultSettings;
+            info.Settings = fileType->DefaultSettings;
         }
 
-        info.Type = fileType->second.Type;
+        info.Type = fileType->Type;
+        info.Importer = fileType->Importer;
         info.Path = std::move(path);
 
         const bool isNew = !existing || duplicate;
@@ -243,23 +351,25 @@ namespace crimson
         if (isNew)
         {
             info.Id = AssetID::Generate();
-            info.Companions.clear(); // a copy gets companions of its own, not the original's
+            // A copy imports outputs of its own, not the original's
+            info.Outputs.clear();
 
             WriteMeta(info);
         }
 
-        LOG_INFO("[Assets] {} [{}] id={}", info.Path, info.Type.Name(), info.Id.ToString());
+        LOG_INFO("[Assets] {} [{}] id={}", info.Path, m_types.NameOf(info.Type), info.Id.ToString());
 
         m_idsByPath[info.Path] = info.Id;
         const AssetID id = info.Id;
-        m_assets.emplace(id, Record{ .Info = std::move(info) });
+        const auto added = m_assets.emplace(id, Record{ .Info = std::move(info) });
+        RebuildOutputs(added.first->second.Info, {});
         seen.insert(id);
         return isNew ? id : AssetID{};
     }
 
     void AssetDatabase::WriteMeta(const AssetInfo& info) const
     {
-        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info))
+        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info, m_types))
             LOG_ERROR("[Assets] Failed to write the meta file of {}", info.Path);
     }
 
@@ -274,6 +384,16 @@ namespace crimson
                 continue;
 
             RememberMissing(id, { .Path = it->second.Info.Path, .Type = it->second.Info.Type });
+
+            // What the source made goes with it, and stays known as missing too
+            for (const ImportedOutput& output : it->second.Info.Outputs)
+            {
+                const AssetID sub = AssetID::FromName(id, output.Name);
+                if (GetInfo(sub))
+                    RememberMissing(sub, { .Path = it->second.Info.Path + "#" + output.Name, .Type = output.Type });
+            }
+
+            EraseOutputs(id, it->second.Info.Outputs);
 
             m_idsByPath.erase(it->second.Info.Path);
             m_assets.erase(it);
@@ -319,7 +439,11 @@ namespace crimson
             return id;
 
         const auto renamed = m_renamedIds.find(id);
-        return renamed != m_renamedIds.end() ? renamed->second : id;
+        if (renamed != m_renamedIds.end())
+            return renamed->second;
+
+        const auto redirect = m_redirects.find(id);
+        return redirect != m_redirects.end() ? redirect->second : id;
     }
 
     std::vector<const AssetInfo*> AssetDatabase::List(AssetType type) const
@@ -349,7 +473,7 @@ namespace crimson
     fs::path AssetDatabase::GetFilePath(AssetID id) const
     {
         const AssetInfo* info = GetInfo(id);
-        return info && !info->ReadOnly ? m_root / fs::path(info->Path) : fs::path();
+        return info && !info->ReadOnly && !info->IsSubAsset() ? m_root / fs::path(info->Path) : fs::path();
     }
 
     const EmbeddedFile* AssetDatabase::GetEmbedded(AssetID id) const
@@ -360,11 +484,11 @@ namespace crimson
 
     bool AssetDatabase::CanCreate(std::string_view path, AssetType type) const
     {
-        const auto fileType = m_fileTypes.find(NormalizeExt(fs::path(path)));
+        const FileType* fileType = FileTypeOf(NormalizeExt(fs::path(path)));
 
-        if (!IsUsableAssetPath(path) || fileType == m_fileTypes.end() || fileType->second.Type != type)
+        if (!IsUsableAssetPath(path) || !fileType || fileType->Type != type)
         {
-            LOG_ERROR("[Assets] Can't create a {} file at '{}'", type.Name(), path);
+            LOG_ERROR("[Assets] Can't create a {} file at '{}'", m_types.NameOf(type), path);
             return false;
         }
 
@@ -404,6 +528,9 @@ namespace crimson
     bool AssetDatabase::Rename(AssetID id, std::string_view newPath)
     {
         const auto it = m_assets.find(id);
+
+        if (it != m_assets.end() && RefuseSubAsset(it->second.Info, "renamed"))
+            return false;
 
         if (it == m_assets.end() || it->second.Info.ReadOnly || !IsUsableAssetPath(newPath))
         {
@@ -447,6 +574,7 @@ namespace crimson
 
         m_idsByPath.erase(oldPath);
         m_idsByPath[record.Info.Path] = id;
+        RebuildOutputs(record.Info, record.Info.Outputs);
 
         ++m_version;
         return true;
@@ -455,6 +583,9 @@ namespace crimson
     bool AssetDatabase::DeleteFile(AssetID id)
     {
         const auto it = m_assets.find(id);
+
+        if (it != m_assets.end() && RefuseSubAsset(it->second.Info, "deleted"))
+            return false;
 
         if (it == m_assets.end() || it->second.Info.ReadOnly)
         {
@@ -481,6 +612,9 @@ namespace crimson
     {
         const auto it = m_assets.find(id);
 
+        if (it != m_assets.end() && RefuseSubAsset(it->second.Info, "written"))
+            return false;
+
         if (it == m_assets.end() || it->second.Info.ReadOnly)
         {
             LOG_ERROR("[Assets] {} can't be saved", it != m_assets.end() ? it->second.Info.Path : "This asset");
@@ -499,6 +633,9 @@ namespace crimson
     bool AssetDatabase::SetSettings(AssetID id, nlohmann::json settings)
     {
         const auto it = m_assets.find(id);
+        if (it != m_assets.end() && RefuseSubAsset(it->second.Info, "given settings"))
+            return false;
+
         if (it == m_assets.end() || it->second.Info.ReadOnly)
         {
             LOG_ERROR("[Assets] The settings of {} can't be changed", it != m_assets.end() ? it->second.Info.Path : "this asset");
@@ -508,23 +645,134 @@ namespace crimson
         AssetInfo& info = it->second.Info;
         info.Settings = std::move(settings);
 
+        // What replaces the outputs is in the settings
+        if (!info.Outputs.empty())
+        {
+            RebuildOutputs(info, info.Outputs);
+            ++m_version;
+        }
+
         WriteMeta(info);
         return true;
     }
 
-    bool AssetDatabase::SetCompanions(AssetID id, std::vector<AssetCompanion> companions)
+    void AssetDatabase::EraseOutputs(AssetID source, std::span<const ImportedOutput> outputs)
     {
-        const auto it = m_assets.find(id);
-        if (it == m_assets.end() || it->second.Info.ReadOnly)
+        for (const ImportedOutput& output : outputs)
         {
-            LOG_ERROR("[Assets] The companions of {} can't be changed", it != m_assets.end() ? it->second.Info.Path : "this asset");
+            const AssetID id = AssetID::FromName(source, output.Name);
+            m_redirects.erase(id);
+
+            const auto found = m_assets.find(id);
+            if (found == m_assets.end() || found->second.Info.Source != source)
+                continue;
+
+            m_idsByPath.erase(found->second.Info.Path);
+            m_assets.erase(found);
+        }
+    }
+
+    void AssetDatabase::RebuildOutputs(const AssetInfo& source, std::span<const ImportedOutput> before)
+    {
+        // Copied, as the list can be the source's own, which erasing doesn't change but a caller's later edit could
+        const std::vector<ImportedOutput> previous(before.begin(), before.end());
+        EraseOutputs(source.Id, previous);
+
+        if (source.Outputs.empty())
+            return;
+
+        // What the settings replace, which is looked up by the importer the source has now
+        std::vector<std::pair<std::string, AssetID>> remapped;
+
+        if (const TypeRegistration* importer = m_types.Find(source.Importer); importer && importer->Importer)
+        {
+            for (const SubAssetKind& kind : importer->Importer->SubAssets)
+            {
+                if (kind.Remapped)
+                    std::ranges::move(kind.Remapped(source.Settings), std::back_inserter(remapped));
+            }
+        }
+
+        for (const ImportedOutput& output : source.Outputs)
+        {
+            const AssetID id = AssetID::FromName(source.Id, output.Name);
+            const auto replaced = std::ranges::find(remapped, output.Name, &std::pair<std::string, AssetID>::first);
+
+            if (replaced != remapped.end() && replaced->second != id)
+            {
+                m_redirects[id] = replaced->second;
+                continue;
+            }
+
+            AssetInfo info;
+            info.Id = id;
+            info.Type = output.Type;
+            info.Path = source.Path + "#" + output.Name;
+            info.ReadOnly = source.ReadOnly;
+            info.Source = source.Id;
+            info.SubName = output.Name;
+
+            m_idsByPath[info.Path] = id;
+            m_assets.insert_or_assign(id, Record{ .Info = std::move(info) });
+        }
+    }
+
+    bool AssetDatabase::SetOutputs(AssetID source, std::vector<ImportedOutput> outputs)
+    {
+        const auto it = m_assets.find(source);
+        if (it == m_assets.end() || it->second.Info.IsSubAsset())
+        {
+            LOG_ERROR("[Assets] {} can't have outputs", it != m_assets.end() ? it->second.Info.Path : "This asset");
             return false;
         }
 
         AssetInfo& info = it->second.Info;
-        info.Companions = std::move(companions);
+        if (info.Outputs == outputs)
+            return true;
 
-        WriteMeta(info);
+        // The ones that went are missing references, as what referred to them stays
+        for (const ImportedOutput& output : info.Outputs)
+        {
+            if (std::ranges::none_of(outputs, [&](const ImportedOutput& kept) { return kept.Name == output.Name; }))
+                RememberMissing(AssetID::FromName(source, output.Name), { .Path = info.Path + "#" + output.Name, .Type = output.Type });
+        }
+
+        const std::vector<ImportedOutput> before = std::exchange(info.Outputs, std::move(outputs));
+        RebuildOutputs(info, before);
+        ++m_version;
+
+        if (!info.ReadOnly)
+            WriteMeta(info);
+
         return true;
+    }
+
+    std::span<const ImportedOutput> AssetDatabase::OutputsOf(AssetID source) const
+    {
+        const AssetInfo* info = GetInfo(source);
+        return info ? std::span<const ImportedOutput>(info->Outputs) : std::span<const ImportedOutput>();
+    }
+
+    AssetID AssetDatabase::Output(AssetID source, std::string_view name) const
+    {
+        const std::span<const ImportedOutput> outputs = OutputsOf(source);
+        if (std::ranges::none_of(outputs, [&](const ImportedOutput& output) { return output.Name == name; }))
+            return {};
+
+        return Redirect(AssetID::FromName(source, name));
+    }
+
+    std::vector<const AssetInfo*> AssetDatabase::SubAssetsOf(AssetID source) const
+    {
+        std::vector<const AssetInfo*> subs;
+
+        for (const ImportedOutput& output : OutputsOf(source))
+        {
+            const AssetInfo* sub = GetInfo(AssetID::FromName(source, output.Name));
+            if (sub && sub->Source == source)
+                subs.push_back(sub);
+        }
+
+        return subs;
     }
 }

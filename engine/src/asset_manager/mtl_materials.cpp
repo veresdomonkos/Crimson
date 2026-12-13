@@ -5,10 +5,12 @@
 #include <cmath>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 
-#include "crimson/asset_manager/asset_manager.hpp"
+#include "crimson/asset_manager/asset_database.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/renderer/shader_compiler.hpp"
 
 namespace fs = std::filesystem;
 
@@ -32,62 +34,22 @@ namespace crimson
         return true;
     }
 
-    std::vector<tinyobj::material_t> ReadMtlMaterials(const fs::path& objFile)
+    Material MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, const AssetDatabase& assets)
     {
-        std::vector<tinyobj::material_t> materials;
+        Material data;
 
-        std::ifstream obj(objFile, std::ios::binary);
-        if (!obj)
-        {
-            LOG_ERROR("[Assets] Can't read {}", objFile.string());
-            return materials;
-        }
+        data.Shader = assets.Find<Shader>(kLitShaderPath);
 
-        MaterialFolderReader reader(objFile.parent_path(), [](const fs::path& file) { return ReadFile(file); });
-        std::map<std::string, int> names;
-        std::string warning, error;
+        // A value at the shader's own default isn't written, as the Inspector does. The shader is an engine one, so its
+        // annotations say what its properties start at, without it being imported.
+        std::unordered_map<std::string, ShaderAnnotation> defaults;
+        if (const EmbeddedFile* shader = assets.GetEmbedded(data.Shader))
+            defaults = shader_compiler::ParseAnnotations(shader->Text());
 
-        // Each "mtllib" line names files, split by spaces like tinyobj does
-        for (std::string line; std::getline(obj, line);)
-        {
-            std::istringstream words(line);
-            std::string keyword;
-
-            if (!(words >> keyword) || keyword != "mtllib")
-                continue;
-
-            for (std::string name; words >> name;)
-                reader(name, &materials, &names, &warning, &error);
-        }
-
-        if (!warning.empty())
-            LOG_WARN("[Assets] {}: {}", objFile.filename().string(), warning);
-        if (!error.empty())
-            LOG_ERROR("[Assets] {}: {}", objFile.filename().string(), error);
-
-        return materials;
-    }
-
-    MtlMaterial MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, AssetManager& assets)
-    {
-        MtlMaterial result;
-        Material& data = result.Data;
-
-        data.Shader = assets.Database().Find<Shader>(kLitShaderPath);
-
-        // To know what the shader starts its properties at
-        assets.Load(data.Shader);
-
-        // A value at the shader's own default isn't written, as the Inspector does
-        const Shader* shader = assets.Find(data.Shader);
         const auto set = [&](const std::string& name, std::vector<float> values)
         {
-            if (shader)
-            {
-                const auto& properties = shader->Interface.Properties;
-                if (const auto it = properties.find(PropertyId(name)); it != properties.end() && it->second.Default == values)
-                    return;
-            }
+            if (const auto it = defaults.find(name); it != defaults.end() && it->second.Default == values)
+                return;
 
             data.Properties[name] = MaterialPropertyValue{ std::move(values) };
         };
@@ -100,7 +62,7 @@ namespace crimson
             std::ranges::replace(name, '\\', '/');
             const std::string path = fs::path(std::string(meshFolder) + name).lexically_normal().generic_string();
 
-            const TextureID id = assets.Database().Find<Texture>(path);
+            const TextureID id = assets.Find<Texture>(path);
             if (!id)
                 LOG_WARN("[Assets] '{}': texture '{}' not found", mtl.name, path);
 
@@ -136,10 +98,7 @@ namespace crimson
                 continue;
 
             if (const TextureID normal = texture(*name))
-            {
                 data.Textures["NormalMap"] = normal;
-                result.DataTextures.push_back(normal);
-            }
 
             break;
         }
@@ -177,6 +136,6 @@ namespace crimson
             LOG_INFO("[Assets] '{}': {} left out, as the default shader has nothing for them", mtl.name, names);
         }
 
-        return result;
+        return data;
     }
 }

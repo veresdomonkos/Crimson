@@ -220,6 +220,8 @@ namespace crimson::editor::ui
             flags |= ImGuiInputTextFlags_AutoSelectAll;
         if (options.EnterConfirms)
             flags |= ImGuiInputTextFlags_EnterReturnsTrue;
+        if (options.ReadOnly)
+            flags |= ImGuiInputTextFlags_ReadOnly;
 
         const std::string label(id);
 
@@ -380,28 +382,65 @@ namespace crimson::editor::ui
             ImGui::TreePop();
     }
 
-    TileLayout Tile(std::string_view id, float width, bool selected)
+    TileLayout Tile(std::string_view id, float width, bool selected, TileStyle tileStyle)
     {
         PlaceItem();
 
         const ImGuiStyle& style = ImGui::GetStyle();
         const float pad = std::round(theme::Scaled(theme::SpaceS));
-        const float iconHeight = std::round(width * 0.62f);
-        const float height = pad + iconHeight + style.ItemInnerSpacing.y + ImGui::GetTextLineHeight() + pad;
+        const float smallSize = theme::Scaled(theme::FontSmall);
+        const auto labelSizeOf = [&](float scale) { return scale < 1.0f ? smallSize : ImGui::GetFontSize(); };
+        const auto heightOf = [&](float w, float scale) { return pad + std::round(std::round(w * scale) * 0.62f) + style.ItemInnerSpacing.y + labelSizeOf(scale) + pad; };
+
+        // The item has the row's height, so the row doesn't change with the scale
+        const float slotWidth = std::round(width * tileStyle.Scale);
+        const float slotHeight = heightOf(width, 1.0f);
+        const float iconHeight = std::round(slotWidth * 0.62f);
 
         TileLayout layout;
-        layout.Clicked = ImGui::InvisibleButton(std::string(id).c_str(), ImVec2(width, height));
+        layout.Clicked = ImGui::InvisibleButton(std::string(id).c_str(), ImVec2(slotWidth, slotHeight));
 
-        const ImVec2 min = ImGui::GetItemRectMin();
-        const ImVec2 max = ImGui::GetItemRectMax();
+        const ImVec2 slotMin = ImGui::GetItemRectMin();
+        const ImVec2 slotMax = ImGui::GetItemRectMax();
+        const float inset = std::round((slotHeight - heightOf(width, tileStyle.Scale)) * 0.5f);
+        const ImVec2 min(slotMin.x, slotMin.y + inset);
+        const ImVec2 max(slotMax.x, slotMax.y - inset);
+        const float radius = theme::Scaled(theme::Radius);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        if (tileStyle.Group != TileGroup::None)
+        {
+            // As tall as the smaller tiles with a little room around them, and meeting the band of the tiles next to it
+            // halfway through the spacing, so it runs on across them and across a wrap to the next row
+            const float bandInset = std::round((slotHeight - heightOf(width, tileStyle.GroupScale)) * 0.5f) - std::round(theme::Scaled(theme::SpaceXS));
+            const float reach = std::round(style.ItemSpacing.x * 0.5f);
+            ImVec2 bandMin(slotMin.x - reach, slotMin.y + bandInset);
+            const ImVec2 bandMax(slotMax.x + reach, slotMax.y - bandInset);
+
+            ImDrawFlags corners = ImDrawFlags_RoundCornersNone;
+            if (tileStyle.Group == TileGroup::First)
+            {
+                // The parent's own tint is the whole tile, and the band starts at its side
+                drawList->AddRectFilled(min, max, ToImU32(theme::RowHover), radius);
+                bandMin.x = max.x;
+            }
+            else if (tileStyle.Group == TileGroup::Last)
+            {
+                corners = ImDrawFlags_RoundCornersRight;
+            }
+
+            drawList->AddRectFilled(bandMin, bandMax, ToImU32(theme::ListTint), radius, corners);
+        }
 
         const ImGuiCol background = selected ? ImGuiCol_Header : ImGui::IsItemHovered() ? ImGuiCol_HeaderHovered : ImGuiCol_COUNT;
         if (background != ImGuiCol_COUNT)
-            ImGui::GetWindowDrawList()->AddRectFilled(min, max, ImGui::GetColorU32(background), theme::Scaled(theme::Radius));
+            drawList->AddRectFilled(min, max, ImGui::GetColorU32(background), radius);
 
+        layout.Frame = Rect{ glm::vec2(min.x, min.y), glm::vec2(max.x, max.y) };
         layout.Icon = Rect{ glm::vec2(min.x + pad, min.y + pad), glm::vec2(max.x - pad, min.y + pad + iconHeight) };
         layout.LabelPosition = glm::vec2(min.x + pad * 0.5f, layout.Icon.Max.y + style.ItemInnerSpacing.y);
-        layout.LabelWidth = width - pad;
+        layout.LabelWidth = slotWidth - pad;
+        layout.LabelSize = labelSizeOf(tileStyle.Scale);
 
         ContinueTileLine();
         return layout;
