@@ -740,7 +740,7 @@ TEST_CASE("Meshes import their geometry, bounds and material slots", "[assets]")
         CHECK(mesh.SubMeshes[0].IndexCount == 3);
         CHECK(mesh.Bounds.Min == glm::vec3(0.0f));
         CHECK(mesh.Bounds.Max == glm::vec3(1.0f, 2.0f, 0.0f));
-        CHECK(assets.ImportSettings<MeshImporter>(assets.Database().FindId("tri.obj"))->FlipV);
+        CHECK(assets.ImportSettings<ObjImporter>(assets.Database().FindId("tri.obj"))->FlipV);
     }
 
     SECTION("With a material file next to it")
@@ -776,9 +776,9 @@ TEST_CASE("Meshes import their geometry, bounds and material slots", "[assets]")
         const MeshID id = assets.Load<Mesh>("tri.obj");
         CHECK(assets.Get(id).Vertices[0].UV.y == 0.75f);
 
-        REQUIRE(SaveImportSettings(assets, id, MeshImporter{ .FlipV = false }));
+        REQUIRE(SaveImportSettings(assets, id, ObjImporter{ .FlipV = false }));
         CHECK(assets.Get(id).Vertices[0].UV.y == 0.25f);
-        CHECK_FALSE(assets.ImportSettings<MeshImporter>(id)->FlipV);
+        CHECK_FALSE(assets.ImportSettings<ObjImporter>(id)->FlipV);
     }
 }
 

@@ -584,7 +584,7 @@ TEST_CASE_METHOD(Fixture, "A mesh imported again, or removed, is uploaded again,
 
     SECTION("Imported again")
     {
-        REQUIRE(SaveImportSettings(Assets, Triangle, MeshImporter{ .FlipV = false }));
+        REQUIRE(SaveImportSettings(Assets, Triangle, ObjImporter{ .FlipV = false }));
         CHECK(Resources.Get(Triangle).VertexBuffer == before);
 
         Resources.Sync();

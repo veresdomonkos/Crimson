@@ -528,8 +528,8 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         CHECK(ReadJson<TextureImporter>(assets, ToJson<TextureImporter>(assets, texture), "test") == texture);
         CHECK(ToJson<TextureImporter>(assets, texture) == nlohmann::ordered_json{ { "srgb", false }, { "generateMips", false }, { "flipY", true } });
 
-        const MeshImporter mesh{ .FlipV = false };
-        CHECK(ReadJson<MeshImporter>(assets, ToJson<MeshImporter>(assets, mesh), "test") == mesh);
+        const ObjImporter mesh{ .FlipV = false };
+        CHECK(ReadJson<ObjImporter>(assets, ToJson<ObjImporter>(assets, mesh), "test") == mesh);
 
         CHECK(ToJson<ShaderImporter>(assets, ShaderImporter{}) == nlohmann::ordered_json::object());
     }
@@ -623,7 +623,7 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     const AssetDatabase& database = assets.Database();
 
     CHECK(assets.Types().Find<TextureImporter>()->Fields.size() == 3);
-    CHECK(assets.Types().Find<MeshImporter>()->Fields.size() == 2);
+    CHECK(assets.Types().Find<ObjImporter>()->Fields.size() == 2);
     CHECK(assets.Types().Find<ShaderImporter>()->Fields.empty());
     CHECK(assets.Types().Find<Material>()->Fields.size() == 5);
     CHECK(assets.Types().Find<Scene>()->Fields.size() == 6);

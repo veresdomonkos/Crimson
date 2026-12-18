@@ -596,9 +596,9 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     const AssetManager& assets = runtime.Assets();
     const AssetID mesh = assets.Database().FindId("model.obj");
     const MaterialID own = assets.Database().Find<Material>("own.mat");
-    const FieldInfo& field = Find(runtime.Types().Find<MeshImporter>()->Fields, "materials");
+    const FieldInfo& field = Find(runtime.Types().Find<ObjImporter>()->Fields, "materials");
 
-    MeshImporter settings;
+    ObjImporter settings;
     Calls calls;
     FieldWidgets widgets = calls.Widgets(assets);
 

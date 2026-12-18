@@ -709,7 +709,7 @@ TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")
     const VertexBufferHandle before = drawnBuffer();
     CHECK(before == fixture.Resources.Get(fixture.Triangle).VertexBuffer);
 
-    MeshImporter settings = fixture.Assets.SavedImportSettings<MeshImporter>(fixture.Triangle);
+    ObjImporter settings = fixture.Assets.SavedImportSettings<ObjImporter>(fixture.Triangle);
     settings.FlipV = !settings.FlipV;
     REQUIRE(SaveImportSettings(fixture.Assets, fixture.Triangle, settings));
 

@@ -25,7 +25,7 @@ namespace crimson
     namespace
     {
         // The subfolder of the import cache
-        constexpr std::string_view kMeshCacheKind = "meshes";
+        constexpr std::string_view kObjCacheKind = "obj";
 
         // What an .obj and its .mtl files say, which is what the cache keeps. The materials are as the .mtl files have them,
         // as what they are made into depends on assets that the files this was read from don't.
@@ -88,11 +88,11 @@ namespace crimson
 
             if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warning, &error, &stream, &materialReader))
             {
-                LOG_ERROR("[MeshImporter] '{}': {}", name, error);
+                LOG_ERROR("[ObjImporter] '{}': {}", name, error);
                 return std::nullopt;
             }
             if (!warning.empty())
-                LOG_WARN("[MeshImporter] '{}': {}", name, warning);
+                LOG_WARN("[ObjImporter] '{}': {}", name, warning);
 
             Mesh mesh;
 
@@ -157,7 +157,7 @@ namespace crimson
 
             if (corners.empty())
             {
-                LOG_ERROR("[MeshImporter] '{}': no geometry", name);
+                LOG_ERROR("[ObjImporter] '{}': no geometry", name);
                 return std::nullopt;
             }
 
@@ -165,14 +165,14 @@ namespace crimson
 
             mesh = WeldTriangles(corners, triangleSlots, std::move(mesh.MaterialSlots));
 
-            LOG_INFO("[MeshImporter] '{}': {} vertices, {} indices, {} submeshes",
+            LOG_INFO("[ObjImporter] '{}': {} vertices, {} indices, {} submeshes",
                      name, mesh.Vertices.size(), mesh.Indices.size(), mesh.SubMeshes.size());
 
             return ImportedModel{ .Geometry = std::move(mesh), .Materials = std::move(materials) };
         }
     }
 
-    bool MeshImporter::Import(ImportSource& source, ImportOutputs& outputs) const
+    bool ObjImporter::Import(ImportSource& source, ImportOutputs& outputs) const
     {
         const auto file = source.Read();
         if (!file)
@@ -181,7 +181,7 @@ namespace crimson
         // Reading the .obj and working out its tangents is what takes the time, so what it is made into is kept
         std::optional<ImportedModel> model;
 
-        if (const std::optional<std::string> hit = source.FindCached(kMeshCacheKind, *file))
+        if (const std::optional<std::string> hit = source.FindCached(kObjCacheKind, *file))
             model = ReadModel(*hit);
 
         if (!model)
@@ -190,7 +190,7 @@ namespace crimson
             if (!model)
                 return false;
 
-            source.StoreCached(kMeshCacheKind, *file, source.Dependencies(), WriteModel(*model));
+            source.StoreCached(kObjCacheKind, *file, source.Dependencies(), WriteModel(*model));
         }
 
         // After the entry is stored, so that the textures the materials name are dependencies of this import and not of the
@@ -214,10 +214,10 @@ namespace crimson
             .Icon("box")
             .Color({ 0.38f, 0.54f, 0.68f });
 
-        types.Register<MeshImporter>("MeshImporter", "Mesh Importer")
+        types.Register<ObjImporter>("ObjImporter", "OBJ Importer")
             .Importer({ ".obj" })
             .Produces<Mesh>()
-            .Field("flipV", "Flip V", &MeshImporter::FlipV)
-            .SubAssets<Material>("materials", "Materials", &MeshImporter::Materials);
+            .Field("flipV", "Flip V", &ObjImporter::FlipV)
+            .SubAssets<Material>("materials", "Materials", &ObjImporter::Materials);
     }
 }
