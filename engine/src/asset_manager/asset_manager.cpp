@@ -224,7 +224,14 @@ namespace crimson
     {
         const AssetInfo* info = m_database.GetInfo(id);
         if (info && info->Importer)
-            return m_database.SetSettings(id, nlohmann::json(stored));
+        {
+            if (!m_database.SetSettings(id, nlohmann::json(stored)))
+                return false;
+
+            // Here, as it is the one place that writes the rows that replace outputs, whoever's they are
+            FollowReplaced();
+            return true;
+        }
 
         return m_database.WriteFile(id, documents::Dump(stored));
     }
@@ -284,7 +291,7 @@ namespace crimson
 
             // With the settings as they are now, which FillMissing can have written
             const AssetInfo& current = *m_database.GetInfo(id);
-            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? importer->Importer->Version : 1);
+            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? &*importer->Importer : nullptr);
 
             if (importer)
             {
@@ -575,6 +582,59 @@ namespace crimson
         }
     }
 
+    void AssetManager::FollowReplaced()
+    {
+        const std::vector<AssetDatabase::ReplacedOutput> replaced = m_database.TakeReplaced();
+        if (replaced.empty())
+            return;
+
+        std::unordered_map<std::string, AssetID> paths;
+        std::unordered_map<AssetID, AssetID> ids;
+
+        for (const AssetDatabase::ReplacedOutput& output : replaced)
+        {
+            paths[output.Path] = output.By;
+            ids[output.Id] = output.By;
+        }
+
+        // The files name the new ones, so deleting the source later doesn't leave them missing
+        UpdateReferencesTo(paths);
+        RetargetLoaded(ids);
+
+        for (const auto& [from, to] : ids)
+            m_retargeted.insert_or_assign(from, to);
+    }
+
+    void AssetManager::RetargetLoaded(const std::unordered_map<AssetID, AssetID>& to)
+    {
+        const RefRetarget retarget = [&to](AssetID id)
+        {
+            const auto found = to.find(id);
+            return found != to.end() ? found->second : id;
+        };
+
+        for (const TypeRegistration& type : m_types.AssetTypes())
+        {
+            IAssetStore* store = type.Asset->IsData() ? StoreFor(type.Key) : nullptr;
+            if (!store)
+                continue;
+
+            for (const AssetInfo* info : m_database.List(type.Key))
+            {
+                if (info->ReadOnly || info->IsSubAsset())
+                    continue;
+
+                // What is saved already says the same, as the files were pointed at them the same way
+                entt::any asset = store->Find(info->Id);
+                if (!asset)
+                    continue;
+
+                for (const FieldInfo& field : type.Fields)
+                    field.RetargetReferences(asset.data(), Context(), retarget);
+            }
+        }
+    }
+
     AssetID AssetManager::CreateAsset(std::string_view path, AssetType type, std::string_view text)
     {
         const AssetID id = m_database.CreateFile(path, type, text);
@@ -640,78 +700,132 @@ namespace crimson
 
     AssetID AssetManager::Extract(AssetID subAsset, std::string_view path)
     {
-        const AssetInfo* info = m_database.GetInfo(subAsset);
-        const AssetInfo* source = info ? m_database.GetInfo(info->Source) : nullptr;
+        const SubAssetExtraction one{ subAsset, std::string(path) };
+        return Extract(std::span(&one, 1)).front();
+    }
 
-        if (!info || !info->IsSubAsset() || !source)
+    std::vector<AssetID> AssetManager::Extract(std::span<const SubAssetExtraction> extractions)
+    {
+        // What each one that can be extracted needs, copied as importing changes the database. They are grouped by source,
+        // which is imported and has its settings written once for all of its.
+        struct Item
         {
-            LOG_ERROR("[Assets] Only a sub-asset can be extracted");
-            return {};
+            size_t Index;
+            AssetID SubAsset;
+            AssetType Type;
+            std::string Name;
+            std::string Path;
+            const TypeRegistration* Registration;
+            const SubAssetKind* Kind;
+            std::string Text;
+        };
+
+        struct Group
+        {
+            AssetID Source;
+            std::string SourcePath;
+            const TypeRegistration* Importer;
+            std::vector<Item> Items;
+        };
+
+        std::vector<AssetID> made(extractions.size());
+        std::vector<Group> groups;
+
+        for (size_t index = 0; index < extractions.size(); ++index)
+        {
+            const AssetInfo* info = m_database.GetInfo(extractions[index].SubAsset);
+            const AssetInfo* source = info ? m_database.GetInfo(info->Source) : nullptr;
+
+            if (!info || !info->IsSubAsset() || !source)
+            {
+                LOG_ERROR("[Assets] Only a sub-asset can be extracted");
+                continue;
+            }
+
+            const TypeRegistration* type = m_types.Find(info->Type);
+            const TypeRegistration* importer = m_types.Find(source->Importer);
+            const SubAssetKind* kind = importer && importer->Importer ? importer->Importer->SubAssetOf(info->Type) : nullptr;
+
+            if (source->ReadOnly || !type || !type->Asset || !type->Asset->IsData() || !kind || !kind->Remap || !importer->Value)
+            {
+                LOG_ERROR("[Assets] {} can't be extracted: only what is saved whole, from the project's own files, whose importer declares it", info->Path);
+                continue;
+            }
+
+            auto group = std::ranges::find(groups, info->Source, &Group::Source);
+            if (group == groups.end())
+                group = groups.insert(groups.end(), Group{ info->Source, source->Path, importer, {} });
+
+            group->Items.push_back(Item{ index, info->Id, info->Type, info->SubName, extractions[index].Path, type, kind, {} });
         }
 
-        const TypeRegistration* type = m_types.Find(info->Type);
-        const TypeRegistration* importer = m_types.Find(source->Importer);
-        const SubAssetKind* kind = importer && importer->Importer ? importer->Importer->SubAssetOf(info->Type) : nullptr;
-
-        if (source->ReadOnly || !type || !type->Asset || !type->Asset->IsData() || !kind || !kind->Remap || !importer->Value)
+        for (Group& group : groups)
         {
-            LOG_ERROR("[Assets] {} can't be extracted: only what is saved whole, from the project's own files, whose importer declares it", info->Path);
-            return {};
+            // What is written is the sub-asset as it is imported
+            if (!m_records.contains(group.Source))
+                ImportOne(group.Source);
+
+            std::erase_if(group.Items, [&](Item& item)
+            {
+                const IAssetStore* store = StoreFor(item.Type);
+                const entt::any object = store ? store->Find(item.SubAsset) : entt::any{};
+
+                if (!object)
+                {
+                    LOG_ERROR("[Assets] {}#{} doesn't import, so it can't be extracted", group.SourcePath, item.Name);
+                    return true;
+                }
+
+                item.Text = documents::Dump(documents::WriteFields(item.Registration->Fields, object.data(), Context()));
+                return false;
+            });
+
+            // An edit of the settings that isn't saved yet gets the files too, for saving it later not to take the rows back
+            entt::any edited;
+            if (IsUnsaved(group.Source))
+            {
+                if (const StoredRef stored = StoredObject(group.Source); stored && stored.Type == group.Importer)
+                    edited = group.Importer->Value->Copy(stored.Object);
+            }
+
+            // Every file before any row that replaces its output, for the references to be followed in one pass
+            std::vector<const Item*> extracted;
+
+            for (const Item& item : group.Items)
+            {
+                made[item.Index] = CreateAsset(item.Path, item.Type, item.Text);
+                if (made[item.Index])
+                    extracted.push_back(&item);
+            }
+
+            if (extracted.empty())
+                continue;
+
+            // The files replace the outputs in the source's import settings, which is what makes the import leave them out from
+            // now on, and what their ids follow
+            const std::optional<nlohmann::ordered_json> stored = ReadStored(group.Source);
+            entt::any settings = group.Importer->Value->Construct();
+
+            if (!stored || !documents::ReadFields(group.Importer->Fields, *stored, settings.data(), Context(), group.SourcePath))
+                continue;
+
+            for (const Item* item : extracted)
+                item->Kind->Remap(settings.data(), item->Name, made[item->Index], m_database);
+
+            if (WriteStored(group.Source, documents::WriteFields(group.Importer->Fields, settings.data(), Context())))
+                ImportOne(group.Source);
+
+            if (edited)
+            {
+                for (const Item* item : extracted)
+                    item->Kind->Remap(edited.data(), item->Name, made[item->Index], m_database);
+
+                StoreFor(group.Importer->Key)->Insert(group.Source, std::move(edited));
+                m_unsaved.insert(group.Source);
+            }
         }
 
-        const AssetType assetType = info->Type;
-        const AssetID sourceId = info->Source;
-        const std::string name = info->SubName;
-        const std::string sourcePath = source->Path;
-
-        // What is written is the sub-asset as it is imported
-        if (!m_records.contains(sourceId))
-            ImportOne(sourceId);
-
-        const IAssetStore* store = StoreFor(assetType);
-        const entt::any object = store ? store->Find(subAsset) : entt::any{};
-
-        if (!object)
-        {
-            LOG_ERROR("[Assets] {}#{} doesn't import, so it can't be extracted", sourcePath, name);
-            return {};
-        }
-
-        const std::string text = documents::Dump(documents::WriteFields(type->Fields, object.data(), Context()));
-
-        // An edit of the settings that isn't saved yet gets the file too, for saving it later not to take the row back
-        entt::any edited;
-        if (IsUnsaved(sourceId))
-        {
-            if (const StoredRef stored = StoredObject(sourceId); stored && stored.Type == importer)
-                edited = importer->Value->Copy(stored.Object);
-        }
-
-        const AssetID extracted = CreateAsset(path, assetType, text);
-        if (!extracted)
-            return {};
-
-        // The file replaces the output in the source's import settings, which is what makes the import leave it out from now
-        // on, and what its id follows
-        std::optional<nlohmann::ordered_json> stored = ReadStored(sourceId);
-        entt::any settings = importer->Value->Construct();
-
-        if (!stored || !documents::ReadFields(importer->Fields, *stored, settings.data(), Context(), sourcePath))
-            return extracted;
-
-        kind->Remap(settings.data(), name, extracted, m_database);
-
-        if (WriteStored(sourceId, documents::WriteFields(importer->Fields, settings.data(), Context())))
-            ImportOne(sourceId);
-
-        if (edited)
-        {
-            kind->Remap(edited.data(), name, extracted, m_database);
-            StoreFor(importer->Key)->Insert(sourceId, std::move(edited));
-            m_unsaved.insert(sourceId);
-        }
-
-        return extracted;
+        return made;
     }
 
     bool AssetManager::Rename(AssetID id, std::string_view newPath)

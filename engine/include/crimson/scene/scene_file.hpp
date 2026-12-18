@@ -37,6 +37,9 @@ namespace crimson
         // an instance
         static void ForEachReference(const SceneEntities& entities, const DocumentContext& context, const std::function<void(AssetID)>& visit);
 
+        // The same references, pointed at other assets, also those of what came from an instance, which are held in memory
+        static bool RetargetReferences(SceneEntities& entities, const DocumentContext& context, const RefRetarget& retarget);
+
         // The Inspector doesn't draw a scene's entities, as the Hierarchy and the Inspector's entity view do
         template <typename T>
         static bool Draw(std::string_view, SceneEntities&, const HintsFor<T, SceneEntities>&, const T&, const SceneEntities&, const FieldWidgets&)

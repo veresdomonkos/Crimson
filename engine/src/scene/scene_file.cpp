@@ -307,4 +307,37 @@ namespace crimson
                 visit(instance->Scene);
         }
     }
+
+    bool FieldTraits<SceneEntities>::RetargetReferences(SceneEntities& entities, const DocumentContext& context, const RefRetarget& retarget)
+    {
+        entt::registry& registry = entities.GetRegistry();
+        bool changed = false;
+
+        // Also what came from an instance, which isn't the scene's to save but is held in memory as it is
+        for (const entt::entity handle : registry.view<NameComponent>())
+        {
+            const Entity entity = entities.GetEntity(handle);
+
+            for (const TypeRegistration& type : context.Types.Components())
+            {
+                if (void* component = type.Component->Get(entity))
+                {
+                    for (const FieldInfo& field : type.Fields)
+                        changed = field.RetargetReferences(component, context, retarget) || changed;
+                }
+            }
+
+            if (auto* instance = registry.try_get<SceneInstanceComponent>(handle); instance && instance->Scene)
+            {
+                const SceneID scene = context.Assets.As<Scene>(retarget(instance->Scene));
+                if (scene && scene != instance->Scene)
+                {
+                    instance->Scene = scene;
+                    changed = true;
+                }
+            }
+        }
+
+        return changed;
+    }
 }

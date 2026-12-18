@@ -280,6 +280,7 @@ namespace crimson
         {
             this->m_type.Importer->SubAssets.push_back(SubAssetKind{
                 .Type = AssetType::Of<A>(),
+                .Field = id,
                 .Remapped = [id](const nlohmann::json& settings)
                 {
                     std::vector<std::pair<std::string, AssetID>> remapped;

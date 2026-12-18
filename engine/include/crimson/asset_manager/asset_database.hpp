@@ -7,6 +7,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -136,6 +137,18 @@ namespace crimson
         // Stores the settings in the asset's meta file, and with them what replaces its outputs
         bool SetSettings(AssetID id, nlohmann::json settings);
 
+        // An output of a source that settings replaced with an asset, as what was there and what replaces it now
+        struct ReplacedOutput
+        {
+            AssetID Id;       // of the sub-asset it was
+            std::string Path; // of the sub-asset it was, which files may still name
+            AssetID By;       // what replaces it
+        };
+
+        // The outputs that SetSettings replaced since this was last called, for what holds a reference to them to be pointed at
+        // what replaced them. Only a change of the settings makes one: a scan or an import makes the same ones again.
+        [[nodiscard]] std::vector<ReplacedOutput> TakeReplaced() { return std::exchange(m_replaced, {}); }
+
         // What the source's import made besides its asset, by name, which its meta keeps. Each output is known by an id that
         // comes from the source's and its name, so it is the same for every import: a sub-asset, part of the source, unless
         // the source's import settings replace it with another asset, which the id then finds. The outputs that went are
@@ -191,6 +204,7 @@ namespace crimson
         std::unordered_map<std::string, AssetID> m_renamedPaths; // an engine asset's old path to its id
         std::unordered_map<AssetID, AssetID> m_renamedIds; // the id made from an engine asset's old path to its id
         std::unordered_map<AssetID, AssetID> m_redirects; // the id of an output that the source's settings replace to what replaces it
+        std::vector<ReplacedOutput> m_replaced;
         mutable std::unordered_map<AssetID, MissingAssetRef> m_missing;
 
         uint64_t m_version = 0;

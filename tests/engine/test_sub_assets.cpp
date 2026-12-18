@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -13,6 +15,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/import_cache.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
 #include <crimson/project/project_runtime.hpp>
 #include <crimson/scene/component_types.hpp>
@@ -68,6 +71,12 @@ map_Kd textures/gone.bmp
         return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
     }
 
+    // Makes a file newer than the instant it was written in, for a change to it to be told from the file it replaced
+    void Touch(const fs::path& file)
+    {
+        fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(2));
+    }
+
     struct Fixture
     {
         TempFolder Temp;
@@ -85,6 +94,67 @@ map_Kd textures/gone.bmp
     {
         return assets.Database().As<Material>(assets.Database().Output(mesh, name));
     }
+
+    // What the mesh renderers of a loaded scene use, in the order they and their slots are
+    std::vector<AssetID> MaterialsOf(const AssetManager& assets, SceneID scene)
+    {
+        std::vector<AssetID> materials;
+
+        for (const auto [handle, component] : assets.Get(scene).GetRegistry().view<const MeshRendererComponent>().each())
+        {
+            for (const MaterialID material : component.MaterialAssets)
+                materials.push_back(material);
+        }
+
+        return materials;
+    }
+
+    // A scene with a mesh renderer that uses the sub-assets, written as the editor does, by id and path
+    std::string SceneUsing(std::initializer_list<std::pair<AssetID, std::string_view>> materials)
+    {
+        nlohmann::json list = nlohmann::json::array();
+        for (const auto& [id, name] : materials)
+            list.push_back({ { "guid", id.ToString() }, { "path", std::string("model/model.obj#") + std::string(name) } });
+
+        const nlohmann::json scene = { { "version", 1 }, { "entities", nlohmann::json::array({ { { "id", "00000000-0000-4000-8000-000000000001" }, { "name", "A" }, { "meshRenderer", { { "materials", list } } } } }) } };
+        return scene.dump(2);
+    }
+
+    // The ids and paths a saved scene's mesh renderer names its materials by
+    nlohmann::json SavedMaterials(const fs::path& file)
+    {
+        return nlohmann::json::parse(ReadFile(file))["entities"][0]["meshRenderer"]["materials"];
+    }
+
+    // The same as Fixture, for the tests that look at what the import cache keeps: the project is a folder of its own, and the
+    // cache another, which only has what the importers made
+    struct CachedFixture
+    {
+        TempFolder Temp;
+        fs::path Root = Temp.Path() / "assets";
+        fs::path Cache = Temp.Path() / "cache";
+
+        CachedFixture()
+        {
+            ImportCache::ForgetMemory();
+
+            Temp.Write("assets/model/model.obj", kObj);
+            Temp.Write("assets/model/model.mtl", kMtl);
+            Temp.Write("assets/model/textures/color.bmp", MakeImage());
+            Temp.Write("assets/model/textures/color_ddn.bmp", MakeImage());
+        }
+
+        // The meshes the cache kept, which is one for each different way an .obj was read
+        [[nodiscard]] size_t MeshEntries() const
+        {
+            const fs::path folder = Cache / "meshes";
+            return fs::exists(folder) ? static_cast<size_t>(std::distance(fs::directory_iterator(folder), fs::directory_iterator())) : 0;
+        }
+    };
+
+    // What the asset is called by the .mtl that names a texture that isn't in the project yet
+    constexpr std::string_view kWoodObj = "mtllib wood.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl wood\nf 1 2 3\n";
+    constexpr std::string_view kWoodMtl = "newmtl wood\nKd 1 1 1\nmap_Kd textures/wood.bmp\n";
 }
 
 TEST_CASE_METHOD(Fixture, "Importing an .obj makes a sub-asset for each material of its .mtl", "[sub-assets]")
@@ -316,14 +386,45 @@ TEST_CASE_METHOD(Fixture, "A reference to an extracted sub-asset follows the fil
     const AssetID extracted = assets.Extract(plain, "model/plain.mat");
     REQUIRE(extracted);
 
-    // Read again, it names the file
-    REQUIRE(assets.Reimport(level));
+    SECTION("The scene that is open uses the file at once, and isn't changed by it")
+    {
+        CHECK(MaterialsOf(assets, level) == std::vector{ extracted });
+        CHECK_FALSE(assets.IsUnsaved(level));
+    }
 
-    bool found = false;
-    for (const auto [handle, component] : assets.Get(level).GetRegistry().view<const MeshRendererComponent>().each())
-        found = found || (!component.MaterialAssets.empty() && AssetID(component.MaterialAssets[0]) == extracted);
+    SECTION("Saving it writes the file, and never nothing")
+    {
+        REQUIRE(assets.Save(level));
 
-    CHECK(found);
+        const nlohmann::json materials = SavedMaterials(scene);
+        CHECK(materials[0]["guid"] == extracted.ToString());
+        CHECK(materials[0]["path"] == "model/plain.mat");
+    }
+
+    SECTION("Read again, it names the file")
+    {
+        REQUIRE(assets.Reimport(level));
+        CHECK(MaterialsOf(assets, level) == std::vector{ extracted });
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A reference to a replaced output is written as what replaced it", "[sub-assets]")
+{
+    ProjectRuntime runtime(Temp.Path());
+    AssetManager& assets = runtime.Assets();
+    LoadAll(assets);
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    const AssetID plain = Sub(assets, mesh, "plain");
+
+    CHECK(asset_references::Write(assets.Database(), plain)["path"] == "model/model.obj#plain");
+
+    const AssetID extracted = assets.Extract(plain, "model/plain.mat");
+    REQUIRE(extracted);
+
+    // A reference that was held while its asset was replaced is saved as the file, as reading it finds the file
+    CHECK(asset_references::Write(assets.Database(), plain) == nlohmann::ordered_json{ { "guid", extracted.ToString() }, { "path", "model/plain.mat" } });
+    CHECK(asset_references::Write(assets.Database(), extracted) == asset_references::Write(assets.Database(), plain));
 }
 
 TEST_CASE_METHOD(Fixture, "A material picked for an output replaces the one the import makes", "[sub-assets]")
@@ -410,6 +511,13 @@ TEST_CASE_METHOD(Fixture, "Removing the source removes its sub-assets, and the f
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
     const AssetID plain = Sub(assets, mesh, "plain");
     const AssetID glass = Sub(assets, mesh, "glass");
+
+    Temp.Write("level.scene", SceneUsing({ { plain, "plain" } }));
+    assets.Refresh();
+
+    const SceneID level = assets.Database().Find<Scene>("level.scene");
+    REQUIRE(assets.Load(level));
+
     const AssetID extracted = assets.Extract(plain, "model/plain.mat");
     REQUIRE(extracted);
 
@@ -420,6 +528,11 @@ TEST_CASE_METHOD(Fixture, "Removing the source removes its sub-assets, and the f
     CHECK(assets.Database().IsMissing(glass));
     CHECK(assets.Database().GetInfo(extracted));
     CHECK(fs::exists(Temp.Path() / "model/plain.mat"));
+
+    // The scene names the file itself, so the source going takes nothing from it
+    REQUIRE(assets.Reimport(level));
+    CHECK(MaterialsOf(assets, level) == std::vector{ extracted });
+    CHECK_FALSE(assets.Database().IsMissing(MaterialsOf(assets, level).front()));
 }
 
 TEST_CASE_METHOD(Fixture, "Engine meshes make no sub-assets", "[sub-assets]")
@@ -523,4 +636,339 @@ TEST_CASE("Opening a project imports only the sources that are new or changed, a
         CHECK(assets.Database().SubAssetsOf(other).size() == 3);
         CHECK_FALSE(assets.Find(other));
     }
+}
+
+TEST_CASE_METHOD(CachedFixture, "Extracting every material of an .obj builds its mesh cache once", "[sub-assets]")
+{
+    ProjectRuntime runtime(Root, Cache);
+    AssetManager& assets = runtime.Assets();
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    REQUIRE(assets.Load(mesh));
+    CHECK(MeshEntries() == 1);
+
+    const AssetID textured = Sub(assets, mesh, "textured");
+    const AssetID plain = Sub(assets, mesh, "plain");
+    const AssetID glass = Sub(assets, mesh, "glass");
+    const ImportCacheStats before = ImportCache::Stats();
+
+    SECTION("In one batch")
+    {
+        const std::array extractions = { SubAssetExtraction{ textured, "model/textured.mat" }, SubAssetExtraction{ plain, "model/plain.mat" }, SubAssetExtraction{ glass, "model/glass.mat" } };
+        const std::vector<AssetID> made = assets.Extract(extractions);
+
+        REQUIRE(made.size() == 3);
+        CHECK(std::ranges::all_of(made, [](AssetID id) { return static_cast<bool>(id); }));
+    }
+
+    SECTION("One at a time")
+    {
+        CHECK(assets.Extract(textured, "model/textured.mat"));
+        CHECK(assets.Extract(plain, "model/plain.mat"));
+        CHECK(assets.Extract(glass, "model/glass.mat"));
+    }
+
+    // The rows that replace the materials aren't what the .obj is read with, so no extraction reads it again
+    CHECK(MeshEntries() == 1);
+    CHECK(ImportCache::Stats().Stores == before.Stores);
+    CHECK(assets.Database().SubAssetsOf(mesh).empty());
+}
+
+TEST_CASE_METHOD(CachedFixture, "The mesh cache is hit on a reimport, and missed when what it is made of changes", "[sub-assets]")
+{
+    Temp.Write("assets/own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+
+    ProjectRuntime runtime(Root, Cache);
+    AssetManager& assets = runtime.Assets();
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    REQUIRE(assets.Load(mesh));
+    REQUIRE(MeshEntries() == 1);
+
+    const ImportCacheStats before = ImportCache::Stats();
+
+    SECTION("An unchanged source is read from it")
+    {
+        REQUIRE(assets.Reimport(mesh));
+
+        CHECK(ImportCache::Stats().Hits > before.Hits);
+        CHECK(ImportCache::Stats().Stores == before.Stores);
+        CHECK(MeshEntries() == 1);
+    }
+
+    SECTION("A material picked for an output is no reason to read the .obj again")
+    {
+        const MaterialID own = assets.Database().Find<Material>("own.mat");
+        REQUIRE(assets.ChangeImportSettings<MeshImporter>(mesh, [&](MeshImporter& settings) { settings.Materials.Assets["plain"] = own; }));
+
+        CHECK(ImportCache::Stats().Hits > before.Hits);
+        CHECK(ImportCache::Stats().Stores == before.Stores);
+        CHECK(MeshEntries() == 1);
+    }
+
+    SECTION("A setting it is read with is")
+    {
+        REQUIRE(assets.ChangeImportSettings<MeshImporter>(mesh, [](MeshImporter& settings) { settings.FlipV = !settings.FlipV; }));
+
+        CHECK(ImportCache::Stats().Stores == before.Stores + 1);
+        CHECK(MeshEntries() == 2);
+    }
+
+    SECTION("A changed .mtl is")
+    {
+        Temp.Write("assets/model/model.mtl", std::string(kMtl) + "\nnewmtl wood\nKd 0 1 0\n");
+        Touch(Root / "model/model.mtl");
+        assets.Refresh();
+
+        const std::vector<AssetID> changed = assets.ReimportChanged();
+        REQUIRE(std::ranges::find(changed, AssetID(mesh)) != changed.end());
+
+        // Its key is the same, and what it depended on is not, so the entry is made again where it was
+        CHECK(ImportCache::Stats().Stores == before.Stores + 1);
+        CHECK(MeshEntries() == 1);
+    }
+}
+
+TEST_CASE_METHOD(CachedFixture, "A texture the .mtl names that is added later reaches its material, without building the mesh again", "[sub-assets]")
+{
+    Temp.Write("assets/wood/wood.obj", kWoodObj);
+    Temp.Write("assets/wood/wood.mtl", kWoodMtl);
+
+    ProjectRuntime runtime(Root, Cache);
+    AssetManager& assets = runtime.Assets();
+
+    const MeshID mesh = assets.Database().Find<Mesh>("wood/wood.obj");
+    REQUIRE(assets.Load(mesh));
+
+    const MaterialID wood = Sub(assets, mesh, "wood");
+    REQUIRE(wood);
+    CHECK_FALSE(assets.Get(wood).Textures.contains("ColorMap"));
+
+    // Reading the .obj again says so, which keeping the mesh in the cache is for avoiding
+    const LogCounter parsed(LogLevel::Info, "[MeshImporter] 'wood/wood.obj'");
+    const size_t entries = MeshEntries();
+
+    // As the editor finds what changed, with the files that were rewritten in the same instant as the ones they replace
+    // made newer, for the time to tell them apart
+    const auto reimported = [&](AssetID id, std::initializer_list<fs::path> rewritten = {})
+    {
+        assets.Refresh();
+
+        for (const fs::path& file : rewritten)
+            Touch(file);
+
+        const std::vector<AssetID> changed = assets.ReimportChanged();
+        return std::ranges::find(changed, id) != changed.end();
+    };
+
+    Temp.Write("assets/wood/textures/wood.bmp", MakeImage());
+    REQUIRE(reimported(mesh));
+
+    const TextureID texture = assets.Database().Find<Texture>("wood/textures/wood.bmp");
+    REQUIRE(texture);
+    CHECK(assets.Get(Sub(assets, mesh, "wood")).Textures.at("ColorMap") == AssetID(texture));
+
+    // Found again in the cache, as nothing the .obj is read from changed
+    CHECK(MeshEntries() == entries);
+    CHECK(parsed.Count() == 0);
+
+    SECTION("Taken away, it is gone from the material again")
+    {
+        REQUIRE(assets.Delete(texture));
+        REQUIRE(reimported(mesh));
+
+        CHECK_FALSE(assets.Get(Sub(assets, mesh, "wood")).Textures.contains("ColorMap"));
+        CHECK(parsed.Count() == 0);
+    }
+
+    SECTION("Back under another id, the material has that")
+    {
+        REQUIRE(assets.Delete(texture));
+        Temp.Write("assets/wood/textures/wood.bmp", MakeImage());
+        REQUIRE(reimported(mesh, { meta::PathFor(Root / "wood/textures/wood.bmp") }));
+
+        const TextureID again = assets.Database().Find<Texture>("wood/textures/wood.bmp");
+        REQUIRE(again);
+        CHECK(again != texture);
+        CHECK(assets.Get(Sub(assets, mesh, "wood")).Textures.at("ColorMap") == AssetID(again));
+        CHECK(parsed.Count() == 0);
+    }
+
+    SECTION("Only the image changing makes the material no different, so nothing is imported again")
+    {
+        std::string image = MakeImage();
+        image.back() = 7;
+        Temp.Write("assets/wood/textures/wood.bmp", image);
+
+        CHECK_FALSE(reimported(mesh, { Root / "wood/textures/wood.bmp" }));
+        CHECK(parsed.Count() == 0);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "Extracting every material at once", "[sub-assets]")
+{
+    ProjectRuntime runtime(Temp.Path());
+    AssetManager& assets = runtime.Assets();
+    LoadAll(assets);
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    const AssetID textured = Sub(assets, mesh, "textured");
+    const AssetID plain = Sub(assets, mesh, "plain");
+    const AssetID glass = Sub(assets, mesh, "glass");
+
+    SECTION("Each becomes a file, and the source has none left")
+    {
+        const std::array extractions = { SubAssetExtraction{ glass, "model/glass.mat" }, SubAssetExtraction{ textured, "model/textured.mat" }, SubAssetExtraction{ plain, "model/plain.mat" } };
+        const std::vector<AssetID> made = assets.Extract(extractions);
+        REQUIRE(made.size() == 3);
+
+        // In the order they were given
+        CHECK(assets.Database().GetInfo(made[0])->Path == "model/glass.mat");
+        CHECK(assets.Database().GetInfo(made[1])->Path == "model/textured.mat");
+        CHECK(assets.Database().GetInfo(made[2])->Path == "model/plain.mat");
+
+        for (const char* name : { "glass", "textured", "plain" })
+            CHECK(fs::exists(Temp.Path() / "model" / (std::string(name) + ".mat")));
+
+        CHECK(assets.Database().SubAssetsOf(mesh).empty());
+        CHECK(assets.Database().Redirect(glass) == made[0]);
+        CHECK(assets.Database().Redirect(textured) == made[1]);
+        CHECK(assets.Database().Redirect(plain) == made[2]);
+
+        // The three are rows of one settings write
+        const MeshImporter saved = assets.SavedImportSettings<MeshImporter>(mesh);
+        CHECK(saved.Materials.Assets.size() == 3);
+        CHECK(saved.Materials.Assets.at("plain") == assets.As<Material>(made[2]));
+
+        const nlohmann::json meta = nlohmann::json::parse(ReadFile(meta::PathFor(Temp.Path() / "model/model.obj")));
+        CHECK(meta["settings"]["materials"].size() == 3);
+    }
+
+    SECTION("One that can't be extracted is left out, and the rest go on")
+    {
+        const LogCounter errors(LogLevel::Error, "");
+
+        const std::array extractions = { SubAssetExtraction{ glass, "model/glass.mat" }, SubAssetExtraction{ AssetID(mesh), "model/mesh.mat" }, SubAssetExtraction{ plain, "model/plain.mat" } };
+        const std::vector<AssetID> made = assets.Extract(extractions);
+        REQUIRE(made.size() == 3);
+
+        CHECK(made[0]);
+        CHECK_FALSE(made[1]);
+        CHECK(made[2]);
+        CHECK(errors.Count() == 1);
+
+        CHECK(assets.Database().Redirect(glass) == made[0]);
+        CHECK(assets.Database().Redirect(plain) == made[2]);
+        CHECK(assets.Database().SubAssetsOf(mesh).size() == 1);
+    }
+
+    SECTION("Nothing to extract is nothing done")
+    {
+        CHECK(assets.Extract(std::span<const SubAssetExtraction>()).empty());
+        CHECK(assets.Database().SubAssetsOf(mesh).size() == 3);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "Extracting many while the settings have an unsaved edit keeps every row", "[sub-assets]")
+{
+    ProjectRuntime runtime(Temp.Path());
+    AssetManager& assets = runtime.Assets();
+    LoadAll(assets);
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    const AssetID plain = Sub(assets, mesh, "plain");
+    const AssetID glass = Sub(assets, mesh, "glass");
+
+    const MutableStoredRef edited = assets.EditStored(mesh);
+    REQUIRE(edited);
+    static_cast<MeshImporter*>(edited.Object)->FlipV = false;
+
+    const std::array extractions = { SubAssetExtraction{ plain, "model/plain.mat" }, SubAssetExtraction{ glass, "model/glass.mat" } };
+    const std::vector<AssetID> made = assets.Extract(extractions);
+    REQUIRE((made[0] && made[1]));
+    CHECK(assets.IsUnsaved(mesh));
+
+    REQUIRE(assets.Save(mesh));
+
+    const MeshImporter saved = assets.SavedImportSettings<MeshImporter>(mesh);
+    CHECK_FALSE(saved.FlipV);
+    CHECK(saved.Materials.Assets.size() == 2);
+    CHECK(saved.Materials.Assets.at("plain") == assets.As<Material>(made[0]));
+    CHECK(saved.Materials.Assets.at("glass") == assets.As<Material>(made[1]));
+}
+
+TEST_CASE_METHOD(Fixture, "Extracting rewrites the references in files, once", "[sub-assets]")
+{
+    ProjectRuntime runtime(Temp.Path());
+    AssetManager& assets = runtime.Assets();
+    LoadAll(assets);
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    const AssetID plain = Sub(assets, mesh, "plain");
+    const AssetID glass = Sub(assets, mesh, "glass");
+
+    const std::string text = SceneUsing({ { plain, "plain" }, { glass, "glass" } });
+    const fs::path level = Temp.Write("level.scene", text);
+    const fs::path other = Temp.Write("other.scene", text);
+    assets.Refresh();
+
+    const SceneID open = assets.Database().Find<Scene>("level.scene");
+    REQUIRE(assets.Load(open));
+
+    const LogCounter updated(LogLevel::Info, "Updated the references in");
+
+    // No reimport of anything after it, so what is checked is what the extraction did
+    const std::array extractions = { SubAssetExtraction{ plain, "model/plain.mat" }, SubAssetExtraction{ glass, "model/glass.mat" } };
+    const std::vector<AssetID> made = assets.Extract(extractions);
+    REQUIRE((made[0] && made[1]));
+
+    for (const fs::path& file : { level, other })
+    {
+        const nlohmann::json materials = SavedMaterials(file);
+        REQUIRE(materials.size() == 2);
+
+        CHECK(materials[0]["guid"] == made[0].ToString());
+        CHECK(materials[0]["path"] == "model/plain.mat");
+        CHECK(materials[1]["guid"] == made[1].ToString());
+        CHECK(materials[1]["path"] == "model/glass.mat");
+    }
+
+    // A line for each file, not for each material
+    CHECK(updated.Count() == 2);
+
+    // What the manager holds is the same, and is what the files say, so it isn't an edit
+    CHECK(MaterialsOf(assets, open) == std::vector{ made[0], made[1] });
+    CHECK_FALSE(assets.IsUnsaved(open));
+    CHECK(assets.TakeRetargeted() == std::unordered_map<AssetID, AssetID>{ { plain, made[0] }, { glass, made[1] } });
+    CHECK(assets.TakeRetargeted().empty());
+}
+
+TEST_CASE_METHOD(Fixture, "A material picked for an output updates the references in files and in what is loaded", "[sub-assets]")
+{
+    Temp.Write("own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+
+    ProjectRuntime runtime(Temp.Path());
+    AssetManager& assets = runtime.Assets();
+    LoadAll(assets);
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    const MaterialID own = assets.Database().Find<Material>("own.mat");
+    const AssetID plain = Sub(assets, mesh, "plain");
+
+    const fs::path level = Temp.Write("level.scene", SceneUsing({ { plain, "plain" } }));
+    assets.Refresh();
+
+    const SceneID open = assets.Database().Find<Scene>("level.scene");
+    REQUIRE(assets.Load(open));
+
+    REQUIRE(assets.ChangeImportSettings<MeshImporter>(mesh, [&](MeshImporter& settings) { settings.Materials.Assets["plain"] = own; }));
+
+    const nlohmann::json materials = SavedMaterials(level);
+    CHECK(materials[0]["guid"] == AssetID(own).ToString());
+    CHECK(materials[0]["path"] == "own.mat");
+    CHECK(MaterialsOf(assets, open) == std::vector{ AssetID(own) });
+
+    // Emptying the row gives the output back, which nothing held names
+    REQUIRE(assets.ChangeImportSettings<MeshImporter>(mesh, [](MeshImporter& settings) { settings.Materials.Assets.clear(); }));
+    CHECK(MaterialsOf(assets, open) == std::vector{ AssetID(own) });
 }

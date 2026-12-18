@@ -5,13 +5,16 @@
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/hash.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/types/type_registry.hpp"
 
 namespace fs = std::filesystem;
 
 namespace crimson
 {
-    ImportSource::ImportSource(const AssetInfo& info, fs::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, uint32_t importerVersion)
-        : m_info(info), m_file(std::move(file)), m_embedded(embedded), m_cache(cache), m_database(database), m_importerVersion(importerVersion)
+    ImportSource::ImportSource(const AssetInfo& info, fs::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, const ImporterFacet* importer)
+        : m_info(info), m_file(std::move(file)), m_embedded(embedded), m_cache(cache), m_database(database),
+          m_importerVersion(importer ? importer->Version : 1),
+          m_keySettings((importer ? importer->CachedSettings(info.Settings) : info.Settings).dump())
     {
     }
 
@@ -44,9 +47,8 @@ namespace crimson
     {
         // Each part's size goes in with it, so that text moving from one to the next is a different key
         uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&m_importerVersion), sizeof(m_importerVersion)));
-        const std::string settings = m_info.Settings.dump();
 
-        for (const std::string_view part : { std::string_view(m_info.Path), std::string_view(settings), contents })
+        for (const std::string_view part : { std::string_view(m_info.Path), std::string_view(m_keySettings), contents })
         {
             const uint64_t size = part.size();
             hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&size), sizeof(size)), hash);

@@ -20,6 +20,7 @@ namespace crimson
 {
     class AssetDatabase;
     class AssetManager;
+    struct ImporterFacet;
 
     // What an import reads its inputs through. Every file read becomes a dependency of the asset, so a change to it imports
     // the asset again, and a file that wasn't there when it was read counts too, as creating it changes the result.
@@ -28,8 +29,9 @@ namespace crimson
     public:
         // The cache is where this import's results are kept, chosen by where the asset comes from. The file is empty for
         // an engine resource, which is read from the executable. The database is for finding other assets by path. The
-        // version is the importer's, which a cached result depends on.
-        ImportSource(const AssetInfo& info, std::filesystem::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, uint32_t importerVersion = 1);
+        // importer's version and its settings that matter are what a cached result depends on, so without one it is
+        // version 1 and every setting.
+        ImportSource(const AssetInfo& info, std::filesystem::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, const ImporterFacet* importer = nullptr);
 
         [[nodiscard]] const AssetInfo& Info() const { return m_info; }
         [[nodiscard]] const std::filesystem::path& File() const { return m_file; }
@@ -41,8 +43,8 @@ namespace crimson
         // Another file, which is nothing if it isn't there, without a log as that can be as it should
         [[nodiscard]] std::optional<std::string> Read(const std::filesystem::path& file);
 
-        // The key of what the import makes of the source's contents: they, where the source is, its settings and the
-        // importer's version, so a change to any of them is a miss
+        // The key of what the import makes of the source's contents: they, where the source is, its settings apart from the
+        // rows that replace sub-assets, and the importer's version, so a change to any of them is a miss
         [[nodiscard]] uint64_t CacheKey(std::string_view contents) const;
 
         // What an import stored before for the key, if every file it read is still as it was. A hit counts as having read
@@ -64,6 +66,7 @@ namespace crimson
         ImportCache& m_cache;
         const AssetDatabase& m_database;
         uint32_t m_importerVersion;
+        std::string m_keySettings;
         std::vector<ImportDependency> m_dependencies;
     };
 

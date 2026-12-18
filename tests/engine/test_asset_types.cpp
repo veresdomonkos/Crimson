@@ -86,6 +86,26 @@ namespace
         bool operator==(const ChattyImporter&) const = default;
     };
 
+    // Replaces some of the notes it makes with others, by name, which its settings say
+    struct SplitImporter
+    {
+        SubAssetRemap<Note> Extras;
+        bool Mode = false;
+
+        bool Import(ImportSource& source, ImportOutputs& outputs) const
+        {
+            std::optional<std::string> text = source.Read();
+            if (!text)
+                return false;
+
+            outputs.Main(Memo{ *text });
+            outputs.Sub("extra", Note{ *text });
+            return true;
+        }
+
+        bool operator==(const SplitImporter&) const = default;
+    };
+
     void RegisterNote(TypeRegistry& types)
     {
         types.Register<Note>("Note", "Note").Asset({ ".note" }).Field("text", "Text", &Note::Text);
@@ -380,4 +400,27 @@ TEST_CASE("A type that is taken back drops what it made, and its files wait for 
         REQUIRE(memo);
         CHECK(assets.Get(memo).Text == "hello");
     }
+}
+
+TEST_CASE("An importer's sub-asset kind knows its settings field", "[asset types]")
+{
+    TypeRegistry types;
+    RegisterNote(types);
+    types.Register<Memo>("Memo", "Memo").Asset();
+    types.Register<SplitImporter>("SplitImporter", "Split Importer")
+        .Importer({ ".split" })
+        .Produces<Memo>()
+        .SubAssets<Note>("extras", "Extras", &SplitImporter::Extras)
+        .Field("mode", "Mode", &SplitImporter::Mode);
+
+    const ImporterFacet& importer = *types.Find<SplitImporter>()->Importer;
+
+    const SubAssetKind* kind = importer.SubAssetOf(AssetType::Of<Note>());
+    REQUIRE(kind);
+    CHECK(kind->Field == "extras");
+
+    // Only the rows that replace sub-assets are left out, as they don't change what the import makes
+    const nlohmann::json settings = { { "mode", true }, { "extras", { { "extra", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } } } };
+    CHECK(importer.CachedSettings(settings) == nlohmann::json{ { "mode", true } });
+    CHECK(importer.CachedSettings(nlohmann::json()).is_null());
 }

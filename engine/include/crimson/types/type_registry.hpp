@@ -100,6 +100,9 @@ namespace crimson
     {
         AssetType Type;
 
+        // The key of the settings field the rows are in
+        std::string Field;
+
         // The outputs the settings, as the meta has them, replace, by the ids written there. Nothing is looked up, as the
         // database reads them before it knows the assets.
         std::function<std::vector<std::pair<std::string, AssetID>>(const nlohmann::json& settings)> Remapped;
@@ -125,6 +128,21 @@ namespace crimson
 
         // Keeps the settings of each source it imported
         std::function<std::unique_ptr<IAssetStore>()> MakeStore;
+
+        // The settings without the rows that replace sub-assets. The manager applies those after the import, so they don't
+        // change what it makes, which a cache of it can then be found without them.
+        [[nodiscard]] nlohmann::json CachedSettings(const nlohmann::json& settings) const
+        {
+            nlohmann::json kept = settings;
+
+            if (kept.is_object())
+            {
+                for (const SubAssetKind& kind : SubAssets)
+                    kept.erase(kind.Field);
+            }
+
+            return kept;
+        }
 
         // The kind of sub-asset of that type, or null if it makes none
         [[nodiscard]] const SubAssetKind* SubAssetOf(AssetType type) const

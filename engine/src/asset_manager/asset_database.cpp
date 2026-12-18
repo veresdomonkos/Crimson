@@ -648,8 +648,23 @@ namespace crimson
         // What replaces the outputs is in the settings
         if (!info.Outputs.empty())
         {
+            std::vector<ReplacedOutput> replaced;
+            for (const ImportedOutput& output : info.Outputs)
+                replaced.push_back({ .Id = AssetID::FromName(id, output.Name), .Path = info.Path + "#" + output.Name, .By = Redirect(AssetID::FromName(id, output.Name)) });
+
             RebuildOutputs(info, info.Outputs);
             ++m_version;
+
+            // The ones that are replaced by something other than before, which is what holds a reference to the old one to follow
+            for (ReplacedOutput& output : replaced)
+            {
+                const AssetID now = Redirect(output.Id);
+                if (now != output.Id && now != output.By)
+                {
+                    output.By = now;
+                    m_replaced.push_back(std::move(output));
+                }
+            }
         }
 
         WriteMeta(info);

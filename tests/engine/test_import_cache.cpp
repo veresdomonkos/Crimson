@@ -384,3 +384,78 @@ TEST_CASE("An import caches through the import source", "[import cache]")
     run();
     CHECK(import.Imports == 2);
 }
+
+TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps the rest and the importer's version", "[import cache]")
+{
+    const TempFolder temp;
+    ImportCache cache(temp.Path() / "cache", temp.Path());
+
+    TypeRegistry types;
+    const AssetDatabase database(types, temp.Path());
+
+    ImporterFacet importer;
+    importer.SubAssets = { { .Field = "materials" } };
+
+    const nlohmann::json settings = { { "flipV", true }, { "materials", { { "plain", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } } } };
+
+    const auto keyOf = [&](const nlohmann::json& changed, const ImporterFacet* facet)
+    {
+        AssetInfo info;
+        info.Type = AssetType::Of<Texture>();
+        info.Path = "thing.fake";
+        info.Settings = changed;
+
+        const ImportSource source(info, {}, nullptr, cache, database, facet);
+        return source.CacheKey("contents");
+    };
+
+    nlohmann::json otherRows = settings;
+    otherRows["materials"] = { { "glass", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } };
+
+    nlohmann::json noRows = settings;
+    noRows.erase("materials");
+
+    nlohmann::json flipped = settings;
+    flipped["flipV"] = false;
+
+    // The rows are what the manager applies after the import, so they don't change what it makes
+    CHECK(keyOf(settings, &importer) == keyOf(otherRows, &importer));
+    CHECK(keyOf(settings, &importer) == keyOf(noRows, &importer));
+
+    // What the import does read does
+    CHECK(keyOf(settings, &importer) != keyOf(flipped, &importer));
+
+    ImporterFacet newer = importer;
+    newer.Version = 2;
+    CHECK(keyOf(settings, &importer) != keyOf(settings, &newer));
+
+    // Without an importer to say which rows they are, every setting counts
+    CHECK(keyOf(settings, nullptr) != keyOf(otherRows, nullptr));
+}
+
+TEST_CASE("A stamp is found with its files, and isn't counted", "[import cache]")
+{
+    ImportCache::ForgetMemory();
+    const TempFolder temp;
+    const fs::path input = temp.Write("input.txt", "one");
+    ImportCache cache(temp.Path() / "cache", temp.Path());
+
+    const ImportCacheStats before = ImportCache::Stats();
+    const ImportDependency dependency = FileDependency(input, "one");
+    cache.StoreStamp(kKind, kKey, { &dependency, 1 });
+
+    const auto stamp = cache.FindStamp(kKind, kKey);
+    REQUIRE(stamp);
+    REQUIRE(stamp->Dependencies.size() == 1);
+    CHECK(stamp->Dependencies[0].Path == input.generic_string());
+    CHECK(stamp->Files == std::vector{ input });
+
+    // Stats is of what importers made
+    CHECK(Since(before).Stores == 0);
+    CHECK(Since(before).Hits == 0);
+
+    // As for an entry, a changed file is a miss
+    temp.Write("input.txt", "two");
+    CHECK_FALSE(cache.FindStamp(kKind, kKey));
+    CHECK_FALSE(cache.FindStamp(kKind, kKey + 1));
+}

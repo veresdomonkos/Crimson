@@ -18,6 +18,9 @@ namespace crimson
     // slot, empty if the field has no more than one place for it). Returns whether it changed the reference.
     using RefVisitor = std::function<bool(nlohmann::ordered_json& ref, AssetType expected, std::string_view place)>;
 
+    // Gives the asset a reference should refer to from now on, which is the one it is given when that stays as it is
+    using RefRetarget = std::function<AssetID(AssetID)>;
+
     // What reading one value needs besides the JSON: the assets and components its references and entities name, and the
     // file and the place in it that warnings report (the key a value is under, or a map's slot)
     struct FieldReadContext
@@ -66,6 +69,10 @@ namespace crimson
 
         // The assets the object's value refers to
         std::function<void(const void* object, const DocumentContext& context, const std::function<void(AssetID)>& visit)> ForEachReference;
+
+        // Points the references the object's value holds at what retarget gives for each. Returns whether any changed. The
+        // twin of ForEachReference, for what is held in memory when the asset it refers to is replaced.
+        std::function<bool(void* object, const DocumentContext& context, const RefRetarget& retarget)> RetargetReferences;
 
         // Draws it as the widgets it needs, and returns whether it changed. Fields of what is only in files draw nothing.
         std::function<bool(void* object, const FieldWidgets& widgets)> Draw;

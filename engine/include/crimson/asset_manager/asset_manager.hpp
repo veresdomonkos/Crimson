@@ -73,6 +73,13 @@ namespace crimson
     //
     // A lookup is by the typed id, where the type is known. Code that has only an AssetID goes through the registry, and only there:
     // never in the code that draws, nor per frame.
+    // A sub-asset and the path of the file it is extracted to
+    struct SubAssetExtraction
+    {
+        AssetID SubAsset;
+        std::string Path;
+    };
+
     class AssetManager
     {
     public:
@@ -221,6 +228,16 @@ namespace crimson
         // the file. Returns the new asset.
         AssetID Extract(AssetID subAsset, std::string_view path);
 
+        // Extracts many at once, which is much less work than one at a time as each source's settings are written and its
+        // import done once, however many of its sub-assets are in it. Returns the files made, in the order given, and an empty
+        // id for each that couldn't be, which is logged and doesn't stop the rest.
+        std::vector<AssetID> Extract(std::span<const SubAssetExtraction> extractions);
+
+        // The assets that replaced others since this was last called, by the id of what they replaced: the ones the settings
+        // of a source replaced, like a sub-asset by the file it was extracted to. What the manager holds is pointed at them
+        // already, so this is for what is held elsewhere, like the editor's undo history. Chained replacements are not followed.
+        [[nodiscard]] std::unordered_map<AssetID, AssetID> TakeRetargeted() { return std::exchange(m_retargeted, {}); }
+
         // Takes in the types that were registered or taken back since it last did, which every call that loads, looks at the
         // folder or imports does first. A file that waited for an importer of its extension is an asset now, and what a type that
         // was taken back made is dropped, with its files waiting again. Returns the assets that appeared.
@@ -305,6 +322,13 @@ namespace crimson
 
         void UpdateReferencesTo(const std::unordered_map<std::string, AssetID>& moved); // old path to id
 
+        // What a change of a source's settings replaced is what files and loaded assets that referred to it refer to now. It
+        // is one pass over the project for however many were replaced.
+        void FollowReplaced();
+
+        // Points the loaded assets that are saved whole at the new ids, where they refer to the old
+        void RetargetLoaded(const std::unordered_map<AssetID, AssetID>& to);
+
         [[nodiscard]] ImportCache& CacheFor(const AssetInfo& info) { return info.ReadOnly ? ImportCache::Engine() : m_cache; }
         [[nodiscard]] static std::optional<std::filesystem::file_time_type> TimeOf(const std::filesystem::path& file);
         [[nodiscard]] static bool IsChanged(const ImportRecord& record);
@@ -332,6 +356,7 @@ namespace crimson
         std::unordered_map<AssetID, ImportRecord> m_checked; // the sources ImportStale looked at, which aren't loaded
         std::unordered_map<AssetType, ChangeSet> m_changes;
         std::unordered_set<AssetID> m_unsaved; // edited since the last save or import
+        std::unordered_map<AssetID, AssetID> m_retargeted; // until it is taken
     };
 
     template <typename T>

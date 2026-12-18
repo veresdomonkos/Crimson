@@ -50,6 +50,7 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const MaterialPropertyValue&, const DocumentContext&, const std::function<void(AssetID)>&) {}
+        static bool RetargetReferences(MaterialPropertyValue&, const DocumentContext&, const RefRetarget&) { return false; }
 
         // The Inspector draws a material's properties from its shader, which knows what each one is
         template <typename T>
