@@ -120,8 +120,17 @@ namespace crimson::editor
 
         ui::Text(label, ui::TextStyle::Muted);
 
-        if (ui::Button("Open Source", ui::ButtonSize::Fill))
-            m_context.Session.OpenScene(instance->Scene);
+        const AssetInfo* source = m_context.Session.GetAssets().Database().GetInfo(instance->Scene);
+
+        if (source && IsOwnAsset(*source))
+        {
+            if (ui::Button("Open Source", ui::ButtonSize::Fill))
+                m_context.Session.OpenScene(instance->Scene);
+        }
+        else
+        {
+            ui::Text("It is made by importing its file, so change it there", ui::TextStyle::Muted);
+        }
     }
 
     void InspectorPanel::DrawAddComponent(Entity entity)

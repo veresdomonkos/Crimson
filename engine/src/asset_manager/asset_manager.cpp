@@ -578,7 +578,7 @@ namespace crimson
 
         for (const AssetInfo* info : m_database.ListAll())
         {
-            if (info->ReadOnly || info->IsSubAsset() || info->Importer)
+            if (!IsOwnAsset(*info))
                 continue;
 
             // Only a type whose file is the asset names assets in it

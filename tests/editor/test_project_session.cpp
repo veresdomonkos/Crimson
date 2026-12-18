@@ -25,6 +25,7 @@
 #include <crimson_editor/recent_projects.hpp>
 
 #include "support/fake_gpu.hpp"
+#include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -185,6 +186,48 @@ TEST_CASE_METHOD(Fixture, "The project opens on the scene it had open last", "[p
     Session().Update(0.0f);
     CHECK(Session().GetSceneAsset() == main);
     CHECK(Recents.GetLastScene(Created.Root()) == AssetID(main));
+}
+
+TEST_CASE_METHOD(Fixture, "The scene of a model is never opened, as it is made again from the model's file", "[project session]")
+{
+    // models/a.glb comes before scenes/main.scene
+    Temp.Write("Game/assets/models/a.glb", crimson::tests::gltf::Glb(crimson::tests::gltf::Triangle()));
+    Reopen();
+
+    const SceneID main = MainScene();
+    const SceneID model = Assets().Database().Find<Scene>("models/a.glb");
+    REQUIRE(main);
+    REQUIRE(model);
+
+    SECTION("It isn't the one a project opens on, nor the last one's id")
+    {
+        CHECK(Session().GetSceneAsset() == main);
+
+        Recents.SetLastScene(Created.Root(), model);
+        Reopen();
+        CHECK(Session().GetSceneAsset() == main);
+    }
+
+    SECTION("It isn't the first scene there is when there is no last one")
+    {
+        fs::remove(MainFile());
+        fs::remove(MainFile().string() + ".meta");
+        Reopen();
+
+        const SceneID chosen = Session().GetSceneAsset();
+        REQUIRE(chosen);
+        CHECK(chosen != model);
+        CHECK(Assets().Database().GetInfo(chosen)->Path == "scenes/main.scene");
+    }
+
+    SECTION("Opening it leaves the open scene as it is")
+    {
+        Session().OpenScene(model);
+        Session().Update(0.0f);
+
+        CHECK(Session().GetSceneAsset() == main);
+        CHECK(HasEntityNamed(World(), "Floor"));
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "A project with no scene gets one", "[project session]")

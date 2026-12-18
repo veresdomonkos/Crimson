@@ -248,12 +248,18 @@ namespace crimson::editor
 
     SceneID ProjectSession::ChooseScene(AssetID preferred)
     {
-        if (const SceneID scene = m_runtime.Assets().Database().As<Scene>(preferred))
-            return scene;
+        const AssetDatabase& database = m_runtime.Assets().Database();
 
-        // Not the engine's template, which is listed too
-        const std::vector<const AssetInfo*> scenes = m_runtime.Assets().Database().List(AssetType::Of<Scene>());
-        const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return !scene->ReadOnly; });
+        // Only a scene that is a file of its own is opened, so not the last scene's id when it has become a model's
+        if (const AssetInfo* info = database.GetInfo(preferred); info && IsOwnAsset(*info))
+        {
+            if (const SceneID scene = database.As<Scene>(preferred))
+                return scene;
+        }
+
+        // Not the engine's template, which is listed too, nor the scene of a model
+        const std::vector<const AssetInfo*> scenes = database.List(AssetType::Of<Scene>());
+        const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return IsOwnAsset(*scene); });
 
         if (first != scenes.end())
             return m_runtime.Assets().Database().As<Scene>((*first)->Id);
@@ -264,7 +270,9 @@ namespace crimson::editor
 
     void ProjectSession::OpenScene(SceneID id)
     {
-        if (id == m_sceneAsset)
+        // What is imported is made again from its file, so a scene of a model can be used but not opened
+        const AssetInfo* info = m_runtime.Assets().Database().GetInfo(id);
+        if (id == m_sceneAsset || (info && !IsOwnAsset(*info)))
             return;
 
         RequestClose([this, id] { m_sceneToLoad = id; });
