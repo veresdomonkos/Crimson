@@ -1,0 +1,134 @@
+# The editor without its main, so the tests can link and drive it
+set(EDITOR_CORE_HEADERS
+    include/crimson/editor/app_mode.hpp
+    include/crimson/editor/asset_edits.hpp
+    include/crimson/editor/asset_thumbnails.hpp
+    include/crimson/editor/edit_history.hpp
+    include/crimson/editor/editor_application.hpp
+    include/crimson/editor/editor_context.hpp
+    include/crimson/editor/editor_icons.hpp
+    include/crimson/editor/editor_paths.hpp
+    include/crimson/editor/editor_resources.hpp
+    include/crimson/editor/editor_settings.hpp
+    include/crimson/editor/entity_commands.hpp
+    include/crimson/editor/file_dialog.hpp
+    include/crimson/editor/frame_stats.hpp
+
+    include/crimson/editor/inspector/inspector_view.hpp
+    include/crimson/editor/inspector/type_plugin.hpp
+
+    include/crimson/editor/panels/asset_browser_panel.hpp
+    include/crimson/editor/panels/asset_drag.hpp
+    include/crimson/editor/panels/asset_field.hpp
+    include/crimson/editor/panels/asset_inspector.hpp
+    include/crimson/editor/panels/asset_look.hpp
+    include/crimson/editor/panels/asset_picker.hpp
+    include/crimson/editor/panels/asset_tiles.hpp
+    include/crimson/editor/panels/component_fields.hpp
+    include/crimson/editor/panels/console_panel.hpp
+    include/crimson/editor/panels/hierarchy_panel.hpp
+    include/crimson/editor/panels/inspector_panel.hpp
+    include/crimson/editor/panels/notifications.hpp
+    include/crimson/editor/panels/preferences_panel.hpp
+    include/crimson/editor/panels/project_settings_panel.hpp
+    include/crimson/editor/panels/scene_settings_panel.hpp
+    include/crimson/editor/panels/scene_viewport_panel.hpp
+    include/crimson/editor/panels/stats_panel.hpp
+    include/crimson/editor/panels/viewport_panel.hpp
+
+    include/crimson/editor/platform.hpp
+    include/crimson/editor/project_manager_mode.hpp
+    include/crimson/editor/project_session.hpp
+    include/crimson/editor/project_session_mode.hpp
+    include/crimson/editor/recent_projects.hpp
+    include/crimson/editor/recovery_files.hpp
+    include/crimson/editor/scene_camera_controller.hpp
+    include/crimson/editor/scene_edits.hpp
+    include/crimson/editor/scene_view.hpp
+    include/crimson/editor/script_editor.hpp
+    include/crimson/editor/system_shell.hpp
+)
+
+set(EDITOR_CORE_SOURCES
+    src/asset_edits.cpp
+    src/asset_thumbnails.cpp
+    src/edit_history.cpp
+    src/editor_application.cpp
+    src/editor_icons.cpp
+    src/editor_paths.cpp
+    src/editor_settings.cpp
+    src/entity_commands.cpp
+    src/file_dialog.cpp
+
+    src/inspector/inspector_view.cpp
+    src/inspector/material_plugin.cpp
+    src/inspector/mesh_plugin.cpp
+    src/inspector/plugins.hpp
+    src/inspector/scene_plugin.cpp
+    src/inspector/shader_plugin.cpp
+    src/inspector/texture_plugin.cpp
+    src/inspector/type_plugins.cpp
+
+    src/panels/asset_browser_panel.cpp
+    src/panels/asset_field.cpp
+    src/panels/asset_inspector.cpp
+    src/panels/asset_look.cpp
+    src/panels/asset_picker.cpp
+    src/panels/asset_tiles.cpp
+    src/panels/component_fields.cpp
+    src/panels/console_panel.cpp
+    src/panels/hierarchy_panel.cpp
+    src/panels/inspector_panel.cpp
+    src/panels/notifications.cpp
+    src/panels/preferences_panel.cpp
+    src/panels/project_settings_panel.cpp
+    src/panels/scene_settings_panel.cpp
+    src/panels/scene_viewport_panel.cpp
+    src/panels/stats_panel.cpp
+    src/panels/viewport_panel.cpp
+
+    src/project_manager_mode.cpp
+    src/project_session.cpp
+    src/project_session_mode.cpp
+    src/recent_projects.cpp
+    src/recovery_files.cpp
+    src/scene_camera_controller.cpp
+    src/scene_edits.cpp
+    src/scene_view.cpp
+    src/script_editor.cpp
+    src/system_shell.cpp
+)
+
+add_library(crimson_editor_core STATIC ${EDITOR_CORE_HEADERS} ${EDITOR_CORE_SOURCES})
+add_library(crimson::editor_core ALIAS crimson_editor_core)
+
+target_include_directories(crimson_editor_core PUBLIC include PRIVATE src)
+
+crimson_embed_resources(crimson_editor_core DIRECTORY resources NAMESPACE crimson::editor FUNCTION GetEditorResources)
+
+# Backends are public because editor_application.hpp holds the Display, so what includes it needs the header
+target_link_libraries(crimson_editor_core
+    PUBLIC
+        crimson::scene
+        crimson::editor_ui
+        crimson::backends
+    PRIVATE
+        nfd
+)
+
+# What differs between the operating systems, one file for each (platform.hpp, system_shell.hpp)
+if(WIN32)
+    target_sources(crimson_editor_core PRIVATE
+        src/platform/windows/windows_platform.cpp
+        src/platform/windows/windows_system_shell.cpp
+    )
+    # The command line, and opening files in other programs and showing them in Explorer
+    target_link_libraries(crimson_editor_core PRIVATE shell32 ole32)
+else()
+    target_sources(crimson_editor_core PRIVATE
+        src/platform/posix/posix_platform.cpp
+        src/platform/posix/posix_system_shell.cpp
+    )
+endif()
+
+crimson_precompile_headers(crimson_editor_core ${CRIMSON_PRECOMPILED_ENGINE_DEPS})

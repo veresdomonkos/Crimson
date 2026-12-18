@@ -8,7 +8,7 @@
 
 namespace crimson
 {
-    // What a graphics device needs from the window it draws to. The platform layer (platform/glfw/ today) implements
+    // What a graphics device needs from the window it draws to. The GLFW backend (glfw/ today) implements
     // it, so the devices never call the windowing library.
     class WindowGraphics
     {

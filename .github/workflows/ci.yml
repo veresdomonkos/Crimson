@@ -86,7 +86,7 @@ jobs:
 
       - name: Download the Git LFS files
         shell: pwsh
-        run: git lfs pull --include="editor/resources/**,editor/ui/resources/**,engine/resources/**,samples/**"
+        run: git lfs pull --include="editor/core/resources/**,editor/ui/resources/**,engine/*/resources/**,samples/**"
 
       # MSYS2's Vulkan library is named libvulkan-1.dll, which wouldn't be on a user's machine.
       # The SDK's is vulkan-1.dll, which graphics drivers install.
@@ -147,7 +147,7 @@ jobs:
           CCACHE_MAXSIZE: 1G
         run: |
           ccache --zero-stats
-          cmake --build build --target Editor CrimsonTests CrimsonGpuTests
+          cmake --build build --target crimson_editor crimson_tests crimson_gpu_tests
           ccache --show-stats
 
       - name: Test
@@ -156,14 +156,14 @@ jobs:
       # It has to run on a machine with nothing but Windows and a graphics driver
       - name: Check what the executable needs
         run: |
-          objdump -p build/editor/Editor.exe | grep 'DLL Name' | sed 's/.*: //' | tee imports.txt
+          objdump -p build/editor/CrimsonEditor.exe | grep 'DLL Name' | sed 's/.*: //' | tee imports.txt
           grep -q '^vulkan-1\.dll$' imports.txt
           ! grep -iE '^(lib|zlib)' imports.txt
 
       - name: Package
         run: |
           mkdir -p package/samples
-          cp build/editor/Editor.exe LICENSE THIRD_PARTY_NOTICES.md README.md package/
+          cp build/editor/CrimsonEditor.exe LICENSE THIRD_PARTY_NOTICES.md README.md package/
           cp -r samples/Demo package/samples/
 
       - name: Upload the package
@@ -191,7 +191,7 @@ jobs:
           submodules: recursive
 
       - name: Download the embedded files from Git LFS
-        run: git lfs pull --include="editor/resources/**,editor/ui/resources/**,engine/resources/**"
+        run: git lfs pull --include="editor/core/resources/**,editor/ui/resources/**,engine/*/resources/**"
 
       # The Ubuntu mirror is sometimes so slow that downloading the packages takes most of an hour, so the ones it
       # sent before come from the cache. apt still installs them as usual, and only downloads what is newer.
@@ -260,7 +260,7 @@ jobs:
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 1G
-        run: cmake --build build --target Editor
+        run: cmake --build build --target crimson_editor
 
       # The Vulkan loader and OpenGL have to come from the user's graphics driver, so they stay out of it
       - name: Make the AppImage
@@ -278,9 +278,9 @@ jobs:
 
           PATH="$PWD:$PATH" ./linuxdeploy-x86_64.AppImage \
             --appdir AppDir \
-            --executable build/editor/Editor \
+            --executable build/editor/CrimsonEditor \
             --desktop-file packaging/crimson.desktop \
-            --icon-file editor/resources/icons/crimson.png \
+            --icon-file editor/core/resources/icons/crimson.png \
             --plugin gtk \
             --exclude-library 'libvulkan*' \
             --output appimage
@@ -328,7 +328,7 @@ jobs:
           submodules: recursive
 
       - name: Download the embedded files from Git LFS
-        run: git lfs pull --include="editor/resources/**,editor/ui/resources/**,engine/resources/**"
+        run: git lfs pull --include="editor/core/resources/**,editor/ui/resources/**,engine/*/resources/**"
 
       # The Ubuntu mirror is sometimes so slow that downloading the packages takes most of an hour, so the ones it
       # sent before come from the cache. apt still installs them as usual, and only downloads what is newer.
@@ -373,7 +373,7 @@ jobs:
       # The GPU tests import every built-in asset again for each editor test, so the import cache is kept. An entry's
       # key holds its inputs and the hashes of the files it was made from, so one restored from an older commit is only
       # a miss. A bump of the glslang or SPIRV-Tools pin needs the ShaderImporter's .Version bumped
-      # (engine/src/asset_manager/assets/shader.cpp), as their reported versions can stay the same.
+      # (engine/assets/src/shader.cpp), as their reported versions can stay the same.
       - name: Restore the import cache
         uses: actions/cache@v6
         with:
@@ -396,7 +396,7 @@ jobs:
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 1G
-        run: cmake --build build --target Editor CrimsonTests CrimsonGpuTests
+        run: cmake --build build --target crimson_editor crimson_tests crimson_gpu_tests
       - name: Test
         env:
           ASAN_OPTIONS: detect_leaks=0

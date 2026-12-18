@@ -57,7 +57,7 @@ namespace crimson
             }
         }
 
-        // The engine's built-in meshes, in engine/resources/meshes
+        // The engine's built-in meshes, in engine/assets/resources/meshes
         struct BuiltInMesh
         {
             const char* Name;
