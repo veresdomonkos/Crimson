@@ -12,7 +12,6 @@
 #include <unordered_map>
 #include <utility>
 
-#include "crimson/asset_manager/asset_references.hpp"
 #include "crimson/asset_manager/import_source.hpp"
 
 #include "crimson/core/log.hpp"
@@ -30,11 +29,12 @@ namespace crimson
         // The subfolder of the import cache
         constexpr std::string_view kMeshCacheKind = "meshes";
 
-        // What an .obj and its .mtl files are made into, which is what the cache keeps
+        // What an .obj and its .mtl files say, which is what the cache keeps. The materials are as the .mtl files have them,
+        // as what they are made into depends on assets that the files this was read from don't.
         struct ImportedModel
         {
             Mesh Geometry;
-            std::vector<std::pair<std::string, Material>> Materials; // by name, in the order of the .mtl files
+            std::vector<tinyobj::material_t> Materials; // in the order of the .mtl files
         };
 
         // The folder an asset is in, with a slash at the end, or empty at the top
@@ -63,8 +63,7 @@ namespace crimson
             return true;
         }
 
-        // The materials are written as their files are, by their fields, so their references find their assets again
-        std::string WriteModel(const ImportedModel& model, const DocumentContext& context)
+        std::string WriteModel(const ImportedModel& model)
         {
             std::string bytes;
             AppendSpan(bytes, model.Geometry.Vertices);
@@ -76,25 +75,16 @@ namespace crimson
             for (const std::string& slot : model.Geometry.MaterialSlots)
                 AppendString(bytes, slot);
 
-            const TypeRegistration* material = context.Types.Find<Material>();
             Append<uint64_t>(bytes, model.Materials.size());
-
-            for (const auto& [name, data] : model.Materials)
-            {
-                AppendString(bytes, name);
-                AppendString(bytes, material ? documents::Dump(documents::WriteFields(material->Fields, &data, context)) : std::string());
-            }
+            for (const tinyobj::material_t& mtl : model.Materials)
+                AppendMtl(bytes, mtl);
 
             return bytes;
         }
 
         // Nothing if the bytes aren't what WriteModel made
-        std::optional<ImportedModel> ReadModel(std::string_view bytes, const DocumentContext& context, std::string_view name)
+        std::optional<ImportedModel> ReadModel(std::string_view bytes)
         {
-            const TypeRegistration* material = context.Types.Find<Material>();
-            if (!material)
-                return std::nullopt;
-
             Reader reader(bytes);
             ImportedModel model;
 
@@ -116,19 +106,11 @@ namespace crimson
             if (!reader.Read(materials) || materials > reader.Remaining())
                 return std::nullopt;
 
-            for (uint64_t index = 0; index < materials; ++index)
+            model.Materials.resize(static_cast<size_t>(materials));
+            for (tinyobj::material_t& mtl : model.Materials)
             {
-                std::string materialName;
-                std::string text;
-                if (!reader.ReadString(materialName) || !reader.ReadString(text))
+                if (!ReadMtl(reader, mtl))
                     return std::nullopt;
-
-                const std::optional<nlohmann::ordered_json> file = ReadJsonObject(text, name);
-                Material data;
-                if (!file || !documents::ReadFields(material->Fields, *file, &data, context, name))
-                    return std::nullopt;
-
-                model.Materials.emplace_back(std::move(materialName), std::move(data));
             }
 
             if (!reader.AtEnd())
@@ -137,7 +119,7 @@ namespace crimson
             return model;
         }
 
-        // The model in the .obj, with what its .mtl files make of the materials, which are read through the source
+        // The model in the .obj, with the materials of its .mtl files, which are read through the source
         std::optional<ImportedModel> ReadObj(const std::string& file, bool flipV, ImportSource& source)
         {
             const std::string& name = source.Info().Path;
@@ -275,13 +257,7 @@ namespace crimson
             LOG_INFO("[MeshImporter] '{}': {} vertices, {} indices, {} submeshes",
                      name, mesh.Vertices.size(), mesh.Indices.size(), mesh.SubMeshes.size());
 
-            ImportedModel model{ .Geometry = std::move(mesh) };
-            const std::string folder = FolderOf(name);
-
-            for (const tinyobj::material_t& mtl : materials)
-                model.Materials.emplace_back(mtl.name, MaterialFromMtl(mtl, folder, source.Database()));
-
-            return model;
+            return ImportedModel{ .Geometry = std::move(mesh), .Materials = std::move(materials) };
         }
     }
 
@@ -293,11 +269,10 @@ namespace crimson
 
         // Reading the .obj and working out its tangents is what takes the time, so what it is made into is kept
         const uint64_t key = source.CacheKey(*file);
-        const DocumentContext context{ source.Database(), source.Database().Types() };
         std::optional<ImportedModel> model;
 
         if (const std::optional<ImportCacheHit> hit = source.FindCached(kMeshCacheKind, key))
-            model = ReadModel(hit->Bytes, context, source.Info().Path);
+            model = ReadModel(hit->Bytes);
 
         if (!model)
         {
@@ -305,12 +280,18 @@ namespace crimson
             if (!model)
                 return false;
 
-            source.StoreCached(kMeshCacheKind, key, source.Dependencies(), WriteModel(*model, context));
+            source.StoreCached(kMeshCacheKind, key, source.Dependencies(), WriteModel(*model));
         }
 
+        // After the entry is stored, so that the textures the materials name are dependencies of this import and not of the
+        // entry: they hold ids, which aren't in the files the entry is made from, and a texture's file changing is no reason
+        // to read the .obj again
+        const MtlDefaults lit = LitDefaults(source.Database());
+        const std::string folder = FolderOf(source.Info().Path);
+
         // The materials the .mtl files name are sub-assets named after them, in the slot order
-        for (auto& [name, material] : model->Materials)
-            outputs.Sub(std::move(name), std::move(material));
+        for (const tinyobj::material_t& mtl : model->Materials)
+            outputs.Sub(mtl.name, MaterialFromMtl(mtl, lit, folder, source));
 
         outputs.Main(std::move(model->Geometry));
         return true;

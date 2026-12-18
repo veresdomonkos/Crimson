@@ -8,6 +8,8 @@
 #include <unordered_map>
 
 #include "crimson/asset_manager/asset_database.hpp"
+#include "crimson/asset_manager/import_source.hpp"
+#include "crimson/asset_manager/meta_file.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/renderer/shader_compiler.hpp"
@@ -34,21 +36,27 @@ namespace crimson
         return true;
     }
 
-    Material MaterialFromMtl(const tinyobj::material_t& mtl, std::string_view meshFolder, const AssetDatabase& assets)
+    MtlDefaults LitDefaults(const AssetDatabase& assets)
+    {
+        MtlDefaults lit;
+        lit.Shader = assets.Find<Shader>(kLitShaderPath);
+
+        // The shader is an engine one, so its annotations say what its properties start at, without it being imported
+        if (const EmbeddedFile* shader = assets.GetEmbedded(lit.Shader))
+            lit.Annotations = shader_compiler::ParseAnnotations(shader->Text());
+
+        return lit;
+    }
+
+    Material MaterialFromMtl(const tinyobj::material_t& mtl, const MtlDefaults& lit, std::string_view meshFolder, ImportSource& source)
     {
         Material data;
+        data.Shader = lit.Shader;
 
-        data.Shader = assets.Find<Shader>(kLitShaderPath);
-
-        // A value at the shader's own default isn't written, as the Inspector does. The shader is an engine one, so its
-        // annotations say what its properties start at, without it being imported.
-        std::unordered_map<std::string, ShaderAnnotation> defaults;
-        if (const EmbeddedFile* shader = assets.GetEmbedded(data.Shader))
-            defaults = shader_compiler::ParseAnnotations(shader->Text());
-
+        // A value at the shader's own default isn't written, as the Inspector does
         const auto set = [&](const std::string& name, std::vector<float> values)
         {
-            if (const auto it = defaults.find(name); it != defaults.end() && it->second.Default == values)
+            if (const auto it = lit.Annotations.find(name); it != lit.Annotations.end() && it->second.Default == values)
                 return;
 
             data.Properties[name] = MaterialPropertyValue{ std::move(values) };
@@ -62,7 +70,12 @@ namespace crimson
             std::ranges::replace(name, '\\', '/');
             const std::string path = fs::path(std::string(meshFolder) + name).lexically_normal().generic_string();
 
-            const TextureID id = assets.Find<Texture>(path);
+            // The material keeps the texture's id, which its meta holds, so the meta is what the import depends on, found or
+            // not. A texture added later makes one, and one that comes back under another id changes it.
+            if (!source.File().empty())
+                (void)source.Read(meta::PathFor(source.Database().GetRoot() / fs::path(path)));
+
+            const TextureID id = source.Database().Find<Texture>(path);
             if (!id)
                 LOG_WARN("[Assets] '{}': texture '{}' not found", mtl.name, path);
 
@@ -137,5 +150,45 @@ namespace crimson
         }
 
         return data;
+    }
+
+    // The texture names, in the order AppendMtl writes them
+    static std::array<std::string tinyobj::material_t::*, 10> TextureNames()
+    {
+        return { &tinyobj::material_t::diffuse_texname, &tinyobj::material_t::alpha_texname, &tinyobj::material_t::normal_texname,
+                 &tinyobj::material_t::bump_texname, &tinyobj::material_t::displacement_texname, &tinyobj::material_t::emissive_texname,
+                 &tinyobj::material_t::ambient_texname, &tinyobj::material_t::specular_texname, &tinyobj::material_t::roughness_texname,
+                 &tinyobj::material_t::metallic_texname };
+    }
+
+    void AppendMtl(std::string& bytes, const tinyobj::material_t& mtl)
+    {
+        AppendString(bytes, mtl.name);
+
+        for (const tinyobj::real_t value : { mtl.diffuse[0], mtl.diffuse[1], mtl.diffuse[2], mtl.dissolve, mtl.roughness, mtl.shininess, mtl.metallic, mtl.emission[0], mtl.emission[1], mtl.emission[2] })
+            Append<tinyobj::real_t>(bytes, value);
+
+        for (const auto name : TextureNames())
+            AppendString(bytes, mtl.*name);
+    }
+
+    bool ReadMtl(Reader& reader, tinyobj::material_t& mtl)
+    {
+        if (!reader.ReadString(mtl.name))
+            return false;
+
+        for (tinyobj::real_t* value : { &mtl.diffuse[0], &mtl.diffuse[1], &mtl.diffuse[2], &mtl.dissolve, &mtl.roughness, &mtl.shininess, &mtl.metallic, &mtl.emission[0], &mtl.emission[1], &mtl.emission[2] })
+        {
+            if (!reader.Read(*value))
+                return false;
+        }
+
+        for (const auto name : TextureNames())
+        {
+            if (!reader.ReadString(mtl.*name))
+                return false;
+        }
+
+        return true;
     }
 }
