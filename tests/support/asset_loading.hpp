@@ -19,12 +19,24 @@ namespace crimson::tests
             assets.Load(id);
     }
 
-    // Makes the document the asset's, saves it, and imports it again if it is the settings of what is imported, as applying
-    // an asset's import settings does
+    // Makes the asset what it is given, saves it to its file, and imports it again
     template <typename T>
-    bool SaveDocument(AssetManager& assets, TypedAssetID<T> id, typename AssetTraits<T>::Document document)
+    bool SaveAsset(AssetManager& assets, TypedAssetID<T> id, T asset)
     {
-        AssetTraits<T>::DocumentOf(assets.Edit(id)) = std::move(document);
+        assets.Edit(id) = std::move(asset);
+        return assets.Save(id);
+    }
+
+    // Makes the settings the source's, saves them to its meta, and imports it again with them, as applying an asset's import
+    // settings does
+    template <typename I>
+    bool SaveImportSettings(AssetManager& assets, AssetID id, I settings)
+    {
+        const MutableStoredRef stored = assets.EditStored(id);
+        if (!stored)
+            return false;
+
+        *static_cast<I*>(stored.Object) = std::move(settings);
         return assets.Save(id);
     }
 }

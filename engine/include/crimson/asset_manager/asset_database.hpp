@@ -7,6 +7,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -32,20 +33,38 @@ namespace crimson
         std::vector<AssetID> Added; // assets this scan gave a new id, as their file or its meta is new
     };
 
+    class TypeRegistry;
+
     // Knows which assets exist, where they are and what type they are, and does the file operations on them. It knows no
     // formats and loads nothing: a file type, which an extension maps to, is told to it by whoever registers the type.
     //
     // Asset paths are relative to the folder, with forward slashes. The engine's own shaders, materials and scenes are
-    // always known too, read-only, under "engine/", and none of the file operations work on them. An invalid id gives
+    // always known too, read-only, under "engine/", and none of the file operations work on them. What an import made
+    // besides the asset, its sub-assets, are known too, as "<path>#<name>", and are part of their source: they go with it,
+    // and no file operation works on one. An invalid id gives
     // nothing without logging, so a component's empty asset slot needs no check.
     class AssetDatabase
     {
     public:
-        explicit AssetDatabase(std::filesystem::path root);
+        AssetDatabase(const TypeRegistry& types, std::filesystem::path root);
 
-        // Makes the files with these extensions assets of the type, with the settings a new one starts with. Refused, with an
-        // error in the log and none of the extensions added, when one of them is a file type already.
-        bool AddFileType(AssetType type, std::span<const std::string_view> extensions, nlohmann::json defaultSettings);
+        // Whose types the assets are, for their names
+        [[nodiscard]] const TypeRegistry& Types() const { return m_types; }
+
+        // What a new file of the registered types has in its meta, and which types the files of each extension are of, are
+        // asked of the registry when they are needed, so a type registered later is known from then on (SyncTypes).
+
+        // The registry's types as they are now, for the files they are of: a file that has no importer yet is known as one that
+        // is not imported, and is made an asset once there is one (the ones Added). The assets whose type or importer was taken
+        // back are dropped, which are not assets anymore until it is back (the ones Dropped, as they were). Nothing if the
+        // registry is as it was.
+        struct TypeSync
+        {
+            std::vector<AssetID> Added;
+            std::vector<AssetInfo> Dropped;
+        };
+
+        TypeSync SyncTypes();
 
         // Makes the engine's own files of the registered file types known
         void AddEngineResources();
@@ -61,12 +80,13 @@ namespace crimson
         [[nodiscard]] const AssetInfo* GetInfo(AssetID id) const;
         [[nodiscard]] AssetID FindId(std::string_view path) const; // an engine asset's old path finds it under its new one
 
-        // The id an engine asset that was renamed has now, for one that was saved with its old id. Any other id stays.
+        // The id an engine asset that was renamed has now, for one that was saved with its old id, and the asset that replaces
+        // an output of an import, like the file a sub-asset was extracted into. Any other id stays.
         [[nodiscard]] AssetID Redirect(AssetID id) const;
         [[nodiscard]] std::vector<const AssetInfo*> List(AssetType type) const; // sorted by path
         [[nodiscard]] std::vector<const AssetInfo*> ListAll() const; // sorted by path
         [[nodiscard]] const std::filesystem::path& GetRoot() const { return m_root; }
-        [[nodiscard]] std::filesystem::path GetFilePath(AssetID id) const; // empty for an engine asset
+        [[nodiscard]] std::filesystem::path GetFilePath(AssetID id) const; // empty for an engine asset and a sub-asset
 
         // The executable's copy of an engine asset's file, and null for any other, or if there is no such asset
         [[nodiscard]] const EmbeddedFile* GetEmbedded(AssetID id) const;
@@ -114,11 +134,36 @@ namespace crimson
 
         bool WriteFile(AssetID id, std::string_view contents);
 
-        // Stores the settings in the asset's meta file
+        // Stores the settings in the asset's meta file, and with them what replaces its outputs
         bool SetSettings(AssetID id, nlohmann::json settings);
 
-        // Stores the files an import of the asset made in its meta file. What exists doesn't change, so Version() doesn't either.
-        bool SetCompanions(AssetID id, std::vector<AssetCompanion> companions);
+        // An output of a source that settings replaced with an asset, as what was there and what replaces it now
+        struct ReplacedOutput
+        {
+            AssetID Id;       // of the sub-asset it was
+            std::string Path; // of the sub-asset it was, which files may still name
+            AssetID By;       // what replaces it
+        };
+
+        // The outputs that SetSettings replaced since this was last called, for what holds a reference to them to be pointed at
+        // what replaced them. Only a change of the settings makes one: a scan or an import makes the same ones again.
+        [[nodiscard]] std::vector<ReplacedOutput> TakeReplaced() { return std::exchange(m_replaced, {}); }
+
+        // What the source's import made besides its asset, by name, which its meta keeps. Each output is known by an id that
+        // comes from the source's and its name, so it is the same for every import: a sub-asset, part of the source, unless
+        // the source's import settings replace it with another asset, which the id then finds. The outputs that went are
+        // missing references.
+        bool SetOutputs(AssetID source, std::vector<ImportedOutput> outputs);
+
+        // What the source's last import made besides its asset, replaced or not, and nothing for anything else
+        [[nodiscard]] std::span<const ImportedOutput> OutputsOf(AssetID source) const;
+
+        // What the source's output of that name is: the asset that replaces it, else its sub-asset, and none if the source
+        // made no output of that name
+        [[nodiscard]] AssetID Output(AssetID source, std::string_view name) const;
+
+        // The sub-assets of the source, which are its outputs that aren't replaced, in the order it made them
+        [[nodiscard]] std::vector<const AssetInfo*> SubAssetsOf(AssetID source) const;
     private:
         // What is known about every asset
         struct Record
@@ -130,21 +175,36 @@ namespace crimson
         // What the files of an extension are
         struct FileType
         {
-            AssetType Type;
+            AssetType Type;     // what a file of it is
+            AssetType Importer; // what reads it, empty for a file that is the asset
             nlohmann::json DefaultSettings;
         };
+
+        // The type of the files with the extension (lowercase, with its dot), by what is registered now
+        [[nodiscard]] const FileType* FileTypeOf(const std::string& extension) const;
 
         void ScanFolder(std::unordered_set<AssetID>& seen, std::vector<AssetID>& added);
         AssetID RegisterFile(const std::filesystem::path& file, std::unordered_set<AssetID>& seen); // the new id it gave, if any
         void WriteMeta(const AssetInfo& info) const;
 
+        // The records of the source's sub-assets and the ids its import settings redirect, made again from its outputs and
+        // settings, after the ones of the outputs it had before are taken away
+        void RebuildOutputs(const AssetInfo& source, std::span<const ImportedOutput> before);
+        void EraseOutputs(AssetID source, std::span<const ImportedOutput> outputs);
+
+        const TypeRegistry& m_types;
         std::filesystem::path m_root;
-        std::unordered_map<std::string, FileType> m_fileTypes; // by lowercased extension
+        mutable std::unordered_map<std::string, FileType> m_fileTypes; // by lowercased extension, of the registry as of m_fileTypesVersion
+        mutable uint64_t m_fileTypesVersion = ~0ull;
+        uint64_t m_syncedVersion = ~0ull;
+        std::unordered_set<std::string> m_unimported; // the files that have no importer, by their absolute path
 
         std::unordered_map<AssetID, Record> m_assets;
         std::unordered_map<std::string, AssetID> m_idsByPath;
         std::unordered_map<std::string, AssetID> m_renamedPaths; // an engine asset's old path to its id
         std::unordered_map<AssetID, AssetID> m_renamedIds; // the id made from an engine asset's old path to its id
+        std::unordered_map<AssetID, AssetID> m_redirects; // the id of an output that the source's settings replace to what replaces it
+        std::vector<ReplacedOutput> m_replaced;
         mutable std::unordered_map<AssetID, MissingAssetRef> m_missing;
 
         uint64_t m_version = 0;

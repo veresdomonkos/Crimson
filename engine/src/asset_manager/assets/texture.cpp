@@ -4,11 +4,46 @@
 
 #include <cstring>
 
-#include "crimson/asset_manager/field_builder.hpp"
+#include "crimson/asset_manager/import_source.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/types/type_builder.hpp"
+
+#include "asset_manager/binary_io.hpp"
+#include "types/native_types.hpp"
 
 namespace crimson
 {
+    // The subfolder of the import cache
+    constexpr std::string_view kTextureCacheKind = "textures";
+
+    // The decoded image. What the settings make of it besides is set again on every import.
+    static std::string WriteDecoded(const Texture& texture)
+    {
+        std::string bytes;
+        Append<uint32_t>(bytes, texture.Width);
+        Append<uint32_t>(bytes, texture.Height);
+        AppendString(bytes, std::string_view(reinterpret_cast<const char*>(texture.Pixels.data()), texture.Pixels.size()));
+        return bytes;
+    }
+
+    // Nothing if the bytes aren't what WriteDecoded made
+    static std::optional<Texture> ReadDecoded(std::string_view bytes)
+    {
+        Reader reader(bytes);
+        Texture texture;
+        std::string pixels;
+
+        if (!reader.Read(texture.Width) || !reader.Read(texture.Height) || !reader.ReadString(pixels) || !reader.AtEnd())
+            return std::nullopt;
+
+        if (pixels.size() != static_cast<size_t>(texture.Width) * texture.Height * 4)
+            return std::nullopt;
+
+        texture.Pixels.resize(pixels.size());
+        std::memcpy(texture.Pixels.data(), pixels.data(), pixels.size());
+        return texture;
+    }
+
     namespace textures
     {
         std::optional<Texture> Decode(std::span<const std::byte> file, bool flipY)
@@ -29,7 +64,6 @@ namespace crimson
             texture.Height = static_cast<uint32_t>(height);
             texture.Pixels.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
             std::memcpy(texture.Pixels.data(), pixels, texture.Pixels.size());
-            texture.Settings.FlipY = flipY;
 
             stbi_image_free(pixels);
             return texture;
@@ -46,24 +80,46 @@ namespace crimson
         }
     }
 
-    void AssetTraits<Texture>::Fields(FieldBuilder<TextureSettings>& fields)
-    {
-        fields
-            .Field("srgb", "sRGB", &TextureSettings::Srgb, {}, { .Tooltip = "On for colors. Off for data, like normal, roughness and occlusion maps." })
-            .Field("generateMips", "Generate Mips", &TextureSettings::GenerateMips)
-            .Field("flipY", "Flip Y", &TextureSettings::FlipY);
-    }
-
-    std::optional<Texture> AssetTraits<Texture>::Import(TextureSettings document, ImportSource& source)
+    bool TextureImporter::Import(ImportSource& source, ImportOutputs& outputs) const
     {
         const std::optional<std::string> file = source.Read();
         if (!file)
-            return std::nullopt;
+            return false;
 
-        std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(*file)), document.FlipY);
-        if (texture)
-            texture->Settings = document;
+        // Decoding is what takes the time, so the image is kept as it was decoded
+        std::optional<Texture> texture;
 
-        return texture;
+        if (const std::optional<std::string> hit = source.FindCached(kTextureCacheKind, *file))
+            texture = ReadDecoded(*hit);
+
+        if (!texture)
+        {
+            texture = textures::Decode(std::as_bytes(std::span(*file)), FlipY);
+            if (!texture)
+                return false;
+
+            source.StoreCached(kTextureCacheKind, *file, {}, WriteDecoded(*texture));
+        }
+
+        texture->Srgb = Srgb;
+        texture->Mips = GenerateMips;
+
+        outputs.Main(std::move(*texture));
+        return true;
+    }
+
+    void RegisterTextureTypes(TypeRegistry& types)
+    {
+        types.Register<Texture>("Texture", "Texture")
+            .Asset()
+            .Icon("image")
+            .Color({ 0.40f, 0.62f, 0.48f });
+
+        types.Register<TextureImporter>("TextureImporter", "Texture Importer")
+            .Importer({ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
+            .Produces<Texture>()
+            .Field("srgb", "sRGB", &TextureImporter::Srgb, {}, { .Tooltip = "On for colors. Off for data, like normal, roughness and occlusion maps." })
+            .Field("generateMips", "Generate Mips", &TextureImporter::GenerateMips)
+            .Field("flipY", "Flip Y", &TextureImporter::FlipY);
     }
 }

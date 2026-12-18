@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/mesh.hpp>
 #include <crimson/scene/entity.hpp>
 
@@ -41,7 +42,8 @@ namespace
     {
         TempFolder Temp;
         std::filesystem::path BoxFile = Temp.Write("box.obj", kBoxObj); // before the manager, for it to find the file
-        AssetManager Assets{ Temp.Path() };
+        ProjectRuntime Runtime{ Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
     };
 }
 
@@ -52,7 +54,7 @@ static Entity CreateBox(Scene& scene, AssetManager& assets, const char* name, co
     transform.Position = position;
     transform.Scale = scale;
 
-    entity.AddComponent<MeshRendererComponent>().MeshAsset = assets.Database().Find<Mesh>("box.obj");
+    entity.AddComponent<MeshRendererComponent>().MeshAsset = assets.Load<Mesh>("box.obj");
 
     return entity;
 }

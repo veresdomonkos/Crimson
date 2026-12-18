@@ -3,7 +3,8 @@
 #include <iterator>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/scene/component_builder.hpp>
+#include <crimson/project/project_runtime.hpp>
+#include <crimson/types/type_builder.hpp>
 #include <crimson/scene/entity_copy.hpp>
 
 #include "support/temp_folder.hpp"
@@ -16,8 +17,9 @@ namespace
     struct Fixture
     {
         TempFolder Temp;
-        AssetManager Assets{ Temp.Path() };
-        const ComponentRegistry& Components = Assets.Components();
+        ProjectRuntime Runtime{ Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
+        const TypeRegistry& Components = Runtime.Types();
         Scene Source;
         Scene Target;
 
@@ -37,11 +39,11 @@ namespace
 
 TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and children when asked", "[entity copy]")
 {
-    const ComponentType* health = Assets.Components().RegisterRuntime("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeRegistration* health = Runtime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
     REQUIRE(health);
 
-    health->Add(Lamp);
-    std::get<int32_t>(static_cast<RuntimeComponent*>(health->Get(Lamp))->Values[0]) = 9;
+    health->Component->Add(Lamp);
+    std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(Lamp))->Values[0]) = 9;
 
     Lamp.GetComponent<NameComponent>().Active = false;
     Lamp.GetRegistry().emplace<UnknownComponents>(Lamp.GetHandle(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
@@ -58,7 +60,7 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
         CHECK_FALSE(copy.GetComponent<NameComponent>().Active);
         CHECK(copy.GetComponent<LightComponent>() == Lamp.GetComponent<LightComponent>());
         CHECK(copy.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-        CHECK(std::get<int32_t>(static_cast<RuntimeComponent*>(health->Get(copy))->Values[0]) == 9);
+        CHECK(std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(copy))->Values[0]) == 9);
         CHECK(copy.GetComponent<UnknownComponents>().Components == Lamp.GetComponent<UnknownComponents>().Components);
         CHECK(copy.GetComponent<RelationshipComponent>().Children.empty());
 
@@ -81,7 +83,7 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
 
 TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pools to them", "[entity copy]")
 {
-    REQUIRE(Assets.Components().RegisterRuntime("health", "Health").Field("max", "Max", int32_t{ 3 }).Type());
+    REQUIRE(Runtime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 3 }).Type());
 
     const Scene& source = Source;
     const auto pools = [&] { return std::ranges::distance(source.GetRegistry().storage()); };

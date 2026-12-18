@@ -105,7 +105,7 @@ Neither test program includes or links GLFW. The tests that drive the cursor or 
 | `linux-asan` | Ubuntu 26.04 | the same, with AddressSanitizer |
 
 - **No GPU on Linux:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan, on an Xvfb display. A bug in a GPU's driver won't show up there, so `CrimsonGpuTests` is still worth running locally.
-- **Caches:** ccache, the Vulkan SDK, the Git LFS files, the downloaded Ubuntu packages and the import cache are kept between runs. The import cache's key is the commit, like ccache's. A run that finds only an older one still works, as each entry checks itself. The Ubuntu mirror can be slow, so the package install stops after 15 minutes. Running the job again goes on from what is in the cache.
+- **Caches:** ccache, the Vulkan SDK, the Git LFS files, the downloaded Ubuntu packages and the import cache are kept between runs. The import cache's key is the commit, like ccache's. A run that finds only an older one still works, as an entry made from other inputs has another key and is only a miss. The Ubuntu mirror can be slow, so the package install stops after 15 minutes. Running the job again goes on from what is in the cache.
 
 ## Releases
 

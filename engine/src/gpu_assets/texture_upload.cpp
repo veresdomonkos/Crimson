@@ -13,9 +13,9 @@ namespace crimson::gpu_textures
         TextureInfo info{};
         info.Width     = texture.Width;
         info.Height    = texture.Height;
-        info.Format    = texture.Settings.Srgb ? TextureFormat::RGBA8Srgb : TextureFormat::RGBA8;
+        info.Format    = texture.Srgb ? TextureFormat::RGBA8Srgb : TextureFormat::RGBA8;
         info.Usage     = TextureUsage::Sampled;
-        info.MipLevels = texture.Settings.GenerateMips ? static_cast<uint32_t>(std::bit_width(std::max(texture.Width, texture.Height))) : 1;
+        info.MipLevels = texture.Mips ? static_cast<uint32_t>(std::bit_width(std::max(texture.Width, texture.Height))) : 1;
 
         return gpu.CreateTexture(info, texture.Pixels.data());
     }

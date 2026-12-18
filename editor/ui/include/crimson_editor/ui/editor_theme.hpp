@@ -57,13 +57,13 @@ namespace crimson::editor::ui
         // Behind images and render targets, where nothing is drawn yet
         inline constexpr Color Backdrop = { 0.00f, 0.00f, 0.00f, 1.00f };
 
-        // What tells the kinds of assets apart in the Assets panel
-        inline constexpr Color AssetMaterial = { 0.66f, 0.42f, 0.52f, 1.00f };
-        inline constexpr Color AssetMesh     = { 0.38f, 0.54f, 0.68f, 1.00f };
-        inline constexpr Color AssetShader   = { 0.52f, 0.46f, 0.70f, 1.00f };
-        inline constexpr Color AssetTexture  = { 0.40f, 0.62f, 0.48f, 1.00f };
-        inline constexpr Color AssetScene    = { 0.70f, 0.50f, 0.36f, 1.00f };
+        // What an asset is drawn in when its type has no color of its own, which a type registers (TypeRegistration::Color)
         inline constexpr Color AssetOther    = { 0.42f, 0.43f, 0.46f, 1.00f };
+
+        // A row of the Inspector the pointer is over, and the tint behind the entries of an open list. Both are a faint white over
+        // what is behind them, so a list inside a list is one step stronger.
+        inline constexpr Color RowHover = { 1.00f, 1.00f, 1.00f, 0.05f };
+        inline constexpr Color ListTint = { 1.00f, 1.00f, 1.00f, 0.025f };
 
         // The spacing scale, and the one corner radius and border size
         inline constexpr float SpaceXS = 4.0f;
@@ -75,6 +75,9 @@ namespace crimson::editor::ui
         inline constexpr float Radius         = 4.0f;
         inline constexpr float BorderSize     = 1.0f;
         inline constexpr float AccentLineSize = 2.0f;
+
+        // How far the band of a row and the tint of a list reach out past the row's arrow column and its right end, the same for both
+        inline constexpr float RowInset = SpaceXS;
 
         // The type scale, in two weights. Icons are drawn at the body size.
         inline constexpr float FontBody    = 14.0f;

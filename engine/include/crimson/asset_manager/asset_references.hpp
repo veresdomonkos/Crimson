@@ -9,19 +9,18 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/asset_manager/asset_database.hpp"
-#include "crimson/asset_manager/asset_traits.hpp"
 #include "crimson/asset_manager/field_info.hpp"
 
 namespace crimson
 {
-    class ComponentRegistry;
+    class TypeRegistry;
 
-    // What reading and writing a document needs besides its fields: the assets its references name, and the components of
-    // the entities a scene has
+    // What reading and writing a document needs besides its fields: the assets its references name, and the types of
+    // the components the entities of a scene have
     struct DocumentContext
     {
         const AssetDatabase& Assets;
-        const ComponentRegistry& Components;
+        const TypeRegistry& Types;
     };
 
     // The JSON object the text holds. Nothing if it isn't one, which is logged under the name.
@@ -43,6 +42,9 @@ namespace crimson
             return assets.As<T>(Read(assets, ref, AssetType::Of<T>(), context));
         }
 
+        // The guid the reference was written with, whether its asset exists or not, and empty if it has none that can be read
+        [[nodiscard]] AssetID WrittenId(const nlohmann::ordered_json& ref);
+
         // Both the id and the path, so the reference survives either changing
         [[nodiscard]] nlohmann::ordered_json Write(const AssetDatabase& assets, AssetID id);
 
@@ -59,9 +61,8 @@ namespace crimson
         bool FillMissing(std::span<const FieldInfo> fields, nlohmann::ordered_json& file, const DocumentContext& context, std::string_view name);
     }
 
-    // Reading and writing the documents of the asset kinds: what a file or a meta holds, as the kind's own struct. The
-    // fields are the kind's (AssetTraits::Fields), built when they are needed, which documents::Read and its like in
-    // field_builder.hpp do.
+    // Reading and writing what a file or a meta holds, as the struct of the type that is saved, over the fields it is
+    // registered with (TypeRegistration::Fields).
     namespace documents
     {
         // The text of a document: two spaces of indent and a line feed at the end, with lists of numbers staying on one

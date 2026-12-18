@@ -7,6 +7,8 @@
 #include <string_view>
 #include <type_traits>
 
+#include <entt/core/type_info.hpp>
+
 #include "crimson/core/hash.hpp"
 
 namespace crimson
@@ -45,33 +47,31 @@ namespace crimson
     // only a path share it on purpose: the same path is the same asset.
     inline constexpr AssetID kAssetPathNamespace{ { 0x15, 0xe9, 0x77, 0x74, 0x22, 0xc0, 0x47, 0xd0, 0x83, 0x83, 0x61, 0xa4, 0x5b, 0xeb, 0x95, 0xb2 } };
 
-    // Everything about one kind of asset, written once for each kind (asset_traits.hpp). It has no definition for other types.
-    template <typename T>
-    struct AssetTraits;
-
-    // A type of asset, known by the name its files have. Only AssetType::Of makes one, from a kind's traits, so the name
-    // is always the kind's own and lives as long as the program. A default one is no type.
+    // A type of asset or of importer: the key of its C++ type, the same wherever it is asked for, so it doesn't matter what
+    // is registered when. Its name and the rest of what it is are the TypeRegistry's (NameOf). A default one is no type. A
+    // type with no C++ type, like a script's, is made from the key of its id (FromKey).
     class AssetType
     {
     public:
         constexpr AssetType() = default;
 
         template <typename T>
-        [[nodiscard]] static constexpr AssetType Of() { return AssetType(AssetTraits<T>::Name); }
+        [[nodiscard]] static constexpr AssetType Of() { return AssetType(entt::type_hash<T>::value()); }
+
+        [[nodiscard]] static constexpr AssetType FromKey(entt::id_type key) { return AssetType(key); }
 
         template <typename T>
         [[nodiscard]] constexpr bool Is() const { return *this == Of<T>(); }
 
-        // Empty for none
-        [[nodiscard]] constexpr std::string_view Name() const { return m_name; }
+        [[nodiscard]] constexpr entt::id_type Key() const { return m_key; }
 
-        constexpr explicit operator bool() const { return !m_name.empty(); }
-        bool operator==(const AssetType&) const = default; // by the name's contents
+        constexpr explicit operator bool() const { return m_key != 0; }
+        bool operator==(const AssetType&) const = default;
 
     private:
-        constexpr explicit AssetType(std::string_view name) : m_name(name) {}
+        constexpr explicit AssetType(entt::id_type key) : m_key(key) {}
 
-        std::string_view m_name;
+        entt::id_type m_key = 0;
     };
 
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
@@ -125,6 +125,6 @@ struct std::hash<crimson::AssetType>
 {
     size_t operator()(const crimson::AssetType& type) const noexcept
     {
-        return std::hash<std::string_view>{}(type.Name());
+        return static_cast<size_t>(type.Key());
     }
 };

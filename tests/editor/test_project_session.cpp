@@ -17,6 +17,7 @@
 #include <crimson/asset_manager/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/scene_instances.hpp>
+#include <crimson_editor/inspector/type_plugin.hpp>
 #include <crimson_editor/panels/asset_field.hpp>
 #include <crimson_editor/asset_thumbnails.hpp>
 #include <crimson_editor/editor_context.hpp>
@@ -31,8 +32,10 @@ using namespace crimson;
 using crimson::editor::AssetFieldText;
 using crimson::editor::AssetThumbnails;
 using crimson::editor::EditorContext;
+using crimson::editor::MakeTypePlugins;
 using crimson::editor::ProjectSession;
 using crimson::editor::RecentProjects;
+using crimson::editor::TypePlugins;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
@@ -259,7 +262,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         REQUIRE(Session().SaveAll());
 
         CHECK_FALSE(Session().IsSceneChanged());
-        CHECK(LastRootName(Assets().StoredDocument(id)) == "New");
+        CHECK(LastRootName(Assets().SavedAsset(id)) == "New");
     }
 
     SECTION("The main camera is part of the scene")
@@ -279,7 +282,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         CHECK_FALSE(Session().IsSceneChanged());
 
         // What a reopened scene is made from
-        CHECK(Assets().StoredDocument(id).Settings.MainCamera == IdOf(camera));
+        CHECK(Assets().SavedAsset(id).Settings.MainCamera == IdOf(camera));
     }
 
     SECTION("A step ends on the timer, which is when what was recorded shows as a change")
@@ -330,7 +333,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
         Session().DiscardAllAndClose();
 
         CHECK(closed == 2);
-        CHECK_FALSE(Assets().StoredDocument(id).Properties.contains("Color"));
+        CHECK_FALSE(Assets().SavedAsset(id).Properties.contains("Color"));
     }
 
     SECTION("Save writes it and closes")
@@ -338,7 +341,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
         CHECK(Session().SaveAllAndClose());
 
         CHECK(closed == 2);
-        CHECK(Assets().StoredDocument(id).Properties.at("Color") == data.Properties.at("Color"));
+        CHECK(Assets().SavedAsset(id).Properties.at("Color") == data.Properties.at("Color"));
         CHECK_FALSE(Assets().HasUnsaved());
     }
 }
@@ -371,7 +374,7 @@ TEST_CASE_METHOD(Fixture, "Opening another scene asks first, and replaces the on
     CHECK(Root(0).GetComponent<NameComponent>().Name == "Sun");
     CHECK_FALSE(Session().GetHistory().CanUndo());
     CHECK_FALSE(Session().GetHistory().CanRedo());
-    CHECK(LastRootName(Assets().StoredDocument(main)) == "Sun");
+    CHECK(LastRootName(Assets().SavedAsset(main)) == "Sun");
 
     // What was discarded isn't what the scene is when it is opened again
     Session().OpenScene(main);
@@ -575,7 +578,7 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
 
     REQUIRE(Session().SaveAll());
     CHECK_FALSE(Assets().IsUnsaved(id));
-    CHECK(Assets().StoredDocument(id).Properties.at("Color") == data.Properties.at("Color"));
+    CHECK(Assets().SavedAsset(id).Properties.at("Color") == data.Properties.at("Color"));
 
     // A scene step undone with its entity still selected leaves no selection behind for a later step to undo into
     const Entity entity = Root(0);
@@ -724,7 +727,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
         // It shows what is in it, so it is imported
         REQUIRE(Assets().Load(source));
 
-        const Entity instance = CreateSceneInstance(source, World(), {}, Assets().Components(), Assets(), Session().GetSceneAsset());
+        const Entity instance = CreateSceneInstance(source, World(), {}, Assets().Types(), Assets(), Session().GetSceneAsset());
         REQUIRE(instance);
         REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
 
@@ -765,7 +768,7 @@ TEST_CASE_METHOD(Fixture, "Unsaved changes are copied on a timer, and offered af
     CHECK(ReadBytes(MainFile()) == savedBytes);
 
     REQUIRE(Session().SaveAll());
-    CHECK(LastRootName(Assets().StoredDocument(id)) == "Unsaved");
+    CHECK(LastRootName(Assets().SavedAsset(id)) == "Unsaved");
     CHECK_FALSE(fs::exists(CopyOf(id)));
 }
 
@@ -1062,7 +1065,8 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
 {
     FakeGpuResourceManager gpu;
     AssetThumbnails thumbnails(Assets(), gpu);
-    EditorContext context{ .Session = Session(), .Thumbnails = thumbnails };
+    const TypePlugins plugins = MakeTypePlugins();
+    EditorContext context{ .Session = Session(), .Thumbnails = thumbnails, .Plugins = plugins };
 
     const TextureID id = Assets().Database().Find<Texture>("textures/picture.bmp");
     REQUIRE(id);
@@ -1077,24 +1081,25 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
 
     SECTION("Settings are an edit, and applying them saves and imports the texture again")
     {
-        const TextureSettings edited{ .Srgb = false, .FlipY = true };
-        Session().GetAssetEdits().Set(id, edited);
+        const TextureImporter edited{ .Srgb = false, .FlipY = true };
+        Session().GetAssetEdits().Set(AssetID(id), &edited);
 
         CHECK(Assets().IsUnsaved(id));
-        CHECK(Assets().Get(id).Settings.Srgb == false);
-        CHECK(Assets().StoredDocument(id) == TextureSettings{});
+        CHECK(Assets().ImportSettings<TextureImporter>(id)->Srgb == false);
+        CHECK(Assets().SavedImportSettings<TextureImporter>(id) == TextureImporter{});
 
         context.ApplyImportSettings(id);
 
         // Not in the middle of a frame, when the asset's GPU copy is in use
         REQUIRE(context.Deferred.size() == 1);
-        CHECK(Assets().StoredDocument(id) == TextureSettings{});
+        CHECK(Assets().SavedImportSettings<TextureImporter>(id) == TextureImporter{});
 
         runDeferred();
 
         CHECK_FALSE(Assets().IsUnsaved(id));
-        CHECK(Assets().Get(id).Settings == edited);
-        CHECK(Assets().StoredDocument(id) == edited);
+        CHECK(*Assets().ImportSettings<TextureImporter>(id) == edited);
+        CHECK_FALSE(Assets().Get(id).Srgb);
+        CHECK(Assets().SavedImportSettings<TextureImporter>(id) == edited);
     }
 
     SECTION("Importing it again, which lets go of its thumbnail first")
@@ -1112,14 +1117,15 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
 
     SECTION("Reverting goes back to what the file says")
     {
-        Session().GetAssetEdits().Set(id, TextureSettings{ .FlipY = true });
+        const TextureImporter flipped{ .FlipY = true };
+        Session().GetAssetEdits().Set(AssetID(id), &flipped);
         REQUIRE(Assets().IsUnsaved(id));
 
         context.Reimport(id);
         runDeferred();
 
         CHECK_FALSE(Assets().IsUnsaved(id));
-        CHECK(Assets().Get(id).Settings == TextureSettings{});
+        CHECK(*Assets().ImportSettings<TextureImporter>(id) == TextureImporter{});
     }
 
     SECTION("An asset that is gone in the meantime is left alone")
@@ -1145,9 +1151,6 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
 
     SECTION("Nothing but what is used is imported")
     {
-        // New files are loaded once, to see whether their kind makes companions, so open it again with its metas written
-        Reopen();
-
         // The scene it opens on is the last one, and the others are not loaded until they are used
         CHECK_FALSE(Assets().Find(level));
         CHECK_FALSE(Assets().Find(crate));
@@ -1190,9 +1193,6 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
 
 TEST_CASE_METHOD(Fixture, "Selecting an asset loads it", "[project session]")
 {
-    // New files are loaded once, to see whether their kind makes companions, so open it again with its metas written
-    Reopen();
-
     const TextureID id = Assets().Database().Find<Texture>("textures/picture.bmp");
     REQUIRE(id);
     REQUIRE_FALSE(Assets().Find(id));
@@ -1241,4 +1241,136 @@ TEST_CASE_METHOD(Fixture, "The open scene changed on disk shows the file, with a
     const Entity instance = Root(1);
     REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
     CHECK(World().GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]).HasComponent<InstancedComponent>());
+}
+
+namespace
+{
+    // A scene with one entity that uses a material of an .obj's .mtl, and the model
+    struct ModelScene : Fixture
+    {
+        SceneID Model;
+        AssetID Plain;
+        EntityID CrateId = EntityID::FromString("00000000-0000-4000-8000-0000000000e1");
+
+        ModelScene()
+        {
+            Temp.Write("Game/assets/model/model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl plain\nf 1 2 3\n");
+            Temp.Write("Game/assets/model/model.mtl", "newmtl plain\nKd 1 0 0\n");
+            Temp.Write("Game/assets/scenes/model.scene", R"({ "version": 1, "entities": [
+                { "id": "00000000-0000-4000-8000-0000000000e1", "name": "Crate", "meshRenderer": { "materials": [ "model/model.obj#plain" ] } } ] })");
+            Reopen();
+
+            Model = Assets().Database().Find<Scene>("scenes/model.scene");
+            Plain = Assets().Database().FindId("model/model.obj#plain");
+            Session().OpenScene(Model);
+            Session().Update(0.0f);
+        }
+
+        Entity Crate() { return World().FindEntity(CrateId); }
+
+        AssetID UsedMaterial() { return Crate().GetComponent<MeshRendererComponent>().MaterialAssets.at(0); }
+    };
+}
+
+TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses points the scene and its undo steps at the file", "[project session]")
+{
+    REQUIRE(Session().GetSceneAsset() == Model);
+    REQUIRE(Plain);
+    REQUIRE(UsedMaterial() == Plain);
+
+    // A step that holds the entity as it was, with the material the model makes
+    Session().SelectEntity(Crate());
+    Session().Update(0.0f);
+    Crate().GetComponent<TransformComponent>().Position.x += 1.0f;
+    Session().MarkEdited();
+    Session().Update(0.0f);
+    REQUIRE(Session().GetHistory().CanUndo());
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+    Session().Update(0.0f);
+
+    // At once, with no reload
+    CHECK(UsedMaterial() == extracted);
+
+    SECTION("Undoing the step brings back the entity with the file, not the sub-asset that is gone")
+    {
+        Session().Undo();
+
+        CHECK(Crate().GetComponent<TransformComponent>().Position.x == 0.0f);
+        CHECK(UsedMaterial() == extracted);
+
+        // The extraction wasn't a step of its own
+        CHECK_FALSE(Session().GetHistory().CanUndo());
+
+        Session().Redo();
+
+        CHECK(Crate().GetComponent<TransformComponent>().Position.x == 1.0f);
+        CHECK(UsedMaterial() == extracted);
+    }
+}
+
+TEST_CASE_METHOD(ModelScene, "Extracting what was recorded and not made a step yet is no edit", "[project session]")
+{
+    Session().SelectEntity(Crate());
+    Session().Update(0.0f);
+    REQUIRE_FALSE(Session().GetHistory().CanUndo());
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+
+    // Without an update in between, which is what a step is made on
+    Session().MarkEdited();
+    Session().Update(0.0f);
+
+    CHECK(UsedMaterial() == extracted);
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+    CHECK_FALSE(Session().IsSceneChanged());
+}
+
+TEST_CASE_METHOD(ModelScene, "The sub-asset that is selected is the file once it is extracted", "[project session]")
+{
+    Session().SelectAsset(Plain);
+    REQUIRE(Session().GetSelectedAsset() == Plain);
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+    Session().Update(0.0f);
+
+    CHECK(Session().GetSelectedAsset() == extracted);
+}
+
+TEST_CASE_METHOD(ModelScene, "What an instance shows is the file once its source's material is extracted", "[project session]")
+{
+    Temp.Write("Game/assets/scenes/prop.scene", R"({ "version": 1, "entities": [
+        { "id": "00000000-0000-4000-8000-0000000000e2", "name": "Lid", "meshRenderer": { "materials": [ "model/model.obj#plain" ] } } ] })");
+    Temp.Write("Game/assets/scenes/holder.scene", R"({ "version": 1, "entities": [
+        { "id": "00000000-0000-4000-8000-0000000000e3", "name": "Prop", "instance": "scenes/prop.scene" } ] })");
+    Assets().Refresh();
+
+    Session().OpenScene(Assets().Database().Find<Scene>("scenes/holder.scene"));
+    Session().Update(0.0f);
+
+    // The entities of the instance, which the scene doesn't own
+    const auto shown = [&]
+    {
+        std::vector<AssetID> materials;
+
+        for (const auto [handle, renderer] : World().GetRegistry().view<const MeshRendererComponent, const InstancedComponent>().each())
+        {
+            for (const MaterialID material : renderer.MaterialAssets)
+                materials.push_back(material);
+        }
+
+        return materials;
+    };
+
+    REQUIRE(shown() == std::vector{ Plain });
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+    Session().Update(0.0f);
+
+    CHECK(shown() == std::vector{ extracted });
+    CHECK_FALSE(Session().IsSceneChanged());
 }

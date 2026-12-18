@@ -30,6 +30,7 @@ namespace crimson::editor
             LOG_ERROR("[Editor] The folder picker is unavailable: {}", NFD_GetError());
 
         ImportCache::Engine().SetFolder(paths::EngineCacheFolder());
+        ImportCache::Engine().Sweep({});
 
         const std::filesystem::path configFolder = paths::UserConfigFolder();
 

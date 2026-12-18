@@ -10,6 +10,7 @@
 #include <crimson/asset_manager/asset_manager.hpp>
 #include <crimson/asset_manager/assets/scene.hpp>
 #include <crimson/project/project.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/project/project_settings.hpp>
 #include <crimson/scene/entity.hpp>
 
@@ -43,7 +44,9 @@ namespace crimson::editor
         ProjectSession& operator=(const ProjectSession&) = delete;
 
         [[nodiscard]] const Project& GetProject() const { return m_project; }
-        [[nodiscard]] AssetManager& GetAssets() { return m_assets; }
+        [[nodiscard]] AssetManager& GetAssets() { return m_runtime.Assets(); }
+        [[nodiscard]] TypeRegistry& GetTypes() { return m_runtime.Types(); }
+        [[nodiscard]] const TypeRegistry& GetTypes() const { return m_runtime.Types(); }
         [[nodiscard]] AssetEdits& GetAssetEdits() { return m_assetEdits; }
 
         // The open scene, or an empty one if there is none. The scene is an asset of the manager and so is where it is,
@@ -65,7 +68,7 @@ namespace crimson::editor
         [[nodiscard]] SceneID GetSceneAsset() const { return m_sceneAsset; }
 
         // Whether the scene was changed since it was saved, as the manager's mark says
-        [[nodiscard]] bool IsSceneChanged() const { return m_sceneAsset && m_assets.IsUnsaved(m_sceneAsset); }
+        [[nodiscard]] bool IsSceneChanged() const { return m_sceneAsset && m_runtime.Assets().IsUnsaved(m_sceneAsset); }
 
         // One thing is selected at a time: an entity or an asset, and selecting one clears the other. An asset that is
         // selected is loaded, to be shown.
@@ -153,6 +156,11 @@ namespace crimson::editor
         // that it didn't before
         bool Commit();
 
+        // Points what the history and the selection refer to at what replaced it, like the file a sub-asset was extracted to.
+        // The manager did the same for what it holds, and this is done before a step is made or undone, so none takes the
+        // change as an edit or brings back the old reference.
+        void FollowRetargeted();
+
         // After a step was undone or redone
         void FinishUndoRedo(bool applied);
     private:
@@ -162,7 +170,7 @@ namespace crimson::editor
         std::function<bool()> m_isEditing;
         RecoveryFiles m_recovery;
 
-        AssetManager m_assets;
+        ProjectRuntime m_runtime;
         AssetEdits m_assetEdits;
 
         // What is shown while no scene is open, and the open scene, which the manager has

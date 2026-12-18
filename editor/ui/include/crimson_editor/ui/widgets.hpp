@@ -58,6 +58,9 @@ namespace crimson::editor::ui
 
         // Takes the keyboard this frame
         bool Focus = false;
+
+        // The text can be selected and copied, but not changed
+        bool ReadOnly = false;
     };
 
     // A text field for a string of any length. Returns true when the text changed.
@@ -151,17 +154,36 @@ namespace crimson::editor::ui
         bool m_clicked;
     };
 
+    // Where a tile is in a group: the first is the parent, whose own tint is stronger, and the smaller tiles after it sit on
+    // one fainter band that runs out of its side, as tall as they are, and is rounded only where the group ends
+    enum class TileGroup
+    {
+        None,
+        First,
+        Middle,
+        Last
+    };
+
+    struct TileStyle
+    {
+        float Scale = 1.0f; // of the tile's width, which it keeps the row's height at and is centered in. Below 1 the name is small too.
+        TileGroup Group = TileGroup::None;
+        float GroupScale = 1.0f; // of the group's smaller tiles, which its band is as tall as
+    };
+
     struct TileLayout
     {
+        Rect Frame; // what is drawn, which is the tile as the style makes it
         Rect Icon;
         glm::vec2 LabelPosition{ 0.0f };
         float LabelWidth = 0.0f;
+        float LabelSize = 0.0f; // of the font the name is drawn in
         bool Clicked = false;
     };
 
     // A tile of a grid: the frame is drawn here, and where its picture and its name go is told. The frame is drawn rather
     // than a Selectable, whose highlight reaches past the tile into the spacing around it.
-    [[nodiscard]] TileLayout Tile(std::string_view id, float width, bool selected);
+    [[nodiscard]] TileLayout Tile(std::string_view id, float width, bool selected, TileStyle style = {});
 
     // An invisible item of a size, for what is drawn over it. Returns true when it was clicked.
     bool HitArea(std::string_view id, glm::vec2 size, bool allowOverlap = false);

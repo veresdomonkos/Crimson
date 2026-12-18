@@ -1,5 +1,9 @@
 #pragma once
+#include <memory>
+#include <vector>
+
 #include "crimson_editor/editor_context.hpp"
+#include "crimson_editor/inspector/inspector_view.hpp"
 #include "crimson_editor/panels/asset_inspector.hpp"
 #include "crimson_editor/ui/icons.hpp"
 #include "crimson_editor/ui/panel.hpp"
@@ -17,8 +21,8 @@ namespace crimson::editor
     private:
         void DrawHeader(Entity entity);
 
-        // Any registered component, from its fields
-        void DrawComponent(Entity entity, const ComponentType& type);
+        // Any registered component, from its registration, with a view for each that is kept while the entity is selected
+        void DrawComponents(Entity entity);
 
         void DrawUnknownComponents(Entity entity);
         void DrawSceneInstance(Entity entity);
@@ -26,5 +30,9 @@ namespace crimson::editor
     private:
         EditorContext& m_context;
         AssetInspector m_assetInspector;
+
+        Entity m_viewedEntity;
+        uint64_t m_viewedTypes = 0;
+        std::vector<std::unique_ptr<InspectorView>> m_componentViews;
     };
 }

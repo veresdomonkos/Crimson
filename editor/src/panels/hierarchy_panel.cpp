@@ -27,20 +27,20 @@ namespace crimson::editor
     constexpr int kCreatePresetPriority = 210;
 
     // What kind of entity it is, at a glance
-    static const char* EntityIcon(Entity entity, const ComponentRegistry& components)
+    static const char* EntityIcon(Entity entity, const TypeRegistry& types)
     {
         if (entity.HasComponent<SceneInstanceComponent>())
             return ui::icons::kSceneInstance;
 
         // The first component with an icon, in the order they were registered, which puts a light before a mesh
-        for (const ComponentType& type : components.Types())
+        for (const TypeRegistration& type : types.Components())
         {
-            if (type.InlineInFile)
+            if (type.Component->InlineInFile)
                 continue;
 
-            if (const void* component = type.Get(entity))
+            if (const void* component = type.Component->Get(entity))
             {
-                if (const char* icon = ComponentIcon(type, component))
+                if (const char* icon = TypeIcon(type, component))
                     return icon;
             }
         }
@@ -201,7 +201,7 @@ namespace crimson::editor
 
         // Double-clicking renames, so only the arrow opens and closes
         const ui::TreeRow row("##Entity", ui::TreeRowOptions{
-            .Icon = EntityIcon(entity, m_context.Session.GetAssets().Components()),
+            .Icon = EntityIcon(entity, m_context.Session.GetTypes()),
             .IconColor = ui::theme::TextMuted,
             .Label = renaming ? std::string() : isInstance ? name.Name + " [scene]" : name.Name,
             .Selected = m_context.Session.GetSelected() == entity,
@@ -272,7 +272,7 @@ namespace crimson::editor
     void HierarchyPanel::DrawRenameField(Entity entity)
     {
         // The icon is drawn over the node and takes no room, so the field starts after it
-        const char* icon = EntityIcon(entity, m_context.Session.GetAssets().Components());
+        const char* icon = EntityIcon(entity, m_context.Session.GetTypes());
 
         ui::Row row(true);
         row.Gap(ui::TextSize(icon).x + ui::InnerSpacing().x * 2.0f);
@@ -307,12 +307,12 @@ namespace crimson::editor
         std::vector<CreateOption> options{ CreateOption{ .Name = "Create Empty" } };
 
         // A submenu for each menu the components' presets name, in the order the components were registered
-        const ComponentRegistry& components = m_context.Session.GetAssets().Components();
+        const TypeRegistry& types = m_context.Session.GetTypes();
 
         std::vector<std::string_view> menus;
-        for (const ComponentType& type : components.Types())
+        for (const TypeRegistration& type : types.Components())
         {
-            for (const ComponentPreset& preset : type.Presets)
+            for (const ComponentPreset& preset : type.Component->Presets)
             {
                 if (std::ranges::find(menus, preset.Menu) == menus.end())
                     menus.push_back(preset.Menu);
@@ -321,9 +321,9 @@ namespace crimson::editor
 
         for (const std::string_view menu : menus)
         {
-            for (const ComponentType& type : components.Types())
+            for (const TypeRegistration& type : types.Components())
             {
-                for (const ComponentPreset& preset : type.Presets)
+                for (const ComponentPreset& preset : type.Component->Presets)
                 {
                     if (preset.Menu == menu)
                         options.push_back(CreateOption{ .Menu = std::string(menu), .Name = preset.Name, .Type = &type, .Preset = &preset });

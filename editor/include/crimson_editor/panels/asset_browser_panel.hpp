@@ -3,12 +3,15 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <crimson/core/window.hpp>
 
 #include "crimson_editor/editor_context.hpp"
 #include "crimson_editor/editor_settings.hpp"
+#include "crimson_editor/panels/asset_tiles.hpp"
 #include "crimson_editor/ui/drag_drop.hpp"
 #include "crimson_editor/ui/icons.hpp"
 #include "crimson_editor/ui/panel.hpp"
@@ -35,23 +38,13 @@ namespace crimson::editor
     protected:
         void Draw() override;
     private:
-        struct Item
-        {
-            AssetID Id;
-            AssetType Type;
-            std::string Path;
-            std::string Name;
-            std::string Folder;
-            bool ReadOnly = false;
-        };
-
         enum class Dialog
         {
             None,
             NewFolder,
-            NewMaterial,
-            NewScene,
-            NewShader,
+            NewAsset,
+            Extract,
+            ExtractAll,
             RenameAsset,
             RenameFolder,
             DeleteAsset,
@@ -67,7 +60,10 @@ namespace crimson::editor
         void DrawFolderRoots();
         void DrawGrid();
         void DrawFolderTile(const std::string& folder, float tileSize);
-        void DrawAssetTile(const Item& item, float tileSize);
+        void DrawAssetTile(const asset_tiles::Tile& item, float tileSize, ui::TileGroup group);
+        void DrawSubAssetMenu(const asset_tiles::Tile& item);
+        [[nodiscard]] std::vector<AssetID> ExtractableSubAssets(AssetID source) const;
+        void DrawNewMenu(const std::string* folder); // the folder they are made in, or the one shown
         void DrawFolderMenu(const std::string& folder);
         void DrawBackgroundMenu();
         void DrawDialogs();
@@ -88,7 +84,8 @@ namespace crimson::editor
         bool m_reservedFolderFound = false; // the project has a folder named engine, whose files can't be assets
         bool m_wasFocused = true;
 
-        std::vector<Item> m_items;
+        asset_tiles::Index m_index;
+        std::unordered_set<AssetID> m_unfolded; // the sources whose main asset and sub-assets show after them, for the session
         std::vector<std::string> m_folders;
         std::string m_currentFolder; // empty for the top
 
@@ -102,5 +99,6 @@ namespace crimson::editor
         std::string m_dialogName;
         AssetID m_dialogAsset;
         std::string m_dialogFolder;
+        AssetType m_dialogType; // of what a new asset is made
     };
 }

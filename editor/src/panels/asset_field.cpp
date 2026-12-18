@@ -5,6 +5,7 @@
 
 #include "crimson_editor/panels/asset_drag.hpp"
 #include "crimson_editor/panels/asset_look.hpp"
+#include "crimson_editor/inspector/type_plugin.hpp"
 #include "crimson_editor/panels/asset_tiles.hpp"
 #include "crimson_editor/ui/editor_theme.hpp"
 #include "crimson_editor/ui/icons.hpp"
@@ -15,18 +16,18 @@
 
 namespace crimson::editor
 {
-    std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetType type)
+    std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetType type, AssetID within)
     {
         if (const AssetInfo* info = assets.GetInfo(id))
-            return AssetFileName(info->Path);
+            return within && info->Source == within ? info->SubName : AssetDisplayName(*info);
 
         if (const MissingAssetRef* missing = assets.GetMissing(id))
             return "Missing: " + (missing->Path.empty() ? id.ToString() : missing->Path);
 
-        return id ? "Missing" : "None (" + std::string(type.Name()) + ")";
+        return id ? "Missing" : "None (" + std::string(assets.Types().NameOf(type)) + ")";
     }
 
-    bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty)
+    bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty, AssetFieldOptions options)
     {
         const AssetDatabase& assets = context.Session.GetAssets().Database();
 
@@ -40,9 +41,10 @@ namespace crimson::editor
         const bool frameHovered = ui::item::Hovered();
         const ui::Rect frame = ui::item::Bounds();
 
-        const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type, ui::drag_drop::DropLook::None);
+        const AssetID dropped = options.ReadOnly ? AssetID{} : asset_drag::AcceptOnLastItem(assets, type, ui::drag_drop::DropLook::None);
 
-        const float nameRight = frame.Max.x - height;
+        // A field that can't be changed has no button to open the picker
+        const float nameRight = options.ReadOnly ? frame.Max.x : frame.Max.x - height;
         const bool overName = ui::input::MousePosition().x < nameRight;
         const bool hovered = frameHovered && overName;
 
@@ -72,22 +74,6 @@ namespace crimson::editor
         if (context.Picker.IsOpenFor(owner))
             painter.StrokeRect(frame, ui::theme::Accent, rounding, ui::theme::Scaled(ui::theme::BorderSize));
 
-        // The picker button, a square at the right end whose icon is centered by what it draws
-        const ui::Rect button{ glm::vec2(nameRight, frame.Min.y), frame.Max };
-
-        ui::SetCursor(button.Min);
-        const bool pickerClicked = [&]
-        {
-            const ui::IdScope scope(id);
-            return ui::HitArea("##Pick", glm::vec2(height, height));
-        }();
-
-        if (pickerClicked)
-            context.Picker.Open(owner, type, shown, glm::vec2(frame.Min.x, frame.Max.y));
-
-        if (ui::item::Hovered())
-            painter.FillRect(button, ui::item::Active() ? ui::theme::Pressed : ui::theme::Hover, rounding, ui::Corners::Right);
-
         // Icons are as big as the text, in a box of that size at the middle of their square
         const float iconSize = ui::FontSize();
         const auto drawIcon = [&](float left, const char* icon, ui::Color color)
@@ -96,10 +82,29 @@ namespace crimson::editor
             painter.Icon(ui::Rect{ center - glm::vec2(iconSize * 0.5f), center + glm::vec2(iconSize * 0.5f) }, icon, color);
         };
 
-        drawIcon(nameRight, ui::icons::kPicker, ui::theme::Text);
+        if (!options.ReadOnly)
+        {
+            // The picker button, a square at the right end whose icon is centered by what it draws
+            const ui::Rect button{ glm::vec2(nameRight, frame.Min.y), frame.Max };
+
+            ui::SetCursor(button.Min);
+            const bool pickerClicked = [&]
+            {
+                const ui::IdScope scope(id);
+                return ui::HitArea("##Pick", glm::vec2(height, height));
+            }();
+
+            if (pickerClicked)
+                context.Picker.Open(owner, type, shown, glm::vec2(frame.Min.x, frame.Max.y));
+
+            if (ui::item::Hovered())
+                painter.FillRect(button, ui::item::Active() ? ui::theme::Pressed : ui::theme::Hover, rounding, ui::Corners::Right);
+
+            drawIcon(nameRight, ui::icons::kPicker, ui::theme::Text);
+        }
 
         // Not for a missing one, as the empty thumbnail would be kept after the file is back
-        const TextureHandle picture = type.Is<Texture>() && info ? context.Thumbnails.Get(assets.As<Texture>(shown)) : TextureHandle{};
+        const TextureHandle picture = info ? context.Plugins.Thumbnail(*info, context) : TextureHandle{};
 
         if (picture)
         {
@@ -109,18 +114,20 @@ namespace crimson::editor
         }
         else
         {
-            drawIcon(frame.Min.x, AssetIcon(type), AssetColor(type));
+            drawIcon(frame.Min.x, AssetIcon(assets.Types(), type), AssetColor(assets.Types(), type));
         }
 
-        const ui::Color textColor = missing ? ui::theme::Warning : showsFallback || (info && info->ReadOnly) ? ui::theme::TextMuted : ui::theme::Text;
-        const std::string text = AssetFieldText(assets, shown, type);
+        // Grey is for what can't be changed, so an empty field or an engine asset is plain text
+        const ui::Color textColor = missing ? ui::theme::Warning : options.ReadOnly ? ui::theme::TextMuted : ui::theme::Text;
+        const std::string text = AssetFieldText(assets, shown, type, options.Within);
 
         {
             const ui::ClipScope clip(ui::Rect{ frame.Min, glm::vec2(nameRight, frame.Max.y) });
             painter.Text(glm::vec2(frame.Min.x + height, frame.Min.y + ui::FramePadding().y), textColor, text);
         }
 
-        asset_drag::DrawDropHighlight(assets, type, frame, rounding);
+        if (!options.ReadOnly)
+            asset_drag::DrawDropHighlight(assets, type, frame, rounding);
 
         bool changed = false;
 

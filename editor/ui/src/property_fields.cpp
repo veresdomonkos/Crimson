@@ -5,6 +5,7 @@
 #include <cfloat>
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -18,8 +19,21 @@ namespace crimson::editor::ui::props
 {
     constexpr const char* kResetPopup = "##Reset";
 
+    // ImGui's own channel for what a table draws behind its cells, which it keeps to itself
+    constexpr int kTableBackgroundChannel = 0;
+
+    // What a list that is open has drawn so far, for its tint to be drawn behind its entries when it ends
+    struct OpenList
+    {
+        float RowX = 0.0f;   // of its header, which the tint is measured from like a row's band is
+        float TopY = 0.0f;   // under its header
+    };
+
     // Rows don't nest, so the one being drawn can keep its state here
     static bool s_resetClicked = false;
+    static float s_rowX = 0.0f;         // where the arrow column of the row being drawn starts, and so its band
+    static float s_lastRowBottom = 0.0f; // of the row drawn last, which a list's tint ends at
+    static std::vector<OpenList> s_openLists;
 
     static bool RightClickedLastItem()
     {
@@ -37,6 +51,89 @@ namespace crimson::editor::ui::props
         return true;
     }
 
+    float LabelColumnWidth(float available)
+    {
+        // Wide enough for most labels, without squeezing the values in a narrow panel
+        const float fontSize = ImGui::GetFontSize();
+        return std::clamp(available * 0.4f, fontSize * 5.0f, fontSize * 14.0f);
+    }
+
+    // Fills a rounded box behind what the table's cells draw, as ImGui's own row backgrounds are
+    static void FillBehindCells(const ImVec2& min, const ImVec2& max, ui::Color color)
+    {
+        ImGuiTable* table = ImGui::GetCurrentTable();
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const ImU32 fill = ToImU32(color);
+        const float radius = theme::Scaled(theme::Radius);
+
+        if (!table)
+        {
+            drawList->AddRectFilled(min, max, fill, radius);
+            return;
+        }
+
+        // The channel is drawn first, and has its own clipping, which the cell's channel would otherwise give it
+        const ImVec4 clip = drawList->_CmdHeader.ClipRect;
+        const int previous = table->DrawSplitter->_Current;
+
+        drawList->_CmdHeader.ClipRect = table->Bg0ClipRectForDrawCmd.ToVec4();
+        table->DrawSplitter->SetCurrentChannel(drawList, kTableBackgroundChannel);
+        drawList->AddRectFilled(min, max, fill, radius);
+
+        drawList->_CmdHeader.ClipRect = clip;
+        table->DrawSplitter->SetCurrentChannel(drawList, previous);
+    }
+
+    // Where the row being drawn ends, which is known when its cells are all drawn
+    static float RowBottom()
+    {
+        ImGuiTable* table = ImGui::GetCurrentTable();
+        return std::max(table->RowPosY2, ImGui::GetCurrentWindow()->DC.CursorMaxPos.y + table->RowCellPaddingY);
+    }
+
+    // The width of the column at the left of every row, which only a list's fold arrow is drawn in
+    static float ArrowColumnWidth()
+    {
+        return ImGui::GetFontSize();
+    }
+
+    // The row's whole width, from the inset left of its arrow column, which is where the entries of a list start theirs
+    static ImVec2 BandMin(float rowX)
+    {
+        return ImVec2(rowX - theme::Scaled(theme::RowInset), ImGui::GetCurrentTable()->RowPosY1);
+    }
+
+    static ImVec2 BandMax(float bottom)
+    {
+        return ImVec2(ImGui::GetCurrentTable()->WorkRect.Max.x + theme::Scaled(theme::RowInset), bottom);
+    }
+
+    // The band behind the row, when the pointer is anywhere over it, the label too, and the row can be used
+    static void DrawRowBand()
+    {
+        s_lastRowBottom = RowBottom();
+
+        if (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled)
+            return;
+
+        const ImVec2 min = BandMin(s_rowX);
+        const ImVec2 max = BandMax(s_lastRowBottom);
+
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseHoveringRect(min, max, false))
+            FillBehindCells(min, max, theme::RowHover);
+    }
+
+    // Starts a row with its arrow column, a step in for each list that is open, and leaves the cursor where its label goes
+    static void NextRowLabel()
+    {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + theme::Scaled(theme::SpaceL) * static_cast<float>(s_openLists.size()));
+        s_rowX = ImGui::GetCursorScreenPos().x;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ArrowColumnWidth());
+    }
+
     bool BeginTable(const char* id)
     {
         constexpr ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_PadOuterX;
@@ -44,24 +141,20 @@ namespace crimson::editor::ui::props
         if (!ImGui::BeginTable(id, 2, flags))
             return false;
 
-        // Wide enough for most labels, without squeezing the values in a narrow panel
-        const float fontSize = ImGui::GetFontSize();
-        const float labelWidth = std::clamp(ImGui::GetContentRegionAvail().x * 0.35f, fontSize * 4.0f, fontSize * 8.0f);
-
-        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, labelWidth);
+        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, LabelColumnWidth(ImGui::GetContentRegionAvail().x));
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
         return true;
     }
 
     void EndTable()
     {
+        s_openLists.clear();
         ImGui::EndTable();
     }
 
     void BeginRow(const char* label)
     {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
+        NextRowLabel();
 
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(label);
@@ -86,6 +179,8 @@ namespace crimson::editor::ui::props
     {
         bool picked = false;
 
+        DrawRowBand();
+
         if (resettable)
         {
             if (s_resetClicked)
@@ -101,6 +196,77 @@ namespace crimson::editor::ui::props
         s_resetClicked = false;
         ImGui::PopID();
         return picked;
+    }
+
+    bool BeginList(const char* label, size_t count)
+    {
+        NextRowLabel();
+
+        // Its fold is kept by the table's own id for it, so it survives frames, and a list inside another has its own
+        const ImGuiID id = ImGui::GetID(label);
+        ImGuiStorage* storage = ImGui::GetStateStorage();
+        bool open = storage->GetBool(id, true);
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        const float textCenterY = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f;
+
+        // The header is a line of text, as tall as the count beside it, so where it ends is known in the label's cell
+        const float bottom = RowBottom();
+        const ImVec2 min = BandMin(s_rowX);
+        const ImVec2 max = BandMax(bottom);
+        const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseHoveringRect(min, max, false);
+
+        if (hovered)
+        {
+            FillBehindCells(min, max, theme::RowHover);
+
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            {
+                open = !open;
+                storage->SetBool(id, open);
+            }
+        }
+
+        // The section headers' arrow, in the column every row has at its left, so the names line up whether a row has an
+        // arrow or not. It is drawn while the label's cell is the current one, as the value's cell clips away what is left of it.
+        constexpr float kArrowScale = 0.7f;
+        const float fontSize = ImGui::GetFontSize();
+        const ImVec2 arrow(s_rowX + (ArrowColumnWidth() - fontSize) * 0.5f, textCenterY - fontSize * kArrowScale * 0.5f);
+        ImGui::RenderArrow(ImGui::GetWindowDrawList(), arrow, ToImU32(theme::Text), open ? ImGuiDir_Down : ImGuiDir_Right, kArrowScale);
+
+        // The name is where a field's label is, and the count where a field's value text starts
+        ImGui::TableNextColumn();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().FramePadding.x);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("%zu %s", count, count == 1 ? "entry" : "entries");
+
+        s_lastRowBottom = bottom;
+
+        if (open)
+            s_openLists.push_back({ s_rowX, bottom });
+
+        return open;
+    }
+
+    void EndList()
+    {
+        if (s_openLists.empty())
+            return;
+
+        const OpenList list = s_openLists.back();
+        s_openLists.pop_back();
+
+        // Behind the entries, from under the header to the last of them, and as wide as a row's band, which starts at the
+        // header's arrow column
+        const ImVec2 min(list.RowX - theme::Scaled(theme::RowInset), list.TopY);
+        const ImVec2 max = BandMax(s_lastRowBottom);
+
+        if (max.y > min.y)
+            FillBehindCells(min, max, theme::ListTint);
+
+        // The space a row has under it
+        ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetStyle().CellPadding.y * 2.0f);
     }
 
     bool Float(const char* label, float& value, float speed, float min, float max, const float* reset)
@@ -127,13 +293,7 @@ namespace crimson::editor::ui::props
     {
         BeginRow(label);
 
-        std::array<char, 256> buffer{};
-        value.copy(buffer.data(), buffer.size() - 1);
-
-        bool changed = ImGui::InputText("##Value", buffer.data(), buffer.size());
-        if (changed)
-            value = buffer.data();
-
+        bool changed = ui::InputText("##Value", value);
         ResetTarget();
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);
@@ -335,7 +495,15 @@ namespace crimson::editor::ui::props
     void Text(const char* label, const char* value)
     {
         BeginRow(label);
-        ImGui::TextUnformatted(value);
+
+        // It can't be written, which is greyed like what is disabled, but it can still be selected and copied
+        std::string text(value);
+        const ImGuiStyle& style = ImGui::GetStyle();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, style.Alpha * style.DisabledAlpha);
+        ui::InputText("##Value", text, { .ReadOnly = true });
+        ImGui::PopStyleVar();
+
         EndRow(false);
     }
 }

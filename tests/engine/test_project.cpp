@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/material.hpp>
 #include <crimson/asset_manager/assets/scene.hpp>
 #include <crimson/core/engine_resources.hpp>
@@ -348,7 +349,8 @@ TEST_CASE("Project settings are read through the assets", "[project]")
     temp.Write("materials/a.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
     FakeGpuResourceManager gpu;
-    AssetManager assets(temp.Path());
+    ProjectRuntime assetsRuntime(temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
 
     const SceneID level = assets.Database().Find<Scene>("scenes/level.scene");
     REQUIRE(level);

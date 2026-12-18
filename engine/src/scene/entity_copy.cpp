@@ -1,15 +1,15 @@
 #include "crimson/scene/entity_copy.hpp"
 
-#include "crimson/scene/component_registry.hpp"
+#include "crimson/types/type_registry.hpp"
 
 namespace crimson
 {
     // The components the registry knows are copied, those it doesn't and an instance's scene as they are. The source is
     // only read through its const registry, which, unlike asking an entity, makes no pools in it.
-    static void CopyComponents(const entt::registry& from, entt::entity source, Entity to, const ComponentRegistry& components)
+    static void CopyComponents(const entt::registry& from, entt::entity source, Entity to, const TypeRegistry& types)
     {
-        for (const ComponentType& type : components.Types())
-            type.Copy(from, source, to.GetRegistry(), to.GetHandle());
+        for (const TypeRegistration& type : types.Components())
+            type.Component->Copy(from, source, to.GetRegistry(), to.GetHandle());
 
         if (const auto* instance = from.try_get<SceneInstanceComponent>(source))
             to.GetRegistry().emplace_or_replace<SceneInstanceComponent>(to.GetHandle(), *instance);
@@ -18,7 +18,7 @@ namespace crimson
             to.GetRegistry().emplace_or_replace<UnknownComponents>(to.GetHandle(), *unknown);
     }
 
-    Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const ComponentRegistry& components, bool withChildren)
+    Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
     {
         const entt::registry& registry = from.GetRegistry();
         const auto& name = registry.get<NameComponent>(source);
@@ -26,7 +26,7 @@ namespace crimson
         const Entity entity = to.Create(name.Name, name.Id, parent);
         entity.GetComponent<NameComponent>().Active = name.Active;
 
-        CopyComponents(registry, source, entity, components);
+        CopyComponents(registry, source, entity, types);
 
         // What is under an instance comes from its scene
         if (withChildren && !registry.all_of<SceneInstanceComponent>(source))
@@ -37,19 +37,19 @@ namespace crimson
             for (const entt::entity child : children)
             {
                 if (!registry.all_of<InstancedComponent>(child))
-                    CopyEntity(from, child, to, entity, components, true);
+                    CopyEntity(from, child, to, entity, types, true);
             }
         }
 
         return entity;
     }
 
-    Entity CopyEntity(Entity from, SceneEntities& to, Entity parent, const ComponentRegistry& components, bool withChildren)
+    Entity CopyEntity(Entity from, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
     {
-        return CopyEntity(*from.GetEntities(), from.GetHandle(), to, parent, components, withChildren);
+        return CopyEntity(*from.GetEntities(), from.GetHandle(), to, parent, types, withChildren);
     }
 
-    void OverwriteEntity(Entity from, Entity to, const ComponentRegistry& components)
+    void OverwriteEntity(Entity from, Entity to, const TypeRegistry& types)
     {
         const auto& source = from.GetComponent<NameComponent>();
         auto& target = to.GetComponent<NameComponent>();
@@ -57,19 +57,19 @@ namespace crimson
         target.Name = source.Name;
         target.Active = source.Active;
 
-        for (const ComponentType& type : components.Types())
+        for (const TypeRegistration& type : types.Components())
         {
-            if (!type.InlineInFile && type.Has(to) && !type.Has(from))
-                type.Remove(to);
+            if (!type.Component->InlineInFile && type.Component->Has(to) && !type.Component->Has(from))
+                type.Component->Remove(to);
         }
 
         to.RemoveComponent<SceneInstanceComponent>();
         to.RemoveComponent<UnknownComponents>();
 
-        CopyComponents(from.GetRegistry(), from.GetHandle(), to, components);
+        CopyComponents(from.GetRegistry(), from.GetHandle(), to, types);
     }
 
-    bool SameEntity(Entity a, Entity b, const ComponentRegistry& components)
+    bool SameEntity(Entity a, Entity b, const TypeRegistry& types)
     {
         const auto& first = a.GetComponent<NameComponent>();
         const auto& second = b.GetComponent<NameComponent>();
@@ -77,12 +77,12 @@ namespace crimson
         if (first.Name != second.Name || first.Active != second.Active || first.Id != second.Id)
             return false;
 
-        for (const ComponentType& type : components.Types())
+        for (const TypeRegistration& type : types.Components())
         {
-            if (type.Has(a) != type.Has(b))
+            if (type.Component->Has(a) != type.Component->Has(b))
                 return false;
 
-            if (type.Has(a) && !type.Equal(a.GetRegistry(), a.GetHandle(), b.GetRegistry(), b.GetHandle()))
+            if (type.Component->Has(a) && !type.Component->Equal(a.GetRegistry(), a.GetHandle(), b.GetRegistry(), b.GetHandle()))
                 return false;
         }
 

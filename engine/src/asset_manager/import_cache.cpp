@@ -2,12 +2,9 @@
 
 #include <atomic>
 #include <format>
-#include <fstream>
 #include <iterator>
-#include <map>
-#include <memory>
-#include <mutex>
 #include <random>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -30,52 +27,14 @@ namespace crimson
         // magic, format, key, payload size and the payload's checksum
         constexpr std::size_t kHeaderSize = sizeof(uint32_t) * 2 + sizeof(uint64_t) * 3;
 
-        // A dependency as it is kept: a File one under the root has its path relative to it
-        struct StoredDependency
-        {
-            ImportDependency::Origin From = ImportDependency::Origin::File;
-            bool Relative = false;
-            std::string Path;
-            std::optional<uint64_t> Hash;
-        };
-
-        struct Entry
-        {
-            std::vector<StoredDependency> Dependencies;
-            std::string Bytes;
-        };
-
-        struct Memory
-        {
-            std::mutex Mutex;
-            std::map<std::pair<std::string, uint64_t>, std::shared_ptr<const Entry>> Entries;
-        };
-
-        Memory& GetMemory()
-        {
-            static Memory memory;
-            return memory;
-        }
+        // The subfolder of the stamps, which say which sources were imported, with what, and from which files
+        constexpr std::string_view kImportStampKind = "imports";
 
         std::atomic<std::size_t> s_hits = 0;
         std::atomic<std::size_t> s_stores = 0;
 
-        std::string Serialize(uint64_t key, const Entry& entry)
+        std::string Frame(uint64_t key, std::string_view payload)
         {
-            std::string payload;
-            Append<uint64_t>(payload, entry.Dependencies.size());
-
-            for (const StoredDependency& dependency : entry.Dependencies)
-            {
-                Append<uint8_t>(payload, static_cast<uint8_t>(dependency.From));
-                Append<uint8_t>(payload, dependency.Relative ? 1 : 0);
-                AppendString(payload, dependency.Path);
-                Append<uint8_t>(payload, dependency.Hash ? 1 : 0);
-                Append<uint64_t>(payload, dependency.Hash.value_or(0));
-            }
-
-            AppendString(payload, entry.Bytes);
-
             std::string bytes;
             bytes.reserve(kHeaderSize + payload.size());
             Append<uint32_t>(bytes, kMagic);
@@ -87,7 +46,8 @@ namespace crimson
             return bytes;
         }
 
-        std::shared_ptr<const Entry> Deserialize(uint64_t key, std::string_view bytes)
+        // The payload, or nothing if the bytes aren't what Frame made for the key
+        std::optional<std::string_view> Unframe(uint64_t key, std::string_view bytes)
         {
             Reader header(bytes);
             uint32_t magic = 0;
@@ -97,125 +57,175 @@ namespace crimson
             uint64_t checksum = 0;
 
             if (!header.Read(magic) || !header.Read(format) || !header.Read(storedKey) || !header.Read(payloadSize) || !header.Read(checksum))
-                return nullptr;
+                return std::nullopt;
 
             if (magic != kMagic || format != kImportCacheFormat || storedKey != key || payloadSize != bytes.size() - kHeaderSize)
-                return nullptr;
+                return std::nullopt;
 
             const std::string_view payload = bytes.substr(kHeaderSize);
             if (Fnv1a(payload) != checksum)
-                return nullptr;
+                return std::nullopt;
 
-            Reader reader(payload);
-            auto entry = std::make_shared<Entry>();
+            return payload;
+        }
 
+        void AppendDependencies(std::string& payload, const std::vector<ImportDependency>& dependencies)
+        {
+            Append<uint64_t>(payload, dependencies.size());
+
+            for (const ImportDependency& dependency : dependencies)
+            {
+                Append<uint8_t>(payload, static_cast<uint8_t>(dependency.From));
+                AppendString(payload, dependency.Path);
+                Append<uint8_t>(payload, dependency.Hash ? 1 : 0);
+                Append<uint64_t>(payload, dependency.Hash.value_or(0));
+            }
+        }
+
+        bool ReadDependencies(Reader& reader, std::vector<ImportDependency>& dependencies)
+        {
             uint64_t count = 0;
             if (!reader.Read(count))
-                return nullptr;
+                return false;
 
             // Each dependency takes more than a byte, so a count above the bytes left is corrupt
+            if (count > reader.Remaining())
+                return false;
+
+            for (uint64_t i = 0; i < count; ++i)
+            {
+                ImportDependency dependency;
+                uint8_t from = 0;
+                uint8_t hasHash = 0;
+                uint64_t hash = 0;
+
+                if (!reader.Read(from) || !reader.ReadString(dependency.Path) || !reader.Read(hasHash) || !reader.Read(hash))
+                    return false;
+
+                if (from > static_cast<uint8_t>(ImportDependency::Origin::Engine))
+                    return false;
+
+                dependency.From = static_cast<ImportDependency::Origin>(from);
+                if (hasHash != 0)
+                    dependency.Hash = hash;
+
+                dependencies.push_back(std::move(dependency));
+            }
+
+            return true;
+        }
+
+        std::string SerializeStamp(const ImportStamp& stamp)
+        {
+            std::string payload;
+            Append<uint64_t>(payload, stamp.Inputs);
+            Append<uint8_t>(payload, stamp.SourceHash ? 1 : 0);
+            Append<uint64_t>(payload, stamp.SourceHash.value_or(0));
+            AppendDependencies(payload, stamp.Dependencies);
+
+            Append<uint64_t>(payload, stamp.Entries.size());
+
+            for (const ImportCacheEntry& entry : stamp.Entries)
+            {
+                AppendString(payload, entry.Kind);
+                Append<uint64_t>(payload, entry.Key);
+                AppendDependencies(payload, entry.Dependencies);
+            }
+
+            return payload;
+        }
+
+        std::shared_ptr<const ImportStamp> DeserializeStamp(std::string_view payload)
+        {
+            Reader reader(payload);
+            auto stamp = std::make_shared<ImportStamp>();
+            uint8_t hasSource = 0;
+            uint64_t sourceHash = 0;
+            uint64_t count = 0;
+
+            if (!reader.Read(stamp->Inputs) || !reader.Read(hasSource) || !reader.Read(sourceHash) || !ReadDependencies(reader, stamp->Dependencies) || !reader.Read(count))
+                return nullptr;
+
+            if (hasSource != 0)
+                stamp->SourceHash = sourceHash;
+
             if (count > reader.Remaining())
                 return nullptr;
 
             for (uint64_t i = 0; i < count; ++i)
             {
-                StoredDependency dependency;
-                uint8_t from = 0;
-                uint8_t relative = 0;
-                uint8_t hasHash = 0;
-                uint64_t hash = 0;
-
-                if (!reader.Read(from) || !reader.Read(relative) || !reader.ReadString(dependency.Path) || !reader.Read(hasHash) || !reader.Read(hash))
+                ImportCacheEntry entry;
+                if (!reader.ReadString(entry.Kind) || !reader.Read(entry.Key) || !ReadDependencies(reader, entry.Dependencies))
                     return nullptr;
 
-                if (from > static_cast<uint8_t>(ImportDependency::Origin::Engine))
-                    return nullptr;
-
-                dependency.From = static_cast<ImportDependency::Origin>(from);
-                dependency.Relative = relative != 0;
-                if (hasHash != 0)
-                    dependency.Hash = hash;
-
-                entry->Dependencies.push_back(std::move(dependency));
+                stamp->Entries.push_back(std::move(entry));
             }
 
-            if (!reader.ReadString(entry->Bytes) || !reader.AtEnd())
+            if (!reader.AtEnd())
                 return nullptr;
 
-            return entry;
+            return stamp;
         }
 
-        fs::path FileOf(const fs::path& folder, std::string_view kind, uint64_t key)
+        std::string EntryFileName(uint64_t key)
         {
-            return folder / kind / std::format("{:016x}.bin", key);
+            return std::format("{:016x}.bin", key);
         }
 
-        fs::path ResolvedPath(const StoredDependency& dependency, const fs::path& root)
+        std::string StampFileName(AssetID id)
         {
-            return dependency.Relative ? root / fs::path(dependency.Path) : fs::path(dependency.Path);
+            return id.ToString() + ".bin";
         }
 
-        // Whether the dependency is still what the import read
-        bool Unchanged(const StoredDependency& dependency, const fs::path& root)
+        // What a stamp's frame is keyed by, as it has no key of its own
+        uint64_t StampKeyOf(AssetID id)
         {
-            if (dependency.From == ImportDependency::Origin::Engine)
-            {
-                const EmbeddedFile* file = FindEmbeddedFile(GetEngineResources(), dependency.Path);
-                return file && dependency.Hash && Fnv1a(file->Text()) == *dependency.Hash;
-            }
-
-            const fs::path path = ResolvedPath(dependency, root);
-
-            if (!dependency.Hash)
-            {
-                const std::ifstream file(path, std::ios::binary);
-                return !file;
-            }
-
-            const auto contents = ReadFile(path);
-            return contents && Fnv1a(*contents) == *dependency.Hash;
+            return Fnv1a(std::string_view(reinterpret_cast<const char*>(id.Bytes.data()), id.Bytes.size()));
         }
 
-        // Stays absolute when it isn't inside the root, as it can't move with it
-        StoredDependency Stored(const ImportDependency& dependency, const fs::path& root)
+        // A use of the file, for the sweep to go by
+        void Touch(const fs::path& file)
         {
-            StoredDependency stored{ dependency.From, false, dependency.Path, dependency.Hash };
-
-            if (dependency.From == ImportDependency::Origin::File && !root.empty())
-            {
-                const fs::path relative = fs::path(dependency.Path).lexically_relative(root);
-                if (!relative.empty() && *relative.begin() != "..")
-                {
-                    stored.Relative = true;
-                    stored.Path = relative.generic_string();
-                }
-            }
-
-            return stored;
+            std::error_code error;
+            fs::last_write_time(file, fs::file_time_type::clock::now(), error);
         }
 
-        // The hit if every dependency is unchanged
-        std::optional<ImportCacheHit> CheckedHit(const Entry& entry, const fs::path& root)
+        // A suffix of its own, as another process can be writing the same file
+        void Write(const fs::path& folder, const std::string& name, const std::string& bytes)
         {
-            ImportCacheHit hit;
+            std::error_code error;
+            fs::create_directories(folder, error);
 
-            for (const StoredDependency& dependency : entry.Dependencies)
-            {
-                if (!Unchanged(dependency, root))
-                    return std::nullopt;
-
-                if (dependency.From == ImportDependency::Origin::File && dependency.Hash)
-                    hit.Files.push_back(ResolvedPath(dependency, root));
-            }
-
-            hit.Bytes = entry.Bytes;
-            ++s_hits;
-            return hit;
+            const std::string suffix = std::format(".{:08x}.saving", std::random_device{}());
+            if (error || !WriteFileSafely(folder / name, bytes, suffix))
+                LOG_WARN("[ImportCache] Couldn't write to '{}'", folder.string());
         }
     }
 
-    ImportCache::ImportCache(fs::path folder, fs::path root)
-        : m_folder(std::move(folder)), m_root(std::move(root))
+    fs::path ImportDependency::ResolvedIn(const fs::path& folder) const
+    {
+        const fs::path path(Path);
+
+        if (From == Origin::Engine || path.is_absolute())
+            return path;
+
+        return (folder / path).lexically_normal();
+    }
+
+    std::optional<uint64_t> ImportDependency::CurrentHash(const fs::path& folder) const
+    {
+        if (From == Origin::Engine)
+        {
+            const EmbeddedFile* file = FindEmbeddedFile(GetEngineResources(), Path);
+            return file ? std::optional(Fnv1a(file->Text())) : std::nullopt;
+        }
+
+        const auto contents = ReadFile(ResolvedIn(folder));
+        return contents ? std::optional(Fnv1a(*contents)) : std::nullopt;
+    }
+
+    ImportCache::ImportCache(fs::path folder)
+        : m_folder(std::move(folder))
     {
     }
 
@@ -224,65 +234,155 @@ namespace crimson
         m_folder = std::move(folder);
     }
 
-    std::optional<ImportCacheHit> ImportCache::Find(std::string_view kind, uint64_t key) const
+    std::optional<std::string> ImportCache::Find(std::string_view kind, uint64_t key) const
     {
-        Memory& memory = GetMemory();
         const std::pair<std::string, uint64_t> id(kind, key);
 
-        std::shared_ptr<const Entry> found;
         {
-            const std::scoped_lock lock(memory.Mutex);
-            if (const auto it = memory.Entries.find(id); it != memory.Entries.end())
-                found = it->second;
+            const std::scoped_lock lock(m_mutex);
+            if (const auto it = m_entries.find(id); it != m_entries.end())
+            {
+                ++s_hits;
+                return *it->second;
+            }
         }
-
-        if (found)
-            return CheckedHit(*found, m_root);
 
         if (m_folder.empty())
             return std::nullopt;
 
-        const auto bytes = ReadFile(FileOf(m_folder, kind, key));
+        const fs::path file = m_folder / kind / EntryFileName(key);
+        const auto bytes = ReadFile(file);
         if (!bytes)
             return std::nullopt;
 
-        const auto entry = Deserialize(key, *bytes);
-        if (!entry)
+        const auto payload = Unframe(key, *bytes);
+        if (!payload)
             return std::nullopt;
 
+        Touch(file);
+
+        auto entry = std::make_shared<const std::string>(*payload);
         {
-            const std::scoped_lock lock(memory.Mutex);
-            memory.Entries.insert_or_assign(id, entry);
+            const std::scoped_lock lock(m_mutex);
+            m_entries.insert_or_assign(id, entry);
         }
 
-        return CheckedHit(*entry, m_root);
+        ++s_hits;
+        return *entry;
     }
 
-    void ImportCache::Store(std::string_view kind, uint64_t key, std::span<const ImportDependency> dependencies, std::string_view bytes)
+    void ImportCache::Store(std::string_view kind, uint64_t key, std::string_view bytes)
     {
-        auto entry = std::make_shared<Entry>();
-        entry->Bytes = std::string(bytes);
-        for (const ImportDependency& dependency : dependencies)
-            entry->Dependencies.push_back(Stored(dependency, m_root));
-
         ++s_stores;
 
         {
-            Memory& memory = GetMemory();
-            const std::scoped_lock lock(memory.Mutex);
-            memory.Entries.insert_or_assign(std::pair<std::string, uint64_t>(kind, key), entry);
+            const std::scoped_lock lock(m_mutex);
+            m_entries.insert_or_assign(std::pair<std::string, uint64_t>(kind, key), std::make_shared<const std::string>(bytes));
+        }
+
+        if (!m_folder.empty())
+            Write(m_folder / kind, EntryFileName(key), Frame(key, bytes));
+    }
+
+    std::optional<ImportStamp> ImportCache::FindStamp(AssetID id) const
+    {
+        {
+            const std::scoped_lock lock(m_mutex);
+            if (const auto it = m_stamps.find(id); it != m_stamps.end())
+                return *it->second;
         }
 
         if (m_folder.empty())
+            return std::nullopt;
+
+        const fs::path file = m_folder / kImportStampKind / StampFileName(id);
+        const auto bytes = ReadFile(file);
+        if (!bytes)
+            return std::nullopt;
+
+        const auto payload = Unframe(StampKeyOf(id), *bytes);
+        if (!payload)
+            return std::nullopt;
+
+        const std::shared_ptr<const ImportStamp> stamp = DeserializeStamp(*payload);
+        if (!stamp)
+            return std::nullopt;
+
+        Touch(file);
+
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_stamps.insert_or_assign(id, stamp);
+        }
+
+        return *stamp;
+    }
+
+    void ImportCache::StoreStamp(AssetID id, const ImportStamp& stamp)
+    {
+        {
+            const std::scoped_lock lock(m_mutex);
+            m_stamps.insert_or_assign(id, std::make_shared<const ImportStamp>(stamp));
+        }
+
+        if (!m_folder.empty())
+            Write(m_folder / kImportStampKind, StampFileName(id), Frame(StampKeyOf(id), SerializeStamp(stamp)));
+    }
+
+    void ImportCache::Sweep(std::span<const AssetID> sources)
+    {
+        if (m_folder.empty())
             return;
 
-        std::error_code error;
-        fs::create_directories(m_folder / kind, error);
+        // (subfolder, file name) of what the stamps of the sources use
+        std::set<std::pair<std::string, std::string>> used;
 
-        // A suffix of its own, as another process can be writing the same entry
-        const std::string suffix = std::format(".{:08x}.saving", std::random_device{}());
-        if (error || !WriteFileSafely(FileOf(m_folder, kind, key), Serialize(key, *entry), suffix))
-            LOG_WARN("[ImportCache] Couldn't write to '{}'", (m_folder / kind).string());
+        for (const AssetID id : sources)
+        {
+            used.emplace(kImportStampKind, StampFileName(id));
+
+            if (const std::optional<ImportStamp> stamp = FindStamp(id))
+            {
+                for (const ImportCacheEntry& entry : stamp->Entries)
+                    used.emplace(entry.Kind, EntryFileName(entry.Key));
+            }
+        }
+
+        const fs::file_time_type limit = fs::file_time_type::clock::now() - kImportCacheUnused;
+        std::error_code error;
+
+        for (fs::directory_iterator folders(m_folder, error); !error && folders != fs::directory_iterator(); folders.increment(error))
+        {
+            std::error_code entryError;
+            if (!folders->is_directory(entryError))
+                continue;
+
+            const std::string kind = folders->path().filename().string();
+
+            for (fs::directory_iterator files(folders->path(), entryError); !entryError && files != fs::directory_iterator(); files.increment(entryError))
+            {
+                std::error_code fileError;
+                const fs::path file = files->path();
+
+                if (!files->is_regular_file(fileError) || used.contains({ kind, file.filename().string() }))
+                    continue;
+
+                const fs::file_time_type time = files->last_write_time(fileError);
+                if (fileError || time >= limit)
+                    continue;
+
+                fs::remove(file, fileError);
+                if (fileError)
+                    LOG_WARN("[ImportCache] Couldn't delete '{}'", file.string());
+            }
+        }
+    }
+
+    void ImportCache::ForgetMemory()
+    {
+        const std::scoped_lock lock(m_mutex);
+        m_entries.clear();
+        m_stamps.clear();
     }
 
     ImportCache& ImportCache::Engine()
@@ -294,12 +394,5 @@ namespace crimson
     ImportCacheStats ImportCache::Stats()
     {
         return { s_hits.load(), s_stores.load() };
-    }
-
-    void ImportCache::ForgetMemory()
-    {
-        Memory& memory = GetMemory();
-        const std::scoped_lock lock(memory.Mutex);
-        memory.Entries.clear();
     }
 }

@@ -19,7 +19,8 @@
 
 using namespace crimson;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveDocument;
+using crimson::tests::SaveAsset;
+using crimson::tests::SaveImportSettings;
 using namespace crimson::tests;
 
 namespace
@@ -272,14 +273,14 @@ TEST_CASE("Mipmaps keep a shrunken texture from flickering", "[asset editing]")
         return highest - lowest;
     };
 
-    TextureSettings settings = assets.StoredDocument(texture);
+    TextureImporter settings = assets.SavedImportSettings<TextureImporter>(texture);
 
     settings.GenerateMips = false;
-    REQUIRE(SaveDocument(assets, texture, settings));
+    REQUIRE(SaveImportSettings(assets, texture, settings));
     const int withoutMips = spread();
 
     settings.GenerateMips = true;
-    REQUIRE(SaveDocument(assets, texture, settings));
+    REQUIRE(SaveImportSettings(assets, texture, settings));
     const int withMips = spread();
 
     CAPTURE(withoutMips, withMips);
@@ -295,15 +296,15 @@ TEST_CASE_METHOD(Fixture, "Flip Y turns the picture upside down", "[asset editin
     ProjectAssets assets(Project.Path());
     const TextureID texture = assets.Database().Find<Texture>("rows.bmp");
 
-    TextureSettings settings = assets.StoredDocument(texture);
+    TextureImporter settings = assets.SavedImportSettings<TextureImporter>(texture);
     settings.GenerateMips = false;
 
     settings.FlipY = false;
-    REQUIRE(SaveDocument(assets, texture, settings));
+    REQUIRE(SaveImportSettings(assets, texture, settings));
     const Image normal = Draw(assets, Target, "rows.mat");
 
     settings.FlipY = true;
-    REQUIRE(SaveDocument(assets, texture, settings));
+    REQUIRE(SaveImportSettings(assets, texture, settings));
     const Image flipped = Draw(assets, Target, "rows.mat");
 
     const glm::ivec4 topBefore = normal.AtClip(0.0f, 0.9f);
@@ -328,7 +329,7 @@ TEST_CASE_METHOD(Fixture, "An sRGB texture is decoded to linear when sampled", "
 
     SECTION("Not when it is turned off")
     {
-        REQUIRE(SaveDocument(assets, assets.Database().Find<Texture>("gray.bmp"), TextureSettings{ .Srgb = false }));
+        REQUIRE(SaveImportSettings(assets, assets.Database().Find<Texture>("gray.bmp"), TextureImporter{ .Srgb = false }));
         CHECK(IsNear(Draw(assets, Target, "unlit.mat").AtClip(0.0f, 0.0f), glm::ivec3(188, 188, 188), 2));
     }
 

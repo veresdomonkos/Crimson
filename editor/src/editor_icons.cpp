@@ -36,7 +36,8 @@ namespace crimson::editor
             // Not sRGB and without mips, as the UI draws it as it is
             if (std::optional<Texture> decoded = textures::Decode(file->Data))
             {
-                decoded->Settings = { .Srgb = false, .GenerateMips = false };
+                decoded->Srgb = false;
+                decoded->Mips = false;
                 texture = gpu_textures::Create(m_gpuResources, *decoded);
             }
         }

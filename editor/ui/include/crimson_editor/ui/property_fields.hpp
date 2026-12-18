@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <string>
 
 #include <glm/vec3.hpp>
@@ -21,6 +22,10 @@ namespace crimson::editor::ui::props
     //       props::EndTable();
     //   }
 
+    // The width of the label column of a table with this much room: two fifths of it, kept between a few letters and a good
+    // many, so a wide Inspector doesn't leave the values far from their names
+    [[nodiscard]] float LabelColumnWidth(float available);
+
     bool BeginTable(const char* id);
     void EndTable();
 
@@ -38,7 +43,7 @@ namespace crimson::editor::ui::props
     // Each returns true when the value changed, by editing or by a reset
     bool Float(const char* label, float& value, float speed, float min = 0.0f, float max = 0.0f, const float* reset = nullptr);
     bool Int(const char* label, int& value, float speed, int min = 0, int max = 0, const int* reset = nullptr);
-    bool String(const char* label, std::string& value, const std::string* reset = nullptr); // up to 255 bytes
+    bool String(const char* label, std::string& value, const std::string* reset = nullptr); // of any length
     bool Slider(const char* label, float& value, float min, float max, const float* reset = nullptr, SliderScale scale = SliderScale::Linear);
     bool Floats(const char* label, float* values, int count, float speed, float min = 0.0f, float max = 0.0f, const float* reset = nullptr);
     bool Vec3(const char* label, glm::vec3& value, float speed, const glm::vec3* reset = nullptr);
@@ -46,6 +51,12 @@ namespace crimson::editor::ui::props
     bool Checkbox(const char* label, bool& value, const bool* reset = nullptr);
     bool Combo(const char* label, int& value, const char* const* items, int count, const int* reset = nullptr);
 
-    // A read-only row, for details such as a texture's size
+    // A list with its name and how many entries it has in a row of the table, which folds. While it is open the entries,
+    // each a row of their own a step in, sit on a tint. BeginList returns whether it is open, and EndList is for when it was.
+    [[nodiscard]] bool BeginList(const char* label, size_t count);
+    void EndList();
+
+    // A read-only row, for details such as a texture's size. Greyed like what is disabled, and the text can still be
+    // selected and copied.
     void Text(const char* label, const char* value);
 }

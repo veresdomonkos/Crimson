@@ -57,8 +57,8 @@ It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.c
 ## First steps
 
 1. **Open a project.** Start the editor and open `samples/Demo`, or make a new project, which is a folder with an `assets/` folder in it. `--project <folder>` opens one straight away. The editor uses Vulkan, and OpenGL if Vulkan can't start; `--opengl` picks OpenGL.
-2. **Add something to the scene.** Right-click in the Hierarchy, or use the **Create** menu, for an empty entity, a light, or a built-in mesh under **Create 3D Object**. Meshes can also be dragged from the Assets panel into the Scene view. An `.obj` with an `.mtl` gets a material for each of its materials when it is added to the project, and dropping the mesh into the scene uses them.
-3. **Give it a material.** Right-click in the Assets panel for **New Material**, pick it with the picker next to the Mesh Renderer's material, or drop it on the mesh in the Scene view.
+2. **Add something to the scene.** Right-click in the Hierarchy, or use the **Create** menu, for an empty entity, a light, or a built-in mesh under **Create 3D Object**. Meshes can also be dragged from the Assets panel into the Scene view. An `.obj` with an `.mtl` has a material for each of its materials, which show under the mesh in the Assets panel as soon as it is in the project (the arrow on its tile, which lists the mesh first) and are used when the mesh is dropped into the scene. **Extract** in a material's menu makes it a file of its own to change.
+3. **Give it a material.** Right-click in the Assets panel for **New Material** (all the **New** items come from one menu), pick it with the picker next to the Mesh Renderer's material, or drop it on the mesh in the Scene view.
 4. **Write a shader.** **New Shader** in the Assets panel starts a lit one. Double-click it to open it in the code editor set in **Edit > Preferences**, and it reloads every time it's saved. [docs/shaders.md](docs/shaders.md) has what a shader can use.
 5. **Save.** **File > Save All** or `Ctrl+S` saves the scene and every asset you edited, including a texture or mesh's import settings, which can be undone like any edit. Closing with unsaved changes asks first. If the editor closes without saving, opening the scene again offers its unsaved changes.
 
@@ -66,8 +66,8 @@ It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.c
 |:------|:--------------|
 | **Scene** | the scene, with a gizmo on the selection. The camera button in its toolbar looks through the selected camera. |
 | **Hierarchy** | the scene's entities. Drag to reparent, `F2` or double-click to rename, `Delete` to delete, and search at the top. |
-| **Inspector** | the selected entity or asset. Right-click any field to reset it. Pick assets with the button next to a field, or drop them on it. |
-| **Assets** | the project's files. Drag them into the scene or the Inspector, and right-click for more. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
+| **Inspector** | the selected entity or asset. Right-click any field to reset it. Pick assets with the button next to a field, or drop them on it. Lists fold, and a mesh's Import Settings say which material each of its parts uses. |
+| **Assets** | the project's files. Drag them into the scene or the Inspector, and right-click for more: **Open** (scenes too), **New** for each kind that can be made, and **Extract** for what an import made. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
 | **Console** | everything the engine logs |
 | **Scene Settings** | ambient light, the main camera and post-processing (exposure and tone mapping), saved with the scene |
 | **Project Settings** | settings saved with the project and shared by everyone on it, for now the main scene, the one a built game starts with. Opened from **Edit > Project Settings**. |

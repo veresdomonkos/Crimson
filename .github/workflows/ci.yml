@@ -370,9 +370,10 @@ jobs:
           key: ccache-linux-${{ matrix.flavor }}-${{ github.sha }}
           restore-keys: ccache-linux-${{ matrix.flavor }}-
 
-      # The GPU tests import every built-in asset again for each editor test, so the import cache is kept. Each entry
-      # checks its own inputs and dependencies, so one restored from an older commit is only a miss. A bump of the
-      # glslang or SPIRV-Tools pin needs kShaderCacheFormat bumped, as their versions can stay the same.
+      # The GPU tests import every built-in asset again for each editor test, so the import cache is kept. An entry's
+      # key holds its inputs and the hashes of the files it was made from, so one restored from an older commit is only
+      # a miss. A bump of the glslang or SPIRV-Tools pin needs the ShaderImporter's .Version bumped
+      # (engine/src/asset_manager/assets/shader.cpp), as their reported versions can stay the same.
       - name: Restore the import cache
         uses: actions/cache@v6
         with:

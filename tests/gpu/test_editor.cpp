@@ -21,7 +21,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include <crimson/scene/component_builder.hpp>
+#include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson_editor/editor_application.hpp>
 #include <crimson_editor/editor_settings.hpp>
@@ -398,7 +398,7 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
 // The Inspector draws components from their registered fields, so a field it can't draw would assert here
 TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[editor]")
 {
-    const ComponentType* health = Assets().Components().RegisterRuntime("health", "Health")
+    const TypeRegistration* health = Context().Session.GetTypes().RegisterRuntimeComponent("health", "Health")
         .Field("max", "Max", int32_t{ 3 })
         .Field("title", "Title", std::string("Guard"))
         .Field("tint", "Tint", Color{})
@@ -425,15 +425,15 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     }
 
     const Entity guard = scene.CreateEntity("Guard");
-    health->Add(guard);
+    health->Component->Add(guard);
     entities.push_back(guard);
 
     // What the Create menu makes, with the mesh renderer's slots named after the mesh's
-    const ComponentType* renderer = Assets().Components().Find<MeshRendererComponent>();
+    const TypeRegistration* renderer = Assets().Types().Find<MeshRendererComponent>();
     REQUIRE(renderer);
 
-    const auto cube = std::ranges::find(renderer->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != renderer->Presets.end());
+    const auto cube = std::ranges::find(renderer->Component->Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != renderer->Component->Presets.end());
 
     const Entity cubeEntity = scene.CreateEntity("Cube");
     ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
@@ -454,7 +454,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     {
         Assets().Refresh();
         Assets().Load<Scene>("scenes/crate.scene");
-        instance = CreateSceneInstance(Assets().Database().Find<Scene>("scenes/crate.scene"), scene, {}, Assets().Components(), Assets(), Context().Session.GetSceneAsset());
+        instance = CreateSceneInstance(Assets().Database().Find<Scene>("scenes/crate.scene"), scene, {}, Assets().Types(), Assets(), Context().Session.GetSceneAsset());
     });
     RunFrames(App);
 
@@ -470,7 +470,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
         RunFrames(App, 2);
     }
 
-    CHECK(health->Has(guard));
+    CHECK(health->Component->Has(guard));
 }
 
 TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[editor]")
@@ -501,11 +501,11 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
 // The panels queue these for after the frame, as they can't change GPU resources in the middle of it
 TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawing after asset changes", "[editor]")
 {
-    const ComponentType* renderer = Assets().Components().Find<MeshRendererComponent>();
+    const TypeRegistration* renderer = Assets().Types().Find<MeshRendererComponent>();
     REQUIRE(renderer);
 
-    const auto cube = std::ranges::find(renderer->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != renderer->Presets.end());
+    const auto cube = std::ranges::find(renderer->Component->Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != renderer->Component->Presets.end());
 
     Entity created;
     Context().Deferred.emplace_back([&]
@@ -554,7 +554,8 @@ TEST_CASE_METHOD(AssetFixture, "Reimporting a texture a panel is showing", "[edi
     Context().Session.SelectAsset(id);
     RunFrames(App);
 
-    Context().Session.GetAssetEdits().Set(id, TextureSettings{ .FlipY = true });
+    const TextureImporter flipped{ .FlipY = true };
+    Context().Session.GetAssetEdits().Set(AssetID(id), &flipped);
     Context().ApplyImportSettings(id);
     RunFrames(App);
 

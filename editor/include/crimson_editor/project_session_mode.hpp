@@ -10,6 +10,7 @@
 #include "crimson_editor/app_mode.hpp"
 #include "crimson_editor/editor_context.hpp"
 #include "crimson_editor/frame_stats.hpp"
+#include "crimson_editor/inspector/type_plugin.hpp"
 #include "crimson_editor/project_session.hpp"
 #include "crimson_editor/scene_camera_controller.hpp"
 #include "crimson_editor/scene_view.hpp"
@@ -78,6 +79,7 @@ namespace crimson::editor
         // What the Scene view is seen from, the editor camera or a scene camera. Part of the editor, never saved.
         SceneView m_sceneView;
 
+        TypePlugins m_plugins;
         EditorContext m_context;
         std::unique_ptr<SceneRenderer> m_sceneRenderer;
 

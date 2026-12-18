@@ -1,27 +1,17 @@
 #pragma once
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "crimson/asset_manager/asset_id.hpp"
-#include "crimson/asset_manager/asset_traits.hpp"
 
 namespace crimson
 {
-    // What an image is imported with
-    struct TextureSettings
-    {
-        bool Srgb = true; // for colors, data like normal maps has to stay linear
-        bool GenerateMips = true;
-        bool FlipY = false;
-
-        bool operator==(const TextureSettings&) const = default;
-    };
+    class ImportOutputs;
+    class ImportSource;
 
     // An image, decoded to 8 bits per channel
     struct Texture
@@ -29,28 +19,26 @@ namespace crimson
         uint32_t Width = 0;
         uint32_t Height = 0;
         std::vector<std::byte> Pixels; // RGBA, row by row
-        TextureSettings Settings; // what it was imported with, which its GPU copy is made as
+
+        // What it was imported as, which its GPU copy is made as
+        bool Srgb = true;
+        bool Mips = true;
 
         bool operator==(const Texture&) const = default;
     };
 
     using TextureID = TypedAssetID<Texture>;
 
-    template <>
-    struct AssetTraits<Texture>
+    // Reads an image file into a texture, with what the import is told to do. Its settings are what the Inspector shows.
+    struct TextureImporter
     {
-        static constexpr std::string_view Name = "Texture"; // as files have it
-        static constexpr std::array<std::string_view, 5> Extensions = { ".png", ".jpg", ".jpeg", ".tga", ".bmp" };
+        bool Srgb = true; // for colors, data like normal maps has to stay linear
+        bool GenerateMips = true;
+        bool FlipY = false;
 
-        using Document = TextureSettings;
-        static constexpr DocumentFile Stored = DocumentFile::Meta;
+        bool Import(ImportSource& source, ImportOutputs& outputs) const;
 
-        static void Fields(FieldBuilder<TextureSettings>& fields);
-        static std::optional<Texture> Import(TextureSettings document, ImportSource& source);
-
-        static const TextureSettings& DocumentOf(const Texture& texture) { return texture.Settings; }
-        static TextureSettings& DocumentOf(Texture& texture) { return texture.Settings; }
-        static std::vector<CompanionFile> Companions(const Texture&, const AssetInfo&, AssetManager&) { return {}; }
+        bool operator==(const TextureImporter&) const = default;
     };
 
     namespace textures

@@ -6,8 +6,9 @@
 #include <utility>
 
 #include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/scene/component_registry.hpp>
+#include <crimson/types/type_registry.hpp>
 #include <crimson/scene/entity_copy.hpp>
+#include <crimson/scene/scene_file.hpp>
 #include <crimson/scene/scene_instances.hpp>
 
 namespace crimson::editor
@@ -21,6 +22,13 @@ namespace crimson::editor
             ids.push_back(name.Id);
 
         return ids;
+    }
+
+    // The references the entity's copy holds, which are as the scene's were when it was taken
+    static void RetargetState(std::optional<EntityState>& state, const DocumentContext& context, const RefRetarget& retarget)
+    {
+        if (state)
+            FieldTraits<SceneEntities>::RetargetReferences(state->Snapshot, context, retarget);
     }
 
     SceneEdits::SceneEdits(AssetManager& assets) : m_assets(assets)
@@ -45,7 +53,7 @@ namespace crimson::editor
         const entt::entity parent = entity.GetComponent<RelationshipComponent>().Parent;
 
         EntityState state;
-        CopyEntity(entity, state.Snapshot, {}, m_assets.Components(), withChildren);
+        CopyEntity(entity, state.Snapshot, {}, m_assets.Types(), withChildren);
 
         state.Parent = parent != entt::null ? m_scene->GetEntity(parent).GetComponent<NameComponent>().Id : EntityID{};
         state.Index = m_scene->GetSiblingIndex(entity);
@@ -97,7 +105,7 @@ namespace crimson::editor
 
             if (pending->Before)
             {
-                OverwriteEntity(pending->Before->Root(), state.Root(), m_assets.Components());
+                OverwriteEntity(pending->Before->Root(), state.Root(), m_assets.Types());
                 pending->Before->Snapshot = std::move(state.Snapshot);
             }
 
@@ -147,6 +155,15 @@ namespace crimson::editor
 
             m_edits.MarkScene();
         }
+
+        void RetargetReferences(const RefRetarget& retarget) override
+        {
+            for (EntityChange& change : m_entities)
+            {
+                RetargetState(change.Before, m_edits.m_assets.Context(), retarget);
+                RetargetState(change.After, m_edits.m_assets.Context(), retarget);
+            }
+        }
     private:
         SceneEdits& m_edits;
         std::vector<EntityChange> m_entities; // in the order they were recorded
@@ -165,7 +182,7 @@ namespace crimson::editor
 
             // Whether it is the same as it was is the entity's fields, its place among the others, and its parent
             const bool same = after && pending.Before
-                ? after->Parent == pending.Before->Parent && after->Index == pending.Before->Index && SameEntity(after->Root(), pending.Before->Root(), m_assets.Components())
+                ? after->Parent == pending.Before->Parent && after->Index == pending.Before->Index && SameEntity(after->Root(), pending.Before->Root(), m_assets.Types())
                 : !after && !pending.Before;
 
             if (!same)
@@ -186,6 +203,12 @@ namespace crimson::editor
         }
     }
 
+    void SceneEdits::RetargetReferences(const RefRetarget& retarget)
+    {
+        for (Pending& pending : m_pending)
+            RetargetState(pending.Before, m_assets.Context(), retarget);
+    }
+
     void SceneEdits::Apply(EntityID id, std::optional<EntityState>& state)
     {
         Entity entity = m_scene->FindEntity(id);
@@ -201,14 +224,14 @@ namespace crimson::editor
         if (!entity)
         {
             // With the ids it had, and what was under it, and an instance among it gets what is under it again
-            entity = CopyEntity(state->Root(), m_scene->Entities(), parent, m_assets.Components(), true);
+            entity = CopyEntity(state->Root(), m_scene->Entities(), parent, m_assets.Types(), true);
             ExpandSceneInstances(*m_scene, m_assets, m_sceneId);
         }
         else
         {
             // The entity's transform is relative to the parent it had then
             m_scene->SetParent(entity, parent);
-            OverwriteEntity(state->Root(), entity, m_assets.Components());
+            OverwriteEntity(state->Root(), entity, m_assets.Types());
         }
 
         if (entity)

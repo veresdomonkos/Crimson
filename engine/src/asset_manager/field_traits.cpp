@@ -23,6 +23,11 @@ namespace crimson
         return assets.Database();
     }
 
+    DocumentContext ContextOf(const AssetManager& assets)
+    {
+        return assets.Context();
+    }
+
     static nlohmann::ordered_json WriteVec3(const glm::vec3& value)
     {
         return { ShortNumber(value.x), ShortNumber(value.y), ShortNumber(value.z) };

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/meta_file.hpp>
 #include <crimson/asset_manager/assets/material.hpp>
 #include <crimson/asset_manager/assets/mesh.hpp>
@@ -31,7 +32,8 @@
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
-using crimson::tests::SaveDocument;
+using crimson::tests::SaveAsset;
+using crimson::tests::SaveImportSettings;
 using crimson::tests::TempFolder;
 
 namespace fs = std::filesystem;
@@ -66,7 +68,7 @@ namespace
     // What the file of a material says, as the stored document
     std::optional<Material> FromFile(const AssetManager& assets, MaterialID id)
     {
-        return assets.StoredDocument(id);
+        return assets.SavedAsset(id);
     }
 
     bool Contains(const std::vector<AssetID>& ids, AssetID id)
@@ -120,11 +122,10 @@ d 0.5
 map_Kd textures/gone.bmp
 )";
 
-    // The material an import of the mesh made for one of its slots
-    MaterialID Companion(const AssetManager& assets, MeshID mesh, std::string_view slot)
+    // The material an import of the mesh made for one of its slots, which is a sub-asset of it
+    MaterialID MeshMaterial(const AssetManager& assets, MeshID mesh, std::string_view slot)
     {
-        const AssetInfo* info = assets.Database().GetInfo(mesh);
-        return info ? assets.Database().As<Material>(info->Companion(slot)) : MaterialID{};
+        return assets.Database().As<Material>(assets.Database().Output(mesh, slot));
     }
 
     struct SlotFixture : Fixture
@@ -148,7 +149,8 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
 {
     Temp.Write("image.bmp", MakeImage());
     Temp.Write("mine.mat", kMainMaterial);
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     Material data;
@@ -158,7 +160,7 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
     data.Properties["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
     data.Textures["ColorMap"] = assets.Database().Find<Texture>("image.bmp");
 
-    const auto parsed = assets.ParseDocument<Material>(assets.WriteDocument<Material>(data), "test");
+    const auto parsed = assets.ParseAsset<Material>(assets.WriteAsset<Material>(data), "test");
 
     REQUIRE(parsed);
     CHECK(*parsed == data);
@@ -167,10 +169,11 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
 TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset editing]")
 {
     Temp.Write("image.bmp", MakeImage());
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
-    const auto data = assets.ParseDocument<Material>(R"({
+    const auto data = assets.ParseAsset<Material>(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
         "properties": { "Number": 2, "Color": [1, 0, 0, 1], "TooLong": [1, 2, 3, 4, 5] },
         "textures": { "ColorMap": "image.bmp", "Gone": "no/such.bmp" }
@@ -186,7 +189,7 @@ TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset edit
     // A texture that isn't there is kept, and written back as it was
     REQUIRE(data->Textures.contains("Gone"));
     CHECK(assets.Database().IsMissing(data->Textures.at("Gone")));
-    CHECK(assets.WriteDocument<Material>(*data).find(R"("Gone": "no/such.bmp")") != std::string::npos);
+    CHECK(assets.WriteAsset<Material>(*data).find(R"("Gone": "no/such.bmp")") != std::string::npos);
 }
 
 TEST_CASE_METHOD(Fixture, "A material keeps its references to missing files", "[asset editing]")
@@ -204,13 +207,14 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     // Saved once, for the references to have their guids
     {
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         texture = assets.Database().Find<Texture>("image.bmp");
         shader = assets.Database().Find<Shader>("own.hlsl");
 
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
-        REQUIRE(SaveDocument(assets, material, assets.Get(material)));
+        REQUIRE(SaveAsset(assets, material, assets.Get(material)));
     }
 
     const std::string saved = ReadFile(materialFile);
@@ -227,7 +231,8 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         fs::rename(file, fs::path(file) += ".away");
 
     {
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
 
@@ -238,7 +243,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         CHECK(assets.Database().IsMissing(shader));
         CHECK(assets.Database().GetMissing(texture)->Path == "image.bmp");
 
-        REQUIRE(SaveDocument(assets, material, *data));
+        REQUIRE(SaveAsset(assets, material, *data));
         CHECK(ReadFile(materialFile) == saved);
     }
 
@@ -246,7 +251,8 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         fs::rename(fs::path(file) += ".away", file);
 
     {
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
 
@@ -260,7 +266,8 @@ TEST_CASE_METHOD(Fixture, "A saved reference survives its file being renamed", "
 {
     Temp.Write("old.bmp", MakeImage());
     Temp.Write("mine.mat", kMainMaterial);
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MaterialID material = assets.Database().Find<Material>("mine.mat");
@@ -268,7 +275,7 @@ TEST_CASE_METHOD(Fixture, "A saved reference survives its file being renamed", "
 
     Material data = assets.Get(material);
     data.Textures["ColorMap"] = texture;
-    REQUIRE(SaveDocument(assets, material, data));
+    REQUIRE(SaveAsset(assets, material, data));
 
     REQUIRE(assets.Rename(texture, "folder/new.bmp"));
 
@@ -281,7 +288,8 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
 {
     Temp.Write("old.bmp", MakeImage());
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const TextureID texture = assets.Database().Find<Texture>("old.bmp");
@@ -295,7 +303,8 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
         CHECK(text.find(texture.ToString()) != std::string::npos);
         CHECK(text.find("old.bmp") == std::string::npos);
 
-        AssetManager reopened(Temp.Path());
+        ProjectRuntime reopenedRuntime(Temp.Path());
+        AssetManager& reopened = reopenedRuntime.Assets();
         const auto read = FromFile(reopened, reopened.Database().Find<Material>("mine.mat"));
         REQUIRE(read);
         CHECK(read->Textures.at("ColorMap") == texture);
@@ -304,7 +313,7 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
     SECTION("A reference with an id gets the new path too")
     {
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
-        REQUIRE(SaveDocument(assets, material, assets.Get(material)));
+        REQUIRE(SaveAsset(assets, material, assets.Get(material)));
         REQUIRE(ReadFile(file).find("\"old.bmp\"") != std::string::npos);
 
         REQUIRE(assets.Rename(texture, "folder/new.bmp"));
@@ -329,13 +338,15 @@ TEST_CASE_METHOD(Fixture, "Moving a shader updates the materials referencing it"
 {
     Temp.Write("old.hlsl", "");
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "old.hlsl" })");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const ShaderID shader = assets.Database().Find<Shader>("old.hlsl");
     REQUIRE(assets.Rename(shader, "shaders/new.hlsl"));
 
-    AssetManager reopened(Temp.Path());
+    ProjectRuntime reopenedRuntime(Temp.Path());
+    AssetManager& reopened = reopenedRuntime.Assets();
     const auto read = FromFile(reopened, reopened.Database().Find<Material>("mine.mat"));
     REQUIRE(read);
     CHECK(read->Shader == shader);
@@ -345,7 +356,8 @@ TEST_CASE_METHOD(Fixture, "A renamed folder keeps the references inside it worki
 {
     Temp.Write("sponza/textures/arch.bmp", MakeImage());
     Temp.Write("sponza/materials/arch.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "sponza/textures/arch.bmp" } })");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const TextureID texture = assets.Database().Find<Texture>("sponza/textures/arch.bmp");
@@ -354,7 +366,8 @@ TEST_CASE_METHOD(Fixture, "A renamed folder keeps the references inside it worki
     CHECK(assets.Refresh().empty());
     LoadAll(assets);
 
-    AssetManager reopened(Temp.Path());
+    ProjectRuntime reopenedRuntime(Temp.Path());
+    AssetManager& reopened = reopenedRuntime.Assets();
     const auto read = FromFile(reopened, reopened.Database().Find<Material>("renamed/materials/arch.mat"));
     REQUIRE(read);
     CHECK(read->Textures.at("ColorMap") == texture);
@@ -364,7 +377,8 @@ TEST_CASE_METHOD(Fixture, "A file moved outside the editor updates the materials
 {
     const fs::path image = Temp.Write("old.bmp", MakeImage());
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const TextureID texture = assets.Database().Find<Texture>("old.bmp");
@@ -375,7 +389,8 @@ TEST_CASE_METHOD(Fixture, "A file moved outside the editor updates the materials
     CHECK(assets.Refresh().empty());
     LoadAll(assets);
 
-    AssetManager reopened(Temp.Path());
+    ProjectRuntime reopenedRuntime(Temp.Path());
+    AssetManager& reopened = reopenedRuntime.Assets();
     const auto read = FromFile(reopened, reopened.Database().Find<Material>("mine.mat"));
     REQUIRE(read);
     CHECK(read->Textures.at("ColorMap") == texture);
@@ -393,7 +408,8 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
 
         const fs::path other = Temp.Write("other.mat", kOther);
         const fs::path broken = Temp.Write("broken.mat", kBroken);
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
 
         // Opening wrote the guids of what the files name by path
@@ -412,7 +428,8 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
             "properties": { "Roughness": 0.8 },
             "textures": { "ColorMap": "old.bmp", "NormalMap": "other.bmp", "Gone": "no/such.bmp" }
         })");
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
 
         REQUIRE(assets.Rename(assets.Database().Find<Texture>("old.bmp"), "new.bmp"));
@@ -430,7 +447,8 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
     SECTION("Unsaved changes stay unsaved")
     {
         Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 0.8 }, "textures": { "ColorMap": "old.bmp" } })");
-        AssetManager assets(Temp.Path());
+        ProjectRuntime assetsRuntime(Temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
 
@@ -450,128 +468,12 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
     }
 }
 
-TEST_CASE_METHOD(SlotFixture, "Importing an .obj makes a material for each material of its .mtl", "[asset editing]")
-{
-    AssetManager assets(Temp.Path());
-    LoadAll(assets);
-    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
-
-    for (const char* slot : { "textured", "plain", "glass" })
-    {
-        const AssetID companion = Companion(assets, mesh, slot);
-        REQUIRE(companion);
-        CHECK(assets.Database().GetInfo(companion)->Path == std::string("model/materials/") + slot + ".mat");
-    }
-
-    // Kept in the mesh's meta, to be found again by name
-    const std::optional<AssetInfo> written = meta::Read(meta::PathFor(Temp.Path() / "model/model.obj"), AssetType::Of<Mesh>());
-    REQUIRE(written);
-    CHECK(written->Companions.size() == 3);
-    CHECK(written->Companion("plain") == AssetID(Companion(assets, mesh, "plain")));
-
-    const AssetID color = assets.Database().FindId("model/textures/color.bmp");
-    const AssetID normal = assets.Database().FindId("model/textures/color_ddn.bmp");
-
-    SECTION("Textures, without the gray an exporter puts next to them")
-    {
-        const Material* textured = assets.Find(Companion(assets, mesh, "textured"));
-        REQUIRE(textured);
-        CHECK(textured->Shader == assets.Database().FindId("engine/shaders/S_Lit.hlsl"));
-        CHECK(textured->Settings.RenderMode == MaterialRenderMode::Opaque);
-        CHECK(textured->Textures.at("ColorMap") == color);
-        CHECK(textured->Textures.at("NormalMap") == normal);
-        CHECK_FALSE(textured->Properties.contains("Color"));
-        CHECK(textured->Properties.at("Roughness").Numbers.at(0) == Catch::Approx(1.0f - std::sqrt(7.843137f / 1000.0f)));
-
-        // A normal map holds directions, a color map colors
-        CHECK_FALSE(assets.StoredDocument(assets.As<Texture>(normal)).Srgb);
-        CHECK(assets.StoredDocument(assets.As<Texture>(color)).Srgb);
-        CHECK_FALSE(assets.Get(assets.As<Texture>(normal)).Settings.Srgb);
-    }
-
-    SECTION("Values only")
-    {
-        const Material* plain = assets.Find(Companion(assets, mesh, "plain"));
-        REQUIRE(plain);
-        CHECK(plain->Textures.empty());
-        CHECK(plain->Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
-        CHECK(plain->Properties.at("Roughness").Numbers.at(0) == Catch::Approx(1.0f - std::sqrt(0.1f)));
-
-        // Left out when they are the shader's own defaults
-        CHECK_FALSE(plain->Properties.contains("Metallic"));
-        CHECK_FALSE(plain->Properties.contains("EmissiveColor"));
-    }
-
-    SECTION("See-through, and a texture that isn't there is only left out")
-    {
-        const Material* glass = assets.Find(Companion(assets, mesh, "glass"));
-        REQUIRE(glass);
-        CHECK(glass->Settings.RenderMode == MaterialRenderMode::Transparent);
-        CHECK(glass->Properties.at("Color").Numbers.at(3) == 0.5f);
-        CHECK(glass->Textures.empty());
-    }
-}
-
-TEST_CASE_METHOD(SlotFixture, "Reimporting keeps edited companions and doesn't make deleted ones again", "[asset editing]")
-{
-    AssetManager assets(Temp.Path());
-    LoadAll(assets);
-    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
-    const std::string normalMeta = ReadFile(meta::PathFor(Temp.Path() / "model/textures/color_ddn.bmp"));
-    const AssetID plain = Companion(assets, mesh, "plain");
-    REQUIRE(plain);
-
-    Temp.Write("model/materials/textured.mat", kMainMaterial);
-    REQUIRE(assets.Delete(plain));
-
-    Temp.Write("model/model.mtl", std::string(kSlotsMtl) + "\nnewmtl wood\nKd 0 1 0\n");
-    REQUIRE(assets.Reimport(mesh));
-
-    CHECK(ReadMaterial("textured") == kMainMaterial);
-    CHECK_FALSE(fs::exists(Temp.Path() / "model/materials/plain.mat"));
-    CHECK(fs::exists(Temp.Path() / "model/materials/wood.mat"));
-    CHECK(ReadFile(meta::PathFor(Temp.Path() / "model/textures/color_ddn.bmp")) == normalMeta);
-
-    // The deleted one stays recorded, which is what keeps it from being made again
-    const AssetInfo* info = assets.Database().GetInfo(mesh);
-    CHECK(info->Companions.size() == 4);
-    CHECK(info->Companion("plain") == plain);
-    CHECK_FALSE(assets.Database().GetInfo(plain));
-    CHECK(assets.Database().GetInfo(info->Companion("wood"))->Path == "model/materials/wood.mat");
-}
-
-TEST_CASE_METHOD(SlotFixture, "A file at a companion's path is adopted, not overwritten", "[asset editing]")
-{
-    Temp.Write("model/materials/plain.mat", kMainMaterial);
-    AssetManager assets(Temp.Path());
-    LoadAll(assets);
-    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
-
-    // Its own, with the guids its import added
-    CHECK(nlohmann::json::parse(ReadMaterial("plain")).at("properties") == nlohmann::json::parse(kMainMaterial).at("properties"));
-    CHECK(AssetID(Companion(assets, mesh, "plain")) == assets.Database().FindId("model/materials/plain.mat"));
-    CHECK(assets.Database().GetInfo(mesh)->Companions.size() == 3);
-}
-
-TEST_CASE_METHOD(Fixture, "Engine meshes have no companions", "[asset editing]")
-{
-    AssetManager assets(Temp.Path());
-    LoadAll(assets);
-
-    const AssetID cube = assets.Database().FindId("engine/meshes/SM_Cube.obj");
-    REQUIRE(cube);
-    CHECK(assets.Database().GetInfo(cube)->Companions.empty());
-    CHECK(AssetTraits<Mesh>::Companions(assets.Get(assets.As<Mesh>(cube)), *assets.Database().GetInfo(cube), assets).empty());
-
-    for (const AssetInfo* info : assets.Database().ListAll())
-        CHECK_FALSE(info->Path.starts_with("engine/meshes/materials/"));
-}
-
 TEST_CASE_METHOD(Fixture, "A missing reference keeps the type it was read as", "[asset editing]")
 {
     const fs::path textureFile = Temp.Write("image.bmp", MakeImage());
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp", "NormalMap": "no/such.bmp" } })");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MaterialID material = assets.Database().Find<Material>("mine.mat");
@@ -600,7 +502,8 @@ TEST_CASE_METHOD(Fixture, "A reference to an asset of the wrong type is dropped"
 {
     Temp.Write("other.mat", kMainMaterial);
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "other.mat" } })");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const Material* data = assets.Find(assets.Database().Find<Material>("mine.mat"));
@@ -612,7 +515,8 @@ TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds 
 {
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
     Temp.Write("image.bmp", MakeImage());
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MaterialID material = assets.Database().Find<Material>("mine.mat");
@@ -636,7 +540,8 @@ TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds 
 TEST_CASE_METHOD(Fixture, "A material's unreadable or stale guid warns once and is repaired from its path", "[asset editing]")
 {
     Temp.Write("image.bmp", MakeImage());
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const TextureID texture = assets.Database().Find<Texture>("image.bmp");
     REQUIRE(texture);
@@ -679,7 +584,8 @@ TEST_CASE_METHOD(Fixture, "A material's reference to a missing file is left as i
     const std::string text = R"({ "textures": { "Gone": "no/such.bmp", "Other": { "guid": ")"
         + AssetID::Generate().ToString() + R"(", "path": "also/gone.bmp" } } })";
     const fs::path file = Temp.Write("mine.mat", text);
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const std::string before = ReadFile(file);
@@ -695,16 +601,18 @@ TEST_CASE_METHOD(Fixture, "A reference that was path-only survives a move while 
     TextureID texture;
 
     {
-        AssetManager first(Temp.Path());
+        ProjectRuntime firstRuntime(Temp.Path());
+        AssetManager& first = firstRuntime.Assets();
         texture = first.Database().Find<Texture>("old.bmp");
-        REQUIRE(first.Find(first.Database().Find<Material>("mine.mat")));
+        REQUIRE(first.Load(first.Database().Find<Material>("mine.mat")));
     }
 
     fs::create_directories(Temp.Path() / "folder");
     fs::rename(image, Temp.Path() / "folder/new.bmp");
     fs::rename(meta::PathFor(image), meta::PathFor(Temp.Path() / "folder/new.bmp"));
 
-    const AssetManager second(Temp.Path());
+    ProjectRuntime secondRuntime(Temp.Path());
+    const AssetManager& second = secondRuntime.Assets();
     const auto read = FromFile(second, second.Database().Find<Material>("mine.mat"));
     REQUIRE(read);
     CHECK(read->Textures.at("ColorMap") == texture);
@@ -717,7 +625,8 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
     const fs::path moved = Temp.Write("moved.obj", kTriangleObj);
     const fs::path gone = Temp.Write("gone.obj", kTriangleObj);
 
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MeshID staysId = assets.Database().Find<Mesh>("stays.obj");
@@ -823,7 +732,8 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     Temp.Write("textured.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
     Temp.Write("own.mat", R"({ "shader": "own.hlsl" })");
 
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MaterialID textured = assets.Database().Find<Material>("textured.mat");
@@ -866,7 +776,8 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
 {
     Temp.Write("taken.mat", kMainMaterial);
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     SECTION("Work right away, on the engine's shader")
@@ -880,7 +791,7 @@ TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
         REQUIRE(assets.Find(id));
         CHECK(assets.Get(id).Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
         CHECK(assets.Get(id).Properties.at("Color").Numbers == std::vector{ 1.0f, 1.0f, 1.0f, 1.0f });
-        CHECK(assets.Get(id) == assets.StoredDocument(id));
+        CHECK(assets.Get(id) == assets.SavedAsset(id));
     }
 
     SECTION("Refuse bad places")
@@ -901,7 +812,8 @@ TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
 TEST_CASE_METHOD(Fixture, "New shaders", "[asset editing]")
 {
     Temp.Write("taken.hlsl", "// mine");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     SECTION("Compile right away, with properties to set")
@@ -931,7 +843,8 @@ TEST_CASE_METHOD(Fixture, "New shaders", "[asset editing]")
 
 TEST_CASE_METHOD(Fixture, "Only some types can be made as a document", "[asset editing]")
 {
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     // The extension has to be one of the type
@@ -949,14 +862,18 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     Temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "Old" } ] })");
 
     // Opened once, for the files to have the guids and ids that opening writes
-    { AssetManager first(Temp.Path()); }
+    {
+        ProjectRuntime first(Temp.Path());
+        LoadAll(first.Assets());
+    }
 
     // A folder in the temporary file's place makes the write fail
     fs::create_directories(Temp.Path() / "mine.mat.saving");
     fs::create_directories(Temp.Path() / "level.scene.saving");
 
     const LogCounter errors(LogLevel::Error, "Can't write");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const std::string materialBefore = ReadFile(Temp.Path() / "mine.mat");
@@ -966,7 +883,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     SECTION("A material")
     {
         const MaterialID id = assets.Database().Find<Material>("mine.mat");
-        CHECK_FALSE(SaveDocument(assets, id, Material{}));
+        CHECK_FALSE(SaveAsset(assets, id, Material{}));
         CHECK(errors.Count() == atStart + 1);
         CHECK(ReadFile(Temp.Path() / "mine.mat") == materialBefore);
     }
@@ -974,7 +891,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     SECTION("A scene")
     {
         const SceneID id = assets.Database().Find<Scene>("level.scene");
-        CHECK_FALSE(SaveDocument(assets, id, Scene{}));
+        CHECK_FALSE(SaveAsset(assets, id, Scene{}));
         CHECK(errors.Count() == atStart + 1);
         CHECK(ReadFile(Temp.Path() / "level.scene") == sceneBefore);
     }
@@ -998,16 +915,17 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
 TEST_CASE_METHOD(Fixture, "Saving leaves no temporary file", "[asset editing]")
 {
     Temp.Write("mine.mat", kMainMaterial);
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MaterialID id = assets.Database().Find<Material>("mine.mat");
 
     Material data = assets.Get(id);
     data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
-    REQUIRE(SaveDocument(assets, id, data));
+    REQUIRE(SaveAsset(assets, id, data));
     CHECK_FALSE(fs::exists(Temp.Path() / "mine.mat.saving"));
-    CHECK(assets.StoredDocument(id).Properties.at("Color") == data.Properties.at("Color"));
+    CHECK(assets.SavedAsset(id).Properties.at("Color") == data.Properties.at("Color"));
     CHECK(assets.Get(id).Properties.at("Color") == data.Properties.at("Color"));
 }
 
@@ -1015,7 +933,8 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
 {
     Temp.Write("a.obj", kTriangleObj);
     Temp.Write("taken.obj", kTriangleObj);
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MeshID id = assets.Database().Find<Mesh>("a.obj");
 
@@ -1035,7 +954,7 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
     SECTION("It is the same asset to a new manager")
     {
         REQUIRE(assets.Rename(id, "b.obj"));
-        CHECK(AssetManager(Temp.Path()).Database().Find<Mesh>("b.obj") == id);
+        CHECK(ProjectRuntime(Temp.Path()).Assets().Database().Find<Mesh>("b.obj") == id);
     }
 
     SECTION("Refuses what would break something")
@@ -1052,7 +971,8 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
 TEST_CASE_METHOD(Fixture, "Deleting removes the file, its meta and what it imported", "[asset editing]")
 {
     const fs::path file = Temp.Write("a.obj", kTriangleObj);
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MeshID id = assets.Database().Find<Mesh>("a.obj");
     REQUIRE(assets.Find(id));
@@ -1067,7 +987,8 @@ TEST_CASE_METHOD(Fixture, "Deleting removes the file, its meta and what it impor
 
 TEST_CASE_METHOD(Fixture, "Engine assets can't be changed", "[asset editing]")
 {
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MaterialID id = engine_materials::Default(assets.Database());
 
@@ -1075,7 +996,7 @@ TEST_CASE_METHOD(Fixture, "Engine assets can't be changed", "[asset editing]")
     CHECK(assets.Database().GetFilePath(id).empty());
     CHECK_FALSE(assets.Rename(id, "mine.mat"));
     CHECK_FALSE(assets.Delete(id));
-    CHECK_FALSE(SaveDocument(assets, id, Material{}));
+    CHECK_FALSE(SaveAsset(assets, id, Material{}));
     CHECK_FALSE(assets.Save(id));
     CHECK(assets.Database().GetInfo(id));
 }
@@ -1085,7 +1006,8 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
     const fs::path file = Temp.Write("mine.mat", kMainMaterial);
     Temp.Write("image.bmp", MakeImage());
 
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MaterialID id = assets.Database().Find<Material>("mine.mat");
     const std::string fileBefore = ReadFile(file);
@@ -1112,7 +1034,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         assets.Edit(id) = data;
 
-        CHECK(assets.StoredDocument(id).Properties.at("Color") != data.Properties.at("Color"));
+        CHECK(assets.SavedAsset(id).Properties.at("Color") != data.Properties.at("Color"));
     }
 
     SECTION("Saving is what a new manager sees")
@@ -1121,7 +1043,8 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
         assets.Edit(id) = data;
         REQUIRE(assets.Save(id));
 
-        AssetManager reopened(Temp.Path());
+        ProjectRuntime reopenedRuntime(Temp.Path());
+        AssetManager& reopened = reopenedRuntime.Assets();
         LoadAll(reopened);
         CHECK(reopened.Get(id).Properties.at("Color") == data.Properties.at("Color"));
     }
@@ -1132,7 +1055,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
         assets.Edit(id) = data;
 
         REQUIRE(assets.Revert(id));
-        CHECK(assets.Get(id) == assets.StoredDocument(id));
+        CHECK(assets.Get(id) == assets.SavedAsset(id));
         CHECK_FALSE(assets.IsUnsaved(id));
     }
 }
@@ -1142,16 +1065,17 @@ TEST_CASE_METHOD(Fixture, "Importing a texture again takes the settings from its
     const fs::path file = Temp.Write("image.bmp", MakeImage());
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
 
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
     SECTION("Saved settings are kept for next time")
     {
-        REQUIRE(SaveDocument(assets, id, TextureSettings{ .FlipY = true }));
+        REQUIRE(SaveImportSettings(assets, id, TextureImporter{ .FlipY = true }));
 
         CHECK(assets.Database().GetInfo(id)->Settings.at("flipY") == true);
-        CHECK(AssetManager(Temp.Path()).Database().GetInfo(id)->Settings.at("flipY") == true);
+        CHECK(ProjectRuntime(Temp.Path()).Assets().Database().GetInfo(id)->Settings.at("flipY") == true);
     }
 
     SECTION("A file that can no longer be read keeps the old one")
@@ -1165,7 +1089,7 @@ TEST_CASE_METHOD(Fixture, "Importing a texture again takes the settings from its
 
     SECTION("What uses it keeps naming it")
     {
-        REQUIRE(SaveDocument(assets, id, TextureSettings{ .Srgb = false }));
+        REQUIRE(SaveImportSettings(assets, id, TextureImporter{ .Srgb = false }));
         CHECK(assets.Get(assets.Database().Find<Material>("mine.mat")).Textures.at("ColorMap") == id);
     }
 }
@@ -1176,7 +1100,8 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
     Temp.Write("helper.hlsli", "#define HELPER_VALUE 1.0\n");
     Temp.Write("mine.mat", R"({ "shader": "mine.hlsl" })");
 
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const ShaderID shader = assets.Database().Find<Shader>("mine.hlsl");
 
@@ -1195,25 +1120,27 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
 TEST_CASE_METHOD(Fixture, "A cutout material is written back as a cutout", "[asset editing]")
 {
     Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "properties": { "AlphaCutoff": 0.3 } })");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MaterialID id = assets.Database().Find<Material>("leaves.mat");
     CHECK(assets.Get(id).Settings.RenderMode == MaterialRenderMode::Cutout);
     CHECK(assets.Get(id).Properties.at("AlphaCutoff").Numbers == std::vector{ 0.3f });
-    CHECK(assets.WriteDocument<Material>(assets.Get(id)).find(R"("renderMode": "cutout")") != std::string::npos);
+    CHECK(assets.WriteAsset<Material>(assets.Get(id)).find(R"("renderMode": "cutout")") != std::string::npos);
 }
 
 TEST_CASE_METHOD(SlotFixture, "An .mtl alpha mask makes a cutout material", "[asset editing]")
 {
     Temp.Write("model/model.mtl", std::string(kSlotsMtl) + "\nnewmtl leaves\nmap_Kd textures/color.bmp\nmap_d textures/color_mask.bmp\n");
     Temp.Write("model/model.obj", std::string(kSlotsObj) + "usemtl leaves\nf 1 2 3\n");
-    AssetManager assets(Temp.Path());
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
-    REQUIRE(assets.Database().GetInfo(mesh)->Companions.size() == 4);
+    REQUIRE(assets.Database().SubAssetsOf(mesh).size() == 4);
 
-    CHECK(assets.Get(Companion(assets, mesh, "leaves")).Settings.RenderMode == MaterialRenderMode::Cutout);
-    CHECK(assets.Get(Companion(assets, mesh, "plain")).Settings.RenderMode == MaterialRenderMode::Opaque);
+    CHECK(assets.Get(MeshMaterial(assets, mesh, "leaves")).Settings.RenderMode == MaterialRenderMode::Cutout);
+    CHECK(assets.Get(MeshMaterial(assets, mesh, "plain")).Settings.RenderMode == MaterialRenderMode::Opaque);
 }

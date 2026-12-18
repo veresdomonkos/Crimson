@@ -11,7 +11,6 @@
 #include <glm/glm.hpp>
 
 #include "crimson/asset_manager/asset_id.hpp"
-#include "crimson/asset_manager/asset_traits.hpp"
 #include "crimson/asset_manager/assets/shader.hpp"
 #include "crimson/asset_manager/field_traits.hpp"
 #include "crimson/asset_manager/assets/texture.hpp"
@@ -51,6 +50,7 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const MaterialPropertyValue&, const DocumentContext&, const std::function<void(AssetID)>&) {}
+        static bool RetargetReferences(MaterialPropertyValue&, const DocumentContext&, const RefRetarget&) { return false; }
 
         // The Inspector draws a material's properties from its shader, which knows what each one is
         template <typename T>
@@ -60,7 +60,7 @@ namespace crimson
         }
     };
 
-    // What a .mat file says, which is the material: its own document. The GPU's material made from it is GpuAssets'.
+    // What a .mat file says, which is the material, saved whole. The GPU's material made from it is GpuAssets'.
     struct Material
     {
         ShaderID Shader;
@@ -73,29 +73,14 @@ namespace crimson
 
     using MaterialID = TypedAssetID<Material>;
 
-    template <>
-    struct AssetTraits<Material>
-    {
-        static constexpr std::string_view Name = "Material"; // as files have it
-        static constexpr std::array<std::string_view, 1> Extensions = { ".mat" };
-
-        using Document = Material;
-        static constexpr DocumentFile Stored = DocumentFile::Asset;
-
-        static void Fields(FieldBuilder<Material>& fields);
-
-        // A material with no shader is an error, but still a material to edit
-        static std::optional<Material> Import(Material document, ImportSource& source);
-
-        static const Material& DocumentOf(const Material& material) { return material; }
-        static Material& DocumentOf(Material& material) { return material; }
-        static std::vector<CompanionFile> Companions(const Material&, const AssetInfo&, AssetManager&) { return {}; }
-    };
-
     namespace materials
     {
         // On the engine's lit shader, with a white color
         [[nodiscard]] Material New(const AssetDatabase& assets);
+
+        // Drops the properties and textures the shader doesn't have, which a material keeps after its shader changes. Returns
+        // whether it dropped any.
+        bool PruneToShader(Material& material, const ShaderInterface& shader);
     }
 
     // The engine's own materials, which every project has

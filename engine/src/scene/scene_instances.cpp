@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "crimson/core/log.hpp"
-#include "crimson/scene/component_registry.hpp"
+#include "crimson/types/type_registry.hpp"
 #include "crimson/scene/entity_copy.hpp"
 
 namespace crimson
@@ -49,7 +49,7 @@ namespace crimson
                 if (registry.all_of<InstancedComponent>(from))
                     return;
 
-                const Entity copy = CopyEntity(source, from, Target.Entities(), parent, Assets.Components(), false);
+                const Entity copy = CopyEntity(source, from, Target.Entities(), parent, Assets.Types(), false);
                 copy.GetRegistry().emplace<InstancedComponent>(copy.GetHandle()); // empty, so AddComponent has no reference to give
 
                 if (const auto* nested = copy.TryGetComponent<SceneInstanceComponent>())
@@ -89,7 +89,7 @@ namespace crimson
             expansion.Expand(instance, instance.GetComponent<SceneInstanceComponent>().Scene);
     }
 
-    Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const ComponentRegistry&, const AssetManager& assets, SceneID owner)
+    Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const TypeRegistry&, const AssetManager& assets, SceneID owner)
     {
         const AssetInfo* info = assets.Database().GetInfo(source);
         if (!info || !info->Type.Is<Scene>())

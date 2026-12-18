@@ -1,12 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/material.hpp>
 #include <crimson/asset_manager/assets/mesh.hpp>
 #include <crimson/asset_manager/assets/scene.hpp>
 
 #include <crimson/scene/scene_camera.hpp>
-#include <crimson/scene/component_builder.hpp>
+#include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson_editor/edit_history.hpp>
 #include <crimson_editor/scene_edits.hpp>
@@ -37,7 +38,8 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        AssetManager Assets{ Temp.Path() };
+        ProjectRuntime Runtime{ Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
         Scene World;
         SceneEdits Edits{ Assets };
         EditHistory History;
@@ -50,7 +52,7 @@ namespace
         }
 
         // What the scene would save as
-        std::string Capture() { return Assets.WriteDocument<Scene>(World); }
+        std::string Capture() { return Assets.WriteAsset<Scene>(World); }
 
         Entity Child(Entity parent, size_t index) { return World.GetEntity(parent.GetComponent<RelationshipComponent>().Children.at(index)); }
 
@@ -97,7 +99,7 @@ TEST_CASE_METHOD(Fixture, "Nothing changed is no step", "[scene edits]")
 
 TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", "[scene edits]")
 {
-    const ComponentType* health = Assets.Components().RegisterRuntime("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeRegistration* health = Runtime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
     REQUIRE(health);
 
     World.CreateEntity("First");
@@ -105,8 +107,8 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     const Entity light = World.CreateEntity("Light", parent);
     light.AddComponent<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 3.0f });
     const Entity guard = World.CreateEntity("Guard", parent);
-    health->Add(guard);
-    std::get<int32_t>(static_cast<RuntimeComponent*>(health->Get(guard))->Values[0]) = 10;
+    health->Component->Add(guard);
+    std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(guard))->Values[0]) = 10;
     World.CreateEntity("Last");
 
     const EntityID parentId = IdOf(parent);
@@ -125,7 +127,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     CHECK(IdOf(restored) == parentId);
     CHECK(Child(restored, 0).GetComponent<LightComponent>().Type == LightType::Spot);
     CHECK(IdOf(Child(restored, 1)) == guardId);
-    CHECK(std::get<int32_t>(static_cast<RuntimeComponent*>(health->Get(Child(restored, 1)))->Values[0]) == 10);
+    CHECK(std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(Child(restored, 1)))->Values[0]) == 10);
 
     REQUIRE(History.Redo());
     CHECK_FALSE(World.FindEntity(parentId));
@@ -207,7 +209,7 @@ TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene e
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<Scene>("crate.scene"), World, {}, Assets.Components(), Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<Scene>("crate.scene"), World, {}, Assets.Types(), Assets, {});
     REQUIRE(instance);
 
     Edits.RecordDestroy(instance);
@@ -225,7 +227,7 @@ TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entiti
 
 TEST_CASE_METHOD(Fixture, "Entities inside an instance aren't recorded", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<Scene>("crate.scene"), World, {}, Assets.Components(), Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<Scene>("crate.scene"), World, {}, Assets.Types(), Assets, {});
     const Entity lid = Child(instance, 0);
 
     Edits.Record(lid);
@@ -263,18 +265,18 @@ TEST_CASE_METHOD(Fixture, "The selection before a step comes back with its undo,
 
 TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
 {
-    const ComponentType* renderer = Assets.Components().Find<MeshRendererComponent>();
+    const TypeRegistration* renderer = Assets.Types().Find<MeshRendererComponent>();
     REQUIRE(renderer);
 
     const Entity thing = World.CreateEntity("Thing");
-    renderer->Add(thing);
+    renderer->Component->Add(thing);
 
-    const FieldRef spawn = FindSpawnField(Assets.Components(), AssetType::Of<Mesh>());
+    const FieldRef spawn = FindSpawnField(Assets.Types(), AssetType::Of<Mesh>());
     REQUIRE(spawn);
     AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Database().Find<Mesh>("triangle.obj"), Assets);
 
     const MaterialID material = Assets.Database().Find<Material>("thing.mat");
-    const FieldRef drop = FindDropField(Assets.Components(), thing, AssetType::Of<Material>());
+    const FieldRef drop = FindDropField(Assets.Types(), thing, AssetType::Of<Material>());
     REQUIRE(drop);
 
     const std::string before = Capture();

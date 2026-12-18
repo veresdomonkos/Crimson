@@ -1,8 +1,12 @@
 #include "crimson/asset_manager/assets/material.hpp"
 
 #include "crimson/asset_manager/asset_database.hpp"
+#include "crimson/asset_manager/asset_manager.hpp"
 #include "crimson/asset_manager/field_builder.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/types/type_builder.hpp"
+
+#include "types/native_types.hpp"
 
 namespace crimson
 {
@@ -58,9 +62,23 @@ namespace crimson
         return list;
     }
 
-    void AssetTraits<Material>::Fields(FieldBuilder<Material>& fields)
+    // A material with no shader is an error, but still a material to edit
+    static bool CheckMaterial(Material& material, ImportSource& source)
     {
-        fields.Field("shader", "Shader", &Material::Shader)
+        if (!material.Shader)
+            LOG_ERROR("[MaterialImporter] '{}': missing 'shader'", source.Info().Path);
+
+        return true;
+    }
+
+    void RegisterMaterialTypes(TypeRegistry& types)
+    {
+        types.Register<Material>("Material", "Material")
+            .Asset({ ".mat" })
+            .Icon("palette")
+            .Color({ 0.66f, 0.42f, 0.52f })
+            // Emptied, a material has no shader to draw with
+            .Field("shader", "Shader", &Material::Shader, { .Resettable = false })
             .In(&Material::Settings, [](FieldBuilder<MaterialSettings>& settings)
             {
                 settings
@@ -68,15 +86,9 @@ namespace crimson
                     .Field("cull", "Cull", &MaterialSettings::Cull);
             })
             .Field("properties", "Properties", &Material::Properties)
-            .Field("textures", "Textures", &Material::Textures);
-    }
-
-    std::optional<Material> AssetTraits<Material>::Import(Material document, ImportSource& source)
-    {
-        if (!document.Shader)
-            LOG_ERROR("[MaterialImporter] '{}': missing 'shader'", source.Info().Path);
-
-        return document;
+            .Field("textures", "Textures", &Material::Textures)
+            .Check(CheckMaterial)
+            .Creatable([](const AssetManager& assets) -> std::optional<Material> { return materials::New(assets.Database()); });
     }
 
     namespace materials
@@ -87,6 +99,16 @@ namespace crimson
             material.Shader = assets.Find<Shader>(kDefaultShaderPath);
             material.Properties["Color"] = glm::vec4(1.0f);
             return material;
+        }
+
+        bool PruneToShader(Material& material, const ShaderInterface& shader)
+        {
+            const std::size_t before = material.Properties.size() + material.Textures.size();
+
+            std::erase_if(material.Properties, [&](const auto& item) { return !shader.Properties.contains(PropertyId(item.first)); });
+            std::erase_if(material.Textures, [&](const auto& item) { return !shader.Textures.contains(PropertyId(item.first)); });
+
+            return material.Properties.size() + material.Textures.size() != before;
         }
     }
 

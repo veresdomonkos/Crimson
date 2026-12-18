@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/gpu_assets/gpu_assets.hpp>
 #include <crimson/scene/scene_renderer.hpp>
 
@@ -18,7 +19,8 @@ using namespace crimson;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::FakeRenderer;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveDocument;
+using crimson::tests::SaveAsset;
+using crimson::tests::SaveImportSettings;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
 using Catch::Approx;
@@ -60,7 +62,8 @@ namespace
 
         FakeGpuResourceManager Gpu;
         FakeRenderer Renderer;
-        AssetManager Assets{ Temp.Path() };
+        ProjectRuntime Runtime{ Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
         GpuAssets Resources{ Assets, Gpu };
 
         // The renderer's own materials by id, as a project's would be
@@ -136,7 +139,8 @@ TEST_CASE("The shadow atlas is created, handed to the renderer and freed", "[sce
     FakeRenderer renderer;
 
     {
-        AssetManager assets(temp.Path());
+        ProjectRuntime assetsRuntime(temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         GpuAssets resources(assets, gpu);
         resources.Sync();
@@ -158,7 +162,8 @@ TEST_CASE("Outline resources are freed too", "[scene renderer]")
     FakeRenderer renderer;
 
     {
-        AssetManager assets(temp.Path());
+        ProjectRuntime assetsRuntime(temp.Path());
+        AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         GpuAssets resources(assets, gpu);
         resources.Sync();
@@ -570,7 +575,7 @@ TEST_CASE("The scene pass samples the shadow atlas next to what the main pass sa
     CHECK(passes[0]->GetInfo().Reads[1] == fixture.Subject.GetShadowAtlas());
 }
 
-TEST_CASE("An empty slot draws the default, even with a companion for it", "[scene renderer]")
+TEST_CASE("An empty slot draws the default, even with a material of the mesh for it", "[scene renderer]")
 {
     Fixture fixture;
 
@@ -580,18 +585,20 @@ TEST_CASE("An empty slot draws the default, even with a companion for it", "[sce
     const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
 
-    const MaterialID paint = fixture.Assets.Database().As<Material>(fixture.Assets.Database().GetInfo(fixture.Slots)->Companion("Paint"));
+    const MaterialID paint = fixture.Assets.Database().As<Material>(fixture.Assets.Database().Output(fixture.Slots, "Paint"));
     REQUIRE(paint);
-    CHECK(fixture.Assets.Database().GetInfo(paint)->Path == "materials/Paint.mat");
+    CHECK(fixture.Assets.Database().GetInfo(paint)->Path == "slots.obj#Paint");
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
 
-    SECTION("A companion that was chosen draws")
+    SECTION("A material the mesh made draws")
     {
         entity.GetComponent<MeshRendererComponent>().MaterialAssets = { paint };
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(paint) });
 
-        // Deleted, it is a material that isn't there
-        REQUIRE(fixture.Assets.Delete(paint));
+        // Extracted and deleted, it is a material that isn't there
+        const AssetID extracted = fixture.Assets.Extract(paint, "paint.mat");
+        REQUIRE(extracted);
+        REQUIRE(fixture.Assets.Delete(extracted));
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(engine_materials::Missing(fixture.Assets.Database())) });
     }
 
@@ -702,9 +709,9 @@ TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")
     const VertexBufferHandle before = drawnBuffer();
     CHECK(before == fixture.Resources.Get(fixture.Triangle).VertexBuffer);
 
-    MeshSettings settings = fixture.Assets.StoredDocument(fixture.Triangle);
+    MeshImporter settings = fixture.Assets.SavedImportSettings<MeshImporter>(fixture.Triangle);
     settings.FlipV = !settings.FlipV;
-    REQUIRE(SaveDocument(fixture.Assets, fixture.Triangle, settings));
+    REQUIRE(SaveImportSettings(fixture.Assets, fixture.Triangle, settings));
 
     const VertexBufferHandle after = drawnBuffer();
     CHECK(after == fixture.Resources.Get(fixture.Triangle).VertexBuffer);
@@ -734,8 +741,8 @@ TEST_CASE("Slots a reimport adds draw the default", "[scene renderer]")
         REQUIRE(fixture.Assets.Get(fixture.Slots).MaterialSlots.size() == 2);
         CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial, defaultMaterial });
 
-        // The new slot's material was made for the mesh, to be set when it is assigned again
-        CHECK(fixture.Assets.Database().GetInfo(fixture.Slots)->Companion("Wood"));
+        // The new slot's material is made by the mesh's import, to be set when it is assigned again
+        CHECK(fixture.Assets.Database().Output(fixture.Slots, "Wood"));
     }
 
     SECTION("A renamed slot")

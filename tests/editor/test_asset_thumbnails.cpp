@@ -4,6 +4,7 @@
 #include <string>
 
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/texture.hpp>
 #include <crimson/gpu_assets/gpu_assets.hpp>
 #include <crimson_editor/asset_thumbnails.hpp>
@@ -34,7 +35,8 @@ TEST_CASE("A texture preview shows what is stored, and belongs to the caller", "
     temp.Write("image.bmp", MakeImage());
 
     FakeGpuResourceManager gpu;
-    AssetManager assets(temp.Path());
+    ProjectRuntime assetsRuntime(temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
     REQUIRE(assets.Load(id));

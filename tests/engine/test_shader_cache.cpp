@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -8,7 +9,11 @@
 #include <string_view>
 #include <vector>
 
+#include <crimson/asset_manager/asset_database.hpp>
 #include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/asset_manager/import_source.hpp>
+#include <crimson/types/type_registry.hpp>
+#include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/import_cache.hpp>
 #include <crimson/asset_manager/assets/shader.hpp>
 
@@ -83,9 +88,12 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
         void Write(const fs::path& relative, std::string_view contents) const { m_temp.Write(Assets() / relative, contents); }
 
+        // As a run of the editor: opening the project compiles a shader that is new or changed, and loading it reads that
+        // from the cache
         bool Load() const
         {
-            AssetManager assets(Assets(), Cache());
+            ProjectRuntime assetsRuntime(Assets(), Cache());
+            AssetManager& assets = assetsRuntime.Assets();
             return assets.Find(assets.Load<Shader>("mine.hlsl")) != nullptr;
         }
 
@@ -94,16 +102,31 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     };
 }
 
-TEST_CASE("The compiler version and the format are part of the key", "[shader cache]")
+TEST_CASE("The compiler version is part of the key", "[shader cache]")
 {
-    CHECK(ShaderCacheKey("a", "b", "compiler 1") == ShaderCacheKey("a", "b", "compiler 1"));
-    CHECK(ShaderCacheKey("a", "b", "compiler 1") != ShaderCacheKey("a", "b", "compiler 2"));
-    CHECK(ShaderCacheKey("a", "b", "v", 1) != ShaderCacheKey("a", "b", "v", 2));
-    CHECK(ShaderCacheKey("a", "b", "v") != ShaderCacheKey("c", "b", "v"));
-    CHECK(ShaderCacheKey("a", "b", "v") != ShaderCacheKey("a", "c", "v"));
+    const TempFolder temp;
+    ImportCache cache;
 
-    // Text moving from one part to the next
-    CHECK(ShaderCacheKey("ab", "c", "v") != ShaderCacheKey("a", "bc", "v"));
+    TypeRegistry types;
+    const AssetDatabase database(types, temp.Path());
+
+    AssetInfo info;
+    info.Path = "mine.hlsl";
+
+    ImporterFacet compiler1;
+    compiler1.Tools = +[]() -> std::string_view { return "compiler 1"; };
+
+    ImporterFacet compiler2;
+    compiler2.Tools = +[]() -> std::string_view { return "compiler 2"; };
+
+    ImportSource stored(info, {}, nullptr, cache, database, &compiler1);
+    stored.StoreCached(kShaderCacheKind, "source", {}, "bytes");
+
+    ImportSource same(info, {}, nullptr, cache, database, &compiler1);
+    CHECK(same.FindCached(kShaderCacheKind, "source"));
+
+    ImportSource other(info, {}, nullptr, cache, database, &compiler2);
+    CHECK_FALSE(other.FindCached(kShaderCacheKind, "source"));
 }
 
 TEST_CASE("A shader binary is read back as it was written", "[shader cache]")
@@ -141,23 +164,20 @@ TEST_CASE("A broken shader payload is refused", "[shader cache]")
 
 TEST_CASE("A second load of the same shader is reused", "[shader cache]")
 {
-    ImportCache::ForgetMemory();
     const ShaderProject project;
     project.Write("mine.hlsl", kFullShader);
 
     const ImportCacheStats before = ImportCache::Stats();
     REQUIRE(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 
     const ImportCacheStats beforeSecond = ImportCache::Stats();
     REQUIRE(project.Load());
     CHECK(Since(beforeSecond).Hits == 1);
     CHECK(Since(beforeSecond).Stores == 0);
 
-    // As the next run of the editor would find it
-    ImportCache::ForgetMemory();
-
+    // Every load is a manager of its own, as the next run of the editor is, and reads the folder
     const ImportCacheStats beforeNewProcess = ImportCache::Stats();
     REQUIRE(project.Load());
     CHECK(Since(beforeNewProcess).Hits == 1);
@@ -166,7 +186,6 @@ TEST_CASE("A second load of the same shader is reused", "[shader cache]")
 
 TEST_CASE("Changing the source compiles again", "[shader cache]")
 {
-    ImportCache::ForgetMemory();
     const ShaderProject project;
     project.Write("mine.hlsl", kMinimalShader);
     REQUIRE(project.Load());
@@ -176,37 +195,26 @@ TEST_CASE("Changing the source compiles again", "[shader cache]")
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 }
 
 TEST_CASE("Changing an include in the shader's folder compiles again", "[shader cache]")
 {
-    ImportCache::ForgetMemory();
     const ShaderProject project;
     project.Write("helper.hlsli", "#define HELPER_VALUE 1.0\n");
     project.Write("mine.hlsl", kHelperShader);
     REQUIRE(project.Load());
 
-    SECTION("With the memory layer warm")
-    {
-        project.Write("helper.hlsli", "#define HELPER_VALUE 2.0\n");
-    }
-
-    SECTION("With the memory layer forgotten")
-    {
-        project.Write("helper.hlsli", "#define HELPER_VALUE 2.0\n");
-        ImportCache::ForgetMemory();
-    }
+    project.Write("helper.hlsli", "#define HELPER_VALUE 2.0\n");
 
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 }
 
 TEST_CASE("A project file shadowing an engine header compiles again", "[shader cache]")
 {
-    ImportCache::ForgetMemory();
     const ShaderProject project;
     project.Write("mine.hlsl", kEngineIncludeShader);
     REQUIRE(project.Load());
@@ -216,29 +224,39 @@ TEST_CASE("A project file shadowing an engine header compiles again", "[shader c
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
     CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Hits == 1);
 }
 
-TEST_CASE("A changed engine header compiles again", "[shader cache]")
+TEST_CASE("A stamp of another version of an engine header imports again, from the entry", "[shader cache]")
 {
-    ImportCache::ForgetMemory();
     const ShaderProject project;
     project.Write("mine.hlsl", kEngineIncludeShader);
+    REQUIRE(project.Load());
 
-    // What an entry looks like that was made with another version of the header
-    ImportCache cache(project.Cache(), project.Assets());
-    const ImportDependency dependency{ ImportDependency::Origin::Engine, "shaders/crimson/math.hlsli", 12345 };
-    cache.Store(kShaderCacheKind, ShaderCacheKey("mine.hlsl", kEngineIncludeShader), { &dependency, 1 }, WriteShaderBinary({}));
+    {
+        ProjectRuntime runtime(project.Assets(), project.Cache());
+        const AssetID id = runtime.Assets().Database().Find<Shader>("mine.hlsl");
 
+        ImportCache cache(project.Cache());
+        std::optional<ImportStamp> stamp = cache.FindStamp(id);
+        REQUIRE(stamp);
+
+        const auto header = std::ranges::find(stamp->Dependencies, ImportDependency::Origin::Engine, &ImportDependency::From);
+        REQUIRE(header != stamp->Dependencies.end());
+
+        header->Hash = 12345;
+        cache.StoreStamp(id, *stamp);
+    }
+
+    // The entry is made of the header as it is, so what stands in the way is only the stamp, and the compile isn't needed
     const ImportCacheStats before = ImportCache::Stats();
     CHECK(project.Load());
-    CHECK(Since(before).Stores == 1);
-    CHECK(Since(before).Hits == 0);
+    CHECK(Since(before).Stores == 0);
+    CHECK(Since(before).Hits == 2);
 }
 
 TEST_CASE("An unknown annotation warns on a cache hit too", "[shader cache]")
 {
-    ImportCache::ForgetMemory();
     const ShaderProject project;
 
     project.Write("mine.hlsl", R"(
@@ -251,20 +269,21 @@ float4 PSMain() : SV_Target { return float4(Amount, 1.0, 1.0, 1.0); }
 )");
 
     const LogCounter warnings(LogLevel::Warn, "can't be understood");
-    const ImportCacheStats before = ImportCache::Stats();
 
     REQUIRE(project.Load());
     const int afterFirst = warnings.Count();
     CHECK(afterFirst > 0);
 
+    // Only read from the cache this time
+    const ImportCacheStats beforeSecond = ImportCache::Stats();
     REQUIRE(project.Load());
-    CHECK(warnings.Count() == afterFirst * 2);
-    CHECK(Since(before).Hits == 1);
+    CHECK(warnings.Count() > afterFirst);
+    CHECK(Since(beforeSecond).Hits == 1);
+    CHECK(Since(beforeSecond).Stores == 0);
 }
 
 TEST_CASE("A failed compile isn't cached", "[shader cache]")
 {
-    ImportCache::ForgetMemory();
     const ShaderProject project;
     project.Write("mine.hlsl", "this does not compile");
 

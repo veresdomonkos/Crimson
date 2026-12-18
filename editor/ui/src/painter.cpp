@@ -32,7 +32,13 @@ namespace crimson::editor::ui
 
     void Painter::FillRect(const Rect& rect, Color color, float rounding, Corners corners)
     {
-        const ImDrawFlags flags = corners == Corners::Right ? ImDrawFlags_RoundCornersRight : ImDrawFlags_None;
+        ImDrawFlags flags = ImDrawFlags_None;
+        if (corners == Corners::None)
+            flags = ImDrawFlags_RoundCornersNone;
+        else if (corners == Corners::Left)
+            flags = ImDrawFlags_RoundCornersLeft;
+        else if (corners == Corners::Right)
+            flags = ImDrawFlags_RoundCornersRight;
 
         List(m_list)->AddRectFilled(ToImVec2(rect.Min), ToImVec2(rect.Max), ToImU32(color), rounding, flags);
     }
@@ -47,17 +53,21 @@ namespace crimson::editor::ui
         List(m_list)->AddText(theme::FontOf(font), size, ToImVec2(position), ToImU32(color), text.data(), text.data() + text.size());
     }
 
-    void Painter::ClippedText(glm::vec2 position, float width, std::string_view text, Color color)
+    void Painter::ClippedText(glm::vec2 position, float width, std::string_view text, Color color, float size)
     {
         static constexpr const char* kEllipsis = "...";
 
+        ImFont* font = ImGui::GetFont();
+        const float fontSize = size > 0.0f ? size : ImGui::GetFontSize();
+        const auto widthOf = [&](const std::string& part) { return font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, part.c_str()).x; };
+
         std::string shown(text);
-        if (ImGui::CalcTextSize(shown.c_str()).x > width)
+        if (widthOf(shown) > width)
         {
-            const float ellipsisWidth = ImGui::CalcTextSize(kEllipsis).x;
+            const float ellipsisWidth = widthOf(kEllipsis);
 
             // Whole UTF-8 characters come off the end, never half of one: continuation bytes, then the byte they follow
-            while (!shown.empty() && ImGui::CalcTextSize(shown.c_str()).x + ellipsisWidth > width)
+            while (!shown.empty() && widthOf(shown) + ellipsisWidth > width)
             {
                 while (!shown.empty())
                 {
@@ -72,11 +82,11 @@ namespace crimson::editor::ui
             shown += kEllipsis;
         }
 
-        const float textWidth = ImGui::CalcTextSize(shown.c_str()).x;
+        const float textWidth = widthOf(shown);
         const ImVec2 start(position.x + std::max((width - textWidth) * 0.5f, 0.0f), position.y);
-        const ImVec4 clip(position.x, position.y, position.x + width, position.y + ImGui::GetTextLineHeight());
+        const ImVec4 clip(position.x, position.y, position.x + width, position.y + fontSize);
 
-        List(m_list)->AddText(nullptr, 0.0f, start, ToImU32(color), shown.c_str(), nullptr, 0.0f, &clip);
+        List(m_list)->AddText(font, fontSize, start, ToImU32(color), shown.c_str(), nullptr, 0.0f, &clip);
     }
 
     void Painter::Icon(const Rect& rect, std::string_view icon, Color color)
