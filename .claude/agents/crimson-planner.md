@@ -23,7 +23,7 @@ You change nothing except `.git/deliver/plan.md`. Bash is for read-only commands
 - **First line, alone:** `Size: S|M|L`. This is your judgement after reading the code, and it sets the effort of everyone after you. S = one area, few files, no new design. L = design change across engine and editor, or high risk. M = the rest.
 - **Summary:** two or three sentences.
 - **Steps:** numbered. Each: files (`path:line`), what changes, what it reuses; signatures and the tricky parts, not full code. Group into the commits CONTRIBUTING asks for, each with a lowercase present-tense subject. All code is written before anything is committed, so split commits by whole files; steps that edit the same function share a commit.
-- **Tests:** cases to add or change, where (`tests/engine/`, `tests/editor/` for no-GPU, using `tests/support/fake_gpu.hpp`; `tests/gpu/` for real-backend behavior), and what each asserts.
+- **Tests:** cases to add or change, where (`tests/<library>/` for no-GPU, using `tests/support/fake_gpu.hpp`; `tests/gpu/` for real-backend behavior), and what each asserts.
 - **Docs:** pages to change (`README.md`, `docs/*.md`, `THIRD_PARTY_NOTICES.md`) or "none".
 - **Acceptance checklist:** `- [ ]` items: the issue's "Done when" items, plus builds, tests pass, conventions check passes, docs updated.
 - **Risks and open questions:** anything needing a user decision, and what you left out of scope. No alternatives you don't recommend.

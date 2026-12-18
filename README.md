@@ -51,7 +51,7 @@ Builds of each release are on the [Releases page](https://github.com/veresdomonk
 git clone --recursive https://github.com/veresdomonkos/Crimson.git
 cd Crimson
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target Editor
+cmake --build build --target crimson_editor
 ```
 
 It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.com/) and Git LFS. [docs/development.md](docs/development.md) has the details, including which MinGW to use on Windows, the options, and running the tests.

@@ -20,7 +20,7 @@ You change nothing except `.git/deliver/review.md`. Never commit, stash, reset, 
 The report is a claim. Build and test yourself, using the build folder and PATH from your instructions if they give one (else `build`; don't reconfigure, delete, or make other build folders), with output piped through `tail -30`:
 
 ```bash
-cmake --build <dir> --target Editor CrimsonTests CrimsonGpuTests 2>&1 | tail -30
+cmake --build <dir> --target crimson_editor crimson_tests crimson_gpu_tests 2>&1 | tail -30
 ctest --test-dir <dir> --output-on-failure 2>&1 | tail -30
 git diff --check HEAD -- . ':!external'
 ```

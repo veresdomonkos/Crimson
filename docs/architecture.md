@@ -4,12 +4,12 @@ How Crimson is put together, for working on the engine and the editor. Writing s
 
 ```mermaid
 flowchart TD
-    App[EditorApplication] --> GB[GraphicsBackend]
+    App[EditorApplication] --> Disp[backends::Display]
+    Disp --> Win[Window]
+    Disp --> GB[GraphicsBackend]
     GB --> Dev[GraphicsDevice]
     GB --> Res[GpuResourceManager]
     GB --> Ren[Renderer]
-    App --> Win[Window]
-    Win --> GB
     App --> UI[ImGuiPlatform and ImGuiRenderer]
     UI --> Win
     UI --> Res
@@ -28,9 +28,9 @@ flowchart TD
 
 ```
 Crimson/
-  engine/            core, renderer, backends (vulkan/, opengl/), asset manager, scene, resources/
-  editor/            Crimson Editor: the application, its modes, the panels, resources/
-  tests/             engine/ and editor/ (no GPU), gpu/ (the real backends), support/ (fakes and helpers)
+  engine/            the engine, one folder for each library (below)
+  editor/            Crimson Editor: ui/ (the UI layer) and core/ (the application, its modes and panels), and main.cpp
+  tests/             one folder for each library (no GPU), gpu/ (the real backends), support/ (fakes and helpers)
   samples/Demo/      a project with test meshes and materials
   tools/             scripts that make the built-in meshes and the screenshots
   cmake/             embedding files into the executable, linking statically
@@ -38,31 +38,49 @@ Crimson/
   external/          glfw, glad, glm, fmt, imgui, entt, glslang, ImGuizmo, cgltf, json, nativefiledialog-extended, spirv-cross, SPIRV-Headers, SPIRV-Tools, spirv-reflect, stb_image, tinyobjloader, tracy, VulkanMemoryAllocator
 ```
 
-Each of `engine/` and `editor/` keeps its headers in `include/` (`crimson/...` and `crimson_editor/...`) and its sources in `src/`.
+## Libraries
+
+Each library is a folder with its own `CMakeLists.txt`, its public headers in `include/crimson/<library>/` and its sources in `src/`, and CMake links it to only what it may depend on. A header that points the wrong way isn't found, so the build fails.
+
+| Library | Folder | Target | What it holds |
+|:--------|:-------|:-------|:--------------|
+| core | `engine/core/` | `crimson::core` | the log, events, input, keys, the `Window` interface, file reading and writing, hashing, embedded files |
+| renderer | `engine/renderer/` | `crimson::renderer` | the `Renderer` and `GpuResourceManager` interfaces, frames, the graphics types, the shader compiler and reflection, and the engine's shaders |
+| backends | `engine/backends/` | `crimson::backends` | `backends::OpenDisplay`, and what is behind it: the GLFW window, the Vulkan and OpenGL backends |
+| types | `engine/types/` | `crimson::types` | the type registry, fields and how they are read and written |
+| assets | `engine/assets/` | `crimson::assets` | asset ids, the database, importing and its cache, loading, the assets on the GPU, and the engine's materials and meshes |
+| scene | `engine/scene/` | `crimson::scene` | scenes and entities, projects, the scene asset, the glTF importer, and the engine's scenes |
+| editor ui | `editor/ui/` | `crimson::editor_ui` | the theme, the widgets, the panel framework and the ImGui glue |
+| editor core | `editor/core/` | `crimson::editor_core` | the editor application, its modes, the panels and the project session |
+
+- **Dependencies:** core < renderer < backends, and renderer < types < assets < scene < editor core. The editor's UI layer depends on core and the renderer only, and editor core on it.
+- **Backends are linked only by what opens a window:** the editor core's `EditorApplication`, and the GPU tests. Nothing else sees GLFW, Vulkan or OpenGL.
+- **Types, assets and scene are one target for now,** `crimson_scene`, with `crimson::types`, `crimson::assets` and `crimson::scene` as aliases. The type system and the assets and scenes include each other (types and assets, types and scene), and breaking that cycle is [#262](https://github.com/veresdomonkos/Crimson/issues/262). Until then their folders are separate and the build doesn't enforce the order between them.
+- **`src/` mirrors `include/crimson/<library>/`.** A `src/` subfolder with no header folder holds code for one backend or one OS: `glfw`, `opengl` and `vulkan`, and `os/windows` and `os/posix`. What the other folders hold is private to the library, and a test includes only its own library's, through directories set on the test target.
+- **A library's `resources/` holds the files it reads:** the renderer's shaders, the assets' materials and meshes, and the scene's own scenes. The apps embed them into one table (`crimson_embed_resources`) and pass it down as a `std::span<const EmbeddedFile>`, so there is no global list of them.
 
 ## Two backends, one API
 
-Vulkan 1.3 (dynamic rendering, synchronization2) and OpenGL 4.5 implement the same `GpuResourceManager` and `Renderer` interfaces, so code above them never touches a native API type. The backend is picked when the `EditorApplication` is created, from `--vulkan` or `--opengl` (see `editor/src/main.cpp`).
+Vulkan 1.3 (dynamic rendering, synchronization2) and OpenGL 4.5 implement the same `GpuResourceManager` and `Renderer` interfaces, so code above them never touches a native API type. The backend is picked when the `EditorApplication` is created, from `--vulkan` or `--opengl` (see `editor/main.cpp`).
 
 ### GraphicsBackend
 
-The window makes the graphics backend for its own API, with one call that hands over ownership:
+One call in the backends library opens a window for an API and makes the backend that draws to it, and hands over ownership of both:
 
 ```cpp
-auto window = Window::Create(GraphicsApi::Vulkan, data);
-auto backend = window->CreateGraphicsBackend();
-// backend->Device, ->GPUResources, ->Renderer
+backends::Display display = backends::OpenDisplay(GraphicsApi::Vulkan, data);
+// display.Window, display.Graphics->Device, ->GPUResources, ->Renderer
 ```
 
-The window has to outlive the backend. Members are declared so that destruction order is correct (renderer, resources, device). The renderer only holds references; it does not own the device or the resource manager.
+`OpenDisplay` throws when either can't start, and nothing half-made is left behind. A caller that wants another API opens a new display, which is how the editor falls back from Vulkan to OpenGL. The window has to outlive the backend, so `Display` declares them in that order and the backend is destroyed first. Members of the backend are declared so that destruction order is correct (renderer, resources, device). The renderer only holds references; it does not own the device or the resource manager.
 
 ### The platform layer and GLFW
 
-**GLFW lives only in `engine/src/platform/glfw/`.** No public engine header mentions it, the graphics devices don't call it, and the editor and the tests neither include nor link it. What the rest of the engine needs from the OS comes through the engine's own types, so another platform layer, such as SDL, can replace the folder:
+**GLFW lives only in `engine/backends/src/glfw/`.** No public engine header mentions it, the graphics devices don't call it, and the editor and the tests neither include nor link it. What the rest of the engine needs from the OS comes through the engine's own types, so another platform layer, such as SDL, can replace the folder:
 
-- **`Window`** (`crimson/core/window.hpp`) is the public interface: size, title, focus, the events below, the cursor, the clipboard, and `CreateGraphicsBackend()`.
-- **`WindowGraphics`** (`engine/src/platform/window_graphics.hpp`) is what a graphics device needs from the window it draws to: the Vulkan instance extensions and surface, and for OpenGL making the context current, the swap interval, swapping buffers and the function loader. The GLFW window implements it next to `Window`, and passes itself to the devices. It exists only in `engine/src`.
-- **One helper chooses the API.** `CreateGraphicsBackend(GraphicsApi, Window&, WindowGraphics&)` (`engine/src/graphics/create_graphics_backend.hpp`) holds the one `switch` over the APIs, and the window's own `CreateGraphicsBackend()` calls it. An SDL window would call it the same way.
+- **`Window`** (`crimson/core/window.hpp`) is the public interface: size, title, focus, the events below, the cursor and the clipboard. It knows nothing of graphics: the backends library makes the backend for a window it opens.
+- **`WindowGraphics`** (`engine/backends/src/window_graphics.hpp`) is what a graphics device needs from the window it draws to: the Vulkan instance extensions and surface, and for OpenGL making the context current, the swap interval, swapping buffers and the function loader. The GLFW window implements it next to `Window`, and passes itself to the devices. It exists only in `engine/backends/src`.
+- **One function chooses the API.** `backends::OpenDisplay(GraphicsApi, WindowData)` (`engine/backends/src/display.cpp`) holds the one `switch` over the APIs, opens the GLFW window for it and passes the window to the devices as both `Window&` and `WindowGraphics&`, so no cast is needed. An SDL window would be opened there the same way.
 - **`OSWindowHandle`** names the operating system's own window (an HWND, an X11 `Window`, a `wl_surface*` or an `NSWindow*`), for what has to refer to it outside the engine. The file dialogs use it as the parent of the native dialog.
 
 ### Resource management
@@ -111,7 +129,7 @@ renderer.Submit(std::move(frame)); // false when the frame was dropped, like for
 - **A pass has a kind.** A `Scene` pass sorts as above, and tests and writes depth. An `Overlay` pass keeps its draws in the order they were recorded, blends every one, and has no depth test or write, with its material deciding the culling. That is for what is drawn on top of a scene, like the editor's UI and later gizmos. It is a setting of the pass rather than a render mode, as a render mode is saved in `.mat` files and offered in the Inspector.
 - **A draw can be cut and offset.** `Scissor`, in the same space as the pass's `Viewport`, limits it to a rect of the target, cut to its view's area. `BaseVertex` is added to each index, so many meshes can share one vertex buffer. `ShaderDataType::UByte4Norm` reads four bytes as floats from 0 to 1, for colors packed into a vertex.
 - **Frame ids and tables.** Objects, views and material properties are each kept in a `FrameTable<Tag, T>` of the frame, and named by a `FrameId<Tag>`, which is an index into one frame's table. They are distinct types, so mixing them doesn't compile, and a default id is none, which each kind gives its own meaning: the identity transform for an object, the pass's view for a view, and the material as it is for properties. They have no generations and no free list, as the tables start empty every frame.
-- **Material properties for one draw.** `FrameRecorder::AddProperties(MaterialProperties)` returns an id that `DrawItem::Properties` or `DrawOptions::Properties` names, like `{ .MaterialOverride = red, .Properties = tint }`. A `MaterialProperties` is a set of values and textures, each named by a `PropertyId` (the hash of its name, as `Shader.PropertyToID` is in Unity), applied on top of what the draw's material has, without making a material. A property the draw's shader doesn't have is skipped. It is not `DrawOptions::MaterialOverride`, which replaces the whole material. The rules for what a property changes are in one header shared by both backends (`engine/src/renderer/draw_material.hpp`): a draw that sets values gets its own copy of its material's uniform block with the values written over it, and a draw with properties binds its own textures. Vulkan allocates one descriptor set for it from a pool, and OpenGL binds the textures to units. Both are sized from the frame before it is drawn, so there is one pool and one buffer for each frame in flight on Vulkan, and one buffer on OpenGL.
+- **Material properties for one draw.** `FrameRecorder::AddProperties(MaterialProperties)` returns an id that `DrawItem::Properties` or `DrawOptions::Properties` names, like `{ .MaterialOverride = red, .Properties = tint }`. A `MaterialProperties` is a set of values and textures, each named by a `PropertyId` (the hash of its name, as `Shader.PropertyToID` is in Unity), applied on top of what the draw's material has, without making a material. A property the draw's shader doesn't have is skipped. It is not `DrawOptions::MaterialOverride`, which replaces the whole material. The rules for what a property changes are in one header shared by both backends (`engine/renderer/include/crimson/renderer/draw_material.hpp`): a draw that sets values gets its own copy of its material's uniform block with the values written over it, and a draw with properties binds its own textures. Vulkan allocates one descriptor set for it from a pool, and OpenGL binds the textures to units. Both are sized from the frame before it is drawn, so there is one pool and one buffer for each frame in flight on Vulkan, and one buffer on OpenGL.
 - **Buffers and textures can change.** Dynamic and Stream buffers are updated with `UpdateVertexBuffer` and `UpdateIndexBuffer`, as often as every frame, and what a frame draws is what the buffer held when it was submitted. Vulkan keeps `kMaxFramesInFlight + 1` copies of such a buffer for that, and OpenGL orphans the storage. A Static buffer can't be updated. `UpdateTexture` replaces a `TextureRegion` of a texture without mips, and can also be called while recording.
 - Each draw indexes a per-frame buffer of object transforms, filled by `AddObject`, and one of views. Both indices reach the shader in the draw's push constant.
 - In debug builds `Submit` checks the passes' `Reads`, and logs once when a pass samples its own target or a texture that a later pass writes.
@@ -134,7 +152,7 @@ There is one path from the OS into the engine: the window sends events, and ever
 
 - **One `Key` enum** (`crimson/core/keys.hpp`) names the whole keyboard by what is printed on its keys in a US layout, whatever the layout in use is. The window drops a key it can't name.
 - **`Input` is derived from the events.** `Input::OnEvent` keeps which keys and mouse buttons are down and where the mouse is, and `Update()`, called once a frame after the window polled, turns the movement of that frame into `GetMouseDelta()`. It uses no GLFW and no window, so the tests feed it events directly.
-- **The cursor.** `Window::SetCursorLocked` hides the cursor and keeps it where it was locked, while the mouse moves on without stopping at the edge of the screen. The mouse move events then report the locked position with the real delta, so a UI never sees the hidden cursor wander (`CursorTracker`, which has no GLFW and is the same for every platform layer). `SetCursorShape` sets what the cursor looks like, and `GetClipboardText` and `SetClipboardText` read and write the clipboard.
+- **The cursor.** `Window::SetCursorLocked` hides the cursor and keeps it where it was locked, while the mouse moves on without stopping at the edge of the screen. The mouse move events then report the locked position with the real delta, so a UI never sees the hidden cursor wander (`CursorTracker` in `crimson/core/cursor_tracker.hpp`, which has no GLFW and is the same for every platform layer). `SetCursorShape` sets what the cursor looks like, and `GetClipboardText` and `SetClipboardText` read and write the clipboard.
 
 ## Rendering
 
@@ -412,11 +430,11 @@ An import makes one main asset and any number of **sub-assets**, named outputs o
 
 ### Engine assets
 
-The engine's own shaders, materials, meshes and scenes live in `engine/resources/` and are bundled into the executable (`crimson_embed_resources`, in `cmake/`). They are always available under `engine/`, read-only and with the same ids in every project, so a project's material can use `"shader": "engine/shaders/S_Lit.hlsl"`. They are named with a prefix for their kind (`S_` shaders, `M_` materials, `SM_` meshes, `T_` textures, `SC_` scenes). Whatever is under an `internal/` folder, of any kind, is left out of the asset picker and the Assets panel: the shaders and materials only the renderer uses, for tone mapping, shadows and the selection outline, and the scene a new one is copied from. The picker lists the rest, marked as the engine's, and the Assets panel shows it only with **Show Engine Content**, under an Engine root apart from the project's folders, and a project can't have a folder of its own named `engine`. A renamed engine asset can get a line in `kRenamedEngineAssets` (`engine_renames.hpp`): what was saved with its old path or id still finds it, through any later renames too, and opening a project writes the new path into its `.mat` and `.scene` files.
+The engine's own shaders, materials, meshes and scenes live in the `resources/` folders of the libraries that read them: the shaders in `engine/renderer/resources/`, the materials and meshes in `engine/assets/resources/`, and the scenes in `engine/scene/resources/`. Their paths below `engine/` in the asset database are the same as ever. The editor and the test programs embed them into one table (`crimson_embed_resources`, in `cmake/`) and pass it to `AssetManager`, `ProjectRuntime`, the shader compiler and `ExportShaderIncludes`. They are always available under `engine/`, read-only and with the same ids in every project, so a project's material can use `"shader": "engine/shaders/S_Lit.hlsl"`. They are named with a prefix for their kind (`S_` shaders, `M_` materials, `SM_` meshes, `T_` textures, `SC_` scenes). Whatever is under an `internal/` folder, of any kind, is left out of the asset picker and the Assets panel: the shaders and materials only the renderer uses, for tone mapping, shadows and the selection outline, and the scene a new one is copied from. The picker lists the rest, marked as the engine's, and the Assets panel shows it only with **Show Engine Content**, under an Engine root apart from the project's folders, and a project can't have a folder of its own named `engine`. A renamed engine asset can get a line in `kRenamedEngineAssets` (`engine_renames.hpp`): what was saved with its old path or id still finds it, through any later renames too, and opening a project writes the new path into its `.mat` and `.scene` files.
 
 The built-in meshes are sized like Unity's: `engine/meshes/SM_Cube.obj` (1 m), `SM_Sphere.obj` (1 m across), `SM_Cylinder.obj` and `SM_Capsule.obj` (2 m tall, 1 m across), `SM_Plane.obj` (10 m, facing up) and `SM_Quad.obj` (1 m, facing +Z). `tools/generate_primitives.ps1` makes them, so a change goes there and the script is run again.
 
-The embedded files are kept in Git LFS, like the editor's, and CI pulls `engine/resources/`, `editor/resources/` and `editor/ui/resources/` from LFS before building.
+The embedded files are kept in Git LFS, like the editor's, and CI pulls `engine/*/resources/`, `editor/core/resources/` and `editor/ui/resources/` from LFS before building.
 
 ## Editor
 
@@ -439,7 +457,7 @@ A frame is the mode's `Record`, then `Host::Build`, which starts the UI frame, c
 
 ### The UI layer
 
-`EditorUI` (`editor/ui/`, headers under `crimson_editor/ui/`) is a static library, and the only code in the editor that knows ImGui and ImGuizmo. They are `PRIVATE` to it, so a panel or a mode that includes `<imgui.h>` doesn't compile, and neither precompiles it. Tests may link ImGui, as they test the layer and its glue. This is how Unreal keeps Slate in modules of their own, and Godot's `editor/` is apart from `scene/gui`. Its parts:
+`crimson_editor_ui` (`editor/ui/`, headers under `crimson/editor/ui/`) is a static library, and the only code in the editor that knows ImGui and ImGuizmo. They are `PRIVATE` to it, so a panel or a mode that includes `<imgui.h>` doesn't compile, and neither precompiles it. Tests may link ImGui, as they test the layer and its glue. This is how Unreal keeps Slate in modules of their own, and Godot's `editor/` is apart from `scene/gui`. Its parts:
 
 - **Panel framework:** `Panel`, `PanelInfo`, `Workspace` and `Command`, below.
 - **Vocabulary:** what panels and modes draw with, in the layer's own types (`ui::Color`, `ui::Rect`, `glm` vectors) and none of ImGui's. `widgets.hpp` (text, buttons, fields, a search box, combos, selectables, tree rows, tiles), `layout.hpp` (`Row`, `TileGrid`, `Region`, `Table`, ids, disabling, fonts, sections, metrics), `menus.hpp` (menus, context menus, popups, modals), `painter.hpp` (shapes, text, icons and images by hand), `drag_drop.hpp`, `gizmo.hpp` (ImGuizmo as one call), `input.hpp` (keys, the mouse and the last item), `window.hpp` and the Inspector's rows in `property_fields.hpp`.
@@ -501,9 +519,9 @@ A copy of the open scene's unsaved changes is kept, to offer back after the edit
 
 ### Look and layout
 
-- **Theme:** the editor's colors and sizes are named once in `crimson_editor/ui/editor_theme.hpp` as design tokens (surfaces, one accent, status colors, a spacing scale, one radius, a type scale and a muted color for each kind of asset), and panels use those names rather than writing values out. The size follows the monitor's scaling when the editor starts. [ui.md](ui.md) has the tokens and the rules for them.
-- **Fonts and icons:** Inter Regular and Bold are used for text, at 14 px, with the [Lucide](https://lucide.dev) icon font merged into both, so a label can hold an icon from `crimson_editor/ui/icons.hpp`. Inter is loaded without its private use area, which is where Lucide's icons are. The fonts live in `editor/ui/resources/` and are bundled like the engine's resources, but never go through the asset manager. Their licenses are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
-- **Inspector rows:** they come from `crimson_editor/ui/property_fields.hpp`.
+- **Theme:** the editor's colors and sizes are named once in `crimson/editor/ui/editor_theme.hpp` as design tokens (surfaces, one accent, status colors, a spacing scale, one radius, a type scale and a muted color for each kind of asset), and panels use those names rather than writing values out. The size follows the monitor's scaling when the editor starts. [ui.md](ui.md) has the tokens and the rules for them.
+- **Fonts and icons:** Inter Regular and Bold are used for text, at 14 px, with the [Lucide](https://lucide.dev) icon font merged into both, so a label can hold an icon from `crimson/editor/ui/icons.hpp`. Inter is loaded without its private use area, which is where Lucide's icons are. The fonts live in `editor/ui/resources/` and are bundled like the engine's resources, but never go through the asset manager. Their licenses are in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+- **Inspector rows:** they come from `crimson/editor/ui/property_fields.hpp`.
   - The label sits in a column on the left.
   - Vector fields have a stripe for each axis.
   - Right-clicking a field or its label offers **Reset to default**: a component's own default, a material property's `@default` from its shader, or no texture.

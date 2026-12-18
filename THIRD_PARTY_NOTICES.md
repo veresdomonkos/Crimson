@@ -191,7 +191,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## GT7 Tone Mapping
 
-`engine/resources/shaders/internal/S_ToneMap.hlsl` ports the GT7 tone mapping operator (`Gt7Curve`, `ToneMapGt7` and their constants) from Polyphony Digital's sample implementation, version 1.0 (2025-08-10), presented in the SIGGRAPH 2025 course [Physically Based Shading in Theory and Practice](https://blog.selfshadow.com/publications/s2025-shading-course/). The inverse ICtCp coefficients in `engine/resources/shaders/crimson/color_space.hlsli` are the rounded values from the same sample. Licensed under the MIT License.
+`engine/renderer/resources/shaders/internal/S_ToneMap.hlsl` ports the GT7 tone mapping operator (`Gt7Curve`, `ToneMapGt7` and their constants) from Polyphony Digital's sample implementation, version 1.0 (2025-08-10), presented in the SIGGRAPH 2025 course [Physically Based Shading in Theory and Practice](https://blog.selfshadow.com/publications/s2025-shading-course/). The inverse ICtCp coefficients in `engine/renderer/resources/shaders/crimson/color_space.hlsli` are the rounded values from the same sample. Licensed under the MIT License.
 
 ```
 MIT License

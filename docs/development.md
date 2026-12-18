@@ -23,14 +23,14 @@ git clone --recursive https://github.com/veresdomonkos/Crimson.git
 cd Crimson
 git lfs pull
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target Editor
+cmake --build build --target crimson_editor
 ```
 
 - **Debug info:** the libraries in `external/` only get line tables, so call stacks through them still have files and lines, but their variables can't be inspected. Our own code gets full debug info.
 - **Static linking:** the editor links everything statically, including the shader compiler, so it needs no DLLs of its own. It only uses the system's graphics driver, and the executable can run from anywhere.
-- **Precompiled headers:** `cmake/PrecompileHeaders.cmake` lists standard and third-party headers only, because an edit to a header in the list rebuilds the whole target. Files keep their own includes. Engine's precompiled header includes the Vulkan headers too. That was measured at about 5% more compile time than a separate one for the backend, which isn't worth a second target. Configuring with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` checks that every file builds on its own. The `linux-gcc` CI job always builds that way, so a missing include fails the pull request.
+- **Precompiled headers:** `cmake/PrecompileHeaders.cmake` lists standard and third-party headers only, because an edit to a header in the list rebuilds the whole target. Files keep their own includes. The backends' precompiled header includes the Vulkan headers too. That was measured at about 5% more compile time than a separate one for the Vulkan files, which isn't worth a second target. Configuring with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` checks that every file builds on its own. The `linux-gcc` CI job always builds that way, so a missing include fails the pull request.
 - **SPIRV-Tools:** glslang uses it to legalize the SPIR-V it makes from HLSL, so `external/SPIRV-Tools` and `external/SPIRV-Headers` are submodules of their own. When glslang is updated, move both to the commits in its `known_good.json`.
-- **Platform code:** what differs between Windows and Linux goes in files for each platform, `src/platform/windows/` and `src/platform/posix/`, which CMake picks, not in `#ifdef` blocks in shared code. Engine's compile definitions give every target that links it `NOMINMAX` and `WIN32_LEAN_AND_MEAN` on Windows, so `windows.h` is included plainly.
+- **Platform code:** what differs between Windows and Linux goes in files for each platform, which CMake picks, not in `#ifdef` blocks in shared code: `src/os/windows/` and `src/os/posix/` in core, `src/platform/windows/` and `src/platform/posix/` in the editor. Core's compile definitions give every target that links it `NOMINMAX` and `WIN32_LEAN_AND_MEAN` on Windows, so `windows.h` is included plainly.
 - **Measuring performance:** use **Release** (or RelWithDebInfo). Debug builds, especially with validation layers enabled, are many times slower and give misleading numbers. The Stats panel says when it is a Debug build.
 - **Choosing a backend:** Vulkan is the default, and the editor falls back to OpenGL, with an error in the log, when Vulkan can't start. `--opengl` (or `--vulkan`) on the command line picks the backend, and `--project <folder>` opens a project straight away.
 
@@ -62,33 +62,33 @@ sh tools/check_conventions.sh files main...HEAD
 ## Testing
 
 ```bash
-cmake --build build --target CrimsonTests CrimsonGpuTests
+cmake --build build --target crimson_tests crimson_gpu_tests
 ctest --test-dir build --output-on-failure
 ```
 
 Tests use [Catch2](https://github.com/catchorg/Catch2). **A run fails on any logged error that a test didn't expect**, and in Debug builds that includes validation errors.
 
-### `CrimsonTests`
+### `crimson_tests`
 
-This needs no GPU or window. It covers everything above the graphics APIs:
+This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `renderer`, `backends`, `types`, `assets`, `scene`, `editor_ui` and `editor`), and a test may include its own library's private headers through a directory set on the test target. It covers everything above the graphics APIs:
 
 - **Scene:** hierarchy, transforms and raycasts.
 - **Assets and projects:** scanning, metas, loading and its failures, shader reloading, and the built-in meshes, using real files in a temporary folder (`tests/support/temp_folder.hpp`).
 - **glTF models:** `.glb` and `.gltf` files generated in memory (`tests/support/gltf_files.hpp`), so no model is kept in the repository: the scene, the meshes, materials and textures they make and their names, the ids of the entities, the files they refuse, and the cache.
 - **Shaders:** every engine shader goes through what the backends do before reaching the GPU: HLSL to SPIR-V, reflection, and translation to GLSL.
 - **Frames:** pass recording, draw sorting (and an overlay pass keeping its order), frame ids and tables, material properties and the rules both backends share for them, shadow views, the frame clock and `SceneRenderer`.
-- **Input:** `Input` is fed events and derives its state from them, and a locked cursor's position (`CursorTracker`) is checked, all without a window.
+- **Input:** `Input` is fed events and derives its state from them, and a locked cursor's position (core's `CursorTracker`) is checked, all without a window.
 - **The editor's logic:** the workspace (which shortcut fires in which panel, and when text is typed) and the command menus (their order and separators), how ImGui is fed from a window's events, its clipboard and cursor (with `tests/support/fake_window.hpp`), asset edits, recovery files, texture previews, recent projects, settings, the script editor's arguments, and file URIs. `ProjectSession` holds an open project's document, so its selection, saving, closing, opening and deleting scenes, undo and recovery copies are tested without a window.
 
 Code talks to the GPU through `GpuResourceManager` and `Renderer`, which are already interfaces, so `tests/support/fake_gpu.hpp` stands in for them. Testability shouldn't cost anything per frame, so nothing gains a virtual function just to be faked: `BuildDrawOrder` takes its materials as a template parameter, and `Scene`, `Entity` and `Input` stay concrete. `Input` is fed events, so it is tested without a window.
 
-### `CrimsonGpuTests`
+### `crimson_gpu_tests`
 
 This runs the real backends, once with `--backend gl` and once with `--backend vk`, and opens a window to do it. `ctest --label-exclude gpu` skips it. The whole run shares one import cache folder, so no editor test imports the built-in assets again. It is the one `CRIMSON_CACHE` names, or else a folder of the run's own, and never the user's real cache.
 
 - **Rendering:** renders into a target and checks the pixels with `ReadColorPixels`. It covers placement, depth, materials, textures, blending, lights, all three kinds of shadow, outlines, shader time and the space helpers. It also covers updating buffers every frame and updating a region of a texture, a draw's scissor and base vertex, the overlay pass, and material properties changing one draw and not its material. A generated `.glb` is drawn too, to check that its embedded images are sampled as colors or as data.
 - **ImGui:** the editor's `ImGuiRenderer` draws a rect and some text into a target, with ImGui's font as an engine texture.
-- **The editor:** smoke tests that drive the real `EditorApplication` frame by frame. They cover the project manager, opening and closing projects, projects with problems, every kind of asset and entity in the panels, the asset picker in both views, and a scene that wasn't closed normally. The panels draw, but nothing clicks on them. What the editor does with a project is tested in `CrimsonTests`.
+- **The editor:** smoke tests that drive the real `EditorApplication` frame by frame. They cover the project manager, opening and closing projects, projects with problems, every kind of asset and entity in the panels, the asset picker in both views, and a scene that wasn't closed normally. The panels draw, but nothing clicks on them. What the editor does with a project is tested in `crimson_tests`.
 - **The window:** locking the cursor of a real window, its clipboard, every cursor shape and its OS handle. Where a locked cursor stays is checked by the `CursorTracker` unit tests, as a real cursor can't be moved from a test.
 
 Neither test program includes or links GLFW. The tests that drive the cursor or the keys do it through events, or through the `Window` interface.
@@ -100,12 +100,12 @@ Neither test program includes or links GLFW. The tests that drive the cursor or 
 | Job | Runs on | Does |
 |:----|:--------|:-----|
 | `conventions` | Ubuntu 24.04 | checks the branch name, commit messages and whitespace, like the [git hooks](#git-hooks). Only on pull requests. |
-| `windows` | Windows, MinGW | builds Release, runs `CrimsonTests`, packages a zip |
+| `windows` | Windows, MinGW | builds Release, runs `crimson_tests`, packages a zip |
 | `linux-package` | Ubuntu 24.04 | packages an AppImage, and checks that it starts |
 | `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs |
 | `linux-asan` | Ubuntu 26.04 | the same, with AddressSanitizer |
 
-- **No GPU on Linux:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan, on an Xvfb display. A bug in a GPU's driver won't show up there, so `CrimsonGpuTests` is still worth running locally.
+- **No GPU on Linux:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan, on an Xvfb display. A bug in a GPU's driver won't show up there, so `crimson_gpu_tests` is still worth running locally.
 - **Caches:** ccache, the Vulkan SDK, the Git LFS files, the downloaded Ubuntu packages and the import cache are kept between runs. The import cache's key is the commit, like ccache's. A run that finds only an older one still works, as an entry made from other inputs has another key and is only a miss. The Ubuntu mirror can be slow, so the package install stops after 15 minutes. Running the job again goes on from what is in the cache.
 
 ## Releases

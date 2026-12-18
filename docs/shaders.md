@@ -85,7 +85,7 @@ Includes resolve relative to the shader's folder, then to the engine's shaders.
 
 ## Built-in shaders and materials
 
-The engine ships shaders in `engine/shaders/` and materials that use them in `engine/materials/`. They show under the **Engine** root once **Show Engine Content** is on. Every material works as Opaque, Cutout or Transparent, with any cull mode.
+The engine ships shaders in `engine/renderer/resources/shaders/` and materials that use them in `engine/assets/resources/materials/`. They show under the **Engine** root once **Show Engine Content** is on. Every material works as Opaque, Cutout or Transparent, with any cull mode.
 
 ### S_Lit
 

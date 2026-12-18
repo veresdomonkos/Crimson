@@ -23,7 +23,7 @@ namespace crimson::editor
         EditorIcons(const EditorIcons&) = delete;
         EditorIcons& operator=(const EditorIcons&) = delete;
 
-        // The path is relative to editor/resources. Gives the invalid handle if the image can't be used.
+        // The path is relative to editor/core/resources. Gives the invalid handle if the image can't be used.
         [[nodiscard]] TextureHandle Get(std::string_view path);
     private:
         GpuResourceManager& m_gpuResources;
