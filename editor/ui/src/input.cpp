@@ -31,12 +31,19 @@ namespace crimson::editor::ui
         }
 
         bool IsEditingItem() { return ImGui::IsAnyItemActive(); }
+        bool IsTyping() { return ImGui::GetIO().WantTextInput; }
         bool IsAnyItemHovered() { return ImGui::IsAnyItemHovered(); }
 
         double Time() { return ImGui::GetTime(); }
         float DeltaTime() { return ImGui::GetIO().DeltaTime; }
 
         void SetClipboard(std::string_view text) { ImGui::SetClipboardText(std::string(text).c_str()); }
+
+        std::string GetClipboard()
+        {
+            const char* text = ImGui::GetClipboardText();
+            return text ? std::string(text) : std::string();
+        }
     }
 
     namespace item
