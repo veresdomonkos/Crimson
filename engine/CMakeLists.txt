@@ -80,6 +80,7 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/scene/scene_camera.hpp
     include/crimson/scene/scene_entities.hpp
     include/crimson/scene/scene_file.hpp
+    include/crimson/scene/scene_fragment.hpp
     include/crimson/scene/scene_instances.hpp
     include/crimson/scene/scene_renderer.hpp
     include/crimson/scene/tone_mapper.hpp
@@ -180,6 +181,7 @@ set(ENGINE_SOURCES
     src/scene/scene_camera.cpp
     src/scene/scene_entities.cpp
     src/scene/scene_file.cpp
+    src/scene/scene_fragment.cpp
     src/scene/scene_instances.cpp
     src/scene/scene_renderer.cpp
 

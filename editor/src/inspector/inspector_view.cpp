@@ -6,8 +6,11 @@
 
 #include <entt/core/any.hpp>
 
+#include <crimson/scene/scene_fragment.hpp>
+
 #include "crimson_editor/panels/component_fields.hpp"
 #include "crimson_editor/ui/icons.hpp"
+#include "crimson_editor/ui/input.hpp"
 #include "crimson_editor/ui/layout.hpp"
 #include "crimson_editor/ui/menus.hpp"
 #include "crimson_editor/ui/property_fields.hpp"
@@ -148,10 +151,17 @@ namespace crimson::editor
         {
             const ui::Section section(type.Name, icon ? icon : ui::icons::kEntity);
 
-            if (type.Component->Addable)
+            if (const ui::ContextMenu menu; menu)
             {
-                if (const ui::ContextMenu menu; menu && ui::MenuItem("Remove Component"))
-                    removed = true;
+                DrawValuesMenu(type);
+
+                if (type.Component->Addable)
+                {
+                    ui::Separator();
+
+                    if (ui::MenuItem("Remove Component"))
+                        removed = true;
+                }
             }
 
             if (section)
@@ -179,6 +189,42 @@ namespace crimson::editor
             type.Component->Remove(m_entity);
             m_editor.Session.MarkEdited();
         }
+    }
+
+    // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The
+    // clipboard is only read while the menu is open, which is when it is asked.
+    void InspectorView::DrawValuesMenu(const TypeRegistration& type)
+    {
+        EditorContext& editor = m_editor;
+
+        if (ui::MenuItem("Copy Values"))
+            ui::input::SetClipboard(component_values::Write(type, m_entity, editor.Session.GetAssets().Context()));
+
+        const std::string text = ui::input::GetClipboard();
+        const TypeRegistration* held = component_values::TypeOf(text, editor.Session.GetTypes());
+
+        // What comes from an instance's scene can't change, and an instance only saves its inline fields and no components
+        const bool instanced = m_entity.HasComponent<InstancedComponent>();
+        const bool instanceRoot = m_entity.HasComponent<SceneInstanceComponent>();
+
+        const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.Component->InlineInFile);
+        const bool canPasteNew = held && held->Component->Addable && !held->Component->Has(m_entity) && !instanced && !instanceRoot;
+
+        const auto paste = [&editor, entity = m_entity, text]
+        {
+            editor.Deferred.emplace_back([&editor, entity, text]
+            {
+                editor.Session.GetSceneEdits().Record(entity);
+                component_values::Paste(text, entity, editor.Session.GetScene(), editor.Session.GetAssets());
+                editor.Session.MarkEdited();
+            });
+        };
+
+        if (ui::MenuItem("Paste Values", {}, canPasteValues))
+            paste();
+
+        if (ui::MenuItem("Paste as New Component", {}, canPasteNew))
+            paste();
     }
 
     void InspectorView::DrawAsset()

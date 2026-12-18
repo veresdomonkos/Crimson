@@ -7,6 +7,7 @@
 #include "crimson/asset_manager/import_source.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/scene/entity_copy.hpp"
 #include "crimson/types/type_builder.hpp"
 #include "crimson/scene/scene_file.hpp"
 
@@ -53,19 +54,22 @@ namespace crimson
 
     namespace scene_files
     {
-        void GiveNewIds(Scene& scene)
+        void GiveNewIds(Scene& scene, const TypeRegistry& types)
         {
-            std::unordered_map<EntityID, EntityID> renamed;
+            const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(scene.Entities());
 
-            for (const auto [handle, name] : scene.GetRegistry().view<NameComponent>().each())
+            // An id that names no entity of the scene stays as it is
+            const EntityRetarget follow = [&renamed](EntityID id)
             {
-                const EntityID id = EntityID::Generate();
-                renamed.emplace(name.Id, id);
-                name.Id = id;
-            }
+                const auto found = renamed.find(id);
+                return found != renamed.end() ? found->second : id;
+            };
 
-            if (const auto camera = renamed.find(scene.Settings.MainCamera); camera != renamed.end())
-                scene.Settings.MainCamera = camera->second;
+            if (const TypeRegistration* type = types.Find<Scene>())
+            {
+                for (const FieldInfo& field : type->Fields)
+                    field.RetargetEntities(&scene, types, follow);
+            }
         }
 
         std::optional<Scene> New(const AssetManager& assets)
@@ -83,7 +87,7 @@ namespace crimson
             }
 
             // The template's ids are its own, so each new scene gets new ones, for two new scenes not to share any
-            GiveNewIds(*scene);
+            GiveNewIds(*scene, assets.Types());
             return scene;
         }
     }

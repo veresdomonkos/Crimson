@@ -425,3 +425,53 @@ TEST_CASE("An entity can be moved among its siblings", "[scene]")
         CHECK(scene.GetSiblingIndex(parent) == 1);
     }
 }
+
+TEST_CASE("Moving puts an entity among the children of its new parent, keeping where it is in the world", "[scene]")
+{
+    Scene scene;
+    const Entity first = scene.CreateEntity("First");
+    const Entity second = scene.CreateEntity("Second");
+    second.GetComponent<TransformComponent>().Position = glm::vec3(10.0f, 0.0f, 0.0f);
+    second.GetComponent<TransformComponent>().Scale = glm::vec3(2.0f);
+
+    const Entity a = scene.CreateEntity("A", second);
+    const Entity b = scene.CreateEntity("B", second);
+    const Entity c = scene.CreateEntity("C", second);
+    const Entity mover = scene.CreateEntity("Mover", first);
+    mover.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
+
+    const glm::mat4 world = scene.ComputeWorldMatrix(mover);
+    const auto order = [&] { return second.GetComponent<RelationshipComponent>().Children; };
+
+    SECTION("The index doesn't count the entity itself")
+    {
+        REQUIRE(scene.Move(mover, second, 1));
+        CHECK(order() == std::vector{ a.GetHandle(), mover.GetHandle(), b.GetHandle(), c.GetHandle() });
+        CheckNear(scene.ComputeWorldMatrix(mover), world);
+
+        REQUIRE(scene.Move(mover, second, 3));
+        CHECK(order() == std::vector{ a.GetHandle(), b.GetHandle(), c.GetHandle(), mover.GetHandle() });
+    }
+
+    SECTION("Within the same parent it reorders")
+    {
+        REQUIRE(scene.Move(a, second, 2));
+        CHECK(order() == std::vector{ b.GetHandle(), c.GetHandle(), a.GetHandle() });
+    }
+
+    SECTION("To the top level")
+    {
+        REQUIRE(scene.Move(c, Entity{}, 0));
+        CHECK(scene.GetRoots()[0] == c.GetHandle());
+        CHECK(scene.GetRoots().size() == 3);
+    }
+
+    SECTION("Not into its own descendant, which moves nothing")
+    {
+        const Entity child = scene.CreateEntity("Child", mover);
+
+        CHECK_FALSE(scene.Move(first, child, 0));
+        CHECK(child.GetComponent<RelationshipComponent>().Parent == mover.GetHandle());
+        CHECK(scene.GetSiblingIndex(first) == 0);
+    }
+}

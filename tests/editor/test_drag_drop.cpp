@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include <entt/entt.hpp>
@@ -30,6 +31,11 @@ namespace
         std::function<bool(const T&)> Accepts = [](const T&) { return true; };
         std::vector<std::optional<T>> Drops;
 
+        // The target is a row that takes a drop by where in it it is, which RowDrops has, instead
+        bool Rows = false;
+        bool RowsInto = true;
+        std::vector<std::optional<std::pair<T, drag_drop::RowZone>>> RowDrops;
+
         explicit DragRig(const T& value) : Value(value)
         {
             ImGuiIO& io = ImGui::GetIO();
@@ -50,7 +56,11 @@ namespace
 
             ImGui::SetCursorPos(ImVec2(10.0f, 60.0f));
             ImGui::Button("Target", ImVec2(100.0f, 30.0f));
-            Drops.push_back(drag_drop::Accept<T>("TEST", [this](const T& value) { return Accepts(value); }));
+
+            if (Rows)
+                RowDrops.push_back(drag_drop::AcceptRow<T>("TEST", RowsInto, [this](const T& value) { return Accepts(value); }));
+            else
+                Drops.push_back(drag_drop::Accept<T>("TEST", [this](const T& value) { return Accepts(value); }));
 
             ImGui::End();
             ImGui::EndFrame();
@@ -65,7 +75,7 @@ namespace
         void Release() { ImGui::GetIO().AddMouseButtonEvent(0, false); }
 
         // Holds the source, carries it over the target, and stops short of letting go
-        void DragOverTarget()
+        void DragOverTarget(const ImVec2& target = kTargetCentre)
         {
             MoveMouse(kSourceCentre);
             Frame();
@@ -76,7 +86,7 @@ namespace
             for (int step = 1; step <= 10; ++step)
             {
                 const float t = static_cast<float>(step) / 10.0f;
-                MoveMouse(ImVec2(kSourceCentre.x + (kTargetCentre.x - kSourceCentre.x) * t, kSourceCentre.y + (kTargetCentre.y - kSourceCentre.y) * t));
+                MoveMouse(ImVec2(kSourceCentre.x + (target.x - kSourceCentre.x) * t, kSourceCentre.y + (target.y - kSourceCentre.y) * t));
                 Frame();
             }
         }
@@ -98,6 +108,17 @@ namespace
                     delivered.push_back(*Drops[i]);
             }
             return delivered;
+        }
+
+        [[nodiscard]] std::vector<drag_drop::RowZone> Zones() const
+        {
+            std::vector<drag_drop::RowZone> zones;
+            for (const auto& drop : RowDrops)
+            {
+                if (drop)
+                    zones.push_back(drop->second);
+            }
+            return zones;
         }
     };
 }
@@ -160,4 +181,79 @@ TEST_CASE("Nothing is dropped before the mouse is released", "[editor][drag drop
     rig.Frame();
 
     CHECK(rig.Delivered().empty());
+}
+
+TEST_CASE("A row is dropped before, onto or after by the quarter the mouse is in", "[editor][drag drop]")
+{
+    using drag_drop::RowZone;
+    const crimson::editor::ui::Rect row{ glm::vec2(0.0f, 100.0f), glm::vec2(100.0f, 140.0f) };
+
+    SECTION("A row that takes drops onto it")
+    {
+        CHECK(drag_drop::ZoneAt(row, 100.0f, true) == RowZone::Before);
+        CHECK(drag_drop::ZoneAt(row, 109.0f, true) == RowZone::Before);
+        CHECK(drag_drop::ZoneAt(row, 111.0f, true) == RowZone::Into);
+        CHECK(drag_drop::ZoneAt(row, 120.0f, true) == RowZone::Into);
+        CHECK(drag_drop::ZoneAt(row, 129.0f, true) == RowZone::Into);
+        CHECK(drag_drop::ZoneAt(row, 131.0f, true) == RowZone::After);
+        CHECK(drag_drop::ZoneAt(row, 140.0f, true) == RowZone::After);
+    }
+
+    SECTION("A row that doesn't has halves")
+    {
+        CHECK(drag_drop::ZoneAt(row, 100.0f, false) == RowZone::Before);
+        CHECK(drag_drop::ZoneAt(row, 119.0f, false) == RowZone::Before);
+        CHECK(drag_drop::ZoneAt(row, 121.0f, false) == RowZone::After);
+        CHECK(drag_drop::ZoneAt(row, 140.0f, false) == RowZone::After);
+    }
+}
+
+TEST_CASE("Dropping on a row gives the zone of the row it was dropped in", "[editor][drag drop]")
+{
+    using drag_drop::RowZone;
+
+    DragRig<entt::entity> rig(entt::entity{ 5 });
+    rig.Rows = true;
+
+    SECTION("Near the top")
+    {
+        rig.DragOverTarget(ImVec2(60.0f, 62.0f));
+        rig.Drop();
+
+        CHECK(rig.Zones() == std::vector{ RowZone::Before });
+    }
+
+    SECTION("In the middle")
+    {
+        rig.DragOverTarget();
+        rig.Drop();
+
+        CHECK(rig.Zones() == std::vector{ RowZone::Into });
+    }
+
+    SECTION("Near the bottom")
+    {
+        rig.DragOverTarget(ImVec2(60.0f, 88.0f));
+        rig.Drop();
+
+        CHECK(rig.Zones() == std::vector{ RowZone::After });
+    }
+
+    SECTION("A row that doesn't take drops onto it has no middle")
+    {
+        rig.RowsInto = false;
+        rig.DragOverTarget(ImVec2(60.0f, 70.0f));
+        rig.Drop();
+
+        CHECK(rig.Zones() == std::vector{ RowZone::Before });
+    }
+
+    SECTION("What the predicate refuses isn't dropped")
+    {
+        rig.Accepts = [](const entt::entity&) { return false; };
+        rig.DragOverTarget();
+        rig.Drop();
+
+        CHECK(rig.Zones().empty());
+    }
 }

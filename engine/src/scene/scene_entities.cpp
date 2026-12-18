@@ -68,6 +68,30 @@ namespace crimson
         return true;
     }
 
+    bool SceneEntities::Move(Entity entity, Entity parent, size_t index)
+    {
+        if (!SetParent(entity, parent))
+            return false;
+
+        SetSiblingIndex(entity, index);
+        return true;
+    }
+
+    Entity SceneEntities::FindEntity(EntityID id)
+    {
+        // An unset id would match any entity that has none
+        if (!id)
+            return {};
+
+        for (const auto [handle, name] : m_registry.view<NameComponent>(entt::exclude<InstancedComponent>).each())
+        {
+            if (name.Id == id)
+                return GetEntity(handle);
+        }
+
+        return {};
+    }
+
     Entity SceneEntities::GetEntity(entt::entity handle)
     {
         return { handle, this };

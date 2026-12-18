@@ -11,6 +11,7 @@ set(EDITOR_HEADERS
     include/crimson_editor/editor_paths.hpp
     include/crimson_editor/editor_resources.hpp
     include/crimson_editor/editor_settings.hpp
+    include/crimson_editor/entity_commands.hpp
     include/crimson_editor/file_dialog.hpp
     include/crimson_editor/frame_stats.hpp
     include/crimson_editor/platform.hpp
@@ -57,6 +58,7 @@ set(EDITOR_SOURCES
     src/editor_icons.cpp
     src/editor_paths.cpp
     src/editor_settings.cpp
+    src/entity_commands.cpp
     src/file_dialog.cpp
     src/project_manager_mode.cpp
     src/project_session.cpp

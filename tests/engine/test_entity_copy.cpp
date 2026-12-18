@@ -95,6 +95,22 @@ TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pool
     CHECK(pools() == before);
 }
 
+TEST_CASE_METHOD(Fixture, "Renewing ids gives every entity one of its own, and says which was which", "[entity copy]")
+{
+    const Entity bulb = Source.CreateEntity("Bulb", Lamp);
+    const EntityID lampId = Lamp.GetComponent<NameComponent>().Id;
+    const EntityID bulbId = bulb.GetComponent<NameComponent>().Id;
+
+    const auto renamed = RenewEntityIds(Source.Entities());
+
+    REQUIRE(renamed.size() == 2);
+    CHECK(Lamp.GetComponent<NameComponent>().Id == renamed.at(lampId));
+    CHECK(bulb.GetComponent<NameComponent>().Id == renamed.at(bulbId));
+    CHECK(renamed.at(lampId) != lampId);
+    CHECK(renamed.at(bulbId) != bulbId);
+    CHECK(renamed.at(lampId) != renamed.at(bulbId));
+}
+
 TEST_CASE_METHOD(Fixture, "Overwriting an entity removes the components the source lacks", "[entity copy]")
 {
     const Entity other = Target.CreateEntity("Other");

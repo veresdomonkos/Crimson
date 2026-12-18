@@ -41,6 +41,9 @@ namespace crimson::editor
         void BeginRename(Entity entity);
         void DrawRenameField(Entity entity);
         void DeleteEntity(Entity entity);
+        void CopyToClipboard(Entity entity);
+        void PasteFromClipboard(Entity target, bool asChild);
+        void DuplicateEntity(Entity entity);
     private:
         EditorContext& m_context;
 

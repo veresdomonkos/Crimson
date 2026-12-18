@@ -87,6 +87,8 @@ namespace crimson
     //   WalkReferences, FillIds   on the value's JSON, as FieldInfo has them
     //   ForEachReference          the assets the value refers to
     //   RetargetReferences        points them at other assets, for a value held in memory, and says whether any changed
+    //   RetargetEntities          points the entity ids it holds at other entities, an unset id for none, and says whether
+    //                             any changed
     //   Draw                      as the widgets it needs, and whether it changed. The owner is for what a list's entries
     //                             follow, and the reset value is what the value goes back to.
     //
@@ -164,6 +166,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const bool&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(bool&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(bool&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, bool& value, const HintsFor<T, bool>&, const T&, const bool& reset, const FieldWidgets& widgets)
@@ -183,6 +186,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const int32_t&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(int32_t&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(int32_t&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, int32_t& value, const HintsFor<T, int32_t>& hints, const T&, const int32_t& reset, const FieldWidgets& widgets)
@@ -203,6 +207,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const float&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(float&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(float&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, float& value, const HintsFor<T, float>& hints, const T&, const float& reset, const FieldWidgets& widgets)
@@ -222,6 +227,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const glm::vec3&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(glm::vec3&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(glm::vec3&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, glm::vec3& value, const HintsFor<T, glm::vec3>& hints, const T&, const glm::vec3& reset, const FieldWidgets& widgets)
@@ -241,6 +247,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const std::string&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(std::string&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(std::string&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, std::string& value, const HintsFor<T, std::string>&, const T&, const std::string& reset, const FieldWidgets& widgets)
@@ -261,6 +268,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const Color&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(Color&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(Color&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, Color& value, const HintsFor<T, Color>&, const T&, const Color& reset, const FieldWidgets& widgets)
@@ -281,6 +289,20 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const EntityID&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(EntityID&, const DocumentContext&, const RefRetarget&) { return false; }
+
+        // A set id is given the entity it is retargeted to, which may be none
+        static bool RetargetEntities(EntityID& value, const TypeRegistry&, const EntityRetarget& retarget)
+        {
+            if (!value)
+                return false;
+
+            const EntityID retargeted = retarget(value);
+            if (retargeted == value)
+                return false;
+
+            value = retargeted;
+            return true;
+        }
 
         template <typename T>
         static bool Draw(std::string_view label, EntityID& value, const HintsFor<T, EntityID>&, const T&, const EntityID&, const FieldWidgets& widgets)
@@ -322,6 +344,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const E&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(E&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(E&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, E& value, const HintsFor<T, E>&, const T&, const E& reset, const FieldWidgets& widgets)
@@ -388,6 +411,8 @@ namespace crimson
             value = typed;
             return true;
         }
+
+        static bool RetargetEntities(TypedAssetID<A>&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         // An empty field shows its reset value in its place, as a list's entries show what they use, and a reset empties it
         template <typename T>
@@ -463,6 +488,16 @@ namespace crimson
 
             for (V& value : values)
                 changed = FieldTraits<V>::RetargetReferences(value, context, retarget) || changed;
+
+            return changed;
+        }
+
+        static bool RetargetEntities(std::vector<V>& values, const TypeRegistry& types, const EntityRetarget& retarget)
+        {
+            bool changed = false;
+
+            for (V& value : values)
+                changed = FieldTraits<V>::RetargetEntities(value, types, retarget) || changed;
 
             return changed;
         }
@@ -580,6 +615,16 @@ namespace crimson
             return changed;
         }
 
+        static bool RetargetEntities(std::map<std::string, V>& values, const TypeRegistry& types, const EntityRetarget& retarget)
+        {
+            bool changed = false;
+
+            for (auto& [name, value] : values)
+                changed = FieldTraits<V>::RetargetEntities(value, types, retarget) || changed;
+
+            return changed;
+        }
+
         // The Inspector doesn't draw a map, as what a document's own fields mean is for what knows them
         template <typename T>
         static bool Draw(std::string_view, std::map<std::string, V>&, const HintsFor<T, std::map<std::string, V>>&, const T&, const std::map<std::string, V>&, const FieldWidgets&)
@@ -620,6 +665,8 @@ namespace crimson
         {
             return Map::RetargetReferences(value.Assets, context, retarget);
         }
+
+        static bool RetargetEntities(SubAssetRemap<A>&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, SubAssetRemap<A>& value, const HintsFor<T, SubAssetRemap<A>>&, const T&, const SubAssetRemap<A>&, const FieldWidgets& widgets)

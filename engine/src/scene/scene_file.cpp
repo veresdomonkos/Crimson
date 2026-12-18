@@ -340,4 +340,26 @@ namespace crimson
 
         return changed;
     }
+
+    bool FieldTraits<SceneEntities>::RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
+    {
+        entt::registry& registry = entities.GetRegistry();
+        bool changed = false;
+
+        for (const entt::entity handle : registry.view<NameComponent>(entt::exclude<InstancedComponent>))
+        {
+            const Entity entity = entities.GetEntity(handle);
+
+            for (const TypeRegistration& type : types.Components())
+            {
+                if (void* component = type.Component->Get(entity))
+                {
+                    for (const FieldInfo& field : type.Fields)
+                        changed = field.RetargetEntities(component, types, retarget) || changed;
+                }
+            }
+        }
+
+        return changed;
+    }
 }

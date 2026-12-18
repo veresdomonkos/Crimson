@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <string_view>
 
 #include <glm/vec2.hpp>
@@ -24,6 +25,9 @@ namespace crimson::editor::ui
 
         // Any field, slider or drag is being used
         [[nodiscard]] bool IsEditingItem();
+
+        // A text field has the keyboard
+        [[nodiscard]] bool IsTyping();
         [[nodiscard]] bool IsAnyItemHovered();
 
         // Seconds since the UI started, and since the last frame
@@ -31,6 +35,9 @@ namespace crimson::editor::ui
         [[nodiscard]] float DeltaTime();
 
         void SetClipboard(std::string_view text);
+
+        // Empty if there is none, or it isn't text
+        [[nodiscard]] std::string GetClipboard();
     }
 
     // The item drawn last

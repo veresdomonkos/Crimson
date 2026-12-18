@@ -28,6 +28,7 @@ add_executable(CrimsonTests
     engine/test_scene.cpp
     engine/test_scene_camera.cpp
     engine/test_scene_files.cpp
+    engine/test_scene_fragment.cpp
     engine/test_scene_instances.cpp
     engine/test_sub_assets.cpp
     engine/test_scene_renderer.cpp
@@ -44,6 +45,7 @@ add_executable(CrimsonTests
     editor/test_component_fields.cpp
     editor/test_drag_drop.cpp
     editor/test_edit_history.cpp
+    editor/test_entity_commands.cpp
     editor/test_editor_theme.cpp
     editor/test_imgui_platform.cpp
     editor/test_linear_color.cpp

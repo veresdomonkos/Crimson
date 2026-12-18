@@ -39,6 +39,13 @@ namespace crimson
         // Where it is among its siblings
         [[nodiscard]] size_t GetSiblingIndex(Entity entity);
 
+        // SetParent, and then at the index among the new parent's children, counted without the entity itself. Returns
+        // false, and moves nothing, where SetParent does.
+        bool Move(Entity entity, Entity parent, size_t index);
+
+        // The entity with that id, not counting those that came from an instance, whose ids are their scene's. Invalid if there is none.
+        [[nodiscard]] Entity FindEntity(EntityID id);
+
         [[nodiscard]] Entity GetEntity(entt::entity handle);
         [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_roots; }
 
