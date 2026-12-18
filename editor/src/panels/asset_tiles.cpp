@@ -22,14 +22,28 @@ namespace crimson::editor
         return slash == std::string::npos ? path : path.substr(slash + 1);
     }
 
+    std::string AssetSourcePath(const AssetInfo& info)
+    {
+        // The path of a sub-asset is its source's, then '#' and its name, and either may hold a '#' of its own
+        if (!info.IsSubAsset() || info.Path.size() <= info.SubName.size())
+            return info.Path;
+
+        return info.Path.substr(0, info.Path.size() - info.SubName.size() - 1);
+    }
+
+    std::string AssetSourceName(const AssetInfo& info)
+    {
+        return info.IsSubAsset() ? AssetFileName(AssetSourcePath(info)) : std::string{};
+    }
+
+    std::string AssetTooltip(const AssetInfo& info)
+    {
+        return info.IsSubAsset() ? info.SubName + " (" + AssetSourcePath(info) + ")" : info.Path;
+    }
+
     std::string AssetDisplayName(const AssetInfo& info)
     {
-        if (!info.IsSubAsset())
-            return AssetFileName(info.Path);
-
-        // The path of a sub-asset is its source's, then '#' and its name
-        const std::string source = info.Path.substr(0, info.Path.rfind('#'));
-        return AssetFileName(source) + " \xE2\x80\xBA " + info.SubName;
+        return info.IsSubAsset() ? info.SubName : AssetFileName(info.Path);
     }
 
     namespace asset_tiles

@@ -105,9 +105,6 @@ namespace crimson::editor
 
     bool ProjectSession::Commit()
     {
-        // First, as the scene was changed without its edits, and a step must not take that as an edit
-        FollowRetargeted();
-
         // What is unsaved and has no position yet was as saved where it is now, before the edit that this step holds
         for (const AssetID id : m_runtime.Assets().Unsaved())
             m_savedAt.try_emplace(id, m_history.Position());
@@ -121,29 +118,8 @@ namespace crimson::editor
         return committed;
     }
 
-    void ProjectSession::FollowRetargeted()
-    {
-        const std::unordered_map<AssetID, AssetID> retargeted = m_runtime.Assets().TakeRetargeted();
-        if (retargeted.empty())
-            return;
-
-        const RefRetarget retarget = [&retargeted](AssetID id)
-        {
-            const auto found = retargeted.find(id);
-            return found != retargeted.end() ? found->second : id;
-        };
-
-        m_history.RetargetReferences(retarget);
-
-        // What is shown in the Inspector is what replaced it
-        if (const AssetID shown = retarget(m_selectedAsset); shown != m_selectedAsset)
-            SelectAsset(shown);
-    }
-
     void ProjectSession::Update(float deltaTime)
     {
-        FollowRetargeted();
-
         if (m_runtime.Assets().Database().Version() != m_seenAssetsVersion)
         {
             ReadProjectSettings();

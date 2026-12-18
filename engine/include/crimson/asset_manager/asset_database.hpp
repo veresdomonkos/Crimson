@@ -80,8 +80,7 @@ namespace crimson
         [[nodiscard]] const AssetInfo* GetInfo(AssetID id) const;
         [[nodiscard]] AssetID FindId(std::string_view path) const; // an engine asset's old path finds it under its new one
 
-        // The id an engine asset that was renamed has now, for one that was saved with its old id, and the asset that replaces
-        // an output of an import, like the file a sub-asset was extracted into. Any other id stays.
+        // The id an engine asset that was renamed has now, for one that was saved with its old id. Any other id stays.
         [[nodiscard]] AssetID Redirect(AssetID id) const;
         [[nodiscard]] std::vector<const AssetInfo*> List(AssetType type) const; // sorted by path
         [[nodiscard]] std::vector<const AssetInfo*> ListAll() const; // sorted by path
@@ -134,41 +133,32 @@ namespace crimson
 
         bool WriteFile(AssetID id, std::string_view contents);
 
-        // Stores the settings in the asset's meta file, and with them what replaces its outputs
+        // Stores the settings in the asset's meta file, and with them what its outputs hand out
         bool SetSettings(AssetID id, nlohmann::json settings);
 
-        // An output of a source that settings replaced with an asset, as what was there and what replaces it now
-        struct ReplacedOutput
-        {
-            AssetID Id;       // of the sub-asset it was
-            std::string Path; // of the sub-asset it was, which files may still name
-            AssetID By;       // what replaces it
-        };
-
-        // The outputs that SetSettings replaced since this was last called, for what holds a reference to them to be pointed at
-        // what replaced them. Only a change of the settings makes one: a scan or an import makes the same ones again.
-        [[nodiscard]] std::vector<ReplacedOutput> TakeReplaced() { return std::exchange(m_replaced, {}); }
-
-        // What the source's import made besides its asset, by name, which its meta keeps. Each output is known by an id that
-        // comes from the source's and its name, so it is the same for every import: a sub-asset, part of the source, unless
-        // the source's import settings replace it with another asset, which the id then finds. The outputs that went are
-        // missing references.
+        // What the source's import made besides its asset, by name, which its meta keeps. Each output is a sub-asset, part of
+        // the source, known by an id that comes from the source's and its name, so it is the same for every import. The
+        // outputs that went are missing references.
         bool SetOutputs(AssetID source, std::vector<ImportedOutput> outputs);
 
-        // What the source's last import made besides its asset, replaced or not, and nothing for anything else
+        // What the source's last import made besides its asset, and nothing for anything else
         [[nodiscard]] std::span<const ImportedOutput> OutputsOf(AssetID source) const;
 
-        // What the source's output of that name is: the asset that replaces it, else its sub-asset, and none if the source
-        // made no output of that name
+        // What the source's settings hand out in place of its output of that name: nothing if there is no row for it, as the
+        // sub-asset itself is what it hands out then, and else the row's asset, which is empty for none
+        [[nodiscard]] std::optional<AssetID> Replacement(AssetID source, std::string_view name) const;
+
+        // What the source hands out for its output of that name: the row's asset or none if the settings have one, else the
+        // sub-asset. Empty too if the source made no output of that name.
         [[nodiscard]] AssetID Output(AssetID source, std::string_view name) const;
 
         // The id the source's output of that name gets once its import has made it, for what an import makes to refer to its
-        // own outputs, which aren't known before it is done. It says nothing of whether there is one, or whether the settings
-        // replace it (Output does).
+        // own outputs, which aren't known before it is done. It says nothing of whether there is one, or what the settings
+        // hand out for it (Output does).
         template <typename T>
         [[nodiscard]] TypedAssetID<T> PlannedOutput(AssetID source, std::string_view name) const { return TypedAssetID<T>(AssetID::FromName(source, name)); }
 
-        // The sub-assets of the source, which are its outputs that aren't replaced, in the order it made them
+        // The sub-assets of the source, which are its outputs, in the order it made them
         [[nodiscard]] std::vector<const AssetInfo*> SubAssetsOf(AssetID source) const;
     private:
         // What is known about every asset
@@ -193,8 +183,8 @@ namespace crimson
         AssetID RegisterFile(const std::filesystem::path& file, std::unordered_set<AssetID>& seen); // the new id it gave, if any
         void WriteMeta(const AssetInfo& info) const;
 
-        // The records of the source's sub-assets and the ids its import settings redirect, made again from its outputs and
-        // settings, after the ones of the outputs it had before are taken away
+        // The records of the source's sub-assets, made again from its outputs, after the ones of the outputs it had before
+        // are taken away
         void RebuildOutputs(const AssetInfo& source, std::span<const ImportedOutput> before);
         void EraseOutputs(AssetID source, std::span<const ImportedOutput> outputs);
 
@@ -209,8 +199,6 @@ namespace crimson
         std::unordered_map<std::string, AssetID> m_idsByPath;
         std::unordered_map<std::string, AssetID> m_renamedPaths; // an engine asset's old path to its id
         std::unordered_map<AssetID, AssetID> m_renamedIds; // the id made from an engine asset's old path to its id
-        std::unordered_map<AssetID, AssetID> m_redirects; // the id of an output that the source's settings replace to what replaces it
-        std::vector<ReplacedOutput> m_replaced;
         mutable std::unordered_map<AssetID, MissingAssetRef> m_missing;
 
         uint64_t m_version = 0;

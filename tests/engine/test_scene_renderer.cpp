@@ -595,11 +595,11 @@ TEST_CASE("An empty slot draws the default, even with a material of the mesh for
         entity.GetComponent<MeshRendererComponent>().MaterialAssets = { paint };
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(paint) });
 
-        // Extracted and deleted, it is a material that isn't there
+        // Extracted, and the file deleted, it is still the sub-asset that is drawn, as that stays as it is
         const AssetID extracted = fixture.Assets.Extract(paint, "paint.mat");
         REQUIRE(extracted);
         REQUIRE(fixture.Assets.Delete(extracted));
-        CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(engine_materials::Missing(fixture.Assets.Database())) });
+        CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(paint) });
     }
 
     SECTION("Any other chosen material stays chosen")

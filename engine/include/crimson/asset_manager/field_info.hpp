@@ -20,9 +20,6 @@ namespace crimson
     // slot, empty if the field has no more than one place for it). Returns whether it changed the reference.
     using RefVisitor = std::function<bool(nlohmann::ordered_json& ref, AssetType expected, std::string_view place)>;
 
-    // Gives the asset a reference should refer to from now on, which is the one it is given when that stays as it is
-    using RefRetarget = std::function<AssetID(AssetID)>;
-
     // Gives the entity a reference should refer to from now on. An unset id clears the reference.
     using EntityRetarget = std::function<EntityID(EntityID)>;
 
@@ -74,10 +71,6 @@ namespace crimson
 
         // The assets the object's value refers to
         std::function<void(const void* object, const DocumentContext& context, const std::function<void(AssetID)>& visit)> ForEachReference;
-
-        // Points the references the object's value holds at what retarget gives for each. Returns whether any changed. The
-        // twin of ForEachReference, for what is held in memory when the asset it refers to is replaced.
-        std::function<bool(void* object, const DocumentContext& context, const RefRetarget& retarget)> RetargetReferences;
 
         // Points the entity ids the object's value holds at what retarget gives for each, an unset id for no entity. Returns
         // whether any changed. The types are for the entities of a scene, whose components it goes through.

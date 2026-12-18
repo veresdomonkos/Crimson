@@ -485,7 +485,7 @@ TEST_CASE("A mesh of a model that is assigned by hand has its slots filled from 
     CHECK(thing.GetComponent<MeshRendererComponent>().MaterialAssets == std::vector{ project.Output<Material>("B"), project.Output<Material>("A") });
 }
 
-TEST_CASE("What replaces an output of a model is what the scene uses and loads", "[gltf]")
+TEST_CASE("What a row hands out for an output of a model is what the scene uses and loads, and none is nothing", "[gltf]")
 {
     TempFolder temp;
 
@@ -523,7 +523,25 @@ TEST_CASE("What replaces an output of a model is what the scene uses and loads",
 
         CHECK(Of<MeshRendererComponent>(renamed, "Child").MaterialAssets == std::vector{ own });
         CHECK(project.Assets.Find(own));
-        CHECK(project.Assets.Database().SubAssetsOf(project.Source).size() == 2);
+
+        // The material the model made stays, listed and loaded
+        CHECK(project.Assets.Database().SubAssetsOf(project.Source).size() == 3);
+        CHECK(project.Assets.Find(project.Assets.Database().PlannedOutput<Material>(project.Source, "Paint")));
+    }
+
+    SECTION("A material that is none leaves the slot empty")
+    {
+        GltfImporter settings;
+        settings.Materials.Assets["Paint"] = {};
+        REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
+
+        REQUIRE(project.Assets.Load(project.Source));
+        const Scene& renamed = *project.Assets.Find(project.Source);
+
+        CHECK(Of<MeshRendererComponent>(renamed, "Child").MaterialAssets == std::vector{ MaterialID{} });
+        CHECK_FALSE(project.Output<Material>("Paint"));
+        CHECK(project.Assets.Database().SubAssetsOf(project.Source).size() == 3);
+        CHECK(project.Assets.Find(project.Assets.Database().PlannedOutput<Material>(project.Source, "Paint")));
     }
 
     SECTION("A texture")
@@ -535,6 +553,18 @@ TEST_CASE("What replaces an output of a model is what the scene uses and loads",
         REQUIRE(project.Assets.Load(project.Source));
         CHECK(project.Assets.Get(project.Output<Material>("Paint")).Textures.at("ColorMap") == AssetID(ownTexture));
         CHECK(project.Assets.Find(ownTexture));
+    }
+
+    SECTION("A texture that is none leaves its slot out")
+    {
+        GltfImporter settings;
+        settings.Textures.Assets["Albedo"] = {};
+        REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
+
+        REQUIRE(project.Assets.Load(project.Source));
+        CHECK_FALSE(project.Assets.Get(project.Output<Material>("Paint")).Textures.contains("ColorMap"));
+        CHECK(project.Assets.Database().SubAssetsOf(project.Source).size() == 3);
+        CHECK(project.Assets.Find(project.Assets.Database().PlannedOutput<Texture>(project.Source, "Albedo")));
     }
 
     SECTION("A mesh")
@@ -550,6 +580,19 @@ TEST_CASE("What replaces an output of a model is what the scene uses and loads",
         CHECK(project.Assets.Find(ownMesh));
     }
 
+    SECTION("A mesh that is none gives a renderer with no mesh")
+    {
+        GltfImporter settings;
+        settings.Meshes.Assets["tri"] = {};
+        REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
+
+        REQUIRE(project.Assets.Load(project.Source));
+        const Scene& renamed = *project.Assets.Find(project.Source);
+
+        CHECK_FALSE(Of<MeshRendererComponent>(renamed, "Child").MeshAsset);
+        CHECK(project.Assets.Database().SubAssetsOf(project.Source).size() == 3);
+        CHECK(project.Assets.Find(project.Assets.Database().PlannedOutput<Mesh>(project.Source, "tri")));
+    }
 }
 
 TEST_CASE("A material's shader follows the extras the exporter wrote", "[gltf]")

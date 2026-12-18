@@ -110,21 +110,28 @@ TEST_CASE_METHOD(ModelProject, "Searching finds a sub-asset by its name, after i
     CHECK(Names(found) == std::vector<std::string>{ "model.obj", "wood" });
 }
 
-TEST_CASE_METHOD(ModelProject, "An extracted sub-asset is a file next to its source, and leaves the fold-out", "[asset browser]")
+TEST_CASE_METHOD(ModelProject, "An extracted sub-asset is a copy in a file next to its source, and stays in the fold-out", "[asset browser]")
 {
     const AssetID stone = AssetID::FromName(Mesh, "stone");
     const std::string path = crimson::editor::asset_tiles::ExtractPath(Assets.Database(), Assets.Types(), stone, "Stone");
     CHECK(path == "model/Stone.mat");
 
-    REQUIRE(Assets.Extract(stone, path));
-    CHECK(std::filesystem::exists(Temp.Path() / "model/Stone.mat"));
-    CHECK(Names(ModelTiles({ Mesh })) == std::vector<std::string>{ "model.obj", "wood" });
+    CHECK_FALSE(Assets.Database().Replacement(Mesh, "stone"));
 
-    // With every one extracted, there is nothing to fold out
+    const AssetID made = Assets.Extract(stone, path);
+    REQUIRE(made);
+    CHECK(std::filesystem::exists(Temp.Path() / "model/Stone.mat"));
+
+    // The row is what Extract All looks at to leave it be
+    CHECK(Assets.Database().Replacement(Mesh, "stone") == made);
+    CHECK_FALSE(Assets.Database().Replacement(Mesh, "wood"));
+    CHECK(Names(ModelTiles({ Mesh })) == std::vector<std::string>{ "model.obj", "stone", "wood" });
+
+    // With every one extracted, the model keeps its sub-assets
     REQUIRE(Assets.Extract(AssetID::FromName(Mesh, "wood"), "model/Wood.mat"));
     const std::vector<Tile> tiles = ModelTiles({ Mesh });
-    CHECK_FALSE(tiles[0].Foldable);
-    CHECK(Names(tiles) == std::vector<std::string>{ "model.obj" });
+    CHECK(tiles[0].Foldable);
+    CHECK(Names(tiles) == std::vector<std::string>{ "model.obj", "stone", "wood" });
 }
 
 TEST_CASE_METHOD(ModelProject, "Extract All names each file after its material, and numbers one that is taken", "[asset browser]")
@@ -165,14 +172,50 @@ TEST_CASE_METHOD(ModelProject, "Extract All names each file after its material, 
         CHECK(pathsOf(ExtractPaths(Assets.Database(), Assets.Types(), ids)) == std::vector<std::string>{ "model/wood.mat" });
     }
 
-    SECTION("What it makes can be extracted in one call, and leaves nothing to fold out")
+    SECTION("What it makes can be extracted in one call, and the sub-assets stay")
     {
         const std::vector<AssetID> made = Assets.Extract(ExtractPaths(Assets.Database(), Assets.Types(), both));
 
         REQUIRE(made.size() == 2);
         CHECK((made[0] && made[1]));
         CHECK(std::filesystem::exists(Temp.Path() / "model/stone.mat"));
-        CHECK(Names(ModelTiles({ Mesh })) == std::vector<std::string>{ "model.obj" });
+        CHECK(Names(ModelTiles({ Mesh })) == std::vector<std::string>{ "model.obj", "stone", "wood" });
+        CHECK(Assets.Database().Replacement(Mesh, "stone") == made[0]);
+        CHECK(Assets.Database().Replacement(Mesh, "wood") == made[1]);
+    }
+}
+
+TEST_CASE_METHOD(ModelProject, "A sub-asset is named by its own name, with its source apart", "[asset browser]")
+{
+    using crimson::editor::AssetDisplayName;
+    using crimson::editor::AssetSourceName;
+    using crimson::editor::AssetSourcePath;
+    using crimson::editor::AssetTooltip;
+
+    const AssetInfo* stone = Assets.Database().GetInfo(AssetID::FromName(Mesh, "stone"));
+    const AssetInfo* model = Assets.Database().GetInfo(Mesh);
+    REQUIRE(stone);
+    REQUIRE(model);
+
+    CHECK(AssetDisplayName(*stone) == "stone");
+    CHECK(AssetSourceName(*stone) == "model.obj");
+    CHECK(AssetDisplayName(*model) == "model.obj");
+    CHECK(AssetSourceName(*model).empty());
+
+    CHECK(AssetTooltip(*stone) == "stone (model/model.obj)");
+    CHECK(AssetTooltip(*model) == "model/model.obj");
+
+    SECTION("A '#' in a name or a file name stays part of it")
+    {
+        const AssetID car = AssetID::Generate();
+        const AssetInfo paint{ .Id = AssetID::FromName(car, "Paint#2"), .Type = AssetType::Of<Material>(), .Path = "models/car#1.glb#Paint#2", .Source = car, .SubName = "Paint#2" };
+        const AssetInfo brick{ .Id = AssetID::Generate(), .Type = AssetType::Of<Material>(), .Path = "materials/brick#2.mat" };
+
+        CHECK(AssetSourcePath(paint) == "models/car#1.glb");
+        CHECK(AssetSourceName(paint) == "car#1.glb");
+        CHECK(AssetTooltip(paint) == "Paint#2 (models/car#1.glb)");
+        CHECK(AssetSourcePath(brick) == "materials/brick#2.mat");
+        CHECK(AssetTooltip(brick) == "materials/brick#2.mat");
     }
 }
 
@@ -203,7 +246,7 @@ TEST_CASE("Extract All gives names that are all different, taken by a file or by
     const std::vector<AssetID> made = assets.Extract(extractions);
     REQUIRE(made.size() == 2);
     CHECK((made[0] && made[1]));
-    CHECK(assets.Database().SubAssetsOf(mesh).empty());
+    CHECK(assets.Database().SubAssetsOf(mesh).size() == 2);
 }
 
 TEST_CASE("The new asset menu has every type that can be made new, in the order they were registered", "[asset browser]")

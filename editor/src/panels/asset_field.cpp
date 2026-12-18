@@ -19,10 +19,27 @@ namespace crimson::editor
     std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetType type, AssetID within)
     {
         if (const AssetInfo* info = assets.GetInfo(id))
-            return within && info->Source == within ? info->SubName : AssetDisplayName(*info);
+        {
+            // Among its source's own fields the sub-asset that is the source's own import is said to be so
+            if (within && info->Source == within)
+                return info->SubName + " (imported)";
+
+            return AssetDisplayName(*info);
+        }
 
         if (const MissingAssetRef* missing = assets.GetMissing(id))
-            return "Missing: " + (missing->Path.empty() ? id.ToString() : missing->Path);
+        {
+            if (missing->Path.empty())
+                return "Missing: " + id.ToString();
+
+            // A sub-asset's path is its source's, then '#' and its name. Only the path is kept, so a name with a '#'
+            // reads right and a source file with one doesn't.
+            const size_t hash = missing->Path.find('#');
+            if (hash == std::string::npos)
+                return "Missing: " + missing->Path;
+
+            return "Missing: " + missing->Path.substr(hash + 1) + " (" + missing->Path.substr(0, hash) + ")";
+        }
 
         return id ? "Missing" : "None (" + std::string(assets.Types().NameOf(type)) + ")";
     }
@@ -63,9 +80,9 @@ namespace crimson::editor
             if (missing)
                 ui::Tooltip("The file isn't there. The reference is kept, and works again once it is back.", ui::TooltipDelay::None);
             else if (showsFallback)
-                ui::Tooltip("Empty, so it uses " + (info ? info->Path : std::string("nothing")), ui::TooltipDelay::None);
+                ui::Tooltip("Empty, so it uses " + (info ? AssetTooltip(*info) : std::string("nothing")), ui::TooltipDelay::None);
             else if (info)
-                ui::Tooltip(info->Path, ui::TooltipDelay::None);
+                ui::Tooltip(AssetTooltip(*info), ui::TooltipDelay::None);
         }
 
         ui::Painter painter;
@@ -123,7 +140,12 @@ namespace crimson::editor
 
         {
             const ui::ClipScope clip(ui::Rect{ frame.Min, glm::vec2(nameRight, frame.Max.y) });
-            painter.Text(glm::vec2(frame.Min.x + height, frame.Min.y + ui::FramePadding().y), textColor, text);
+            const glm::vec2 textPosition(frame.Min.x + height, frame.Min.y + ui::FramePadding().y);
+            painter.Text(textPosition, textColor, text);
+
+            // Where a sub-asset is from, unless the field is among its source's own
+            if (info && info->IsSubAsset() && !(options.Within && info->Source == options.Within))
+                painter.Text(textPosition + glm::vec2(ui::TextSize(text).x + ui::InnerSpacing().x, 0.0f), ui::theme::TextMuted, AssetSourceName(*info));
         }
 
         if (!options.ReadOnly)

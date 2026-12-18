@@ -24,13 +24,6 @@ namespace crimson::editor
         return ids;
     }
 
-    // The references the entity's copy holds, which are as the scene's were when it was taken
-    static void RetargetState(std::optional<EntityState>& state, const DocumentContext& context, const RefRetarget& retarget)
-    {
-        if (state)
-            FieldTraits<SceneEntities>::RetargetReferences(state->Snapshot, context, retarget);
-    }
-
     SceneEdits::SceneEdits(AssetManager& assets) : m_assets(assets)
     {
     }
@@ -156,14 +149,6 @@ namespace crimson::editor
             m_edits.MarkScene();
         }
 
-        void RetargetReferences(const RefRetarget& retarget) override
-        {
-            for (EntityChange& change : m_entities)
-            {
-                RetargetState(change.Before, m_edits.m_assets.Context(), retarget);
-                RetargetState(change.After, m_edits.m_assets.Context(), retarget);
-            }
-        }
     private:
         SceneEdits& m_edits;
         std::vector<EntityChange> m_entities; // in the order they were recorded
@@ -201,12 +186,6 @@ namespace crimson::editor
             changes.push_back(std::make_unique<Change>(*this, std::move(entities), std::move(settings), m_selected));
             MarkScene();
         }
-    }
-
-    void SceneEdits::RetargetReferences(const RefRetarget& retarget)
-    {
-        for (Pending& pending : m_pending)
-            RetargetState(pending.Before, m_assets.Context(), retarget);
     }
 
     void SceneEdits::Apply(EntityID id, std::optional<EntityState>& state)

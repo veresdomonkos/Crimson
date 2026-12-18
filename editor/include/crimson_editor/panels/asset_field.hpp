@@ -7,8 +7,9 @@
 
 namespace crimson::editor
 {
-    // What a field shows for an asset: "wood.mat", "None (Texture)", or "Missing: textures/a.png" for one that isn't there.
-    // A sub-asset of within is just its own name, as among its source's own fields the source goes without saying.
+    // What a field shows for an asset: "wood.mat", "None (Texture)", or "Missing: textures/a.png" for one that isn't there,
+    // and "Missing: Stone (model.glb)" for a sub-asset. A sub-asset is called by its own name, and as "Stone (imported)"
+    // among the fields of its source, where the source goes without saying.
     [[nodiscard]] std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetType type, AssetID within = {});
 
     // What an asset field can be asked for besides its value
@@ -21,10 +22,11 @@ namespace crimson::editor
         AssetID Within;
     };
 
-    // An object field: the asset's icon or thumbnail, its name, and a button that opens the picker. Assets of the type can
-    // be dropped on it, and clicking the name shows the asset in the Assets panel. Returns true when another was picked
-    // or dropped, even the one that an empty field shows. The picker's choice arrives on the frame after it was made, when the
-    // field takes it. whenEmpty is what an empty field uses, which it shows as it would a chosen one.
+    // An object field: the asset's icon or thumbnail, its name, then in muted text the source of a sub-asset, and a button
+    // that opens the picker. Assets of the type can be dropped on it, and clicking the name shows the asset in the Assets
+    // panel. Returns true when another was picked or dropped, even the one that an empty field shows. The picker's choice
+    // arrives on the frame after it was made, when the field takes it. whenEmpty is what an empty field uses, which it shows
+    // as it would a chosen one.
     bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty = {}, AssetFieldOptions options = {});
 
     // The same, for when the type is known when compiling

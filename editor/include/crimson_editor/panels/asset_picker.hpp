@@ -27,14 +27,16 @@ namespace crimson::editor
     {
         AssetID Id; // empty for None
         std::string Name;
-        std::string Path;
+        std::string Tooltip; // what hovering it shows (AssetTooltip), empty for None
         bool Engine = false;
+        std::string Source; // the file name of the model a sub-asset is part of, empty for any other
     };
 
     namespace asset_picker
     {
         // What the picker lists: None first, then the project's assets, then the engine's, each by name without regard to
-        // case. Internal ones are left out, and the search matches the file name, also without regard to case.
+        // case, then by source. Internal ones are left out, and the search matches the name or the source, also without regard to
+        // case.
         [[nodiscard]] std::vector<PickerEntry> Entries(std::span<const AssetInfo* const> assets, std::string_view search);
 
         // The index after moving by dx and dy in a grid of that many columns (1 for a list), kept within the entries.

@@ -18,9 +18,6 @@ namespace crimson::editor
         virtual void Undo() = 0;
         virtual void Redo() = 0;
 
-        // Points the assets the change refers to at other ones, when what it refers to was replaced and undoing it would bring
-        // back a reference to what is gone. Nothing for one that refers to no assets.
-        virtual void RetargetReferences(const RefRetarget& retarget) { (void)retarget; }
     };
 
     // Something editable that takes part in the history, like the scene or the assets. It records what it is about to
@@ -35,9 +32,6 @@ namespace crimson::editor
 
         // Forgets what was recorded since the last call
         virtual void Discard() = 0;
-
-        // The same for what it has recorded and not handed over yet
-        virtual void RetargetReferences(const RefRetarget& retarget) { (void)retarget; }
     };
 
     // Undo and redo for everything the sources hold. One step is what the sources changed between two commits, and
@@ -66,11 +60,6 @@ namespace crimson::editor
         // position is never given twice, so a step that was cut off with the rest of what could be redone never matches.
         // What was saved at a position is as saved again when undo or redo comes back to it.
         [[nodiscard]] uint64_t Position() const { return m_done > 0 ? m_steps[m_done - 1].Id : m_baseId; }
-
-        // Points the references of every step, and of what the sources recorded, at other assets when they replaced the ones
-        // referred to, as when a sub-asset was extracted to a file. Undoing goes back to the references then, so they would
-        // be to what is gone.
-        void RetargetReferences(const RefRetarget& retarget);
 
         // Forgets every step and what the sources recorded, like when another scene is opened
         void Clear();

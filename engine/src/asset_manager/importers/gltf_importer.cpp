@@ -164,12 +164,12 @@ namespace crimson
             return data;
         }
 
-        // The id an output of the import has: what the settings replace it with, or what it is called otherwise. What is
-        // referenced is the one that is loaded, which only the sub-asset or its replacement is.
+        // The id the model hands out for an output: what its row has, which is empty for none, or the sub-asset it is called
+        // otherwise
         template <typename A>
         TypedAssetID<A> OutputId(const SubAssetRemap<A>& remap, const AssetDatabase& database, AssetID source, const std::string& name)
         {
-            if (const auto found = remap.Assets.find(name); found != remap.Assets.end() && found->second)
+            if (const auto found = remap.Assets.find(name); found != remap.Assets.end())
                 return found->second;
 
             return database.PlannedOutput<A>(source, name);
@@ -719,9 +719,9 @@ namespace crimson
                 const EmbeddedImage& embedded = images[cgltf_image_index(&data, image)];
                 const std::string& output = slot.Color ? embedded.ColorName : embedded.DataName;
 
-                // A replacement is there whatever the image does
-                if (const auto replaced = Textures.Assets.find(output); replaced != Textures.Assets.end() && replaced->second)
-                    return replaced->second;
+                // A row is there whatever the image does
+                if (const auto row = Textures.Assets.find(output); row != Textures.Assets.end())
+                    return row->second;
 
                 return embedded.Decoded ? OutputId(Textures, database, id, output) : TextureID{};
             }

@@ -33,9 +33,9 @@ namespace crimson
             return entries;
         }
 
-        // Gives each slot of a newly assigned mesh the material its import made for it, replacing what was picked. A slot
-        // whose material is gone stays empty. With no mesh, or one that doesn't load, the list is left as it is, so a
-        // mistaken clear loses nothing.
+        // Gives each slot of a newly assigned mesh the material its model hands out for it, replacing what was picked. A
+        // slot whose material is none, or is gone, stays empty. With no mesh, or one that doesn't load, the list is left as
+        // it is, so a mistaken clear loses nothing.
         void MeshDefaults(MeshRendererComponent& renderer, const AssetManager& assets)
         {
             const Mesh* mesh = assets.Find(renderer.MeshAsset);
@@ -50,7 +50,7 @@ namespace crimson
 
             for (size_t slot = 0; slot < mesh->MaterialSlots.size(); ++slot)
             {
-                // What the import made for the slot, or the file it was extracted into. One that was deleted isn't there to use.
+                // What the model hands out for the slot: its sub-asset, or what its row says, which is none for an empty one
                 const AssetID output = assets.Database().Output(owner, mesh->MaterialSlots[slot]);
                 if (assets.Database().GetInfo(output))
                     renderer.MaterialAssets[slot] = assets.Database().As<Material>(output);

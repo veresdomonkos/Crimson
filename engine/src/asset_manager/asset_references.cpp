@@ -213,7 +213,7 @@ namespace crimson
 
         nlohmann::ordered_json Write(const AssetDatabase& assets, AssetID id)
         {
-            // What replaced it, as reading follows it too, so a reference held while its asset was replaced isn't lost
+            // What a renamed engine asset is now, as reading follows it too, so a reference held under its old id isn't lost
             id = assets.Redirect(id);
 
             if (const AssetInfo* info = assets.GetInfo(id))

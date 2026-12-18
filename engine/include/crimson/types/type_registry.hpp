@@ -103,11 +103,11 @@ namespace crimson
         // The key of the settings field the rows are in
         std::string Field;
 
-        // The outputs the settings, as the meta has them, replace, by the ids written there. Nothing is looked up, as the
-        // database reads them before it knows the assets.
+        // The outputs the settings, as the meta has them, hand out something else for, by the ids written there, which are
+        // empty for none. Nothing is looked up, as the database reads them before it knows the assets.
         std::function<std::vector<std::pair<std::string, AssetID>>(const nlohmann::json& settings)> Remapped;
 
-        // Replaces the output of that name with the asset, in the settings
+        // Sets the output of that name to hand out the asset, in the settings
         std::function<void(void* settings, const std::string& name, AssetID asset, const AssetDatabase& assets)> Remap;
     };
 
@@ -133,8 +133,8 @@ namespace crimson
         // Keeps the settings of each source it imported
         std::function<std::unique_ptr<IAssetStore>()> MakeStore;
 
-        // The settings without the rows that replace sub-assets. The manager applies those after the import, so they don't
-        // change what it makes, which a cache of it can then be found without them.
+        // The settings without the rows of sub-assets. What an importer caches doesn't depend on them, as they only say what
+        // the model hands out, so a cache of it can be found without them.
         [[nodiscard]] nlohmann::json CachedSettings(const nlohmann::json& settings) const
         {
             nlohmann::json kept = settings;

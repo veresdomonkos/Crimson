@@ -1341,7 +1341,7 @@ namespace
     };
 }
 
-TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses points the scene and its undo steps at the file", "[project session]")
+TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses leaves the scene and its undo steps on the sub-asset", "[project session]")
 {
     REQUIRE(Session().GetSceneAsset() == Model);
     REQUIRE(Plain);
@@ -1359,15 +1359,17 @@ TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses points the sc
     REQUIRE(extracted);
     Session().Update(0.0f);
 
-    // At once, with no reload
-    CHECK(UsedMaterial() == extracted);
+    // The sub-asset is still there, and the scene still uses it
+    CHECK(Assets().Database().GetInfo(Plain));
+    CHECK(UsedMaterial() == Plain);
 
-    SECTION("Undoing the step brings back the entity with the file, not the sub-asset that is gone")
+    SECTION("Undoing the step brings back the entity with the sub-asset it had")
     {
         Session().Undo();
 
         CHECK(Crate().GetComponent<TransformComponent>().Position.x == 0.0f);
-        CHECK(UsedMaterial() == extracted);
+        CHECK(UsedMaterial() == Plain);
+        CHECK(Assets().Database().GetInfo(UsedMaterial()));
 
         // The extraction wasn't a step of its own
         CHECK_FALSE(Session().GetHistory().CanUndo());
@@ -1375,7 +1377,7 @@ TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses points the sc
         Session().Redo();
 
         CHECK(Crate().GetComponent<TransformComponent>().Position.x == 1.0f);
-        CHECK(UsedMaterial() == extracted);
+        CHECK(UsedMaterial() == Plain);
     }
 }
 
@@ -1392,12 +1394,12 @@ TEST_CASE_METHOD(ModelScene, "Extracting what was recorded and not made a step y
     Session().MarkEdited();
     Session().Update(0.0f);
 
-    CHECK(UsedMaterial() == extracted);
+    CHECK(UsedMaterial() == Plain);
     CHECK_FALSE(Session().GetHistory().CanUndo());
     CHECK_FALSE(Session().IsSceneChanged());
 }
 
-TEST_CASE_METHOD(ModelScene, "The sub-asset that is selected is the file once it is extracted", "[project session]")
+TEST_CASE_METHOD(ModelScene, "The sub-asset that is selected stays selected once it is extracted", "[project session]")
 {
     Session().SelectAsset(Plain);
     REQUIRE(Session().GetSelectedAsset() == Plain);
@@ -1406,10 +1408,11 @@ TEST_CASE_METHOD(ModelScene, "The sub-asset that is selected is the file once it
     REQUIRE(extracted);
     Session().Update(0.0f);
 
-    CHECK(Session().GetSelectedAsset() == extracted);
+    CHECK(Session().GetSelectedAsset() == Plain);
+    CHECK(Assets().Database().GetInfo(Plain));
 }
 
-TEST_CASE_METHOD(ModelScene, "What an instance shows is the file once its source's material is extracted", "[project session]")
+TEST_CASE_METHOD(ModelScene, "What an instance shows stays the sub-asset once its source's material is extracted", "[project session]")
 {
     Temp.Write("Game/assets/scenes/prop.scene", R"({ "version": 1, "entities": [
         { "id": "00000000-0000-4000-8000-0000000000e2", "name": "Lid", "meshRenderer": { "materials": [ "model/model.obj#plain" ] } } ] })");
@@ -1440,6 +1443,6 @@ TEST_CASE_METHOD(ModelScene, "What an instance shows is the file once its source
     REQUIRE(extracted);
     Session().Update(0.0f);
 
-    CHECK(shown() == std::vector{ extracted });
+    CHECK(shown() == std::vector{ Plain });
     CHECK_FALSE(Session().IsSceneChanged());
 }

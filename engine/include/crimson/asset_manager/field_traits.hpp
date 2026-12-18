@@ -86,7 +86,6 @@ namespace crimson
     //   Write                     nothing for a value that is left out of a file
     //   WalkReferences, FillIds   on the value's JSON, as FieldInfo has them
     //   ForEachReference          the assets the value refers to
-    //   RetargetReferences        points them at other assets, for a value held in memory, and says whether any changed
     //   RetargetEntities          points the entity ids it holds at other entities, an unset id for none, and says whether
     //                             any changed
     //   Draw                      as the widgets it needs, and whether it changed. The owner is for what a list's entries
@@ -165,7 +164,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const bool&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(bool&, const DocumentContext&, const RefRetarget&) { return false; }
         static bool RetargetEntities(bool&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
@@ -185,7 +183,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const int32_t&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(int32_t&, const DocumentContext&, const RefRetarget&) { return false; }
         static bool RetargetEntities(int32_t&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
@@ -206,7 +203,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const float&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(float&, const DocumentContext&, const RefRetarget&) { return false; }
         static bool RetargetEntities(float&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
@@ -226,7 +222,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const glm::vec3&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(glm::vec3&, const DocumentContext&, const RefRetarget&) { return false; }
         static bool RetargetEntities(glm::vec3&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
@@ -246,7 +241,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const std::string&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(std::string&, const DocumentContext&, const RefRetarget&) { return false; }
         static bool RetargetEntities(std::string&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
@@ -267,7 +261,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const Color&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(Color&, const DocumentContext&, const RefRetarget&) { return false; }
         static bool RetargetEntities(Color&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
@@ -288,7 +281,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const EntityID&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(EntityID&, const DocumentContext&, const RefRetarget&) { return false; }
 
         // A set id is given the entity it is retargeted to, which may be none
         static bool RetargetEntities(EntityID& value, const TypeRegistry&, const EntityRetarget& retarget)
@@ -343,7 +335,6 @@ namespace crimson
         static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const E&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetReferences(E&, const DocumentContext&, const RefRetarget&) { return false; }
         static bool RetargetEntities(E&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
@@ -394,22 +385,6 @@ namespace crimson
         {
             if (value)
                 visit(value);
-        }
-
-        // Only to an asset of the type, as one of another type would leave the reference empty
-        static bool RetargetReferences(TypedAssetID<A>& value, const DocumentContext& context, const RefRetarget& retarget)
-        {
-            if (!value)
-                return false;
-
-            const AssetID retargeted = retarget(value);
-            const TypedAssetID<A> typed = context.Assets.As<A>(retargeted);
-
-            if (retargeted == AssetID(value) || !typed)
-                return false;
-
-            value = typed;
-            return true;
         }
 
         static bool RetargetEntities(TypedAssetID<A>&, const TypeRegistry&, const EntityRetarget&) { return false; }
@@ -480,16 +455,6 @@ namespace crimson
         {
             for (const V& value : values)
                 FieldTraits<V>::ForEachReference(value, context, visit);
-        }
-
-        static bool RetargetReferences(std::vector<V>& values, const DocumentContext& context, const RefRetarget& retarget)
-        {
-            bool changed = false;
-
-            for (V& value : values)
-                changed = FieldTraits<V>::RetargetReferences(value, context, retarget) || changed;
-
-            return changed;
         }
 
         static bool RetargetEntities(std::vector<V>& values, const TypeRegistry& types, const EntityRetarget& retarget)
@@ -605,16 +570,6 @@ namespace crimson
                 FieldTraits<V>::ForEachReference(value, context, visit);
         }
 
-        static bool RetargetReferences(std::map<std::string, V>& values, const DocumentContext& context, const RefRetarget& retarget)
-        {
-            bool changed = false;
-
-            for (auto& [name, value] : values)
-                changed = FieldTraits<V>::RetargetReferences(value, context, retarget) || changed;
-
-            return changed;
-        }
-
         static bool RetargetEntities(std::map<std::string, V>& values, const TypeRegistry& types, const EntityRetarget& retarget)
         {
             bool changed = false;
@@ -633,8 +588,9 @@ namespace crimson
         }
     };
 
-    // What an importer's settings use in place of some of the outputs of type A its import makes, by the output's name: a
-    // file a sub-asset was extracted to, or any asset picked for it. An output without an entry is its own sub-asset.
+    // What an importer's settings hand out for some of the outputs of type A its import makes, by the output's name: an
+    // entry with an asset is that asset, an entry with an empty id is none, and an output without an entry is its own
+    // sub-asset. A row is only the default the model gives out, so it changes nothing that refers to the sub-asset.
     template <typename A>
     struct SubAssetRemap
     {
@@ -643,27 +599,66 @@ namespace crimson
         bool operator==(const SubAssetRemap&) const = default;
     };
 
-    // Written as the map it holds. Drawn as one row per output of type A that the owner's last import made, which shows the
-    // embedded sub-asset while the row is empty.
+    // Written as the map it holds, with null for none. Drawn as one row per output of type A that the owner's last import
+    // made, which shows the sub-asset itself while the row has no entry.
     template <typename A>
     struct FieldTraits<SubAssetRemap<A>>
     {
         using Map = FieldTraits<std::map<std::string, TypedAssetID<A>>>;
         using Hints = NoHints;
 
-        static bool Read(const nlohmann::ordered_json& j, SubAssetRemap<A>& value, const FieldReadContext& context) { return Map::Read(j, value.Assets, context); }
-        static std::optional<nlohmann::ordered_json> Write(const SubAssetRemap<A>& value, const DocumentContext& context) { return Map::Write(value.Assets, context); }
+        // Not through Map, which drops an element that reads false, and that would turn a null into no entry
+        static bool Read(const nlohmann::ordered_json& j, SubAssetRemap<A>& value, const FieldReadContext& context)
+        {
+            value.Assets.clear();
+
+            if (!j.is_object())
+                return true;
+
+            for (const auto& [name, element] : j.items())
+            {
+                if (element.is_null())
+                {
+                    value.Assets.emplace(name, TypedAssetID<A>{});
+                    continue;
+                }
+
+                TypedAssetID<A> asset{};
+                if (FieldTraits<TypedAssetID<A>>::Read(element, asset, FieldReadContext{ context.Document, context.File, name }))
+                    value.Assets.emplace(name, asset);
+            }
+
+            return true;
+        }
+
+        static std::optional<nlohmann::ordered_json> Write(const SubAssetRemap<A>& value, const DocumentContext& context)
+        {
+            if (value.Assets.empty())
+                return std::nullopt;
+
+            nlohmann::ordered_json object = nlohmann::ordered_json::object();
+
+            for (const auto& [name, asset] : value.Assets)
+            {
+                if (!asset)
+                {
+                    object[name] = nullptr;
+                }
+                else if (std::optional<nlohmann::ordered_json> written = FieldTraits<TypedAssetID<A>>::Write(asset, context))
+                {
+                    object[name] = std::move(*written);
+                }
+            }
+
+            return object;
+        }
+
         static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit, std::string_view place) { return Map::WalkReferences(j, context, visit, place); }
         static bool FillIds(nlohmann::ordered_json&) { return false; }
 
         static void ForEachReference(const SubAssetRemap<A>& value, const DocumentContext& context, const std::function<void(AssetID)>& visit)
         {
             Map::ForEachReference(value.Assets, context, visit);
-        }
-
-        static bool RetargetReferences(SubAssetRemap<A>& value, const DocumentContext& context, const RefRetarget& retarget)
-        {
-            return Map::RetargetReferences(value.Assets, context, retarget);
         }
 
         static bool RetargetEntities(SubAssetRemap<A>&, const TypeRegistry&, const EntityRetarget&) { return false; }
@@ -696,19 +691,18 @@ namespace crimson
                     {
                         const std::string& name = names[index];
                         const AssetID own = AssetID::FromName(widgets.Owner, name);
-                        const AssetID embedded = database.GetInfo(own) ? own : AssetID{};
 
                         const auto found = value.Assets.find(name);
-                        AssetID picked = found != value.Assets.end() ? AssetID(found->second) : AssetID{};
+                        AssetID picked = found != value.Assets.end() ? AssetID(found->second) : own;
 
-                        if (!widgets.Asset(name, picked, AssetType::Of<A>(), embedded, AssetID{}, true))
+                        // An empty row is none, and a reset goes back to the sub-asset
+                        if (!widgets.Asset(name, picked, AssetType::Of<A>(), AssetID{}, own, true))
                             return false;
 
-                        // Picking the embedded one, or emptying the row, gives the output back to the import
-                        if (picked && picked != own)
-                            value.Assets[name] = database.As<A>(picked);
-                        else
+                        if (picked == own)
                             value.Assets.erase(name);
+                        else
+                            value.Assets[name] = database.As<A>(picked);
 
                         return true;
                     }) || changed;
