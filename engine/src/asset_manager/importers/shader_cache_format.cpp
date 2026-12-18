@@ -27,21 +27,6 @@ namespace crimson
         return true;
     }
 
-    uint64_t ShaderCacheKey(std::string_view name, std::string_view source, std::string_view compilerVersion, uint32_t format)
-    {
-        // Each part's size goes in with it, so that text moving from one to the next is a different key
-        uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&format), sizeof(format)));
-
-        for (const std::string_view part : { name, source, compilerVersion })
-        {
-            const uint64_t size = part.size();
-            hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&size), sizeof(size)), hash);
-            hash = Fnv1a(part, hash);
-        }
-
-        return hash;
-    }
-
     std::string WriteShaderBinary(const ShaderBinary& binary)
     {
         std::string bytes;

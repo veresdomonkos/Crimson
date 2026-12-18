@@ -87,11 +87,10 @@ namespace crimson
             return false;
 
         // Decoding is what takes the time, so the image is kept as it was decoded
-        const uint64_t key = source.CacheKey(*file);
         std::optional<Texture> texture;
 
-        if (const std::optional<ImportCacheHit> hit = source.FindCached(kTextureCacheKind, key))
-            texture = ReadDecoded(hit->Bytes);
+        if (const std::optional<std::string> hit = source.FindCached(kTextureCacheKind, *file))
+            texture = ReadDecoded(*hit);
 
         if (!texture)
         {
@@ -99,7 +98,7 @@ namespace crimson
             if (!texture)
                 return false;
 
-            source.StoreCached(kTextureCacheKind, key, {}, WriteDecoded(*texture));
+            source.StoreCached(kTextureCacheKind, *file, {}, WriteDecoded(*texture));
         }
 
         texture->Srgb = Srgb;

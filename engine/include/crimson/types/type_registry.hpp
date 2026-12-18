@@ -121,6 +121,10 @@ namespace crimson
         // Changes when what it makes of the same file and settings does, which imports every source of it again
         uint32_t Version = 1;
 
+        // The version of the outside tools whose output the import keeps, which a cached result and the stamp depend on,
+        // like Version. Null: it has none.
+        std::string_view (*Tools)() = nullptr;
+
         std::function<bool(const void* settings, ImportSource& source, ImportOutputs& outputs)> Import;
 
         // The text of a new source file, for an importer whose files can be created

@@ -312,6 +312,13 @@ namespace crimson
             return *this;
         }
 
+        // Says which version of the outside tools it keeps the output of, for a change of them to import again
+        ImporterBuilder& Tools(std::string_view (*version)())
+        {
+            this->m_type.Importer->Tools = version;
+            return *this;
+        }
+
         // Makes new source files, which start as the text
         ImporterBuilder& Creatable(std::string_view source)
         {

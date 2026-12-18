@@ -14,9 +14,6 @@ namespace fs = std::filesystem;
 
 namespace crimson
 {
-    // The subfolder of the import cache that says which sources were imported, with what, and from which files
-    constexpr std::string_view kImportStampKind = "imports";
-
     // What a file holds, or nothing if it can't be opened, which is logged
     static std::optional<std::string> ReadText(const fs::path& file)
     {
@@ -27,17 +24,16 @@ namespace crimson
         return text;
     }
 
-    // What the stamp of a source's import is found by: the source, its importer and the settings it ran with. The files it
-    // read are the stamp's dependencies, so a change to one is a miss too.
-    static uint64_t StampKey(const AssetInfo& info, const TypeRegistration& importer)
+    // What an import ran with: its importer, the importer's version and tools, and all the settings, including the rows
+    // that replace sub-assets, as the meta has to follow those even though the cache doesn't. A different one makes the
+    // stamp stale.
+    static uint64_t ImportInputs(const AssetInfo& info, const TypeRegistration& importer)
     {
-        uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(info.Id.Bytes.data()), info.Id.Bytes.size()));
-        const uint32_t version = importer.Importer->Version;
+        uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&importer.Importer->Version), sizeof(importer.Importer->Version)));
+        const std::string_view tools = importer.Importer->Tools ? importer.Importer->Tools() : std::string_view();
         const std::string settings = info.Settings.dump();
 
-        hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&version), sizeof(version)), hash);
-
-        for (const std::string_view part : { std::string_view(importer.Id), std::string_view(settings) })
+        for (const std::string_view part : { std::string_view(importer.Id), tools, std::string_view(settings) })
         {
             const uint64_t size = part.size();
             hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&size), sizeof(size)), hash);
@@ -48,7 +44,7 @@ namespace crimson
     }
 
     AssetManager::AssetManager(const TypeRegistry& types, fs::path root, fs::path cacheFolder)
-        : m_types(types), m_database(types, std::move(root)), m_cache(std::move(cacheFolder), m_database.GetRoot())
+        : m_types(types), m_database(types, std::move(root)), m_cache(std::move(cacheFolder))
     {
         m_database.AddEngineResources();
         const AssetScan scan = m_database.Scan();
@@ -56,7 +52,11 @@ namespace crimson
         // For the project's files to stop needing the old names
         UpdateReferencesTo(m_database.RenamedEnginePaths());
 
-        ImportStale(ProjectSources());
+        const std::vector<AssetID> sources = ProjectSources();
+        ImportStale(sources);
+
+        // After, as the imports above store the entries their stamps use
+        m_cache.Sweep(sources);
     }
 
     IAssetStore* AssetManager::StoreFor(AssetType type) const
@@ -273,7 +273,7 @@ namespace crimson
         ImportOutputs outputs;
         entt::any settings;
         bool imported = false;
-        std::vector<ImportDependency> dependencies;
+        std::optional<ImportStamp> stamp;
 
         if (std::optional<nlohmann::ordered_json> stored = ReadStored(id))
         {
@@ -291,7 +291,8 @@ namespace crimson
 
             // With the settings as they are now, which FillMissing can have written
             const AssetInfo& current = *m_database.GetInfo(id);
-            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? &*importer->Importer : nullptr);
+            const std::optional<ImportStamp> previous = CacheFor(info).FindStamp(id);
+            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? &*importer->Importer : nullptr, previous ? &*previous : nullptr);
 
             if (importer)
             {
@@ -311,7 +312,8 @@ namespace crimson
                 record.Files.emplace_back(std::move(other), time);
             }
 
-            dependencies = source.Dependencies();
+            if (importer)
+                stamp = source.Stamp(ImportInputs(*m_database.GetInfo(id), *importer));
         }
 
         std::optional<SubOutput>& main = outputs.GetMain();
@@ -361,8 +363,8 @@ namespace crimson
             m_database.SetOutputs(id, made);
 
             // For the next run to know that it is imported as it is, and not import it again when it opens
-            if (!info.ReadOnly)
-                m_cache.StoreStamp(kImportStampKind, StampKey(*m_database.GetInfo(id), *importer), dependencies);
+            if (stamp)
+                CacheFor(info).StoreStamp(id, *stamp);
         }
 
         if (!keep)
@@ -439,8 +441,24 @@ namespace crimson
             if (!importer || !importer->Importer)
                 continue;
 
-            const std::optional<ImportCacheHit> stamp = m_cache.FindStamp(kImportStampKind, StampKey(*info, *importer));
-            if (!stamp)
+            const fs::path file = m_database.GetFilePath(id);
+            const fs::path folder = file.parent_path();
+            const std::optional<ImportStamp> stamp = m_cache.FindStamp(id);
+
+            // Stale when it ran with something else, or a file it read is not what it was
+            const auto stale = [&]
+            {
+                if (!stamp || stamp->Inputs != ImportInputs(*info, *importer))
+                    return true;
+
+                const auto source = ReadFile(file);
+                if (!source || stamp->SourceHash != Fnv1a(*source))
+                    return true;
+
+                return std::ranges::any_of(stamp->Dependencies, [&](const ImportDependency& dependency) { return dependency.CurrentHash(folder) != dependency.Hash; });
+            };
+
+            if (stale())
             {
                 ImportOne(id, false);
                 continue;
@@ -450,11 +468,15 @@ namespace crimson
             ImportRecord& record = m_checked[id];
             record.Files.clear();
             record.Failed = false;
+            record.Files.emplace_back(file, TimeOf(file));
 
             for (const ImportDependency& dependency : stamp->Dependencies)
             {
                 if (dependency.From == ImportDependency::Origin::File)
-                    record.Files.emplace_back(fs::path(dependency.Path), TimeOf(fs::path(dependency.Path)));
+                {
+                    const fs::path path = dependency.ResolvedIn(folder);
+                    record.Files.emplace_back(path, TimeOf(path));
+                }
             }
         }
     }

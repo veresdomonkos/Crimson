@@ -92,6 +92,10 @@ float4 PSMain(VertexOutput input) : SV_Target
         types.Register<ShaderImporter>("ShaderImporter", "Shader Importer")
             .Importer({ ".hlsl" })
             .Produces<Shader>()
+            // Bump the version when the serialized binary changes, and with the pins of glslang and SPIRV-Tools, as their
+            // reported versions can stay the same between two commits
+            .Version(1)
+            .Tools(shader_compiler::Version)
             .Creatable(shaders::kNewSource);
     }
 
@@ -101,12 +105,11 @@ float4 PSMain(VertexOutput input) : SV_Target
         if (!text)
             return false;
 
-        const uint64_t key = ShaderCacheKey(source.Info().Path, *text);
         std::optional<ShaderBinary> binary;
 
-        if (const auto hit = source.FindCached(kShaderCacheKind, key))
+        if (const auto hit = source.FindCached(kShaderCacheKind, *text))
         {
-            binary = ReadShaderBinary(hit->Bytes);
+            binary = ReadShaderBinary(*hit);
 
             // Annotations aren't cached, so that the warnings about ones that can't be understood show up every time
             if (binary)
@@ -125,7 +128,7 @@ float4 PSMain(VertexOutput input) : SV_Target
                 return false;
             }
 
-            source.StoreCached(kShaderCacheKind, key, ShaderDependencies(includes, directory), WriteShaderBinary(*binary));
+            source.StoreCached(kShaderCacheKind, *text, ShaderDependencies(includes, directory), WriteShaderBinary(*binary));
         }
 
         std::optional<ShaderInterface> shaderInterface = ReflectShaderInterface(*binary);

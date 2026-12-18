@@ -1027,7 +1027,7 @@ TEST_CASE("The engine's shaders use the engine cache", "[assets]")
     const fs::path engineCache = temp.Path() / "engine_cache";
     const fs::path projectCache = temp.Path() / ".crimson" / "cache";
 
-    ImportCache::ForgetMemory();
+    ImportCache::Engine().ForgetMemory();
     const EngineCacheFolder guard(engineCache);
 
     ProjectRuntime assetsRuntime(temp.Path() / "assets", projectCache);
@@ -1050,7 +1050,7 @@ float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position
 float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 )");
 
-    ImportCache::ForgetMemory();
+    ImportCache::Engine().ForgetMemory();
 
     {
         ProjectRuntime assetsRuntime(temp.Path() / "a" / "assets", temp.Path() / "a" / ".crimson" / "cache");
@@ -1059,7 +1059,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         REQUIRE(assets.Find(assets.Database().Find<Shader>("mine.hlsl")));
     }
 
-    ImportCache::ForgetMemory();
+    ImportCache::Engine().ForgetMemory();
     fs::rename(temp.Path() / "a", temp.Path() / "b");
 
     const ImportCacheStats before = ImportCache::Stats();

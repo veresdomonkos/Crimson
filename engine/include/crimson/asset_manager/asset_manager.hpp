@@ -61,8 +61,9 @@ namespace crimson
     //
     // Opening a project finds what is there, and imports only the sources that are new or changed since they were last
     // imported, for what they make to be known, without keeping any of it: the import cache has what an import made, and
-    // a stamp of which files and settings it was made from. An asset is loaded into memory when it is used (Load), with
-    // everything it refers to: a scene loads its meshes, their materials and those materials' shaders and textures.
+    // a stamp, found by the source's id, of what it was made with and from which files, and which entries it uses. An
+    // asset is loaded into memory when it is used (Load), with everything it refers to: a scene loads its meshes, their
+    // materials and those materials' shaders and textures.
     // Nothing else loads, and looking an asset up, or drawing, never does.
     //
     // The types of assets and importers are the registry's, and the assets of each are kept in a store of its own, made from
@@ -83,8 +84,9 @@ namespace crimson
     class AssetManager
     {
     public:
-        // What importing the project's files makes is kept in cacheFolder, or only in memory if it is empty, with the
-        // dependencies on files under root relative to it. The engine's own assets have their own, ImportCache::Engine().
+        // What importing the project's files makes is kept in cacheFolder, or only in memory if it is empty, and what it holds
+        // that no stamp uses and nothing has hit for a month is deleted when the project is opened. The engine's own assets
+        // have their own, ImportCache::Engine().
         // The types are looked up in the registry whenever they are needed, so a type registered or taken back later is known
         // from the next call that SyncTypes is part of. Nothing is loaded by the time this returns, and only the sources
         // that are new or changed since their last import are imported, for their outputs.
@@ -300,8 +302,9 @@ namespace crimson
         // The project's files that are imported by an importer, as opposed to the engine's and the data assets
         [[nodiscard]] std::vector<AssetID> ProjectSources() const;
 
-        // Imports, without keeping them, the sources among the ids that aren't loaded and have no stamp for their files and
-        // settings as they are now. One that was looked at is looked at again once a file it read changes.
+        // Imports, without keeping them, the sources among the ids that aren't loaded and whose stamp is missing or doesn't
+        // match their settings and the files they read as they are now. One that was looked at is looked at again once a
+        // file it read changes.
         void ImportStale(std::span<const AssetID> ids);
 
         bool SaveOne(AssetID id);

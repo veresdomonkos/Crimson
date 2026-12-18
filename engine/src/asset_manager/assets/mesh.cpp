@@ -268,11 +268,10 @@ namespace crimson
             return false;
 
         // Reading the .obj and working out its tangents is what takes the time, so what it is made into is kept
-        const uint64_t key = source.CacheKey(*file);
         std::optional<ImportedModel> model;
 
-        if (const std::optional<ImportCacheHit> hit = source.FindCached(kMeshCacheKind, key))
-            model = ReadModel(hit->Bytes);
+        if (const std::optional<std::string> hit = source.FindCached(kMeshCacheKind, *file))
+            model = ReadModel(*hit);
 
         if (!model)
         {
@@ -280,7 +279,7 @@ namespace crimson
             if (!model)
                 return false;
 
-            source.StoreCached(kMeshCacheKind, key, source.Dependencies(), WriteModel(*model));
+            source.StoreCached(kMeshCacheKind, *file, source.Dependencies(), WriteModel(*model));
         }
 
         // After the entry is stored, so that the textures the materials name are dependencies of this import and not of the

@@ -136,8 +136,6 @@ map_Kd textures/gone.bmp
 
         CachedFixture()
         {
-            ImportCache::ForgetMemory();
-
             Temp.Write("assets/model/model.obj", kObj);
             Temp.Write("assets/model/model.mtl", kMtl);
             Temp.Write("assets/model/textures/color.bmp", MakeImage());
@@ -573,8 +571,8 @@ TEST_CASE("Opening a project imports only the sources that are new or changed, a
     temp.Write("assets/model/model.obj", kObj);
     temp.Write("assets/model/model.mtl", kMtl);
 
-    // Each run as a new process, which only has the cache's folder
-    const auto open = [&] { ImportCache::ForgetMemory(); return std::make_unique<ProjectRuntime>(root, cache); };
+    // Each run as a new process, which only has the cache's folder, as a runtime has a cache of its own
+    const auto open = [&] { return std::make_unique<ProjectRuntime>(root, cache); };
 
     ImportCacheStats before = ImportCache::Stats();
 
@@ -723,9 +721,9 @@ TEST_CASE_METHOD(CachedFixture, "The mesh cache is hit on a reimport, and missed
         const std::vector<AssetID> changed = assets.ReimportChanged();
         REQUIRE(std::ranges::find(changed, AssetID(mesh)) != changed.end());
 
-        // Its key is the same, and what it depended on is not, so the entry is made again where it was
+        // The .mtl is part of its key, so it is a new entry, and the old one stays until nothing uses it for a month
         CHECK(ImportCache::Stats().Stores == before.Stores + 1);
-        CHECK(MeshEntries() == 1);
+        CHECK(MeshEntries() == 2);
     }
 }
 
@@ -971,4 +969,90 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output updates the reference
     // Emptying the row gives the output back, which nothing held names
     REQUIRE(assets.ChangeImportSettings<MeshImporter>(mesh, [](MeshImporter& settings) { settings.Materials.Assets.clear(); }));
     CHECK(MaterialsOf(assets, open) == std::vector{ AssetID(own) });
+}
+
+TEST_CASE_METHOD(CachedFixture, "Renaming an .obj hits its mesh cache and writes no new entry", "[sub-assets]")
+{
+    {
+        ProjectRuntime runtime(Root, Cache);
+        REQUIRE(runtime.Assets().Load(runtime.Assets().Database().Find<Mesh>("model/model.obj")));
+    }
+
+    REQUIRE(MeshEntries() == 1);
+
+    fs::rename(Root / "model/model.obj", Root / "model/renamed.obj");
+    fs::rename(meta::PathFor(Root / "model/model.obj"), meta::PathFor(Root / "model/renamed.obj"));
+
+    const ImportCacheStats before = ImportCache::Stats();
+
+    ProjectRuntime runtime(Root, Cache);
+    const MeshID mesh = runtime.Assets().Database().Find<Mesh>("model/renamed.obj");
+    REQUIRE(runtime.Assets().Load(mesh));
+
+    CHECK(ImportCache::Stats().Hits > before.Hits);
+    CHECK(ImportCache::Stats().Stores == before.Stores);
+    CHECK(MeshEntries() == 1);
+}
+
+TEST_CASE_METHOD(CachedFixture, "Moving an .obj next to a different .mtl builds its mesh again", "[sub-assets]")
+{
+    {
+        ProjectRuntime runtime(Root, Cache);
+        REQUIRE(runtime.Assets().Load(runtime.Assets().Database().Find<Mesh>("model/model.obj")));
+    }
+
+    fs::create_directories(Root / "other");
+    Temp.Write("assets/other/model.mtl", std::string(kMtl) + "\nnewmtl wood\nKd 0 1 0\n");
+    fs::rename(Root / "model/model.obj", Root / "other/model.obj");
+    fs::rename(meta::PathFor(Root / "model/model.obj"), meta::PathFor(Root / "other/model.obj"));
+
+    const ImportCacheStats before = ImportCache::Stats();
+
+    ProjectRuntime runtime(Root, Cache);
+    REQUIRE(runtime.Assets().Load(runtime.Assets().Database().Find<Mesh>("other/model.obj")));
+
+    CHECK(ImportCache::Stats().Stores == before.Stores + 1);
+    CHECK(MeshEntries() == 2);
+}
+
+TEST_CASE_METHOD(CachedFixture, "Switching a setting and back finds the first mesh cache entry", "[sub-assets]")
+{
+    ProjectRuntime runtime(Root, Cache);
+    AssetManager& assets = runtime.Assets();
+
+    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
+    REQUIRE(assets.Load(mesh));
+
+    const auto flip = [&] { return assets.ChangeImportSettings<MeshImporter>(mesh, [](MeshImporter& settings) { settings.FlipV = !settings.FlipV; }); };
+
+    REQUIRE(flip());
+    REQUIRE(MeshEntries() == 2);
+
+    const ImportCacheStats before = ImportCache::Stats();
+    REQUIRE(flip());
+
+    CHECK(ImportCache::Stats().Hits > before.Hits);
+    CHECK(ImportCache::Stats().Stores == before.Stores);
+    CHECK(MeshEntries() == 2);
+}
+
+TEST_CASE_METHOD(CachedFixture, "Two copies of an .obj share one mesh cache entry", "[sub-assets]")
+{
+    Temp.Write("assets/copy/model.obj", kObj);
+    Temp.Write("assets/copy/model.mtl", kMtl);
+    Temp.Write("assets/copy/textures/color.bmp", MakeImage());
+    Temp.Write("assets/copy/textures/color_ddn.bmp", MakeImage());
+
+    ProjectRuntime runtime(Root, Cache);
+    AssetManager& assets = runtime.Assets();
+
+    const MeshID original = assets.Database().Find<Mesh>("model/model.obj");
+    const MeshID copy = assets.Database().Find<Mesh>("copy/model.obj");
+    REQUIRE(original);
+    REQUIRE(copy);
+    CHECK(original != copy);
+
+    REQUIRE(assets.Load(original));
+    REQUIRE(assets.Load(copy));
+    CHECK(MeshEntries() == 1);
 }
