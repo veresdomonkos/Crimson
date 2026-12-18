@@ -11,18 +11,18 @@
 #include <string_view>
 #include <vector>
 
-#include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson_editor/inspector/type_plugin.hpp>
-#include <crimson_editor/panels/asset_field.hpp>
-#include <crimson_editor/asset_thumbnails.hpp>
-#include <crimson_editor/editor_context.hpp>
-#include <crimson_editor/project_session.hpp>
-#include <crimson_editor/recent_projects.hpp>
+#include <crimson/editor/inspector/type_plugin.hpp>
+#include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/asset_thumbnails.hpp>
+#include <crimson/editor/editor_context.hpp>
+#include <crimson/editor/project_session.hpp>
+#include <crimson/editor/recent_projects.hpp>
 
 #include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"

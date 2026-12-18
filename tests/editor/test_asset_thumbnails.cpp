@@ -3,12 +3,12 @@
 #include <array>
 #include <string>
 
-#include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/project/project_runtime.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
-#include <crimson/gpu_assets/gpu_assets.hpp>
-#include <crimson_editor/asset_thumbnails.hpp>
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/texture.hpp>
+#include <crimson/assets/gpu/gpu_assets.hpp>
+#include <crimson/editor/asset_thumbnails.hpp>
 
 #include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"

@@ -8,7 +8,7 @@
 #include <string>
 
 #include <crimson/core/profiler.hpp>
-#include <crimson/asset_manager/import_cache.hpp>
+#include <crimson/assets/import_cache.hpp>
 
 #include "gpu/gpu_test.hpp"
 #include "support/temp_folder.hpp"

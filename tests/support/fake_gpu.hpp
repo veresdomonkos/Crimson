@@ -9,7 +9,7 @@
 #include <crimson/renderer/renderer.hpp>
 #include <crimson/renderer/resource_manager.hpp>
 
-#include "shader/shader_reflection.hpp"
+#include "crimson/renderer/shader_reflection.hpp"
 
 namespace crimson::tests
 {

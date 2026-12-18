@@ -2,7 +2,7 @@
 
 #include <filesystem>
 
-#include <crimson_editor/platform.hpp>
+#include <crimson/editor/platform.hpp>
 
 namespace fs = std::filesystem;
 namespace platform = crimson::editor::platform;

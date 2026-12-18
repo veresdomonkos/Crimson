@@ -8,9 +8,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include <crimson/project/project_runtime.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/types/type_builder.hpp>
-#include <crimson_editor/panels/asset_browser_panel.hpp>
+#include <crimson/editor/panels/asset_browser_panel.hpp>
 
 #include "support/engine_resources.hpp"
 #include "support/temp_folder.hpp"

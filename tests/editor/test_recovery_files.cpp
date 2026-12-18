@@ -5,7 +5,7 @@
 #include <iterator>
 #include <string>
 
-#include <crimson_editor/recovery_files.hpp>
+#include <crimson/editor/recovery_files.hpp>
 
 #include "support/temp_folder.hpp"
 

@@ -8,10 +8,10 @@
 
 #include <glm/glm.hpp>
 
-#include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/gpu_assets/gpu_assets.hpp>
-#include <crimson/graphics/graphics_backend.hpp>
+#include <crimson/assets/gpu/gpu_assets.hpp>
+#include <crimson/renderer/graphics_backend.hpp>
 #include <crimson/renderer/frame_recorder.hpp>
 
 namespace crimson::tests

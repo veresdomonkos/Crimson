@@ -1,0 +1,443 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <crimson/assets/asset_database.hpp>
+#include <crimson/assets/meta_file.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
+#include <crimson/types/type_registry.hpp>
+
+#include "support/engine_resources.hpp"
+#include "support/log_counter.hpp"
+#include "support/temp_folder.hpp"
+
+using namespace crimson;
+using crimson::tests::LogCounter;
+using crimson::tests::TempFolder;
+
+namespace fs = std::filesystem;
+
+constexpr std::string_view kMaterial = R"({ "shader": "engine/shaders/S_Lit.hlsl" })";
+
+// The database never reads what is in a file, so anything stands in for an image
+constexpr std::string_view kImage = "not really an image";
+
+// The engine's own types, which every project has
+static const TypeRegistry& Types()
+{
+    static const TypeRegistry types = [] { TypeRegistry registry; RegisterNativeTypes(registry); return registry; }();
+    return types;
+}
+
+static std::string ReadFile(const fs::path& file)
+{
+    std::ifstream stream(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+}
+
+TEST_CASE("A scan registers the files of the registered types, each with a meta", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+    temp.Write("textures/b.PNG", kImage);
+    temp.Write("notes.txt", "not an asset");
+
+    AssetDatabase database(Types(), temp.Path());
+    database.Scan();
+
+    const MaterialID material = database.Find<Material>("a.mat");
+    const TextureID texture = database.Find<Texture>("textures/b.PNG");
+
+    REQUIRE(material);
+    REQUIRE(texture);
+    CHECK(database.GetInfo(material)->Path == "a.mat");
+    CHECK(database.GetInfo(texture)->Settings.value("srgb", false));
+    CHECK(fs::exists(temp.Path() / "a.mat.meta"));
+    CHECK(fs::exists(temp.Path() / "textures/b.PNG.meta"));
+    CHECK_FALSE(database.FindId("notes.txt"));
+
+    // An id of another type finds nothing
+    CHECK_FALSE(database.As<Texture>(material));
+
+    SECTION("A second database on the folder finds the same ids")
+    {
+        AssetDatabase reopened(Types(), temp.Path());
+        reopened.Scan();
+
+        CHECK(reopened.FindId("a.mat") == AssetID(material));
+        CHECK(reopened.FindId("textures/b.PNG") == AssetID(texture));
+    }
+}
+
+TEST_CASE("A file moved along with its meta between scans keeps its id", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+
+    AssetDatabase database(Types(), temp.Path());
+    database.Scan();
+
+    const AssetID id = database.FindId("a.mat");
+    REQUIRE(id);
+
+    fs::create_directories(temp.Path() / "moved");
+    fs::rename(temp.Path() / "a.mat", temp.Path() / "moved/a.mat");
+    fs::rename(temp.Path() / "a.mat.meta", temp.Path() / "moved/a.mat.meta");
+
+    const AssetScan scan = database.Scan();
+
+    CHECK(scan.Gone.empty());
+    REQUIRE(scan.Moved.size() == 1);
+    CHECK(scan.Moved.at("a.mat") == id);
+    CHECK(database.FindId("moved/a.mat") == id);
+    CHECK_FALSE(database.FindId("a.mat"));
+}
+
+TEST_CASE("An asset whose file is gone is known until it is removed, then missing", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+
+    AssetDatabase database(Types(), temp.Path());
+    database.Scan();
+
+    const AssetID id = database.FindId("a.mat");
+    REQUIRE(id);
+
+    fs::remove(temp.Path() / "a.mat");
+    const std::string meta = ReadFile(temp.Path() / "a.mat.meta");
+    fs::remove(temp.Path() / "a.mat.meta");
+
+    const AssetScan scan = database.Scan();
+
+    CHECK(scan.Gone == std::vector<AssetID>{ id });
+    CHECK(scan.Moved.empty());
+    CHECK(database.GetInfo(id));
+    CHECK_FALSE(database.IsMissing(id));
+
+    database.Remove(scan.Gone);
+
+    CHECK_FALSE(database.GetInfo(id));
+    CHECK_FALSE(database.FindId("a.mat"));
+    REQUIRE(database.IsMissing(id));
+    REQUIRE(database.GetMissing(id));
+    CHECK(database.GetMissing(id)->Path == "a.mat");
+    CHECK(database.GetMissing(id)->Type.Is<Material>());
+
+    // It stays typed while it is away, for a material to keep it
+    CHECK(database.As<Material>(id));
+    CHECK_FALSE(database.As<Texture>(id));
+
+    SECTION("It is known again, with the same id, once its file and meta are back")
+    {
+        temp.Write("a.mat", kMaterial);
+        temp.Write("a.mat.meta", meta);
+
+        database.Scan();
+
+        CHECK(database.FindId("a.mat") == id);
+        CHECK(database.GetInfo(id));
+        CHECK_FALSE(database.IsMissing(id));
+    }
+}
+
+TEST_CASE("A file copied along with its meta gets a new id, and the original keeps its own", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+
+    AssetDatabase database(Types(), temp.Path());
+    database.Scan();
+
+    const AssetID original = database.FindId("a.mat");
+
+    fs::copy_file(temp.Path() / "a.mat", temp.Path() / "b.mat");
+    fs::copy_file(temp.Path() / "a.mat.meta", temp.Path() / "b.mat.meta");
+
+    const LogCounter warnings(LogLevel::Warn, "has the same id as a.mat");
+    const AssetScan scan = database.Scan();
+
+    CHECK(warnings.Count() == 1);
+    CHECK(scan.Gone.empty());
+    CHECK(scan.Moved.empty());
+    CHECK(database.FindId("a.mat") == original);
+    CHECK(database.FindId("b.mat"));
+    CHECK(database.FindId("b.mat") != original);
+}
+
+TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
+{
+    const TempFolder temp;
+
+    AssetDatabase database(Types(), temp.Path());
+    database.AddEngineResources(tests::GetEngineResources());
+
+    const AssetID id = database.FindId("engine/materials/M_Default.mat");
+    REQUIRE(id);
+
+    const AssetInfo* info = database.GetInfo(id);
+    REQUIRE(info);
+    CHECK(info->ReadOnly);
+    CHECK(info->Type.Is<Material>());
+    CHECK(database.GetFilePath(id).empty());
+
+    CHECK(database.GetEmbedded(id));
+
+    const LogCounter errors(LogLevel::Error, "");
+
+    CHECK_FALSE(database.WriteFile(id, kMaterial));
+    CHECK_FALSE(database.Rename(id, "renamed.mat"));
+    CHECK_FALSE(database.DeleteFile(id));
+    CHECK_FALSE(database.SetSettings(id, nlohmann::json::object()));
+    CHECK(errors.Count() == 4);
+
+    // A scan leaves them alone, and they are never gone
+    const AssetScan scan = database.Scan();
+    CHECK(scan.Gone.empty());
+    CHECK(database.GetInfo(id));
+}
+
+TEST_CASE("The engine's assets are the files the database was given", "[assets]")
+{
+    const TempFolder temp;
+
+    // Every renamed engine asset it knows is reported as missing
+    const LogCounter errors(LogLevel::Error, "which doesn't exist");
+
+    AssetDatabase database(Types(), temp.Path());
+    database.AddEngineResources({});
+
+    CHECK(database.EngineResources().empty());
+    CHECK_FALSE(database.FindId("engine/materials/M_Default.mat"));
+    CHECK(errors.Count() > 0);
+}
+
+TEST_CASE("A renamed engine asset is found by its old path and old id", "[assets]")
+{
+    const TempFolder temp;
+
+    AssetDatabase database(Types(), temp.Path());
+    database.AddEngineResources(tests::GetEngineResources());
+
+    const AssetID now = database.FindId("engine/materials/M_Default.mat");
+    REQUIRE(now);
+
+    CHECK(database.FindId("engine/materials/default.mat") == now);
+    CHECK(database.RenamedEnginePaths().at("engine/materials/default.mat") == now);
+
+    // The id a scene saved with the old path got
+    const AssetID old = AssetID::FromName(kAssetPathNamespace, "engine/materials/default.mat");
+    CHECK_FALSE(database.GetInfo(old));
+    CHECK(database.Redirect(old) == now);
+
+    // Any other id stays
+    CHECK(database.Redirect(now) == now);
+    const AssetID other = AssetID::Generate();
+    CHECK(database.Redirect(other) == other);
+}
+
+TEST_CASE("File operations write files with their metas, and keep to the rules", "[assets]")
+{
+    const TempFolder temp;
+
+    AssetDatabase database(Types(), temp.Path());
+    database.Scan();
+
+    SECTION("CreateFile writes the file and its meta")
+    {
+        const AssetID id = database.CreateFile("materials/new.mat", AssetType::Of<Material>(), kMaterial);
+
+        REQUIRE(id);
+        CHECK(database.FindId("materials/new.mat") == id);
+        CHECK(ReadFile(temp.Path() / "materials/new.mat") == kMaterial);
+        CHECK(fs::exists(temp.Path() / "materials/new.mat.meta"));
+    }
+
+    SECTION("CreateFile refuses a path it can't use")
+    {
+        temp.Write("taken.mat", kMaterial);
+        database.Scan();
+
+        const LogCounter errors(LogLevel::Error, "");
+        const AssetType material = AssetType::Of<Material>();
+
+        CHECK_FALSE(database.CanCreate("engine/new.mat", material));
+        CHECK_FALSE(database.CanCreate("../outside.mat", material));
+        CHECK_FALSE(database.CanCreate("taken.mat", material));
+        CHECK_FALSE(database.CanCreate("new.png", material));
+        CHECK_FALSE(database.CanCreate("", material));
+        CHECK(errors.Count() == 5);
+
+        CHECK_FALSE(database.CreateFile("engine/new.mat", material, kMaterial));
+        CHECK_FALSE(fs::exists(temp.Path() / "engine"));
+        CHECK(database.CanCreate("fine.mat", material));
+    }
+
+    SECTION("Rename moves the file and its meta, and keeps its extension")
+    {
+        const AssetID id = database.CreateFile("a.mat", AssetType::Of<Material>(), kMaterial);
+        REQUIRE(id);
+
+        {
+            const LogCounter errors(LogLevel::Error, "change the type");
+            CHECK_FALSE(database.Rename(id, "a.png"));
+            CHECK(errors.Count() == 1);
+        }
+
+        REQUIRE(database.Rename(id, "moved/b.mat"));
+
+        CHECK(database.FindId("moved/b.mat") == id);
+        CHECK_FALSE(database.FindId("a.mat"));
+        CHECK(database.GetInfo(id)->Path == "moved/b.mat");
+        CHECK(fs::exists(temp.Path() / "moved/b.mat"));
+        CHECK(fs::exists(temp.Path() / "moved/b.mat.meta"));
+        CHECK_FALSE(fs::exists(temp.Path() / "a.mat"));
+        CHECK_FALSE(fs::exists(temp.Path() / "a.mat.meta"));
+    }
+
+    SECTION("DeleteFile removes the file and its meta, and the asset stays known until Remove")
+    {
+        const AssetID id = database.CreateFile("a.mat", AssetType::Of<Material>(), kMaterial);
+        REQUIRE(id);
+
+        REQUIRE(database.DeleteFile(id));
+
+        CHECK_FALSE(fs::exists(temp.Path() / "a.mat"));
+        CHECK_FALSE(fs::exists(temp.Path() / "a.mat.meta"));
+        CHECK(database.GetInfo(id));
+
+        const std::array removed = { id };
+        database.Remove(removed);
+
+        CHECK_FALSE(database.GetInfo(id));
+        CHECK(database.IsMissing(id));
+    }
+
+    SECTION("WriteFile and SetSettings write what they are given")
+    {
+        const AssetID id = database.CreateFile("a.png", AssetType::Of<Texture>(), kImage);
+        REQUIRE(id);
+
+        CHECK(database.WriteFile(id, "changed"));
+        CHECK(ReadFile(temp.Path() / "a.png") == "changed");
+
+        CHECK(database.SetSettings(id, nlohmann::json{ { "srgb", false } }));
+        CHECK_FALSE(database.GetInfo(id)->Settings.value("srgb", true));
+
+        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), AssetType::Of<Texture>(), Types());
+        REQUIRE(meta);
+        CHECK(meta->Id == id);
+        CHECK_FALSE(meta->Settings.value("srgb", true));
+    }
+}
+
+TEST_CASE("The version changes when what exists does, and not on a lookup", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+
+    AssetDatabase database(Types(), temp.Path());
+
+    uint64_t version = database.Version();
+
+    database.Scan();
+    CHECK(database.Version() != version);
+    version = database.Version();
+
+    const AssetID id = database.FindId("a.mat");
+    (void)database.GetInfo(id);
+    (void)database.List(AssetType::Of<Material>());
+    (void)database.ListAll();
+    (void)database.As<Material>(id);
+    CHECK(database.Version() == version);
+
+    const AssetID created = database.CreateFile("b.mat", AssetType::Of<Material>(), kMaterial);
+    REQUIRE(created);
+    CHECK(database.Version() != version);
+    version = database.Version();
+
+    REQUIRE(database.Rename(created, "c.mat"));
+    CHECK(database.Version() != version);
+    version = database.Version();
+
+    const std::array removed = { created };
+    database.Remove(removed);
+    CHECK(database.Version() != version);
+}
+
+static bool Contains(const std::vector<AssetID>& ids, AssetID id)
+{
+    return std::ranges::find(ids, id) != ids.end();
+}
+
+TEST_CASE("A scan reports the assets it gave a new id", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.mat", kMaterial);
+    temp.Write("textures/b.png", kImage);
+
+    AssetDatabase database(Types(), temp.Path());
+
+    const AssetScan first = database.Scan();
+    REQUIRE(first.Added.size() == 2);
+    CHECK(Contains(first.Added, database.FindId("a.mat")));
+    CHECK(Contains(first.Added, database.FindId("textures/b.png")));
+
+    SECTION("Nothing changed")
+    {
+        CHECK(database.Scan().Added.empty());
+    }
+
+    SECTION("A new file")
+    {
+        temp.Write("c.mat", kMaterial);
+
+        const AssetScan scan = database.Scan();
+        REQUIRE(scan.Added.size() == 1);
+        CHECK(scan.Added[0] == database.FindId("c.mat"));
+    }
+
+    SECTION("A file moved with its meta, and one whose meta was deleted, keep their ids")
+    {
+        fs::create_directories(temp.Path() / "moved");
+        fs::rename(temp.Path() / "a.mat", temp.Path() / "moved/a.mat");
+        fs::rename(temp.Path() / "a.mat.meta", temp.Path() / "moved/a.mat.meta");
+        fs::remove(temp.Path() / "textures/b.png.meta");
+
+        const AssetID image = database.FindId("textures/b.png");
+
+        const AssetScan scan = database.Scan();
+        CHECK(scan.Added.empty());
+        CHECK(database.FindId("textures/b.png") == image);
+    }
+
+    SECTION("A copy with its meta is a new asset")
+    {
+        fs::copy_file(temp.Path() / "a.mat", temp.Path() / "b.mat");
+        fs::copy_file(temp.Path() / "a.mat.meta", temp.Path() / "b.mat.meta");
+
+        const AssetScan scan = database.Scan();
+        REQUIRE(scan.Added.size() == 1);
+        CHECK(scan.Added[0] == database.FindId("b.mat"));
+    }
+
+    SECTION("A file that already has its meta is not new to the project")
+    {
+        AssetDatabase reopened(Types(), temp.Path());
+
+        CHECK(reopened.Scan().Added.empty());
+        CHECK(reopened.FindId("a.mat") == database.FindId("a.mat"));
+    }
+}

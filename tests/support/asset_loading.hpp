@@ -2,7 +2,7 @@
 #include <utility>
 #include <vector>
 
-#include <crimson/asset_manager/asset_manager.hpp>
+#include <crimson/assets/asset_manager.hpp>
 
 namespace crimson::tests
 {

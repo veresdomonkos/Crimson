@@ -6,16 +6,16 @@
 
 #include <imgui.h>
 
-#include <crimson/asset_manager/field_builder.hpp>
-#include <crimson/project/project.hpp>
+#include <crimson/types/field_builder.hpp>
+#include <crimson/scene/project/project.hpp>
 
-#include "crimson_editor/inspector/type_plugin.hpp"
-#include "crimson_editor/panels/component_fields.hpp"
-#include "crimson_editor/project_session.hpp"
-#include "crimson_editor/recent_projects.hpp"
-#include "crimson_editor/ui/icons.hpp"
-#include "crimson_editor/ui/property_fields.hpp"
-#include "crimson_editor/ui/layout.hpp"
+#include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/panels/component_fields.hpp"
+#include "crimson/editor/project_session.hpp"
+#include "crimson/editor/recent_projects.hpp"
+#include "crimson/editor/ui/icons.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
+#include "crimson/editor/ui/layout.hpp"
 #include "theme_style.hpp"
 
 #include "support/engine_resources.hpp"

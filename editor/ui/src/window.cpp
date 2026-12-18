@@ -1,10 +1,10 @@
-#include "crimson_editor/ui/window.hpp"
+#include "crimson/editor/ui/window.hpp"
 
 #include <string>
 
 #include <imgui.h>
 
-#include "crimson_editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "imgui_convert.hpp"
 
 namespace crimson::editor::ui

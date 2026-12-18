@@ -1,7 +1,7 @@
 #pragma once
 #include <imgui.h>
 
-#include "crimson_editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 
 namespace crimson::editor::ui::theme
 {

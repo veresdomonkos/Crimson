@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include <crimson_editor/edit_history.hpp>
+#include <crimson/editor/edit_history.hpp>
 
 using crimson::editor::EditChange;
 using crimson::editor::EditHistory;

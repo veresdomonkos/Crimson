@@ -1,4 +1,4 @@
-#include "crimson_editor/ui/host.hpp"
+#include "crimson/editor/ui/host.hpp"
 
 #include <span>
 #include <string>
@@ -6,7 +6,7 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 
-#include "crimson_editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "imgui_platform.hpp"
 #include "imgui_renderer.hpp"
 #include "theme_style.hpp"

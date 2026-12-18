@@ -10,25 +10,25 @@
 #include <vector>
 
 #include <crimson/core/log.hpp>
-#include <crimson/project/project.hpp>
-#include <crimson/asset_manager/import_cache.hpp>
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/mesh.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/scene/project/project.hpp>
+#include <crimson/assets/import_cache.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
 #include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson_editor/editor_application.hpp>
-#include <crimson_editor/editor_settings.hpp>
-#include <crimson_editor/project_manager_mode.hpp>
-#include <crimson_editor/project_session_mode.hpp>
-#include <crimson_editor/panels/asset_field.hpp>
-#include <crimson_editor/ui/window.hpp>
+#include <crimson/editor/editor_application.hpp>
+#include <crimson/editor/editor_settings.hpp>
+#include <crimson/editor/project_manager_mode.hpp>
+#include <crimson/editor/project_session_mode.hpp>
+#include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/ui/window.hpp>
 
 #include "gpu/gpu_test.hpp"
 #include "support/engine_resources.hpp"

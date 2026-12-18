@@ -7,20 +7,20 @@
 
 #include <imgui.h>
 
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/mesh.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
-#include <crimson/project/project.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
+#include <crimson/scene/project/project.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/types/type_builder.hpp>
 
-#include "crimson_editor/inspector/inspector_view.hpp"
-#include "crimson_editor/inspector/type_plugin.hpp"
-#include "crimson_editor/project_session.hpp"
-#include "crimson_editor/recent_projects.hpp"
-#include "crimson_editor/ui/editor_theme.hpp"
+#include "crimson/editor/inspector/inspector_view.hpp"
+#include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/project_session.hpp"
+#include "crimson/editor/recent_projects.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 
 #include "theme_style.hpp"
 

@@ -1,4 +1,4 @@
-#include "crimson_editor/ui/widgets.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,8 +8,8 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include "crimson_editor/ui/editor_theme.hpp"
-#include "crimson_editor/ui/layout.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/layout.hpp"
 #include "imgui_convert.hpp"
 #include "placement.hpp"
 

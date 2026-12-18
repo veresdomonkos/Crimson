@@ -2,10 +2,10 @@
 
 #include <vector>
 
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/project/project_runtime.hpp>
-#include <crimson_editor/panels/asset_field.hpp>
-#include <crimson_editor/panels/asset_picker.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/panels/asset_picker.hpp>
 
 #include "support/engine_resources.hpp"
 #include "support/temp_folder.hpp"

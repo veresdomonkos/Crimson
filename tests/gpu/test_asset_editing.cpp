@@ -5,11 +5,11 @@
 #include <string>
 #include <vector>
 
-#include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/mesh.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
 
 #include <crimson/scene/scene_renderer.hpp>
 

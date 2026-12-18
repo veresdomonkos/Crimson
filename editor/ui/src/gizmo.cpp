@@ -1,4 +1,4 @@
-#include "crimson_editor/ui/gizmo.hpp"
+#include "crimson/editor/ui/gizmo.hpp"
 
 #include <glm/gtc/type_ptr.hpp>
 

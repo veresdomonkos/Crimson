@@ -1,4 +1,4 @@
-#include "crimson_editor/ui/property_fields.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,9 +10,9 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include "crimson_editor/ui/editor_theme.hpp"
-#include "crimson_editor/ui/linear_color.hpp"
-#include "crimson_editor/ui/widgets.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/linear_color.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 #include "imgui_convert.hpp"
 
 namespace crimson::editor::ui::props

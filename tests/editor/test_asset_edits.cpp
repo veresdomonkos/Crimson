@@ -7,16 +7,16 @@
 #include <string>
 #include <vector>
 
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/project/project_runtime.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
 
 #include <crimson/scene/entity.hpp>
-#include <crimson/gpu_assets/gpu_assets.hpp>
-#include <crimson_editor/asset_edits.hpp>
-#include <crimson_editor/edit_history.hpp>
-#include <crimson_editor/scene_edits.hpp>
+#include <crimson/assets/gpu/gpu_assets.hpp>
+#include <crimson/editor/asset_edits.hpp>
+#include <crimson/editor/edit_history.hpp>
+#include <crimson/editor/scene_edits.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/engine_resources.hpp"

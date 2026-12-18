@@ -4,14 +4,14 @@
 #include <string>
 #include <vector>
 
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/mesh.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
 #include <crimson/types/type_builder.hpp>
 
-#include "crimson_editor/inspector/type_plugin.hpp"
+#include "crimson/editor/inspector/type_plugin.hpp"
 
 using namespace crimson;
 using namespace crimson::editor;

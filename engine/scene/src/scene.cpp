@@ -1,0 +1,204 @@
+#include "crimson/scene/scene.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <utility>
+
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include "crimson/assets/asset_manager.hpp"
+#include "crimson/scene/entity.hpp"
+
+namespace crimson
+{
+    glm::mat4 TransformComponent::GetLocalMatrix() const
+    {
+        const glm::quat rotation(glm::radians(RotationDegrees));
+        return glm::translate(glm::mat4(1.0f), Position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), Scale);
+    }
+
+    void TransformComponent::SetFromMatrix(const glm::mat4& matrix)
+    {
+        glm::vec3 axisX(matrix[0]);
+        const glm::vec3 axisY(matrix[1]);
+        const glm::vec3 axisZ(matrix[2]);
+
+        Position = glm::vec3(matrix[3]);
+        Scale = glm::vec3(glm::length(axisX), glm::length(axisY), glm::length(axisZ));
+
+        // A mirrored matrix has a negative determinant, which a rotation can't express
+        if (glm::determinant(glm::mat3(matrix)) < 0.0f)
+        {
+            Scale.x = -Scale.x;
+            axisX = -axisX;
+        }
+
+        constexpr float kMinScale = 0.000001f;
+        if (std::abs(Scale.x) < kMinScale || std::abs(Scale.y) < kMinScale || std::abs(Scale.z) < kMinScale)
+            return;
+
+        const glm::mat3 rotationMatrix(glm::normalize(axisX), glm::normalize(axisY), glm::normalize(axisZ));
+        const glm::quat rotation = glm::normalize(glm::quat_cast(rotationMatrix));
+        const glm::quat current(glm::radians(RotationDegrees));
+
+        constexpr float kSameRotation = 0.9999999f;
+        if (std::abs(glm::dot(current, rotation)) < kSameRotation)
+            RotationDegrees = glm::degrees(glm::eulerAngles(rotation));
+    }
+
+    Entity Scene::CreateEntity(std::string name, Entity parent)
+    {
+        return m_entities.Create(std::move(name), EntityID::Generate(), parent);
+    }
+
+    Entity Scene::CreateEntity(std::string name)
+    {
+        return CreateEntity(std::move(name), Entity{});
+    }
+
+    void Scene::DestroyEntity(Entity entity)
+    {
+        m_entities.Destroy(entity);
+    }
+
+    bool Scene::SetParent(Entity entity, Entity parent)
+    {
+        return m_entities.SetParent(entity, parent);
+    }
+
+    void Scene::SetSiblingIndex(Entity entity, size_t index)
+    {
+        m_entities.SetSiblingIndex(entity, index);
+    }
+
+    size_t Scene::GetSiblingIndex(Entity entity)
+    {
+        return m_entities.GetSiblingIndex(entity);
+    }
+
+    bool Scene::Move(Entity entity, Entity parent, size_t index)
+    {
+        return m_entities.Move(entity, parent, index);
+    }
+
+    Entity Scene::GetEntity(entt::entity handle)
+    {
+        return m_entities.GetEntity(handle);
+    }
+
+    glm::mat4 Scene::ComputeWorldMatrix(Entity entity)
+    {
+        return m_entities.ComputeWorldMatrix(entity);
+    }
+
+    Entity Scene::FindEntity(EntityID id)
+    {
+        return m_entities.FindEntity(id);
+    }
+
+    // Returns how far along the ray it enters the box, or how far it leaves if it starts inside.
+    // That way something in front of the camera wins over a box the camera is standing in.
+    static std::optional<float> IntersectBounds(const glm::vec3& origin, const glm::vec3& direction, const MeshBounds& bounds)
+    {
+        float enter = 0.0f;
+        float exit = std::numeric_limits<float>::max();
+        bool startsInside = true;
+
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (origin[axis] < bounds.Min[axis] || origin[axis] > bounds.Max[axis])
+                startsInside = false;
+
+            if (direction[axis] == 0.0f)
+            {
+                if (origin[axis] < bounds.Min[axis] || origin[axis] > bounds.Max[axis])
+                    return std::nullopt;
+
+                continue;
+            }
+
+            const float toMin = (bounds.Min[axis] - origin[axis]) / direction[axis];
+            const float toMax = (bounds.Max[axis] - origin[axis]) / direction[axis];
+
+            enter = std::max(enter, std::min(toMin, toMax));
+            exit = std::min(exit, std::max(toMin, toMax));
+
+            if (enter > exit)
+                return std::nullopt;
+        }
+
+        return startsInside ? exit : enter;
+    }
+
+    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
+    {
+        entt::entity closest = entt::null;
+        float closestDistance = std::numeric_limits<float>::max();
+
+        for (const auto [handle, renderer, transform] : GetRegistry().view<MeshRendererComponent, TransformComponent>().each())
+        {
+            const Mesh* mesh = transform.ActiveInHierarchy ? assets.Find(renderer.MeshAsset) : nullptr;
+            if (!mesh || mesh->SubMeshes.empty())
+                continue;
+
+            // The direction isn't normalized afterwards, so distances stay comparable between entities
+            const glm::mat4 toLocal = glm::inverse(transform.World);
+            const glm::vec3 localOrigin(toLocal * glm::vec4(origin, 1.0f));
+            const glm::vec3 localDirection(toLocal * glm::vec4(direction, 0.0f));
+
+            const std::optional<float> distance = IntersectBounds(localOrigin, localDirection, mesh->Bounds);
+
+            if (distance && *distance < closestDistance)
+            {
+                closest = handle;
+                closestDistance = *distance;
+            }
+        }
+
+        return closest == entt::null ? Entity{} : Entity{ closest, &m_entities };
+    }
+
+    std::optional<MeshBounds> Scene::WorldBounds(Entity entity, const AssetManager& assets) const
+    {
+        const auto* renderer = entity.TryGetComponent<MeshRendererComponent>();
+        const auto* transform = entity.TryGetComponent<TransformComponent>();
+        const Mesh* mesh = renderer ? assets.Find(renderer->MeshAsset) : nullptr;
+        if (!mesh || !transform || mesh->SubMeshes.empty())
+            return std::nullopt;
+
+        const MeshBounds& local = mesh->Bounds;
+        MeshBounds bounds{ glm::vec3(std::numeric_limits<float>::max()), glm::vec3(std::numeric_limits<float>::lowest()) };
+
+        // The box turns with the entity, so it is the one around all of its corners
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            const glm::vec3 point((corner & 1) ? local.Max.x : local.Min.x, (corner & 2) ? local.Max.y : local.Min.y, (corner & 4) ? local.Max.z : local.Min.z);
+            const glm::vec3 world(transform->World * glm::vec4(point, 1.0f));
+
+            bounds.Min = glm::min(bounds.Min, world);
+            bounds.Max = glm::max(bounds.Max, world);
+        }
+
+        return bounds;
+    }
+
+    void Scene::UpdateWorldTransforms()
+    {
+        for (const entt::entity root : GetRoots())
+            UpdateWorldTransform(root, glm::mat4(1.0f), true);
+    }
+
+    void Scene::UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive)
+    {
+        TransformComponent& transform = GetRegistry().get<TransformComponent>(handle);
+
+        transform.World = parentWorld * transform.GetLocalMatrix();
+        transform.ActiveInHierarchy = parentActive && GetRegistry().get<NameComponent>(handle).Active;
+
+        for (const entt::entity child : GetRegistry().get<RelationshipComponent>(handle).Children)
+            UpdateWorldTransform(child, transform.World, transform.ActiveInHierarchy);
+    }
+}

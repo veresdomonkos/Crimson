@@ -1,22 +1,22 @@
 # The editor's UI layer: the theme, the widgets, the panel framework and the ImGui glue. Only this library knows ImGui.
 set(EDITOR_UI_HEADERS
-    include/crimson_editor/ui/commands.hpp
-    include/crimson_editor/ui/drag_drop.hpp
-    include/crimson_editor/ui/editor_theme.hpp
-    include/crimson_editor/ui/gizmo.hpp
-    include/crimson_editor/ui/host.hpp
-    include/crimson_editor/ui/icons.hpp
-    include/crimson_editor/ui/input.hpp
-    include/crimson_editor/ui/layout.hpp
-    include/crimson_editor/ui/linear_color.hpp
-    include/crimson_editor/ui/menus.hpp
-    include/crimson_editor/ui/painter.hpp
-    include/crimson_editor/ui/panel.hpp
-    include/crimson_editor/ui/property_fields.hpp
-    include/crimson_editor/ui/types.hpp
-    include/crimson_editor/ui/widgets.hpp
-    include/crimson_editor/ui/window.hpp
-    include/crimson_editor/ui/workspace.hpp
+    include/crimson/editor/ui/commands.hpp
+    include/crimson/editor/ui/drag_drop.hpp
+    include/crimson/editor/ui/editor_theme.hpp
+    include/crimson/editor/ui/gizmo.hpp
+    include/crimson/editor/ui/host.hpp
+    include/crimson/editor/ui/icons.hpp
+    include/crimson/editor/ui/input.hpp
+    include/crimson/editor/ui/layout.hpp
+    include/crimson/editor/ui/linear_color.hpp
+    include/crimson/editor/ui/menus.hpp
+    include/crimson/editor/ui/painter.hpp
+    include/crimson/editor/ui/panel.hpp
+    include/crimson/editor/ui/property_fields.hpp
+    include/crimson/editor/ui/types.hpp
+    include/crimson/editor/ui/widgets.hpp
+    include/crimson/editor/ui/window.hpp
+    include/crimson/editor/ui/workspace.hpp
 
     src/command_menu.hpp
     src/imgui_convert.hpp

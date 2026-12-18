@@ -4,7 +4,7 @@
 #include <filesystem>
 #include <string>
 
-#include <crimson_editor/recent_projects.hpp>
+#include <crimson/editor/recent_projects.hpp>
 
 #include "support/temp_folder.hpp"
 
