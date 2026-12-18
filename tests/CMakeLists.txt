@@ -80,6 +80,8 @@ target_link_libraries(CrimsonTests
         Catch2::Catch2WithMain
 )
 
+crimson_embed_resources(CrimsonTests DIRECTORY ${CRIMSON_ENGINE_RESOURCES} NAMESPACE crimson::tests FUNCTION GetEngineResources)
+
 crimson_precompile_headers(CrimsonTests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
 
 crimson_link_statically(CrimsonTests)
@@ -109,6 +111,8 @@ target_link_libraries(CrimsonGpuTests
         imgui
         Catch2::Catch2
 )
+
+crimson_embed_resources(CrimsonGpuTests DIRECTORY ${CRIMSON_ENGINE_RESOURCES} NAMESPACE crimson::tests FUNCTION GetEngineResources)
 
 crimson_precompile_headers(CrimsonGpuTests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
 

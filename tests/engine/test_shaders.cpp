@@ -10,11 +10,11 @@
 #include <vector>
 
 
-#include <crimson/core/engine_resources.hpp>
 #include <crimson/renderer/shader_compiler.hpp>
 
 #include "platform/opengl/spirv_to_glsl.hpp"
 #include "shader/shader_reflection.hpp"
+#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -46,7 +46,7 @@ TEST_CASE("Every engine shader compiles, reflects and translates to GLSL", "[sha
 {
     int shaders = 0;
 
-    for (const EmbeddedFile& file : GetEngineResources())
+    for (const EmbeddedFile& file : tests::GetEngineResources())
     {
         if (!file.Path.ends_with(".hlsl"))
             continue;
@@ -54,7 +54,7 @@ TEST_CASE("Every engine shader compiles, reflects and translates to GLSL", "[sha
         ++shaders;
         DYNAMIC_SECTION(file.Path)
         {
-            const auto binary = shader_compiler::Compile(std::string(file.Path), std::string(file.Text()), {});
+            const auto binary = shader_compiler::Compile(std::string(file.Path), std::string(file.Text()), {}, tests::GetEngineResources());
             REQUIRE(binary);
             REQUIRE_FALSE(binary->Vertex.empty());
             REQUIRE_FALSE(binary->Pixel.empty());
@@ -84,17 +84,17 @@ TEST_CASE("A shader can have its own depth version, for the shadows and the outl
 {
     SECTION("S_Lit has one, which cuts out like it")
     {
-        const EmbeddedFile* lit = FindEmbeddedFile(GetEngineResources(), "shaders/S_Lit.hlsl");
+        const EmbeddedFile* lit = FindEmbeddedFile(tests::GetEngineResources(), "shaders/S_Lit.hlsl");
         REQUIRE(lit);
 
-        const auto binary = shader_compiler::Compile("S_Lit.hlsl", std::string(lit->Text()), {});
+        const auto binary = shader_compiler::Compile("S_Lit.hlsl", std::string(lit->Text()), {}, tests::GetEngineResources());
         REQUIRE(binary);
         CHECK_FALSE(binary->PixelDepth.empty());
     }
 
     SECTION("Without one there is none, and nothing goes wrong")
     {
-        const auto binary = shader_compiler::Compile("minimal", std::string(kMinimalShader), {});
+        const auto binary = shader_compiler::Compile("minimal", std::string(kMinimalShader), {}, tests::GetEngineResources());
         REQUIRE(binary);
         CHECK(binary->PixelDepth.empty());
     }
@@ -105,7 +105,7 @@ TEST_CASE("A shader can have its own depth version, for the shadows and the outl
 cbuffer MaterialBlock : register(b0, space1) { float Cutoff; };
 Texture2D Mask : register(t0, space1);
 void PSDepth(float4 position : SV_Position) { clip(Mask.Load(int3(0, 0, 0)).a - Cutoff); }
-)", {});
+)", {}, tests::GetEngineResources());
         REQUIRE(binary);
         REQUIRE_FALSE(binary->PixelDepth.empty());
 
@@ -133,7 +133,7 @@ TEST_CASE("A texture passed to a function keeps its own name and unit on OpenGL"
 {
     const auto translate = [](std::string_view source, std::vector<opengl::GlslTextureUnit>& units)
     {
-        const auto binary = shader_compiler::Compile("argument.hlsl", std::string(source), {});
+        const auto binary = shader_compiler::Compile("argument.hlsl", std::string(source), {}, tests::GetEngineResources());
         REQUIRE(binary);
         REQUIRE(opengl::TranslateSpirvToGlsl(binary->Pixel, units));
         return *binary;
@@ -224,7 +224,7 @@ Texture2D Unused : register(t3, space1);
 
 float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
 float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
-)", {});
+)", {}, tests::GetEngineResources());
     REQUIRE(binary);
 
     const auto shaderInterface = ReflectShaderInterface(*binary);
@@ -235,15 +235,15 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
 TEST_CASE("Embedded files can be found by their path", "[shaders]")
 {
-    CHECK(FindEmbeddedFile(GetEngineResources(), "shaders/crimson/bindings.hlsli") != nullptr);
-    CHECK(FindEmbeddedFile(GetEngineResources(), "no/such/file") == nullptr);
+    CHECK(FindEmbeddedFile(tests::GetEngineResources(), "shaders/crimson/bindings.hlsli") != nullptr);
+    CHECK(FindEmbeddedFile(tests::GetEngineResources(), "no/such/file") == nullptr);
 }
 
 TEST_CASE("Broken shaders report failure instead of crashing", "[shaders]")
 {
-    CHECK_FALSE(shader_compiler::Compile("broken", "this does not compile", {}));
-    CHECK_FALSE(shader_compiler::Compile("empty", "", {}));
-    CHECK_FALSE(shader_compiler::Compile("missing include", "#include \"no/such/file.hlsli\"\n" + std::string(kMinimalShader), {}));
+    CHECK_FALSE(shader_compiler::Compile("broken", "this does not compile", {}, tests::GetEngineResources()));
+    CHECK_FALSE(shader_compiler::Compile("empty", "", {}, tests::GetEngineResources()));
+    CHECK_FALSE(shader_compiler::Compile("missing include", "#include \"no/such/file.hlsli\"\n" + std::string(kMinimalShader), {}, tests::GetEngineResources()));
 }
 
 TEST_CASE("Shader includes look in the shader's folder, then in the engine's", "[shaders]")
@@ -253,27 +253,27 @@ TEST_CASE("Shader includes look in the shader's folder, then in the engine's", "
     SECTION("The engine's are found from any folder")
     {
         const std::string source = "#include \"crimson/lighting.hlsli\"\n" + std::string(kMinimalShader);
-        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile));
+        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path(), tests::GetEngineResources(), ReadFile));
     }
 
     SECTION("And without any folder")
     {
         const std::string source = "#include \"crimson/lighting.hlsli\"\n" + std::string(kMinimalShader);
-        CHECK(shader_compiler::Compile("embedded.hlsl", source, {}));
+        CHECK(shader_compiler::Compile("embedded.hlsl", source, {}, tests::GetEngineResources()));
     }
 
     SECTION("The shader's own folder is used")
     {
         temp.Write("helper.hlsli", "#define HELPER_VALUE 1.0\n");
         const std::string source = "#include \"helper.hlsli\"\n" + std::string(kMinimalShader);
-        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile));
+        CHECK(shader_compiler::Compile("project.hlsl", source, temp.Path(), tests::GetEngineResources(), ReadFile));
     }
 
     SECTION("And wins over the engine's")
     {
         temp.Write("crimson/bindings.hlsli", "this is not the engine's file");
         const std::string source = "#include \"crimson/bindings.hlsli\"\n" + std::string(kMinimalShader);
-        CHECK_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile));
+        CHECK_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path(), tests::GetEngineResources(), ReadFile));
     }
 }
 
@@ -305,14 +305,14 @@ TEST_CASE("A compile lists the includes it read", "[shaders]")
     SECTION("When it compiles")
     {
         const std::string source = "#include \"helper.hlsli\"\n" + std::string(kMinimalShader);
-        REQUIRE(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile, &included));
+        REQUIRE(shader_compiler::Compile("project.hlsl", source, temp.Path(), tests::GetEngineResources(), ReadFile, &included));
         checkIncludes();
     }
 
     SECTION("Even when it fails, as fixing an included file can fix it")
     {
         const std::string source = "#include \"helper.hlsli\"\nthis does not compile";
-        REQUIRE_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path(), ReadFile, &included));
+        REQUIRE_FALSE(shader_compiler::Compile("project.hlsl", source, temp.Path(), tests::GetEngineResources(), ReadFile, &included));
         checkIncludes();
     }
 }
@@ -372,7 +372,7 @@ float4 PSMain() : SV_Target
 {
     return Tint * Amount * WrongSize * Offset.x + Plain.Sample(LinearWrap, float2(0, 0)) + Bumps.Sample(LinearWrap, float2(0, 0));
 }
-)", {});
+)", {}, tests::GetEngineResources());
     REQUIRE(binary);
 
     const auto shader = ReflectShaderInterface(*binary);
@@ -404,7 +404,7 @@ float4 PSMain() : SV_Target
 }
 )";
 
-    const auto binary = shader_compiler::Compile("view.hlsl", std::string(kShader), {});
+    const auto binary = shader_compiler::Compile("view.hlsl", std::string(kShader), {}, tests::GetEngineResources());
     REQUIRE(binary);
     CHECK(ReflectShaderInterface(*binary));
 
@@ -427,7 +427,7 @@ float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position
 float4 PSMain() : SV_Target { return Color; }
 )";
 
-    const auto binary = shader_compiler::Compile("old_spaces.hlsl", std::string(kShader), {});
+    const auto binary = shader_compiler::Compile("old_spaces.hlsl", std::string(kShader), {}, tests::GetEngineResources());
     REQUIRE(binary);
     CHECK_FALSE(ReflectShaderInterface(*binary));
 }
@@ -460,7 +460,7 @@ float4 PSMain(VertexOutput input) : SV_Target
 }
 )";
 
-    const auto binary = shader_compiler::Compile("helpers.hlsl", std::string(kShader), {});
+    const auto binary = shader_compiler::Compile("helpers.hlsl", std::string(kShader), {}, tests::GetEngineResources());
     REQUIRE(binary);
     CHECK(ReflectShaderInterface(*binary));
 
@@ -517,7 +517,7 @@ float4 PSMain(VertexOutput input) : SV_Target
 }
 )";
 
-    const auto binary = shader_compiler::Compile("helpers.hlsl", std::string(kShader), {});
+    const auto binary = shader_compiler::Compile("helpers.hlsl", std::string(kShader), {}, tests::GetEngineResources());
     REQUIRE(binary);
     CHECK(ReflectShaderInterface(*binary));
 

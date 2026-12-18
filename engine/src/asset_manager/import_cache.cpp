@@ -8,7 +8,6 @@
 #include <system_error>
 #include <utility>
 
-#include "crimson/core/engine_resources.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/hash.hpp"
 #include "crimson/core/log.hpp"
@@ -212,11 +211,11 @@ namespace crimson
         return (folder / path).lexically_normal();
     }
 
-    std::optional<uint64_t> ImportDependency::CurrentHash(const fs::path& folder) const
+    std::optional<uint64_t> ImportDependency::CurrentHash(const fs::path& folder, std::span<const EmbeddedFile> engineFiles) const
     {
         if (From == Origin::Engine)
         {
-            const EmbeddedFile* file = FindEmbeddedFile(GetEngineResources(), Path);
+            const EmbeddedFile* file = FindEmbeddedFile(engineFiles, Path);
             return file ? std::optional(Fnv1a(file->Text())) : std::nullopt;
         }
 

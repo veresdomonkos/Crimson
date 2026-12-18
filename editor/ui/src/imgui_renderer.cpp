@@ -35,7 +35,7 @@ namespace crimson::editor::ui
     // there is nothing to reset. ImGui needs it set, as it leaves the slot empty.
     static void ResetRenderState(const ImDrawList*, const ImDrawCmd*) {}
 
-    ImGuiRenderer::ImGuiRenderer(GpuResourceManager& gpu)
+    ImGuiRenderer::ImGuiRenderer(GpuResourceManager& gpu, std::span<const EmbeddedFile> engineResources)
         : m_gpu(gpu)
     {
         const EmbeddedFile* file = FindEmbeddedFile(GetUiResources(), kShaderPath);
@@ -45,7 +45,7 @@ namespace crimson::editor::ui
             throw std::runtime_error("The ImGui shader is missing");
         }
 
-        const auto binary = shader_compiler::Compile("S_ImGui.hlsl", std::string(file->Text()), {});
+        const auto binary = shader_compiler::Compile("S_ImGui.hlsl", std::string(file->Text()), {}, engineResources);
         if (!binary)
             throw std::runtime_error("The ImGui shader doesn't compile");
 

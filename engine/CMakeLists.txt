@@ -4,7 +4,6 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/core/color.hpp
     include/crimson/core/core.hpp
     include/crimson/core/embedded_resource.hpp
-    include/crimson/core/engine_resources.hpp
     include/crimson/core/enum_names.hpp
     include/crimson/core/events.hpp
     include/crimson/core/file_read.hpp
@@ -232,7 +231,8 @@ else()
     target_sources(Engine PRIVATE src/platform/glfw/glfw_os_handle_x11.cpp)
 endif()
 
-crimson_embed_resources(Engine DIRECTORY resources NAMESPACE crimson FUNCTION GetEngineResources)
+# Each library's resources; the apps embed them into one table
+set(CRIMSON_ENGINE_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/resources PARENT_SCOPE)
 
 # Every engine file gets the Vulkan headers too. That was measured at about 5% more compile time than a separate
 # precompiled header for the backend, which isn't worth a second target.

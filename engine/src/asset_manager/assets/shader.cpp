@@ -120,7 +120,7 @@ float4 PSMain(VertexOutput input) : SV_Target
         {
             const fs::path directory = source.File().parent_path();
             std::vector<ShaderInclude> includes;
-            binary = shader_compiler::Compile(source.Info().Path, *text, directory, [&source](const fs::path& include) { return source.Read(include); }, &includes);
+            binary = shader_compiler::Compile(source.Info().Path, *text, directory, source.Database().EngineResources(), [&source](const fs::path& include) { return source.Read(include); }, &includes);
 
             if (!binary)
             {

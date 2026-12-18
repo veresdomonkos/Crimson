@@ -1,22 +1,37 @@
 set(CRIMSON_EMBED_FILE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/EmbedFile.cmake")
 
-# Bundles every file under DIRECTORY into the target, and generates the function that lists them:
+# Bundles every file under each of the DIRECTORYs into the target, and generates the function that lists them:
 #   std::span<const crimson::EmbeddedFile> NAMESPACE::FUNCTION();
-# Each file gets its own generated source, so editing one only rebuilds that one.
+# A file's name is its path below its own DIRECTORY, so two DIRECTORYs can't hold the same one. Each file gets its own
+# generated source, so editing one only rebuilds that one.
 function(crimson_embed_resources target)
-    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "DIRECTORY;NAMESPACE;FUNCTION" "")
+    cmake_parse_arguments(PARSE_ARGV 1 ARG "" "NAMESPACE;FUNCTION" "DIRECTORY")
 
-    get_filename_component(root "${ARG_DIRECTORY}" ABSOLUTE)
-    set(outputDir "${CMAKE_CURRENT_BINARY_DIR}/embedded_${ARG_FUNCTION}")
+    # Named for the target too, as CrimsonTests and CrimsonGpuTests are in one folder and embed the same function, and
+    # would register the same generated files twice
+    set(outputDir "${CMAKE_CURRENT_BINARY_DIR}/embedded_${target}_${ARG_FUNCTION}")
 
-    file(GLOB_RECURSE files CONFIGURE_DEPENDS "${root}/*")
+    set(inputs "")
+    set(relatives "")
+    foreach(directory IN LISTS ARG_DIRECTORY)
+        get_filename_component(root "${directory}" ABSOLUTE)
+        file(GLOB_RECURSE found CONFIGURE_DEPENDS "${root}/*")
+
+        foreach(file IN LISTS found)
+            file(RELATIVE_PATH relative "${root}" "${file}")
+            if(relative IN_LIST relatives)
+                message(FATAL_ERROR "${relative} is in more than one resource folder of ${target}")
+            endif()
+            list(APPEND inputs "${file}")
+            list(APPEND relatives "${relative}")
+        endforeach()
+    endforeach()
 
     set(generated "")
     set(declarations "")
     set(entries "")
 
-    foreach(file IN LISTS files)
-        file(RELATIVE_PATH relative "${root}" "${file}")
+    foreach(file relative IN ZIP_LISTS inputs relatives)
         string(MAKE_C_IDENTIFIER "embedded_${relative}" symbol)
         set(output "${outputDir}/${symbol}.cpp")
 

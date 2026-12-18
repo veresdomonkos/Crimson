@@ -10,7 +10,6 @@
 
 #include <nlohmann/json.hpp>
 
-#include "crimson/core/engine_resources.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 
@@ -87,7 +86,7 @@ namespace crimson
             LOG_WARN("[Project] Can't write {}", configFile.string());
     }
 
-    void ExportShaderIncludes(const Project& project)
+    void ExportShaderIncludes(const Project& project, std::span<const EmbeddedFile> engineResources)
     {
         if (!project.EnsureDataDir())
         {
@@ -98,7 +97,7 @@ namespace crimson
         const fs::path folder = project.DataDir() / kIncludesFolder;
         std::set<fs::path> current;
 
-        for (const EmbeddedFile& file : GetEngineResources())
+        for (const EmbeddedFile& file : engineResources)
         {
             if (!file.Path.starts_with(kShaderFolder) || !file.Path.ends_with(".hlsli"))
                 continue;

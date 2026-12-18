@@ -136,4 +136,7 @@ add_executable(Editor src/main.cpp)
 
 target_link_libraries(Editor PRIVATE EditorCore)
 
+# In the executable and not in EditorCore, so the test programs that link it carry their own table and not two
+crimson_embed_resources(Editor DIRECTORY ${CRIMSON_ENGINE_RESOURCES} NAMESPACE crimson::editor FUNCTION GetEngineResources)
+
 crimson_link_statically(Editor)

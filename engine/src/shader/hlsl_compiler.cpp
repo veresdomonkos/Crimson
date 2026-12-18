@@ -13,7 +13,7 @@
 #include <glslang/Public/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
 
-#include "crimson/core/engine_resources.hpp"
+#include "crimson/core/embedded_resource.hpp"
 #include "crimson/core/log.hpp"
 
 namespace crimson
@@ -22,7 +22,7 @@ namespace crimson
     {
         // Includes resolve relative to the shader's folder, then to the engine's shaders. A shader without a folder or a
         // reader only sees the engine's.
-        std::optional<ShaderInclude> ResolveInclude(const std::filesystem::path& directory, const ShaderIncludeReader& reader, std::string_view headerName)
+        std::optional<ShaderInclude> ResolveInclude(const std::filesystem::path& directory, const ShaderIncludeReader& reader, std::span<const EmbeddedFile> engineFiles, std::string_view headerName)
         {
             if (!directory.empty() && reader)
             {
@@ -32,7 +32,7 @@ namespace crimson
             }
 
             std::string enginePath = std::string("shaders/") + std::string(headerName);
-            if (const EmbeddedFile* file = FindEmbeddedFile(GetEngineResources(), enginePath))
+            if (const EmbeddedFile* file = FindEmbeddedFile(engineFiles, enginePath))
                 return ShaderInclude{ std::string(headerName), {}, std::move(enginePath), std::string(file->Text()) };
 
             return std::nullopt;
@@ -42,12 +42,12 @@ namespace crimson
         class ShaderIncluder final : public glslang::TShader::Includer
         {
         public:
-            ShaderIncluder(std::filesystem::path directory, const ShaderIncludeReader& reader, std::vector<ShaderInclude>& log)
-                : m_directory(std::move(directory)), m_reader(reader), m_log(log) {}
+            ShaderIncluder(std::filesystem::path directory, const ShaderIncludeReader& reader, std::span<const EmbeddedFile> engineFiles, std::vector<ShaderInclude>& log)
+                : m_directory(std::move(directory)), m_reader(reader), m_engineFiles(engineFiles), m_log(log) {}
 
             IncludeResult* includeLocal(const char* headerName, const char*, size_t) override
             {
-                auto resolved = ResolveInclude(m_directory, m_reader, headerName);
+                auto resolved = ResolveInclude(m_directory, m_reader, m_engineFiles, headerName);
                 if (!resolved)
                     return nullptr;
 
@@ -82,6 +82,7 @@ namespace crimson
 
             std::filesystem::path m_directory;
             const ShaderIncludeReader& m_reader;
+            std::span<const EmbeddedFile> m_engineFiles;
             std::vector<ShaderInclude>& m_log;
         };
 
@@ -167,7 +168,7 @@ namespace crimson
             return legalized;
         }
 
-        std::optional<CompiledStage> CompileStage(const std::string& name, const std::string& source, const std::filesystem::path& includeDirectory, const ShaderIncludeReader& reader, std::vector<ShaderInclude>& includes, EShLanguage stage, const char* entryPoint)
+        std::optional<CompiledStage> CompileStage(const std::string& name, const std::string& source, const std::filesystem::path& includeDirectory, std::span<const EmbeddedFile> engineFiles, const ShaderIncludeReader& reader, std::vector<ShaderInclude>& includes, EShLanguage stage, const char* entryPoint)
         {
             const char* sourceData = source.data();
             const int sourceLength = static_cast<int>(source.size());
@@ -186,7 +187,7 @@ namespace crimson
             for (const auto& [resource, shift] : kBindingShifts)
                 shader.setShiftBinding(resource, shift);
 
-            ShaderIncluder includer(includeDirectory, reader, includes);
+            ShaderIncluder includer(includeDirectory, reader, engineFiles, includes);
 
             if (!shader.parse(GetDefaultResources(), kDefaultVersion, false, kMessages, includer))
             {
@@ -242,19 +243,19 @@ namespace crimson
             return version;
         }
 
-        std::optional<ShaderBinary> Compile(const std::string& name, const std::string& source, const std::filesystem::path& includeDirectory, const ShaderIncludeReader& reader, std::vector<ShaderInclude>* includes)
+        std::optional<ShaderBinary> Compile(const std::string& name, const std::string& source, const std::filesystem::path& includeDirectory, std::span<const EmbeddedFile> engineFiles, const ShaderIncludeReader& reader, std::vector<ShaderInclude>* includes)
         {
             InitializeGlslang();
 
             std::vector<ShaderInclude> included;
-            auto vertex = CompileStage(name, source, includeDirectory, reader, included, EShLangVertex, "VSMain");
-            auto pixel = CompileStage(name, source, includeDirectory, reader, included, EShLangFragment, "PSMain");
+            auto vertex = CompileStage(name, source, includeDirectory, engineFiles, reader, included, EShLangVertex, "VSMain");
+            auto pixel = CompileStage(name, source, includeDirectory, engineFiles, reader, included, EShLangFragment, "PSMain");
 
             // Only when it is there, as glslang reports a missing entry point as an error
             static const std::regex kDepthEntryPoint(R"(\bvoid\s+PSDepth\s*\()");
             std::optional<CompiledStage> pixelDepth = CompiledStage();
             if (std::regex_search(source, kDepthEntryPoint))
-                pixelDepth = CompileStage(name, source, includeDirectory, reader, included, EShLangFragment, "PSDepth");
+                pixelDepth = CompileStage(name, source, includeDirectory, engineFiles, reader, included, EShLangFragment, "PSDepth");
 
             if (includes)
                 *includes = std::move(included);

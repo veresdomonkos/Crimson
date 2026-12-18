@@ -1,4 +1,7 @@
 #pragma once
+#include <span>
+
+#include "crimson/core/embedded_resource.hpp"
 #include "crimson/project/project.hpp"
 
 namespace crimson
@@ -10,5 +13,5 @@ namespace crimson
     //
     // Only what is out of date gets written, and copies of headers the engine no longer has are removed.
     // Failures go to the log, as the project works without them.
-    void ExportShaderIncludes(const Project& project);
+    void ExportShaderIncludes(const Project& project, std::span<const EmbeddedFile> engineResources);
 }

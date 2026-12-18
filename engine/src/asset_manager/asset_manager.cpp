@@ -43,10 +43,10 @@ namespace crimson
         return hash;
     }
 
-    AssetManager::AssetManager(const TypeRegistry& types, fs::path root, fs::path cacheFolder)
+    AssetManager::AssetManager(const TypeRegistry& types, std::span<const EmbeddedFile> engineResources, fs::path root, fs::path cacheFolder)
         : m_types(types), m_database(types, std::move(root)), m_cache(std::move(cacheFolder))
     {
-        m_database.AddEngineResources();
+        m_database.AddEngineResources(engineResources);
         const AssetScan scan = m_database.Scan();
 
         // For the project's files to stop needing the old names
@@ -450,7 +450,7 @@ namespace crimson
                 if (!source || stamp->SourceHash != Fnv1a(*source))
                     return true;
 
-                return std::ranges::any_of(stamp->Dependencies, [&](const ImportDependency& dependency) { return dependency.CurrentHash(folder) != dependency.Hash; });
+                return std::ranges::any_of(stamp->Dependencies, [&](const ImportDependency& dependency) { return dependency.CurrentHash(folder, m_database.EngineResources()) != dependency.Hash; });
             };
 
             if (stale())

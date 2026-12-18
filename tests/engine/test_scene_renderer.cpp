@@ -11,6 +11,7 @@
 #include <crimson/scene/scene_renderer.hpp>
 
 #include "support/asset_loading.hpp"
+#include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -62,7 +63,7 @@ namespace
 
         FakeGpuResourceManager Gpu;
         FakeRenderer Renderer;
-        ProjectRuntime Runtime{ Temp.Path() };
+        ProjectRuntime Runtime{ tests::GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         GpuAssets Resources{ Assets, Gpu };
 
@@ -139,7 +140,7 @@ TEST_CASE("The shadow atlas is created, handed to the renderer and freed", "[sce
     FakeRenderer renderer;
 
     {
-        ProjectRuntime assetsRuntime(temp.Path());
+        ProjectRuntime assetsRuntime(tests::GetEngineResources(), temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         GpuAssets resources(assets, gpu);
@@ -162,7 +163,7 @@ TEST_CASE("Outline resources are freed too", "[scene renderer]")
     FakeRenderer renderer;
 
     {
-        ProjectRuntime assetsRuntime(temp.Path());
+        ProjectRuntime assetsRuntime(tests::GetEngineResources(), temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         GpuAssets resources(assets, gpu);

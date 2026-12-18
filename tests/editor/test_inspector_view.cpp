@@ -24,6 +24,7 @@
 
 #include "theme_style.hpp"
 
+#include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/imgui_context.hpp"
@@ -85,7 +86,7 @@ namespace
     struct Rig : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, Recents, [] { return false; } };
+        ProjectSession Session{ Created, tests::GetEngineResources(), Recents, [] { return false; } };
         crimson::tests::FakeGpuResourceManager Gpu;
         AssetThumbnails Thumbnails{ Session.GetAssets(), Gpu };
         TypePlugins Plugins = MakeTypePlugins();

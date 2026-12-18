@@ -7,7 +7,6 @@
 #include <system_error>
 #include <utility>
 #include "crimson/asset_manager/meta_file.hpp"
-#include "crimson/core/engine_resources.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
 
@@ -162,9 +161,11 @@ namespace crimson
         return sync;
     }
 
-    void AssetDatabase::AddEngineResources()
+    void AssetDatabase::AddEngineResources(std::span<const EmbeddedFile> files)
     {
-        for (const EmbeddedFile& file : GetEngineResources())
+        m_engineResources = files;
+
+        for (const EmbeddedFile& file : files)
         {
             // Shader includes have no file type, the shader compiler finds those itself
             const FileType* fileType = FileTypeOf(NormalizeExt(file.Path));

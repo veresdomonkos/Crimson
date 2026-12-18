@@ -1,10 +1,18 @@
 #include "crimson_editor/editor_application.hpp"
 #include "crimson_editor/platform.hpp"
+#include <crimson/core/embedded_resource.hpp>
 #include <crimson/core/profiler.hpp>
 #include <crimson/graphics/graphics_api.hpp>
 #include <filesystem>
 #include <iostream>
+#include <span>
 #include <string_view>
+
+namespace crimson::editor
+{
+    // The engine libraries' resource folders, embedded into this executable by CMake
+    std::span<const EmbeddedFile> GetEngineResources();
+}
 
 int main(int argc, char* argv[])
 {
@@ -41,7 +49,7 @@ int main(int argc, char* argv[])
         }
     }
 
-    crimson::editor::EditorApplication app(apiType, projectPath);
+    crimson::editor::EditorApplication app(apiType, crimson::editor::GetEngineResources(), projectPath);
     app.Run();
 
     return 0;

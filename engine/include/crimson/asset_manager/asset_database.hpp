@@ -66,8 +66,12 @@ namespace crimson
 
         TypeSync SyncTypes();
 
-        // Makes the engine's own files of the registered file types known
-        void AddEngineResources();
+        // Makes the engine's own files of the registered file types known. The files must outlive the database, as
+        // the records point into them.
+        void AddEngineResources(std::span<const EmbeddedFile> files);
+
+        // The files AddEngineResources was given, for what reads an engine file besides the records
+        [[nodiscard]] std::span<const EmbeddedFile> EngineResources() const { return m_engineResources; }
 
         // Looks at the folder: new files become assets, and files moved along with their meta keep their id. It removes
         // nothing, as what uses an asset whose file is gone has to be read first. Remove forgets those.
@@ -193,6 +197,7 @@ namespace crimson
         mutable std::unordered_map<std::string, FileType> m_fileTypes; // by lowercased extension, of the registry as of m_fileTypesVersion
         mutable uint64_t m_fileTypesVersion = ~0ull;
         uint64_t m_syncedVersion = ~0ull;
+        std::span<const EmbeddedFile> m_engineResources;
         std::unordered_set<std::string> m_unimported; // the files that have no importer, by their absolute path
 
         std::unordered_map<AssetID, Record> m_assets;

@@ -1,5 +1,6 @@
 #include "crimson_editor/ui/host.hpp"
 
+#include <span>
 #include <string>
 
 #include <imgui.h>
@@ -28,8 +29,8 @@ namespace crimson::editor::ui
             ContextOwner& operator=(const ContextOwner&) = delete;
         };
 
-        Impl(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile)
-            : IniPath(layoutFile.string()), Platform(window), Renderer(gpu)
+        Impl(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources)
+            : IniPath(layoutFile.string()), Platform(window), Renderer(gpu, engineResources)
         {
             ImGui::GetIO().IniFilename = IniPath.c_str();
             theme::Apply(window.GetContentScale());
@@ -44,8 +45,8 @@ namespace crimson::editor::ui
         ImGuiRenderer Renderer;
     };
 
-    Host::Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile)
-        : m_impl(std::make_unique<Impl>(window, gpu, layoutFile))
+    Host::Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources)
+        : m_impl(std::make_unique<Impl>(window, gpu, layoutFile, engineResources))
     {
     }
 

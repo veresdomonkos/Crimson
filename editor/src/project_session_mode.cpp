@@ -56,7 +56,7 @@ namespace crimson::editor
 
     ProjectSessionMode::ProjectSessionMode(EditorServices& services, Project project)
         : m_services(services),
-          m_session(std::move(project), m_services.Recents, [this] { return IsEditing(); }),
+          m_session(std::move(project), m_services.EngineResources, m_services.Recents, [this] { return IsEditing(); }),
           m_gpuAssets(m_session.GetAssets(), GpuResources()),
           m_assetThumbnails(std::make_unique<AssetThumbnails>(m_session.GetAssets(), GpuResources())),
           m_sceneView(m_camera, static_cast<float>(kMainTargetWidth) / kMainTargetHeight),
@@ -79,7 +79,7 @@ namespace crimson::editor
         LOG_INFO("[Editor] Opening project '{}' at {}", m_session.GetProject().Name(), m_session.GetProject().Root().string());
 
         // For code editors to find the engine's shader headers, which may have changed since the project was last open
-        ExportShaderIncludes(m_session.GetProject());
+        ExportShaderIncludes(m_session.GetProject(), m_services.EngineResources);
 
         // What the renderer draws with besides the scene's own: the tone mapping and the outlines. Nothing refers to them, so
         // nothing else loads them.

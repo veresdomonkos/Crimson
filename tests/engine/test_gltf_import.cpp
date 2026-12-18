@@ -23,6 +23,7 @@
 #include <crimson/types/type_registry.hpp>
 
 #include "support/asset_loading.hpp"
+#include "support/engine_resources.hpp"
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -118,7 +119,7 @@ namespace
         AssetManager& Assets = Runtime.Assets();
         SceneID Source;
 
-        explicit Project(const fs::path& root, std::string_view path = "model.glb") : Runtime(root), Source(Assets.Database().Find<Scene>(path)) {}
+        explicit Project(const fs::path& root, std::string_view path = "model.glb") : Runtime(tests::GetEngineResources(), root), Source(Assets.Database().Find<Scene>(path)) {}
 
         [[nodiscard]] const Scene& Imported() const
         {
@@ -413,7 +414,7 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
         imported = IdsOf(project.Imported());
     }
 
-    ProjectRuntime runtime(temp.Path());
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const SceneID level = assets.Load<Scene>("level.scene");
@@ -905,7 +906,7 @@ namespace
 
 TEST_CASE_METHOD(CachedFixture, "A model's geometry and images are kept, and a reimport builds neither again", "[gltf]")
 {
-    ProjectRuntime runtime(Root, Cache);
+    ProjectRuntime runtime(tests::GetEngineResources(), Root, Cache);
     AssetManager& assets = runtime.Assets();
 
     const SceneID model = assets.Database().Find<Scene>("model.glb");

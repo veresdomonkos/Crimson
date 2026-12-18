@@ -22,6 +22,7 @@
 
 #include "asset_manager/importers/shader_cache_format.hpp"
 
+#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -92,7 +93,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         // from the cache
         bool Load() const
         {
-            ProjectRuntime assetsRuntime(Assets(), Cache());
+            ProjectRuntime assetsRuntime(tests::GetEngineResources(), Assets(), Cache());
             AssetManager& assets = assetsRuntime.Assets();
             return assets.Find(assets.Load<Shader>("mine.hlsl")) != nullptr;
         }
@@ -131,7 +132,7 @@ TEST_CASE("The compiler version is part of the key", "[shader cache]")
 
 TEST_CASE("A shader binary is read back as it was written", "[shader cache]")
 {
-    const auto binary = shader_compiler::Compile("full", std::string(kFullShader), {});
+    const auto binary = shader_compiler::Compile("full", std::string(kFullShader), {}, tests::GetEngineResources());
     REQUIRE(binary);
     REQUIRE_FALSE(binary->PixelDepth.empty());
     REQUIRE(binary->Annotations.contains("Cutoff"));
@@ -144,7 +145,7 @@ TEST_CASE("A shader binary is read back as it was written", "[shader cache]")
 
 TEST_CASE("A broken shader payload is refused", "[shader cache]")
 {
-    const auto binary = shader_compiler::Compile("full", std::string(kFullShader), {});
+    const auto binary = shader_compiler::Compile("full", std::string(kFullShader), {}, tests::GetEngineResources());
     REQUIRE(binary);
 
     const std::string bytes = WriteShaderBinary(*binary);
@@ -234,7 +235,7 @@ TEST_CASE("A stamp of another version of an engine header imports again, from th
     REQUIRE(project.Load());
 
     {
-        ProjectRuntime runtime(project.Assets(), project.Cache());
+        ProjectRuntime runtime(tests::GetEngineResources(), project.Assets(), project.Cache());
         const AssetID id = runtime.Assets().Database().Find<Shader>("mine.hlsl");
 
         ImportCache cache(project.Cache());

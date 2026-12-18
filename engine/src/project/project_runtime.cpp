@@ -16,8 +16,8 @@ namespace crimson
         return types;
     }
 
-    ProjectRuntime::ProjectRuntime(std::filesystem::path assetsRoot, std::filesystem::path cacheFolder, const std::function<void(TypeRegistry&)>& registerTypes)
-        : m_types(MakeTypes(registerTypes)), m_assets(m_types, std::move(assetsRoot), std::move(cacheFolder))
+    ProjectRuntime::ProjectRuntime(std::span<const EmbeddedFile> engineResources, std::filesystem::path assetsRoot, std::filesystem::path cacheFolder, const std::function<void(TypeRegistry&)>& registerTypes)
+        : m_types(MakeTypes(registerTypes)), m_assets(m_types, engineResources, std::move(assetsRoot), std::move(cacheFolder))
     {
     }
 }

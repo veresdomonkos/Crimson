@@ -12,10 +12,11 @@ namespace crimson
     class ProjectRuntime
     {
     public:
-        // The assets are in assetsRoot, and what importing them makes is kept in cacheFolder (AssetManager). Types the
-        // project has besides the engine's are registered by registerTypes, as the manager knows only the ones there are
-        // when it is made.
-        explicit ProjectRuntime(std::filesystem::path assetsRoot, std::filesystem::path cacheFolder = {}, const std::function<void(TypeRegistry&)>& registerTypes = {});
+        // The assets are in assetsRoot, and what importing them makes is kept in cacheFolder (AssetManager). The engine's
+        // own assets are in engineResources, which must outlive this and has no default, as an empty one would silently
+        // leave them out. Types the project has besides the engine's are registered by registerTypes, as the manager knows
+        // only the ones there are when it is made.
+        ProjectRuntime(std::span<const EmbeddedFile> engineResources, std::filesystem::path assetsRoot, std::filesystem::path cacheFolder = {}, const std::function<void(TypeRegistry&)>& registerTypes = {});
 
         ProjectRuntime(const ProjectRuntime&) = delete;
         ProjectRuntime& operator=(const ProjectRuntime&) = delete;

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "crimson/asset_manager/asset_id.hpp"
+#include "crimson/core/embedded_resource.hpp"
 
 namespace crimson
 {
@@ -39,8 +40,8 @@ namespace crimson
         // Where the file is for an asset in that folder
         [[nodiscard]] std::filesystem::path ResolvedIn(const std::filesystem::path& folder) const;
 
-        // The hash of the file as it is now, or of the engine's embedded one. None if it isn't there.
-        [[nodiscard]] std::optional<uint64_t> CurrentHash(const std::filesystem::path& folder) const;
+        // The hash of the file as it is now, or of the engine's embedded one in engineFiles. None if it isn't there.
+        [[nodiscard]] std::optional<uint64_t> CurrentHash(const std::filesystem::path& folder, std::span<const EmbeddedFile> engineFiles) const;
     };
 
     // An entry an import found or stored, with the files it was made from besides the source

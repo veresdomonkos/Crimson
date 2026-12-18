@@ -16,6 +16,7 @@
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/types/type_builder.hpp>
 
+#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -56,7 +57,7 @@ namespace
     struct Fixture
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ Temp.Path() };
+        ProjectRuntime Runtime{ tests::GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene Level;
         Scene Other;

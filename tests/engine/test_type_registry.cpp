@@ -16,6 +16,7 @@
 #include <crimson/scene/entity_copy.hpp>
 
 #include "support/asset_loading.hpp"
+#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -42,7 +43,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ Temp.Path() };
+        ProjectRuntime Runtime{ tests::GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         TypeRegistry& Registry = Runtime.Types();
         Scene World;
@@ -639,7 +640,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
 
     SECTION("What is assigned is loaded, with what it refers to")
     {
-        ProjectRuntime freshRuntime(Temp.Path());
+        ProjectRuntime freshRuntime(tests::GetEngineResources(), Temp.Path());
         AssetManager& fresh = freshRuntime.Assets();
         const MeshID mesh = fresh.Database().Find<Mesh>("two.obj");
         const MaterialID stone = fresh.Database().As<Material>(fresh.Database().Output(mesh, "stone"));

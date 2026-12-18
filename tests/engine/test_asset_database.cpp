@@ -19,6 +19,7 @@
 #include <crimson/asset_manager/assets/texture.hpp>
 #include <crimson/types/type_registry.hpp>
 
+#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -181,7 +182,7 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
     const TempFolder temp;
 
     AssetDatabase database(Types(), temp.Path());
-    database.AddEngineResources();
+    database.AddEngineResources(tests::GetEngineResources());
 
     const AssetID id = database.FindId("engine/materials/M_Default.mat");
     REQUIRE(id);
@@ -208,12 +209,27 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
     CHECK(database.GetInfo(id));
 }
 
+TEST_CASE("The engine's assets are the files the database was given", "[assets]")
+{
+    const TempFolder temp;
+
+    // Every renamed engine asset it knows is reported as missing
+    const LogCounter errors(LogLevel::Error, "which doesn't exist");
+
+    AssetDatabase database(Types(), temp.Path());
+    database.AddEngineResources({});
+
+    CHECK(database.EngineResources().empty());
+    CHECK_FALSE(database.FindId("engine/materials/M_Default.mat"));
+    CHECK(errors.Count() > 0);
+}
+
 TEST_CASE("A renamed engine asset is found by its old path and old id", "[assets]")
 {
     const TempFolder temp;
 
     AssetDatabase database(Types(), temp.Path());
-    database.AddEngineResources();
+    database.AddEngineResources(tests::GetEngineResources());
 
     const AssetID now = database.FindId("engine/materials/M_Default.mat");
     REQUIRE(now);

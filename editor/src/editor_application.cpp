@@ -23,7 +23,7 @@ namespace crimson::editor
     constexpr uint32_t kEditorWidth = 1280;
     constexpr uint32_t kEditorHeight = 720;
 
-	EditorApplication::EditorApplication(GraphicsApi rendererType, const std::filesystem::path& projectPath)
+    EditorApplication::EditorApplication(GraphicsApi rendererType, std::span<const EmbeddedFile> engineResources, const std::filesystem::path& projectPath)
         : m_running(true), m_lastTime(std::chrono::steady_clock::now())
     {
         if (NFD_Init() != NFD_OKAY)
@@ -56,7 +56,7 @@ namespace crimson::editor
         }
 
         // After the graphics backend is final, as the fallback above makes a new window and backend
-        m_ui              = std::make_unique<ui::Host>(*m_display.Window, *m_display.Graphics->GPUResources, configFolder / "imgui.ini");
+        m_ui              = std::make_unique<ui::Host>(*m_display.Window, *m_display.Graphics->GPUResources, configFolder / "imgui.ini", engineResources);
 
         m_input           = std::make_unique<Input>();
         m_icons           = std::make_unique<EditorIcons>(*m_display.Graphics->GPUResources);
@@ -66,6 +66,7 @@ namespace crimson::editor
         m_services = std::make_unique<EditorServices>(EditorServices{
             .AppWindow = *m_display.Window,
             .Graphics = *m_display.Graphics,
+            .EngineResources = engineResources,
             .AppInput = *m_input,
             .RendererType = rendererType,
             .Icons = *m_icons,

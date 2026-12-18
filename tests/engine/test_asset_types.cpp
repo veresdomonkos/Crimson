@@ -14,6 +14,7 @@
 #include <crimson/types/type_builder.hpp>
 
 #include "support/asset_loading.hpp"
+#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -129,7 +130,7 @@ TEST_CASE("A data asset of the project's own types is imported, edited, saved an
     const TempFolder temp;
     const fs::path file = temp.Write("a.note", R"({ "text": "hello" })");
 
-    ProjectRuntime runtime(temp.Path(), {}, RegisterNote);
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path(), {}, RegisterNote);
     AssetManager& assets = runtime.Assets();
 
     const TypedAssetID<Note> id = assets.Load<Note>("a.note");
@@ -141,7 +142,7 @@ TEST_CASE("A data asset of the project's own types is imported, edited, saved an
     REQUIRE(assets.Save(id));
     CHECK(ReadFile(file).find("changed") != std::string::npos);
 
-    ProjectRuntime reopened(temp.Path(), {}, RegisterNote);
+    ProjectRuntime reopened(tests::GetEngineResources(), temp.Path(), {}, RegisterNote);
     CHECK(reopened.Assets().SavedAsset(reopened.Assets().Database().Find<Note>("a.note")).Text == "changed");
 
     // Written whole from the text of a value, and read back
@@ -153,7 +154,7 @@ TEST_CASE("An importer of the project's own reads its files with settings kept i
     const TempFolder temp;
     temp.Write("a.txtnote", "hello");
 
-    ProjectRuntime runtime(temp.Path(), {}, RegisterMemo);
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path(), {}, RegisterMemo);
     AssetManager& assets = runtime.Assets();
 
     const AssetID source = assets.Database().FindId("a.txtnote");
@@ -201,7 +202,7 @@ TEST_CASE("Two importers can't read the same extension", "[asset types]")
 
     const LogCounter errors(LogLevel::Error, "files have a format already");
 
-    ProjectRuntime runtime(temp.Path(), {}, [](TypeRegistry& types)
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path(), {}, [](TypeRegistry& types)
     {
         RegisterMemo(types);
         types.Register<CopyImporter>("CopyImporter", "Copy Importer").Importer({ ".txtnote" }).Produces<Memo>();
@@ -221,7 +222,7 @@ TEST_CASE("An output of a type its importer didn't declare is dropped", "[asset 
 
     const LogCounter errors(LogLevel::Error, "doesn't declare");
 
-    ProjectRuntime runtime(temp.Path(), {}, [](TypeRegistry& types)
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path(), {}, [](TypeRegistry& types)
     {
         RegisterNote(types);
         types.Register<Memo>("Memo", "Memo").Asset();
@@ -240,7 +241,7 @@ TEST_CASE("An output of a type its importer didn't declare is dropped", "[asset 
 TEST_CASE("Only what says what a new file starts as can be made new", "[asset types]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(temp.Path());
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
     CHECK(assets.CreatableTypes() == std::vector{ AssetType::Of<Shader>(), AssetType::Of<Material>(), AssetType::Of<Scene>() });
@@ -270,7 +271,7 @@ TEST_CASE("Each type has a store of its own, and an id of another type finds not
     temp.Write("a.note", R"({ "text": "hello" })");
     temp.Write("a.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime runtime(temp.Path(), {}, RegisterNote);
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path(), {}, RegisterNote);
     AssetManager& assets = runtime.Assets();
 
     const AssetID note = assets.Database().FindId("a.note");
@@ -298,7 +299,7 @@ TEST_CASE("A texture's settings are the importer's, and the texture carries what
     };
     temp.Write("a.bmp", std::string(reinterpret_cast<const char*>(kBytes.data()), kBytes.size()));
 
-    ProjectRuntime runtime(temp.Path());
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const AssetID id = assets.Database().FindId("a.bmp");
@@ -319,7 +320,7 @@ TEST_CASE("An importer registered after the manager exists imports the files tha
     temp.Write("a.txtnote", "hello");
     temp.Write("b.other", "not for it");
 
-    ProjectRuntime runtime(temp.Path());
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
     // Known as files, and not assets
@@ -348,7 +349,7 @@ TEST_CASE("A type of asset registered after the manager exists gets its store wh
     const TempFolder temp;
     temp.Write("a.note", R"({ "text": "hello" })");
 
-    ProjectRuntime runtime(temp.Path());
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
     CHECK_FALSE(assets.Database().FindId("a.note"));
 
@@ -371,7 +372,7 @@ TEST_CASE("A type that is taken back drops what it made, and its files wait for 
     const TempFolder temp;
     temp.Write("a.txtnote", "hello");
 
-    ProjectRuntime runtime(temp.Path(), {}, RegisterMemo);
+    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path(), {}, RegisterMemo);
     AssetManager& assets = runtime.Assets();
 
     const AssetID id = assets.Database().FindId("a.txtnote");

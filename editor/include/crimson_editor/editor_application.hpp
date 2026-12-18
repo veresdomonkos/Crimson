@@ -4,9 +4,11 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 #include <crimson/backends/display.hpp>
+#include <crimson/core/embedded_resource.hpp>
 #include <crimson/core/input.hpp>
 #include <crimson/project/project.hpp>
 
@@ -23,7 +25,7 @@ namespace crimson::editor
 	{
 	public:
 		// An empty path starts with the project manager
-		EditorApplication(GraphicsApi rendererType, const std::filesystem::path& projectPath);
+        EditorApplication(GraphicsApi rendererType, std::span<const EmbeddedFile> engineResources, const std::filesystem::path& projectPath);
         ~EditorApplication();
 		void Run();
 

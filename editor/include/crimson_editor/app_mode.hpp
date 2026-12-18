@@ -1,6 +1,8 @@
 #pragma once
 #include <functional>
+#include <span>
 
+#include <crimson/core/embedded_resource.hpp>
 #include <crimson/core/input.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/graphics/graphics_api.hpp>
@@ -19,6 +21,7 @@ namespace crimson::editor
     {
         Window& AppWindow;
         GraphicsBackend& Graphics;
+        std::span<const EmbeddedFile> EngineResources; // the engine's own files, embedded into the executable
         Input& AppInput;
         GraphicsApi RendererType;
         EditorIcons& Icons;

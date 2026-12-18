@@ -14,12 +14,12 @@
 #include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/material.hpp>
 #include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/core/engine_resources.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/project/project.hpp>
 #include <crimson/project/project_settings.hpp>
 #include <crimson/project/shader_includes.hpp>
 
+#include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -187,9 +187,9 @@ TEST_CASE("Projects get copies of the engine's shader headers for code editors",
 
     SECTION("The headers, and the config pointing at them")
     {
-        ExportShaderIncludes(*project);
+        ExportShaderIncludes(*project, tests::GetEngineResources());
 
-        const EmbeddedFile* bindings = FindEmbeddedFile(GetEngineResources(), "shaders/crimson/bindings.hlsli");
+        const EmbeddedFile* bindings = FindEmbeddedFile(tests::GetEngineResources(), "shaders/crimson/bindings.hlsli");
         REQUIRE(bindings);
         CHECK(ReadFile(folder / "crimson/bindings.hlsli") == bindings->Text());
         CHECK(fs::exists(folder / "crimson/lighting.hlsli"));
@@ -203,11 +203,11 @@ TEST_CASE("Projects get copies of the engine's shader headers for code editors",
 
     SECTION("Out of date and leftover copies are fixed, and the config isn't added to twice")
     {
-        ExportShaderIncludes(*project);
+        ExportShaderIncludes(*project, tests::GetEngineResources());
         WriteFile(folder / "crimson/bindings.hlsli", "changed");
         WriteFile(folder / "crimson/gone.hlsli", "no longer in the engine");
 
-        ExportShaderIncludes(*project);
+        ExportShaderIncludes(*project, tests::GetEngineResources());
 
         CHECK(ReadFile(folder / "crimson/bindings.hlsli") != "changed");
         CHECK_FALSE(fs::exists(folder / "crimson/gone.hlsli"));
@@ -218,7 +218,7 @@ TEST_CASE("Projects get copies of the engine's shader headers for code editors",
     {
         WriteFile(config, R"({ "hlsl.preprocessorDefinitions": { "MINE": "1" }, "hlsl.additionalIncludeDirectories": [ "mine" ] })");
 
-        ExportShaderIncludes(*project);
+        ExportShaderIncludes(*project, tests::GetEngineResources());
 
         const nlohmann::json json = readConfig();
         CHECK(json.at("hlsl.preprocessorDefinitions").at("MINE") == "1");
@@ -229,7 +229,7 @@ TEST_CASE("Projects get copies of the engine's shader headers for code editors",
     {
         WriteFile(config, "not json");
 
-        ExportShaderIncludes(*project);
+        ExportShaderIncludes(*project, tests::GetEngineResources());
 
         CHECK(ReadFile(config) == "not json");
         CHECK(fs::exists(folder / "crimson/bindings.hlsli"));
@@ -349,7 +349,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
     temp.Write("materials/a.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(temp.Path());
+    ProjectRuntime assetsRuntime(tests::GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const SceneID level = assets.Database().Find<Scene>("scenes/level.scene");

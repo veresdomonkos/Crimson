@@ -90,7 +90,8 @@ namespace crimson
         // The types are looked up in the registry whenever they are needed, so a type registered or taken back later is known
         // from the next call that SyncTypes is part of. Nothing is loaded by the time this returns, and only the sources
         // that are new or changed since their last import are imported, for their outputs.
-        AssetManager(const TypeRegistry& types, std::filesystem::path root, std::filesystem::path cacheFolder = {});
+        // engineResources are the engine's own files (AssetDatabase::AddEngineResources), which must outlive the manager.
+        AssetManager(const TypeRegistry& types, std::span<const EmbeddedFile> engineResources, std::filesystem::path root, std::filesystem::path cacheFolder = {});
 
         AssetManager(const AssetManager&) = delete;
         AssetManager& operator=(const AssetManager&) = delete;

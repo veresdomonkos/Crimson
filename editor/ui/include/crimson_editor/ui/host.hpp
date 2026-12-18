@@ -2,7 +2,9 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <span>
 
+#include <crimson/core/embedded_resource.hpp>
 #include <crimson/core/events.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/renderer/frame_recorder.hpp>
@@ -15,8 +17,9 @@ namespace crimson::editor::ui
     class Host
     {
     public:
-        // The theme is applied at the window's content scale, and the layout is kept in the file
-        Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile);
+        // The theme is applied at the window's content scale, and the layout is kept in the file. The UI's shader
+        // includes engine headers, which are in engineResources.
+        Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources);
         ~Host();
 
         Host(const Host&) = delete;

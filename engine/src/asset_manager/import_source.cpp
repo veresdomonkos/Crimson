@@ -96,7 +96,7 @@ namespace crimson
         const fs::path folder = m_file.parent_path();
 
         for (ImportDependency& dependency : dependencies)
-            dependency.Hash = dependency.CurrentHash(folder);
+            dependency.Hash = dependency.CurrentHash(folder, m_database.EngineResources());
 
         const uint64_t key = EntryKey(contents, dependencies);
         std::optional<std::string> hit = m_cache.Find(kind, key);
