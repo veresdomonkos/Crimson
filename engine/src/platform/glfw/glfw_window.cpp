@@ -6,47 +6,40 @@
 #include <stdexcept>
 #include <utility>
 #include "crimson/core/log.hpp"
-#include "crimson/graphics/graphics_api.hpp"
-#include "../../graphics/create_graphics_backend.hpp"
 #include "glfw_input.hpp"
-
-namespace crimson
-{
-	Unique<Window> Window::Create(GraphicsApi rendererAPI, WindowData data)
-	{
-		glfwSetErrorCallback([](int, const char* description) { LOG_ERROR("[GLFW] {}", description); });
-
-		// By default GLFW loads a DLL by a fixed name on its own, which can miss the loader the engine links or find a different one
-		glfwInitVulkanLoader(vkGetInstanceProcAddr);
-
-		// A window's destructor terminates GLFW, which also forgets the hints, so each window starts over
-		if (!glfwInit())
-		{
-			LOG_ERROR("Failed to initialize GLFW!");
-			return nullptr;
-		}
-
-		switch (rendererAPI)
-		{
-			case GraphicsApi::OpenGL:
-				glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
-				break;
-
-			case GraphicsApi::Vulkan:
-				glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
-				break;
-
-			default:
-				break;
-		}
-
-        return CreateUnique<glfw::GLFWWindow>(rendererAPI, std::move(data));
-	}
-}
 
 namespace crimson::glfw
 {
-    GLFWWindow::GLFWWindow(GraphicsApi api, WindowData data) : m_api(api), m_data(std::move(data)), m_handle(nullptr)
+    Unique<GLFWWindow> GLFWWindow::Open(GraphicsApi api, WindowData data)
+    {
+        glfwSetErrorCallback([](int, const char* description) { LOG_ERROR("[GLFW] {}", description); });
+
+        // By default GLFW loads a DLL by a fixed name on its own, which can miss the loader the engine links or find a different one
+        glfwInitVulkanLoader(vkGetInstanceProcAddr);
+
+        // A window's destructor terminates GLFW, which also forgets the hints, so each window starts over
+        if (!glfwInit())
+            throw std::runtime_error("Failed to initialize GLFW.");
+
+        switch (api)
+        {
+            case GraphicsApi::OpenGL:
+                glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
+                break;
+
+            case GraphicsApi::Vulkan:
+                glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+                break;
+        }
+
+        auto window = CreateUnique<GLFWWindow>(std::move(data));
+        if (!window->m_handle)
+            throw std::runtime_error("Failed to create the GLFW window.");
+
+        return window;
+    }
+
+    GLFWWindow::GLFWWindow(WindowData data) : m_data(std::move(data)), m_handle(nullptr)
 	{
 		m_handle = glfwCreateWindow(static_cast<int>(m_data.Width), static_cast<int>(m_data.Height), m_data.Title.c_str(), nullptr, nullptr);
 
@@ -253,11 +246,6 @@ namespace crimson::glfw
     void GLFWWindow::SetClipboardText(const std::string& text)
     {
         glfwSetClipboardString(m_handle, text.c_str());
-    }
-
-    std::unique_ptr<GraphicsBackend> GLFWWindow::CreateGraphicsBackend()
-    {
-        return crimson::CreateGraphicsBackend(m_api, *this, *this);
     }
 
     std::vector<const char*> GLFWWindow::GetVulkanInstanceExtensions() const

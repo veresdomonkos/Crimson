@@ -9,7 +9,7 @@
 
 namespace crimson
 {
-    // What a window's graphics API gives it: made by Window::CreateGraphicsBackend()
+    // What a window's graphics API gives it: made by backends::OpenDisplay()
     struct GraphicsBackend
     {
         std::unique_ptr<GraphicsDevice> Device;

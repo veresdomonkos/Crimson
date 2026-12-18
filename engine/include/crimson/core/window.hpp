@@ -3,12 +3,9 @@
 #include <cstdint>
 #include <functional>
 #include <string>
-#include <memory>
 
 #include "crimson/core/events.hpp"
 #include "core.hpp"
-#include "crimson/graphics/graphics_api.hpp"
-#include "crimson/graphics/graphics_backend.hpp"
 
 namespace crimson
 {
@@ -70,11 +67,5 @@ namespace crimson
         virtual void SetClipboardText(const std::string& text) = 0;
 
         [[nodiscard]] virtual OSWindowHandle GetOSHandle() const = 0;
-
-        // Makes the graphics backend that draws to this window. It throws when the window's graphics API can't start,
-        // and the window has to outlive the backend. Not const, as the OpenGL context is made current through the window.
-        [[nodiscard]] virtual std::unique_ptr<GraphicsBackend> CreateGraphicsBackend() = 0;
-
-	    static Unique<Window> Create(GraphicsApi rendererAPI, WindowData data);
 	};
 }

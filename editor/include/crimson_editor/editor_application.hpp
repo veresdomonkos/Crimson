@@ -6,9 +6,8 @@
 #include <optional>
 #include <string>
 
+#include <crimson/backends/display.hpp>
 #include <crimson/core/input.hpp>
-#include <crimson/core/window.hpp>
-#include <crimson/graphics/graphics_backend.hpp>
 #include <crimson/project/project.hpp>
 
 #include "crimson_editor/app_mode.hpp"
@@ -52,8 +51,7 @@ namespace crimson::editor
 	    bool m_running;
         std::chrono::steady_clock::time_point m_lastTime;
 
-        std::unique_ptr<Window>          m_window;
-        std::unique_ptr<GraphicsBackend> m_graphicsBackend;
+        backends::Display                m_display;
 
         // After the backend, so what the UI made on the GPU is destroyed while it is there
         std::unique_ptr<ui::Host>        m_ui;

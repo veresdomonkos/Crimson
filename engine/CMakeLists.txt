@@ -16,6 +16,8 @@ set(ENGINE_PUBLIC_HEADERS
     include/crimson/core/profiler.hpp
     include/crimson/core/window.hpp
 
+    include/crimson/backends/display.hpp
+
     include/crimson/graphics/graphics_api.hpp
     include/crimson/graphics/graphics_backend.hpp
     include/crimson/graphics/graphics_device.hpp
@@ -136,7 +138,6 @@ set(ENGINE_SOURCES
     src/gpu_assets/gpu_assets.cpp
     src/gpu_assets/texture_upload.cpp
 
-    src/graphics/create_graphics_backend.hpp
     src/graphics/graphics_backend.cpp
 
     src/platform/cursor_tracker.cpp

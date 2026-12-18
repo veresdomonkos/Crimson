@@ -3,6 +3,7 @@
 #include <array>
 
 #include "crimson/core/window.hpp"
+#include "crimson/graphics/graphics_api.hpp"
 #include "../cursor_tracker.hpp"
 #include "../window_graphics.hpp"
 
@@ -15,7 +16,11 @@ namespace crimson::glfw
     class GLFWWindow : public Window, public WindowGraphics
 	{
 	public:
-        GLFWWindow(GraphicsApi api, WindowData data);
+        // Opens a window made for the API, as OpenGL needs a context and Vulkan has none. It throws when GLFW or the
+        // window can't start.
+        [[nodiscard]] static Unique<GLFWWindow> Open(GraphicsApi api, WindowData data);
+
+        explicit GLFWWindow(WindowData data);
         ~GLFWWindow() override;
 
 		void PollEvents() override;
@@ -44,7 +49,6 @@ namespace crimson::glfw
         [[nodiscard]] bool IsCursorLocked() const override { return m_cursor.IsLocked(); }
 
         [[nodiscard]] OSWindowHandle GetOSHandle() const override;
-        [[nodiscard]] std::unique_ptr<GraphicsBackend> CreateGraphicsBackend() override;
 
         // WindowGraphics
         [[nodiscard]] std::vector<const char*> GetVulkanInstanceExtensions() const override;
@@ -55,7 +59,6 @@ namespace crimson::glfw
         [[nodiscard]] glm::uvec2 GetFramebufferSize() const override;
         [[nodiscard]] GLLoader GetGLLoader() const override;
 	private:
-        GraphicsApi m_api;
 	    WindowData m_data;
 		GLFWwindow* m_handle;
         CursorTracker m_cursor;

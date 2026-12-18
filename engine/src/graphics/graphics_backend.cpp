@@ -1,6 +1,9 @@
 // The one place that chooses between the graphics APIs
 
-#include "create_graphics_backend.hpp"
+#include <vulkan/vulkan.h>
+
+#include "crimson/backends/display.hpp"
+#include "../platform/glfw/glfw_window.hpp"
 #include "../platform/vulkan/vulkan_device.hpp"
 #include "../platform/vulkan/vulkan_resource_manager.hpp"
 #include "../platform/vulkan/vulkan_renderer.hpp"
@@ -42,13 +45,18 @@ namespace crimson
         return backend;
     }
 
-    std::unique_ptr<GraphicsBackend> CreateGraphicsBackend(GraphicsApi api, Window& window, WindowGraphics& graphics)
+    backends::Display backends::OpenDisplay(GraphicsApi api, WindowData data)
     {
+        // The window is local until the backend is made, so it is destroyed on unwind if the backend throws
+        Unique<glfw::GLFWWindow> window = glfw::GLFWWindow::Open(api, std::move(data));
+
+        std::unique_ptr<GraphicsBackend> graphics;
         switch (api)
         {
-            case GraphicsApi::Vulkan: return std::make_unique<GraphicsBackend>(CreateVulkanBackend(window, graphics));
-            case GraphicsApi::OpenGL: return std::make_unique<GraphicsBackend>(CreateOpenGLBackend(graphics));
+            case GraphicsApi::Vulkan: graphics = std::make_unique<GraphicsBackend>(CreateVulkanBackend(*window, *window)); break;
+            case GraphicsApi::OpenGL: graphics = std::make_unique<GraphicsBackend>(CreateOpenGLBackend(*window)); break;
         }
-        return {};
+
+        return Display{ std::move(window), std::move(graphics) };
     }
 }

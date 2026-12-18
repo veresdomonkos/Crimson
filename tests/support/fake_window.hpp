@@ -35,8 +35,6 @@ namespace crimson::tests
 
         [[nodiscard]] OSWindowHandle GetOSHandle() const override { return { OSWindowHandle::Kind::Win32, 0 }; }
 
-        [[nodiscard]] std::unique_ptr<GraphicsBackend> CreateGraphicsBackend() override { return nullptr; }
-
         std::string Title;
         std::string Clipboard;
         CursorShape Shape = CursorShape::Arrow;

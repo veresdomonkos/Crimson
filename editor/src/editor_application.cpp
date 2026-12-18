@@ -34,17 +34,16 @@ namespace crimson::editor
 
         const std::filesystem::path configFolder = paths::UserConfigFolder();
 
-        // The window is made for its API, as OpenGL needs a context and Vulkan has none, so a fallback makes a new one
-        const auto createGraphics = [this](GraphicsApi api)
+        const auto windowData = [this]
         {
-            m_graphicsBackend.reset();
-            m_window          = Window::Create(api, WindowData{ "Crimson", kProjectManagerWidth, kProjectManagerHeight, BIND_FN(OnEvent) });
-            m_graphicsBackend = m_window->CreateGraphicsBackend();
+            return WindowData{ "Crimson", kProjectManagerWidth, kProjectManagerHeight, BIND_FN(OnEvent) };
         };
 
+        // OpenDisplay throws before m_display is assigned, so a failed Vulkan start leaves nothing behind and
+        // the fallback's window is the only one
         try
         {
-            createGraphics(rendererType);
+            m_display = backends::OpenDisplay(rendererType, windowData());
         }
         catch (const std::exception& error)
         {
@@ -53,20 +52,20 @@ namespace crimson::editor
 
             LOG_ERROR("[Editor] Vulkan couldn't start ({}), using OpenGL", error.what());
             rendererType = GraphicsApi::OpenGL;
-            createGraphics(rendererType);
+            m_display = backends::OpenDisplay(rendererType, windowData());
         }
 
         // After the graphics backend is final, as the fallback above makes a new window and backend
-        m_ui              = std::make_unique<ui::Host>(*m_window, *m_graphicsBackend->GPUResources, configFolder / "imgui.ini");
+        m_ui              = std::make_unique<ui::Host>(*m_display.Window, *m_display.Graphics->GPUResources, configFolder / "imgui.ini");
 
         m_input           = std::make_unique<Input>();
-        m_icons           = std::make_unique<EditorIcons>(*m_graphicsBackend->GPUResources);
+        m_icons           = std::make_unique<EditorIcons>(*m_display.Graphics->GPUResources);
         m_recentProjects  = std::make_unique<RecentProjects>(configFolder / "recent_projects.json");
         m_settings        = std::make_unique<EditorSettings>(configFolder / "settings.json");
 
         m_services = std::make_unique<EditorServices>(EditorServices{
-            .AppWindow = *m_window,
-            .Graphics = *m_graphicsBackend,
+            .AppWindow = *m_display.Window,
+            .Graphics = *m_display.Graphics,
             .AppInput = *m_input,
             .RendererType = rendererType,
             .Icons = *m_icons,
@@ -105,9 +104,9 @@ namespace crimson::editor
         if (!error.empty())
             LOG_ERROR("[Editor] {}", error);
 
-        m_window->SetTitle("Crimson - Projects");
-        m_window->Restore();
-        m_window->SetSize(kProjectManagerWidth, kProjectManagerHeight);
+        m_display.Window->SetTitle("Crimson - Projects");
+        m_display.Window->Restore();
+        m_display.Window->SetSize(kProjectManagerWidth, kProjectManagerHeight);
         m_mode = std::make_unique<ProjectManagerMode>(*m_services, std::move(error));
     }
 
@@ -118,11 +117,11 @@ namespace crimson::editor
 
         m_recentProjects->Add(project);
 
-        m_window->SetTitle(project.Name() + " - Crimson Editor");
+        m_display.Window->SetTitle(project.Name() + " - Crimson Editor");
 
         // The size is what it goes back to when no longer maximized
-        m_window->SetSize(kEditorWidth, kEditorHeight);
-        m_window->Maximize();
+        m_display.Window->SetSize(kEditorWidth, kEditorHeight);
+        m_display.Window->Maximize();
 
         m_mode = std::make_unique<ProjectSessionMode>(*m_services, std::move(project));
     }
@@ -164,7 +163,7 @@ namespace crimson::editor
 
         {
             CRIMSON_PROFILE_SCOPE("Poll Events");
-            m_window->PollEvents();
+            m_display.Window->PollEvents();
         }
         RenderFrame(deltaTime);
 
@@ -180,7 +179,7 @@ namespace crimson::editor
     {
         CRIMSON_PROFILE_FUNCTION();
 
-        auto& renderer = *m_graphicsBackend->Renderer;
+        auto& renderer = *m_display.Graphics->Renderer;
 
         if (!renderer.CanRender())
             return;
