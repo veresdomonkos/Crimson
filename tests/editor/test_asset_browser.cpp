@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -124,6 +125,85 @@ TEST_CASE_METHOD(ModelProject, "An extracted sub-asset is a file next to its sou
     const std::vector<Tile> tiles = ModelTiles({ Mesh });
     CHECK_FALSE(tiles[0].Foldable);
     CHECK(Names(tiles) == std::vector<std::string>{ "model.obj" });
+}
+
+TEST_CASE_METHOD(ModelProject, "Extract All names each file after its material, and numbers one that is taken", "[asset browser]")
+{
+    using crimson::editor::asset_tiles::ExtractPaths;
+
+    const AssetID stone = AssetID::FromName(Mesh, "stone");
+    const AssetID wood = AssetID::FromName(Mesh, "wood");
+    const std::array both = { stone, wood };
+
+    const auto pathsOf = [](const std::vector<SubAssetExtraction>& extractions)
+    {
+        std::vector<std::string> paths;
+        for (const SubAssetExtraction& extraction : extractions)
+            paths.push_back(extraction.Path);
+        return paths;
+    };
+
+    SECTION("Each is named after its material, next to its source")
+    {
+        const std::vector<SubAssetExtraction> extractions = ExtractPaths(Assets.Database(), Assets.Types(), both);
+
+        REQUIRE(extractions.size() == 2);
+        CHECK(extractions[0].SubAsset == stone);
+        CHECK(pathsOf(extractions) == std::vector<std::string>{ "model/stone.mat", "model/wood.mat" });
+    }
+
+    SECTION("One that is a file already is numbered")
+    {
+        Temp.Write("model/stone.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+
+        CHECK(pathsOf(ExtractPaths(Assets.Database(), Assets.Types(), both)) == std::vector<std::string>{ "model/stone_2.mat", "model/wood.mat" });
+    }
+
+    SECTION("An id that isn't known is left out")
+    {
+        const std::array ids = { AssetID::FromName(Mesh, "marble"), wood };
+        CHECK(pathsOf(ExtractPaths(Assets.Database(), Assets.Types(), ids)) == std::vector<std::string>{ "model/wood.mat" });
+    }
+
+    SECTION("What it makes can be extracted in one call, and leaves nothing to fold out")
+    {
+        const std::vector<AssetID> made = Assets.Extract(ExtractPaths(Assets.Database(), Assets.Types(), both));
+
+        REQUIRE(made.size() == 2);
+        CHECK((made[0] && made[1]));
+        CHECK(std::filesystem::exists(Temp.Path() / "model/stone.mat"));
+        CHECK(Names(ModelTiles({ Mesh })) == std::vector<std::string>{ "model.obj" });
+    }
+}
+
+TEST_CASE("Extract All gives names that are all different, taken by a file or by another of them", "[asset browser]")
+{
+    using crimson::editor::asset_tiles::ExtractPaths;
+
+    // A material that is called what another is numbered to
+    const TempFolder temp;
+    temp.Write("model/model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\nusemtl stone_2\nf 1 2 3\n");
+    temp.Write("model/model.mtl", "newmtl stone\nKd 1 1 1\n\nnewmtl stone_2\nKd 1 0 0\n");
+    temp.Write("model/stone.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+
+    ProjectRuntime runtime(temp.Path());
+    AssetManager& assets = runtime.Assets();
+    const AssetID mesh = assets.Database().FindId("model/model.obj");
+    const std::array subs = { AssetID::FromName(mesh, "stone"), AssetID::FromName(mesh, "stone_2") };
+
+    const std::vector<SubAssetExtraction> extractions = ExtractPaths(assets.Database(), assets.Types(), subs);
+    REQUIRE(extractions.size() == 2);
+
+    // The first one's number is the second one's name, and the file that is there is neither
+    CHECK(extractions[0].Path != extractions[1].Path);
+
+    for (const SubAssetExtraction& extraction : extractions)
+        CHECK_FALSE(std::filesystem::exists(temp.Path() / extraction.Path));
+
+    const std::vector<AssetID> made = assets.Extract(extractions);
+    REQUIRE(made.size() == 2);
+    CHECK((made[0] && made[1]));
+    CHECK(assets.Database().SubAssetsOf(mesh).empty());
 }
 
 TEST_CASE("The new asset menu has every type that can be made new, in the order they were registered", "[asset browser]")

@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -58,6 +59,11 @@ namespace crimson::editor
 
         // Where an extracted sub-asset goes: next to its source, named name, with the extension its type has
         [[nodiscard]] std::string ExtractPath(const AssetDatabase& assets, const TypeRegistry& types, AssetID subAsset, std::string_view name);
+
+        // Where each of the sub-assets goes when they are extracted together: as ExtractPath says with its own name, and then
+        // numbered (name_2, name_3) while a file is at that path in the project or an earlier one of these takes it. Those
+        // that aren't known are left out.
+        [[nodiscard]] std::vector<SubAssetExtraction> ExtractPaths(const AssetDatabase& assets, const TypeRegistry& types, std::span<const AssetID> subAssets);
 
         // One entry of the menu that makes new assets
         struct NewEntry

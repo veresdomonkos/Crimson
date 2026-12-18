@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include <crimson/asset_manager/assets/shader.hpp>
 #include <crimson/asset_manager/assets/texture.hpp>
 #include <crimson/project/project.hpp>
+#include <crimson/scene/components.hpp>
 #include <crimson/types/type_builder.hpp>
 
 #include "crimson_editor/inspector/inspector_view.hpp"
@@ -43,6 +45,24 @@ namespace
     // One pixel
     constexpr std::string_view kPicture(
         "BM\x3A\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\1\0\0\0\1\0\0\0\1\0\x18\0\0\0\0\0\4\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xFF\0\0\0", 58);
+
+    // What a plugin that adds a section of its own to the Notes does
+    class ExtraPlugin final : public TypePlugin
+    {
+    public:
+        bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Note>(); }
+
+        std::unique_ptr<InspectorAddon> MakeAddon() const override
+        {
+            class Addon final : public InspectorAddon
+            {
+            public:
+                void Sections(SectionList& sections, InspectorDraw&) override { sections.Add("Extra", false, [] {}); }
+            };
+
+            return std::make_unique<Addon>();
+        }
+    };
 
     struct ProjectFiles
     {
@@ -220,4 +240,103 @@ TEST_CASE_METHOD(Rig, "What the plugins say about an asset goes by its type and 
     const AssetInfo& picture = *assets.Database().GetInfo(Id("picture.bmp"));
     CHECK(Plugins.Thumbnail(picture, Context));
     CHECK_FALSE(Plugins.Thumbnail(*assets.Database().GetInfo(Id("mine.mat")), Context));
+}
+
+TEST_CASE_METHOD(Rig, "A plugin's section comes after the fields of the type it handles", "[inspector view]")
+{
+    std::vector<std::unique_ptr<TypePlugin>> list;
+    list.push_back(std::make_unique<ExtraPlugin>());
+    const TypePlugins extra(std::move(list));
+
+    EditorContext context{ .Session = Session, .Thumbnails = Thumbnails, .Plugins = extra };
+
+    const AssetID note = Id("thing.note");
+    Session.GetAssets().Load(note);
+
+    InspectorView view(context, note);
+    Frame(view);
+
+    CHECK(view.SectionTitles() == std::vector<std::string>{ "Note", "Extra" });
+}
+
+TEST_CASE_METHOD(Rig, "Leaving an asset whose type was taken back doesn't need its type", "[inspector view]")
+{
+    int left = 0;
+
+    // Handles meshes, and counts the times it is told the view is left
+    class CountingPlugin final : public TypePlugin
+    {
+    public:
+        explicit CountingPlugin(int& left) : m_left(left) {}
+
+        bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Mesh>(); }
+
+        std::unique_ptr<InspectorAddon> MakeAddon() const override
+        {
+            class Addon final : public InspectorAddon
+            {
+            public:
+                explicit Addon(int& left) : m_left(left) {}
+                void Leave(InspectorDraw&) override { ++m_left; }
+            private:
+                int& m_left;
+            };
+
+            return std::make_unique<Addon>(m_left);
+        }
+    private:
+        int& m_left;
+    };
+
+    std::vector<std::unique_ptr<TypePlugin>> list;
+    list.push_back(std::make_unique<CountingPlugin>(left));
+    const TypePlugins counting(std::move(list));
+
+    EditorContext context{ .Session = Session, .Thumbnails = Thumbnails, .Plugins = counting };
+
+    const AssetID mesh = Id("model/model.obj");
+    Session.GetAssets().Load(mesh);
+
+    InspectorView view(context, mesh);
+    Frame(view);
+
+    SECTION("With its type, the plugins are told")
+    {
+        view.Leave();
+        CHECK(left == 1);
+    }
+
+    SECTION("Without it, there is nothing to tell them about")
+    {
+        // The settings it is imported with are still there, and what it is imported as isn't
+        REQUIRE(Session.GetTypes().Unregister(AssetType::Of<Mesh>()));
+        REQUIRE(Session.GetAssets().StoredObject(mesh));
+
+        view.Leave();
+        CHECK(left == 0);
+    }
+}
+
+TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance where it was dropped", "[inspector view]")
+{
+    Temp.Write("Game/assets/scenes/prop.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000c1", "name": "Lid" } ] })");
+    Session.GetAssets().Refresh();
+
+    const AssetInfo& prop = *Session.GetAssets().Database().GetInfo(Id("scenes/prop.scene"));
+    REQUIRE(Plugins.DropsInViewport(prop.Type, Session.GetTypes()));
+
+    Plugins.DropInViewport(prop, Context, glm::vec3(1.0f, 2.0f, 3.0f));
+
+    const Entity entity = Session.GetSelected();
+    REQUIRE(entity);
+    REQUIRE(entity.HasComponent<SceneInstanceComponent>());
+    CHECK(AssetID(entity.GetComponent<SceneInstanceComponent>().Scene) == prop.Id);
+    CHECK(entity.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+
+    // One step, which takes it away again
+    const EntityID id = entity.GetComponent<NameComponent>().Id;
+    REQUIRE(Session.GetHistory().Commit());
+
+    Session.Undo();
+    CHECK_FALSE(Session.GetScene().FindEntity(id));
 }

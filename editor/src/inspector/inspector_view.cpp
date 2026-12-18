@@ -50,8 +50,12 @@ namespace crimson::editor
         if (!info || !stored)
             return;
 
+        // The type can be taken back while the asset is shown, which leaves nothing for an addon to be told
         const TypeRegistration* type = m_editor.Session.GetTypes().Find(info->Type);
-        const bool ownObject = type && stored.Type == type && type->Value;
+        if (!type)
+            return;
+
+        const bool ownObject = stored.Type == type && type->Value;
 
         entt::any working = ownObject ? type->Value->Copy(stored.Object) : entt::any{};
         InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .Object = ownObject ? working.data() : nullptr, .ReadOnly = !CanEdit(*info) };

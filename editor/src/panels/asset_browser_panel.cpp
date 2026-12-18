@@ -754,24 +754,10 @@ namespace crimson::editor
                 break;
 
             case Dialog::ExtractAll:
-                refreshAfter([this, root, subs = ExtractableSubAssets(m_dialogAsset)]
+                refreshAfter([this, subs = ExtractableSubAssets(m_dialogAsset)]
                 {
-                    for (const AssetID sub : subs)
-                    {
-                        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(sub);
-                        if (!info)
-                            continue;
-
-                        // A file that is there already keeps its name, and this one gets a number after it
-                        const std::string wanted = info->SubName;
-                        std::string path = asset_tiles::ExtractPath(m_context.Session.GetAssets().Database(), m_context.Session.GetTypes(), sub, wanted);
-
-                        std::error_code error;
-                        for (int number = 2; fs::exists(root / fs::path(path), error); ++number)
-                            path = asset_tiles::ExtractPath(m_context.Session.GetAssets().Database(), m_context.Session.GetTypes(), sub, wanted + "_" + std::to_string(number));
-
-                        m_context.Session.GetAssets().Extract(sub, path);
-                    }
+                    AssetManager& assets = m_context.Session.GetAssets();
+                    assets.Extract(asset_tiles::ExtractPaths(assets.Database(), m_context.Session.GetTypes(), subs));
                 });
                 break;
 

@@ -1,8 +1,11 @@
 #include "crimson_editor/panels/asset_tiles.hpp"
 
 #include <filesystem>
+#include <system_error>
 
 #include "crimson_editor/panels/asset_browser_panel.hpp"
+
+namespace fs = std::filesystem;
 
 namespace crimson::editor
 {
@@ -121,6 +124,34 @@ namespace crimson::editor
             const std::string file = std::string(name) + (info ? NewFileExtension(types, info->Type) : std::string());
 
             return folder.empty() ? file : folder + "/" + file;
+        }
+
+        std::vector<SubAssetExtraction> ExtractPaths(const AssetDatabase& assets, const TypeRegistry& types, std::span<const AssetID> subAssets)
+        {
+            std::vector<SubAssetExtraction> extractions;
+            std::unordered_set<std::string> taken;
+
+            for (const AssetID sub : subAssets)
+            {
+                const AssetInfo* info = assets.GetInfo(sub);
+                if (!info)
+                    continue;
+
+                const auto isTaken = [&](const std::string& path)
+                {
+                    std::error_code error;
+                    return taken.contains(path) || fs::exists(assets.GetRoot() / fs::path(path), error);
+                };
+
+                std::string path = ExtractPath(assets, types, sub, info->SubName);
+                for (int number = 2; isTaken(path); ++number)
+                    path = ExtractPath(assets, types, sub, info->SubName + "_" + std::to_string(number));
+
+                taken.insert(path);
+                extractions.push_back({ sub, std::move(path) });
+            }
+
+            return extractions;
         }
 
         std::vector<NewEntry> NewMenu(const AssetManager& assets)
