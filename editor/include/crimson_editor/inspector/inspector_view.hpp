@@ -46,6 +46,9 @@ namespace crimson::editor
         void DrawAsset();
         void DrawComponent();
 
+        // Copy and paste of the component's values, in its context menu
+        void DrawValuesMenu(const TypeRegistration& type);
+
         // The fields of the object that are visible, in a table of rows. Returns whether any changed, which the addons are told
         // of and, for a component, the type's hooks run for.
         bool DrawFields(InspectorDraw& draw, const TypeRegistration& type, void* object, bool isComponent);
