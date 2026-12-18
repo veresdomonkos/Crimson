@@ -22,8 +22,10 @@ namespace crimson::editor
         AssetThumbnails(const AssetThumbnails&) = delete;
         AssetThumbnails& operator=(const AssetThumbnails&) = delete;
 
-        // Gives the invalid handle if the texture can't be loaded
+        // Gives the invalid handle if the texture can't be loaded. An image that a model made has no file, so it is shown once
+        // it is loaded, and asked for again until then.
         [[nodiscard]] TextureHandle Get(TextureID id);
+        // Drops the preview of the asset and of what it makes, for them to be loaded again as they are now
         void Release(AssetID id);
     private:
         const AssetManager& m_assets;
