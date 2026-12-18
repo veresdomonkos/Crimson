@@ -51,10 +51,11 @@ namespace crimson::editor
                     continue;
 
                 std::string name = AssetDisplayName(*info);
-                if (!needle.empty() && !Lowered(name).contains(needle))
+                std::string source = AssetSourceName(*info);
+                if (!needle.empty() && !Lowered(name).contains(needle) && !Lowered(source).contains(needle))
                     continue;
 
-                entries.push_back({ info->Id, std::move(name), info->Path, info->ReadOnly });
+                entries.push_back({ info->Id, std::move(name), AssetTooltip(*info), info->ReadOnly, std::move(source) });
             }
 
             std::ranges::stable_sort(entries, [](const PickerEntry& a, const PickerEntry& b)
@@ -62,7 +63,10 @@ namespace crimson::editor
                 if (a.Engine != b.Engine)
                     return !a.Engine;
 
-                return Lowered(a.Name) < Lowered(b.Name);
+                // The same name in several models keeps to an order
+                const std::string nameA = Lowered(a.Name);
+                const std::string nameB = Lowered(b.Name);
+                return nameA != nameB ? nameA < nameB : Lowered(a.Source) < Lowered(b.Source);
             });
 
             entries.insert(entries.begin(), PickerEntry{ .Name = "None" });
@@ -295,8 +299,8 @@ namespace crimson::editor
                 if (ui::item::DoubleClicked())
                     Confirm();
 
-                if (!entry.Path.empty())
-                    ui::Tooltip(entry.Path, ui::TooltipDelay::None);
+                if (!entry.Tooltip.empty())
+                    ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
 
                 // Only pictures that are on screen get loaded
                 TextureHandle picture;
@@ -322,8 +326,8 @@ namespace crimson::editor
                 if (ui::item::DoubleClicked())
                     Confirm();
 
-                if (!entry.Path.empty())
-                    ui::Tooltip(entry.Path, ui::TooltipDelay::None);
+                if (!entry.Tooltip.empty())
+                    ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
 
                 if (selected)
                     painter.FillRect(row, ui::theme::Selection, ui::FrameRounding());
@@ -341,12 +345,14 @@ namespace crimson::editor
 
                 painter.Text(glm::vec2(x, y), nameColor, entry.Name);
 
-                if (entry.Engine)
+                // What the name doesn't say, small and muted beside it
+                const std::string_view context = entry.Engine ? std::string_view("Engine") : std::string_view(entry.Source);
+                if (!context.empty())
                 {
                     x += ui::TextSize(entry.Name).x + ui::InnerSpacing().x;
 
                     const float size = ui::theme::Scaled(ui::theme::FontSmall);
-                    painter.Text(glm::vec2(x, row.Min.y + (rowHeight - size) * 0.5f), ui::theme::TextMuted, "Engine", ui::Font::Regular, size);
+                    painter.Text(glm::vec2(x, row.Min.y + (rowHeight - size) * 0.5f), ui::theme::TextMuted, context, ui::Font::Regular, size);
                 }
             }
 

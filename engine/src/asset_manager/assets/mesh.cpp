@@ -3,13 +3,9 @@
 #include "crimson/asset_manager/assets/mesh.hpp"
 
 #include <algorithm>
-#include <cstring>
 #include <filesystem>
-#include <limits>
 #include <sstream>
 #include <string_view>
-#include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 #include "crimson/asset_manager/import_source.hpp"
@@ -18,7 +14,9 @@
 #include "crimson/types/type_builder.hpp"
 
 #include "asset_manager/binary_io.hpp"
+#include "asset_manager/imported_materials.hpp"
 #include "asset_manager/mtl_materials.hpp"
+#include "asset_manager/importers/mesh_building.hpp"
 #include "asset_manager/importers/mesh_tangents.hpp"
 #include "types/native_types.hpp"
 
@@ -27,7 +25,7 @@ namespace crimson
     namespace
     {
         // The subfolder of the import cache
-        constexpr std::string_view kMeshCacheKind = "meshes";
+        constexpr std::string_view kObjCacheKind = "obj";
 
         // What an .obj and its .mtl files say, which is what the cache keeps. The materials are as the .mtl files have them,
         // as what they are made into depends on assets that the files this was read from don't.
@@ -37,43 +35,10 @@ namespace crimson
             std::vector<tinyobj::material_t> Materials; // in the order of the .mtl files
         };
 
-        // The folder an asset is in, with a slash at the end, or empty at the top
-        std::string FolderOf(const std::string& path)
-        {
-            const size_t folderEnd = path.rfind('/');
-            return folderEnd == std::string::npos ? std::string{} : path.substr(0, folderEnd + 1);
-        }
-
-        template <typename T>
-        void AppendSpan(std::string& bytes, const std::vector<T>& values)
-        {
-            static_assert(std::is_trivially_copyable_v<T>);
-            AppendString(bytes, std::string_view(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(T)));
-        }
-
-        template <typename T>
-        bool ReadSpan(Reader& reader, std::vector<T>& values)
-        {
-            std::string bytes;
-            if (!reader.ReadString(bytes) || bytes.size() % sizeof(T) != 0)
-                return false;
-
-            values.resize(bytes.size() / sizeof(T));
-            std::memcpy(values.data(), bytes.data(), bytes.size());
-            return true;
-        }
-
         std::string WriteModel(const ImportedModel& model)
         {
             std::string bytes;
-            AppendSpan(bytes, model.Geometry.Vertices);
-            AppendSpan(bytes, model.Geometry.Indices);
-            AppendSpan(bytes, model.Geometry.SubMeshes);
-            Append<MeshBounds>(bytes, model.Geometry.Bounds);
-
-            Append<uint64_t>(bytes, model.Geometry.MaterialSlots.size());
-            for (const std::string& slot : model.Geometry.MaterialSlots)
-                AppendString(bytes, slot);
+            AppendGeometry(bytes, model.Geometry);
 
             Append<uint64_t>(bytes, model.Materials.size());
             for (const tinyobj::material_t& mtl : model.Materials)
@@ -88,19 +53,8 @@ namespace crimson
             Reader reader(bytes);
             ImportedModel model;
 
-            if (!ReadSpan(reader, model.Geometry.Vertices) || !ReadSpan(reader, model.Geometry.Indices) || !ReadSpan(reader, model.Geometry.SubMeshes) || !reader.Read(model.Geometry.Bounds))
+            if (!ReadGeometry(reader, model.Geometry))
                 return std::nullopt;
-
-            uint64_t slots = 0;
-            if (!reader.Read(slots) || slots > reader.Remaining())
-                return std::nullopt;
-
-            model.Geometry.MaterialSlots.resize(static_cast<size_t>(slots));
-            for (std::string& slot : model.Geometry.MaterialSlots)
-            {
-                if (!reader.ReadString(slot))
-                    return std::nullopt;
-            }
 
             uint64_t materials = 0;
             if (!reader.Read(materials) || materials > reader.Remaining())
@@ -134,11 +88,11 @@ namespace crimson
 
             if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warning, &error, &stream, &materialReader))
             {
-                LOG_ERROR("[MeshImporter] '{}': {}", name, error);
+                LOG_ERROR("[ObjImporter] '{}': {}", name, error);
                 return std::nullopt;
             }
             if (!warning.empty())
-                LOG_WARN("[MeshImporter] '{}': {}", name, warning);
+                LOG_WARN("[ObjImporter] '{}': {}", name, warning);
 
             Mesh mesh;
 
@@ -149,7 +103,7 @@ namespace crimson
 
             // Every triangle's corners first, as the tangents depend on the triangles around a vertex. They are welded after.
             std::vector<MeshVertex> corners;
-            std::vector<size_t> triangleSlots;
+            std::vector<uint32_t> triangleSlots;
 
             for (const auto& shape : shapes)
             {
@@ -158,8 +112,8 @@ namespace crimson
                 for (size_t face = 0; face < idx.size() / 3; ++face)
                 {
                     const int matId = shape.mesh.material_ids[face];
-                    const size_t slot = (matId >= 0 && static_cast<size_t>(matId) < mesh.MaterialSlots.size())
-                                      ? static_cast<size_t>(matId) : 0;
+                    const uint32_t slot = (matId >= 0 && static_cast<size_t>(matId) < mesh.MaterialSlots.size())
+                                        ? static_cast<uint32_t>(matId) : 0;
                     triangleSlots.push_back(slot);
 
                     glm::vec3 faceNormal{ 0.0f, 1.0f, 0.0f };
@@ -203,65 +157,22 @@ namespace crimson
 
             if (corners.empty())
             {
-                LOG_ERROR("[MeshImporter] '{}': no geometry", name);
+                LOG_ERROR("[ObjImporter] '{}': no geometry", name);
                 return std::nullopt;
             }
 
             ComputeTangents(corners, !attrib.texcoords.empty());
 
-            // Corners that came out the same are one vertex. Ones that only differ in their tangent, at a seam where the UVs
-            // are mirrored, stay apart.
-            std::vector<MeshVertex> vertices;
-            std::vector<std::vector<uint32_t>> indicesBySlot(mesh.MaterialSlots.size());
-            std::unordered_map<std::string_view, uint32_t> welded;
-            welded.reserve(corners.size());
+            mesh = WeldTriangles(corners, triangleSlots, std::move(mesh.MaterialSlots));
 
-            glm::vec3 bmin{  std::numeric_limits<float>::max() };
-            glm::vec3 bmax{ -std::numeric_limits<float>::max() };
-
-            for (size_t corner = 0; corner < corners.size(); ++corner)
-            {
-                const MeshVertex& v = corners[corner];
-                const std::string_view bytes(reinterpret_cast<const char*>(&v), sizeof(MeshVertex));
-
-                const auto [it, added] = welded.try_emplace(bytes, static_cast<uint32_t>(vertices.size()));
-                if (added)
-                {
-                    vertices.push_back(v);
-                    bmin = glm::min(bmin, v.Position);
-                    bmax = glm::max(bmax, v.Position);
-                }
-
-                indicesBySlot[triangleSlots[corner / 3]].push_back(it->second);
-            }
-
-            std::vector<uint32_t> indices;
-            for (size_t slot = 0; slot < indicesBySlot.size(); ++slot)
-            {
-                if (indicesBySlot[slot].empty()) continue;
-
-                SubMesh sub;
-                sub.FirstIndex   = static_cast<uint32_t>(indices.size());
-                sub.IndexCount   = static_cast<uint32_t>(indicesBySlot[slot].size());
-                sub.MaterialSlot = static_cast<uint32_t>(slot);
-                mesh.SubMeshes.push_back(sub);
-
-                indices.insert(indices.end(), indicesBySlot[slot].begin(), indicesBySlot[slot].end());
-            }
-
-            mesh.Bounds = { bmin, bmax };
-
-            mesh.Vertices = std::move(vertices);
-            mesh.Indices = std::move(indices);
-
-            LOG_INFO("[MeshImporter] '{}': {} vertices, {} indices, {} submeshes",
+            LOG_INFO("[ObjImporter] '{}': {} vertices, {} indices, {} submeshes",
                      name, mesh.Vertices.size(), mesh.Indices.size(), mesh.SubMeshes.size());
 
             return ImportedModel{ .Geometry = std::move(mesh), .Materials = std::move(materials) };
         }
     }
 
-    bool MeshImporter::Import(ImportSource& source, ImportOutputs& outputs) const
+    bool ObjImporter::Import(ImportSource& source, ImportOutputs& outputs) const
     {
         const auto file = source.Read();
         if (!file)
@@ -270,7 +181,7 @@ namespace crimson
         // Reading the .obj and working out its tangents is what takes the time, so what it is made into is kept
         std::optional<ImportedModel> model;
 
-        if (const std::optional<std::string> hit = source.FindCached(kMeshCacheKind, *file))
+        if (const std::optional<std::string> hit = source.FindCached(kObjCacheKind, *file))
             model = ReadModel(*hit);
 
         if (!model)
@@ -279,13 +190,13 @@ namespace crimson
             if (!model)
                 return false;
 
-            source.StoreCached(kMeshCacheKind, *file, source.Dependencies(), WriteModel(*model));
+            source.StoreCached(kObjCacheKind, *file, source.Dependencies(), WriteModel(*model));
         }
 
         // After the entry is stored, so that the textures the materials name are dependencies of this import and not of the
         // entry: they hold ids, which aren't in the files the entry is made from, and a texture's file changing is no reason
         // to read the .obj again
-        const MtlDefaults lit = LitDefaults(source.Database());
+        const ShaderDefaults lit = DefaultsOf(source.Database(), kLitShaderPath);
         const std::string folder = FolderOf(source.Info().Path);
 
         // The materials the .mtl files name are sub-assets named after them, in the slot order
@@ -303,10 +214,10 @@ namespace crimson
             .Icon("box")
             .Color({ 0.38f, 0.54f, 0.68f });
 
-        types.Register<MeshImporter>("MeshImporter", "Mesh Importer")
+        types.Register<ObjImporter>("ObjImporter", "OBJ Importer")
             .Importer({ ".obj" })
             .Produces<Mesh>()
-            .Field("flipV", "Flip V", &MeshImporter::FlipV)
-            .SubAssets<Material>("materials", "Materials", &MeshImporter::Materials);
+            .Field("flipV", "Flip V", &ObjImporter::FlipV)
+            .SubAssets<Material>("materials", "Materials", &ObjImporter::Materials);
     }
 }

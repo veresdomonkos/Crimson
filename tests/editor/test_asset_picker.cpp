@@ -62,7 +62,43 @@ TEST_CASE("The picker lists None first, then the project's assets, then the engi
     CHECK_FALSE(entries[1].Engine);
     CHECK_FALSE(entries[3].Engine);
     CHECK(entries[4].Engine);
-    CHECK(entries[4].Path == "engine/materials/M_Default.mat");
+    CHECK(entries[4].Tooltip == "engine/materials/M_Default.mat");
+}
+
+static AssetInfo SubMaterialInfo(AssetID source, const char* sourcePath, const char* name)
+{
+    return AssetInfo{ .Id = AssetID::FromName(source, name), .Type = AssetType::Of<Material>(), .Path = std::string(sourcePath) + "#" + name, .Source = source, .SubName = name };
+}
+
+TEST_CASE("A sub-asset is listed by its own name, with its model's file name beside it", "[asset picker]")
+{
+    const AssetID car = AssetID::Generate();
+    const AssetID boat = AssetID::Generate();
+
+    const std::vector<AssetInfo> assets = {
+        SubMaterialInfo(car, "models/car.glb", "Paint"),
+        SubMaterialInfo(boat, "models/boat.glb", "Paint"),
+        MaterialInfo("materials/wood.mat"),
+    };
+
+    const std::vector<PickerEntry> entries = asset_picker::Entries(Pointers(assets), "");
+
+    // Same names keep to the order of their sources
+    CHECK(NamesOf(entries) == std::vector<std::string>{ "None", "Paint", "Paint", "wood.mat" });
+    CHECK(entries[1].Source == "boat.glb");
+    CHECK(entries[2].Source == "car.glb");
+    CHECK(entries[3].Source.empty());
+
+    // Hovering names the sub-asset, with the model's file after it
+    CHECK(entries[2].Tooltip == "Paint (models/car.glb)");
+    CHECK(entries[3].Tooltip == "materials/wood.mat");
+
+    SECTION("Searching for the model finds what it made")
+    {
+        const std::vector<PickerEntry> found = asset_picker::Entries(Pointers(assets), "CAR");
+        CHECK(NamesOf(found) == std::vector<std::string>{ "None", "Paint" });
+        CHECK(found[1].Source == "car.glb");
+    }
 }
 
 TEST_CASE("The picker's search matches names, ignoring case", "[asset picker]")
@@ -290,4 +326,29 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[asset p
     const AssetID gone = AssetID::Generate();
     assets.Database().RememberMissing(gone, { .Path = "textures/a.png", .Type = AssetType::Of<Texture>() });
     CHECK(AssetFieldText(assets.Database(), gone, AssetType::Of<Texture>()) == "Missing: textures/a.png");
+
+    const AssetID goneSub = AssetID::Generate();
+    assets.Database().RememberMissing(goneSub, { .Path = "models/car.glb#Paint", .Type = AssetType::Of<Material>() });
+    CHECK(AssetFieldText(assets.Database(), goneSub, AssetType::Of<Material>()) == "Missing: Paint (models/car.glb)");
+
+    const AssetID goneHashed = AssetID::Generate();
+    assets.Database().RememberMissing(goneHashed, { .Path = "models/car.glb#Paint#2", .Type = AssetType::Of<Material>() });
+    CHECK(AssetFieldText(assets.Database(), goneHashed, AssetType::Of<Material>()) == "Missing: Paint#2 (models/car.glb)");
+}
+
+TEST_CASE("A field names a sub-asset by its own name, and marks the imported one among its source's fields", "[asset picker]")
+{
+    const TempFolder temp;
+    temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
+    temp.Write("model.mtl", "newmtl stone\nKd 1 1 1\n");
+
+    ProjectRuntime runtime(temp.Path());
+    const AssetDatabase& database = runtime.Assets().Database();
+
+    const AssetID mesh = database.FindId("model.obj");
+    const AssetID stone = AssetID::FromName(mesh, "stone");
+    REQUIRE(database.GetInfo(stone));
+
+    CHECK(AssetFieldText(database, stone, AssetType::Of<Material>()) == "stone");
+    CHECK(AssetFieldText(database, stone, AssetType::Of<Material>(), mesh) == "stone (imported)");
 }

@@ -44,7 +44,7 @@ namespace crimson::editor
         const AssetManager& assets = m_context.Session.GetAssets();
         const TypeRegistry& types = assets.Types();
 
-        // A sub-asset is called after its source, then what the source calls it
+        // A sub-asset is called what its source calls it
         const std::string name = AssetDisplayName(info);
 
         // The asset's icon in its type's color, as the Assets panel shows it, then its name
@@ -60,7 +60,7 @@ namespace crimson::editor
         // What it is and where, in a smaller muted line
         {
             const ui::FontScope small(ui::theme::FontSmall);
-            const std::string where = info.IsSubAsset() ? "made by its source" : info.ReadOnly ? "engine, read-only" : info.Path;
+            const std::string where = info.IsSubAsset() ? "made by " + AssetSourceName(info) : info.ReadOnly ? "engine, read-only" : info.Path;
 
             ui::WrappedText(std::string(types.NameOf(info.Type)) + "  \xC2\xB7  " + where, ui::theme::TextMuted);
         }

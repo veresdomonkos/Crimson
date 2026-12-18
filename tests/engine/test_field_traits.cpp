@@ -539,7 +539,7 @@ namespace
     };
 }
 
-TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references, and visits them", "[field traits]")
+TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references, with null for none, and visits them", "[field traits]")
 {
     std::vector<FieldInfo> fields;
     FieldBuilder<Remapping>(fields)
@@ -562,6 +562,27 @@ TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references,
     std::vector<AssetID> visited;
     Find(fields, "replaced").ForEachReference(&remapping, Assets.Context(), [&](AssetID id) { visited.push_back(id); });
     CHECK(visited == std::vector{ AssetID(material) });
+
+    SECTION("None is an entry that is null, and no entry stays missing")
+    {
+        remapping.Remap.Assets = { { "stone", material }, { "wood", {} } };
+
+        const nlohmann::ordered_json both = documents::WriteFields(fields, &remapping, Assets.Context());
+        REQUIRE(both.at("replaced").contains("wood"));
+        CHECK(both.at("replaced").at("wood").is_null());
+        CHECK_FALSE(both.at("replaced").contains("glass"));
+
+        Remapping again;
+        REQUIRE(documents::ReadFields(fields, both, &again, Assets.Context(), "test"));
+        CHECK(again.Remap == remapping.Remap);
+        CHECK(again.Remap.Assets.contains("wood"));
+        CHECK_FALSE(again.Remap.Assets.at("wood"));
+        CHECK_FALSE(again.Remap.Assets.contains("glass"));
+
+        visited.clear();
+        Find(fields, "replaced").ForEachReference(&remapping, Assets.Context(), [&](AssetID id) { visited.push_back(id); });
+        CHECK(visited == std::vector{ AssetID(material) });
+    }
 }
 
 TEST_CASE("A remap draws a row for each output of its type that the owner's import made", "[field traits]")
@@ -575,9 +596,9 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     const AssetManager& assets = runtime.Assets();
     const AssetID mesh = assets.Database().FindId("model.obj");
     const MaterialID own = assets.Database().Find<Material>("own.mat");
-    const FieldInfo& field = Find(runtime.Types().Find<MeshImporter>()->Fields, "materials");
+    const FieldInfo& field = Find(runtime.Types().Find<ObjImporter>()->Fields, "materials");
 
-    MeshImporter settings;
+    ObjImporter settings;
     Calls calls;
     FieldWidgets widgets = calls.Widgets(assets);
 
@@ -589,7 +610,55 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     CHECK_FALSE(field.Draw(&settings, widgets));
     CHECK(calls.Seen == std::vector<std::string>{ "list Materials of 2", "asset stone Material", "asset wood Material" });
 
-    SECTION("Picking another material replaces the output")
+    SECTION("A row with no entry shows the output's own sub-asset, and an empty one is none")
+    {
+        std::vector<std::pair<AssetID, AssetID>> shown; // what each row starts with, and what it resets to
+        widgets.Asset = [&](std::string_view, AssetID& id, AssetType, AssetID empty, AssetID reset, bool)
+        {
+            shown.emplace_back(id, reset);
+            CHECK_FALSE(empty);
+            return false;
+        };
+
+        settings.Materials.Assets = { { "wood", {} } };
+
+        CHECK_FALSE(field.Draw(&settings, widgets));
+        REQUIRE(shown.size() == 2);
+        CHECK(shown[0] == std::pair{ AssetID::FromName(mesh, "stone"), AssetID::FromName(mesh, "stone") });
+        CHECK(shown[1] == std::pair{ AssetID{}, AssetID::FromName(mesh, "wood") });
+    }
+
+    SECTION("Picking none stores an empty entry")
+    {
+        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID, bool)
+        {
+            if (label == "wood")
+                id = {};
+
+            return label == "wood";
+        };
+
+        CHECK(field.Draw(&settings, widgets));
+        CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "wood", {} } });
+    }
+
+    SECTION("Resetting a row erases its entry")
+    {
+        settings.Materials.Assets = { { "wood", {} }, { "stone", own } };
+
+        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID reset, bool)
+        {
+            if (label == "wood")
+                id = reset;
+
+            return label == "wood";
+        };
+
+        CHECK(field.Draw(&settings, widgets));
+        CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "stone", own } });
+    }
+
+    SECTION("Picking another material sets the row")
     {
         widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID, bool)
         {
@@ -603,7 +672,7 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
         CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "wood", own } });
     }
 
-    SECTION("Picking the output's own sub-asset gives it back to the import")
+    SECTION("Picking the output's own sub-asset erases its entry")
     {
         settings.Materials.Assets = { { "wood", own } };
 

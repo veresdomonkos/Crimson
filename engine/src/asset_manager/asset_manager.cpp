@@ -225,12 +225,7 @@ namespace crimson
         const AssetInfo* info = m_database.GetInfo(id);
         if (info && info->Importer)
         {
-            if (!m_database.SetSettings(id, nlohmann::json(stored)))
-                return false;
-
-            // Here, as it is the one place that writes the rows that replace outputs, whoever's they are
-            FollowReplaced();
-            return true;
+            return m_database.SetSettings(id, nlohmann::json(stored));
         }
 
         return m_database.WriteFile(id, documents::Dump(stored));
@@ -376,7 +371,7 @@ namespace crimson
         if (importer)
             StoreFor(info.Importer)->Insert(id, std::move(settings));
 
-        // Each output is the sub-asset its name gives an id to, unless the settings replace it
+        // Each output is the sub-asset its name gives an id to
         std::vector<AssetID> kept;
 
         for (SubOutput* sub : values)
@@ -384,7 +379,7 @@ namespace crimson
             const AssetID subId = AssetID::FromName(id, sub->Name);
             IAssetStore* subStore = StoreFor(sub->Type);
 
-            if (m_database.Output(id, sub->Name) != subId || !subStore)
+            if (!subStore)
                 continue;
 
             const bool subExisted = subStore->Contains(subId);
@@ -395,7 +390,7 @@ namespace crimson
             kept.push_back(subId);
         }
 
-        // What it made before and doesn't keep now, as it is gone or replaced
+        // What it made before and doesn't keep now, as it is gone
         for (const ImportedOutput& output : info.Outputs)
         {
             const AssetID subId = AssetID::FromName(id, output.Name);
@@ -578,7 +573,7 @@ namespace crimson
 
         for (const AssetInfo* info : m_database.ListAll())
         {
-            if (info->ReadOnly || info->IsSubAsset() || info->Importer)
+            if (!IsOwnAsset(*info))
                 continue;
 
             // Only a type whose file is the asset names assets in it
@@ -601,59 +596,6 @@ namespace crimson
 
             AcknowledgeFile(id);
             LOG_INFO("[Assets] Updated the references in {}", info->Path);
-        }
-    }
-
-    void AssetManager::FollowReplaced()
-    {
-        const std::vector<AssetDatabase::ReplacedOutput> replaced = m_database.TakeReplaced();
-        if (replaced.empty())
-            return;
-
-        std::unordered_map<std::string, AssetID> paths;
-        std::unordered_map<AssetID, AssetID> ids;
-
-        for (const AssetDatabase::ReplacedOutput& output : replaced)
-        {
-            paths[output.Path] = output.By;
-            ids[output.Id] = output.By;
-        }
-
-        // The files name the new ones, so deleting the source later doesn't leave them missing
-        UpdateReferencesTo(paths);
-        RetargetLoaded(ids);
-
-        for (const auto& [from, to] : ids)
-            m_retargeted.insert_or_assign(from, to);
-    }
-
-    void AssetManager::RetargetLoaded(const std::unordered_map<AssetID, AssetID>& to)
-    {
-        const RefRetarget retarget = [&to](AssetID id)
-        {
-            const auto found = to.find(id);
-            return found != to.end() ? found->second : id;
-        };
-
-        for (const TypeRegistration& type : m_types.AssetTypes())
-        {
-            IAssetStore* store = type.Asset->IsData() ? StoreFor(type.Key) : nullptr;
-            if (!store)
-                continue;
-
-            for (const AssetInfo* info : m_database.List(type.Key))
-            {
-                if (info->ReadOnly || info->IsSubAsset())
-                    continue;
-
-                // What is saved already says the same, as the files were pointed at them the same way
-                entt::any asset = store->Find(info->Id);
-                if (!asset)
-                    continue;
-
-                for (const FieldInfo& field : type.Fields)
-                    field.RetargetReferences(asset.data(), Context(), retarget);
-            }
         }
     }
 
@@ -810,7 +752,7 @@ namespace crimson
                     edited = group.Importer->Value->Copy(stored.Object);
             }
 
-            // Every file before any row that replaces its output, for the references to be followed in one pass
+            // Every file before any row that points at one
             std::vector<const Item*> extracted;
 
             for (const Item& item : group.Items)
@@ -823,8 +765,7 @@ namespace crimson
             if (extracted.empty())
                 continue;
 
-            // The files replace the outputs in the source's import settings, which is what makes the import leave them out from
-            // now on, and what their ids follow
+            // The files are what the source's import settings hand out for the outputs from now on. The sub-assets stay.
             const std::optional<nlohmann::ordered_json> stored = ReadStored(group.Source);
             entt::any settings = group.Importer->Value->Construct();
 

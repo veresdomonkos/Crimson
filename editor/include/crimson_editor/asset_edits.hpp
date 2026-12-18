@@ -42,7 +42,6 @@ namespace crimson::editor
 
         void Collect(std::vector<std::unique_ptr<EditChange>>& changes) override;
         void Discard() override;
-        void RetargetReferences(const RefRetarget& retarget) override;
     private:
         // One asset's stored object as a step found it and left it
         class AssetChange final : public EditChange
@@ -54,7 +53,6 @@ namespace crimson::editor
             // An asset that is gone is skipped
             void Undo() override { Restore(Before); }
             void Redo() override { Restore(After); }
-            void RetargetReferences(const RefRetarget& retarget) override;
 
             entt::any Before;
             entt::any After;

@@ -73,9 +73,6 @@ namespace crimson::editor
 
         void Collect(std::vector<std::unique_ptr<EditChange>>& changes) override;
         void Discard() override;
-
-        // The entities recorded and not taken yet are the ones that refer to assets, as the settings don't
-        void RetargetReferences(const RefRetarget& retarget) override;
     private:
         class Change;
 

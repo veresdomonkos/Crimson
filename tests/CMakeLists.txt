@@ -1,6 +1,7 @@
 add_executable(CrimsonTests
     support/fake_gpu.hpp
     support/fake_window.hpp
+    support/gltf_files.hpp
     support/imgui_context.hpp
     support/log_counter.hpp
     support/temp_folder.hpp
@@ -16,6 +17,7 @@ add_executable(CrimsonTests
     engine/test_types.cpp
     engine/test_entity_copy.cpp
     engine/test_field_traits.cpp
+    engine/test_gltf_import.cpp
     engine/test_gpu_assets.cpp
     engine/test_frame.cpp
     engine/test_handle_registry.cpp

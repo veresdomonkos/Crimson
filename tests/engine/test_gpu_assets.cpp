@@ -151,7 +151,7 @@ TEST_CASE_METHOD(Fixture, "The first sync makes the GPU copy of everything that 
     CHECK(Gpu.LiveMaterials == materials);
 }
 
-TEST_CASE_METHOD(Fixture, "A replaced sub-asset's material is drawn as what replaced it", "[gpu assets]")
+TEST_CASE_METHOD(Fixture, "An extracted sub-asset is still drawn as itself", "[gpu assets]")
 {
     Temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n");
     Temp.Write("model.mtl", "newmtl red\nKd 1 0 0\n");
@@ -173,11 +173,14 @@ TEST_CASE_METHOD(Fixture, "A replaced sub-asset's material is drawn as what repl
     REQUIRE(extracted);
     Resources.Sync();
 
-    // What still holds the old id, like a scene that was loaded before, draws the file, and not the missing material
+    // What holds the sub-asset's id, like a scene that was loaded before, still draws the sub-asset, and not the missing
+    // material or the file
     const MaterialHandle file = Resources.Get(Assets.As<Material>(extracted));
     REQUIRE(file);
     CHECK(file != missing);
-    CHECK(Resources.Get(red) == file);
+    CHECK(Resources.Get(red) == sub);
+    CHECK(Resources.Get(red) != missing);
+    CHECK(Resources.Get(red) != file);
 }
 
 TEST_CASE_METHOD(Fixture, "Materials that share a shader share its GPU copy", "[gpu assets]")
@@ -581,7 +584,7 @@ TEST_CASE_METHOD(Fixture, "A mesh imported again, or removed, is uploaded again,
 
     SECTION("Imported again")
     {
-        REQUIRE(SaveImportSettings(Assets, Triangle, MeshImporter{ .FlipV = false }));
+        REQUIRE(SaveImportSettings(Assets, Triangle, ObjImporter{ .FlipV = false }));
         CHECK(Resources.Get(Triangle).VertexBuffer == before);
 
         Resources.Sync();

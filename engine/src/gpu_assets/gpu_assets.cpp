@@ -44,7 +44,7 @@ namespace crimson
             m_gpu.DestroyTexture(m_flatNormal);
     }
 
-    // Where an asset is, or where what replaced it is when it isn't there, like a sub-asset that was extracted
+    // Where an asset is, or where what replaced it is when it isn't there, like an engine asset that was renamed
     template <typename A, typename Map>
     static typename Map::const_iterator FindReplaced(const AssetManager& assets, const Map& map, TypedAssetID<A> id)
     {

@@ -43,7 +43,19 @@ namespace crimson::editor
             {
                 m_read = true;
 
-                const std::filesystem::path path = draw.Editor.Session.GetAssets().Database().GetFilePath(draw.Asset->Id);
+                const AssetManager& assets = draw.Editor.Session.GetAssets();
+                const std::filesystem::path path = assets.Database().GetFilePath(draw.Asset->Id);
+
+                // What an import made has no file, and is as large as the image it was imported as
+                if (path.empty())
+                {
+                    if (const Texture* texture = assets.Find(assets.Database().As<Texture>(draw.Asset->Id)))
+                        m_size = std::pair{ static_cast<int>(texture->Width), static_cast<int>(texture->Height) };
+
+                    return;
+                }
+
+                m_hasFile = true;
 
                 const std::optional<std::string> contents = ReadFile(path);
                 if (!contents)
@@ -86,11 +98,13 @@ namespace crimson::editor
                 if (m_size)
                     ui::props::Text("Size", (std::to_string(m_size->first) + " x " + std::to_string(m_size->second)).c_str());
 
-                ui::props::Text("File", FormatFileSize(m_fileSize).c_str());
+                if (m_hasFile)
+                    ui::props::Text("File", FormatFileSize(m_fileSize).c_str());
                 ui::props::EndTable();
             }
 
             bool m_read = false;
+            bool m_hasFile = false;
             std::optional<std::pair<int, int>> m_size;
             std::uintmax_t m_fileSize = 0;
         };

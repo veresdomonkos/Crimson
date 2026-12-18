@@ -25,6 +25,7 @@
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
+#include "support/gltf_files.hpp"
 #include "support/imgui_context.hpp"
 #include "support/temp_folder.hpp"
 
@@ -77,6 +78,7 @@ namespace
             Temp.Write("Game/assets/model/model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
             Temp.Write("Game/assets/model/model.mtl", "newmtl stone\nKd 1 0 0\n");
             Temp.Write("Game/assets/thing.note", R"({ "text": "hello" })");
+            Temp.Write("Game/assets/models/a.glb", crimson::tests::gltf::Glb(crimson::tests::gltf::Triangle()));
         }
     };
 
@@ -235,6 +237,9 @@ TEST_CASE_METHOD(Rig, "What the plugins say about an asset goes by its type and 
     // An engine scene can only be used
     CHECK_FALSE(Plugins.CanOpen(*assets.Database().GetInfo(Id("engine/scenes/internal/SC_NewScene.scene")), Context));
     CHECK(Plugins.CanOpen(*assets.Database().GetInfo(Id("scenes/main.scene")), Context));
+
+    // The scene of a model is made again from its file, so there is nothing to open and save
+    CHECK_FALSE(Plugins.CanOpen(*assets.Database().GetInfo(Id("models/a.glb")), Context));
 
     // A texture is shown as itself, with the GPU it has
     const AssetInfo& picture = *assets.Database().GetInfo(Id("picture.bmp"));

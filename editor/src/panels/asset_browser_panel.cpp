@@ -429,7 +429,7 @@ namespace crimson::editor
         if (ui::item::DoubleClicked() && info && item.Kind != asset_tiles::TileKind::Sub && m_context.Plugins.CanOpen(*info, m_context))
             m_context.Plugins.Open(*info, m_context);
 
-        ui::Tooltip(item.Path, ui::TooltipDelay::None);
+        ui::Tooltip(info ? AssetTooltip(*info) : item.Path, ui::TooltipDelay::None);
 
         if (info)
             asset_drag::DragFromLastItem(*info);
@@ -502,7 +502,7 @@ namespace crimson::editor
             OpenDialog(Dialog::ExtractAll, item.Name);
         }
 
-        ui::Tooltip("Makes each material the import made a file of its own, next to this one, which the import doesn't make again");
+        ui::Tooltip("Copies each material the import made that isn't set yet to a file next to this one, which the model hands out from then on. The imported ones stay.");
 
         ui::Separator();
 
@@ -527,11 +527,14 @@ namespace crimson::editor
         if (sub == m_index.SubAssets.end())
             return found;
 
+        const AssetDatabase& database = m_context.Session.GetAssets().Database();
+
         for (const asset_tiles::Tile& tile : sub->second)
         {
             const TypeRegistration* type = m_context.Session.GetTypes().Find(tile.Type);
 
-            if (tile.Kind == asset_tiles::TileKind::Sub && type && type->Asset && type->Asset->IsData() && !tile.ReadOnly)
+            // One whose row is set already stays as it is, or every call would make another copy
+            if (tile.Kind == asset_tiles::TileKind::Sub && type && type->Asset && type->Asset->IsData() && !tile.ReadOnly && !database.Replacement(source, tile.Name))
                 found.push_back(tile.Id);
         }
 
@@ -544,7 +547,7 @@ namespace crimson::editor
         if (!menu)
             return;
 
-        // Part of its source, so it can be made a file of its own, and nothing else is done to it
+        // Part of its source, so it can be copied to a file of its own, and nothing else is done to it
         const TypeRegistration* type = m_context.Session.GetTypes().Find(item.Type);
         const AssetInfo* source = m_context.Session.GetAssets().Database().GetInfo(item.Source);
         const bool canExtract = type && type->Asset && type->Asset->IsData() && source && !source->ReadOnly;
@@ -558,7 +561,7 @@ namespace crimson::editor
         if (!canExtract)
             ui::Tooltip("Only what is saved as a file of its own, like a material, from the project's files, can be extracted");
         else
-            ui::Tooltip("Makes it a file of its own, which the import doesn't make again, so it can be changed");
+            ui::Tooltip("Copies it to a file of its own, which the model hands out from then on, so it can be changed. The imported one stays.");
     }
 
     // The new asset types the menu offers, each "New" and the name of what it makes

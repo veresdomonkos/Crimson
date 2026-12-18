@@ -58,7 +58,7 @@ TEST_CASE("Types are listed in the order they were registered, by what they are"
 
     CHECK(components == std::vector<std::string>{ "transform", "light", "camera", "meshRenderer" });
     CHECK(assets == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene" });
-    CHECK(importers == std::vector<std::string>{ "TextureImporter", "MeshImporter", "ShaderImporter" });
+    CHECK(importers == std::vector<std::string>{ "TextureImporter", "ObjImporter", "ShaderImporter", "GltfImporter" });
 
     // All of them, in the order, with the components after the assets
     REQUIRE(types.Types().size() == components.size() + assets.size() + importers.size());

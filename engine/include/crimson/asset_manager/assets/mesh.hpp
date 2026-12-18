@@ -27,7 +27,7 @@ namespace crimson
 
     // Reads an .obj into a mesh, and the materials its .mtl files name into sub-assets named after them. Reads the .mtl
     // files through the source too, so changing one imports the model again.
-    struct MeshImporter
+    struct ObjImporter
     {
         bool FlipV = true;
 
@@ -37,6 +37,6 @@ namespace crimson
 
         bool Import(ImportSource& source, ImportOutputs& outputs) const;
 
-        bool operator==(const MeshImporter&) const = default;
+        bool operator==(const ObjImporter&) const = default;
     };
 }

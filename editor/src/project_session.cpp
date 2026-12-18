@@ -105,9 +105,6 @@ namespace crimson::editor
 
     bool ProjectSession::Commit()
     {
-        // First, as the scene was changed without its edits, and a step must not take that as an edit
-        FollowRetargeted();
-
         // What is unsaved and has no position yet was as saved where it is now, before the edit that this step holds
         for (const AssetID id : m_runtime.Assets().Unsaved())
             m_savedAt.try_emplace(id, m_history.Position());
@@ -121,29 +118,8 @@ namespace crimson::editor
         return committed;
     }
 
-    void ProjectSession::FollowRetargeted()
-    {
-        const std::unordered_map<AssetID, AssetID> retargeted = m_runtime.Assets().TakeRetargeted();
-        if (retargeted.empty())
-            return;
-
-        const RefRetarget retarget = [&retargeted](AssetID id)
-        {
-            const auto found = retargeted.find(id);
-            return found != retargeted.end() ? found->second : id;
-        };
-
-        m_history.RetargetReferences(retarget);
-
-        // What is shown in the Inspector is what replaced it
-        if (const AssetID shown = retarget(m_selectedAsset); shown != m_selectedAsset)
-            SelectAsset(shown);
-    }
-
     void ProjectSession::Update(float deltaTime)
     {
-        FollowRetargeted();
-
         if (m_runtime.Assets().Database().Version() != m_seenAssetsVersion)
         {
             ReadProjectSettings();
@@ -248,12 +224,18 @@ namespace crimson::editor
 
     SceneID ProjectSession::ChooseScene(AssetID preferred)
     {
-        if (const SceneID scene = m_runtime.Assets().Database().As<Scene>(preferred))
-            return scene;
+        const AssetDatabase& database = m_runtime.Assets().Database();
 
-        // Not the engine's template, which is listed too
-        const std::vector<const AssetInfo*> scenes = m_runtime.Assets().Database().List(AssetType::Of<Scene>());
-        const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return !scene->ReadOnly; });
+        // Only a scene that is a file of its own is opened, so not the last scene's id when it has become a model's
+        if (const AssetInfo* info = database.GetInfo(preferred); info && IsOwnAsset(*info))
+        {
+            if (const SceneID scene = database.As<Scene>(preferred))
+                return scene;
+        }
+
+        // Not the engine's template, which is listed too, nor the scene of a model
+        const std::vector<const AssetInfo*> scenes = database.List(AssetType::Of<Scene>());
+        const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return IsOwnAsset(*scene); });
 
         if (first != scenes.end())
             return m_runtime.Assets().Database().As<Scene>((*first)->Id);
@@ -264,7 +246,9 @@ namespace crimson::editor
 
     void ProjectSession::OpenScene(SceneID id)
     {
-        if (id == m_sceneAsset)
+        // What is imported is made again from its file, so a scene of a model can be used but not opened
+        const AssetInfo* info = m_runtime.Assets().Database().GetInfo(id);
+        if (id == m_sceneAsset || (info && !IsOwnAsset(*info)))
             return;
 
         RequestClose([this, id] { m_sceneToLoad = id; });

@@ -14,9 +14,18 @@ namespace crimson::editor
     // The last part of an asset's path
     [[nodiscard]] std::string AssetFileName(const std::string& path);
 
-    // What an asset is called where it is shown: its file's name, and for a sub-asset its source's and then its own, as
-    // "model.obj › Stone"
+    // What an asset is called where it is shown: its file's name, and for a sub-asset its own name, as "Stone"
     [[nodiscard]] std::string AssetDisplayName(const AssetInfo& info);
+
+    // The path of the file the asset is in: a sub-asset's source, and any other asset's own path
+    [[nodiscard]] std::string AssetSourcePath(const AssetInfo& info);
+
+    // The file name of the source a sub-asset is part of, for what is shown beside its name, and empty for any other asset
+    [[nodiscard]] std::string AssetSourceName(const AssetInfo& info);
+
+    // What hovering an asset shows, the same in every panel: a file's path, and a sub-asset's name with its source's path
+    // after it, as "Paint (models/car.glb)"
+    [[nodiscard]] std::string AssetTooltip(const AssetInfo& info);
 
     // What the Assets panel's grid shows and offers, worked out from the assets without drawing anything
     namespace asset_tiles

@@ -442,8 +442,7 @@ namespace crimson
         if (renamed != m_renamedIds.end())
             return renamed->second;
 
-        const auto redirect = m_redirects.find(id);
-        return redirect != m_redirects.end() ? redirect->second : id;
+        return id;
     }
 
     std::vector<const AssetInfo*> AssetDatabase::List(AssetType type) const
@@ -645,27 +644,9 @@ namespace crimson
         AssetInfo& info = it->second.Info;
         info.Settings = std::move(settings);
 
-        // What replaces the outputs is in the settings
+        // What the outputs hand out is in the settings, so what Output answers can change
         if (!info.Outputs.empty())
-        {
-            std::vector<ReplacedOutput> replaced;
-            for (const ImportedOutput& output : info.Outputs)
-                replaced.push_back({ .Id = AssetID::FromName(id, output.Name), .Path = info.Path + "#" + output.Name, .By = Redirect(AssetID::FromName(id, output.Name)) });
-
-            RebuildOutputs(info, info.Outputs);
             ++m_version;
-
-            // The ones that are replaced by something other than before, which is what holds a reference to the old one to follow
-            for (ReplacedOutput& output : replaced)
-            {
-                const AssetID now = Redirect(output.Id);
-                if (now != output.Id && now != output.By)
-                {
-                    output.By = now;
-                    m_replaced.push_back(std::move(output));
-                }
-            }
-        }
 
         WriteMeta(info);
         return true;
@@ -676,8 +657,6 @@ namespace crimson
         for (const ImportedOutput& output : outputs)
         {
             const AssetID id = AssetID::FromName(source, output.Name);
-            m_redirects.erase(id);
-
             const auto found = m_assets.find(id);
             if (found == m_assets.end() || found->second.Info.Source != source)
                 continue;
@@ -696,28 +675,9 @@ namespace crimson
         if (source.Outputs.empty())
             return;
 
-        // What the settings replace, which is looked up by the importer the source has now
-        std::vector<std::pair<std::string, AssetID>> remapped;
-
-        if (const TypeRegistration* importer = m_types.Find(source.Importer); importer && importer->Importer)
-        {
-            for (const SubAssetKind& kind : importer->Importer->SubAssets)
-            {
-                if (kind.Remapped)
-                    std::ranges::move(kind.Remapped(source.Settings), std::back_inserter(remapped));
-            }
-        }
-
         for (const ImportedOutput& output : source.Outputs)
         {
             const AssetID id = AssetID::FromName(source.Id, output.Name);
-            const auto replaced = std::ranges::find(remapped, output.Name, &std::pair<std::string, AssetID>::first);
-
-            if (replaced != remapped.end() && replaced->second != id)
-            {
-                m_redirects[id] = replaced->second;
-                continue;
-            }
 
             AssetInfo info;
             info.Id = id;
@@ -768,13 +728,38 @@ namespace crimson
         return info ? std::span<const ImportedOutput>(info->Outputs) : std::span<const ImportedOutput>();
     }
 
+    std::optional<AssetID> AssetDatabase::Replacement(AssetID source, std::string_view name) const
+    {
+        const AssetInfo* info = GetInfo(source);
+        const TypeRegistration* importer = info ? m_types.Find(info->Importer) : nullptr;
+        if (!importer || !importer->Importer)
+            return std::nullopt;
+
+        for (const SubAssetKind& kind : importer->Importer->SubAssets)
+        {
+            if (!kind.Remapped)
+                continue;
+
+            for (const auto& [output, asset] : kind.Remapped(info->Settings))
+            {
+                if (output == name)
+                    return asset;
+            }
+        }
+
+        return std::nullopt;
+    }
+
     AssetID AssetDatabase::Output(AssetID source, std::string_view name) const
     {
         const std::span<const ImportedOutput> outputs = OutputsOf(source);
         if (std::ranges::none_of(outputs, [&](const ImportedOutput& output) { return output.Name == name; }))
             return {};
 
-        return Redirect(AssetID::FromName(source, name));
+        if (const std::optional<AssetID> replacement = Replacement(source, name))
+            return *replacement;
+
+        return AssetID::FromName(source, name);
     }
 
     std::vector<const AssetInfo*> AssetDatabase::SubAssetsOf(AssetID source) const

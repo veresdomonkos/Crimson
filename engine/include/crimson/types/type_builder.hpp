@@ -272,9 +272,9 @@ namespace crimson
             return *this;
         }
 
-        // A type of asset that an import can make besides the main one, and the settings member that names the asset used in
-        // place of an output of it, which is a field of the settings like any other: what extracting one fills in, and what
-        // the Inspector draws as one row per output
+        // A type of asset that an import can make besides the main one, and the settings member that names the asset the model
+        // hands out by default for an output of it, which is a field of the settings like any other: what extracting one fills
+        // in, and what the Inspector draws as one row per output
         template <typename A>
         ImporterBuilder& SubAssets(std::string id, std::string name, SubAssetRemap<A> T::* member)
         {
@@ -291,7 +291,10 @@ namespace crimson
 
                     for (const auto& [output, ref] : found->items())
                     {
-                        if (const AssetID asset = asset_references::WrittenId(nlohmann::ordered_json(ref)))
+                        // None is a row of its own, as no row at all is the sub-asset
+                        if (ref.is_null())
+                            remapped.emplace_back(output, AssetID{});
+                        else if (const AssetID asset = asset_references::WrittenId(nlohmann::ordered_json(ref)))
                             remapped.emplace_back(output, asset);
                     }
 

@@ -55,18 +55,6 @@ namespace crimson::editor
         return true;
     }
 
-    void EditHistory::RetargetReferences(const RefRetarget& retarget)
-    {
-        for (EditSource* source : m_sources)
-            source->RetargetReferences(retarget);
-
-        for (Step& step : m_steps)
-        {
-            for (const std::unique_ptr<EditChange>& change : step.Changes)
-                change->RetargetReferences(retarget);
-        }
-    }
-
     void EditHistory::Clear()
     {
         for (EditSource* source : m_sources)

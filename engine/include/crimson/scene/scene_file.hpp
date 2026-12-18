@@ -37,9 +37,6 @@ namespace crimson
         // an instance
         static void ForEachReference(const SceneEntities& entities, const DocumentContext& context, const std::function<void(AssetID)>& visit);
 
-        // The same references, pointed at other assets, also those of what came from an instance, which are held in memory
-        static bool RetargetReferences(SceneEntities& entities, const DocumentContext& context, const RefRetarget& retarget);
-
         // The entity ids their components hold, pointed at other entities, which is what a copy of entities does to the ones
         // that name each other. What came from an instance keeps its scene's ids, and the components that aren't registered
         // are left alone, as their ids can't be told from other values.

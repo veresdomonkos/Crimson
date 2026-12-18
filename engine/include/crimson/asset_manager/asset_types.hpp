@@ -47,6 +47,13 @@ namespace crimson
         return !info.ReadOnly && !info.Source;
     }
 
+    // A project file that is the asset itself, which is what can be opened, changed in place and saved whole: not one of the engine's,
+    // and not made by an import
+    [[nodiscard]] inline bool IsOwnAsset(const AssetInfo& info)
+    {
+        return !info.ReadOnly && !info.Importer && !info.Source;
+    }
+
     // One of the engine's assets that only the renderer can use, like the tone mapping shader or the scene a new one is copied from, which pickers leave out
     [[nodiscard]] inline bool IsInternal(const AssetInfo& info)
     {

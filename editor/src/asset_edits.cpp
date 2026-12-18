@@ -10,15 +10,6 @@ namespace crimson::editor
             m_type.Value->Assign(stored.Object, state.data());
     }
 
-    void AssetEdits::AssetChange::RetargetReferences(const RefRetarget& retarget)
-    {
-        for (entt::any* state : { &Before, &After })
-        {
-            for (const FieldInfo& field : m_type.Fields)
-                field.RetargetReferences(state->data(), m_assets.Context(), retarget);
-        }
-    }
-
     void AssetEdits::Set(AssetID id, const void* object)
     {
         const StoredRef current = m_assets.StoredObject(id);
@@ -74,15 +65,6 @@ namespace crimson::editor
         }
 
         Discard();
-    }
-
-    void AssetEdits::RetargetReferences(const RefRetarget& retarget)
-    {
-        for (const std::unique_ptr<EditChange>& change : m_pending)
-        {
-            if (change)
-                change->RetargetReferences(retarget);
-        }
     }
 
     void AssetEdits::Discard()

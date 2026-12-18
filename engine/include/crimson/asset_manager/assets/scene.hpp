@@ -2,15 +2,36 @@
 #include <optional>
 
 #include "crimson/asset_manager/asset_id.hpp"
+#include "crimson/asset_manager/assets/mesh.hpp"
+#include "crimson/asset_manager/assets/texture.hpp"
+#include "crimson/asset_manager/field_traits.hpp"
 #include "crimson/scene/scene.hpp"
 
 namespace crimson
 {
     class AssetManager;
+    class ImportOutputs;
+    class ImportSource;
     class TypeRegistry;
 
     // A scene's id, as scenes contain scene instances
     using SceneID = TypedAssetID<Scene>;
+
+    // Reads a .gltf or .glb into a scene of its node tree, with an entity for each node and a mesh renderer on the ones that
+    // have a mesh, which can't be edited as it is made again from the file. Its meshes, materials and the textures it holds
+    // are sub-assets, which a scene instance of it uses like any other.
+    struct GltfImporter
+    {
+        // What is used for an output of the model in place of the one its import makes, by the name of the output: one that
+        // was extracted, or picked from other files
+        SubAssetRemap<Mesh> Meshes;
+        SubAssetRemap<Material> Materials;
+        SubAssetRemap<Texture> Textures;
+
+        bool Import(ImportSource& source, ImportOutputs& outputs) const;
+
+        bool operator==(const GltfImporter&) const = default;
+    };
 
     namespace scene_files
     {

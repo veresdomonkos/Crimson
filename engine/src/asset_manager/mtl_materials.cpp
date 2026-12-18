@@ -7,19 +7,14 @@
 #include <sstream>
 #include <unordered_map>
 
-#include "crimson/asset_manager/asset_database.hpp"
 #include "crimson/asset_manager/import_source.hpp"
-#include "crimson/asset_manager/meta_file.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/renderer/shader_compiler.hpp"
 
 namespace fs = std::filesystem;
 
 namespace crimson
 {
-    constexpr std::string_view kLitShaderPath = "engine/shaders/S_Lit.hlsl";
-
     bool MaterialFolderReader::operator()(const std::string& matId, std::vector<tinyobj::material_t>* materials,
                                           std::map<std::string, int>* matMap, std::string* warn, std::string* err)
     {
@@ -36,31 +31,12 @@ namespace crimson
         return true;
     }
 
-    MtlDefaults LitDefaults(const AssetDatabase& assets)
-    {
-        MtlDefaults lit;
-        lit.Shader = assets.Find<Shader>(kLitShaderPath);
-
-        // The shader is an engine one, so its annotations say what its properties start at, without it being imported
-        if (const EmbeddedFile* shader = assets.GetEmbedded(lit.Shader))
-            lit.Annotations = shader_compiler::ParseAnnotations(shader->Text());
-
-        return lit;
-    }
-
-    Material MaterialFromMtl(const tinyobj::material_t& mtl, const MtlDefaults& lit, std::string_view meshFolder, ImportSource& source)
+    Material MaterialFromMtl(const tinyobj::material_t& mtl, const ShaderDefaults& lit, std::string_view meshFolder, ImportSource& source)
     {
         Material data;
         data.Shader = lit.Shader;
 
-        // A value at the shader's own default isn't written, as the Inspector does
-        const auto set = [&](const std::string& name, std::vector<float> values)
-        {
-            if (const auto it = lit.Annotations.find(name); it != lit.Annotations.end() && it->second.Default == values)
-                return;
-
-            data.Properties[name] = MaterialPropertyValue{ std::move(values) };
-        };
+        const auto set = [&](const std::string& name, std::vector<float> values) { SetProperty(data, lit, name, std::move(values)); };
 
         const auto texture = [&](std::string name) -> TextureID
         {
@@ -68,18 +44,7 @@ namespace crimson
                 return {};
 
             std::ranges::replace(name, '\\', '/');
-            const std::string path = fs::path(std::string(meshFolder) + name).lexically_normal().generic_string();
-
-            // The material keeps the texture's id, which its meta holds, so the meta is what the import depends on, found or
-            // not. A texture added later makes one, and one that comes back under another id changes it.
-            if (!source.File().empty())
-                (void)source.Read(meta::PathFor(source.Database().GetRoot() / fs::path(path)));
-
-            const TextureID id = source.Database().Find<Texture>(path);
-            if (!id)
-                LOG_WARN("[Assets] '{}': texture '{}' not found", mtl.name, path);
-
-            return id;
+            return FindTexture(fs::path(std::string(meshFolder) + name).lexically_normal().generic_string(), mtl.name, source).Id;
         };
 
         // Exporters write 0 for an opaque one as often as 1, so only a value in between means see-through. An alpha mask

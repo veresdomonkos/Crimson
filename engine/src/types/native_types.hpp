@@ -10,5 +10,6 @@ namespace crimson
     void RegisterShaderTypes(TypeRegistry& types);
     void RegisterMaterialTypes(TypeRegistry& types);
     void RegisterSceneTypes(TypeRegistry& types);
+    void RegisterGltfTypes(TypeRegistry& types);
     void RegisterNativeComponents(TypeRegistry& types);
 }
