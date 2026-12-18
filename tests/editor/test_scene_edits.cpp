@@ -1,5 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <string>
+#include <vector>
+
 #include <crimson/asset_manager/asset_manager.hpp>
 #include <crimson/project/project_runtime.hpp>
 #include <crimson/asset_manager/assets/material.hpp>
@@ -177,6 +180,36 @@ TEST_CASE_METHOD(Fixture, "A reparented entity goes back where it was", "[scene 
 
     REQUIRE(History.Redo());
     CHECK(moved.GetComponent<RelationshipComponent>().Parent == first.GetHandle());
+}
+
+TEST_CASE_METHOD(Fixture, "An entity moved to another parent and index is one step, which undo and redo put back as a whole", "[scene edits]")
+{
+    const Entity first = World.CreateEntity("First");
+    first.GetComponent<TransformComponent>().Position = glm::vec3(10.0f, 0.0f, 0.0f);
+    const Entity second = World.CreateEntity("Second");
+    const Entity a = World.CreateEntity("A", second);
+    const Entity b = World.CreateEntity("B", second);
+    const Entity moved = World.CreateEntity("Moved", first);
+    moved.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 0.0f, 0.0f);
+    const Entity last = World.CreateEntity("Last", first);
+
+    const std::string before = Capture();
+
+    Edits.Record(moved);
+    REQUIRE(World.Move(moved, second, 1));
+    REQUIRE(History.Commit());
+
+    const std::string after = Capture();
+    CHECK(second.GetComponent<RelationshipComponent>().Children == std::vector{ a.GetHandle(), moved.GetHandle(), b.GetHandle() });
+
+    REQUIRE(History.Undo());
+    CHECK(Capture() == before);
+    CHECK(first.GetComponent<RelationshipComponent>().Children == std::vector{ moved.GetHandle(), last.GetHandle() });
+    CHECK_FALSE(History.CanUndo());
+
+    REQUIRE(History.Redo());
+    CHECK(Capture() == after);
+    CHECK(second.GetComponent<RelationshipComponent>().Children == std::vector{ a.GetHandle(), moved.GetHandle(), b.GetHandle() });
 }
 
 TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene edits]")

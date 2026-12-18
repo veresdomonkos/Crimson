@@ -28,6 +28,7 @@ add_executable(CrimsonTests
     engine/test_scene.cpp
     engine/test_scene_camera.cpp
     engine/test_scene_files.cpp
+    engine/test_scene_fragment.cpp
     engine/test_scene_instances.cpp
     engine/test_sub_assets.cpp
     engine/test_scene_renderer.cpp

@@ -79,6 +79,11 @@ namespace crimson
         return m_entities.GetSiblingIndex(entity);
     }
 
+    bool Scene::Move(Entity entity, Entity parent, size_t index)
+    {
+        return m_entities.Move(entity, parent, index);
+    }
+
     Entity Scene::GetEntity(entt::entity handle)
     {
         return m_entities.GetEntity(handle);
@@ -91,17 +96,7 @@ namespace crimson
 
     Entity Scene::FindEntity(EntityID id)
     {
-        // An unset id would match any entity that has none
-        if (!id)
-            return {};
-
-        for (const auto [handle, name] : GetRegistry().view<NameComponent>(entt::exclude<InstancedComponent>).each())
-        {
-            if (name.Id == id)
-                return GetEntity(handle);
-        }
-
-        return {};
+        return m_entities.FindEntity(id);
     }
 
     // Returns how far along the ray it enters the box, or how far it leaves if it starts inside.
