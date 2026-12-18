@@ -1,6 +1,6 @@
 # Third-party notices
 
-The editor bundles the fonts below from `editor/ui/resources/fonts/`, the engine builds in MikkTSpace, and its tone mapping shader is ported from Polyphony Digital's GT7 tone mapping. Their licenses follow.
+The editor bundles the fonts below from `editor/ui/resources/fonts/`, the engine builds in MikkTSpace and cgltf, and its tone mapping shader is ported from Polyphony Digital's GT7 tone mapping. Their licenses follow.
 
 ## Inter
 
@@ -173,6 +173,20 @@ freely, subject to the following restrictions:
 2. Altered source versions must be plainly marked as such, and must not be
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
+```
+
+## cgltf
+
+`external/cgltf`, from [cgltf](https://github.com/jkuhlmann/cgltf), which reads the glTF and GLB models the engine imports. Licensed under the MIT License.
+
+```
+Copyright (c) 2018-2021 Johannes Kuhlmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ## GT7 Tone Mapping

@@ -131,6 +131,12 @@ crimson_add_external(external/tinyobjloader)
 add_library(mikktspace STATIC external/MikkTSpace/mikktspace.c)
 target_include_directories(mikktspace PUBLIC external/MikkTSpace)
 
+# cgltf, the glTF reader. Its implementation unit is written at configure time, so there is no generated code in the
+# repo, and the engine's warning flags never see cgltf's source.
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/cgltf/cgltf.c CONTENT "#define CGLTF_IMPLEMENTATION\n#include <cgltf.h>\n")
+add_library(cgltf STATIC ${CMAKE_BINARY_DIR}/cgltf/cgltf.c)
+target_include_directories(cgltf PUBLIC external/cgltf)
+
 # tracy
 set(TRACY_ENABLE ${CRIMSON_ENABLE_PROFILER} CACHE BOOL "" FORCE)
 set(TRACY_ON_DEMAND ON CACHE BOOL "" FORCE)
