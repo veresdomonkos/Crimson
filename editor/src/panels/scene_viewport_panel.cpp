@@ -8,6 +8,7 @@
 #include <format>
 #include <optional>
 
+#include "crimson_editor/entity_commands.hpp"
 #include "crimson_editor/inspector/type_plugin.hpp"
 #include "crimson_editor/panels/asset_drag.hpp"
 #include "crimson_editor/ui/gizmo.hpp"
@@ -67,6 +68,42 @@ namespace crimson::editor
                          {
                              m_context.Session.GetSceneEdits().RecordDestroy(selected);
                              m_context.Session.GetScene().DestroyEntity(selected);
+                         });
+                     } });
+
+        // The same as the Hierarchy's, which has them in its menu. Pasting goes after the selection, like it does there.
+        constexpr KeyModifiers kControl = KeyModifiers::Control;
+
+        AddCommand({ .Shortcuts = { { Key::D, kControl } },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session); },
+                     .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session); }); } });
+
+        AddCommand({ .Shortcuts = { { Key::C, kControl } },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session); },
+                     .Run = [this]
+                     {
+                         const std::string text = entity_commands::Copy(m_context.Session);
+                         if (!text.empty())
+                             ui::input::SetClipboard(text);
+                     } });
+
+        AddCommand({ .Shortcuts = { { Key::V, kControl } },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session); },
+                     .Run = [this]
+                     {
+                         m_context.Deferred.emplace_back([this]
+                         {
+                             entity_commands::Paste(m_context.Session, ui::input::GetClipboard(), m_context.Session.GetSelected(), false);
+                         });
+                     } });
+
+        AddCommand({ .Shortcuts = { { Key::V, kControl | KeyModifiers::Shift } },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPasteAsChild(m_context.Session); },
+                     .Run = [this]
+                     {
+                         m_context.Deferred.emplace_back([this]
+                         {
+                             entity_commands::Paste(m_context.Session, ui::input::GetClipboard(), m_context.Session.GetSelected(), true);
                          });
                      } });
     }

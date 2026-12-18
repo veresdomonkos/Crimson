@@ -300,6 +300,32 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
     }
 }
 
+TEST_CASE_METHOD(Fixture, "A new order of the entities is saved, and comes back when the project is opened again", "[project session]")
+{
+    const auto names = [this]
+    {
+        std::vector<std::string> order;
+
+        for (const entt::entity root : World().GetRoots())
+            order.push_back(World().GetRegistry().get<NameComponent>(root).Name);
+
+        return order;
+    };
+
+    REQUIRE(names() == std::vector<std::string>{ "Floor", "Pyramid", "Sun" });
+
+    Session().GetSceneEdits().Record(Root(2));
+    REQUIRE(World().Move(Root(2), Entity{}, 0));
+    Session().MarkEdited();
+    Session().Update(0.0f);
+
+    REQUIRE(Session().IsSceneChanged());
+    REQUIRE(Session().SaveAll());
+
+    Reopen();
+    CHECK(names() == std::vector<std::string>{ "Sun", "Floor", "Pyramid" });
+}
+
 TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "[project session]")
 {
     int closed = 0;
