@@ -343,6 +343,9 @@ TEST_CASE_METHOD(Fixture, "Entities that came from an instance aren't written", 
 
 TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows", "[scene files]")
 {
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
     Scene scene;
     const Entity root = scene.CreateEntity("Root");
     const Entity child = scene.CreateEntity("Child", root);
@@ -351,7 +354,7 @@ TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows
     const EntityID oldRoot = root.GetComponent<NameComponent>().Id;
     const EntityID oldChild = child.GetComponent<NameComponent>().Id;
 
-    scene_files::GiveNewIds(scene);
+    scene_files::GiveNewIds(scene, assets.Types());
 
     const EntityID newRoot = root.GetComponent<NameComponent>().Id;
     const EntityID newChild = child.GetComponent<NameComponent>().Id;
@@ -362,6 +365,32 @@ TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows
     CHECK(newRoot != oldRoot);
     CHECK(newChild != oldChild);
     CHECK(scene.Settings.MainCamera == newChild);
+}
+
+TEST_CASE_METHOD(Fixture, "New ids are followed by the entity ids of a component, and an id of no entity stays", "[scene files]")
+{
+    ProjectRuntime assetsRuntime(Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
+    const TypeRegistration* follower = assetsRuntime.Types().RegisterRuntimeComponent("follower", "Follower").Field("target", "Target", EntityID{}).Type();
+    REQUIRE(follower);
+
+    Scene scene;
+    const Entity leader = scene.CreateEntity("Leader");
+    const Entity chaser = scene.CreateEntity("Chaser");
+    follower->Component->Add(chaser);
+
+    const EntityID elsewhere = EntityID::Generate();
+    auto& values = static_cast<RuntimeComponent*>(follower->Component->Get(chaser))->Values;
+    values[0] = leader.GetComponent<NameComponent>().Id;
+
+    scene_files::GiveNewIds(scene, assets.Types());
+
+    CHECK(std::get<EntityID>(values[0]) == leader.GetComponent<NameComponent>().Id);
+
+    values[0] = elsewhere;
+    scene_files::GiveNewIds(scene, assets.Types());
+    CHECK(std::get<EntityID>(values[0]) == elsewhere);
 }
 
 TEST_CASE_METHOD(Fixture, "A new scene is read from the template without loading it", "[scene files]")

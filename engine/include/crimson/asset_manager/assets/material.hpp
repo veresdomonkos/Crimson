@@ -51,6 +51,7 @@ namespace crimson
         static bool FillIds(nlohmann::ordered_json&) { return false; }
         static void ForEachReference(const MaterialPropertyValue&, const DocumentContext&, const std::function<void(AssetID)>&) {}
         static bool RetargetReferences(MaterialPropertyValue&, const DocumentContext&, const RefRetarget&) { return false; }
+        static bool RetargetEntities(MaterialPropertyValue&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         // The Inspector draws a material's properties from its shader, which knows what each one is
         template <typename T>

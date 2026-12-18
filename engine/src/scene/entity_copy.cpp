@@ -49,6 +49,20 @@ namespace crimson
         return CopyEntity(*from.GetEntities(), from.GetHandle(), to, parent, types, withChildren);
     }
 
+    std::unordered_map<EntityID, EntityID> RenewEntityIds(SceneEntities& entities)
+    {
+        std::unordered_map<EntityID, EntityID> renamed;
+
+        for (const auto [handle, name] : entities.GetRegistry().view<NameComponent>(entt::exclude<InstancedComponent>).each())
+        {
+            const EntityID id = EntityID::Generate();
+            renamed.emplace(name.Id, id);
+            name.Id = id;
+        }
+
+        return renamed;
+    }
+
     void OverwriteEntity(Entity from, Entity to, const TypeRegistry& types)
     {
         const auto& source = from.GetComponent<NameComponent>();

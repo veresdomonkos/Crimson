@@ -1,4 +1,6 @@
 #pragma once
+#include <unordered_map>
+
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
@@ -15,6 +17,10 @@ namespace crimson
 
     // The same from entities that are only read, like a scene an instance is copied from, which this leaves as it was
     Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren);
+
+    // Gives every entity that is not from an instance an id of its own, and returns the new id of each old one. This is the
+    // only place ids are renamed, for a copy of entities and for a scene that is made from another.
+    [[nodiscard]] std::unordered_map<EntityID, EntityID> RenewEntityIds(SceneEntities& entities);
 
     // Makes the second entity what the first is, apart from its id, its children and where it is: its name and components,
     // including removing those the first doesn't have

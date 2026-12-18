@@ -16,6 +16,7 @@
 #include <crimson/asset_manager/assets/texture.hpp>
 #include <crimson/asset_manager/field_builder.hpp>
 #include <crimson/renderer/light.hpp>
+#include <crimson/types/type_builder.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -41,6 +42,18 @@ namespace
         std::map<std::string, TextureID> Textures;
         std::map<std::string, MaterialPropertyValue> Values;
         EntityID Owner;
+    };
+
+    struct Links
+    {
+        EntityID Target;
+        std::vector<EntityID> Targets;
+        std::map<std::string, EntityID> Named;
+    };
+
+    struct LinksWrapper
+    {
+        Links Inner;
     };
 
     struct Wrapper
@@ -325,6 +338,99 @@ TEST_CASE("The walk goes into the fields of a member struct, and its keys can be
     int visited = 0;
     documents::WalkReferences(file, fields, assets.Context(), [&](nlohmann::ordered_json&, AssetType, std::string_view) { ++visited; return false; });
     CHECK(visited == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a map and a member struct, and leaves unset ids", "[field traits]")
+{
+    const EntityID first = EntityID::Generate();
+    const EntityID second = EntityID::Generate();
+    const EntityID other = EntityID::Generate();
+
+    std::vector<FieldInfo> fields;
+    FieldBuilder<LinksWrapper> builder(fields);
+    builder.In(&LinksWrapper::Inner, [](FieldBuilder<Links>& inner)
+    {
+        inner.Field("target", "Target", &Links::Target)
+            .Field("targets", "Targets", &Links::Targets)
+            .Field("named", "Named", &Links::Named);
+    });
+
+    LinksWrapper wrapper;
+    wrapper.Inner.Target = first;
+    wrapper.Inner.Targets = { first, EntityID{}, other };
+    wrapper.Inner.Named = { { "a", first }, { "b", other } };
+
+    const EntityRetarget swap = [&](EntityID id) { return id == first ? second : id; };
+
+    bool changed = false;
+    for (const FieldInfo& field : fields)
+        changed = field.RetargetEntities(&wrapper, Assets.Types(), swap) || changed;
+
+    CHECK(changed);
+    CHECK(wrapper.Inner.Target == second);
+    CHECK(wrapper.Inner.Targets == std::vector<EntityID>{ second, EntityID{}, other });
+    CHECK(wrapper.Inner.Named.at("a") == second);
+    CHECK(wrapper.Inner.Named.at("b") == other);
+
+    SECTION("Nothing to change says so, and an unset id is never given to the function")
+    {
+        int asked = 0;
+        const EntityRetarget count = [&](EntityID id) { ++asked; return id; };
+
+        bool again = false;
+        for (const FieldInfo& field : fields)
+            again = field.RetargetEntities(&wrapper, Assets.Types(), count) || again;
+
+        CHECK_FALSE(again);
+        CHECK(asked == 5);
+    }
+
+    SECTION("An unset id given back clears the reference")
+    {
+        for (const FieldInfo& field : fields)
+            field.RetargetEntities(&wrapper, Assets.Types(), [](EntityID) { return EntityID{}; });
+
+        CHECK_FALSE(wrapper.Inner.Target);
+        CHECK(wrapper.Inner.Targets == std::vector<EntityID>(3));
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "Only a field of entity ids retargets, and it says so", "[field traits]")
+{
+    Sample sample;
+    sample.Owner = EntityID::Generate();
+
+    for (const FieldInfo& field : Fields)
+    {
+        if (field.Key != "owner")
+            CHECK_FALSE(field.RetargetEntities(&sample, Assets.Types(), [](EntityID) { return EntityID::Generate(); }));
+    }
+
+    CHECK(Find(Fields, "owner").RetargetEntities(&sample, Assets.Types(), [](EntityID) { return EntityID::Generate(); }));
+}
+
+TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a component registered at runtime", "[field traits]")
+{
+    const TypeRegistration* follower = Runtime.Types().RegisterRuntimeComponent("follower", "Follower")
+        .Field("speed", "Speed", 1.0f)
+        .Field("target", "Target", EntityID{})
+        .Type();
+    REQUIRE(follower);
+
+    SceneEntities entities;
+    const Entity entity = entities.Create("Entity", EntityID::Generate(), Entity{});
+    follower->Component->Add(entity);
+
+    const EntityID before = EntityID::Generate();
+    const EntityID after = EntityID::Generate();
+    static_cast<RuntimeComponent*>(follower->Component->Get(entity))->Values[1] = before;
+
+    bool changed = false;
+    for (const FieldInfo& field : follower->Fields)
+        changed = field.RetargetEntities(follower->Component->Get(entity), Assets.Types(), [&](EntityID) { return after; }) || changed;
+
+    CHECK(changed);
+    CHECK(std::get<EntityID>(static_cast<RuntimeComponent*>(follower->Component->Get(entity))->Values[1]) == after);
 }
 
 TEST_CASE_METHOD(Fixture, "Only component fields compare, and only asset fields can be dropped on", "[field traits]")

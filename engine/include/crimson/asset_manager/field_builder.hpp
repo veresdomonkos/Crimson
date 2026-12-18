@@ -80,6 +80,7 @@ namespace crimson
                 info.Write = [write = std::move(info.Write), within](const void* owner, const DocumentContext& context) { return write(within(owner), context); };
                 info.ForEachReference = [each = std::move(info.ForEachReference), within](const void* owner, const DocumentContext& context, const std::function<void(AssetID)>& visit) { each(within(owner), context, visit); };
                 info.RetargetReferences = [retarget = std::move(info.RetargetReferences), withinMutable](void* owner, const DocumentContext& context, const RefRetarget& to) { return retarget(withinMutable(owner), context, to); };
+                info.RetargetEntities = [retarget = std::move(info.RetargetEntities), withinMutable](void* owner, const TypeRegistry& types, const EntityRetarget& to) { return retarget(withinMutable(owner), types, to); };
                 info.Draw = [draw = std::move(info.Draw), withinMutable](void* owner, const FieldWidgets& widgets) { return draw(withinMutable(owner), widgets); };
 
                 if (info.Drop)
@@ -127,6 +128,11 @@ namespace crimson
             info.RetargetReferences = [access](void* owner, const DocumentContext& context, const RefRetarget& retarget)
             {
                 return FieldTraits<V>::RetargetReferences(access(*static_cast<T*>(owner)), context, retarget);
+            };
+
+            info.RetargetEntities = [access](void* owner, const TypeRegistry& types, const EntityRetarget& retarget)
+            {
+                return FieldTraits<V>::RetargetEntities(access(*static_cast<T*>(owner)), types, retarget);
             };
 
             // The reset value is the member of a struct made with its defaults, which only a field that is drawn needs, so
