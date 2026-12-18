@@ -151,6 +151,35 @@ TEST_CASE_METHOD(Fixture, "The first sync makes the GPU copy of everything that 
     CHECK(Gpu.LiveMaterials == materials);
 }
 
+TEST_CASE_METHOD(Fixture, "A replaced sub-asset's material is drawn as what replaced it", "[gpu assets]")
+{
+    Temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\n");
+    Temp.Write("model.mtl", "newmtl red\nKd 1 0 0\n");
+    Assets.Refresh();
+    LoadAll(Assets);
+
+    const MeshID mesh = Assets.Database().Find<Mesh>("model.obj");
+    const MaterialID red = Assets.Database().As<Material>(Assets.Database().Output(mesh, "red"));
+    REQUIRE(red);
+
+    Resources.Sync();
+
+    const MaterialHandle missing = Resources.Get(engine_materials::Missing(Assets.Database()));
+    const MaterialHandle sub = Resources.Get(red);
+    REQUIRE(sub);
+    REQUIRE(sub != missing);
+
+    const AssetID extracted = Assets.Extract(red, "red.mat");
+    REQUIRE(extracted);
+    Resources.Sync();
+
+    // What still holds the old id, like a scene that was loaded before, draws the file, and not the missing material
+    const MaterialHandle file = Resources.Get(Assets.As<Material>(extracted));
+    REQUIRE(file);
+    CHECK(file != missing);
+    CHECK(Resources.Get(red) == file);
+}
+
 TEST_CASE_METHOD(Fixture, "Materials that share a shader share its GPU copy", "[gpu assets]")
 {
     Resources.Sync();

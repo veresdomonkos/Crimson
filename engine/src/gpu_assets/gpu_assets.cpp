@@ -44,6 +44,18 @@ namespace crimson
             m_gpu.DestroyTexture(m_flatNormal);
     }
 
+    // Where an asset is, or where what replaced it is when it isn't there, like a sub-asset that was extracted
+    template <typename A, typename Map>
+    static typename Map::const_iterator FindReplaced(const AssetManager& assets, const Map& map, TypedAssetID<A> id)
+    {
+        const auto found = map.find(id);
+        if (found != map.end())
+            return found;
+
+        const AssetDatabase& database = assets.Database();
+        return map.find(database.As<A>(database.Redirect(id)));
+    }
+
     ShaderHandle GpuAssets::Get(ShaderID id) const
     {
         const auto found = m_shaders.find(id);
@@ -52,13 +64,13 @@ namespace crimson
 
     TextureHandle GpuAssets::Get(TextureID id) const
     {
-        const auto found = m_textures.find(id);
+        const auto found = FindReplaced(m_assets, m_textures, id);
         return found != m_textures.end() ? found->second : TextureHandle::Invalid();
     }
 
     MaterialHandle GpuAssets::Get(MaterialID id) const
     {
-        auto found = m_materials.find(id);
+        auto found = FindReplaced(m_assets, m_materials, id);
         if (found == m_materials.end())
             found = m_materials.find(m_missingMaterial);
 
@@ -67,7 +79,7 @@ namespace crimson
 
     const GpuMesh& GpuAssets::Get(MeshID id) const
     {
-        const auto found = m_meshes.find(id);
+        const auto found = FindReplaced(m_assets, m_meshes, id);
         return found != m_meshes.end() ? found->second : m_emptyMesh;
     }
 
