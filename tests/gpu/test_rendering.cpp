@@ -13,10 +13,12 @@
 #include <crimson/asset_manager/asset_manager.hpp>
 #include <crimson/asset_manager/assets/material.hpp>
 #include <crimson/asset_manager/assets/mesh.hpp>
+#include <crimson/asset_manager/assets/scene.hpp>
 #include <crimson/asset_manager/assets/shader.hpp>
 
 
 #include "gpu/gpu_test.hpp"
+#include "support/gltf_files.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -355,6 +357,36 @@ TEST_CASE_METHOD(Fixture, "A material samples its texture", "[rendering]")
     ProjectAssets assets(Project.Path());
 
     CHECK(IsNear(RenderMesh(assets, "all.obj", "textured.mat").AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255)));
+}
+
+TEST_CASE_METHOD(Fixture, "The images a .glb holds are sampled as the colors or the data they are used as", "[rendering]")
+{
+    // A mid-gray image that is the color of a material and its occlusion too, which the import makes a texture of for each
+    namespace gltf = crimson::tests::gltf;
+
+    gltf::Model model = gltf::Triangle();
+    const int image = gltf::AddTexture(model, gltf::MakeBmp(128, 128, 128), "Gray");
+    model.Json["materials"] = nlohmann::json::array({ { { "name", "Paint" }, { "pbrMetallicRoughness", { { "baseColorTexture", { { "index", image } } } } }, { "occlusionTexture", { { "index", image } } } } });
+    model.Json["meshes"][0]["primitives"][0]["material"] = 0;
+    Project.Write("model.glb", gltf::Glb(model));
+
+    Project.Write("textured.hlsl", kTexturedShader);
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    // Imported once for the project to know what it made, as a material names an image of a model by the path it is known by
+    {
+        ProjectAssets imported(Project.Path());
+        REQUIRE(imported.Load(imported.Database().Find<Scene>("model.glb")));
+    }
+
+    Project.Write("color.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "model.glb#Gray" } })");
+    Project.Write("data.mat", R"json({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "model.glb#Gray (linear)" } })json");
+
+    ProjectAssets assets(Project.Path());
+
+    // The target isn't sRGB, so what is sampled as sRGB comes out as the light it is (0.216, which is 55), and what is sampled as it is stays
+    CHECK(IsNear(RenderMesh(assets, "all.obj", "color.mat").AtClip(0.0f, 0.0f), glm::ivec3(55, 55, 55)));
+    CHECK(IsNear(RenderMesh(assets, "all.obj", "data.mat").AtClip(0.0f, 0.0f), glm::ivec3(128, 128, 128)));
 }
 
 TEST_CASE_METHOD(Fixture, "A texture passed to a function is sampled on every backend", "[rendering]")

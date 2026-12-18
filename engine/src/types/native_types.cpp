@@ -12,6 +12,7 @@ namespace crimson
         RegisterShaderTypes(types);
         RegisterMaterialTypes(types);
         RegisterSceneTypes(types);
+        RegisterGltfTypes(types);
         RegisterNativeComponents(types);
     }
 }

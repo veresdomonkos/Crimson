@@ -162,6 +162,12 @@ namespace crimson
         // made no output of that name
         [[nodiscard]] AssetID Output(AssetID source, std::string_view name) const;
 
+        // The id the source's output of that name gets once its import has made it, for what an import makes to refer to its
+        // own outputs, which aren't known before it is done. It says nothing of whether there is one, or whether the settings
+        // replace it (Output does).
+        template <typename T>
+        [[nodiscard]] TypedAssetID<T> PlannedOutput(AssetID source, std::string_view name) const { return TypedAssetID<T>(AssetID::FromName(source, name)); }
+
         // The sub-assets of the source, which are its outputs that aren't replaced, in the order it made them
         [[nodiscard]] std::vector<const AssetInfo*> SubAssetsOf(AssetID source) const;
     private:

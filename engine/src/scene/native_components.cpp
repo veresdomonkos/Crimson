@@ -44,10 +44,14 @@ namespace crimson
 
             renderer.MaterialAssets.assign(mesh->MaterialSlots.size(), {});
 
+            // A mesh that is a sub-asset has its slots made by its source's import, as one output of it, like its materials
+            const AssetInfo* info = assets.Database().GetInfo(renderer.MeshAsset);
+            const AssetID owner = info && info->IsSubAsset() ? info->Source : AssetID(renderer.MeshAsset);
+
             for (size_t slot = 0; slot < mesh->MaterialSlots.size(); ++slot)
             {
                 // What the import made for the slot, or the file it was extracted into. One that was deleted isn't there to use.
-                const AssetID output = assets.Database().Output(renderer.MeshAsset, mesh->MaterialSlots[slot]);
+                const AssetID output = assets.Database().Output(owner, mesh->MaterialSlots[slot]);
                 if (assets.Database().GetInfo(output))
                     renderer.MaterialAssets[slot] = assets.Database().As<Material>(output);
             }

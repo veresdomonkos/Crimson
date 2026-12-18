@@ -8,42 +8,11 @@
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_builder.hpp"
 
-#include "asset_manager/binary_io.hpp"
+#include "asset_manager/importers/texture_decoding.hpp"
 #include "types/native_types.hpp"
 
 namespace crimson
 {
-    // The subfolder of the import cache
-    constexpr std::string_view kTextureCacheKind = "textures";
-
-    // The decoded image. What the settings make of it besides is set again on every import.
-    static std::string WriteDecoded(const Texture& texture)
-    {
-        std::string bytes;
-        Append<uint32_t>(bytes, texture.Width);
-        Append<uint32_t>(bytes, texture.Height);
-        AppendString(bytes, std::string_view(reinterpret_cast<const char*>(texture.Pixels.data()), texture.Pixels.size()));
-        return bytes;
-    }
-
-    // Nothing if the bytes aren't what WriteDecoded made
-    static std::optional<Texture> ReadDecoded(std::string_view bytes)
-    {
-        Reader reader(bytes);
-        Texture texture;
-        std::string pixels;
-
-        if (!reader.Read(texture.Width) || !reader.Read(texture.Height) || !reader.ReadString(pixels) || !reader.AtEnd())
-            return std::nullopt;
-
-        if (pixels.size() != static_cast<size_t>(texture.Width) * texture.Height * 4)
-            return std::nullopt;
-
-        texture.Pixels.resize(pixels.size());
-        std::memcpy(texture.Pixels.data(), pixels.data(), pixels.size());
-        return texture;
-    }
-
     namespace textures
     {
         std::optional<Texture> Decode(std::span<const std::byte> file, bool flipY)
@@ -86,20 +55,9 @@ namespace crimson
         if (!file)
             return false;
 
-        // Decoding is what takes the time, so the image is kept as it was decoded
-        std::optional<Texture> texture;
-
-        if (const std::optional<std::string> hit = source.FindCached(kTextureCacheKind, *file))
-            texture = ReadDecoded(*hit);
-
+        std::optional<Texture> texture = DecodeCached(source, *file, FlipY);
         if (!texture)
-        {
-            texture = textures::Decode(std::as_bytes(std::span(*file)), FlipY);
-            if (!texture)
-                return false;
-
-            source.StoreCached(kTextureCacheKind, *file, {}, WriteDecoded(*texture));
-        }
+            return false;
 
         texture->Srgb = Srgb;
         texture->Mips = GenerateMips;

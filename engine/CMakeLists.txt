@@ -107,12 +107,21 @@ set(ENGINE_SOURCES
     src/asset_manager/binary_io.hpp
     src/asset_manager/engine_renames.hpp
     src/asset_manager/field_traits.cpp
+    src/asset_manager/gltf_materials.cpp
+    src/asset_manager/gltf_materials.hpp
     src/asset_manager/import_cache.cpp
     src/asset_manager/import_source.cpp
+    src/asset_manager/imported_materials.cpp
+    src/asset_manager/imported_materials.hpp
+    src/asset_manager/importers/gltf_importer.cpp
+    src/asset_manager/importers/mesh_building.cpp
+    src/asset_manager/importers/mesh_building.hpp
     src/asset_manager/importers/mesh_tangents.cpp
     src/asset_manager/importers/mesh_tangents.hpp
     src/asset_manager/importers/shader_cache_format.cpp
     src/asset_manager/importers/shader_cache_format.hpp
+    src/asset_manager/importers/texture_decoding.cpp
+    src/asset_manager/importers/texture_decoding.hpp
     src/asset_manager/meta_file.cpp
     src/asset_manager/mtl_materials.cpp
     src/asset_manager/mtl_materials.hpp
@@ -247,5 +256,6 @@ target_link_libraries(Engine
         stb_image
         tinyobjloader
         mikktspace
+        cgltf
         GPUOpen::VulkanMemoryAllocator
 )
