@@ -156,6 +156,11 @@ namespace crimson::editor
         // that it didn't before
         bool Commit();
 
+        // Points what the history and the selection refer to at what replaced it, like the file a sub-asset was extracted to.
+        // The manager did the same for what it holds, and this is done before a step is made or undone, so none takes the
+        // change as an edit or brings back the old reference.
+        void FollowRetargeted();
+
         // After a step was undone or redone
         void FinishUndoRedo(bool applied);
     private:

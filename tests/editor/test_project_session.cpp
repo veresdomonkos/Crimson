@@ -1242,3 +1242,135 @@ TEST_CASE_METHOD(Fixture, "The open scene changed on disk shows the file, with a
     REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
     CHECK(World().GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]).HasComponent<InstancedComponent>());
 }
+
+namespace
+{
+    // A scene with one entity that uses a material of an .obj's .mtl, and the model
+    struct ModelScene : Fixture
+    {
+        SceneID Model;
+        AssetID Plain;
+        EntityID CrateId = EntityID::FromString("00000000-0000-4000-8000-0000000000e1");
+
+        ModelScene()
+        {
+            Temp.Write("Game/assets/model/model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl plain\nf 1 2 3\n");
+            Temp.Write("Game/assets/model/model.mtl", "newmtl plain\nKd 1 0 0\n");
+            Temp.Write("Game/assets/scenes/model.scene", R"({ "version": 1, "entities": [
+                { "id": "00000000-0000-4000-8000-0000000000e1", "name": "Crate", "meshRenderer": { "materials": [ "model/model.obj#plain" ] } } ] })");
+            Reopen();
+
+            Model = Assets().Database().Find<Scene>("scenes/model.scene");
+            Plain = Assets().Database().FindId("model/model.obj#plain");
+            Session().OpenScene(Model);
+            Session().Update(0.0f);
+        }
+
+        Entity Crate() { return World().FindEntity(CrateId); }
+
+        AssetID UsedMaterial() { return Crate().GetComponent<MeshRendererComponent>().MaterialAssets.at(0); }
+    };
+}
+
+TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses points the scene and its undo steps at the file", "[project session]")
+{
+    REQUIRE(Session().GetSceneAsset() == Model);
+    REQUIRE(Plain);
+    REQUIRE(UsedMaterial() == Plain);
+
+    // A step that holds the entity as it was, with the material the model makes
+    Session().SelectEntity(Crate());
+    Session().Update(0.0f);
+    Crate().GetComponent<TransformComponent>().Position.x += 1.0f;
+    Session().MarkEdited();
+    Session().Update(0.0f);
+    REQUIRE(Session().GetHistory().CanUndo());
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+    Session().Update(0.0f);
+
+    // At once, with no reload
+    CHECK(UsedMaterial() == extracted);
+
+    SECTION("Undoing the step brings back the entity with the file, not the sub-asset that is gone")
+    {
+        Session().Undo();
+
+        CHECK(Crate().GetComponent<TransformComponent>().Position.x == 0.0f);
+        CHECK(UsedMaterial() == extracted);
+
+        // The extraction wasn't a step of its own
+        CHECK_FALSE(Session().GetHistory().CanUndo());
+
+        Session().Redo();
+
+        CHECK(Crate().GetComponent<TransformComponent>().Position.x == 1.0f);
+        CHECK(UsedMaterial() == extracted);
+    }
+}
+
+TEST_CASE_METHOD(ModelScene, "Extracting what was recorded and not made a step yet is no edit", "[project session]")
+{
+    Session().SelectEntity(Crate());
+    Session().Update(0.0f);
+    REQUIRE_FALSE(Session().GetHistory().CanUndo());
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+
+    // Without an update in between, which is what a step is made on
+    Session().MarkEdited();
+    Session().Update(0.0f);
+
+    CHECK(UsedMaterial() == extracted);
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+    CHECK_FALSE(Session().IsSceneChanged());
+}
+
+TEST_CASE_METHOD(ModelScene, "The sub-asset that is selected is the file once it is extracted", "[project session]")
+{
+    Session().SelectAsset(Plain);
+    REQUIRE(Session().GetSelectedAsset() == Plain);
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+    Session().Update(0.0f);
+
+    CHECK(Session().GetSelectedAsset() == extracted);
+}
+
+TEST_CASE_METHOD(ModelScene, "What an instance shows is the file once its source's material is extracted", "[project session]")
+{
+    Temp.Write("Game/assets/scenes/prop.scene", R"({ "version": 1, "entities": [
+        { "id": "00000000-0000-4000-8000-0000000000e2", "name": "Lid", "meshRenderer": { "materials": [ "model/model.obj#plain" ] } } ] })");
+    Temp.Write("Game/assets/scenes/holder.scene", R"({ "version": 1, "entities": [
+        { "id": "00000000-0000-4000-8000-0000000000e3", "name": "Prop", "instance": "scenes/prop.scene" } ] })");
+    Assets().Refresh();
+
+    Session().OpenScene(Assets().Database().Find<Scene>("scenes/holder.scene"));
+    Session().Update(0.0f);
+
+    // The entities of the instance, which the scene doesn't own
+    const auto shown = [&]
+    {
+        std::vector<AssetID> materials;
+
+        for (const auto [handle, renderer] : World().GetRegistry().view<const MeshRendererComponent, const InstancedComponent>().each())
+        {
+            for (const MaterialID material : renderer.MaterialAssets)
+                materials.push_back(material);
+        }
+
+        return materials;
+    };
+
+    REQUIRE(shown() == std::vector{ Plain });
+
+    const AssetID extracted = Assets().Extract(Plain, "model/plain.mat");
+    REQUIRE(extracted);
+    Session().Update(0.0f);
+
+    CHECK(shown() == std::vector{ extracted });
+    CHECK_FALSE(Session().IsSceneChanged());
+}
