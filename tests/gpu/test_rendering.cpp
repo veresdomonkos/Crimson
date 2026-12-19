@@ -1026,6 +1026,106 @@ TEST_CASE_METHOD(Fixture, "A texture updated every frame shows what it held when
     gpu.DestroyTexture(texture);
 }
 
+TEST_CASE_METHOD(Fixture, "A material updated every frame shows the values it had when each frame was submitted", "[rendering]")
+{
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("red.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    // A target for every frame, read only at the end, so the frames really are in flight together
+    constexpr int kFrames = kMaxFramesInFlight + 1;
+    constexpr std::array<glm::vec4, kFrames> kColors = { glm::vec4(1.0f, 0.0f, 0.0f, 1.0f), glm::vec4(0.0f, 1.0f, 0.0f, 1.0f), glm::vec4(0.0f, 0.0f, 1.0f, 1.0f) };
+    std::vector<std::unique_ptr<OffscreenTarget>> targets;
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        targets.push_back(std::make_unique<OffscreenTarget>(kSize, kSize));
+
+        // Updated twice before the frame, with another color first, so only the last update of a frame counts
+        if (i == 1)
+            gpu.UpdateMaterial(material, kNoCull, MaterialProperties().Set("Color", kColors[0]));
+
+        gpu.UpdateMaterial(material, kNoCull, MaterialProperties().Set("Color", kColors[i]));
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+        });
+    }
+
+    CHECK(IsNear(targets[0]->Read().AtClip(0.0f, 0.0f), kRed));
+    CHECK(IsNear(targets[1]->Read().AtClip(0.0f, 0.0f), kGreen));
+    CHECK(IsNear(targets[2]->Read().AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255)));
+}
+
+TEST_CASE_METHOD(Fixture, "A material's texture swapped every frame shows the one it had when each frame was submitted", "[rendering]")
+{
+    Project.Write("point.hlsl", kPointSampledShader);
+    Project.Write("point.mat", R"({ "shader": "point.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("point.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    constexpr int kFrames = kMaxFramesInFlight + 1;
+    constexpr std::array<std::array<unsigned char, 4>, kFrames> kColors = {{ { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 } }};
+    std::array<TextureHandle, kFrames> textures{};
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        textures[i] = gpu.CreateTexture({ .Width = 1, .Height = 1 }, kColors[i].data());
+        REQUIRE(textures[i]);
+    }
+
+    // A target for every frame, read only at the end, so the frames really are in flight together
+    std::vector<std::unique_ptr<OffscreenTarget>> targets;
+
+    const auto render = [&]
+    {
+        targets.push_back(std::make_unique<OffscreenTarget>(kSize, kSize));
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+        });
+    };
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        // Swapped twice before the frame, to another texture first, so only the last update of a frame counts
+        if (i == 1)
+            gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", textures[0]));
+
+        gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", textures[i]));
+        render();
+    }
+
+    // An update that leaves the texture out goes back to the slot's default
+    gpu.UpdateMaterial(material, kNoCull, {});
+    render();
+
+    CHECK(IsNear(targets[0]->Read().AtClip(0.0f, 0.0f), kRed));
+    CHECK(IsNear(targets[1]->Read().AtClip(0.0f, 0.0f), kGreen));
+    CHECK(IsNear(targets[2]->Read().AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255)));
+    CHECK(IsNear(targets[3]->Read().AtClip(0.0f, 0.0f), glm::ivec3(255, 255, 255)));
+
+    for (const TextureHandle texture : textures)
+        gpu.DestroyTexture(texture);
+}
+
 TEST_CASE_METHOD(Fixture, "A value of another type than its property is warned about once, however often it is drawn or updated", "[rendering]")
 {
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
