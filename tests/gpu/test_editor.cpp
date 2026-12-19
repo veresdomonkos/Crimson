@@ -11,6 +11,9 @@
 
 #include <crimson/backends/display.hpp>
 #include <crimson/core/log.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/material.hpp>
@@ -362,13 +365,13 @@ TEST_CASE_METHOD(AssetFixture, "The asset picker opens from a field and draws bo
     {
         const crimson::editor::ui::WindowScope window("Picker Field");
         owner = crimson::editor::ui::IdOf("##Asset");
-        AssetField("##Asset", Context(), AssetType::Of<Texture>(), texture);
+        AssetField("##Asset", Context(), TypeOf<Texture>(), texture);
     });
 
     RunFrames(App, 1);
     REQUIRE(owner);
 
-    picker.Open(owner, AssetType::Of<Texture>(), texture, {});
+    picker.Open(owner, TypeOf<Texture>(), texture, {});
     RunFrames(App);
     CHECK(picker.IsOpenFor(owner));
 
@@ -415,7 +418,7 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
 // The Inspector draws components from their registered fields, so a field it can't draw would assert here
 TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[editor]")
 {
-    const TypeRegistration* health = Context().Session.GetTypes().RegisterRuntimeComponent("health", "Health")
+    const TypeInfo* health = RegisterRuntimeComponent(Context().Session.GetTypes(), "health", "Health")
         .Field("max", "Max", int32_t{ 3 })
         .Field("title", "Title", std::string("Guard"))
         .Field("tint", "Tint", Color{})
@@ -442,22 +445,21 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     }
 
     const Entity guard = scene.CreateEntity("Guard");
-    health->Component->Add(guard);
+    ComponentOf(*health)->Add(guard);
     entities.push_back(guard);
 
     // What the Create menu makes, with the mesh renderer's slots named after the mesh's
-    const TypeRegistration* renderer = Assets().Types().Find<MeshRendererComponent>();
-    REQUIRE(renderer);
+    const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
 
-    const auto cube = std::ranges::find(renderer->Component->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != renderer->Component->Presets.end());
+    const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
 
     const Entity cubeEntity = scene.CreateEntity("Cube");
     ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
     entities.push_back(cubeEntity);
 
     const Entity door = scene.CreateEntity("Door");
-    door.GetRegistry().emplace<UnknownComponents>(door.GetHandle(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
+    door.GetRegistry().emplace<UnknownComponents>(door.GetRaw(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
     entities.push_back(door);
 
     for (const entt::entity root : scene.GetRoots())
@@ -487,7 +489,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
         RunFrames(App, 2);
     }
 
-    CHECK(health->Component->Has(guard));
+    CHECK(ComponentOf(*health)->Has(guard));
 }
 
 TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[editor]")
@@ -518,11 +520,10 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
 // The panels queue these for after the frame, as they can't change GPU resources in the middle of it
 TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawing after asset changes", "[editor]")
 {
-    const TypeRegistration* renderer = Assets().Types().Find<MeshRendererComponent>();
-    REQUIRE(renderer);
+    const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
 
-    const auto cube = std::ranges::find(renderer->Component->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != renderer->Component->Presets.end());
+    const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
 
     Entity created;
     Context().Deferred.emplace_back([&]

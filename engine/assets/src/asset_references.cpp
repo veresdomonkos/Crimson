@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
 
@@ -32,7 +33,7 @@ namespace crimson
         return ref.is_object() && ref.contains("guid") && !ref["guid"].is_null() && !asset_references::WrittenId(ref);
     }
 
-    static AssetID RememberMissing(const AssetDatabase& assets, AssetID id, std::string path, AssetType type, std::string_view context)
+    static AssetID RememberMissing(const AssetDatabase& assets, AssetID id, std::string path, const TypeInfo& type, std::string_view context)
     {
         const bool pathOnly = !id;
         if (pathOnly)
@@ -40,14 +41,14 @@ namespace crimson
 
         const std::string shown = path.empty() ? id.ToString() : path;
 
-        if (assets.RememberMissing(id, { .Path = std::move(path), .PathOnly = pathOnly, .Type = type }))
+        if (assets.RememberMissing(id, { .Path = std::move(path), .PathOnly = pathOnly, .Type = &type }))
             LOG_WARN("[Assets] {}: {} is missing, the reference is kept for when it is back", context, shown);
 
         return id;
     }
 
     // A missing one is remembered as the type it was expected to be
-    static AssetID ReadAnyAssetRef(const AssetDatabase& assets, const nlohmann::ordered_json& ref, AssetType expected, std::string_view context)
+    static AssetID ReadAnyAssetRef(const AssetDatabase& assets, const nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view context)
     {
         if (ref.is_string())
         {
@@ -87,9 +88,9 @@ namespace crimson
     // Writes the guid of the asset a reference finds by its path into it, when its own guid is absent, can't be read or
     // names an asset that no longer exists. One whose path finds nothing, or an asset of another type, is left as it is,
     // for reading to handle. Returns whether it changed.
-    static bool AddMissingGuid(nlohmann::ordered_json& ref, const AssetDatabase& assets, AssetType expected, std::string_view context)
+    static bool AddMissingGuid(nlohmann::ordered_json& ref, const AssetDatabase& assets, const TypeInfo& expected, std::string_view context)
     {
-        if (!expected || ReadGuid(assets, ref))
+        if (ReadGuid(assets, ref))
             return false;
 
         const std::string path = RefPath(ref);
@@ -98,7 +99,7 @@ namespace crimson
 
         const AssetID id = assets.FindId(path);
         const AssetInfo* info = id ? assets.GetInfo(id) : nullptr;
-        if (!info || info->Type != expected)
+        if (!info || info->Type != &expected)
             return false;
 
         if (HasBadGuid(ref))
@@ -134,7 +135,7 @@ namespace crimson
     }
 
     // What a message about a reference says it is in: the document, and where in it if there is a place
-    static std::string ContextOf(std::string_view name, std::string_view place)
+    static std::string PlaceOf(std::string_view name, std::string_view place)
     {
         return place.empty() ? std::string(name) : std::string(name) + " " + std::string(place);
     }
@@ -189,25 +190,22 @@ namespace crimson
             return {};
         }
 
-        AssetID Read(const AssetDatabase& assets, const nlohmann::ordered_json& ref, AssetType expected, std::string_view context)
+        AssetID Read(const AssetDatabase& assets, const nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view context)
         {
-            if (!expected)
-                return {};
-
             const AssetID id = ReadAnyAssetRef(assets, ref, expected, context);
             if (!id)
                 return id;
 
             // What AssetDatabase::As checks
             const AssetInfo* info = assets.GetInfo(id);
-            const MissingAssetRef* missing = info ? nullptr : assets.GetMissing(id);
-            const AssetType actual = info ? info->Type : missing ? missing->Type : AssetType{};
+            const MissingAsset* missing = info ? nullptr : assets.GetMissing(id);
+            const TypeInfo* actual = info ? info->Type : missing ? missing->Type : nullptr;
 
-            if (actual == expected)
+            if (actual == &expected)
                 return id;
 
             // A broken file rather than one that is away for a while, so it isn't kept
-            LOG_WARN("[Assets] {}: {} isn't a {}", context, info ? info->Path : id.ToString(), assets.Types().NameOf(expected));
+            LOG_WARN("[Assets] {}: {} isn't a {}", context, info ? info->Path : id.ToString(), expected.Name);
             return {};
         }
 
@@ -220,7 +218,7 @@ namespace crimson
                 return { { "guid", id.ToString() }, { "path", info->Path } };
 
             // Written back as it was read, for it to work again once the file is back
-            if (const MissingAssetRef* missing = assets.GetMissing(id))
+            if (const MissingAsset* missing = assets.GetMissing(id))
             {
                 if (missing->PathOnly)
                     return missing->Path;
@@ -239,7 +237,7 @@ namespace crimson
         {
             return EditJsonObject(text, [&](nlohmann::ordered_json& file)
             {
-                return documents::WalkReferences(file, fields, context, [&](nlohmann::ordered_json& ref, AssetType, std::string_view) { return UpdateAssetRef(ref, moved, context.Assets); });
+                return documents::WalkReferences(file, fields, context, [&](nlohmann::ordered_json& ref, const TypeInfo&, std::string_view) { return UpdateAssetRef(ref, moved, context.Assets); });
             });
         }
 
@@ -249,13 +247,18 @@ namespace crimson
             bool filled = false;
             for (const FieldInfo& field : fields)
             {
-                if (nlohmann::ordered_json* value = documents::FindKey(file, field.Key))
-                    filled = field.FillIds(*value) || filled;
+                const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>();
+
+                if (facet && facet->FillIds)
+                {
+                    if (nlohmann::ordered_json* value = documents::FindKey(file, field.Key))
+                        filled = facet->FillIds(*value) || filled;
+                }
             }
 
-            const bool written = documents::WalkReferences(file, fields, context, [&](nlohmann::ordered_json& ref, AssetType expected, std::string_view place)
+            const bool written = documents::WalkReferences(file, fields, context, [&](nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view place)
             {
-                return AddMissingGuid(ref, context.Assets, expected, ContextOf(name, place));
+                return AddMissingGuid(ref, context.Assets, expected, PlaceOf(name, place));
             });
 
             return filled || written;
@@ -346,14 +349,14 @@ namespace crimson
             (*current)[std::string(key)] = std::move(value);
         }
 
-        bool ReadFields(std::span<const FieldInfo> fields, const nlohmann::ordered_json& file, void* object, const DocumentContext& context, std::string_view name)
+        bool ReadFields(std::span<const FieldInfo> fields, const nlohmann::ordered_json& file, MutAnyPtr target, const DocumentContext& context, std::string_view name)
         {
             try
             {
                 for (const FieldInfo& field : fields)
                 {
                     if (const nlohmann::ordered_json* value = FindKey(file, field.Key))
-                        field.Read(*value, object, FieldReadContext{ context, name, field.Key });
+                        field.Read(*value, target, FieldReadContext{ &context, name, field.Key });
                 }
 
                 return true;
@@ -371,20 +374,24 @@ namespace crimson
 
             for (const FieldInfo& field : fields)
             {
+                const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>();
+                if (!facet || !facet->WalkReferences)
+                    continue;
+
                 if (nlohmann::ordered_json* value = FindKey(object, field.Key))
-                    visited = field.WalkReferences(*value, context, visit) || visited;
+                    visited = facet->WalkReferences(*value, &context, visit) || visited;
             }
 
             return visited;
         }
 
-        nlohmann::ordered_json WriteFields(std::span<const FieldInfo> fields, const void* object, const DocumentContext& context)
+        nlohmann::ordered_json WriteFields(std::span<const FieldInfo> fields, ConstAnyPtr target, const DocumentContext& context)
         {
             nlohmann::ordered_json file = nlohmann::ordered_json::object();
 
             for (const FieldInfo& field : fields)
             {
-                if (std::optional<nlohmann::ordered_json> written = field.Write(object, context))
+                if (std::optional<nlohmann::ordered_json> written = field.Write(target, &context))
                     SetKey(file, field.Key, std::move(*written));
             }
 

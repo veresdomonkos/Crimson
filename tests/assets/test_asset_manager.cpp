@@ -13,6 +13,10 @@
 #include <tuple>
 #include <vector>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/import_cache.hpp>
@@ -112,7 +116,7 @@ TEST_CASE("Scanning finds a folder's assets and skips the rest", "[assets]")
     const MeshID mesh = assets.Database().Find<Mesh>("meshes/nested/tri.obj");
     REQUIRE(mesh);
     REQUIRE(assets.Database().GetInfo(mesh));
-    CHECK(assets.Database().GetInfo(mesh)->Type.Is<Mesh>());
+    CHECK(assets.Database().GetInfo(mesh)->Type == &TypeOf<Mesh>());
     CHECK(assets.Database().GetInfo(mesh)->Path == "meshes/nested/tri.obj");
 
     // The extension's case doesn't matter
@@ -133,7 +137,7 @@ TEST_CASE("A folder that doesn't exist gives just the engine's assets", "[assets
     LoadAll(assets);
 
     CHECK(assets.Database().Find<Material>("engine/materials/M_Default.mat"));
-    CHECK(std::ranges::all_of(assets.Database().List(AssetType::Of<Mesh>()), [](const AssetInfo* info) { return info->ReadOnly && info->Path.starts_with("engine/"); }));
+    CHECK(std::ranges::all_of(assets.Database().List(TypeOf<Mesh>()), [](const AssetInfo* info) { return info->ReadOnly && info->Path.starts_with("engine/"); }));
 }
 
 TEST_CASE("An asset keeps its id through its meta file", "[assets]")
@@ -228,7 +232,7 @@ TEST_CASE("Listing is sorted by path and filtered by type", "[assets]")
 
     // The engine's own meshes are listed too, but only the project's are under test here
     std::vector<std::string> paths;
-    for (const AssetInfo* info : assets.Database().List(AssetType::Of<Mesh>()))
+    for (const AssetInfo* info : assets.Database().List(TypeOf<Mesh>()))
     {
         if (!info->ReadOnly)
             paths.push_back(info->Path);
@@ -333,7 +337,7 @@ TEST_CASE("A meta file naming another type is warned about, and its importer's t
     const AssetInfo* info = assets.Database().GetInfo(AssetID::FromString("00000000-0000-0000-0000-0000000000ab"));
     REQUIRE(info);
     CHECK(info->Path == "tri.obj");
-    CHECK(info->Type.Is<Mesh>());
+    CHECK(info->Type == &TypeOf<Mesh>());
 }
 
 TEST_CASE("The engine's built-in meshes import, at the size they are meant to be", "[assets]")
@@ -377,7 +381,7 @@ TEST_CASE("The engine's built-in meshes import, at the size they are meant to be
         CHECK(near(mesh->Bounds.Max, expected.Max));
     }
 
-    CHECK(assets.Database().List(AssetType::Of<Mesh>()).size() == kMeshes.size());
+    CHECK(assets.Database().List(TypeOf<Mesh>()).size() == kMeshes.size());
 }
 
 TEST_CASE("Every engine material imports, without any project files", "[assets]")
@@ -387,7 +391,7 @@ TEST_CASE("Every engine material imports, without any project files", "[assets]"
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
-    const auto materials = assets.Database().List(AssetType::Of<Material>());
+    const auto materials = assets.Database().List(TypeOf<Material>());
     REQUIRE_FALSE(materials.empty());
 
     for (const AssetInfo* info : materials)
@@ -607,7 +611,7 @@ TEST_CASE("Typed ids only come from assets of their type", "[assets]")
 
     SECTION("Another type gives an empty id")
     {
-        CHECK_FALSE(assets.As<Texture>(untyped));
+        CHECK_FALSE(assets.TryAs<Texture>(untyped));
         CHECK_FALSE(assets.Database().Find<Material>("tri.obj"));
         CHECK_FALSE(assets.Load<Material>("tri.obj"));
     }
@@ -645,7 +649,7 @@ TEST_CASE("Each asset has the type its file is, with a store of its own", "[asse
         {
             const AssetInfo* info = assets.Database().GetInfo(assets.Database().FindId(path));
             REQUIRE(info);
-            kinds.emplace_back(assets.Types().NameOf(info->Type));
+            kinds.emplace_back(info->Type->Name);
         }
 
         CHECK(kinds == std::vector<std::string>{ "Mesh", "Texture", "Material", "Shader", "Scene" });
@@ -654,7 +658,7 @@ TEST_CASE("Each asset has the type its file is, with a store of its own", "[asse
     SECTION("Every type of asset is registered once, in the order they were")
     {
         std::vector<std::string> kinds;
-        for (const TypeRegistration& type : assets.Types().AssetTypes())
+        for (const TypeInfo& type : AssetTypes(assets.Types()))
             kinds.emplace_back(type.Name);
 
         CHECK(kinds == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene" });
@@ -663,9 +667,9 @@ TEST_CASE("Each asset has the type its file is, with a store of its own", "[asse
     SECTION("An id of one type isn't one of another, and finds nothing in its store")
     {
         const AssetID image = assets.Database().FindId("image.bmp");
-        CHECK(assets.As<Texture>(image));
-        CHECK_FALSE(assets.As<Mesh>(image));
-        CHECK_FALSE(assets.As<Material>(image));
+        CHECK(assets.TryAs<Texture>(image));
+        CHECK_FALSE(assets.TryAs<Mesh>(image));
+        CHECK_FALSE(assets.TryAs<Material>(image));
 
         CHECK(assets.Find(assets.As<Texture>(image)));
         CHECK(assets.Find(MeshID{}) == nullptr);
@@ -1078,23 +1082,21 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     CHECK(ImportCache::Stats().Stores - beforeChange.Stores == 1);
 }
 
-TEST_CASE("Asset types are known by their C++ types and named by the registry", "[assets]")
+TEST_CASE("Asset types are known by their C++ types and named by their TypeInfo", "[assets]")
 {
     const TempFolder temp;
     ProjectRuntime runtime(GetEngineResources(), temp.Path());
     const TypeRegistry& types = runtime.Types();
 
-    CHECK(types.NameOf(AssetType::Of<Texture>()) == "Texture");
-    CHECK(types.NameOf(AssetType::Of<Mesh>()) == "Mesh");
-    CHECK(types.NameOf(AssetType::Of<Shader>()) == "Shader");
-    CHECK(types.NameOf(AssetType::Of<Material>()) == "Material");
-    CHECK(types.NameOf(AssetType::Of<Scene>()) == "Scene");
+    CHECK(TypeOf<Texture>().Name == "Texture");
+    CHECK(TypeOf<Mesh>().Name == "Mesh");
+    CHECK(TypeOf<Shader>().Name == "Shader");
+    CHECK(TypeOf<Material>().Name == "Material");
+    CHECK(TypeOf<Scene>().Name == "Scene");
 
-    CHECK(AssetType::Of<Material>() != AssetType::Of<Scene>());
-    CHECK(types.Find<Material>()->Key == AssetType::Of<Material>());
-
-    CHECK_FALSE(AssetType{});
-    CHECK(types.NameOf(AssetType{}) == "Unknown");
+    CHECK(&TypeOf<Material>() != &TypeOf<Scene>());
+    CHECK(types.Find("Material") == &TypeOf<Material>());
+    CHECK_FALSE(types.Find("Unknown"));
 }
 
 TEST_CASE("Every kind's files are known to the database, with the settings a new one starts with", "[assets]")
@@ -1623,7 +1625,7 @@ TEST_CASE_METHOD(UsedFiles, "Opening a project imports nothing of what it has", 
     AssetManager& assets = assetsRuntime.Assets();
 
     for (const AssetInfo* info : assets.Database().ListAll())
-        CHECK_FALSE(assets.StoredObject(info->Id));
+        CHECK_FALSE(assets.FindStored(info->Id));
 
     CHECK(assets.TakeChanges<Texture>().Added.empty());
     CHECK(assets.TakeChanges<Mesh>().Added.empty());
@@ -1784,7 +1786,7 @@ TEST_CASE_METHOD(UsedFiles, "Saving a texture whose settings were edited imports
     REQUIRE(assets.ImportSettings<TextureImporter>(id)->FlipY == false);
 
     std::ignore = assets.TakeChanges<Texture>();
-    static_cast<TextureImporter*>(assets.EditStored(id).Object)->FlipY = true;
+    REQUIRE(assets.PatchStored(id, [](MutAnyPtr stored) { stored.As<TextureImporter>().FlipY = true; }));
 
     // Only the settings are what is edited, so the pixels are as they were imported until it is saved
     CHECK(assets.SavedImportSettings<TextureImporter>(id).FlipY == false);

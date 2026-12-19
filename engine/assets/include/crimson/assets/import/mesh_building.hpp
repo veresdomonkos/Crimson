@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "crimson/assets/mesh.hpp"
-#include "binary_io.hpp"
+#include "crimson/assets/import/binary_io.hpp"
 
 namespace crimson
 {

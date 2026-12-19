@@ -8,6 +8,11 @@
 #include <unordered_set>
 #include <vector>
 
+#include <crimson/assets/asset_builder.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/editor/panels/asset_browser_panel.hpp>
@@ -20,11 +25,38 @@ using crimson::tests::TempFolder;
 using crimson::editor::IsEngineFolder;
 using crimson::editor::ListsAsset;
 
+namespace
+{
+    // A kind of asset of the test's own, which new files can be made of
+    struct Memo
+    {
+        std::string Text;
+        bool operator==(const Memo&) const = default;
+    };
+}
+
+namespace crimson
+{
+    template <>
+    struct TypeDescription<Memo>
+    {
+        static constexpr std::string_view kId = "test.memo";
+        static constexpr std::string_view kName = "Memo";
+
+        static void Describe(TypeBuilder<Memo>& type)
+        {
+            type.Facet<AssetBuilder<Memo>>(std::vector<std::string>{ ".memo" })
+                .Field("text", "Text", &Memo::Text)
+                .Creatable([](const AssetManager&) { return std::optional(Memo{}); });
+        }
+    };
+}
+
 TEST_CASE("The Assets panel lists the engine's assets only when asked to", "[asset browser]")
 {
-    const AssetInfo project{ .Type = AssetType::Of<Material>(), .Path = "materials/wood.mat" };
-    const AssetInfo engine{ .Type = AssetType::Of<Shader>(), .Path = "engine/shaders/S_Lit.hlsl", .ReadOnly = true };
-    const AssetInfo internal{ .Type = AssetType::Of<Shader>(), .Path = "engine/shaders/internal/S_ToneMap.hlsl", .ReadOnly = true };
+    const AssetInfo project{ .Type = &TypeOf<Material>(), .Path = "materials/wood.mat" };
+    const AssetInfo engine{ .Type = &TypeOf<Shader>(), .Path = "engine/shaders/S_Lit.hlsl", .ReadOnly = true };
+    const AssetInfo internal{ .Type = &TypeOf<Shader>(), .Path = "engine/shaders/internal/S_ToneMap.hlsl", .ReadOnly = true };
 
     CHECK(ListsAsset(project, false));
     CHECK(ListsAsset(project, true));
@@ -209,8 +241,8 @@ TEST_CASE_METHOD(ModelProject, "A sub-asset is named by its own name, with its s
     SECTION("A '#' in a name or a file name stays part of it")
     {
         const AssetID car = AssetID::Generate();
-        const AssetInfo paint{ .Id = AssetID::FromName(car, "Paint#2"), .Type = AssetType::Of<Material>(), .Path = "models/car#1.glb#Paint#2", .Source = car, .SubName = "Paint#2" };
-        const AssetInfo brick{ .Id = AssetID::Generate(), .Type = AssetType::Of<Material>(), .Path = "materials/brick#2.mat" };
+        const AssetInfo paint{ .Id = AssetID::FromName(car, "Paint#2"), .Type = &TypeOf<Material>(), .Path = "models/car#1.glb#Paint#2", .Source = car, .SubName = "Paint#2" };
+        const AssetInfo brick{ .Id = AssetID::Generate(), .Type = &TypeOf<Material>(), .Path = "materials/brick#2.mat" };
 
         CHECK(AssetSourcePath(paint) == "models/car#1.glb");
         CHECK(AssetSourceName(paint) == "car#1.glb");
@@ -252,16 +284,10 @@ TEST_CASE("Extract All gives names that are all different, taken by a file or by
 
 TEST_CASE("The new asset menu has every type that can be made new, in the order they were registered", "[asset browser]")
 {
-    struct Memo
-    {
-        std::string Text;
-        bool operator==(const Memo&) const = default;
-    };
-
     const TempFolder temp;
     ProjectRuntime runtime(GetEngineResources(), temp.Path(), {}, [](TypeRegistry& types)
     {
-        types.Register<Memo>("Memo", "Memo").Asset({ ".memo" }).Field("text", "Text", &Memo::Text).Creatable([](const AssetManager&) { return std::optional(Memo{}); });
+        types.Register<Memo>();
     });
 
     std::vector<std::string> labels;

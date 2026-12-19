@@ -115,15 +115,21 @@ namespace crimson::editor
             return tiles;
         }
 
-        std::string NewFileExtension(const TypeRegistry& types, AssetType type)
+        std::string NewFileExtension(const TypeRegistry& types, const TypeInfo* type)
         {
-            if (const TypeRegistration* registration = types.Find(type); registration && registration->Asset && registration->Asset->IsData())
-                return registration->Asset->Extensions.front();
+            const TypeInfo* listed = types.Listed(type);
+            if (!listed)
+                return {};
 
-            for (const TypeRegistration& importer : types.Importers())
+            if (const AssetFacet* asset = AssetOf(*listed); asset && asset->IsData())
+                return asset->Extensions.front();
+
+            for (const TypeInfo& importer : Importers(types))
             {
-                if (importer.Importer->Main == type && !importer.Importer->Extensions.empty())
-                    return importer.Importer->Extensions.front();
+                const ImporterFacet& facet = *ImporterOf(importer);
+
+                if (facet.Main == type && !facet.Extensions.empty())
+                    return facet.Extensions.front();
             }
 
             return {};
@@ -172,8 +178,8 @@ namespace crimson::editor
         {
             std::vector<NewEntry> entries;
 
-            for (const AssetType type : assets.CreatableTypes())
-                entries.push_back({ type, "New " + std::string(assets.Types().NameOf(type)) });
+            for (const TypeInfo* type : assets.CreatableTypes())
+                entries.push_back({ type, "New " + type->Name });
 
             return entries;
         }

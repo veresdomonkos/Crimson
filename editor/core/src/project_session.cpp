@@ -26,8 +26,13 @@ namespace crimson::editor
     {
         size_t missing = 0;
 
-        for (const FieldInfo& field : assets.Types().Find<Scene>()->Fields)
-            field.ForEachReference(&scene, assets.Context(), [&](AssetID id) { missing += assets.Database().IsMissing(id); });
+        const DocumentContext context = assets.Context();
+
+        for (const FieldInfo& field : TypeOf<Scene>().Fields)
+        {
+            if (const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>(); facet && facet->ForEachReference)
+                facet->ForEachReference(&scene, &context, [&](AssetID id) { missing += assets.Database().IsMissing(id); });
+        }
 
         return missing;
     }
@@ -229,12 +234,12 @@ namespace crimson::editor
         // Only a scene that is a file of its own is opened, so not the last scene's id when it has become a model's
         if (const AssetInfo* info = database.GetInfo(preferred); info && IsOwnAsset(*info))
         {
-            if (const SceneID scene = database.As<Scene>(preferred))
-                return scene;
+            if (const std::optional<SceneID> scene = database.TryAs<Scene>(preferred))
+                return *scene;
         }
 
         // Not the engine's template, which is listed too, nor the scene of a model
-        const std::vector<const AssetInfo*> scenes = database.List(AssetType::Of<Scene>());
+        const std::vector<const AssetInfo*> scenes = database.List(TypeOf<Scene>());
         const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return IsOwnAsset(*scene); });
 
         if (first != scenes.end())

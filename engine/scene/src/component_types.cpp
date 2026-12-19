@@ -2,107 +2,145 @@
 
 #include <optional>
 
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
 
 namespace crimson
 {
-    void CopyComponent(const TypeRegistration& type, Entity from, Entity to)
+    void CopyComponent(const TypeInfo& type, Entity from, Entity to)
     {
-        if (type.Component->Has(from))
-            type.Component->Copy(from.GetRegistry(), from.GetHandle(), to.GetRegistry(), to.GetHandle());
+        const ComponentFacet& component = *ComponentOf(type);
+
+        if (component.Has(from))
+            component.Copy(from.GetRegistry(), from.GetRaw(), to.GetRegistry(), to.GetRaw());
     }
 
-    void ApplyPreset(const TypeRegistration& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets)
+    void ApplyPreset(const TypeInfo& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets)
     {
-        type.Component->Add(entity);
-        preset.Apply(type.Component->Get(entity), assets);
-    }
+        const ComponentFacet& component = *ComponentOf(type);
 
-    FieldRef FindSpawnField(const TypeRegistry& registry, AssetType asset)
-    {
-        for (const TypeRegistration& type : registry.Components())
+        component.Add(entity);
+        component.Patch(entity, [&](MutAnyPtr target)
         {
-            for (size_t index = 0; index < type.Fields.size(); ++index)
-            {
-                const std::optional<AssetDrop>& drop = type.Fields[index].Drop;
+            preset.Apply(target, assets);
+            return true;
+        });
+    }
 
-                if (drop && drop->SpawnsFrom && drop->Type == asset)
-                    return { &type, index };
+    const FieldInfo* FindSpawnField(const TypeRegistry& registry, const TypeInfo& asset)
+    {
+        for (const TypeInfo& type : Components(registry))
+        {
+            for (const FieldInfo& field : type.Fields)
+            {
+                const AssetDrop* drop = DropOf(field);
+
+                if (drop && drop->SpawnsFrom && drop->Type == &asset)
+                    return &field;
             }
         }
 
-        return {};
+        return nullptr;
     }
 
-    FieldRef FindDropField(const TypeRegistry& registry, Entity entity, AssetType asset)
+    const FieldInfo* FindDropField(const TypeRegistry& registry, Entity entity, const TypeInfo& asset)
     {
-        for (const TypeRegistration& type : registry.Components())
+        for (const TypeInfo& type : Components(registry))
         {
-            if (!type.Component->Has(entity))
+            if (!ComponentOf(type)->Has(entity))
                 continue;
 
-            for (size_t index = 0; index < type.Fields.size(); ++index)
+            for (const FieldInfo& field : type.Fields)
             {
-                const std::optional<AssetDrop>& drop = type.Fields[index].Drop;
+                const AssetDrop* drop = DropOf(field);
 
-                if (drop && drop->DropTarget && drop->Type == asset)
-                    return { &type, index };
+                if (drop && drop->DropTarget && drop->Type == &asset)
+                    return &field;
             }
         }
 
-        return {};
+        return nullptr;
     }
 
     void LoadComponentAssets(AssetManager& assets, Entity entity)
     {
-        for (const TypeRegistration& type : assets.Types().Components())
+        const DocumentContext context = assets.Context();
+
+        for (const TypeInfo& type : Components(assets.Types()))
         {
-            const void* component = type.Component->Has(entity) ? type.Component->Get(entity) : nullptr;
+            const ConstAnyPtr component = ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw());
             if (!component)
                 continue;
 
             for (const FieldInfo& field : type.Fields)
-                field.ForEachReference(component, assets.Context(), [&assets](AssetID id) { assets.Load(id); });
+            {
+                const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>();
+
+                if (facet && facet->ForEachReference)
+                    facet->ForEachReference(component, &context, [&assets](AssetID id) { assets.Load(id); });
+            }
         }
     }
 
-    void AssignField(const TypeRegistration& type, size_t field, Entity entity, AssetManager& assets)
+    void AssignField(const FieldInfo& field, Entity entity, AssetManager& assets)
     {
-        void* component = type.Component->Get(entity);
-        if (!component)
+        const TypeInfo* type = field.Owner;
+        const ComponentFacet* component = type ? ComponentOf(*type) : nullptr;
+        if (!component || !component->Has(entity))
             return;
+
+        const size_t index = static_cast<size_t>(&field - type->Fields.data());
 
         // The hooks look at what the field refers to, and set fields that refer to more
         LoadComponentAssets(assets, entity);
 
-        for (const AssignedHook& hook : type.Component->Assigned)
+        component->Patch(entity, [&](MutAnyPtr target)
         {
-            if (hook.Field == field)
-                hook.Run(component, assets);
-        }
+            for (const AssignedHook& hook : component->Assigned)
+            {
+                if (hook.Field == index)
+                    hook.Run(target, assets);
+            }
+
+            return true;
+        });
 
         LoadComponentAssets(assets, entity);
 
-        if (type.Component->Constrain)
-            type.Component->Constrain(component);
+        if (component->Constrain)
+        {
+            component->Patch(entity, [&](MutAnyPtr target)
+            {
+                component->Constrain(target);
+                return true;
+            });
+        }
     }
 
-    bool AssignAsset(const TypeRegistration& type, size_t field, Entity entity, AssetID asset, AssetManager& assets)
+    bool AssignAsset(const FieldInfo& field, Entity entity, AssetID asset, AssetManager& assets)
     {
-        void* component = type.Component->Get(entity);
-        const std::optional<AssetDrop>& drop = type.Fields[field].Drop;
+        const TypeInfo* type = field.Owner;
+        const ComponentFacet* component = type ? ComponentOf(*type) : nullptr;
+        const AssetDrop* drop = DropOf(field);
 
-        if (!component || !drop)
+        if (!component || !drop || !drop->Assign)
             return false;
 
         assets.Load(asset);
 
-        if (!drop->Assign(component, asset, assets))
+        bool assigned = false;
+        const bool has = component->Patch(entity, [&](MutAnyPtr target)
+        {
+            assigned = drop->Assign(target, asset, assets);
+            return assigned;
+        });
+
+        if (!has || !assigned)
             return false;
 
-        AssignField(type, field, entity, assets);
+        AssignField(field, entity, assets);
         return true;
     }
 }

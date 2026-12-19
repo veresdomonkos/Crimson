@@ -1,4 +1,4 @@
-#include "texture_decoding.hpp"
+#include "crimson/assets/import/texture_decoding.hpp"
 
 #include <cstring>
 #include <span>
@@ -6,7 +6,7 @@
 
 #include "crimson/assets/import_source.hpp"
 
-#include "binary_io.hpp"
+#include "crimson/assets/import/binary_io.hpp"
 
 namespace crimson
 {

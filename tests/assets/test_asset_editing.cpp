@@ -481,8 +481,8 @@ TEST_CASE_METHOD(Fixture, "A missing reference keeps the type it was read as", "
     const TextureID gone = assets.Get(material).Textures.at("NormalMap");
 
     CHECK(assets.Database().IsMissing(gone));
-    CHECK(assets.Database().As<Texture>(gone) == gone);
-    CHECK_FALSE(assets.Database().As<Mesh>(gone));
+    CHECK(assets.Database().TryAs<Texture>(gone) == std::optional(gone));
+    CHECK_FALSE(assets.Database().TryAs<Mesh>(gone));
 
     SECTION("And so does one whose file went away")
     {
@@ -788,7 +788,7 @@ TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
         REQUIRE(id);
         CHECK(fs::exists(Temp.Path() / "folder/new.mat"));
         CHECK(fs::exists(Temp.Path() / "folder/new.mat.meta"));
-        CHECK(assets.Database().GetInfo(id)->Type.Is<Material>());
+        CHECK(assets.Database().GetInfo(id)->Type == &TypeOf<Material>());
         REQUIRE(assets.Find(id));
         CHECK(assets.Get(id).Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
         CHECK(assets.Get(id).Properties.at("Color").Numbers == std::vector{ 1.0f, 1.0f, 1.0f, 1.0f });
@@ -823,7 +823,7 @@ TEST_CASE_METHOD(Fixture, "New shaders", "[asset editing]")
 
         REQUIRE(id);
         CHECK(fs::exists(Temp.Path() / "folder/new.hlsl.meta"));
-        CHECK(assets.Database().GetInfo(id)->Type.Is<Shader>());
+        CHECK(assets.Database().GetInfo(id)->Type == &TypeOf<Shader>());
 
         const Shader* shader = assets.Find(id);
         REQUIRE(shader);

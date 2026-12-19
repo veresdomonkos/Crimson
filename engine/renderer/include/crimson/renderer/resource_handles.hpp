@@ -14,7 +14,7 @@ namespace crimson
         constexpr explicit Handle(std::uint32_t id, std::uint32_t generation)
             : m_packed((static_cast<std::uint64_t>(generation) << 32) | id) {}
 
-        [[nodiscard]] constexpr std::uint32_t GetId() const { return static_cast<std::uint32_t>(m_packed & 0xFFFFFFFF); }
+        [[nodiscard]] constexpr std::uint32_t GetIndex() const { return static_cast<std::uint32_t>(m_packed & 0xFFFFFFFF); }
         [[nodiscard]] constexpr std::uint32_t GetGeneration() const { return static_cast<std::uint32_t>(m_packed >> 32); }
 
         [[nodiscard]] constexpr std::uint64_t GetRaw() const { return m_packed; }
@@ -25,14 +25,6 @@ namespace crimson
         constexpr bool operator==(const Handle& other) const = default;
 
         static constexpr Handle Invalid() { return Handle{}; }
-
-        // From what GetRaw gave, for a place that can only keep a number, such as a UI library's texture id
-        static constexpr Handle FromRaw(std::uint64_t raw)
-        {
-            Handle handle;
-            handle.m_packed = raw;
-            return handle;
-        }
     private:
         std::uint64_t m_packed = 0;
     };

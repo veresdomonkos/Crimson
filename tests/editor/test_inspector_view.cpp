@@ -7,6 +7,9 @@
 
 #include <imgui.h>
 
+#include <crimson/assets/asset_builder.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/scene_asset.hpp>
@@ -44,6 +47,25 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
+}
+
+namespace crimson
+{
+    template <>
+    struct TypeDescription<Note>
+    {
+        static constexpr std::string_view kId = "test.note";
+        static constexpr std::string_view kName = "Note";
+
+        static void Describe(TypeBuilder<Note>& type)
+        {
+            type.Facet<AssetBuilder<Note>>(std::vector<std::string>{ ".note" }).Field("text", "Text", &Note::Text);
+        }
+    };
+}
+
+namespace
+{
     // One pixel
     constexpr std::string_view kPicture(
         "BM\x3A\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\1\0\0\0\1\0\0\0\1\0\x18\0\0\0\0\0\4\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xFF\0\0\0", 58);
@@ -52,7 +74,7 @@ namespace
     class ExtraPlugin final : public TypePlugin
     {
     public:
-        bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Note>(); }
+        bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Note>(); }
 
         std::unique_ptr<InspectorAddon> MakeAddon() const override
         {
@@ -98,7 +120,7 @@ namespace
             ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
             ui::theme::Apply();
 
-            Session.GetTypes().Register<Note>("Note", "Note").Asset({ ".note" }).Field("text", "Text", &Note::Text);
+            Session.GetTypes().Register<Note>();
             Session.GetAssets().SyncTypes();
         }
 
@@ -158,7 +180,7 @@ TEST_CASE_METHOD(Rig, "A scene's view has only its hint", "[inspector view]")
 
 TEST_CASE_METHOD(Rig, "A type with no plugin is drawn from its fields", "[inspector view]")
 {
-    REQUIRE(Plugins.For(*Session.GetTypes().Find<Note>()) == nullptr);
+    REQUIRE(Plugins.For(TypeOf<Note>()) == nullptr);
     CHECK(Titles(Id("thing.note")) == std::vector<std::string>{ "Note" });
 }
 
@@ -178,7 +200,7 @@ TEST_CASE_METHOD(Rig, "What can't be changed is drawn without changing anything"
 
 TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away once the picker is closed, and when it is left", "[inspector view]")
 {
-    const TypeRegistration& type = *Session.GetTypes().Find<Material>();
+    const TypeInfo& type = TypeOf<Material>();
     const AssetInfo& info = *Session.GetAssets().Database().GetInfo(Id("mine.mat"));
     Session.GetAssets().Load(info.Id);
 
@@ -192,8 +214,8 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
     Material material = Session.GetAssets().Get(Session.GetAssets().Database().As<Material>(info.Id));
     REQUIRE(material.Properties.contains("Glow"));
 
-    InspectorDraw draw{ .Editor = Context, .Type = type, .Asset = &info, .Object = &material };
-    const FieldInfo& shaderField = type.Fields[*type.FindField("shader")];
+    InspectorDraw draw{ .Editor = Context, .Type = type, .Asset = &info, .Target = MutAnyPtr(&material) };
+    const FieldInfo& shaderField = *type.FindField("shader");
 
     SECTION("When the picker is closed")
     {
@@ -211,7 +233,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
     {
         const auto addon = make();
         addon->FieldChanged(draw, shaderField);
-        Context.Picker.Open(1, AssetType::Of<Shader>(), {}, glm::vec2(0.0f));
+        Context.Picker.Open(1, TypeOf<Shader>(), {}, glm::vec2(0.0f));
 
         SectionList sections;
         addon->Sections(sections, draw);
@@ -275,7 +297,7 @@ TEST_CASE_METHOD(Rig, "Leaving an asset whose type was taken back doesn't need i
     public:
         explicit CountingPlugin(int& left) : m_left(left) {}
 
-        bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Mesh>(); }
+        bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Mesh>(); }
 
         std::unique_ptr<InspectorAddon> MakeAddon() const override
         {
@@ -315,8 +337,8 @@ TEST_CASE_METHOD(Rig, "Leaving an asset whose type was taken back doesn't need i
     SECTION("Without it, there is nothing to tell them about")
     {
         // The settings it is imported with are still there, and what it is imported as isn't
-        REQUIRE(Session.GetTypes().Unregister(AssetType::Of<Mesh>()));
-        REQUIRE(Session.GetAssets().StoredObject(mesh));
+        REQUIRE(Session.GetTypes().Retire(TypeOf<Mesh>()));
+        REQUIRE(Session.GetAssets().FindStored(mesh));
 
         view.Leave();
         CHECK(left == 0);
@@ -329,7 +351,7 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
     Session.GetAssets().Refresh();
 
     const AssetInfo& prop = *Session.GetAssets().Database().GetInfo(Id("scenes/prop.scene"));
-    REQUIRE(Plugins.DropsInViewport(prop.Type, Session.GetTypes()));
+    REQUIRE(Plugins.DropsInViewport(*prop.Type, Session.GetTypes()));
 
     Plugins.DropInViewport(prop, Context, glm::vec3(1.0f, 2.0f, 3.0f));
 

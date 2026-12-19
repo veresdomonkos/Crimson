@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 
+#include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_instances.hpp>
 
 #include <format>
@@ -30,16 +31,20 @@ namespace crimson::editor
 
     // Whether dropping an asset of this type does anything: its plugin may do something of its own, others need a component
     // that makes an entity from them or takes them
-    static bool CanDrop(const EditorContext& context, AssetType type)
+    static bool CanDrop(const EditorContext& context, const TypeInfo& type)
     {
         const TypeRegistry& types = context.Session.GetTypes();
 
         if (context.Plugins.DropsInViewport(type, types) || FindSpawnField(types, type))
             return true;
 
-        return std::ranges::any_of(types.Components(), [type](const TypeRegistration& component)
+        return std::ranges::any_of(Components(types), [&type](const TypeInfo& component)
         {
-            return std::ranges::any_of(component.Fields, [type](const FieldInfo& field) { return field.Drop && field.Drop->DropTarget && field.Drop->Type == type; });
+            return std::ranges::any_of(component.Fields, [&type](const FieldInfo& field)
+            {
+                const AssetDrop* drop = DropOf(field);
+                return drop && drop->DropTarget && drop->Type == &type;
+            });
         });
     }
 
@@ -169,17 +174,17 @@ namespace crimson::editor
     void SceneViewportPanel::HandleAssetDrop(glm::vec2 position, glm::vec2 size)
     {
         AssetID dropped;
-        AssetType droppedType;
+        const TypeInfo* droppedType = nullptr;
 
-        for (const TypeRegistration& registration : m_context.Session.GetTypes().AssetTypes())
+        for (const TypeInfo& type : AssetTypes(m_context.Session.GetTypes()))
         {
-            if (!CanDrop(m_context, registration.Key))
+            if (!CanDrop(m_context, type))
                 continue;
 
-            if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets().Database(), registration.Key))
+            if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets().Database(), type))
             {
                 dropped = id;
-                droppedType = registration.Key;
+                droppedType = &type;
             }
         }
 
@@ -195,16 +200,16 @@ namespace crimson::editor
         {
             const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(dropped);
 
-            if (info && m_context.Plugins.DropsInViewport(droppedType, m_context.Session.GetTypes()))
+            if (info && m_context.Plugins.DropsInViewport(*droppedType, m_context.Session.GetTypes()))
                 m_context.Plugins.DropInViewport(*info, m_context, GetDropPosition(origin, direction));
-            else if (const FieldRef spawn = FindSpawnField(m_context.Session.GetTypes(), droppedType))
-                CreateEntityFromAsset(spawn, dropped, origin, direction);
+            else if (const FieldInfo* spawn = FindSpawnField(m_context.Session.GetTypes(), *droppedType))
+                CreateEntityFromAsset(*spawn, dropped, origin, direction);
             else
-                AssignAssetToEntity(dropped, droppedType, origin, direction);
+                AssignAssetToEntity(dropped, *droppedType, origin, direction);
         });
     }
 
-    void SceneViewportPanel::CreateEntityFromAsset(FieldRef spawn, AssetID asset, const glm::vec3& origin, const glm::vec3& direction)
+    void SceneViewportPanel::CreateEntityFromAsset(const FieldInfo& spawn, AssetID asset, const glm::vec3& origin, const glm::vec3& direction)
     {
         const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
         if (!info)
@@ -213,23 +218,23 @@ namespace crimson::editor
         const Entity entity = m_context.Session.GetScene().CreateEntity(std::filesystem::path(info->Path).stem().string());
         entity.GetComponent<TransformComponent>().Position = GetDropPosition(origin, direction);
 
-        spawn.Type->Component->Add(entity);
-        AssignAsset(*spawn.Type, spawn.Field, entity, asset, m_context.Session.GetAssets());
+        ComponentOf(*spawn.Owner)->Add(entity);
+        AssignAsset(spawn, entity, asset, m_context.Session.GetAssets());
 
         m_context.Session.GetSceneEdits().RecordCreated(entity);
         m_context.Session.SelectEntity(entity);
     }
 
-    void SceneViewportPanel::AssignAssetToEntity(AssetID asset, AssetType type, const glm::vec3& origin, const glm::vec3& direction)
+    void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
     {
         const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
-        if (const FieldRef target = FindDropField(m_context.Session.GetTypes(), entity, type))
+        if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
         {
             m_context.Session.GetSceneEdits().Record(entity);
-            AssignAsset(*target.Type, target.Field, entity, asset, m_context.Session.GetAssets());
+            AssignAsset(*target, entity, asset, m_context.Session.GetAssets());
         }
     }
 

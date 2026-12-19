@@ -39,7 +39,7 @@ namespace crimson::editor
         struct Tile
         {
             AssetID Id;
-            AssetType Type;
+            const TypeInfo* Type = nullptr;
             std::string Name;
             std::string Path;
             TileKind Kind = TileKind::File;
@@ -64,7 +64,7 @@ namespace crimson::editor
         [[nodiscard]] std::vector<Tile> InGrid(const Index& index, std::string_view folder, const std::function<bool(std::string_view)>& matches, const std::unordered_set<AssetID>& unfolded);
 
         // The extension a new file of the type has, which is its first one: its own for a data asset, or its importer's
-        [[nodiscard]] std::string NewFileExtension(const TypeRegistry& types, AssetType type);
+        [[nodiscard]] std::string NewFileExtension(const TypeRegistry& types, const TypeInfo* type);
 
         // Where an extracted sub-asset goes: next to its source, named name, with the extension its type has
         [[nodiscard]] std::string ExtractPath(const AssetDatabase& assets, const TypeRegistry& types, AssetID subAsset, std::string_view name);
@@ -77,7 +77,7 @@ namespace crimson::editor
         // One entry of the menu that makes new assets
         struct NewEntry
         {
-            AssetType Type;
+            const TypeInfo* Type = nullptr;
             std::string Label; // "New " and the type's name
         };
 

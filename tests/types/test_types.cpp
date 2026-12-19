@@ -1,18 +1,20 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <ranges>
 #include <string>
 #include <vector>
 
+#include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
-#include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/texture.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/native_types.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/types/type_builder.hpp>
 
 #include "support/log_counter.hpp"
-
-using namespace crimson;
-using crimson::tests::LogCounter;
 
 namespace
 {
@@ -26,7 +28,7 @@ namespace
 
     struct Pinboard
     {
-        TypedAssetID<Note> Pinned;
+        crimson::TypedAssetID<Note> Pinned;
 
         bool operator==(const Pinboard&) const = default;
     };
@@ -34,10 +36,66 @@ namespace
     // Not comparable, so what it registers has no value hooks
     struct Opaque
     {
-        int Value = 0;
+        int Count = 0;
     };
 
+    // Types that take an id another one has
+    struct Imposter {};
+    struct Child {};
 }
+
+namespace crimson
+{
+    template <>
+    struct TypeDescription<Note>
+    {
+        static constexpr std::string_view kId = "Note";
+        static constexpr std::string_view kName = "Note";
+
+        static void Describe(TypeBuilder<Note>& type)
+        {
+            type.Facet<AssetBuilder<Note>>(std::vector<std::string>{ ".note" }).Field("text", "Text", &Note::Text);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Pinboard>
+    {
+        static constexpr std::string_view kId = "pinboard";
+        static constexpr std::string_view kName = "Pinboard";
+
+        static void Describe(TypeBuilder<Pinboard>& type)
+        {
+            type.Facet<ComponentBuilder<Pinboard>>().Field("pinned", "Pinned", &Pinboard::Pinned);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Opaque>
+    {
+        static constexpr std::string_view kId = "opaque";
+        static constexpr std::string_view kName = "Opaque";
+
+        static void Describe(TypeBuilder<Opaque>& type) { type.Facet<AssetBuilder<Opaque>>(); }
+    };
+
+    template <>
+    struct TypeDescription<Imposter>
+    {
+        static constexpr std::string_view kId = "Note";
+        static constexpr std::string_view kName = "Imposter";
+    };
+
+    template <>
+    struct TypeDescription<Child>
+    {
+        static constexpr std::string_view kId = "children";
+        static constexpr std::string_view kName = "Child";
+    };
+}
+
+using namespace crimson;
+using crimson::tests::LogCounter;
 
 TEST_CASE("Types are listed in the order they were registered, by what they are", "[types]")
 {
@@ -45,147 +103,216 @@ TEST_CASE("Types are listed in the order they were registered, by what they are"
     RegisterNativeTypes(types);
 
     std::vector<std::string> components;
-    for (const TypeRegistration& type : types.Components())
+    for (const TypeInfo& type : Components(types))
         components.push_back(type.Id);
 
     std::vector<std::string> assets;
-    for (const TypeRegistration& type : types.AssetTypes())
+    for (const TypeInfo& type : AssetTypes(types))
         assets.push_back(type.Id);
 
     std::vector<std::string> importers;
-    for (const TypeRegistration& type : types.Importers())
+    for (const TypeInfo& type : Importers(types))
         importers.push_back(type.Id);
 
     CHECK(components == std::vector<std::string>{ "transform", "light", "camera", "meshRenderer" });
     CHECK(assets == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene" });
     CHECK(importers == std::vector<std::string>{ "TextureImporter", "ObjImporter", "ShaderImporter", "GltfImporter" });
 
-    // All of them, in the order, with the components after the assets
-    REQUIRE(types.Types().size() == components.size() + assets.size() + importers.size());
+    // All of them, in the order they were registered
+    CHECK(static_cast<size_t>(std::ranges::distance(types.Types())) == components.size() + assets.size() + importers.size());
     CHECK(types.Types().front().Id == "Texture");
 }
 
-TEST_CASE("A type is found by its key, its id and its C++ type, and named by the registry", "[types]")
+TEST_CASE("A type is one TypeInfo for every registry, found by its id", "[types]")
 {
     TypeRegistry types;
     RegisterNativeTypes(types);
 
-    const TypeRegistration* material = types.Find<Material>();
+    TypeRegistry other;
+    other.Register<Material>();
+
+    const TypeInfo* material = types.Find("Material");
     REQUIRE(material);
 
-    CHECK(types.Find(AssetType::Of<Material>()) == material);
-    CHECK(types.Find("Material") == material);
-    CHECK(material->Key == AssetType::Of<Material>());
-    CHECK(types.NameOf(AssetType::Of<Material>()) == "Material");
-    CHECK(types.Find<TextureImporter>()->Name == "Texture Importer");
+    CHECK(material == &TypeOf<Material>());
+    CHECK(other.Find("Material") == material);
+    CHECK(types.Find("TextureImporter")->Name == "Texture Importer");
+    CHECK(types.Contains(TypeOf<Material>()));
 
-    CHECK(types.NameOf(AssetType::Of<Note>()) == "Unknown");
-    CHECK_FALSE(types.Find<Note>());
+    // Not listed, though it has a TypeInfo as every described type does
+    CHECK_FALSE(types.Contains(TypeOf<Note>()));
     CHECK_FALSE(types.Find("Note"));
-    CHECK(types.NameOf(AssetType{}) == "Unknown");
+    CHECK_FALSE(types.Listed(&TypeOf<Note>()));
+    CHECK_FALSE(types.Listed(nullptr));
+    CHECK(types.Listed(material) == material);
 }
 
-TEST_CASE("A key or an id that is taken is refused, and so is an id a scene node has", "[types]")
+TEST_CASE("A type that is listed already, or has an id that is taken, is refused, and so is an id a scene node has", "[types]")
 {
     TypeRegistry types;
-    types.Register<Note>("Note", "Note").Asset({ ".note" });
+    REQUIRE(types.Register<Note>());
 
     SECTION("The same C++ type")
     {
         const LogCounter errors(LogLevel::Error, "is registered already");
-        types.Register<Note>("Another", "Another");
+        CHECK_FALSE(types.Register<Note>());
         CHECK(errors.Count() == 1);
-        CHECK_FALSE(types.Find("Another"));
     }
 
     SECTION("The same id")
     {
         const LogCounter errors(LogLevel::Error, "already is a type with the id");
-        types.Register<Pinboard>("Note", "Pinboard");
+        CHECK_FALSE(types.Register<Imposter>());
         CHECK(errors.Count() == 1);
-        CHECK_FALSE(types.Find<Pinboard>());
         CHECK(types.Find("Note")->Name == "Note");
     }
 
     SECTION("An id of a key of a node")
     {
         const LogCounter errors(LogLevel::Error, "can't be a type's id");
-        types.Register<Pinboard>("children", "Pinboard");
+        CHECK_FALSE(types.Register<Child>());
         CHECK(errors.Count() == 1);
     }
 }
 
-TEST_CASE("A field refers to its asset type by a key, so the order of registration doesn't matter", "[types]")
+TEST_CASE("A field refers to its asset type by its TypeInfo, so the order of registration doesn't matter", "[types]")
 {
     TypeRegistry types;
 
     // What refers to a type is registered before it
-    types.Register<Pinboard>("pinboard", "Pinboard").Component().Field("pinned", "Pinned", &Pinboard::Pinned);
-
-    const TypeRegistration* pinboard = types.Find<Pinboard>();
+    const TypeInfo* pinboard = types.Register<Pinboard>();
     REQUIRE(pinboard);
     REQUIRE(pinboard->Fields.size() == 1);
-    REQUIRE(pinboard->Fields[0].Drop);
-    CHECK(pinboard->Fields[0].Drop->Type == AssetType::Of<Note>());
 
-    // Not registered yet, so it has no name to give
-    CHECK(types.NameOf(pinboard->Fields[0].Drop->Type) == "Unknown");
+    const AssetDrop* drop = DropOf(pinboard->Fields[0]);
+    REQUIRE(drop);
+    CHECK(drop->Type == &TypeOf<Note>());
 
-    types.Register<Note>("Note", "Note").Asset({ ".note" }).Field("text", "Text", &Note::Text);
+    // Not registered yet, so it isn't listed
+    CHECK_FALSE(types.Listed(drop->Type));
 
-    CHECK(types.NameOf(pinboard->Fields[0].Drop->Type) == "Note");
-    CHECK(types.Find(pinboard->Fields[0].Drop->Type)->Id == "Note");
+    types.Register<Note>();
+
+    CHECK(types.Listed(drop->Type) == drop->Type);
+    CHECK(types.Find("Note") == drop->Type);
 }
 
 TEST_CASE("What can be made, copied and compared whole has value hooks, and what can't has none", "[types]")
 {
     TypeRegistry types;
     RegisterNativeTypes(types);
+    types.Register<Opaque>();
 
     // Material is edited as a whole, a scene can't be copied
-    CHECK(types.Find<Material>()->Value);
-    CHECK(types.Find<TextureImporter>()->Value);
-    CHECK_FALSE(types.Find<Scene>()->Value);
-
-    types.Register<Opaque>("opaque", "Opaque").Asset();
-    CHECK_FALSE(types.Find<Opaque>()->Value);
+    CHECK(TypeOf<Material>().Value);
+    CHECK(TypeOf<TextureImporter>().Value);
+    CHECK_FALSE(TypeOf<Scene>().Value);
+    CHECK_FALSE(TypeOf<Opaque>().Value);
 
     SECTION("The hooks make, copy, compare and assign")
     {
-        const ValueHooks& hooks = *types.Find<Material>()->Value;
+        const ValueHooks& hooks = *TypeOf<Material>().Value;
 
-        entt::any made = hooks.Construct();
-        Material& material = *static_cast<Material*>(made.data());
+        AnyValue made = hooks.Construct();
+        REQUIRE(made.TryAs<Material>());
+        Material& material = *made.TryAs<Material>();
         material.Properties["Color"] = 0.5f;
 
-        entt::any copy = hooks.Copy(&material);
-        CHECK(hooks.Equal(&material, copy.data()));
+        AnyValue copy = hooks.Copy(made.View());
+        CHECK(hooks.Equal(made.View(), copy.View()));
 
-        static_cast<Material*>(copy.data())->Properties["Color"] = 0.25f;
-        CHECK_FALSE(hooks.Equal(&material, copy.data()));
+        copy.TryAs<Material>()->Properties["Color"] = 0.25f;
+        CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
 
-        hooks.Assign(&material, copy.data());
-        CHECK(hooks.Equal(&material, copy.data()));
+        copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });
+        CHECK(hooks.Equal(made.View(), copy.View()));
+    }
+
+    SECTION("A pointer of another type is logged and doesn't take part")
+    {
+        const LogCounter errors(LogLevel::Error, "is needed");
+        const Opaque opaque;
+        const Material material;
+
+        CHECK_FALSE(TypeOf<Material>().Value->Equal(&material, &opaque));
+        CHECK(errors.Count() == 1);
     }
 }
 
-TEST_CASE("A type that is taken back is not found, and can be registered again", "[types]")
+TEST_CASE("A type that is taken back is not found, and is listed again as the same one", "[types]")
 {
     TypeRegistry types;
-    types.Register<Note>("Note", "Note").Asset({ ".note" });
-
-    const uint64_t registered = types.Version();
-    const TypeRegistration* first = types.Find<Note>();
+    const TypeInfo* first = types.Register<Note>();
     REQUIRE(first);
 
-    REQUIRE(types.Unregister(AssetType::Of<Note>()));
-    CHECK(types.Version() != registered);
-    CHECK_FALSE(types.Find<Note>());
-    CHECK_FALSE(types.Find("Note"));
-    CHECK(types.AssetTypes().empty());
-    CHECK_FALSE(types.Unregister(AssetType::Of<Note>()));
+    const uint64_t registered = types.Version();
 
-    types.Register<Note>("Note", "Note").Asset({ ".note" });
-    REQUIRE(types.Find<Note>());
-    CHECK(types.Find<Note>() != first);
+    REQUIRE(types.Retire(TypeOf<Note>()));
+    CHECK(types.Version() != registered);
+    CHECK_FALSE(types.Contains(TypeOf<Note>()));
+    CHECK_FALSE(types.Find("Note"));
+    CHECK(std::ranges::empty(AssetTypes(types)));
+    CHECK_FALSE(types.Retire(TypeOf<Note>()));
+
+    // What holds its TypeInfo still has one that is valid
+    CHECK(first->Id == "Note");
+
+    // Its id isn't free for another type while it is retired
+    {
+        const LogCounter errors(LogLevel::Error, "already is a type with the id");
+        CHECK_FALSE(types.Register<Imposter>());
+        CHECK(errors.Count() == 1);
+    }
+
+    CHECK(types.Register<Note>() == first);
+    CHECK(types.Find("Note") == first);
+}
+
+TEST_CASE("A retired id isn't taken by a type of the other kind", "[types]")
+{
+    TypeRegistry types;
+
+    SECTION("A script type doesn't take a retired C++ type's id")
+    {
+        REQUIRE(types.Register<Note>());
+        REQUIRE(types.Retire(TypeOf<Note>()));
+
+        const LogCounter errors(LogLevel::Error, "already is a type with the id");
+        CHECK_FALSE(RegisterRuntimeComponent(types, "Note", "Script").Type());
+        CHECK(errors.Count() == 1);
+        CHECK_FALSE(types.Find("Note"));
+
+        // Its own type still has it back
+        CHECK(types.Register<Note>() == &TypeOf<Note>());
+    }
+
+    SECTION("A C++ type doesn't take a retired script type's id")
+    {
+        const TypeInfo* script = RegisterRuntimeComponent(types, "Note", "Script").Type();
+        REQUIRE(script);
+        REQUIRE(types.Retire(*script));
+
+        const LogCounter errors(LogLevel::Error, "already is a type with the id");
+        CHECK_FALSE(types.Register<Imposter>());
+        CHECK(errors.Count() == 1);
+        CHECK_FALSE(types.Find("Note"));
+
+        // Its own script type still has it back, as the same TypeInfo
+        CHECK(RegisterRuntimeComponent(types, "Note", "Script").Type() == script);
+    }
+}
+
+TEST_CASE("A type retired in one registry is still listed in another", "[types]")
+{
+    TypeRegistry first;
+    TypeRegistry second;
+    REQUIRE(first.Register<Note>());
+    REQUIRE(second.Register<Note>());
+
+    REQUIRE(first.Retire(TypeOf<Note>()));
+
+    CHECK_FALSE(first.Contains(TypeOf<Note>()));
+    CHECK(second.Contains(TypeOf<Note>()));
+    CHECK(second.Find("Note") == &TypeOf<Note>());
+    CHECK(std::ranges::distance(AssetTypes(second)) == 1);
 }

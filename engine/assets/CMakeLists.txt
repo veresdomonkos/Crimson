@@ -1,6 +1,8 @@
-# Assets: ids, the database, import and its cache, loading, and the assets on the GPU. Part of crimson_scene (engine/CMakeLists.txt).
+# Assets: ids, the database, import and its cache, loading, and the assets on the GPU.. It depends on the types and the renderer.
 set(ASSETS_HEADERS
+    include/crimson/assets/asset_builder.hpp
     include/crimson/assets/asset_database.hpp
+    include/crimson/assets/asset_fields.hpp
     include/crimson/assets/asset_id.hpp
     include/crimson/assets/asset_manager.hpp
     include/crimson/assets/asset_references.hpp
@@ -9,6 +11,12 @@ set(ASSETS_HEADERS
 
     include/crimson/assets/gpu/gpu_assets.hpp
     include/crimson/assets/gpu/texture_upload.hpp
+
+    include/crimson/assets/import/binary_io.hpp
+    include/crimson/assets/import/imported_materials.hpp
+    include/crimson/assets/import/mesh_building.hpp
+    include/crimson/assets/import/mesh_tangents.hpp
+    include/crimson/assets/import/texture_decoding.hpp
 
     include/crimson/assets/import_cache.hpp
     include/crimson/assets/import_source.hpp
@@ -21,10 +29,10 @@ set(ASSETS_HEADERS
 
 set(ASSETS_SOURCES
     src/asset_database.cpp
+    src/asset_fields.cpp
     src/asset_id.cpp
     src/asset_manager.cpp
     src/asset_references.cpp
-    src/binary_io.hpp
     src/engine_renames.hpp
 
     src/gpu/gpu_assets.cpp
@@ -33,13 +41,10 @@ set(ASSETS_SOURCES
     src/import_cache.cpp
     src/import_source.cpp
     src/imported_materials.cpp
-    src/imported_materials.hpp
     src/material.cpp
     src/mesh.cpp
     src/mesh_building.cpp
-    src/mesh_building.hpp
     src/mesh_tangents.cpp
-    src/mesh_tangents.hpp
     src/meta_file.cpp
     src/mtl_materials.cpp
     src/mtl_materials.hpp
@@ -48,14 +53,16 @@ set(ASSETS_SOURCES
     src/shader_cache_format.hpp
     src/texture.cpp
     src/texture_decoding.cpp
-    src/texture_decoding.hpp
 )
 
-target_sources(crimson_scene PRIVATE ${ASSETS_HEADERS} ${ASSETS_SOURCES})
-target_include_directories(crimson_scene PUBLIC include PRIVATE src)
+add_library(crimson_assets STATIC ${ASSETS_HEADERS} ${ASSETS_SOURCES})
+add_library(crimson::assets ALIAS crimson_assets)
 
-target_link_libraries(crimson_scene
+target_include_directories(crimson_assets PUBLIC include PRIVATE src)
+
+target_link_libraries(crimson_assets
     PUBLIC
+        crimson::types
         crimson::renderer
         nlohmann_json::nlohmann_json
         EnTT::EnTT
@@ -65,3 +72,5 @@ target_link_libraries(crimson_scene
         mikktspace
         cgltf
 )
+
+crimson_precompile_headers(crimson_assets ${CRIMSON_PRECOMPILED_ENGINE_DEPS})

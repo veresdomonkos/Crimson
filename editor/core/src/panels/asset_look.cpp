@@ -9,9 +9,9 @@
 
 namespace crimson::editor
 {
-    ui::Color AssetColor(const TypeRegistry& types, AssetType type)
+    ui::Color AssetColor(const TypeRegistry& types, const TypeInfo* type)
     {
-        const TypeRegistration* registration = types.Find(type);
+        const TypeInfo* registration = types.Listed(type);
 
         if (registration && registration->Color)
             return { registration->Color->x, registration->Color->y, registration->Color->z, 1.0f };
@@ -19,15 +19,15 @@ namespace crimson::editor
         return ui::theme::AssetOther;
     }
 
-    const char* AssetIcon(const TypeRegistry& types, AssetType type)
+    const char* AssetIcon(const TypeRegistry& types, const TypeInfo* type)
     {
-        const TypeRegistration* registration = types.Find(type);
-        const char* icon = registration && registration->Icon ? ui::icons::Named(registration->Icon(nullptr)) : nullptr;
+        const TypeInfo* registration = types.Listed(type);
+        const char* icon = registration && registration->Icon ? ui::icons::Named(registration->Icon(ConstAnyPtr())) : nullptr;
 
         return icon ? icon : ui::icons::kFile;
     }
 
-    void DrawAssetPicture(ui::Painter& painter, const ui::Rect& icon, const TypeRegistry& types, AssetType type, TextureHandle picture)
+    void DrawAssetPicture(ui::Painter& painter, const ui::Rect& icon, const TypeRegistry& types, const TypeInfo* type, TextureHandle picture)
     {
         if (!picture)
         {

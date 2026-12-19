@@ -92,6 +92,7 @@ namespace crimson::editor::ui
     void ImGuiRenderer::DestroyTexture(ImTextureData& texture)
     {
         m_gpu.DestroyTexture(FromImTextureID(texture.GetTexID()));
+        Textures().Remove(texture.GetTexID());
         texture.SetTexID(ImTextureID_Invalid);
         texture.SetStatus(ImTextureStatus_Destroyed);
     }
@@ -117,7 +118,7 @@ namespace crimson::editor::ui
                     continue;
                 }
 
-                texture->SetTexID(ToImTextureID(handle));
+                texture->SetTexID(Textures().PutManaged(handle));
                 texture->SetStatus(ImTextureStatus_OK);
             }
             else if (texture->Status == ImTextureStatus_WantUpdates)
@@ -186,6 +187,12 @@ namespace crimson::editor::ui
 
     void ImGuiRenderer::Record(FrameRecorder& frame, const ImDrawData& drawData, PassInfo pass)
     {
+        // Whatever returns, the frame's images are drawn or skipped by then
+        struct FrameEnd
+        {
+            ~FrameEnd() { Textures().EndFrame(); }
+        } frameEnd;
+
         const float width = drawData.DisplaySize.x * drawData.FramebufferScale.x;
         const float height = drawData.DisplaySize.y * drawData.FramebufferScale.y;
 

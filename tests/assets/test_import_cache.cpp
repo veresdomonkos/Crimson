@@ -16,6 +16,7 @@
 #include <crimson/assets/asset_database.hpp>
 #include <crimson/assets/import_source.hpp>
 #include <crimson/types/type_registry.hpp>
+#include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/texture.hpp>
 
@@ -309,7 +310,7 @@ namespace
                     const nlohmann::json& settings = {}, std::span<const ImportDependency> extra = {})
     {
         AssetInfo info;
-        info.Type = AssetType::Of<Texture>();
+        info.Type = &TypeOf<Texture>();
         info.Path = std::string(assetPath);
         info.Settings = settings;
 

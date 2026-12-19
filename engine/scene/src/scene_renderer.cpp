@@ -204,7 +204,7 @@ namespace crimson
             if (outlining)
             {
                 for (entt::entity ancestor = handle; ancestor != entt::null && !isOutlined; ancestor = scene.GetRegistry().get<RelationshipComponent>(ancestor).Parent)
-                    isOutlined = ancestor == outlined.GetHandle();
+                    isOutlined = ancestor == outlined.GetRaw();
             }
 
             anyOutlined = anyOutlined || isOutlined;

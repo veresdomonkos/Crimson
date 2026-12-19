@@ -27,11 +27,11 @@
 #include "crimson/types/type_builder.hpp"
 
 #include "gltf_materials.hpp"
-#include "imported_materials.hpp"
-#include "mesh_building.hpp"
-#include "mesh_tangents.hpp"
-#include "texture_decoding.hpp"
-#include "native_types.hpp"
+#include "crimson/assets/import/imported_materials.hpp"
+#include "crimson/assets/import/mesh_building.hpp"
+#include "crimson/assets/import/mesh_tangents.hpp"
+#include "crimson/assets/import/texture_decoding.hpp"
+#include "crimson/assets/asset_builder.hpp"
 
 namespace fs = std::filesystem;
 
@@ -795,10 +795,9 @@ namespace crimson
         return true;
     }
 
-    void RegisterGltfTypes(TypeRegistry& types)
+    void TypeDescription<GltfImporter>::Describe(TypeBuilder<GltfImporter>& type)
     {
-        types.Register<GltfImporter>("GltfImporter", "glTF Importer")
-            .Importer({ ".gltf", ".glb" })
+        type.Facet<ImporterBuilder<GltfImporter>>(std::vector<std::string>{ ".gltf", ".glb" })
             .Produces<Scene>()
             .SubAssets<Mesh>("meshes", "Meshes", &GltfImporter::Meshes)
             .SubAssets<Material>("materials", "Materials", &GltfImporter::Materials)

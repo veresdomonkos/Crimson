@@ -14,6 +14,7 @@
 #include "crimson/core/enum_names.hpp"
 #include "crimson/renderer/light.hpp"
 #include "crimson/scene/entity_id.hpp"
+#include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
@@ -102,4 +103,40 @@ namespace crimson
 
     // This entity came from an instance's scene, so it can't be changed here and isn't saved here
     struct InstancedComponent {};
+
+    template <>
+    struct TypeDescription<TransformComponent>
+    {
+        static constexpr std::string_view kId = "transform";
+        static constexpr std::string_view kName = "Transform";
+
+        static void Describe(TypeBuilder<TransformComponent>& type);
+    };
+
+    template <>
+    struct TypeDescription<LightComponent>
+    {
+        static constexpr std::string_view kId = "light";
+        static constexpr std::string_view kName = "Light";
+
+        static void Describe(TypeBuilder<LightComponent>& type);
+    };
+
+    template <>
+    struct TypeDescription<CameraComponent>
+    {
+        static constexpr std::string_view kId = "camera";
+        static constexpr std::string_view kName = "Camera";
+
+        static void Describe(TypeBuilder<CameraComponent>& type);
+    };
+
+    template <>
+    struct TypeDescription<MeshRendererComponent>
+    {
+        static constexpr std::string_view kId = "meshRenderer";
+        static constexpr std::string_view kName = "Mesh Renderer";
+
+        static void Describe(TypeBuilder<MeshRendererComponent>& type);
+    };
 }

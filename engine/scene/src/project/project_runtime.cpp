@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "crimson/scene/native_types.hpp"
+
 namespace crimson
 {
     // The engine's types, then the project's own, which is all of them by the time the manager is made

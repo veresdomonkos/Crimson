@@ -12,7 +12,7 @@
 #include "crimson/core/hash.hpp"
 #include "crimson/core/log.hpp"
 
-#include "binary_io.hpp"
+#include "crimson/assets/import/binary_io.hpp"
 #include <crimson/core/file_write.hpp>
 
 namespace fs = std::filesystem;

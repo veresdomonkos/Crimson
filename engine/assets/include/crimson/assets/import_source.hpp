@@ -9,12 +9,11 @@
 #include <utility>
 #include <vector>
 
-#include <entt/core/any.hpp>
-
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/asset_types.hpp"
 #include "crimson/assets/import_cache.hpp"
 #include "crimson/core/embedded_resource.hpp"
+#include "crimson/types/any_value.hpp"
 
 namespace crimson
 {
@@ -86,9 +85,10 @@ namespace crimson
     // One thing an import made, held until the import succeeds and the manager puts it in its type's store
     struct SubOutput
     {
-        AssetType Type;
         std::string Name; // empty for the main asset
-        entt::any Value;
+        AnyValue Value;
+
+        [[nodiscard]] const TypeInfo* Type() const { return Value.Type(); }
     };
 
     // What an importer makes of its source: one main asset, and any number of sub-assets by name, of the types it declared
@@ -98,13 +98,13 @@ namespace crimson
         template <typename T>
         void Main(T asset)
         {
-            m_main = SubOutput{ .Type = AssetType::Of<T>(), .Value = entt::any(std::in_place_type<T>, std::move(asset)) };
+            m_main = SubOutput{ .Value = AnyValue::Of(std::move(asset)) };
         }
 
         template <typename T>
         void Sub(std::string name, T asset)
         {
-            m_subs.emplace_back(SubOutput{ .Type = AssetType::Of<T>(), .Name = std::move(name), .Value = entt::any(std::in_place_type<T>, std::move(asset)) });
+            m_subs.emplace_back(SubOutput{ .Name = std::move(name), .Value = AnyValue::Of(std::move(asset)) });
         }
 
         [[nodiscard]] std::optional<SubOutput>& GetMain() { return m_main; }

@@ -13,12 +13,12 @@
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_builder.hpp"
 
-#include "binary_io.hpp"
-#include "imported_materials.hpp"
+#include "crimson/assets/import/binary_io.hpp"
+#include "crimson/assets/import/imported_materials.hpp"
 #include "mtl_materials.hpp"
-#include "mesh_building.hpp"
-#include "mesh_tangents.hpp"
-#include "native_types.hpp"
+#include "crimson/assets/import/mesh_building.hpp"
+#include "crimson/assets/import/mesh_tangents.hpp"
+#include "crimson/assets/asset_builder.hpp"
 
 namespace crimson
 {
@@ -207,15 +207,16 @@ namespace crimson
         return true;
     }
 
-    void RegisterMeshTypes(TypeRegistry& types)
+    void TypeDescription<Mesh>::Describe(TypeBuilder<Mesh>& type)
     {
-        types.Register<Mesh>("Mesh", "Mesh")
-            .Asset()
+        type.Facet<AssetBuilder<Mesh>>()
             .Icon("box")
             .Color({ 0.38f, 0.54f, 0.68f });
+    }
 
-        types.Register<ObjImporter>("ObjImporter", "OBJ Importer")
-            .Importer({ ".obj" })
+    void TypeDescription<ObjImporter>::Describe(TypeBuilder<ObjImporter>& type)
+    {
+        type.Facet<ImporterBuilder<ObjImporter>>(std::vector<std::string>{ ".obj" })
             .Produces<Mesh>()
             .Field("flipV", "Flip V", &ObjImporter::FlipV)
             .SubAssets<Material>("materials", "Materials", &ObjImporter::Materials);

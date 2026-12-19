@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include <crimson/scene/native_types.hpp>
 #include <crimson/assets/asset_database.hpp>
 #include <crimson/assets/meta_file.hpp>
 #include <crimson/assets/material.hpp>
@@ -69,7 +70,13 @@ TEST_CASE("A scan registers the files of the registered types, each with a meta"
     CHECK_FALSE(database.FindId("notes.txt"));
 
     // An id of another type finds nothing
-    CHECK_FALSE(database.As<Texture>(material));
+    CHECK_FALSE(database.TryAs<Texture>(material));
+    CHECK(database.TryAs<Material>(material));
+
+    // As is for an id that is known to be of the type, so it gives none for what is no asset, and not for another type's
+    CHECK_FALSE(database.As<Texture>(AssetID{}));
+    CHECK_FALSE(database.As<Texture>(AssetID::Generate()));
+    CHECK_FALSE(database.TryAs<Texture>(AssetID::Generate()));
 
     SECTION("A second database on the folder finds the same ids")
     {
@@ -134,11 +141,11 @@ TEST_CASE("An asset whose file is gone is known until it is removed, then missin
     REQUIRE(database.IsMissing(id));
     REQUIRE(database.GetMissing(id));
     CHECK(database.GetMissing(id)->Path == "a.mat");
-    CHECK(database.GetMissing(id)->Type.Is<Material>());
+    CHECK(database.GetMissing(id)->Type == &TypeOf<Material>());
 
     // It stays typed while it is away, for a material to keep it
-    CHECK(database.As<Material>(id));
-    CHECK_FALSE(database.As<Texture>(id));
+    CHECK(database.TryAs<Material>(id));
+    CHECK_FALSE(database.TryAs<Texture>(id));
 
     SECTION("It is known again, with the same id, once its file and meta are back")
     {
@@ -190,7 +197,7 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
     const AssetInfo* info = database.GetInfo(id);
     REQUIRE(info);
     CHECK(info->ReadOnly);
-    CHECK(info->Type.Is<Material>());
+    CHECK(info->Type == &TypeOf<Material>());
     CHECK(database.GetFilePath(id).empty());
 
     CHECK(database.GetEmbedded(id));
@@ -257,7 +264,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("CreateFile writes the file and its meta")
     {
-        const AssetID id = database.CreateFile("materials/new.mat", AssetType::Of<Material>(), kMaterial);
+        const AssetID id = database.CreateFile("materials/new.mat", TypeOf<Material>(), kMaterial);
 
         REQUIRE(id);
         CHECK(database.FindId("materials/new.mat") == id);
@@ -271,7 +278,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
         database.Scan();
 
         const LogCounter errors(LogLevel::Error, "");
-        const AssetType material = AssetType::Of<Material>();
+        const TypeInfo& material = TypeOf<Material>();
 
         CHECK_FALSE(database.CanCreate("engine/new.mat", material));
         CHECK_FALSE(database.CanCreate("../outside.mat", material));
@@ -287,7 +294,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("Rename moves the file and its meta, and keeps its extension")
     {
-        const AssetID id = database.CreateFile("a.mat", AssetType::Of<Material>(), kMaterial);
+        const AssetID id = database.CreateFile("a.mat", TypeOf<Material>(), kMaterial);
         REQUIRE(id);
 
         {
@@ -309,7 +316,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("DeleteFile removes the file and its meta, and the asset stays known until Remove")
     {
-        const AssetID id = database.CreateFile("a.mat", AssetType::Of<Material>(), kMaterial);
+        const AssetID id = database.CreateFile("a.mat", TypeOf<Material>(), kMaterial);
         REQUIRE(id);
 
         REQUIRE(database.DeleteFile(id));
@@ -327,7 +334,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
 
     SECTION("WriteFile and SetSettings write what they are given")
     {
-        const AssetID id = database.CreateFile("a.png", AssetType::Of<Texture>(), kImage);
+        const AssetID id = database.CreateFile("a.png", TypeOf<Texture>(), kImage);
         REQUIRE(id);
 
         CHECK(database.WriteFile(id, "changed"));
@@ -336,7 +343,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
         CHECK(database.SetSettings(id, nlohmann::json{ { "srgb", false } }));
         CHECK_FALSE(database.GetInfo(id)->Settings.value("srgb", true));
 
-        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), AssetType::Of<Texture>(), Types());
+        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), TypeOf<Texture>(), Types());
         REQUIRE(meta);
         CHECK(meta->Id == id);
         CHECK_FALSE(meta->Settings.value("srgb", true));
@@ -358,12 +365,12 @@ TEST_CASE("The version changes when what exists does, and not on a lookup", "[as
 
     const AssetID id = database.FindId("a.mat");
     (void)database.GetInfo(id);
-    (void)database.List(AssetType::Of<Material>());
+    (void)database.List(TypeOf<Material>());
     (void)database.ListAll();
     (void)database.As<Material>(id);
     CHECK(database.Version() == version);
 
-    const AssetID created = database.CreateFile("b.mat", AssetType::Of<Material>(), kMaterial);
+    const AssetID created = database.CreateFile("b.mat", TypeOf<Material>(), kMaterial);
     REQUIRE(created);
     CHECK(database.Version() != version);
     version = database.Version();

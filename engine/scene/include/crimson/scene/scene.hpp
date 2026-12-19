@@ -13,6 +13,7 @@
 #include "crimson/scene/entity_id.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "crimson/scene/tone_mapper.hpp"
+#include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
@@ -104,10 +105,19 @@ namespace crimson
         [[nodiscard]] SceneEntities& Entities() { return m_entities; }
         [[nodiscard]] const SceneEntities& Entities() const { return m_entities; }
     private:
-        friend void RegisterSceneTypes(TypeRegistry& types);
+        friend struct TypeDescription<Scene>;
 
         void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
     private:
         SceneEntities m_entities;
+    };
+
+    template <>
+    struct TypeDescription<Scene>
+    {
+        static constexpr std::string_view kId = "Scene";
+        static constexpr std::string_view kName = "Scene";
+
+        static void Describe(TypeBuilder<Scene>& type);
     };
 }

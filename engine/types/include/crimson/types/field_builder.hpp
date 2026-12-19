@@ -1,4 +1,5 @@
 #pragma once
+#include <concepts>
 #include <functional>
 #include <optional>
 #include <string>
@@ -6,8 +7,6 @@
 #include <utility>
 #include <vector>
 
-#include "crimson/assets/asset_references.hpp"
-#include "crimson/types/field_info.hpp"
 #include "crimson/types/field_traits.hpp"
 
 namespace crimson
@@ -16,37 +15,40 @@ namespace crimson
     template <typename T>
     struct FieldOptions
     {
-        // Whether it means anything with the owner's other values, like a light's range with a directional one
+        // Whether it means anything with the target's other values, like a light's range with a directional one
         std::function<bool(const T&)> VisibleIf;
 
         // Shown after its row in the Inspector
         std::string Tooltip;
     };
 
-    // Describes the fields of a struct, a call for each one. The member's type picks everything about the field, through
-    // FieldTraits, and its hints are the ones that type takes. A member of a type with no FieldTraits doesn't compile.
-    // Every registered type declares its fields with it, through the builder of its facet (type_builder.hpp).
+    // Describes the fields of a struct of type T, a call for each one, and adds them to the type's. The member's type picks
+    // everything about the field, through FieldTraits, and its hints are the ones that type takes. A member of a type with
+    // no FieldTraits doesn't compile. Every described type declares its fields with it, through the builder of its facet
+    // (type_builder.hpp). S is the struct the members are in, which is T itself or one nested in it (In).
     //
     //   builder.Field("intensity", "Intensity", &LightComponent::Intensity, { .Range = std::pair(0.0f, 1000.0f) });
-    template <typename T>
+    template <typename T, typename S = T>
     class FieldBuilder
     {
     public:
-        // The fields go to the end of the list
-        explicit FieldBuilder(std::vector<FieldInfo>& fields) : m_fields(fields) {}
+        // The fields go to the end of the type's
+        explicit FieldBuilder(TypeInfo& type) requires std::same_as<S, T>
+            : m_type(type)
+            , m_access([](T& target) -> S& { return target; })
+            , m_accessConst([](const T& target) -> const S& { return target; })
+        {
+        }
 
         template <typename V>
-        FieldBuilder& Field(std::string key, std::string label, V T::* member, HintsFor<T, V> hints = {}, FieldOptions<T> options = {})
+        FieldBuilder& Field(std::string key, std::string label, V S::* member, HintsFor<T, V> hints = {}, FieldOptions<T> options = {})
         {
-            FieldInfo info = Describe<V>(
+            Add<V>(
                 std::move(key), std::move(label),
-                [member](auto& owner) -> auto& { return owner.*member; },
+                [access = m_access, member](T& target) -> V& { return access(target).*member; },
+                [access = m_accessConst, member](const T& target) -> const V& { return access(target).*member; },
                 [] { return T{}; },
-                hints, std::move(options));
-
-            DescribeDrop(info, member, hints);
-
-            m_fields.push_back(std::move(info));
+                std::move(hints), std::move(options));
             return *this;
         }
 
@@ -55,137 +57,104 @@ namespace crimson
         template <typename V, typename Access, typename Defaults>
         FieldBuilder& FieldAt(std::string key, std::string label, Access access, Defaults defaults, HintsFor<T, V> hints = {}, FieldOptions<T> options = {})
         {
-            m_fields.push_back(Describe<V>(std::move(key), std::move(label), std::move(access), std::move(defaults), hints, std::move(options)));
+            Add<V>(
+                std::move(key), std::move(label),
+                [outer = m_access, access](T& target) -> V& { return access(outer(target)); },
+                [outer = m_accessConst, access](const T& target) -> const V& { return access(outer(target)); },
+                std::move(defaults), std::move(hints), std::move(options));
             return *this;
         }
 
         // The fields of a member struct, declared with a builder of its own, as fields of this one. Their keys are still
         // the ones they are given, and a dot in one is how files nest it, like "environment.ambient".
-        template <typename S, typename Declare>
-        FieldBuilder& In(S T::* member, Declare&& declare)
+        template <typename N, typename Declare>
+        FieldBuilder& In(N S::* member, Declare&& declare)
         {
-            std::vector<FieldInfo> inner;
-            FieldBuilder<S> builder(inner);
-            declare(builder);
+            FieldBuilder<T, N> inner(
+                m_type,
+                [access = m_access, member](T& target) -> N& { return access(target).*member; },
+                [access = m_accessConst, member](const T& target) -> const N& { return access(target).*member; });
 
-            const auto within = [member](const void* owner) -> const void* { return &(static_cast<const T*>(owner)->*member); };
-            const auto withinMutable = [member](void* owner) -> void* { return &(static_cast<T*>(owner)->*member); };
-
-            for (FieldInfo& info : inner)
-            {
-                if (info.Visible)
-                    info.Visible = [visible = std::move(info.Visible), within](const void* owner) { return visible(within(owner)); };
-
-                info.Read = [read = std::move(info.Read), withinMutable](const nlohmann::ordered_json& j, void* owner, const FieldReadContext& context) { return read(j, withinMutable(owner), context); };
-                info.Write = [write = std::move(info.Write), within](const void* owner, const DocumentContext& context) { return write(within(owner), context); };
-                info.ForEachReference = [each = std::move(info.ForEachReference), within](const void* owner, const DocumentContext& context, const std::function<void(AssetID)>& visit) { each(within(owner), context, visit); };
-                info.RetargetEntities = [retarget = std::move(info.RetargetEntities), withinMutable](void* owner, const TypeRegistry& types, const EntityRetarget& to) { return retarget(withinMutable(owner), types, to); };
-                info.Draw = [draw = std::move(info.Draw), withinMutable](void* owner, const FieldWidgets& widgets) { return draw(withinMutable(owner), widgets); };
-
-                if (info.Drop)
-                    info.Drop->Assign = [assign = std::move(info.Drop->Assign), withinMutable](void* owner, AssetID asset, const AssetManager& assets) { return assign(withinMutable(owner), asset, assets); };
-
-                m_fields.push_back(std::move(info));
-            }
-
+            declare(inner);
             return *this;
         }
     private:
-        template <typename V, typename Access, typename Defaults>
-        static FieldInfo Describe(std::string key, std::string label, Access access, Defaults defaults, HintsFor<T, V> hints, FieldOptions<T> options)
+        template <typename, typename>
+        friend class FieldBuilder;
+
+        FieldBuilder(TypeInfo& type, std::function<S&(T&)> access, std::function<const S&(const T&)> accessConst)
+            : m_type(type), m_access(std::move(access)), m_accessConst(std::move(accessConst))
         {
+        }
+
+        template <typename V, typename Defaults>
+        void Add(std::string key, std::string label, std::function<V&(T&)> access, std::function<const V&(const T&)> accessConst, Defaults defaults, HintsFor<T, V> hints, FieldOptions<T> options)
+        {
+            // The closures check that what they are given is of the type that owns the field, which is T's, or a script type's
+            const TypeInfo* owner = &m_type;
+
             FieldInfo info;
             info.Key = std::move(key);
             info.Label = label;
             info.Tooltip = std::move(options.Tooltip);
+            info.Owner = owner;
 
             if (options.VisibleIf)
-                info.Visible = [visible = std::move(options.VisibleIf)](const void* owner) { return visible(*static_cast<const T*>(owner)); };
-
-            info.Read = [access](const nlohmann::ordered_json& j, void* owner, const FieldReadContext& context)
             {
-                return FieldTraits<V>::Read(j, access(*static_cast<T*>(owner)), context);
+                info.Visible = [owner, visible = std::move(options.VisibleIf)](ConstAnyPtr target)
+                {
+                    const T* object = static_cast<const T*>(detail::ErasedAccess::Data(target, *owner));
+                    return object && visible(*object);
+                };
+            }
+
+            info.Read = [owner, access](const nlohmann::ordered_json& j, MutAnyPtr target, const FieldReadContext& context)
+            {
+                T* object = static_cast<T*>(detail::ErasedAccess::Data(target, *owner));
+                return object && FieldTraits<V>::Read(j, access(*object), context);
             };
 
-            info.Write = [access](const void* owner, const DocumentContext& context)
+            info.Write = [owner, accessConst](ConstAnyPtr target, ConstAnyPtr document) -> std::optional<nlohmann::ordered_json>
             {
-                return FieldTraits<V>::Write(access(*static_cast<const T*>(owner)), context);
-            };
+                const T* object = static_cast<const T*>(detail::ErasedAccess::Data(target, *owner));
+                if (!object)
+                    return std::nullopt;
 
-            info.WalkReferences = [](nlohmann::ordered_json& value, const DocumentContext& context, const RefVisitor& visit)
-            {
-                return FieldTraits<V>::WalkReferences(value, context, visit, std::string_view());
-            };
-
-            info.FillIds = [](nlohmann::ordered_json& value) { return FieldTraits<V>::FillIds(value); };
-
-            info.ForEachReference = [access](const void* owner, const DocumentContext& context, const std::function<void(AssetID)>& visit)
-            {
-                FieldTraits<V>::ForEachReference(access(*static_cast<const T*>(owner)), context, visit);
-            };
-
-            info.RetargetEntities = [access](void* owner, const TypeRegistry& types, const EntityRetarget& retarget)
-            {
-                return FieldTraits<V>::RetargetEntities(access(*static_cast<T*>(owner)), types, retarget);
+                return FieldTraits<V>::Write(accessConst(*object), document);
             };
 
             // The reset value is the member of a struct made with its defaults, which only a field that is drawn needs, so
             // a value doesn't have to be copyable
-            info.Draw = [access, defaults = std::move(defaults), label = std::move(label), hints = std::move(hints)](void* owner, const FieldWidgets& widgets)
+            info.Draw = [owner, access, accessConst, defaults = std::move(defaults), label = std::move(label), hints](MutAnyPtr target, const FieldWidgets& widgets)
             {
-                T& object = *static_cast<T*>(owner);
+                T* object = static_cast<T*>(detail::ErasedAccess::Data(target, *owner));
+                if (!object)
+                    return false;
+
                 const T reset = defaults();
-                return FieldTraits<V>::template Draw<T>(label, access(object), hints, object, access(reset), widgets);
+                return FieldTraits<V>::template Draw<T>(label, access(*object), hints, *object, accessConst(reset), widgets);
             };
 
-            return info;
-        }
-
-        // What dropping an asset on the field does, for the fields that hold one or a list of them: an overload for each
-        // of those member types, and none for any other
-        template <typename A>
-        static void DescribeDrop(FieldInfo& info, TypedAssetID<A> T::* member, const AssetHints& hints)
-        {
-            info.Drop = AssetDrop{
-                .Type = AssetType::Of<A>(),
-                .SpawnsFrom = hints.SpawnsFrom,
-                .DropTarget = hints.DropTarget,
-                .Assign = [member](void* owner, AssetID asset, const AssetManager& assets)
+            if constexpr (std::equality_comparable<V>)
+            {
+                info.Equal = [owner, accessConst](ConstAnyPtr a, ConstAnyPtr b)
                 {
-                    static_cast<T*>(owner)->*member = DatabaseOf(assets).template As<A>(asset);
-                    return true;
-                } };
+                    const T* x = static_cast<const T*>(detail::ErasedAccess::Data(a, *owner));
+                    const T* y = static_cast<const T*>(detail::ErasedAccess::Data(b, *owner));
+                    return x && y && accessConst(*x) == accessConst(*y);
+                };
+            }
+
+            if constexpr (AttachesToField<V, T>)
+                FieldTraits<V>::template Attach<T>(info, FieldPath<T, V>(m_type, access, accessConst), hints);
+
+            m_type.Fields.push_back(std::move(info));
         }
 
-        template <typename A>
-        static void DescribeDrop(FieldInfo& info, std::vector<TypedAssetID<A>> T::* member, const ListHints<T, AssetHints, TypedAssetID<A>>& hints)
-        {
-            info.Drop = AssetDrop{
-                .Type = AssetType::Of<A>(),
-                .SpawnsFrom = hints.Element.SpawnsFrom,
-                .DropTarget = hints.Element.DropTarget,
-                .Assign = [member, entries = hints.Entries](void* owner, AssetID asset, const AssetManager& assets)
-                {
-                    T& object = *static_cast<T*>(owner);
-                    std::vector<TypedAssetID<A>>& ids = object.*member;
-
-                    // A list without entries has nowhere to put it, like a mesh renderer without its mesh's slots. The ones a
-                    // list has entries for are made, as the first may be the only one chosen.
-                    const size_t count = entries ? entries(object, assets).size() : ids.size();
-                    if (count == 0)
-                        return false;
-
-                    if (ids.size() < count)
-                        ids.resize(count);
-
-                    ids.front() = DatabaseOf(assets).template As<A>(asset);
-                    return true;
-                } };
-        }
-
-        template <typename M, typename H>
-        static void DescribeDrop(FieldInfo&, M T::*, const H&) {}
-
-        std::vector<FieldInfo>& m_fields;
+        TypeInfo& m_type;
+        std::function<S&(T&)> m_access;
+        std::function<const S&(const T&)> m_accessConst;
     };
 }
+
+#include "crimson/types/type_builder.hpp"

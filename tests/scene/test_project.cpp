@@ -424,7 +424,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         CHECK(settings.MainScene != level);
         CHECK(assets.Database().IsMissing(settings.MainScene));
         REQUIRE(assets.Database().GetMissing(settings.MainScene));
-        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == AssetType::Of<Scene>());
+        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == &TypeOf<Scene>());
         CHECK(warnings.Count() == 1);
 
         // Said once, not each time the assets change

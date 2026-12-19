@@ -50,7 +50,7 @@ namespace crimson
                     return;
 
                 const Entity copy = CopyEntity(source, from, Target.Entities(), parent, Assets.Types(), false);
-                copy.GetRegistry().emplace<InstancedComponent>(copy.GetHandle()); // empty, so AddComponent has no reference to give
+                copy.GetRegistry().emplace<InstancedComponent>(copy.GetRaw()); // empty, so AddComponent has no reference to give
 
                 if (const auto* nested = copy.TryGetComponent<SceneInstanceComponent>())
                     Expand(copy, nested->Scene);
@@ -92,7 +92,7 @@ namespace crimson
     Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const TypeRegistry&, const AssetManager& assets, SceneID owner)
     {
         const AssetInfo* info = assets.Database().GetInfo(source);
-        if (!info || !info->Type.Is<Scene>())
+        if (!info || info->Type != &TypeOf<Scene>())
             return {};
 
         if (owner && SceneUses(source, owner, assets))

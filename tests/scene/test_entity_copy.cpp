@@ -1,7 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <iterator>
+#include <optional>
 
+#include <nlohmann/json.hpp>
+
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/types/type_builder.hpp>
@@ -34,20 +41,39 @@ namespace
             return lamp;
         }
 
+        // The health component's max of an entity, as the file would have it
+        int32_t Max(const TypeInfo& health, Entity entity) const
+        {
+            const DocumentContext context = Assets.Context();
+            const std::optional<nlohmann::ordered_json> written = health.FindField("max")->Write(ComponentOf(health)->Find(entity.GetRegistry(), entity.GetRaw()), &context);
+            REQUIRE(written);
+            return written->get<int32_t>();
+        }
+
+        void SetMax(const TypeInfo& health, Entity entity, int32_t value) const
+        {
+            const DocumentContext context = Assets.Context();
+            ComponentOf(health)->Patch(entity, [&](MutAnyPtr component)
+            {
+                health.FindField("max")->Read(value, component, FieldReadContext{ &context, "test", "max" });
+                return true;
+            });
+        }
+
         Entity Child(Scene& scene, Entity parent, size_t index) { return scene.GetEntity(parent.GetComponent<RelationshipComponent>().Children.at(index)); }
     };
 }
 
 TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and children when asked", "[entity copy]")
 {
-    const TypeRegistration* health = Runtime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
     REQUIRE(health);
 
-    health->Component->Add(Lamp);
-    std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(Lamp))->Values[0]) = 9;
+    ComponentOf(*health)->Add(Lamp);
+    SetMax(*health, Lamp, 9);
 
     Lamp.GetComponent<NameComponent>().Active = false;
-    Lamp.GetRegistry().emplace<UnknownComponents>(Lamp.GetHandle(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
+    Lamp.GetRegistry().emplace<UnknownComponents>(Lamp.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
 
     const Entity bulb = Source.CreateEntity("Bulb", Lamp);
     bulb.AddComponent<CameraComponent>();
@@ -61,7 +87,7 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
         CHECK_FALSE(copy.GetComponent<NameComponent>().Active);
         CHECK(copy.GetComponent<LightComponent>() == Lamp.GetComponent<LightComponent>());
         CHECK(copy.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-        CHECK(std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(copy))->Values[0]) == 9);
+        CHECK(Max(*health, copy) == 9);
         CHECK(copy.GetComponent<UnknownComponents>().Components == Lamp.GetComponent<UnknownComponents>().Components);
         CHECK(copy.GetComponent<RelationshipComponent>().Children.empty());
 
@@ -73,7 +99,7 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
         const Entity parent = Target.CreateEntity("Parent");
         const Entity copy = CopyEntity(Lamp, Target.Entities(), parent, Components, true);
 
-        CHECK(copy.GetComponent<RelationshipComponent>().Parent == parent.GetHandle());
+        CHECK(copy.GetComponent<RelationshipComponent>().Parent == parent.GetRaw());
         REQUIRE(copy.GetComponent<RelationshipComponent>().Children.size() == 1);
 
         const Entity copiedBulb = Child(Target, copy, 0);
@@ -84,13 +110,13 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
 
 TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pools to them", "[entity copy]")
 {
-    REQUIRE(Runtime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 3 }).Type());
+    REQUIRE(RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type());
 
     const Scene& source = Source;
     const auto pools = [&] { return std::ranges::distance(source.GetRegistry().storage()); };
     const auto before = pools();
 
-    const Entity copy = CopyEntity(source.Entities(), Lamp.GetHandle(), Target.Entities(), {}, Components, true);
+    const Entity copy = CopyEntity(source.Entities(), Lamp.GetRaw(), Target.Entities(), {}, Components, true);
 
     CHECK(copy.GetComponent<LightComponent>() == Lamp.GetComponent<LightComponent>());
     CHECK(pools() == before);
@@ -163,7 +189,7 @@ TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by wha
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
         copy.RemoveComponent<CameraComponent>();
 
-        copy.GetRegistry().emplace<UnknownComponents>(copy.GetHandle());
+        copy.GetRegistry().emplace<UnknownComponents>(copy.GetRaw());
         copy.GetComponent<UnknownComponents>().Components.push_back({ "x", "{}" });
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
     }

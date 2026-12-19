@@ -16,6 +16,8 @@ add_executable(crimson_tests
 
     backends/test_shaders.cpp
 
+    types/test_any_ptr.cpp
+    types/test_any_value.cpp
     types/test_field_traits.cpp
     types/test_type_registry.cpp
     types/test_types.cpp
@@ -75,8 +77,7 @@ add_executable(crimson_tests
 target_include_directories(crimson_tests PRIVATE .)
 
 # The private headers of the library a test belongs to, which it includes by their path in src/
-# - the assets': engine_renames.hpp, mesh_tangents.hpp and shader_cache_format.hpp, for test_asset_manager.cpp,
-#   test_mesh_tangents.cpp and test_shader_cache.cpp
+# - the assets': engine_renames.hpp and shader_cache_format.hpp, for test_asset_manager.cpp and test_shader_cache.cpp
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/assets/src)
 # - the backends': opengl/spirv_to_glsl.hpp, for test_shaders.cpp, as GLSL translation runs without a GPU
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/backends/src)

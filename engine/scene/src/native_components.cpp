@@ -2,9 +2,9 @@
 #include <string>
 
 #include "crimson/assets/asset_manager.hpp"
+#include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/components.hpp"
 #include "crimson/types/type_builder.hpp"
-
-#include "native_types.hpp"
 
 namespace crimson
 {
@@ -15,9 +15,15 @@ namespace crimson
 
         // One entry per slot of the renderer's mesh, named after the slot, whose empty entry draws the default material.
         // Without a mesh, one per entry it holds.
-        std::vector<ListEntry<MaterialID>> MaterialSlots(const MeshRendererComponent& renderer, const AssetManager& assets)
+        std::vector<ListEntry<MaterialID>> MaterialSlots(const MeshRendererComponent& renderer, ConstAnyPtr context)
         {
             std::vector<ListEntry<MaterialID>> entries;
+
+            const AssetManager* manager = context.TryAs<AssetManager>();
+            if (!manager)
+                return entries;
+
+            const AssetManager& assets = *manager;
 
             if (const Mesh* mesh = assets.Find(renderer.MeshAsset))
             {
@@ -53,7 +59,7 @@ namespace crimson
                 // What the model hands out for the slot: its sub-asset, or what its row says, which is none for an empty one
                 const AssetID output = assets.Database().Output(owner, mesh->MaterialSlots[slot]);
                 if (assets.Database().GetInfo(output))
-                    renderer.MaterialAssets[slot] = assets.Database().As<Material>(output);
+                    renderer.MaterialAssets[slot] = assets.Database().TryAs<Material>(output).value_or(MaterialID{});
             }
         }
 
@@ -74,21 +80,22 @@ namespace crimson
         };
     }
 
-    void RegisterNativeComponents(TypeRegistry& types)
+    void TypeDescription<TransformComponent>::Describe(TypeBuilder<TransformComponent>& type)
     {
-        types.Register<TransformComponent>("transform", "Transform")
-            .Component()
+        type.Facet<ComponentBuilder<TransformComponent>>()
             .PartOfNode()
             .Icon("move-3d")
             .Field("position", "Position", &TransformComponent::Position, { .Speed = 0.05f })
             .Field("rotation", "Rotation", &TransformComponent::RotationDegrees, { .Speed = 0.5f })
             .Field("scale", "Scale", &TransformComponent::Scale, { .Uniform = true });
+    }
 
+    void TypeDescription<LightComponent>::Describe(TypeBuilder<LightComponent>& type)
+    {
         const auto hasRange = [](const LightComponent& light) { return light.Type != LightType::Directional; };
         const auto isSpot = [](const LightComponent& light) { return light.Type == LightType::Spot; };
 
-        types.Register<LightComponent>("light", "Light")
-            .Component()
+        type.Facet<ComponentBuilder<LightComponent>>()
             .Icon([](const LightComponent& light) -> std::string_view
             {
                 switch (light.Type)
@@ -111,12 +118,14 @@ namespace crimson
             .Preset("Light", "Directional", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Directional; })
             .Preset("Light", "Point", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Point; })
             .Preset("Light", "Spot", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Spot; });
+    }
 
+    void TypeDescription<CameraComponent>::Describe(TypeBuilder<CameraComponent>& type)
+    {
         const auto isPerspective = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Perspective; };
         const auto isOrthographic = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Orthographic; };
 
-        types.Register<CameraComponent>("camera", "Camera")
-            .Component()
+        type.Facet<ComponentBuilder<CameraComponent>>()
             .Icon("video")
             .Field("projection", "Projection", &CameraComponent::Projection)
             .Field("fov", "Field of View", &CameraComponent::FieldOfViewDegrees, { .Range = std::pair(1.0f, 179.0f), .Speed = 0.25f }, { .VisibleIf = isPerspective })
@@ -125,8 +134,11 @@ namespace crimson
             .Field("far", "Far Clip", &CameraComponent::FarClip, { .Range = std::pair(0.01f, 100000.0f), .Speed = 1.0f })
             .Constrain([](CameraComponent& camera) { camera.FarClip = std::max(camera.FarClip, camera.NearClip + kMinClipGap); })
             .Preset("Camera", "Camera", [](CameraComponent&, const AssetDatabase&) {});
+    }
 
-        auto meshRenderer = types.Register<MeshRendererComponent>("meshRenderer", "Mesh Renderer").Component();
+    void TypeDescription<MeshRendererComponent>::Describe(TypeBuilder<MeshRendererComponent>& type)
+    {
+        auto meshRenderer = type.Facet<ComponentBuilder<MeshRendererComponent>>();
         meshRenderer.Icon("box")
             .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset, { .SpawnsFrom = true })
             .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets, { .Element = { .DropTarget = true }, .Entries = MaterialSlots })

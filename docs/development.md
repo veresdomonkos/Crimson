@@ -73,6 +73,7 @@ Tests use [Catch2](https://github.com/catchorg/Catch2). **A run fails on any log
 This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `renderer`, `backends`, `types`, `assets`, `scene`, `editor_ui` and `editor`), and a test may include its own library's private headers through a directory set on the test target. It covers everything above the graphics APIs:
 
 - **Scene:** hierarchy, transforms and raycasts.
+- **Types:** `TypeOf` and the registry (listing, retiring and reviving a type), the checked pointers (`ConstAnyPtr`, `MutAnyPtr` and `AnyValue`: a wrong type, a copy that can't be made, const never becoming mutable), fields and their facets, and components made from data.
 - **Assets and projects:** scanning, metas, loading and its failures, shader reloading, and the built-in meshes, using real files in a temporary folder (`tests/support/temp_folder.hpp`).
 - **glTF models:** `.glb` and `.gltf` files generated in memory (`tests/support/gltf_files.hpp`), so no model is kept in the repository: the scene, the meshes, materials and textures they make and their names, the ids of the entities, the files they refuse, and the cache.
 - **Shaders:** every engine shader goes through what the backends do before reaching the GPU: HLSL to SPIR-V, reflection, and translation to GLSL.

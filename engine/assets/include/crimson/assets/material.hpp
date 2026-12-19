@@ -15,6 +15,7 @@
 #include "crimson/types/field_traits.hpp"
 #include "crimson/assets/texture.hpp"
 #include "crimson/renderer/material_settings.hpp"
+#include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
@@ -46,11 +47,7 @@ namespace crimson
         using Hints = NoHints;
 
         static bool Read(const nlohmann::ordered_json& j, MaterialPropertyValue& value, const FieldReadContext& context);
-        static std::optional<nlohmann::ordered_json> Write(const MaterialPropertyValue& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const MaterialPropertyValue&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(MaterialPropertyValue&, const TypeRegistry&, const EntityRetarget&) { return false; }
+        static std::optional<nlohmann::ordered_json> Write(const MaterialPropertyValue& value, ConstAnyPtr);
 
         // The Inspector draws a material's properties from its shader, which knows what each one is
         template <typename T>
@@ -92,4 +89,13 @@ namespace crimson
         // What a missing material, or one that fails to import, draws: an unlit magenta one, to be seen
         [[nodiscard]] MaterialID Missing(const AssetDatabase& assets);
     }
+
+    template <>
+    struct TypeDescription<Material>
+    {
+        static constexpr std::string_view kId = "Material";
+        static constexpr std::string_view kName = "Material";
+
+        static void Describe(TypeBuilder<Material>& type);
+    };
 }

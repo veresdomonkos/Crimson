@@ -27,7 +27,7 @@ namespace crimson::editor
         InspectorView(EditorContext& editor, AssetID asset);
 
         // A component the entity has
-        InspectorView(EditorContext& editor, const TypeRegistration& type, Entity entity);
+        InspectorView(EditorContext& editor, const TypeInfo& type, Entity entity);
 
         InspectorView(const InspectorView&) = delete;
         InspectorView& operator=(const InspectorView&) = delete;
@@ -38,7 +38,7 @@ namespace crimson::editor
         void Leave();
 
         [[nodiscard]] bool IsFor(AssetID asset) const { return m_asset && m_asset == asset; }
-        [[nodiscard]] bool IsFor(const TypeRegistration& type, Entity entity) const { return m_type == &type && m_entity == entity; }
+        [[nodiscard]] bool IsFor(const TypeInfo& type, Entity entity) const { return m_type == &type && m_entity == entity; }
 
         // The titles of the sections drawn last, in order
         [[nodiscard]] const std::vector<std::string>& SectionTitles() const { return m_titles; }
@@ -47,21 +47,21 @@ namespace crimson::editor
         void DrawComponent();
 
         // Copy and paste of the component's values, in its context menu
-        void DrawValuesMenu(const TypeRegistration& type);
+        void DrawValuesMenu(const TypeInfo& type);
 
         // The fields of the object that are visible, in a table of rows. Returns whether any changed, which the addons are told
         // of and, for a component, the type's hooks run for.
-        bool DrawFields(InspectorDraw& draw, const TypeRegistration& type, void* object, bool isComponent);
+        bool DrawFields(InspectorDraw& draw, bool isComponent);
 
         void DrawSections(const SectionList& sections, const InspectorDraw& draw);
-        void DrawImportSettings(const AssetInfo& info, const StoredRef& stored, bool readOnly);
+        void DrawImportSettings(const AssetInfo& info, ConstAnyPtr stored, bool readOnly);
 
         // Makes what changed an edit of the asset, and loads what it refers to now
-        void ApplyChanges(AssetID asset, const void* object);
+        void ApplyChanges(AssetID asset, ConstAnyPtr object);
 
         EditorContext& m_editor;
         AssetID m_asset;
-        const TypeRegistration* m_type = nullptr; // of the component
+        const TypeInfo* m_type = nullptr; // of the component
         Entity m_entity;
 
         std::vector<std::unique_ptr<InspectorAddon>> m_addons;

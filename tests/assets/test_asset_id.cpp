@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <crimson/scene/native_types.hpp>
 #include <crimson/assets/asset_id.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/meta_file.hpp>
@@ -102,12 +103,12 @@ TEST_CASE("A new id survives a save and load", "[asset id]")
     info.Path = "a.obj";
     TypeRegistry types;
     RegisterNativeTypes(types);
-    info.Type = AssetType::Of<Mesh>();
+    info.Type = &TypeOf<Mesh>();
 
-    REQUIRE(meta::Write(file, info, types));
+    REQUIRE(meta::Write(file, info));
 
     // The type its importer makes is the file's type
-    const auto loaded = meta::Read(file, AssetType::Of<Mesh>(), types);
+    const auto loaded = meta::Read(file, TypeOf<Mesh>(), types);
     REQUIRE(loaded);
     CHECK(loaded->Id == info.Id);
 }

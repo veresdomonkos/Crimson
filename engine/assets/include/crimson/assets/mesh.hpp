@@ -5,8 +5,9 @@
 
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/material.hpp"
-#include "crimson/types/field_traits.hpp"
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/renderer/mesh.hpp"
+#include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
@@ -38,5 +39,23 @@ namespace crimson
         bool Import(ImportSource& source, ImportOutputs& outputs) const;
 
         bool operator==(const ObjImporter&) const = default;
+    };
+
+    template <>
+    struct TypeDescription<Mesh>
+    {
+        static constexpr std::string_view kId = "Mesh";
+        static constexpr std::string_view kName = "Mesh";
+
+        static void Describe(TypeBuilder<Mesh>& type);
+    };
+
+    template <>
+    struct TypeDescription<ObjImporter>
+    {
+        static constexpr std::string_view kId = "ObjImporter";
+        static constexpr std::string_view kName = "OBJ Importer";
+
+        static void Describe(TypeBuilder<ObjImporter>& type);
     };
 }

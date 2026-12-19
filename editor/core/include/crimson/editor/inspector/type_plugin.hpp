@@ -18,14 +18,15 @@
 namespace crimson::editor
 {
     // What a plugin's code is given while a registered object is drawn in the Inspector: the object itself, which is the
-    // component of an entity or a copy of what an asset stores, and the type that says what it is
+    // component of an entity or a copy of what an asset stores, and the type that says what it is. The target is only
+    // there while it is drawn, as it points into what is being changed.
     struct InspectorDraw
     {
         EditorContext& Editor;
-        const TypeRegistration& Type;
+        const TypeInfo& Type;
         const AssetInfo* Asset = nullptr; // for an asset
         crimson::Entity Entity;           // for a component
-        void* Object = nullptr;
+        MutAnyPtr Target;
 
         // What is drawn can't be changed, as an engine asset's can't. Sections that edit are drawn disabled.
         bool ReadOnly = false;
@@ -79,7 +80,7 @@ namespace crimson::editor
     public:
         virtual ~TypePlugin() = default;
 
-        [[nodiscard]] virtual bool Handles(const TypeRegistration& type) const = 0;
+        [[nodiscard]] virtual bool Handles(const TypeInfo& type) const = 0;
 
         // What it adds to the view of an object of a type it handles. Null for nothing.
         [[nodiscard]] virtual std::unique_ptr<InspectorAddon> MakeAddon() const { return nullptr; }
@@ -106,21 +107,21 @@ namespace crimson::editor
         explicit TypePlugins(std::vector<std::unique_ptr<TypePlugin>> plugins) : m_plugins(std::move(plugins)) {}
 
         // The first plugin that handles the type, or null
-        [[nodiscard]] const TypePlugin* For(const TypeRegistration& type) const;
+        [[nodiscard]] const TypePlugin* For(const TypeInfo& type) const;
 
         // The addons of every plugin that handles the type
-        [[nodiscard]] std::vector<std::unique_ptr<InspectorAddon>> MakeAddons(const TypeRegistration& type) const;
+        [[nodiscard]] std::vector<std::unique_ptr<InspectorAddon>> MakeAddons(const TypeInfo& type) const;
 
         // These look the asset's type up, and do nothing for one without a plugin
         [[nodiscard]] bool HasOpen(const AssetInfo& asset, const TypeRegistry& types) const;
         [[nodiscard]] bool CanOpen(const AssetInfo& asset, EditorContext& editor) const;
         void Open(const AssetInfo& asset, EditorContext& editor) const;
         [[nodiscard]] TextureHandle Thumbnail(const AssetInfo& asset, EditorContext& editor) const;
-        [[nodiscard]] bool DropsInViewport(AssetType type, const TypeRegistry& types) const;
+        [[nodiscard]] bool DropsInViewport(const TypeInfo& type, const TypeRegistry& types) const;
         void DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const;
     private:
         std::vector<std::unique_ptr<TypePlugin>> m_plugins;
-        mutable std::unordered_map<const TypeRegistration*, const TypePlugin*> m_cache;
+        mutable std::unordered_map<const TypeInfo*, const TypePlugin*> m_cache;
     };
 
     // The editor's custom Inspector code, written in type_plugins.cpp, the one place that lists it

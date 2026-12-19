@@ -1,26 +1,36 @@
 #include "crimson/editor/asset_edits.hpp"
 
+#include <crimson/core/log.hpp>
+
 namespace crimson::editor
 {
-    void AssetEdits::AssetChange::Restore(const entt::any& state)
+    void AssetEdits::AssetChange::Restore(const AnyValue& state)
     {
-        const MutableStoredRef stored = m_assets.EditStored(m_id);
-
-        if (stored && stored.Type == &m_type)
-            m_type.Value->Assign(stored.Object, state.data());
+        m_assets.PatchStored(m_id, [&](MutAnyPtr stored)
+        {
+            if (stored.Type() == &m_type)
+                m_type.Value->Assign(stored, state.View());
+        });
     }
 
-    void AssetEdits::Set(AssetID id, const void* object)
+    void AssetEdits::Set(AssetID id, ConstAnyPtr object)
     {
-        const StoredRef current = m_assets.StoredObject(id);
+        const ConstAnyPtr current = m_assets.FindStored(id);
         const AssetInfo* info = m_assets.Database().GetInfo(id);
 
         // Only what can be copied and compared whole can be edited
-        if (!current || !current.Type->Value || !info || !CanEdit(*info))
+        if (!current || !current.Type()->Value || !info || !CanEdit(*info))
             return;
 
-        const ValueHooks& value = *current.Type->Value;
-        if (value.Equal(current.Object, object))
+        // What is set is of the asset's own type, or it would be an edit of nothing
+        if (object.Type() != current.Type())
+        {
+            LOG_ERROR("[AssetEdits] A {} was given for an asset of type {}", object.Type() ? object.Type()->Name : "value of no type", current.Type()->Name);
+            return;
+        }
+
+        const ValueHooks& value = *current.Type()->Value;
+        if (value.Equal(current, object))
             return;
 
         // Only the first state in a step counts, so a drag keeps what it started from
@@ -30,7 +40,7 @@ namespace crimson::editor
             change.After = value.Copy(object);
 
             // Set back before the step ends, which is no step
-            if (value.Equal(change.Before.data(), change.After.data()))
+            if (value.Equal(change.Before.View(), change.After.View()))
             {
                 m_pending[pending->second].reset();
                 m_pendingByAsset.erase(pending);
@@ -38,12 +48,11 @@ namespace crimson::editor
         }
         else
         {
-            m_pending.push_back(std::make_unique<AssetChange>(m_assets, id, *current.Type, value.Copy(current.Object), value.Copy(object)));
+            m_pending.push_back(std::make_unique<AssetChange>(m_assets, id, *current.Type(), value.Copy(current), value.Copy(object)));
             m_pendingByAsset.emplace(id, m_pending.size() - 1);
         }
 
-        const MutableStoredRef edited = m_assets.EditStored(id);
-        value.Assign(edited.Object, object);
+        m_assets.PatchStored(id, [&](MutAnyPtr edited) { value.Assign(edited, object); });
     }
 
     void AssetEdits::Forget(AssetID id)

@@ -10,8 +10,8 @@
 
 #include <tiny_obj_loader.h>
 
-#include "binary_io.hpp"
-#include "imported_materials.hpp"
+#include "crimson/assets/import/binary_io.hpp"
+#include "crimson/assets/import/imported_materials.hpp"
 #include "crimson/assets/material.hpp"
 
 namespace crimson

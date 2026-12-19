@@ -8,6 +8,11 @@
 #include <string>
 #include <vector>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/meta_file.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -107,15 +112,97 @@ namespace
         bool operator==(const SplitImporter&) const = default;
     };
 
+}
+
+namespace crimson
+{
+    template <>
+    struct TypeDescription<Note>
+    {
+        static constexpr std::string_view kId = "test.note";
+        static constexpr std::string_view kName = "Note";
+
+        static void Describe(TypeBuilder<Note>& type)
+        {
+            type.Facet<AssetBuilder<Note>>(std::vector<std::string>{ ".note" }).Field("text", "Text", &Note::Text);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Memo>
+    {
+        static constexpr std::string_view kId = "test.memo";
+        static constexpr std::string_view kName = "Memo";
+
+        static void Describe(TypeBuilder<Memo>& type)
+        {
+            type.Facet<AssetBuilder<Memo>>();
+        }
+    };
+
+    template <>
+    struct TypeDescription<MemoImporter>
+    {
+        static constexpr std::string_view kId = "test.memoImporter";
+        static constexpr std::string_view kName = "Memo Importer";
+
+        static void Describe(TypeBuilder<MemoImporter>& type)
+        {
+            type.Facet<ImporterBuilder<MemoImporter>>(std::vector<std::string>{ ".txtnote" }).Produces<Memo>().Field("upper", "Upper", &MemoImporter::Upper);
+        }
+    };
+
+    template <>
+    struct TypeDescription<CopyImporter>
+    {
+        static constexpr std::string_view kId = "test.copyImporter";
+        static constexpr std::string_view kName = "Copy Importer";
+
+        static void Describe(TypeBuilder<CopyImporter>& type)
+        {
+            type.Facet<ImporterBuilder<CopyImporter>>(std::vector<std::string>{ ".txtnote" }).Produces<Memo>();
+        }
+    };
+
+    template <>
+    struct TypeDescription<ChattyImporter>
+    {
+        static constexpr std::string_view kId = "test.chattyImporter";
+        static constexpr std::string_view kName = "Chatty Importer";
+
+        static void Describe(TypeBuilder<ChattyImporter>& type)
+        {
+            type.Facet<ImporterBuilder<ChattyImporter>>(std::vector<std::string>{ ".chat" }).Produces<Memo>();
+        }
+    };
+
+    template <>
+    struct TypeDescription<SplitImporter>
+    {
+        static constexpr std::string_view kId = "test.splitImporter";
+        static constexpr std::string_view kName = "Split Importer";
+
+        static void Describe(TypeBuilder<SplitImporter>& type)
+        {
+            type.Facet<ImporterBuilder<SplitImporter>>(std::vector<std::string>{ ".split" })
+                .Produces<Memo>()
+                .SubAssets<Note>("extras", "Extras", &SplitImporter::Extras)
+                .Field("mode", "Mode", &SplitImporter::Mode);
+        }
+    };
+}
+
+namespace
+{
     void RegisterNote(TypeRegistry& types)
     {
-        types.Register<Note>("Note", "Note").Asset({ ".note" }).Field("text", "Text", &Note::Text);
+        types.Register<Note>();
     }
 
     void RegisterMemo(TypeRegistry& types)
     {
-        types.Register<Memo>("Memo", "Memo").Asset();
-        types.Register<MemoImporter>("MemoImporter", "Memo Importer").Importer({ ".txtnote" }).Produces<Memo>().Field("upper", "Upper", &MemoImporter::Upper);
+        types.Register<Memo>();
+        types.Register<MemoImporter>();
     }
 
     std::string ReadFile(const fs::path& file)
@@ -168,10 +255,10 @@ TEST_CASE("An importer of the project's own reads its files with settings kept i
 
     SECTION("What is edited is the settings, which importing again applies")
     {
-        const MutableStoredRef stored = assets.EditStored(source);
+        const ConstAnyPtr stored = assets.FindStored(source);
         REQUIRE(stored);
-        CHECK(stored.Type == runtime.Types().Find<MemoImporter>());
-        static_cast<MemoImporter*>(stored.Object)->Upper = true;
+        CHECK(stored.Type() == &TypeOf<MemoImporter>());
+        REQUIRE(assets.PatchStored(source, [](MutAnyPtr settings) { settings.As<MemoImporter>().Upper = true; }));
 
         // Nothing changes before it is saved
         CHECK(assets.Get(id).Text == "hello");
@@ -181,10 +268,10 @@ TEST_CASE("An importer of the project's own reads its files with settings kept i
         CHECK(assets.Get(id).Text == "HELLO");
         CHECK_FALSE(assets.IsUnsaved(source));
 
-        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.txtnote"), AssetType::Of<Memo>(), runtime.Types());
+        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.txtnote"), TypeOf<Memo>(), runtime.Types());
         REQUIRE(meta);
         CHECK(meta->Settings.at("upper") == true);
-        CHECK(meta->Importer == AssetType{});
+        CHECK(meta->Importer == nullptr);
     }
 
     SECTION("Changing the settings by their type")
@@ -205,7 +292,7 @@ TEST_CASE("Two importers can't read the same extension", "[asset types]")
     ProjectRuntime runtime(GetEngineResources(), temp.Path(), {}, [](TypeRegistry& types)
     {
         RegisterMemo(types);
-        types.Register<CopyImporter>("CopyImporter", "Copy Importer").Importer({ ".txtnote" }).Produces<Memo>();
+        types.Register<CopyImporter>();
     });
 
     // The first one has it
@@ -225,8 +312,8 @@ TEST_CASE("An output of a type its importer didn't declare is dropped", "[asset 
     ProjectRuntime runtime(GetEngineResources(), temp.Path(), {}, [](TypeRegistry& types)
     {
         RegisterNote(types);
-        types.Register<Memo>("Memo", "Memo").Asset();
-        types.Register<ChattyImporter>("ChattyImporter", "Chatty Importer").Importer({ ".chat" }).Produces<Memo>();
+        types.Register<Memo>();
+        types.Register<ChattyImporter>();
     });
 
     AssetManager& assets = runtime.Assets();
@@ -244,23 +331,23 @@ TEST_CASE("Only what says what a new file starts as can be made new", "[asset ty
     ProjectRuntime runtime(GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
-    CHECK(assets.CreatableTypes() == std::vector{ AssetType::Of<Shader>(), AssetType::Of<Material>(), AssetType::Of<Scene>() });
+    CHECK(assets.CreatableTypes() == std::vector{ &TypeOf<Shader>(), &TypeOf<Material>(), &TypeOf<Scene>() });
 
-    const AssetID material = assets.CreateNew(AssetType::Of<Material>(), "new.mat");
-    const AssetID scene = assets.CreateNew(AssetType::Of<Scene>(), "new.scene");
-    const AssetID shader = assets.CreateNew(AssetType::Of<Shader>(), "new.hlsl");
+    const AssetID material = assets.CreateNew(TypeOf<Material>(), "new.mat");
+    const AssetID scene = assets.CreateNew(TypeOf<Scene>(), "new.scene");
+    const AssetID shader = assets.CreateNew(TypeOf<Shader>(), "new.hlsl");
 
     REQUIRE(material);
     REQUIRE(scene);
     REQUIRE(shader);
-    CHECK(assets.As<Material>(material));
-    CHECK(assets.As<Scene>(scene));
-    CHECK(assets.As<Shader>(shader));
+    CHECK(assets.TryAs<Material>(material));
+    CHECK(assets.TryAs<Scene>(scene));
+    CHECK(assets.TryAs<Shader>(shader));
     CHECK(fs::exists(temp.Path() / "new.hlsl"));
 
     {
         const LogCounter errors(LogLevel::Error, "can't be made new");
-        CHECK_FALSE(assets.CreateNew(AssetType::Of<Texture>(), "new.png"));
+        CHECK_FALSE(assets.CreateNew(TypeOf<Texture>(), "new.png"));
         CHECK(errors.Count() == 1);
     }
 }
@@ -281,11 +368,11 @@ TEST_CASE("Each type has a store of its own, and an id of another type finds not
 
     CHECK(assets.Find(assets.As<Note>(note)));
     CHECK(assets.Find(assets.As<Material>(material)));
-    CHECK_FALSE(assets.Find(assets.As<Material>(note)));
-    CHECK_FALSE(assets.Find(assets.As<Note>(material)));
+    CHECK_FALSE(assets.TryAs<Material>(note));
+    CHECK_FALSE(assets.TryAs<Note>(material));
 
-    CHECK(assets.StoredObject(note).Type == runtime.Types().Find<Note>());
-    CHECK(assets.StoredObject(material).Type == runtime.Types().Find<Material>());
+    CHECK(assets.FindStored(note).Type() == &TypeOf<Note>());
+    CHECK(assets.FindStored(material).Type() == &TypeOf<Material>());
 }
 
 TEST_CASE("A texture's settings are the importer's, and the texture carries what it was imported as", "[asset types]")
@@ -364,7 +451,7 @@ TEST_CASE("A type of asset registered after the manager exists gets its store wh
     const TypedAssetID<Note> created = assets.Create<Note>("b.note", Note{ "made" });
     REQUIRE(created);
     CHECK(assets.Get(created).Text == "made");
-    CHECK(assets.Database().List(AssetType::Of<Note>()).size() == 2);
+    CHECK(assets.Database().List(TypeOf<Note>()).size() == 2);
 }
 
 TEST_CASE("A type that is taken back drops what it made, and its files wait for it", "[asset types]")
@@ -380,13 +467,13 @@ TEST_CASE("A type that is taken back drops what it made, and its files wait for 
     REQUIRE(assets.Load(id));
     REQUIRE(assets.ImportSettings<MemoImporter>(id));
 
-    REQUIRE(runtime.Types().Unregister(AssetType::Of<MemoImporter>()));
-    REQUIRE(runtime.Types().Unregister(AssetType::Of<Memo>()));
+    REQUIRE(runtime.Types().Retire(TypeOf<MemoImporter>()));
+    REQUIRE(runtime.Types().Retire(TypeOf<Memo>()));
 
     assets.SyncTypes();
 
     CHECK_FALSE(assets.Database().GetInfo(id));
-    CHECK_FALSE(assets.StoredObject(id));
+    CHECK_FALSE(assets.FindStored(id));
     CHECK(fs::exists(temp.Path() / "a.txtnote"));
     CHECK(fs::exists(temp.Path() / "a.txtnote.meta"));
 
@@ -407,16 +494,12 @@ TEST_CASE("An importer's sub-asset kind knows its settings field", "[asset types
 {
     TypeRegistry types;
     RegisterNote(types);
-    types.Register<Memo>("Memo", "Memo").Asset();
-    types.Register<SplitImporter>("SplitImporter", "Split Importer")
-        .Importer({ ".split" })
-        .Produces<Memo>()
-        .SubAssets<Note>("extras", "Extras", &SplitImporter::Extras)
-        .Field("mode", "Mode", &SplitImporter::Mode);
+    types.Register<Memo>();
+    types.Register<SplitImporter>();
 
-    const ImporterFacet& importer = *types.Find<SplitImporter>()->Importer;
+    const ImporterFacet& importer = *ImporterOf(TypeOf<SplitImporter>());
 
-    const SubAssetKind* kind = importer.SubAssetOf(AssetType::Of<Note>());
+    const SubAssetKind* kind = importer.SubAssetOf(TypeOf<Note>());
     REQUIRE(kind);
     CHECK(kind->Field == "extras");
 

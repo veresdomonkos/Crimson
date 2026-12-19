@@ -9,6 +9,6 @@ namespace crimson::glfw
 {
     OSWindowHandle GLFWWindow::GetOSHandle() const
     {
-        return { OSWindowHandle::Kind::Win32, reinterpret_cast<std::uintptr_t>(glfwGetWin32Window(m_handle)) };
+        return { WindowSystem::Win32, reinterpret_cast<std::uintptr_t>(glfwGetWin32Window(m_handle)) };
     }
 }

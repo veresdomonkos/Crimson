@@ -42,12 +42,12 @@ namespace crimson::editor
             return ui::icons::kSceneInstance;
 
         // The first component with an icon, in the order they were registered, which puts a light before a mesh
-        for (const TypeRegistration& type : types.Components())
+        for (const TypeInfo& type : Components(types))
         {
-            if (type.Component->InlineInFile)
+            if (type.InlineInFile)
                 continue;
 
-            if (const void* component = type.Component->Get(entity))
+            if (const ConstAnyPtr component = ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw()))
             {
                 if (const char* icon = TypeIcon(type, component))
                     return icon;
@@ -341,7 +341,7 @@ namespace crimson::editor
     void HierarchyPanel::BeginRename(Entity entity)
     {
         m_renameName = entity.GetComponent<NameComponent>().Name;
-        m_renaming = entity.GetHandle();
+        m_renaming = entity.GetRaw();
         m_focusRename = true;
     }
 
@@ -387,9 +387,9 @@ namespace crimson::editor
         const TypeRegistry& types = m_context.Session.GetTypes();
 
         std::vector<std::string_view> menus;
-        for (const TypeRegistration& type : types.Components())
+        for (const TypeInfo& type : Components(types))
         {
-            for (const ComponentPreset& preset : type.Component->Presets)
+            for (const ComponentPreset& preset : ComponentOf(type)->Presets)
             {
                 if (std::ranges::find(menus, preset.Menu) == menus.end())
                     menus.push_back(preset.Menu);
@@ -398,9 +398,9 @@ namespace crimson::editor
 
         for (const std::string_view menu : menus)
         {
-            for (const TypeRegistration& type : types.Components())
+            for (const TypeInfo& type : Components(types))
             {
-                for (const ComponentPreset& preset : type.Component->Presets)
+                for (const ComponentPreset& preset : ComponentOf(type)->Presets)
                 {
                     if (preset.Menu == menu)
                         options.push_back(CreateOption{ .Menu = std::string(menu), .Name = preset.Name, .Type = &type, .Preset = &preset });

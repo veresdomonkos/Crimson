@@ -52,7 +52,7 @@ namespace crimson::editor
         enum class View { List, Grid };
 
         // Clears the search and any choice. The owner is the field's id, and below is where its window goes.
-        void Open(ui::WidgetId owner, AssetType type, AssetID current, glm::vec2 below);
+        void Open(ui::WidgetId owner, const TypeInfo& type, AssetID current, glm::vec2 below);
 
         // Keeps a choice that wasn't taken yet, so a double-click's choice still reaches its field
         void Close();
@@ -92,7 +92,7 @@ namespace crimson::editor
         void DrawEntries(const AssetDatabase& assets, const ThumbnailFunction& thumbnails, const std::vector<PickerEntry>& entries, int selectedIndex);
 
         ui::WidgetId m_owner = 0;
-        AssetType m_type;
+        const TypeInfo* m_type = nullptr;
         AssetID m_selected;
         AssetID m_original; // what the field had when the picker opened
         std::optional<AssetID> m_pending;

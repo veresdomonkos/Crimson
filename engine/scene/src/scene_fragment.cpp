@@ -9,6 +9,8 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/component_types.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/scene_file.hpp"
 #include "crimson/scene/scene_instances.hpp"
@@ -48,7 +50,7 @@ namespace crimson
                 for (entt::entity ancestor = entity.GetComponent<RelationshipComponent>().Parent; ancestor != entt::null && !covered;
                     ancestor = entity.GetRegistry().get<RelationshipComponent>(ancestor).Parent)
                 {
-                    covered = std::ranges::any_of(entities, [&](Entity other) { return other.GetHandle() == ancestor && other.GetEntities() == entity.GetEntities(); });
+                    covered = std::ranges::any_of(entities, [&](Entity other) { return other.GetRaw() == ancestor && other.GetEntities() == entity.GetEntities(); });
                 }
 
                 if (!covered)
@@ -144,7 +146,7 @@ namespace crimson
         }
 
         // The type of a component's values, and the values
-        const TypeRegistration* ParseComponent(std::string_view text, const TypeRegistry& types, nlohmann::ordered_json& values)
+        const TypeInfo* ParseComponent(std::string_view text, const TypeRegistry& types, nlohmann::ordered_json& values)
         {
             std::optional<nlohmann::ordered_json> file = ParseKind(text, "component");
             if (!file)
@@ -156,8 +158,8 @@ namespace crimson
             if (id == file->end() || !id->is_string() || found == file->end() || !found->is_object())
                 return nullptr;
 
-            const TypeRegistration* type = types.Find(id->get<std::string>());
-            if (!type || !type->Component)
+            const TypeInfo* type = types.Find(id->get<std::string>());
+            if (!type || !ComponentOf(*type))
                 return nullptr;
 
             values = std::move(*found);
@@ -194,7 +196,8 @@ namespace crimson
 
             nlohmann::ordered_json file;
             file["crimson"] = "entities";
-            file["entities"] = FieldTraits<SceneEntities>::Write(staging, assets.Context()).value_or(nlohmann::ordered_json::array());
+            const DocumentContext context = assets.Context();
+            file["entities"] = FieldTraits<SceneEntities>::Write(staging, &context).value_or(nlohmann::ordered_json::array());
 
             return documents::Dump(file);
         }
@@ -213,7 +216,8 @@ namespace crimson
                 if (entities == file->end())
                     throw std::runtime_error("it has no entities");
 
-                FieldTraits<SceneEntities>::Read(*entities, staging, FieldReadContext{ assets.Context(), "the clipboard", "entities" });
+                const DocumentContext context = assets.Context();
+                FieldTraits<SceneEntities>::Read(*entities, staging, FieldReadContext{ &context, "the clipboard", "entities" });
             }
             catch (const std::exception& error)
             {
@@ -243,9 +247,9 @@ namespace crimson
 
     namespace component_values
     {
-        std::string Write(const TypeRegistration& type, Entity entity, const DocumentContext& context)
+        std::string Write(const TypeInfo& type, Entity entity, const DocumentContext& context)
         {
-            const void* component = type.Component->Peek(entity.GetRegistry(), entity.GetHandle());
+            const ConstAnyPtr component = ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw());
             if (!component)
                 return {};
 
@@ -257,7 +261,7 @@ namespace crimson
             return documents::Dump(file);
         }
 
-        const TypeRegistration* TypeOf(std::string_view text, const TypeRegistry& types)
+        const TypeInfo* TypeOfText(std::string_view text, const TypeRegistry& types)
         {
             nlohmann::ordered_json values;
             return ParseComponent(text, types, values);
@@ -266,29 +270,44 @@ namespace crimson
         bool Paste(std::string_view text, Entity entity, Scene& scene, AssetManager& assets)
         {
             nlohmann::ordered_json values;
-            const TypeRegistration* type = entity ? ParseComponent(text, assets.Types(), values) : nullptr;
+            const TypeInfo* type = entity ? ParseComponent(text, assets.Types(), values) : nullptr;
             if (!type)
                 return false;
 
             // Made with its defaults, so what the text leaves out (an entity that was cleared) is as a new one has it
             SceneEntities holder;
             const Entity staged = holder.Create("", EntityID{}, Entity{});
+            const ComponentFacet& facet = *ComponentOf(*type);
 
-            if (!type->Component->Has(staged))
-                type->Component->Add(staged);
+            if (!facet.Has(staged))
+                facet.Add(staged);
 
-            void* component = type->Component->Get(staged);
-            if (!documents::ReadFields(type->Fields, values, component, assets.Context(), "the clipboard"))
+            const DocumentContext context = assets.Context();
+            bool read = false;
+
+            facet.Patch(staged, [&](MutAnyPtr component)
+            {
+                read = documents::ReadFields(type->Fields, values, component, context, "the clipboard");
+                if (!read)
+                    return false;
+
+                if (facet.Constrain)
+                    facet.Constrain(component);
+
+                // An entity that this scene doesn't have means nothing in it
+                for (const FieldInfo& field : type->Fields)
+                {
+                    if (const EntityFieldFacet* retarget = field.Facets.Find<EntityFieldFacet>(); retarget && retarget->RetargetEntities)
+                        retarget->RetargetEntities(component, assets.Types(), [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
+                }
+
+                return true;
+            });
+
+            if (!read)
                 return false;
 
-            if (type->Component->Constrain)
-                type->Component->Constrain(component);
-
-            // An entity that this scene doesn't have means nothing in it
-            for (const FieldInfo& field : type->Fields)
-                field.RetargetEntities(component, assets.Types(), [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
-
-            type->Component->Copy(holder.GetRegistry(), staged.GetHandle(), entity.GetRegistry(), entity.GetHandle());
+            facet.Copy(holder.GetRegistry(), staged.GetRaw(), entity.GetRegistry(), entity.GetRaw());
             LoadComponentAssets(assets, entity);
             return true;
         }

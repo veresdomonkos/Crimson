@@ -1,6 +1,7 @@
 #include "crimson/assets/meta_file.hpp"
 #include <fstream>
 #include <exception>
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
 #include <crimson/core/file_write.hpp>
@@ -36,7 +37,7 @@ namespace crimson::meta
         }
     }
 
-    std::optional<AssetInfo> Read(const std::filesystem::path& metaPath, AssetType type, const TypeRegistry& types)
+    std::optional<AssetInfo> Read(const std::filesystem::path& metaPath, const TypeInfo& type, const TypeRegistry& types)
     {
         std::ifstream file(metaPath);
         if (!file) return std::nullopt;
@@ -50,13 +51,10 @@ namespace crimson::meta
 
             // The importer decides what the file is, so a meta that says otherwise is only worth a warning
             const std::string written = j.at("type").get<std::string>();
-            const TypeRegistration* registration = types.Find(type);
-            const std::string_view made = registration ? std::string_view(registration->Id) : types.NameOf(type);
+            if (written != type.Id)
+                LOG_WARN("[Assets] {} says it is a {}, but its importer makes {}, which it is taken for", metaPath.string(), written, type.Id);
 
-            if (written != made)
-                LOG_WARN("[Assets] {} says it is a {}, but its importer makes {}, which it is taken for", metaPath.string(), written, made);
-
-            m.Type = type;
+            m.Type = &type;
             m.ImporterVersion = j.value("importerVersion", 1u);
             m.Settings = j.value("settings", nlohmann::json::object());
 
@@ -65,15 +63,15 @@ namespace crimson::meta
             {
                 const std::string name = entry.at("name").get<std::string>();
                 const std::string id = entry.at("type").get<std::string>();
-                const TypeRegistration* outputType = types.Find(id);
+                const TypeInfo* outputType = types.Find(id);
 
-                if (!outputType || !outputType->Asset)
+                if (!outputType || !AssetOf(*outputType))
                 {
                     LOG_WARN("[Assets] Skipped the output '{}' in {}, as '{}' isn't a type of asset", name, metaPath.string(), id);
                     return;
                 }
 
-                m.Outputs.push_back({ name, outputType->Key });
+                m.Outputs.push_back({ name, outputType });
             });
 
             return m;
@@ -85,13 +83,11 @@ namespace crimson::meta
         }
     }
 
-    bool Write(const std::filesystem::path& metaPath, const AssetInfo& m, const TypeRegistry& types)
+    bool Write(const std::filesystem::path& metaPath, const AssetInfo& m)
     {
-        const TypeRegistration* registration = types.Find(m.Type);
-
         nlohmann::json j;
         j["guid"] = m.Id.ToString();
-        j["type"] = registration ? registration->Id : std::string(types.NameOf(m.Type));
+        j["type"] = m.Type->Id;
         j["importerVersion"]= m.ImporterVersion;
         j["settings"] = m.Settings;
 
@@ -101,8 +97,7 @@ namespace crimson::meta
             j["outputs"] = nlohmann::json::array();
             for (const ImportedOutput& output : m.Outputs)
             {
-                const TypeRegistration* outputType = types.Find(output.Type);
-                j["outputs"].push_back({ { "name", output.Name }, { "type", outputType ? outputType->Id : std::string(types.NameOf(output.Type)) } });
+                j["outputs"].push_back({ { "name", output.Name }, { "type", output.Type->Id } });
             }
         }
 

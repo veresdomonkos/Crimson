@@ -76,7 +76,7 @@ namespace crimson::editor
 
             m_componentViews.clear();
 
-            for (const TypeRegistration& type : types.Components())
+            for (const TypeInfo& type : Components(types))
                 m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
 
             m_viewedEntity = entity;
@@ -96,7 +96,7 @@ namespace crimson::editor
         // Like one from a script that isn't loaded. It can't be shown, but the scene keeps it.
         for (const UnknownComponent& component : unknown->Components)
         {
-            ui::Text(std::string(ui::icons::kWarning) + "  " + component.Type, ui::TextStyle::Muted);
+            ui::Text(std::string(ui::icons::kWarning) + "  " + component.TypeId, ui::TextStyle::Muted);
             ui::Tooltip("A component this editor doesn't know. It stays as it is when the scene is saved.");
         }
     }
@@ -142,20 +142,21 @@ namespace crimson::editor
 
         if (const ui::Popup popup("AddComponent"); popup)
         {
-            for (const TypeRegistration& type : m_context.Session.GetTypes().Components())
+            for (const TypeInfo& type : Components(m_context.Session.GetTypes()))
             {
-                if (!type.Component->Addable)
+                const ComponentFacet& facet = *ComponentOf(type);
+                if (!facet.Addable)
                     continue;
 
                 // Between frames, as adding a component can move the others, which this frame's panels still point to
-                if (ui::MenuItem(type.Name, {}, !type.Component->Has(entity)))
+                if (ui::MenuItem(type.Name, {}, !facet.Has(entity)))
                 {
-                    m_context.Deferred.emplace_back([this, &type, entity]
+                    m_context.Deferred.emplace_back([this, &facet, entity]
                     {
-                        if (!entity || type.Component->Has(entity))
+                        if (!entity || facet.Has(entity))
                             return;
 
-                        type.Component->Add(entity);
+                        facet.Add(entity);
                     });
                 }
             }

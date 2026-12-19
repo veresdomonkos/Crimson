@@ -14,6 +14,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/meta_file.hpp>
@@ -173,7 +176,7 @@ TEST_CASE("A .glb imports as a scene of its nodes, with a sub-asset for each mes
     Project project(temp.Path());
     const Scene& scene = project.Imported();
 
-    CHECK(project.Assets.Database().GetInfo(project.Source)->Importer == AssetType::Of<GltfImporter>());
+    CHECK(project.Assets.Database().GetInfo(project.Source)->Importer == &TypeOf<GltfImporter>());
 
     SECTION("The nodes are entities with their local transforms")
     {
@@ -472,17 +475,14 @@ TEST_CASE("A mesh of a model that is assigned by hand has its slots filled from 
     const MeshID mesh = project.Output<Mesh>("tri");
     REQUIRE(mesh);
 
-    const TypeRegistration* renderer = project.Runtime.Types().Find("meshRenderer");
-    REQUIRE(renderer);
-
-    const FieldRef spawn = FindSpawnField(project.Runtime.Types(), AssetType::Of<Mesh>());
+    const FieldInfo* spawn = FindSpawnField(project.Runtime.Types(), TypeOf<Mesh>());
     REQUIRE(spawn);
 
     Scene world;
     const Entity thing = world.CreateEntity("Thing");
-    renderer->Component->Add(thing);
+    ComponentOf(TypeOf<MeshRendererComponent>())->Add(thing);
 
-    REQUIRE(AssignAsset(*spawn.Type, spawn.Field, thing, mesh, project.Assets));
+    REQUIRE(AssignAsset(*spawn, thing, mesh, project.Assets));
     CHECK(thing.GetComponent<MeshRendererComponent>().MaterialAssets == std::vector{ project.Output<Material>("B"), project.Output<Material>("A") });
 }
 

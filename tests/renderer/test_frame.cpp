@@ -35,7 +35,7 @@ namespace
     {
         std::vector<FakeMaterial> Materials;
 
-        [[nodiscard]] const FakeMaterial& GetMaterial(MaterialHandle handle) const { return Materials[handle.GetId()]; }
+        [[nodiscard]] const FakeMaterial& GetMaterial(MaterialHandle handle) const { return Materials[handle.GetIndex()]; }
     };
 
     DrawItem MakeDraw(uint32_t material, uint32_t vertexBuffer = 0)

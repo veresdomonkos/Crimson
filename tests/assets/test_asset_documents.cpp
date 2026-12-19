@@ -14,8 +14,10 @@
 #include <nlohmann/json.hpp>
 
 #include <crimson/assets/asset_manager.hpp>
-#include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/asset_references.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/scene/scene_asset.hpp>
 
 #include <crimson/types/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
@@ -63,9 +65,9 @@ namespace
         {
             std::vector<Visit> visits;
 
-            documents::WalkReferences(file, assets.Types().Find<T>()->Fields, assets.Context(), [&](nlohmann::ordered_json& ref, AssetType type, std::string_view place)
+            documents::WalkReferences(file, TypeOf<T>().Fields, assets.Context(), [&](nlohmann::ordered_json& ref, const TypeInfo& type, std::string_view place)
             {
-                visits.push_back({ std::string(assets.Types().NameOf(type)), std::string(place), ref });
+                visits.push_back({ type.Name, std::string(place), ref });
                 return false;
             });
 
@@ -83,7 +85,7 @@ namespace
     template <typename T>
     nlohmann::ordered_json ToJson(const AssetManager& assets, const T& value)
     {
-        return documents::WriteFields(assets.Types().Find<T>()->Fields, &value, assets.Context());
+        return documents::WriteFields(TypeOf<T>().Fields, &value, assets.Context());
     }
 
     template <typename T>
@@ -91,7 +93,7 @@ namespace
     {
         T value{};
 
-        if (!documents::ReadFields(assets.Types().Find<T>()->Fields, file, &value, assets.Context(), name))
+        if (!documents::ReadFields(TypeOf<T>().Fields, file, &value, assets.Context(), name))
             return std::nullopt;
 
         return value;
@@ -107,6 +109,33 @@ namespace
         std::ifstream stream(file, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
     }
+}
+
+namespace crimson
+{
+    template <>
+    struct TypeDescription<NodeLook>
+    {
+        static constexpr std::string_view kId = "look";
+        static constexpr std::string_view kName = "Look";
+
+        static void Describe(TypeBuilder<NodeLook>& type)
+        {
+            type.Facet<ComponentBuilder<NodeLook>>().PartOfNode().Field("image", "Image", &NodeLook::Image);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Prop>
+    {
+        static constexpr std::string_view kId = "prop";
+        static constexpr std::string_view kName = "Prop";
+
+        static void Describe(TypeBuilder<Prop>& type)
+        {
+            type.Facet<ComponentBuilder<Prop>>().Field("mesh", "Mesh", &Prop::Mesh).Field("materials", "Materials", &Prop::Materials);
+        }
+    };
 }
 
 TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture, and nothing else", "[asset documents]")
@@ -142,10 +171,10 @@ TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture,
 
     SECTION("It says whether a visit changed anything")
     {
-        const std::vector<FieldInfo>& fields = assets.Types().Find<Material>()->Fields;
+        const std::vector<FieldInfo>& fields = TypeOf<Material>().Fields;
 
-        CHECK_FALSE(documents::WalkReferences(file, fields, assets.Context(), [](nlohmann::ordered_json&, AssetType, std::string_view) { return false; }));
-        CHECK(documents::WalkReferences(file, fields, assets.Context(), [](nlohmann::ordered_json&, AssetType type, std::string_view) { return type.Is<Shader>(); }));
+        CHECK_FALSE(documents::WalkReferences(file, fields, assets.Context(), [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return false; }));
+        CHECK(documents::WalkReferences(file, fields, assets.Context(), [](nlohmann::ordered_json&, const TypeInfo& type, std::string_view) { return &type == &TypeOf<Shader>(); }));
     }
 }
 
@@ -153,8 +182,8 @@ TEST_CASE_METHOD(Fixture, "The scene walk visits the asset fields of the registe
 {
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
-    assetsRuntime.Types().Register<NodeLook>("look", "Look").Component().PartOfNode().Field("image", "Image", &NodeLook::Image);
-    assetsRuntime.Types().Register<Prop>("prop", "Prop").Component().Field("mesh", "Mesh", &Prop::Mesh).Field("materials", "Materials", &Prop::Materials);
+    assetsRuntime.Types().Register<NodeLook>();
+    assetsRuntime.Types().Register<Prop>();
 
     SECTION("In the node, its components, its instance and its children")
     {
@@ -237,7 +266,7 @@ TEST_CASE_METHOD(Fixture, "Reading a document reads each reference to the asset 
         REQUIRE(gone);
         CHECK(database.IsMissing(gone));
         REQUIRE(database.GetMissing(gone));
-        CHECK(database.GetMissing(gone)->Type.Is<Texture>());
+        CHECK(database.GetMissing(gone)->Type == &TypeOf<Texture>());
         CHECK(database.GetMissing(gone)->Path == "gone.bmp");
     }
 }
@@ -257,7 +286,7 @@ TEST_CASE_METHOD(Fixture, "UpdateMoved points only the references to moved paths
     REQUIRE(elsewhere);
 
     const std::unordered_map<std::string, AssetID> movedPaths = { { "old.bmp", moved } };
-    const std::vector<FieldInfo>& fields = assets.Types().Find<Material>()->Fields;
+    const std::vector<FieldInfo>& fields = TypeOf<Material>().Fields;
 
     nlohmann::ordered_json material = Parsed(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
@@ -317,7 +346,7 @@ TEST_CASE_METHOD(Fixture, "UpdateMoved points only the references to moved paths
         const AssetID target = database.FindId("new.scene");
         REQUIRE(target);
 
-        const auto updated = asset_references::UpdateMoved(assets.Types().Find<Scene>()->Fields, scene, { { "old.scene", target } }, assets.Context());
+        const auto updated = asset_references::UpdateMoved(TypeOf<Scene>().Fields, scene, { { "old.scene", target } }, assets.Context());
         REQUIRE(updated);
         CHECK(updated->find("\"position\": [1, 2, 3]") != std::string::npos);
         CHECK(updated->find("old.scene") == std::string::npos);
@@ -335,7 +364,7 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
 
     SECTION("A scene")
     {
-        const std::vector<FieldInfo>& fields = assets.Types().Find<Scene>()->Fields;
+        const std::vector<FieldInfo>& fields = TypeOf<Scene>().Fields;
         const std::string text = SceneWith(R"({ "name": "A", "meshRenderer": { "mesh": "thing.obj" }, "children": [ { "name": "B", "instance": "crate.scene" } ] })");
 
         const auto filled = asset_references::FillMissing(fields, text, assets.Context(), "test.scene");
@@ -368,7 +397,7 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
 
     SECTION("A material gets guids and no ids")
     {
-        const std::vector<FieldInfo>& fields = assets.Types().Find<Material>()->Fields;
+        const std::vector<FieldInfo>& fields = TypeOf<Material>().Fields;
         const std::string text = R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })";
 
         const LogCounter warnings(LogLevel::Warn, "");
@@ -389,14 +418,14 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
         const std::string text = R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": { "guid": ")" + AssetID::Generate().ToString() + R"(", "path": "image.bmp" } } })";
 
         const LogCounter warnings(LogLevel::Warn, "test.mat ColorMap: stale guid");
-        CHECK(asset_references::FillMissing(assets.Types().Find<Material>()->Fields, text, assets.Context(), "test.mat"));
+        CHECK(asset_references::FillMissing(TypeOf<Material>().Fields, text, assets.Context(), "test.mat"));
         CHECK(warnings.Count() == 1);
     }
 
     SECTION("Text that isn't an object gives nothing")
     {
-        CHECK_FALSE(asset_references::FillMissing(assets.Types().Find<Material>()->Fields, "{ not json", assets.Context(), "test.mat"));
-        CHECK_FALSE(asset_references::FillMissing(assets.Types().Find<Scene>()->Fields, "[]", assets.Context(), "test.scene"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<Material>().Fields, "{ not json", assets.Context(), "test.mat"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<Scene>().Fields, "[]", assets.Context(), "test.scene"));
     }
 }
 
@@ -623,14 +652,14 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
-    CHECK(assets.Types().Find<TextureImporter>()->Fields.size() == 3);
-    CHECK(assets.Types().Find<ObjImporter>()->Fields.size() == 2);
-    CHECK(assets.Types().Find<ShaderImporter>()->Fields.empty());
-    CHECK(assets.Types().Find<Material>()->Fields.size() == 5);
-    CHECK(assets.Types().Find<Scene>()->Fields.size() == 6);
+    CHECK(TypeOf<TextureImporter>().Fields.size() == 3);
+    CHECK(TypeOf<ObjImporter>().Fields.size() == 2);
+    CHECK(TypeOf<ShaderImporter>().Fields.empty());
+    CHECK(TypeOf<Material>().Fields.size() == 5);
+    CHECK(TypeOf<Scene>().Fields.size() == 6);
 
     // What the Inspector shows for an import setting
-    const std::vector<FieldInfo>& texture = assets.Types().Find<TextureImporter>()->Fields;
+    const std::vector<FieldInfo>& texture = TypeOf<TextureImporter>().Fields;
     CHECK(texture[0].Key == "srgb");
     CHECK(texture[0].Label == "sRGB");
     CHECK_FALSE(texture[0].Tooltip.empty());
@@ -641,6 +670,6 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
         CHECK(field.Read);
         CHECK(field.Write);
         CHECK(field.Draw);
-        CHECK_FALSE(field.Equal);
+        CHECK(field.Equal);
     }
 }

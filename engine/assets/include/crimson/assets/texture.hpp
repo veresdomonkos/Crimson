@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "crimson/assets/asset_id.hpp"
+#include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
@@ -49,4 +50,22 @@ namespace crimson
         // Width and height, without decoding the image
         [[nodiscard]] std::optional<std::pair<int, int>> ReadImageSize(std::span<const std::byte> file);
     }
+
+    template <>
+    struct TypeDescription<Texture>
+    {
+        static constexpr std::string_view kId = "Texture";
+        static constexpr std::string_view kName = "Texture";
+
+        static void Describe(TypeBuilder<Texture>& type);
+    };
+
+    template <>
+    struct TypeDescription<TextureImporter>
+    {
+        static constexpr std::string_view kId = "TextureImporter";
+        static constexpr std::string_view kName = "Texture Importer";
+
+        static void Describe(TypeBuilder<TextureImporter>& type);
+    };
 }

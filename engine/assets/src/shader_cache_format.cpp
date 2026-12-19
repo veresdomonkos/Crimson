@@ -4,7 +4,7 @@
 
 #include "crimson/core/hash.hpp"
 
-#include "binary_io.hpp"
+#include "crimson/assets/import/binary_io.hpp"
 
 namespace fs = std::filesystem;
 

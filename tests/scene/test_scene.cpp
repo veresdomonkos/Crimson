@@ -70,7 +70,7 @@ TEST_CASE("Every entity has a name, a transform and a relationship", "[scene]")
     CHECK(entity.HasComponent<TransformComponent>());
     CHECK(entity.HasComponent<RelationshipComponent>());
     REQUIRE(scene.GetRoots().size() == 1);
-    CHECK(scene.GetRoots()[0] == entity.GetHandle());
+    CHECK(scene.GetRoots()[0] == entity.GetRaw());
 }
 
 TEST_CASE("A default entity is invalid", "[scene]")
@@ -85,8 +85,8 @@ TEST_CASE("A child isn't a root and its parent lists it", "[scene]")
     const Entity child = scene.CreateEntity("Child", parent);
 
     CHECK(scene.GetRoots().size() == 1);
-    CHECK(child.GetComponent<RelationshipComponent>().Parent == parent.GetHandle());
-    CHECK(parent.GetComponent<RelationshipComponent>().Children == std::vector{ child.GetHandle() });
+    CHECK(child.GetComponent<RelationshipComponent>().Parent == parent.GetRaw());
+    CHECK(parent.GetComponent<RelationshipComponent>().Children == std::vector{ child.GetRaw() });
 }
 
 TEST_CASE("Destroying an entity also destroys its children", "[scene]")
@@ -104,7 +104,7 @@ TEST_CASE("Destroying an entity also destroys its children", "[scene]")
     CHECK_FALSE(grandchild);
     CHECK(keep);
     REQUIRE(scene.GetRoots().size() == 1);
-    CHECK(scene.GetRoots()[0] == keep.GetHandle());
+    CHECK(scene.GetRoots()[0] == keep.GetRaw());
 
     SECTION("Destroying it again does nothing")
     {
@@ -136,7 +136,7 @@ TEST_CASE("Reparenting refuses to make a loop", "[scene]")
     CHECK_FALSE(scene.SetParent(a, c));
 
     CHECK((a.GetComponent<RelationshipComponent>().Parent == entt::null));
-    CHECK(c.GetComponent<RelationshipComponent>().Parent == b.GetHandle());
+    CHECK(c.GetComponent<RelationshipComponent>().Parent == b.GetRaw());
 }
 
 TEST_CASE("An entity that is gone can't be reparented", "[scene]")
@@ -171,7 +171,7 @@ TEST_CASE("A stale handle doesn't move the entity that reused its slot", "[scene
     Scene scene;
     const Entity a = scene.CreateEntity("A");
     const Entity other = scene.CreateEntity("Other");
-    const entt::entity old = a.GetHandle();
+    const entt::entity old = a.GetRaw();
 
     scene.DestroyEntity(a);
     const Entity c = scene.CreateEntity("C");
@@ -198,7 +198,7 @@ TEST_CASE("Reparenting keeps the entity where it is in the world", "[scene]")
     const glm::mat4 before = scene.ComputeWorldMatrix(entity);
 
     REQUIRE(scene.SetParent(entity, parent));
-    CHECK(entity.GetComponent<RelationshipComponent>().Parent == parent.GetHandle());
+    CHECK(entity.GetComponent<RelationshipComponent>().Parent == parent.GetRaw());
     CheckNear(scene.ComputeWorldMatrix(entity), before);
 
     SECTION("And when becoming a root again")
@@ -409,20 +409,20 @@ TEST_CASE("An entity can be moved among its siblings", "[scene]")
     CHECK(scene.GetSiblingIndex(b) == 1);
 
     scene.SetSiblingIndex(c, 0);
-    CHECK(order() == std::vector{ c.GetHandle(), a.GetHandle(), b.GetHandle() });
+    CHECK(order() == std::vector{ c.GetRaw(), a.GetRaw(), b.GetRaw() });
     CHECK(scene.GetSiblingIndex(a) == 1);
 
     SECTION("Past the end is the end")
     {
         scene.SetSiblingIndex(c, 10);
-        CHECK(order() == std::vector{ a.GetHandle(), b.GetHandle(), c.GetHandle() });
+        CHECK(order() == std::vector{ a.GetRaw(), b.GetRaw(), c.GetRaw() });
     }
 
     SECTION("Roots too")
     {
         const Entity other = scene.CreateEntity("Other");
         scene.SetSiblingIndex(other, 0);
-        CHECK(scene.GetRoots()[0] == other.GetHandle());
+        CHECK(scene.GetRoots()[0] == other.GetRaw());
         CHECK(scene.GetSiblingIndex(parent) == 1);
     }
 }
@@ -447,23 +447,23 @@ TEST_CASE("Moving puts an entity among the children of its new parent, keeping w
     SECTION("The index doesn't count the entity itself")
     {
         REQUIRE(scene.Move(mover, second, 1));
-        CHECK(order() == std::vector{ a.GetHandle(), mover.GetHandle(), b.GetHandle(), c.GetHandle() });
+        CHECK(order() == std::vector{ a.GetRaw(), mover.GetRaw(), b.GetRaw(), c.GetRaw() });
         CheckNear(scene.ComputeWorldMatrix(mover), world);
 
         REQUIRE(scene.Move(mover, second, 3));
-        CHECK(order() == std::vector{ a.GetHandle(), b.GetHandle(), c.GetHandle(), mover.GetHandle() });
+        CHECK(order() == std::vector{ a.GetRaw(), b.GetRaw(), c.GetRaw(), mover.GetRaw() });
     }
 
     SECTION("Within the same parent it reorders")
     {
         REQUIRE(scene.Move(a, second, 2));
-        CHECK(order() == std::vector{ b.GetHandle(), c.GetHandle(), a.GetHandle() });
+        CHECK(order() == std::vector{ b.GetRaw(), c.GetRaw(), a.GetRaw() });
     }
 
     SECTION("To the top level")
     {
         REQUIRE(scene.Move(c, Entity{}, 0));
-        CHECK(scene.GetRoots()[0] == c.GetHandle());
+        CHECK(scene.GetRoots()[0] == c.GetRaw());
         CHECK(scene.GetRoots().size() == 3);
     }
 
@@ -472,7 +472,7 @@ TEST_CASE("Moving puts an entity among the children of its new parent, keeping w
         const Entity child = scene.CreateEntity("Child", mover);
 
         CHECK_FALSE(scene.Move(first, child, 0));
-        CHECK(child.GetComponent<RelationshipComponent>().Parent == mover.GetHandle());
+        CHECK(child.GetComponent<RelationshipComponent>().Parent == mover.GetRaw());
         CHECK(scene.GetSiblingIndex(first) == 0);
     }
 }

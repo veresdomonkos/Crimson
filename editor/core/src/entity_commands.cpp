@@ -134,9 +134,9 @@ namespace crimson::editor::entity_commands
 
             // Where the target is without the entity, as it is taken out first
             std::vector<entt::entity> siblings = parent ? parent.GetComponent<RelationshipComponent>().Children : std::vector<entt::entity>(scene.GetRoots().begin(), scene.GetRoots().end());
-            std::erase(siblings, moved.GetHandle());
+            std::erase(siblings, moved.GetRaw());
 
-            const size_t at = static_cast<size_t>(std::ranges::find(siblings, target.GetHandle()) - siblings.begin());
+            const size_t at = static_cast<size_t>(std::ranges::find(siblings, target.GetRaw()) - siblings.begin());
             done = scene.Move(moved, parent, zone == RowZone::After ? at + 1 : at);
         }
 

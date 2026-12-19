@@ -46,7 +46,7 @@ namespace crimson
             m_entities->GetRegistry().remove<T>(m_handle);
         }
 
-        [[nodiscard]] entt::entity GetHandle() const { return m_handle; }
+        [[nodiscard]] entt::entity GetRaw() const { return m_handle; }
 
         // The entities it is in, for making a handle to another of them
         [[nodiscard]] SceneEntities* GetEntities() const { return m_entities; }
