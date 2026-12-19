@@ -1,5 +1,7 @@
 #pragma once
 #include <cassert>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "crimson/scene/components.hpp"
@@ -14,8 +16,9 @@ namespace crimson
         Entity() = default;
         Entity(entt::entity handle, SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
 
+        // The component, or nothing for a tag, which has no value to give
         template <typename T, typename... Args>
-        T& AddComponent(Args&&... args) const
+        decltype(auto) AddComponent(Args&&... args) const
         {
             assert(!HasComponent<T>());
             return m_entities->GetRegistry().emplace<T>(m_handle, std::forward<Args>(args)...);
@@ -24,6 +27,7 @@ namespace crimson
         template <typename T>
         [[nodiscard]] T& GetComponent() const
         {
+            static_assert(!std::is_empty_v<T>, "A tag has no value: ask HasComponent");
             assert(HasComponent<T>());
             return m_entities->GetRegistry().get<T>(m_handle);
         }
@@ -31,6 +35,7 @@ namespace crimson
         template <typename T>
         [[nodiscard]] T* TryGetComponent() const
         {
+            static_assert(!std::is_empty_v<T>, "A tag has no value: ask HasComponent");
             return m_entities->GetRegistry().try_get<T>(m_handle);
         }
 
@@ -60,4 +65,11 @@ namespace crimson
         entt::entity m_handle = entt::null;
         SceneEntities* m_entities = nullptr;
     };
+
+    // What shows the entity: its name, or "Unnamed" for one without, like an entity a runtime spawned
+    [[nodiscard]] inline std::string_view DisplayName(Entity entity)
+    {
+        const NameComponent* name = entity.TryGetComponent<NameComponent>();
+        return name ? std::string_view(name->Name) : std::string_view("Unnamed");
+    }
 }

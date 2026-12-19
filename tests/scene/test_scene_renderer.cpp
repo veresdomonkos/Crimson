@@ -222,7 +222,7 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
     SECTION("An inactive light is left out")
     {
         const Entity light = AddLight(fixture.World, LightType::Point, true);
-        light.GetComponent<NameComponent>().Active = false;
+        light.AddComponent<InactiveComponent>();
 
         fixture.Record();
 
@@ -384,10 +384,10 @@ TEST_CASE("Only active, loaded meshes are drawn", "[scene renderer]")
     AddMesh(fixture, "Drawn");
 
     const Entity inactive = AddMesh(fixture, "Inactive");
-    inactive.GetComponent<NameComponent>().Active = false;
+    inactive.AddComponent<InactiveComponent>();
 
     const Entity parent = fixture.World.CreateEntity("Inactive parent");
-    parent.GetComponent<NameComponent>().Active = false;
+    parent.AddComponent<InactiveComponent>();
     AddMesh(fixture, "Inactive child", parent);
 
     const Entity notLoaded = AddMesh(fixture, "Not loaded");

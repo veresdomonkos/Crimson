@@ -9,16 +9,23 @@
 
 namespace crimson
 {
-    Entity SceneEntities::Create(std::string name, EntityID id, Entity parent)
+    Entity SceneEntities::Create(EntityID id, Entity parent)
     {
         const entt::entity handle = m_registry.create();
 
-        m_registry.emplace<NameComponent>(handle, std::move(name), true, id);
+        m_registry.emplace<IdComponent>(handle, id);
         m_registry.emplace<TransformComponent>(handle);
         m_registry.emplace<RelationshipComponent>(handle);
 
         Attach(handle, parent ? parent.GetRaw() : entt::null);
         return { handle, this };
+    }
+
+    Entity SceneEntities::Create(std::string name, EntityID id, Entity parent)
+    {
+        const Entity entity = Create(id, parent);
+        m_registry.emplace<NameComponent>(entity.GetRaw(), std::move(name));
+        return entity;
     }
 
     void SceneEntities::Destroy(Entity entity)
@@ -83,9 +90,9 @@ namespace crimson
         if (!id)
             return {};
 
-        for (const auto [handle, name] : m_registry.view<NameComponent>(entt::exclude<InstancedComponent>).each())
+        for (const auto [handle, identity] : m_registry.view<IdComponent>(entt::exclude<InstancedComponent>).each())
         {
-            if (name.Id == id)
+            if (identity.Id == id)
                 return GetEntity(handle);
         }
 

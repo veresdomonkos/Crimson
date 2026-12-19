@@ -34,6 +34,10 @@ namespace crimson::editor
 
         void Draw();
 
+        // A component of the Inspector's header slot instead of a section: its fields without labels, filling the rest of the
+        // row the caller made. It writes the way a section does.
+        void DrawInHeader();
+
         // Call when it won't be drawn anymore, for the plugins to finish what is pending
         void Leave();
 

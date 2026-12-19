@@ -34,5 +34,8 @@ namespace crimson::editor
         Entity m_viewedEntity;
         uint64_t m_viewedTypes = 0;
         std::vector<std::unique_ptr<InspectorView>> m_componentViews;
+
+        // Of the component in the header's title slot, for the entity that is selected
+        std::unique_ptr<InspectorView> m_titleView;
     };
 }

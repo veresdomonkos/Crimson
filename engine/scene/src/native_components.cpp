@@ -80,6 +80,23 @@ namespace crimson
         };
     }
 
+    void TypeDescription<NameComponent>::Describe(TypeBuilder<NameComponent>& type)
+    {
+        type.Facet<ComponentBuilder<NameComponent>>()
+            .InlineInFile()
+            .NotAddable()
+            .InHeader(HeaderSlot::Title)
+            .Field("name", "Name", &NameComponent::Name);
+    }
+
+    void TypeDescription<InactiveComponent>::Describe(TypeBuilder<InactiveComponent>& type)
+    {
+        type.Facet<ComponentBuilder<InactiveComponent>>()
+            .InlineFlag("active", false)
+            .NotAddable()
+            .InHeader(HeaderSlot::Toggle);
+    }
+
     void TypeDescription<TransformComponent>::Describe(TypeBuilder<TransformComponent>& type)
     {
         type.Facet<ComponentBuilder<TransformComponent>>()

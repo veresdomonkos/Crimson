@@ -196,7 +196,7 @@ namespace crimson
         TransformComponent& transform = GetRegistry().get<TransformComponent>(handle);
 
         transform.World = parentWorld * transform.GetLocalMatrix();
-        transform.ActiveInHierarchy = parentActive && GetRegistry().get<NameComponent>(handle).Active;
+        transform.ActiveInHierarchy = parentActive && !GetRegistry().all_of<InactiveComponent>(handle);
 
         for (const entt::entity child : GetRegistry().get<RelationshipComponent>(handle).Children)
             UpdateWorldTransform(child, transform.World, transform.ActiveInHierarchy);

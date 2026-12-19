@@ -56,6 +56,17 @@ namespace
         int32_t Count = 4;
         float Amount = 2.5f;
     };
+
+    // A title and a toggle for the header slots, which are registered in the opposite order from the slots
+    struct Caption
+    {
+        std::string Text;
+    };
+
+    struct Dimmed
+    {
+        bool operator==(const Dimmed&) const = default;
+    };
 }
 
 namespace crimson
@@ -78,6 +89,30 @@ namespace crimson
                 .Field("kind", "Kind", &Probe::Kind)
                 .Field("mesh", "Mesh", &Probe::Mesh, { .SpawnsFrom = true })
                 .Field("materials", "Materials", &Probe::Materials, { .Element = { .DropTarget = true } });
+        }
+    };
+
+    template <>
+    struct TypeDescription<Caption>
+    {
+        static constexpr std::string_view kId = "caption";
+        static constexpr std::string_view kName = "Caption";
+
+        static void Describe(TypeBuilder<Caption>& type)
+        {
+            type.Facet<ComponentBuilder<Caption>>().InHeader(HeaderSlot::Title).Field("text", "Text", &Caption::Text);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Dimmed>
+    {
+        static constexpr std::string_view kId = "dimmed";
+        static constexpr std::string_view kName = "Dimmed";
+
+        static void Describe(TypeBuilder<Dimmed>& type)
+        {
+            type.Facet<ComponentBuilder<Dimmed>>().InlineFlag("dimmed", true).InHeader(HeaderSlot::Toggle);
         }
     };
 
@@ -210,16 +245,104 @@ TEST_CASE_METHOD(Fixture, "The engine's components are registered in the order t
     for (const TypeInfo& type : Components(Registry))
         ids.push_back(type.Id);
 
-    REQUIRE(ids.size() >= 4);
-    CHECK(ids[0] == "transform");
-    CHECK(ids[1] == "light");
-    CHECK(ids[2] == "camera");
-    CHECK(ids[3] == "meshRenderer");
+    REQUIRE(ids.size() >= 6);
+    CHECK(ids[0] == "entityName");
+    CHECK(ids[1] == "entityInactive");
+    CHECK(ids[2] == "transform");
+    CHECK(ids[3] == "light");
+    CHECK(ids[4] == "camera");
+    CHECK(ids[5] == "meshRenderer");
 
     CHECK(Type("transform").InlineInFile);
     CHECK_FALSE(ComponentOf(Type("transform"))->Addable);
     CHECK(ComponentOf(Type("light"))->Addable);
     CHECK_FALSE(Registry.Find("nothing"));
+}
+
+TEST_CASE_METHOD(Fixture, "The name and the inactive tag are inline components that the editor draws in the header", "[components]")
+{
+    const TypeInfo& name = Type("entityName");
+    const TypeInfo& inactive = Type("entityInactive");
+
+    CHECK(name.InlineInFile);
+    CHECK_FALSE(ComponentOf(name)->Addable);
+    CHECK(ComponentOf(name)->Header == HeaderSlot::Title);
+
+    REQUIRE(inactive.Flag);
+    CHECK(inactive.InlineInFile);
+    CHECK(inactive.Flag->Key == "active");
+    CHECK_FALSE(inactive.Flag->WhenPresent);
+    CHECK_FALSE(ComponentOf(inactive)->Addable);
+    CHECK(ComponentOf(inactive)->Header == HeaderSlot::Toggle);
+
+    CHECK(ComponentOf(Type("transform"))->Header == HeaderSlot::None);
+    CHECK(HeaderType(Registry, HeaderSlot::Title) == &name);
+    CHECK(HeaderType(Registry, HeaderSlot::Toggle) == &inactive);
+
+    // Their keys are the node's, whatever the ids of their types are
+    CHECK(Registry.IsNodeKey("name"));
+    CHECK(Registry.IsNodeKey("active"));
+    CHECK_FALSE(Registry.IsNodeKey("entityName"));
+}
+
+TEST_CASE("Each slot of the header has its own type, whatever order the types were registered in", "[components]")
+{
+    TypeRegistry types;
+
+    // The title first, though its slot is after the toggle's
+    REQUIRE(types.Register<Caption>());
+    CHECK(HeaderType(types, HeaderSlot::Title));
+    CHECK_FALSE(HeaderType(types, HeaderSlot::Toggle));
+
+    REQUIRE(types.Register<Dimmed>());
+    CHECK(HeaderType(types, HeaderSlot::Title) == types.Find("caption"));
+    CHECK(HeaderType(types, HeaderSlot::Toggle) == types.Find("dimmed"));
+}
+
+TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its facet finds, copies and compares", "[components]")
+{
+    const TypeInfo& inactive = Type("entityInactive");
+    const ComponentFacet& facet = *ComponentOf(inactive);
+    const Entity other = World.CreateEntity("Other");
+    entt::registry& registry = World.GetRegistry();
+
+    CHECK_FALSE(Found(inactive, Thing));
+    CHECK(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+
+    Thing.AddComponent<InactiveComponent>();
+    CHECK(Found(inactive, Thing));
+    CHECK(Found(inactive, Thing).Type() == &inactive);
+
+    // One has it and the other doesn't
+    CHECK_FALSE(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+
+    facet.Copy(registry, Thing.GetRaw(), registry, other.GetRaw());
+    CHECK(other.HasComponent<InactiveComponent>());
+    CHECK(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+
+    // Copied as a value too, which an edit's before and after are
+    const AnyValue value = inactive.Value->Copy(Found(inactive, Thing));
+    REQUIRE(value);
+    CHECK(inactive.Value->Equal(value.View(), Found(inactive, other)));
+
+    SECTION("Patching a present tag announces it once and leaves it there")
+    {
+        int updates = 0;
+        registry.on_update<InactiveComponent>().connect<&CountUpdate>(&updates);
+
+        CHECK(facet.Patch(Thing, [](MutAnyPtr) { return true; }));
+        CHECK(updates == 1);
+        CHECK(Thing.HasComponent<InactiveComponent>());
+    }
+
+    SECTION("Nothing is patched on an entity without it")
+    {
+        other.RemoveComponent<InactiveComponent>();
+
+        bool asked = false;
+        CHECK_FALSE(facet.Patch(other, [&](MutAnyPtr) { asked = true; return true; }));
+        CHECK_FALSE(asked);
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", "[components]")
@@ -410,6 +533,44 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
 
         World.DestroyEntity(other);
         CHECK(facet.Has(Thing));
+    }
+
+    SECTION("It has value hooks of its own type")
+    {
+        facet.Add(Thing);
+        Read(*health, "max", 12, Thing);
+
+        const ValueHooks& hooks = *health->Value;
+
+        // Made with its fields' initial values, and of its own type, not the C++ one that holds them
+        AnyValue made = hooks.Construct();
+        REQUIRE(made);
+        CHECK(made.Type() == health);
+
+        AnyValue copy = hooks.Copy(Found(*health, Thing));
+        REQUIRE(copy);
+        CHECK(copy.Type() == health);
+        CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
+
+        // Assigned back, they are the same, and a changed field is seen
+        copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });
+        CHECK(hooks.Equal(made.View(), copy.View()));
+
+        copy.Patch([&](MutAnyPtr target) { Field(*health, "tag").Read("changed", target, FieldReadContext{}); });
+        CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
+    }
+
+    SECTION("Its facet compares by the same hooks")
+    {
+        const Entity other = World.CreateEntity("Other");
+        facet.Add(Thing);
+        facet.Add(other);
+
+        entt::registry& registry = World.GetRegistry();
+        CHECK(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+
+        Read(*health, "max", 5, other);
+        CHECK_FALSE(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
     }
 
     SECTION("It is copied and compared like any other")

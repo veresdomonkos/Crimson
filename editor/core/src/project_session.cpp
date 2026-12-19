@@ -432,7 +432,7 @@ namespace crimson::editor
         m_sceneEdits.Record(m_selected);
         m_sceneEdits.RecordSettings();
 
-        m_sceneEdits.RecordSelection(m_selected ? m_selected.GetComponent<NameComponent>().Id : EntityID{});
+        m_sceneEdits.RecordSelection(m_selected ? m_selected.GetComponent<IdComponent>().Id : EntityID{});
     }
 
     void ProjectSession::Undo()

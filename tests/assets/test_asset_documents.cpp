@@ -630,7 +630,7 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
         REQUIRE(one->GetRoots().size() == 1);
         REQUIRE(two->GetRoots().size() == 1);
 
-        const auto idOf = [](const Scene& scene) { return scene.GetRegistry().get<NameComponent>(scene.GetRoots()[0]).Id; };
+        const auto idOf = [](const Scene& scene) { return scene.GetRegistry().get<IdComponent>(scene.GetRoots()[0]).Id; };
         const auto nameOf = [](const Scene& scene) { return scene.GetRegistry().get<NameComponent>(scene.GetRoots()[0]).Name; };
 
         CHECK(idOf(*one));

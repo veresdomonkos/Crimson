@@ -86,7 +86,7 @@ static std::string MaterialWith(std::string_view shader, std::string_view color)
 // The id of a scene's first root entity
 static EntityID FirstRootId(const Scene& scene)
 {
-    return scene.GetRegistry().get<NameComponent>(scene.GetRoots().front()).Id;
+    return scene.GetRegistry().get<IdComponent>(scene.GetRoots().front()).Id;
 }
 
 static std::string ReadFile(const fs::path& file)

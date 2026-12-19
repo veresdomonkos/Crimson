@@ -26,7 +26,7 @@ namespace crimson::editor
         {
             m_assetInspector.Leave();
 
-            const ui::IdScope scope(entity.GetComponent<NameComponent>().Id.ToString());
+            const ui::IdScope scope(entity.GetComponent<IdComponent>().Id.ToString());
 
             {
                 // What comes from an instance's scene is only changed by opening that scene
@@ -52,16 +52,49 @@ namespace crimson::editor
 
     void InspectorPanel::DrawHeader(Entity entity)
     {
-        auto& name = entity.GetComponent<NameComponent>();
+        const TypeRegistry& types = m_context.Session.GetTypes();
 
+        // The slots in the order of HeaderSlot, so the toggle is left of the title whatever order the types were registered in
         const ui::Row row;
 
-        if (ui::Checkbox("##Active", name.Active))
-            m_context.Session.MarkEdited();
+        if (const TypeInfo* toggle = HeaderType(types, HeaderSlot::Toggle))
+        {
+            const ComponentFacet& facet = *ComponentOf(*toggle);
 
-        ui::NextItemFills();
-        if (ui::InputText("##Name", name.Name))
-            m_context.Session.MarkEdited();
+            // The toggle is a tag that switches the entity off, so it is checked while the entity doesn't have it
+            bool active = !facet.Has(entity);
+
+            if (ui::Checkbox("##Toggle", active))
+            {
+                if (active)
+                    facet.Remove(entity);
+                else
+                    facet.Add(entity);
+
+                m_context.Session.MarkEdited();
+            }
+        }
+
+        if (const TypeInfo* title = HeaderType(types, HeaderSlot::Title))
+        {
+            if (!m_titleView || !m_titleView->IsFor(*title, entity))
+            {
+                if (m_titleView)
+                    m_titleView->Leave();
+
+                m_titleView = std::make_unique<InspectorView>(m_context, *title, entity);
+            }
+
+            if (ComponentOf(*title)->Has(entity))
+            {
+                m_titleView->DrawInHeader();
+            }
+            else
+            {
+                ui::NextItemFills();
+                ui::Text(std::string(DisplayName(entity)), ui::TextStyle::Muted);
+            }
+        }
     }
 
     void InspectorPanel::DrawComponents(Entity entity)
@@ -76,8 +109,12 @@ namespace crimson::editor
 
             m_componentViews.clear();
 
+            // What the header draws has no section
             for (const TypeInfo& type : Components(types))
-                m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
+            {
+                if (ComponentOf(type)->Header == HeaderSlot::None)
+                    m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
+            }
 
             m_viewedEntity = entity;
             m_viewedTypes = types.Version();

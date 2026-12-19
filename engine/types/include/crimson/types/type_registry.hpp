@@ -74,8 +74,8 @@ namespace crimson
             return Types() | std::views::filter([](const TypeInfo& type) { return type.Facets.Find<F>() != nullptr; });
         }
 
-        // What a node of a scene file has for itself, which a type's id can't be: its id, name, active, instance and
-        // children, and the fields of the types that are inline
+        // What a node of a scene file has for itself, which a type's id can't be: its id, instance and children,
+        // and the fields and flags of the types that are inline, like its name and whether it is active
         [[nodiscard]] bool IsNodeKey(std::string_view key) const;
     private:
         struct Entry

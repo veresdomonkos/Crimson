@@ -60,17 +60,39 @@ static Entity CreateBox(Scene& scene, AssetManager& assets, const char* name, co
     return entity;
 }
 
-TEST_CASE("Every entity has a name, a transform and a relationship", "[scene]")
+TEST_CASE("An entity the editor makes has a name, an id, a transform and a relationship, and is active", "[scene]")
 {
     Scene scene;
     const Entity entity = scene.CreateEntity("Thing");
 
     CHECK(entity);
     CHECK(entity.GetComponent<NameComponent>().Name == "Thing");
+    CHECK(entity.GetComponent<IdComponent>().Id);
     CHECK(entity.HasComponent<TransformComponent>());
     CHECK(entity.HasComponent<RelationshipComponent>());
+    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
     REQUIRE(scene.GetRoots().size() == 1);
     CHECK(scene.GetRoots()[0] == entity.GetRaw());
+}
+
+TEST_CASE("An entity made without a name has none, as a runtime spawn has", "[scene]")
+{
+    Scene scene;
+    const EntityID id = EntityID::Generate();
+    const Entity entity = scene.Entities().Create(id, Entity{});
+
+    CHECK(entity.GetComponent<IdComponent>().Id == id);
+    CHECK(entity.HasComponent<TransformComponent>());
+    CHECK(entity.HasComponent<RelationshipComponent>());
+    CHECK_FALSE(entity.HasComponent<NameComponent>());
+    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
+    CHECK(DisplayName(entity) == "Unnamed");
+
+    // Found by its id like any other
+    CHECK(scene.FindEntity(id) == entity);
+
+    const Entity named = scene.CreateEntity("Thing");
+    CHECK(DisplayName(named) == "Thing");
 }
 
 TEST_CASE("A default entity is invalid", "[scene]")
@@ -249,14 +271,14 @@ TEST_CASE("An inactive entity also disables its children", "[scene]")
     const Entity parent = scene.CreateEntity("Parent");
     const Entity child = scene.CreateEntity("Child", parent);
 
-    parent.GetComponent<NameComponent>().Active = false;
+    parent.AddComponent<InactiveComponent>();
     scene.UpdateWorldTransforms();
 
     CHECK_FALSE(parent.GetComponent<TransformComponent>().ActiveInHierarchy);
     CHECK_FALSE(child.GetComponent<TransformComponent>().ActiveInHierarchy);
-    CHECK(child.GetComponent<NameComponent>().Active);
+    CHECK_FALSE(child.HasComponent<InactiveComponent>());
 
-    parent.GetComponent<NameComponent>().Active = true;
+    parent.RemoveComponent<InactiveComponent>();
     scene.UpdateWorldTransforms();
 
     CHECK(child.GetComponent<TransformComponent>().ActiveInHierarchy);
@@ -341,7 +363,7 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     {
         const Entity far = CreateBox(scene, boxes.Assets, "Far", glm::vec3(0.0f));
         const Entity near = CreateBox(scene, boxes.Assets, "Near", glm::vec3(0.0f, 0.0f, 5.0f));
-        near.GetComponent<NameComponent>().Active = false;
+        near.AddComponent<InactiveComponent>();
         scene.UpdateWorldTransforms();
         CHECK(scene.Raycast(origin, forward, boxes.Assets) == far);
     }

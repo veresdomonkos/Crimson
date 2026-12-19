@@ -18,8 +18,8 @@ namespace crimson::editor
     {
         std::vector<EntityID> ids;
 
-        for (const auto [handle, name] : state.Snapshot.GetRegistry().view<NameComponent>().each())
-            ids.push_back(name.Id);
+        for (const auto [handle, identity] : state.Snapshot.GetRegistry().view<IdComponent>().each())
+            ids.push_back(identity.Id);
 
         return ids;
     }
@@ -48,7 +48,7 @@ namespace crimson::editor
         EntityState state;
         CopyEntity(entity, state.Snapshot, {}, m_assets.Types(), withChildren);
 
-        state.Parent = parent != entt::null ? m_scene->GetEntity(parent).GetComponent<NameComponent>().Id : EntityID{};
+        state.Parent = parent != entt::null ? m_scene->GetEntity(parent).GetComponent<IdComponent>().Id : EntityID{};
         state.Index = m_scene->GetSiblingIndex(entity);
         return state;
     }
@@ -64,7 +64,7 @@ namespace crimson::editor
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
-        const EntityID id = entity.GetComponent<NameComponent>().Id;
+        const EntityID id = entity.GetComponent<IdComponent>().Id;
         if (!FindPending(id))
             m_pending.push_back({ id, Capture(entity, false) });
     }
@@ -74,7 +74,7 @@ namespace crimson::editor
         if (!entity || entity.HasComponent<InstancedComponent>())
             return;
 
-        const EntityID id = entity.GetComponent<NameComponent>().Id;
+        const EntityID id = entity.GetComponent<IdComponent>().Id;
         if (!FindPending(id))
             m_pending.push_back({ id, std::nullopt });
     }
@@ -86,7 +86,7 @@ namespace crimson::editor
 
         // What is under it comes back with it, so it isn't recorded on its own as well
         EntityState state = Capture(entity, true);
-        const EntityID id = state.Root().GetComponent<NameComponent>().Id;
+        const EntityID id = state.Root().GetComponent<IdComponent>().Id;
 
         const std::vector<EntityID> ids = IdsOf(state);
         std::erase_if(m_pending, [&](const Pending& pending) { return pending.Id != id && std::ranges::find(ids, pending.Id) != ids.end(); });

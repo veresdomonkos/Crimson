@@ -96,7 +96,7 @@ namespace
 
     EntityID IdOf(Entity entity)
     {
-        return entity.GetComponent<NameComponent>().Id;
+        return entity.GetComponent<IdComponent>().Id;
     }
 
     // The name of the scene's last root
@@ -947,12 +947,12 @@ TEST_CASE_METHOD(Fixture, "A scene file without ids keeps the ids it is given", 
 
         bool found = false;
 
-        for (auto [handle, name] : World().GetRegistry().view<NameComponent>().each())
+        for (auto [handle, name, identity] : World().GetRegistry().view<NameComponent, IdComponent>().each())
         {
             if (name.Name == "Camera")
             {
                 found = true;
-                CHECK(name.Id == main);
+                CHECK(identity.Id == main);
             }
         }
 

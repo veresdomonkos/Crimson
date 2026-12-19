@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+#include <cassert>
 #include <concepts>
 #include <functional>
 #include <optional>
@@ -113,8 +115,9 @@ namespace crimson
             info.Id = std::string(TypeDescription<T>::kId);
             info.Name = std::string(TypeDescription<T>::kName);
 
-            // Whatever can be made, copied and compared as a whole can be edited and undone as one
-            if constexpr (std::default_initializable<T> && std::copyable<T> && std::equality_comparable<T>)
+            // Whatever can be made and copied as a whole can be edited and undone as one. It is compared by the type's own ==, or
+            // else by each field, which is read when it is compared, as the fields are added after this.
+            if constexpr (std::default_initializable<T> && std::copyable<T>)
             {
                 info.Value = ValueHooks{
                     .Construct = [] { return AnyValue::Of(T()); },
@@ -139,7 +142,10 @@ namespace crimson
                             return false;
                         }
 
-                        return *x == *y;
+                        if constexpr (std::equality_comparable<T>)
+                            return *x == *y;
+                        else
+                            return FieldsEqual(*a.Type(), a, b); // which is this type, as TryAs found it
                     },
                     .Assign = [](MutAnyPtr target, ConstAnyPtr from)
                     {
@@ -159,6 +165,13 @@ namespace crimson
             {
                 TypeBuilder<T> builder(info);
                 TypeDescription<T>::Describe(builder);
+            }
+
+            // A type compared by its fields has to be able to compare each of them, or a change in one would be missed
+            if constexpr (std::default_initializable<T> && std::copyable<T> && !std::equality_comparable<T>)
+            {
+                assert(std::ranges::all_of(info.Fields, [](const FieldInfo& field) { return field.Equal != nullptr; })
+                       && "A field has a type that can't be compared: give the type or the field's type an operator==");
             }
         }
     }

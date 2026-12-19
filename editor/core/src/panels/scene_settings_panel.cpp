@@ -31,7 +31,7 @@ namespace crimson::editor
 
         const EntityFieldText text{
             .None = "Automatic",
-            .Unset = "Automatic (" + (first ? first.GetComponent<NameComponent>().Name : std::string("no cameras")) + ")",
+            .Unset = "Automatic (" + (first ? std::string(DisplayName(first)) : std::string("no cameras")) + ")",
             .Missing = "Missing camera" };
 
         // The cameras can be the main one

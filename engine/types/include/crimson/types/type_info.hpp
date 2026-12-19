@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <concepts>
 #include <functional>
 #include <optional>
 #include <string>
@@ -37,6 +38,16 @@ namespace crimson
         // Its fields are written in the object of the node that has it in a file, which no type's id can then be the key of
         bool InlineInFile = false;
 
+        // A node key that stands for the type itself, for an inline type without fields: the key holds WhenPresent while the
+        // entity has it, and the other value or no key while it doesn't
+        struct NodeFlag
+        {
+            std::string Key;
+            bool WhenPresent = true;
+        };
+
+        std::optional<NodeFlag> Flag;
+
         std::vector<FieldInfo> Fields;
         std::optional<ValueHooks> Value;
         FacetTable Facets;
@@ -58,10 +69,18 @@ namespace crimson
         // A type that asks for its own while it is described gets it as it is, which is what lets a type refer to itself.
         const TypeInfo& Resolve(TypeSlot& slot, void (*describe)(TypeInfo& info));
 
+        // Whether two objects of the type are equal by each field, for a type that has no operator== of its own. A field that
+        // can't be compared counts as different, never as equal, so a change is never missed.
+        [[nodiscard]] bool FieldsEqual(const TypeInfo& type, ConstAnyPtr a, ConstAnyPtr b);
+
         // Fills in the type's TypeInfo from its TypeDescription. Defined in type_builder.hpp.
         template <typename T>
         void DescribeType(TypeInfo& info);
     }
+
+    // A type that can be made, copied and compared as a whole, which is what its value hooks are made from
+    template <typename T>
+    concept HasValueHooks = Described<T> && std::default_initializable<T> && std::copyable<T>;
 
     template <Described T>
     const TypeInfo& TypeOf()

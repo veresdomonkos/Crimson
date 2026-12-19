@@ -32,6 +32,11 @@ namespace crimson
             std::abort();
         }
 
+        bool FieldsEqual(const TypeInfo& type, ConstAnyPtr a, ConstAnyPtr b)
+        {
+            return std::ranges::all_of(type.Fields, [&](const FieldInfo& field) { return field.Equal && field.Equal(a, b); });
+        }
+
         void LogUncopyable(const TypeInfo& type)
         {
             LOG_ERROR("[Types] A {} can't be copied", type.Name);

@@ -18,13 +18,28 @@
 
 namespace crimson
 {
-    // Every entity has a name, a transform and a relationship, they can't be removed
+    // Every entity has an id, a transform and a relationship, which can't be added or removed. The name and the inactive tag
+    // are optional, and the editor gives every entity it makes a name.
+
+    // Which entity it is, written only when the entity is made. It stays the same through saving and loading, and isn't a
+    // registered component, as it is identity and not something to author.
+    struct IdComponent
+    {
+        EntityID Id;
+    };
+
+    // The entity and everything under it are off while it has this. TransformComponent::ActiveInHierarchy is what follows
+    // from it.
+    struct InactiveComponent
+    {
+        bool operator==(const InactiveComponent&) const = default;
+    };
 
     struct NameComponent
     {
         std::string Name;
-        bool Active = true; // false also disables the children
-        EntityID Id; // stays the same through saving and loading
+
+        bool operator==(const NameComponent&) const = default;
     };
 
     struct TransformComponent
@@ -103,6 +118,26 @@ namespace crimson
 
     // This entity came from an instance's scene, so it can't be changed here and isn't saved here
     struct InstancedComponent {};
+
+    template <>
+    struct TypeDescription<NameComponent>
+    {
+        // Not "name", which is the key of its field in a node
+        static constexpr std::string_view kId = "entityName";
+        static constexpr std::string_view kName = "Name";
+
+        static void Describe(TypeBuilder<NameComponent>& type);
+    };
+
+    template <>
+    struct TypeDescription<InactiveComponent>
+    {
+        // Not "active", which is the key of its flag in a node
+        static constexpr std::string_view kId = "entityInactive";
+        static constexpr std::string_view kName = "Inactive";
+
+        static void Describe(TypeBuilder<InactiveComponent>& type);
+    };
 
     template <>
     struct TypeDescription<TransformComponent>

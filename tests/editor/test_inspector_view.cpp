@@ -362,9 +362,29 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
     CHECK(entity.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
 
     // One step, which takes it away again
-    const EntityID id = entity.GetComponent<NameComponent>().Id;
+    const EntityID id = entity.GetComponent<IdComponent>().Id;
     REQUIRE(Session.GetHistory().Commit());
 
     Session.Undo();
     CHECK_FALSE(Session.GetScene().FindEntity(id));
+}
+
+TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and nothing changes until it is edited", "[inspector view]")
+{
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    REQUIRE(HeaderType(Session.GetTypes(), HeaderSlot::Title) == &TypeOf<NameComponent>());
+
+    InspectorView view(Context, TypeOf<NameComponent>(), entity);
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(380.0f, 580.0f));
+    ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    view.DrawInHeader();
+    ImGui::End();
+    ImGui::EndFrame();
+
+    CHECK(view.SectionTitles().empty());
+    CHECK(entity.GetComponent<NameComponent>().Name == "Guard");
+    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
 }

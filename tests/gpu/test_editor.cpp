@@ -458,6 +458,15 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
     entities.push_back(cubeEntity);
 
+    // An entity that is off, and one a runtime made, which has no name and shows as "Unnamed"
+    const Entity off = scene.CreateEntity("Off");
+    off.AddComponent<InactiveComponent>();
+    entities.push_back(off);
+
+    const Entity unnamed = scene.Entities().Create(EntityID::Generate(), Entity{});
+    CHECK(DisplayName(unnamed) == "Unnamed");
+    entities.push_back(unnamed);
+
     const Entity door = scene.CreateEntity("Door");
     door.GetRegistry().emplace<UnknownComponents>(door.GetRaw(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
     entities.push_back(door);
@@ -484,7 +493,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
 
     for (const Entity entity : entities)
     {
-        CAPTURE(entity.GetComponent<NameComponent>().Name);
+        CAPTURE(DisplayName(entity));
         Context().Session.SelectEntity(entity);
         RunFrames(App, 2);
     }

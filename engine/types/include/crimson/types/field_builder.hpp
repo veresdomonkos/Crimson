@@ -144,6 +144,16 @@ namespace crimson
                     return x && y && accessConst(*x) == accessConst(*y);
                 };
             }
+            else if constexpr (HasValueHooks<V>)
+            {
+                // A described struct without ==, compared through its own hooks, which are there for every one that can be copied
+                info.Equal = [owner, accessConst](ConstAnyPtr a, ConstAnyPtr b)
+                {
+                    const T* x = static_cast<const T*>(detail::ErasedAccess::Data(a, *owner));
+                    const T* y = static_cast<const T*>(detail::ErasedAccess::Data(b, *owner));
+                    return x && y && TypeOf<V>().Value->Equal(ConstAnyPtr(&accessConst(*x)), ConstAnyPtr(&accessConst(*y)));
+                };
+            }
 
             if constexpr (AttachesToField<V, T>)
                 FieldTraits<V>::template Attach<T>(info, FieldPath<T, V>(m_type, access, accessConst), hints);

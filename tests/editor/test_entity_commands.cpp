@@ -117,7 +117,7 @@ namespace
 TEST_CASE_METHOD(Fixture, "Duplicating a parent copies what is under it, and undo and redo take it all", "[entity commands]")
 {
     const Entity parent = AddFamily();
-    const size_t entities = World().GetRegistry().view<NameComponent>().size();
+    const size_t entities = World().GetRegistry().view<IdComponent>().size();
     const size_t index = World().GetSiblingIndex(parent);
 
     Session.SelectEntity(parent);
@@ -125,12 +125,12 @@ TEST_CASE_METHOD(Fixture, "Duplicating a parent copies what is under it, and und
     entity_commands::Duplicate(Session);
     Settle();
 
-    CHECK(World().GetRegistry().view<NameComponent>().size() == entities + 4);
+    CHECK(World().GetRegistry().view<IdComponent>().size() == entities + 4);
 
     const Entity copy = Root(index + 1);
-    const EntityID copyId = copy.GetComponent<NameComponent>().Id;
+    const EntityID copyId = copy.GetComponent<IdComponent>().Id;
     CHECK(copy.GetComponent<NameComponent>().Name == "Parent");
-    CHECK(copyId != parent.GetComponent<NameComponent>().Id);
+    CHECK(copyId != parent.GetComponent<IdComponent>().Id);
     CHECK(copy.GetComponent<LightComponent>().Intensity == 4.0f);
     CHECK(Session.GetSelected() == copy);
     REQUIRE(ChildCount(copy) == 2);
@@ -138,14 +138,14 @@ TEST_CASE_METHOD(Fixture, "Duplicating a parent copies what is under it, and und
 
     REQUIRE(Session.GetHistory().CanUndo());
     Session.Undo();
-    CHECK(World().GetRegistry().view<NameComponent>().size() == entities);
+    CHECK(World().GetRegistry().view<IdComponent>().size() == entities);
     CHECK(World().GetRoots().size() == index + 1);
 
     Session.Redo();
     REQUIRE(World().GetRoots().size() == index + 2);
 
     const Entity redone = Root(index + 1);
-    CHECK(redone.GetComponent<NameComponent>().Id == copyId);
+    CHECK(redone.GetComponent<IdComponent>().Id == copyId);
     REQUIRE(ChildCount(redone) == 2);
     CHECK(Child(redone, 1).GetComponent<NameComponent>().Name == "Second");
     CHECK(ChildCount(Child(redone, 0)) == 1);
@@ -159,7 +159,7 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
     const std::string text = entity_commands::Copy(Session);
     REQUIRE_FALSE(text.empty());
 
-    const EntityID original = Root(0).GetComponent<NameComponent>().Id;
+    const EntityID original = Root(0).GetComponent<IdComponent>().Id;
 
     SECTION("After the selection, under its parent")
     {
@@ -170,7 +170,7 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
         REQUIRE(World().GetRoots().size() == 4);
         CHECK(NameAt(2) == "Floor");
         CHECK(NameAt(3) == "Sun");
-        CHECK(Root(2).GetComponent<NameComponent>().Id != original);
+        CHECK(Root(2).GetComponent<IdComponent>().Id != original);
         CHECK(Root(2).GetComponent<TransformComponent>().Position == glm::vec3(4.0f, 5.0f, 6.0f));
         CHECK(Session.GetSelected() == Root(2));
 

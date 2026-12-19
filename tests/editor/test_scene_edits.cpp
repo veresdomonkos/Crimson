@@ -64,7 +64,7 @@ namespace
 
         Entity Child(Entity parent, size_t index) { return World.GetEntity(parent.GetComponent<RelationshipComponent>().Children.at(index)); }
 
-        static EntityID IdOf(Entity entity) { return entity.GetComponent<NameComponent>().Id; }
+        static EntityID IdOf(Entity entity) { return entity.GetComponent<IdComponent>().Id; }
     };
 }
 

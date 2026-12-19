@@ -283,7 +283,7 @@ namespace crimson::editor
         }
 
         if (looking)
-            ui::Tooltip("Stop looking through " + looked.GetComponent<NameComponent>().Name);
+            ui::Tooltip("Stop looking through " + std::string(DisplayName(looked)));
         else
             ui::Tooltip("Look through the selected camera");
     }

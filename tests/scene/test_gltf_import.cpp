@@ -107,8 +107,8 @@ namespace
     {
         std::map<std::string, EntityID> ids;
 
-        for (const auto [entity, component] : scene.GetRegistry().view<const NameComponent>().each())
-            ids[component.Name] = component.Id;
+        for (const auto [entity, component, identity] : scene.GetRegistry().view<const NameComponent, const IdComponent>().each())
+            ids[component.Name] = identity.Id;
 
         return ids;
     }
@@ -350,8 +350,8 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
     const Scene& scene = project.Imported();
 
     std::vector<EntityID> ids;
-    for (const auto [entity, component] : scene.GetRegistry().view<const NameComponent>().each())
-        ids.push_back(component.Id);
+    for (const auto [entity, identity] : scene.GetRegistry().view<const IdComponent>().each())
+        ids.push_back(identity.Id);
 
     REQUIRE(ids.size() == 7);
     for (size_t first = 0; first < ids.size(); ++first)
@@ -365,19 +365,19 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
     SECTION("Same-named siblings keep theirs in the order of the file")
     {
         std::vector<EntityID> doors;
-        for (const auto [entity, component] : scene.GetRegistry().view<const NameComponent>().each())
+        for (const auto [entity, component, identity] : scene.GetRegistry().view<const NameComponent, const IdComponent>().each())
         {
             if (component.Name == "Door")
-                doors.push_back(component.Id);
+                doors.push_back(identity.Id);
         }
 
         // Another import has the same ones in the same places
         Project again(temp.Path());
         std::vector<EntityID> doorsAgain;
-        for (const auto [entity, component] : again.Imported().GetRegistry().view<const NameComponent>().each())
+        for (const auto [entity, component, identity] : again.Imported().GetRegistry().view<const NameComponent, const IdComponent>().each())
         {
             if (component.Name == "Door")
-                doorsAgain.push_back(component.Id);
+                doorsAgain.push_back(identity.Id);
         }
 
         CHECK(doors == doorsAgain);
@@ -435,11 +435,11 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
         REQUIRE(here.GetComponent<RelationshipComponent>().Children.size() == 1);
         const Entity root = scene.GetEntity(here.GetComponent<RelationshipComponent>().Children[0]);
         CHECK(root.GetComponent<NameComponent>().Name == "Root");
-        CHECK(root.GetComponent<NameComponent>().Id == imported.at("Root"));
+        CHECK(root.GetComponent<IdComponent>().Id == imported.at("Root"));
         CHECK(root.HasComponent<InstancedComponent>());
 
         const Entity child = scene.GetEntity(root.GetComponent<RelationshipComponent>().Children.at(0));
-        CHECK(child.GetComponent<NameComponent>().Id == imported.at("Child"));
+        CHECK(child.GetComponent<IdComponent>().Id == imported.at("Child"));
         CHECK(child.HasComponent<InstancedComponent>());
         REQUIRE(child.HasComponent<MeshRendererComponent>());
 

@@ -11,6 +11,7 @@
 namespace crimson
 {
     struct TypeInfo;
+    class AnyValue;
 
     // Describes a type for the type system, written next to the type as a specialization:
     //
@@ -166,6 +167,11 @@ namespace crimson
                 LogTypeMismatch(pointer.m_type, expected);
                 return nullptr;
             }
+
+            // A value of a runtime type, whose identity is its own TypeInfo and not the one of its C++ type, which AnyValue::Of
+            // would stamp. Defined in any_value.hpp.
+            template <typename T>
+            static AnyValue MakeValue(const TypeInfo& type, T&& value);
         };
     }
 }

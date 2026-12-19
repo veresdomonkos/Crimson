@@ -207,7 +207,7 @@ TEST_CASE_METHOD(Fixture, "A surface is lit by what faces it", "[lighting]")
     SECTION("An inactive light does nothing")
     {
         const Entity light = AddLight({ .Type = LightType::Directional }, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
-        light.GetComponent<NameComponent>().Active = false;
+        light.AddComponent<InactiveComponent>();
         CHECK(IsNear(PixelAt(Render(), glm::vec3(0.0f)), glm::ivec3(0, 0, 0)));
     }
 }

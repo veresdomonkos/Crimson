@@ -1,5 +1,6 @@
 #include "crimson/scene/scene_file.hpp"
 
+#include <algorithm>
 #include <format>
 #include <stdexcept>
 
@@ -56,17 +57,41 @@ namespace crimson
             if (!id)
                 throw std::runtime_error(std::format("an entity ('{}') has no valid id", name));
 
-            const Entity entity = entities.Create(name, id, parent);
-            entity.GetComponent<NameComponent>().Active = j.value("active", true);
+            const Entity entity = entities.Create(id, parent);
 
-            // The fields of the components that are part of the node, like the transform, are the node's own keys
+            // The fields of the components that are part of the node, like the transform's, are the node's own keys
             for (const TypeInfo& type : Components(types))
             {
                 if (!type.InlineInFile)
                     continue;
 
-                if (!ComponentOf(type)->Has(entity))
-                    ComponentOf(type)->Add(entity);
+                const ComponentFacet& facet = *ComponentOf(type);
+
+                // A tag that is kept as a flag is added when its key holds the value that means it is there
+                if (type.Flag)
+                {
+                    const auto flag = j.find(type.Flag->Key);
+                    if (flag == j.end())
+                        continue;
+
+                    if (!flag->is_boolean())
+                        throw std::runtime_error(std::format("'{}' isn't true or false", type.Flag->Key));
+
+                    if (flag->get<bool>() == type.Flag->WhenPresent && !facet.Has(entity))
+                        facet.Add(entity);
+
+                    continue;
+                }
+
+                // One that the entity wasn't made with, like the name, is added only when the node has one of its keys. That is
+                // the twin of the write, which writes an inline component's keys only when the entity has it.
+                if (!facet.Has(entity))
+                {
+                    if (std::ranges::none_of(type.Fields, [&](const FieldInfo& field) { return documents::FindKey(j, field.Key) != nullptr; }))
+                        continue;
+
+                    facet.Add(entity);
+                }
 
                 ReadFieldsFrom(type, j, entity, context);
             }
@@ -124,24 +149,27 @@ namespace crimson
         nlohmann::ordered_json WriteNode(const SceneEntities& entities, entt::entity handle, const DocumentContext& context)
         {
             const entt::registry& registry = entities.GetRegistry();
-            const auto& name = registry.get<NameComponent>(handle);
 
             // An instance only has what can differ between instances, the rest comes from its scene
             const auto* instance = registry.try_get<SceneInstanceComponent>(handle);
 
             nlohmann::ordered_json j;
 
-            j["id"] = name.Id.ToString();
-            j["name"] = name.Name;
-            j["active"] = name.Active;
+            j["id"] = registry.get<IdComponent>(handle).Id.ToString();
 
+            // In the order the types were registered
             for (const TypeInfo& type : Components(context.Types))
             {
                 if (!type.InlineInFile)
                     continue;
 
                 if (const ConstAnyPtr component = ComponentOf(type)->Find(registry, handle))
+                {
                     WriteFieldsTo(type, component, context, j);
+
+                    if (type.Flag)
+                        j[type.Flag->Key] = type.Flag->WhenPresent;
+                }
             }
 
             if (!instance)
@@ -308,7 +336,7 @@ namespace crimson
     {
         const entt::registry& registry = entities.GetRegistry();
 
-        for (const entt::entity handle : registry.view<NameComponent>(entt::exclude<InstancedComponent>))
+        for (const entt::entity handle : registry.view<IdComponent>(entt::exclude<InstancedComponent>))
         {
             for (const TypeInfo& type : Components(context.Types))
             {
@@ -332,7 +360,7 @@ namespace crimson
         entt::registry& registry = entities.GetRegistry();
         bool changed = false;
 
-        for (const entt::entity handle : registry.view<NameComponent>(entt::exclude<InstancedComponent>))
+        for (const entt::entity handle : registry.view<IdComponent>(entt::exclude<InstancedComponent>))
         {
             const Entity entity = entities.GetEntity(handle);
 

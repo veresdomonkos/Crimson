@@ -44,7 +44,7 @@ namespace
         return R"({ "id": "00000000-0000-4000-8000-000000000001", "name": ")" + std::string(name) + R"(", "instance": ")" + std::string(path) + R"(" })";
     }
 
-    EntityID IdOf(Entity entity) { return entity.GetComponent<NameComponent>().Id; }
+    EntityID IdOf(Entity entity) { return entity.GetComponent<IdComponent>().Id; }
 
     std::vector<entt::entity> ChildrenOf(Entity entity) { return entity.GetComponent<RelationshipComponent>().Children; }
 
@@ -72,7 +72,7 @@ namespace
         {
             SceneEntities scratch;
             const Entity copy = CopyEntity(b, scratch, Entity{}, Assets.Types(), false);
-            copy.GetComponent<NameComponent>().Id = IdOf(a);
+            copy.GetComponent<IdComponent>().Id = IdOf(a);
 
             if (!SameEntity(a, copy, Assets.Types()))
                 return false;
@@ -115,7 +115,7 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
     const Entity after = Level.CreateEntity("After");
     parent.AddComponent<LightComponent>(LightComponent{ .Intensity = 4.0f });
     parent.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
-    parent.GetComponent<NameComponent>().Active = false;
+    parent.AddComponent<InactiveComponent>();
     parent.GetRegistry().emplace<UnknownComponents>(parent.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
 
     const Entity child = Level.CreateEntity("Child", parent);
@@ -237,7 +237,7 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
     SECTION("In a scene that has it")
     {
         const Entity same = Other.CreateEntity("Same");
-        same.GetComponent<NameComponent>().Id = IdOf(outside);
+        same.GetComponent<IdComponent>().Id = IdOf(outside);
 
         const std::vector<Entity> made = scene_fragments::Paste(text, Other, Entity{}, 0, Assets, SceneID{});
 

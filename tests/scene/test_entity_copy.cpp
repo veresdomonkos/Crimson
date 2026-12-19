@@ -72,7 +72,7 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
     ComponentOf(*health)->Add(Lamp);
     SetMax(*health, Lamp, 9);
 
-    Lamp.GetComponent<NameComponent>().Active = false;
+    Lamp.AddComponent<InactiveComponent>();
     Lamp.GetRegistry().emplace<UnknownComponents>(Lamp.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
 
     const Entity bulb = Source.CreateEntity("Bulb", Lamp);
@@ -82,9 +82,9 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
     {
         const Entity copy = CopyEntity(Lamp, Target.Entities(), {}, Components, false);
 
-        CHECK(copy.GetComponent<NameComponent>().Id == Lamp.GetComponent<NameComponent>().Id);
+        CHECK(copy.GetComponent<IdComponent>().Id == Lamp.GetComponent<IdComponent>().Id);
         CHECK(copy.GetComponent<NameComponent>().Name == "Lamp");
-        CHECK_FALSE(copy.GetComponent<NameComponent>().Active);
+        CHECK(copy.HasComponent<InactiveComponent>());
         CHECK(copy.GetComponent<LightComponent>() == Lamp.GetComponent<LightComponent>());
         CHECK(copy.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
         CHECK(Max(*health, copy) == 9);
@@ -103,9 +103,22 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
         REQUIRE(copy.GetComponent<RelationshipComponent>().Children.size() == 1);
 
         const Entity copiedBulb = Child(Target, copy, 0);
-        CHECK(copiedBulb.GetComponent<NameComponent>().Id == bulb.GetComponent<NameComponent>().Id);
+        CHECK(copiedBulb.GetComponent<IdComponent>().Id == bulb.GetComponent<IdComponent>().Id);
         CHECK(copiedBulb.HasComponent<CameraComponent>());
     }
+}
+
+TEST_CASE_METHOD(Fixture, "An entity without a name copies without one, and the id of a copy is the source's", "[entity copy]")
+{
+    const Entity unnamed = Source.Entities().Create(EntityID::Generate(), Entity{});
+    unnamed.AddComponent<InactiveComponent>();
+
+    const Entity copy = CopyEntity(unnamed, Target.Entities(), {}, Components, false);
+
+    CHECK(copy.GetComponent<IdComponent>().Id == unnamed.GetComponent<IdComponent>().Id);
+    CHECK_FALSE(copy.HasComponent<NameComponent>());
+    CHECK(copy.HasComponent<InactiveComponent>());
+    CHECK(SameEntity(unnamed, copy, Components));
 }
 
 TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pools to them", "[entity copy]")
@@ -125,14 +138,14 @@ TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pool
 TEST_CASE_METHOD(Fixture, "Renewing ids gives every entity one of its own, and says which was which", "[entity copy]")
 {
     const Entity bulb = Source.CreateEntity("Bulb", Lamp);
-    const EntityID lampId = Lamp.GetComponent<NameComponent>().Id;
-    const EntityID bulbId = bulb.GetComponent<NameComponent>().Id;
+    const EntityID lampId = Lamp.GetComponent<IdComponent>().Id;
+    const EntityID bulbId = bulb.GetComponent<IdComponent>().Id;
 
     const auto renamed = RenewEntityIds(Source.Entities());
 
     REQUIRE(renamed.size() == 2);
-    CHECK(Lamp.GetComponent<NameComponent>().Id == renamed.at(lampId));
-    CHECK(bulb.GetComponent<NameComponent>().Id == renamed.at(bulbId));
+    CHECK(Lamp.GetComponent<IdComponent>().Id == renamed.at(lampId));
+    CHECK(bulb.GetComponent<IdComponent>().Id == renamed.at(bulbId));
     CHECK(renamed.at(lampId) != lampId);
     CHECK(renamed.at(bulbId) != bulbId);
     CHECK(renamed.at(lampId) != renamed.at(bulbId));
@@ -145,15 +158,27 @@ TEST_CASE_METHOD(Fixture, "Overwriting an entity removes the components the sour
     other.AddComponent<LightComponent>(LightComponent{ .Intensity = 9.0f });
     other.GetComponent<TransformComponent>().Position = glm::vec3(8.0f);
 
-    const EntityID id = other.GetComponent<NameComponent>().Id;
+    const EntityID id = other.GetComponent<IdComponent>().Id;
 
     OverwriteEntity(Lamp, other, Components);
 
     CHECK(other.GetComponent<NameComponent>().Name == "Lamp");
-    CHECK(other.GetComponent<NameComponent>().Id == id);
+    CHECK(other.GetComponent<IdComponent>().Id == id);
     CHECK(other.GetComponent<LightComponent>().Intensity == 3.0f);
     CHECK(other.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK_FALSE(other.HasComponent<CameraComponent>());
+}
+
+TEST_CASE_METHOD(Fixture, "Overwriting with an entity that has no name or tag leaves the target without them", "[entity copy]")
+{
+    const Entity bare = Source.Entities().Create(EntityID::Generate(), Entity{});
+    const Entity other = Target.CreateEntity("Other");
+    other.AddComponent<InactiveComponent>();
+
+    OverwriteEntity(bare, other, Components);
+
+    CHECK_FALSE(other.HasComponent<NameComponent>());
+    CHECK_FALSE(other.HasComponent<InactiveComponent>());
 }
 
 TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by what is worked out from them", "[entity copy]")
@@ -181,9 +206,13 @@ TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by wha
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
         copy.GetComponent<NameComponent>().Name = "Lamp";
 
-        copy.GetComponent<NameComponent>().Active = false;
+        copy.AddComponent<InactiveComponent>();
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
-        copy.GetComponent<NameComponent>().Active = true;
+        copy.RemoveComponent<InactiveComponent>();
+
+        copy.RemoveComponent<NameComponent>();
+        CHECK_FALSE(SameEntity(Lamp, copy, Components));
+        copy.AddComponent<NameComponent>("Lamp");
 
         copy.AddComponent<CameraComponent>();
         CHECK_FALSE(SameEntity(Lamp, copy, Components));

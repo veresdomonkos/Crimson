@@ -298,6 +298,10 @@ namespace crimson
     // whether it did.
     struct FieldWidgets
     {
+        // Set where the fields aren't rows of a props table, like in a header row: the widgets are drawn bare, with no label, and
+        // fill what is left of the row. Only the text widget has this.
+        bool Unlabeled = false;
+
         std::function<bool(std::string_view label, bool& value, bool reset)> Checkbox;
         std::function<bool(std::string_view label, int32_t& value, const NumberHints& hints, int32_t reset)> Int;
         std::function<bool(std::string_view label, float& value, const NumberHints& hints, float reset)> Float;

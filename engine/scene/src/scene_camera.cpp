@@ -22,7 +22,7 @@ namespace crimson
 
         for (entt::entity handle = entity.GetRaw(); handle != entt::null; handle = registry.get<RelationshipComponent>(handle).Parent)
         {
-            if (!registry.get<NameComponent>(handle).Active)
+            if (registry.all_of<InactiveComponent>(handle))
                 return false;
         }
 
@@ -34,7 +34,7 @@ namespace crimson
     {
         entt::registry& registry = scene.GetRegistry();
 
-        if (!registry.get<NameComponent>(handle).Active)
+        if (registry.all_of<InactiveComponent>(handle))
             return {};
 
         if (registry.all_of<CameraComponent>(handle))

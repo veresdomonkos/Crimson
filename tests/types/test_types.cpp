@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <memory>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -33,10 +35,39 @@ namespace
         bool operator==(const Pinboard&) const = default;
     };
 
-    // Not comparable, so what it registers has no value hooks
+    // Can't be copied, so what it registers has no value hooks
     struct Opaque
     {
-        int Count = 0;
+        std::unique_ptr<int> Count;
+    };
+
+    // No operator==, so it is compared by its fields. Cache isn't one of them.
+    struct Rating
+    {
+        int Stars = 0;
+        std::string Label;
+        int Cache = 0;
+    };
+
+    // An operator== that ignores a field the type has, which is the one that counts
+    struct Lenient
+    {
+        int Seen = 0;
+        int Ignored = 0;
+
+        bool operator==(const Lenient& other) const { return Seen == other.Seen; }
+    };
+
+    // A value of a field that has no operator== either, and is compared through its own hooks
+    struct Badge
+    {
+        int Level = 0;
+    };
+
+    struct Card
+    {
+        Badge Held;
+        int Number = 0;
     };
 
     // Types that take an id another one has
@@ -80,6 +111,72 @@ namespace crimson
     };
 
     template <>
+    struct TypeDescription<Rating>
+    {
+        static constexpr std::string_view kId = "rating";
+        static constexpr std::string_view kName = "Rating";
+
+        static void Describe(TypeBuilder<Rating>& type)
+        {
+            type.Facet<ComponentBuilder<Rating>>().Field("stars", "Stars", &Rating::Stars).Field("label", "Label", &Rating::Label);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Lenient>
+    {
+        static constexpr std::string_view kId = "lenient";
+        static constexpr std::string_view kName = "Lenient";
+
+        static void Describe(TypeBuilder<Lenient>& type)
+        {
+            type.Facet<ComponentBuilder<Lenient>>().Field("seen", "Seen", &Lenient::Seen).Field("ignored", "Ignored", &Lenient::Ignored);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Badge>
+    {
+        static constexpr std::string_view kId = "badge";
+        static constexpr std::string_view kName = "Badge";
+
+        static void Describe(TypeBuilder<Badge>& type)
+        {
+            type.Facet<ComponentBuilder<Badge>>().Field("level", "Level", &Badge::Level);
+        }
+    };
+
+    // A badge is one value in a card's fields, written as its level
+    template <>
+    struct FieldTraits<Badge>
+    {
+        using Hints = NoHints;
+
+        static bool Read(const nlohmann::ordered_json& j, Badge& value, const FieldReadContext&)
+        {
+            value.Level = j.get<int>();
+            return true;
+        }
+
+        static std::optional<nlohmann::ordered_json> Write(const Badge& value, ConstAnyPtr) { return value.Level; }
+
+        template <typename T>
+        static bool Draw(std::string_view, Badge&, const HintsFor<T, Badge>&, const T&, const Badge&, const FieldWidgets&) { return false; }
+    };
+
+    template <>
+    struct TypeDescription<Card>
+    {
+        static constexpr std::string_view kId = "card";
+        static constexpr std::string_view kName = "Card";
+
+        static void Describe(TypeBuilder<Card>& type)
+        {
+            type.Facet<ComponentBuilder<Card>>().Field("held", "Held", &Card::Held).Field("number", "Number", &Card::Number);
+        }
+    };
+
+    template <>
     struct TypeDescription<Imposter>
     {
         static constexpr std::string_view kId = "Note";
@@ -114,7 +211,7 @@ TEST_CASE("Types are listed in the order they were registered, by what they are"
     for (const TypeInfo& type : Importers(types))
         importers.push_back(type.Id);
 
-    CHECK(components == std::vector<std::string>{ "transform", "light", "camera", "meshRenderer" });
+    CHECK(components == std::vector<std::string>{ "entityName", "entityInactive", "transform", "light", "camera", "meshRenderer" });
     CHECK(assets == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene" });
     CHECK(importers == std::vector<std::string>{ "TextureImporter", "ObjImporter", "ShaderImporter", "GltfImporter" });
 
@@ -209,6 +306,9 @@ TEST_CASE("What can be made, copied and compared whole has value hooks, and what
     CHECK_FALSE(TypeOf<Scene>().Value);
     CHECK_FALSE(TypeOf<Opaque>().Value);
 
+    // And so is a type that has no operator== of its own
+    CHECK(TypeOf<Rating>().Value);
+
     SECTION("The hooks make, copy, compare and assign")
     {
         const ValueHooks& hooks = *TypeOf<Material>().Value;
@@ -237,6 +337,61 @@ TEST_CASE("What can be made, copied and compared whole has value hooks, and what
         CHECK_FALSE(TypeOf<Material>().Value->Equal(&material, &opaque));
         CHECK(errors.Count() == 1);
     }
+}
+
+TEST_CASE("A type without an operator== is compared by its described fields", "[types]")
+{
+    const ValueHooks& hooks = *TypeOf<Rating>().Value;
+
+    AnyValue first = hooks.Construct();
+    AnyValue second = hooks.Copy(first.View());
+    CHECK(hooks.Equal(first.View(), second.View()));
+
+    SECTION("Any one field that differs makes them different")
+    {
+        second.TryAs<Rating>()->Stars = 3;
+        CHECK_FALSE(hooks.Equal(first.View(), second.View()));
+
+        second.TryAs<Rating>()->Stars = 0;
+        second.TryAs<Rating>()->Label = "good";
+        CHECK_FALSE(hooks.Equal(first.View(), second.View()));
+    }
+
+    SECTION("What isn't a field doesn't count")
+    {
+        second.TryAs<Rating>()->Cache = 9;
+        CHECK(hooks.Equal(first.View(), second.View()));
+    }
+}
+
+TEST_CASE("A type with an operator== is compared by it, whatever its fields say", "[types]")
+{
+    const ValueHooks& hooks = *TypeOf<Lenient>().Value;
+
+    AnyValue first = hooks.Construct();
+    AnyValue second = hooks.Copy(first.View());
+
+    second.TryAs<Lenient>()->Ignored = 5;
+    CHECK(hooks.Equal(first.View(), second.View()));
+
+    second.TryAs<Lenient>()->Seen = 1;
+    CHECK_FALSE(hooks.Equal(first.View(), second.View()));
+}
+
+TEST_CASE("A field of a type that has no operator== is compared through that type's hooks", "[types]")
+{
+    const ValueHooks& hooks = *TypeOf<Card>().Value;
+
+    AnyValue first = hooks.Construct();
+    AnyValue second = hooks.Copy(first.View());
+    CHECK(hooks.Equal(first.View(), second.View()));
+
+    second.TryAs<Card>()->Held.Level = 2;
+    CHECK_FALSE(hooks.Equal(first.View(), second.View()));
+
+    second.TryAs<Card>()->Held.Level = 0;
+    second.TryAs<Card>()->Number = 1;
+    CHECK_FALSE(hooks.Equal(first.View(), second.View()));
 }
 
 TEST_CASE("A type that is taken back is not found, and is listed again as the same one", "[types]")

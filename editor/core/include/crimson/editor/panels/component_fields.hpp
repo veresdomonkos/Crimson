@@ -19,8 +19,8 @@ namespace crimson::editor
 
     // The widgets a field's value is drawn with, as a row of a props table each. Every field is drawn through them, by what
     // its value is: a field only says which widget it needs, and these are the one place that is drawn. The owner is the
-    // asset whose import settings are drawn, if they are (AssetFieldWidgets::Owner).
-    [[nodiscard]] FieldWidgets MakeFieldWidgets(EditorContext& context, AssetID owner = {});
+    // asset whose import settings are drawn, if they are (AssetFieldWidgets::Owner). Unlabeled ones are for a row that isn't a table.
+    [[nodiscard]] FieldWidgets MakeFieldWidgets(EditorContext& context, AssetID owner = {}, bool unlabeled = false);
 
     // A field's row in a props table, by its type, with its default to reset to, then its tooltip. Returns true when the
     // value changed. The target is the struct the field is of.

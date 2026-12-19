@@ -19,7 +19,11 @@ namespace crimson
     class SceneEntities
     {
     public:
-        // Every entity has a name, a transform and a relationship. An invalid parent makes it a root.
+        // Every entity has an id, a transform and a relationship, and is active. It has no name, like one a runtime spawns. An
+        // invalid parent makes it a root.
+        Entity Create(EntityID id, Entity parent);
+
+        // The same with a name, which is what the editor gives the entities it makes
         Entity Create(std::string name, EntityID id, Entity parent);
 
         // Also destroys the children

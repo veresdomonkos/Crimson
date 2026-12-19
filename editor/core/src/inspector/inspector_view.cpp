@@ -209,6 +209,35 @@ namespace crimson::editor
         }
     }
 
+    void InspectorView::DrawInHeader()
+    {
+        const TypeInfo& type = *m_type;
+        const ComponentFacet& facet = *ComponentOf(type);
+        const FieldWidgets widgets = MakeFieldWidgets(m_editor, {}, true);
+
+        facet.Patch(m_entity, [&](MutAnyPtr component)
+        {
+            bool edited = false;
+
+            for (const FieldInfo& field : type.Fields)
+            {
+                if (field.Visible && !field.Visible(component))
+                    continue;
+
+                if (!DrawField(field, component, widgets))
+                    continue;
+
+                edited = true;
+                AssignField(field, m_entity, m_editor.Session.GetAssets());
+            }
+
+            if (edited)
+                m_editor.Session.MarkEdited();
+
+            return edited;
+        });
+    }
+
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The
     // clipboard is only read while the menu is open, which is when it is asked.
     void InspectorView::DrawValuesMenu(const TypeInfo& type)

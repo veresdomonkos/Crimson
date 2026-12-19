@@ -79,6 +79,8 @@ namespace crimson
             return m_value.has_value() && m_type == &TypeOf<T>() ? static_cast<const T*>(m_value.data()) : nullptr;
         }
     private:
+        friend struct detail::ErasedAccess;
+
         // A copy of a type that can't be copied is empty, which is also no type
         void CheckCopy(const AnyValue& other)
         {
@@ -92,6 +94,15 @@ namespace crimson
         const TypeInfo* m_type = nullptr;
         entt::any m_value;
     };
+
+    template <typename T>
+    AnyValue detail::ErasedAccess::MakeValue(const TypeInfo& type, T&& value)
+    {
+        AnyValue result;
+        result.m_type = &type;
+        result.m_value.template emplace<std::remove_cvref_t<T>>(std::forward<T>(value));
+        return result;
+    }
 }
 
 #include "crimson/types/facet_table.hpp"

@@ -50,7 +50,7 @@ namespace crimson
                     return;
 
                 const Entity copy = CopyEntity(source, from, Target.Entities(), parent, Assets.Types(), false);
-                copy.GetRegistry().emplace<InstancedComponent>(copy.GetRaw()); // empty, so AddComponent has no reference to give
+                copy.AddComponent<InstancedComponent>();
 
                 if (const auto* nested = copy.TryGetComponent<SceneInstanceComponent>())
                     Expand(copy, nested->Scene);

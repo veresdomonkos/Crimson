@@ -55,21 +55,28 @@ namespace crimson
                 targets.emplace(target, values->get(source));
         };
 
-        facet.Equal = [pool, type](const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)
+        facet.Equal = [find = facet.Find, type](const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)
         {
-            const auto* x = a.storage<RuntimeComponent>(pool);
-            const auto* y = b.storage<RuntimeComponent>(pool);
-            const bool hasX = x && x->contains(first);
-            const bool hasY = y && y->contains(second);
-
-            if (!hasX || !hasY)
-                return !hasX && !hasY;
-
-            const ConstAnyPtr left = detail::ErasedAccess::Make(*type, &x->get(first));
-            const ConstAnyPtr right = detail::ErasedAccess::Make(*type, &y->get(second));
-
-            return std::ranges::all_of(type->Fields, [&](const FieldInfo& field) { return !field.Equal || field.Equal(left, right); });
+            return detail::ComponentsEqual(*type, find(a, first), find(b, second));
         };
+
+        // Its values have the type that was made for it, whose identity is not RuntimeComponent's, so the hooks are made by hand
+        type->Value = ValueHooks{
+            .Construct = [type, defaults = builder.m_defaults] { return detail::ErasedAccess::MakeValue(*type, RuntimeComponent{ *defaults }); },
+            .Copy = [type](ConstAnyPtr target)
+            {
+                const auto* component = static_cast<const RuntimeComponent*>(detail::ErasedAccess::Data(target, *type));
+                return component ? detail::ErasedAccess::MakeValue(*type, RuntimeComponent(*component)) : AnyValue();
+            },
+            .Equal = [type](ConstAnyPtr a, ConstAnyPtr b) { return detail::FieldsEqual(*type, a, b); },
+            .Assign = [type](MutAnyPtr target, ConstAnyPtr from)
+            {
+                auto* to = static_cast<RuntimeComponent*>(detail::ErasedAccess::Data(target, *type));
+                const auto* source = static_cast<const RuntimeComponent*>(detail::ErasedAccess::Data(from, *type));
+
+                if (to && source)
+                    *to = *source;
+            } };
 
         return builder;
     }

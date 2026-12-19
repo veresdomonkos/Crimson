@@ -49,7 +49,7 @@ namespace crimson::editor
     {
         Scene& scene = context.Session.GetScene();
 
-        const auto nameOf = [](Entity entity) { return entity.GetComponent<NameComponent>().Name; };
+        const auto nameOf = [](Entity entity) { return std::string(DisplayName(entity)); };
 
         std::string preview;
         if (!id)
@@ -74,7 +74,7 @@ namespace crimson::editor
 
         for (const Entity entity : entities)
         {
-            const EntityID entityId = entity.GetComponent<NameComponent>().Id;
+            const EntityID entityId = entity.GetComponent<IdComponent>().Id;
 
             const ui::IdScope scope(entityId.ToString());
             if (ui::Selectable(nameOf(entity), entityId == id))
@@ -88,9 +88,10 @@ namespace crimson::editor
         return true;
     }
 
-    FieldWidgets MakeFieldWidgets(EditorContext& context, AssetID owner)
+    FieldWidgets MakeFieldWidgets(EditorContext& context, AssetID owner, bool unlabeled)
     {
         FieldWidgets widgets;
+        widgets.Unlabeled = unlabeled;
 
         widgets.Checkbox = [](std::string_view label, bool& value, bool reset)
         {
@@ -146,8 +147,14 @@ namespace crimson::editor
             return ui::props::Color(std::string(label).c_str(), &value.Rgb.x, 3, &reset.Rgb.x);
         };
 
-        widgets.Text = [](std::string_view label, std::string& value, const std::string& reset)
+        widgets.Text = [unlabeled](std::string_view label, std::string& value, const std::string& reset)
         {
+            if (unlabeled)
+            {
+                ui::NextItemFills();
+                return ui::InputText("##" + std::string(label), value);
+            }
+
             return ui::props::String(std::string(label).c_str(), value, &reset);
         };
 

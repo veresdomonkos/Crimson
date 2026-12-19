@@ -43,7 +43,7 @@ static Entity AddCamera(Scene& scene, const char* name, Entity parent = {})
 
 static EntityID IdOf(Entity entity)
 {
-    return entity.GetComponent<NameComponent>().Id;
+    return entity.GetComponent<IdComponent>().Id;
 }
 
 TEST_CASE("A camera looks along its -Z axis from its position", "[scene camera]")
@@ -191,25 +191,25 @@ TEST_CASE("The main camera falls back to the first active camera in hierarchy or
 
     SECTION("A reference to an inactive camera")
     {
-        referenced.GetComponent<NameComponent>().Active = false;
+        referenced.AddComponent<InactiveComponent>();
         CHECK(FindMainCamera(scene, IdOf(referenced)) == child);
     }
 
     SECTION("A reference under an inactive parent")
     {
-        secondRoot.GetComponent<NameComponent>().Active = false;
+        secondRoot.AddComponent<InactiveComponent>();
         CHECK(FindMainCamera(scene, IdOf(referenced)) == child);
     }
 
     SECTION("The first camera is inactive")
     {
-        child.GetComponent<NameComponent>().Active = false;
+        child.AddComponent<InactiveComponent>();
         CHECK(FindMainCamera(scene, {}) == secondRoot);
     }
 
     SECTION("The first camera's parent is inactive")
     {
-        firstRoot.GetComponent<NameComponent>().Active = false;
+        firstRoot.AddComponent<InactiveComponent>();
         CHECK(FindMainCamera(scene, {}) == secondRoot);
     }
 }
@@ -220,7 +220,7 @@ TEST_CASE("There is no main camera without an active camera", "[scene camera]")
     CHECK_FALSE(FindMainCamera(scene, {}));
 
     const Entity camera = AddCamera(scene, "Camera");
-    camera.GetComponent<NameComponent>().Active = false;
+    camera.AddComponent<InactiveComponent>();
 
     CHECK_FALSE(FindMainCamera(scene, {}));
     CHECK_FALSE(FindMainCamera(scene, IdOf(camera)));

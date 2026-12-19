@@ -103,10 +103,13 @@ namespace crimson
 
     bool TypeRegistry::IsNodeKey(std::string_view key) const
     {
-        constexpr std::array kNodeKeys = { "id", "name", "active", "instance", "children" };
+        constexpr std::array kNodeKeys = { "id", "instance", "children" };
         if (std::ranges::find(kNodeKeys, key) != kNodeKeys.end())
             return true;
 
-        return std::ranges::any_of(Types(), [key](const TypeInfo& type) { return type.InlineInFile && type.FindField(key); });
+        return std::ranges::any_of(Types(), [key](const TypeInfo& type)
+        {
+            return type.InlineInFile && (type.FindField(key) || (type.Flag && type.Flag->Key == key));
+        });
     }
 }

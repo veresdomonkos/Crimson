@@ -231,7 +231,7 @@ namespace crimson::editor
     {
         const Entity entity = m_context.Session.GetScene().GetEntity(handle);
 
-        bool shown = m_filter.Matches(entity.GetComponent<NameComponent>().Name);
+        bool shown = m_filter.Matches(DisplayName(entity));
 
         // Every child, not only up to the first match, as each one can be shown on its own
         for (const entt::entity child : entity.GetComponent<RelationshipComponent>().Children)
@@ -254,7 +254,7 @@ namespace crimson::editor
         const Entity entity = scene.GetEntity(handle);
 
         const auto& relationship = entity.GetComponent<RelationshipComponent>();
-        const auto& name = entity.GetComponent<NameComponent>();
+        const std::string name(DisplayName(entity));
 
         // What comes from an instance's scene can only be looked at
         const bool readOnly = entity.HasComponent<InstancedComponent>();
@@ -267,12 +267,12 @@ namespace crimson::editor
         const ui::TreeRow row("##Entity", ui::TreeRowOptions{
             .Icon = EntityIcon(entity, m_context.Session.GetTypes()),
             .IconColor = ui::theme::TextMuted,
-            .Label = renaming ? std::string() : isInstance ? name.Name + " [scene]" : name.Name,
+            .Label = renaming ? std::string() : isInstance ? name + " [scene]" : name,
             .Selected = m_context.Session.GetSelected() == entity,
             .Leaf = relationship.Children.empty(),
             .DefaultOpen = true,
             .ForceOpen = searching,
-            .Muted = readOnly || !entity.GetComponent<TransformComponent>().ActiveInHierarchy
+            .Muted = readOnly || !entity.GetComponent<TransformComponent>().ActiveInHierarchy || !entity.HasComponent<NameComponent>()
         });
 
         if (row.Clicked())
@@ -282,7 +282,7 @@ namespace crimson::editor
             BeginRename(entity);
 
         if (!readOnly)
-            ui::drag_drop::Source(kEntityPayload, handle, name.Name);
+            ui::drag_drop::Source(kEntityPayload, handle, name);
 
         // Dropping between rows puts the entity there, and onto one makes it a child, which an instance has no room for
         if (!readOnly)
@@ -340,7 +340,7 @@ namespace crimson::editor
 
     void HierarchyPanel::BeginRename(Entity entity)
     {
-        m_renameName = entity.GetComponent<NameComponent>().Name;
+        m_renameName = std::string(DisplayName(entity));
         m_renaming = entity.GetRaw();
         m_focusRename = true;
     }
@@ -375,7 +375,12 @@ namespace crimson::editor
             m_deferred.emplace_back([this, entity, name = std::move(name)]
             {
                 m_context.Session.GetSceneEdits().Record(entity);
-                entity.GetComponent<NameComponent>().Name = name;
+
+                // An entity without a name gets one
+                if (NameComponent* component = entity.TryGetComponent<NameComponent>())
+                    component->Name = name;
+                else
+                    entity.AddComponent<NameComponent>(name);
             });
     }
 

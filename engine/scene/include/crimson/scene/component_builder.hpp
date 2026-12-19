@@ -1,12 +1,14 @@
 #pragma once
 #include <algorithm>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -50,10 +52,23 @@ namespace crimson
         std::vector<RuntimeValue> Values;
     };
 
+    // Where the editor draws a component in the Inspector's header row instead of in a section of its own. The row draws the
+    // slots in this order, so what registered first or comes first in a file doesn't decide where it is.
+    enum class HeaderSlot
+    {
+        None,
+        Toggle, // a tag that switches the entity off: a checkbox that is checked while the entity doesn't have it
+        Title   // a component whose fields are drawn without labels and fill the rest of the row
+    };
+
     // What only a component has: how an entity gets, adds and removes one, and how two are compared and copied
     struct ComponentFacet
     {
-        bool Addable = true; // through the editor's Add Component, which a transform isn't as every entity has one
+        // Through the editor's Add Component and Remove Component, which the components every entity has, like the transform,
+        // and the ones the editor makes by itself, like the name, don't have
+        bool Addable = true;
+
+        HeaderSlot Header = HeaderSlot::None;
 
         std::function<bool(Entity)> Has;
         std::function<void(Entity)> Add; // with its fields' defaults
@@ -96,6 +111,38 @@ namespace crimson
     // The registered types of components, in the order they were registered, which is the order an entity's are saved and shown in
     [[nodiscard]] inline auto Components(const TypeRegistry& types) { return types.With<ComponentFacet>(); }
 
+    // The component the Inspector draws in the slot of its header, or null if none is. A slot has at most one.
+    [[nodiscard]] inline const TypeInfo* HeaderType(const TypeRegistry& types, HeaderSlot slot)
+    {
+        assert(slot != HeaderSlot::None && "Every component without a slot is in the None one");
+
+        const TypeInfo* found = nullptr;
+
+        for (const TypeInfo& type : Components(types))
+        {
+            if (ComponentOf(type)->Header != slot)
+                continue;
+
+            assert(!found && "Two components are in the same slot of the header");
+            found = &type;
+        }
+
+        return found;
+    }
+
+    namespace detail
+    {
+        // Whether the two entities have equal components, where both not having one is equal, and one having it and the other
+        // not is not
+        [[nodiscard]] inline bool ComponentsEqual(const TypeInfo& type, ConstAnyPtr first, ConstAnyPtr second)
+        {
+            if (!first || !second)
+                return !first && !second;
+
+            return type.Value->Equal(first, second);
+        }
+    }
+
     // A component, which an entity has. Made on a type's builder.
     //
     //   type.Facet<ComponentBuilder<LightComponent>>()
@@ -107,6 +154,8 @@ namespace crimson
     public:
         explicit ComponentBuilder(TypeInfo& type) : FacetBuilder<T, ComponentBuilder<T>>(type)
         {
+            static_assert(std::copyable<T> && std::default_initializable<T>, "A component is made and copied as a whole, which the editor's edits and undo need");
+
             ComponentFacet& facet = type.Facets.Add<ComponentFacet>();
             facet = ComponentFacet{};
             const TypeInfo* self = &type;
@@ -114,35 +163,66 @@ namespace crimson
             facet.Has = [](Entity entity) { return entity.HasComponent<T>(); };
             facet.Add = [](Entity entity) { entity.AddComponent<T>(); };
             facet.Remove = [](Entity entity) { entity.RemoveComponent<T>(); };
-            facet.Find = [](const entt::registry& registry, entt::entity entity) { return ConstAnyPtr(registry.try_get<T>(entity)); };
+
+            const auto find = [](const entt::registry& registry, entt::entity entity) -> ConstAnyPtr
+            {
+                if constexpr (std::is_empty_v<T>)
+                {
+                    // A tag has no state, so one shared value is exactly what any entity that has it has
+                    static constexpr T kTag{};
+                    return registry.all_of<T>(entity) ? ConstAnyPtr(&kTag) : ConstAnyPtr();
+                }
+                else
+                {
+                    return ConstAnyPtr(registry.try_get<T>(entity));
+                }
+            };
+
+            facet.Find = find;
 
             facet.Patch = [](Entity entity, const std::function<bool(MutAnyPtr)>& change)
             {
-                T* component = entity.TryGetComponent<T>();
-                if (!component)
-                    return false;
+                if constexpr (std::is_empty_v<T>)
+                {
+                    // Nothing in a tag can change, but a caller that doesn't know it is one gets the same call
+                    if (!entity.HasComponent<T>())
+                        return false;
 
-                if (change(MutAnyPtr(component)))
-                    entity.GetRegistry().patch<T>(entity.GetRaw());
+                    T tag;
+                    if (change(MutAnyPtr(&tag)))
+                        entity.GetRegistry().patch<T>(entity.GetRaw());
 
-                return true;
+                    return true;
+                }
+                else
+                {
+                    T* component = entity.TryGetComponent<T>();
+                    if (!component)
+                        return false;
+
+                    if (change(MutAnyPtr(component)))
+                        entity.GetRegistry().patch<T>(entity.GetRaw());
+
+                    return true;
+                }
             };
 
             facet.Copy = [](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
             {
-                if (const T* component = from.try_get<T>(source))
+                if constexpr (std::is_empty_v<T>)
+                {
+                    if (from.all_of<T>(source))
+                        to.emplace_or_replace<T>(target);
+                }
+                else if (const T* component = from.try_get<T>(source))
+                {
                     to.emplace_or_replace<T>(target, *component);
+                }
             };
 
-            facet.Equal = [self](const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)
+            facet.Equal = [self, find](const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)
             {
-                const T* x = a.try_get<T>(first);
-                const T* y = b.try_get<T>(second);
-
-                if (!x || !y)
-                    return !x && !y;
-
-                return std::ranges::all_of(self->Fields, [&](const FieldInfo& field) { return !field.Equal || field.Equal(x, y); });
+                return detail::ComponentsEqual(*self, find(a, first), find(b, second));
             };
         }
 
@@ -161,11 +241,41 @@ namespace crimson
             return *this;
         }
 
-        // Its fields are the node's own in scene files, and it can't be added or removed, like the transform
-        ComponentBuilder& PartOfNode()
+        // Its fields are the node's own keys in scene files, not a section of their own, like the transform's
+        ComponentBuilder& InlineInFile()
         {
             this->m_type.InlineInFile = true;
+            return *this;
+        }
+
+        // A tag, which has no fields: one node key of its own that holds whenPresent while the entity has it, like "active"
+        // while it is false. It is inline, as its key is the node's.
+        ComponentBuilder& InlineFlag(std::string key, bool whenPresent)
+        {
+            static_assert(std::is_empty_v<T>, "Only a tag, which has no fields, is kept as a flag");
+
+            this->m_type.InlineInFile = true;
+            this->m_type.Flag = TypeInfo::NodeFlag{ std::move(key), whenPresent };
+            return *this;
+        }
+
+        // It can't be added or removed in the editor, like the transform, which every entity has, or the name, which the editor
+        // gives the entities it makes
+        ComponentBuilder& NotAddable()
+        {
             this->m_type.Facets.template Add<ComponentFacet>().Addable = false;
+            return *this;
+        }
+
+        // Both of the above: a component every entity has, whose fields are the node's own
+        ComponentBuilder& PartOfNode() { return InlineInFile().NotAddable(); }
+
+        // Where the Inspector draws it in its header row. This only changes where the editor draws it, like Icon.
+        ComponentBuilder& InHeader(HeaderSlot slot)
+        {
+            assert((slot != HeaderSlot::Toggle || std::is_empty_v<T>) && "A toggle is a tag, which is there or not");
+
+            this->m_type.Facets.template Add<ComponentFacet>().Header = slot;
             return *this;
         }
 
