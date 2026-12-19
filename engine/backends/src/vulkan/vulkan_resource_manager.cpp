@@ -1,5 +1,6 @@
 #include "vulkan_resource_manager.hpp"
 
+#include <cassert>
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -888,6 +889,11 @@ namespace crimson::vulkan
                 case ShaderDataType::Int2:   attribute.format = vk::Format::eR32G32Sint; break;
                 case ShaderDataType::Int3:   attribute.format = vk::Format::eR32G32B32Sint; break;
                 case ShaderDataType::Int4:   attribute.format = vk::Format::eR32G32B32A32Sint; break;
+                case ShaderDataType::UInt:   attribute.format = vk::Format::eR32Uint; break;
+                case ShaderDataType::UInt2:  attribute.format = vk::Format::eR32G32Uint; break;
+                case ShaderDataType::UInt3:  attribute.format = vk::Format::eR32G32B32Uint; break;
+                case ShaderDataType::UInt4:  attribute.format = vk::Format::eR32G32B32A32Uint; break;
+                default: assert(false && "A matrix is not a vertex attribute"); break;
             }
             attribute.offset = element.Offset;
             attributes.push_back(attribute);

@@ -1255,6 +1255,63 @@ TEST_CASE_METHOD(Fixture, "Material properties change one draw, not its material
     gpu.DestroyTexture(greenTexture);
 }
 
+TEST_CASE_METHOD(Fixture, "A block's matrices, ints and bools are read by the shader where C++ wrote them", "[rendering]")
+{
+    // Each channel reads one element at a place that a mix-up of rows and columns would miss
+    Project.Write("block.hlsl", R"(
+#include "crimson/bindings.hlsli"
+
+cbuffer MaterialBlock : register(b0, space1)
+{
+    float2x3 Skew;
+    float4x4 Full;
+    uint Count;
+    bool Flag;
+};
+
+float4 VSMain(float3 position : POSITION) : SV_Position
+{
+    return mul(GetView().ViewProj, mul(GetObjectData().Transform, float4(position, 1.0)));
+}
+
+float4 PSMain() : SV_Target
+{
+    return float4(Skew[0][2], Skew[1][0], Full[2][3], 1.0) * ((Count == 3 && Flag) ? 1.0 : 0.0);
+}
+)");
+    Project.Write("block.mat", R"({ "shader": "block.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    ProjectAssets assets(*Gpu().GPUResources, Project.Path());
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("block.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    // glm names the columns first: a mat3x2 is HLSL's float2x3, and Skew[0][2] is its column 2 of row 0
+    glm::mat3x2 skew(0.0f);
+    skew[2][0] = 1.0f;
+    skew[0][1] = 1.0f;
+
+    glm::mat4 full(0.0f);
+    full[3][2] = 1.0f;
+
+    const auto render = [&](uint32_t count, uint32_t flag)
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = material, .Properties = frame.AddProperties(
+                MaterialProperties().Set("Skew", skew).Set("Full", full).Set("Count", count).Set("Flag", flag)) });
+        });
+
+        return Target.Read().AtClip(0.0f, 0.0f);
+    };
+
+    CHECK(IsNear(render(3, 1), glm::ivec3(255, 255, 255)));
+    CHECK(IsNear(render(2, 1), kBlack));
+    CHECK(IsNear(render(3, 0), kBlack));
+}
+
 TEST_CASE_METHOD(Fixture, "Many draws with their own properties, frame after frame", "[rendering]")
 {
     Project.Write("textured.hlsl", kTintedTextureShader);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "crimson/renderer/buffer_layout.hpp"
 #include "crimson/renderer/property_id.hpp"
 #include "crimson/renderer/resource_handles.hpp"
 #include "crimson/renderer/shader_property_info.hpp"
@@ -22,6 +24,7 @@ namespace crimson
         TextureHandle Texture;
         uint32_t Offset = 0;
         uint32_t Size = 0;
+        ShaderDataType Type = ShaderDataType::Float; // of a value, which has to be the property's type to be written
     };
 
     // Material properties, values and textures, that one draw gets on top of what its material has, without creating a
@@ -31,23 +34,29 @@ namespace crimson
     class MaterialProperties
     {
     public:
-        // The value goes in the material's uniform block, at the property of the shader with this id. Setting an id again
-        // replaces what it had.
-        template<MaterialProperty T>
+        // The value goes in the material's uniform block, at the property of the shader with this id, which has to be of this
+        // type. Setting an id again replaces what it had.
+        template<ShaderValue T>
         MaterialProperties& Set(PropertyId id, const T& value)
         {
+            return SetBytes(id, *shader_data::TypeOf<T>(), std::as_bytes(std::span(&value, 1)));
+        }
+
+        template<ShaderValue T>
+        MaterialProperties& Set(std::string_view name, const T& value) { return Set(PropertyId(name), value); }
+
+        // For a value whose type is only known at run time. The bytes are tight, in glm's layout: a matrix goes column by column.
+        MaterialProperties& SetBytes(PropertyId id, ShaderDataType type, std::span<const std::byte> bytes)
+        {
+            assert(bytes.size() == shader_data::Size(type));
             Remove(id);
 
             const auto offset = static_cast<uint32_t>(m_bytes.size());
-            m_bytes.resize(m_bytes.size() + sizeof(T));
-            std::memcpy(m_bytes.data() + offset, &value, sizeof(T));
+            m_bytes.insert(m_bytes.end(), bytes.begin(), bytes.end());
 
-            m_entries.push_back({ id, TextureHandle{}, offset, static_cast<uint32_t>(sizeof(T)) });
+            m_entries.push_back({ id, TextureHandle{}, offset, static_cast<uint32_t>(bytes.size()), type });
             return *this;
         }
-
-        template<MaterialProperty T>
-        MaterialProperties& Set(std::string_view name, const T& value) { return Set(PropertyId(name), value); }
 
         // An invalid texture is the same as not setting one, the material's own texture is used
         MaterialProperties& SetTexture(PropertyId id, TextureHandle texture)

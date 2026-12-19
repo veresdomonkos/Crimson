@@ -10,6 +10,7 @@ add_executable(crimson_tests
     core/test_log.cpp
     core/test_sha1.cpp
 
+    renderer/test_buffer_layout.cpp
     renderer/test_frame.cpp
     renderer/test_handle_registry.cpp
     renderer/test_retire_queue.cpp

@@ -1,5 +1,6 @@
 #include "crimson/renderer/shader_reflection.hpp"
 
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -81,6 +82,55 @@ namespace crimson
             return false;
         }
 
+        // What a block member is, or none for what no material value can name: an array, a struct, or a scalar that isn't
+        // 32 bits. A bool is stored as a 32-bit uint.
+        std::optional<ShaderDataType> MemberType(const SpvReflectBlockVariable& member)
+        {
+            const SpvReflectTypeDescription* type = member.type_description;
+
+            if (!type || (type->type_flags & (SPV_REFLECT_TYPE_FLAG_ARRAY | SPV_REFLECT_TYPE_FLAG_STRUCT)) || member.array.dims_count > 0)
+                return std::nullopt;
+
+            const SpvReflectTypeFlags flags = type->type_flags;
+            ShaderScalar scalar{};
+
+            if (flags & SPV_REFLECT_TYPE_FLAG_BOOL)
+                scalar = ShaderScalar::UInt;
+            else if (flags & SPV_REFLECT_TYPE_FLAG_FLOAT)
+                scalar = ShaderScalar::Float;
+            else if (flags & SPV_REFLECT_TYPE_FLAG_INT)
+                scalar = type->traits.numeric.scalar.signedness ? ShaderScalar::Int : ShaderScalar::UInt;
+            else
+                return std::nullopt;
+
+            if (!(flags & SPV_REFLECT_TYPE_FLAG_BOOL) && type->traits.numeric.scalar.width != 32)
+                return std::nullopt;
+
+            if (flags & SPV_REFLECT_TYPE_FLAG_MATRIX)
+            {
+                // The compiler turns HLSL's rows into SPIR-V's columns
+                const uint32_t rows = type->traits.numeric.matrix.column_count;
+                const uint32_t columns = type->traits.numeric.matrix.row_count;
+
+                if (rows < 2 || rows > 4 || columns < 2 || columns > 4)
+                    return std::nullopt;
+
+                return shader_data::MatrixType(scalar, rows, columns);
+            }
+
+            uint32_t components = 1;
+
+            if (flags & SPV_REFLECT_TYPE_FLAG_VECTOR)
+                components = type->traits.numeric.vector.component_count;
+
+            if (components < 1 || components > 4)
+                return std::nullopt;
+
+            const ShaderDataType first = scalar == ShaderScalar::Float ? ShaderDataType::Float
+                                       : scalar == ShaderScalar::Int ? ShaderDataType::Int : ShaderDataType::UInt;
+            return static_cast<ShaderDataType>(static_cast<int>(first) + static_cast<int>(components) - 1);
+        }
+
         bool AddMaterialResource(const SpvReflectDescriptorBinding& binding, bool vertex, ShaderInterface& result, ShaderNames& seen)
         {
             switch (binding.descriptor_type)
@@ -102,8 +152,29 @@ namespace crimson
                         const SpvReflectBlockVariable& member = binding.block.members[i];
                         const PropertyId id(member.name);
 
-                        if (AddShaderName(seen, id, member.name))
-                            result.Properties[id] = ShaderPropertyInfo{ .Offset = member.offset, .Size = member.size, .Name = member.name };
+                        const bool known = seen.contains(id);
+
+                        if (!AddShaderName(seen, id, member.name))
+                            continue;
+
+                        const std::optional<ShaderDataType> type = MemberType(member);
+
+                        if (!type)
+                        {
+                            // The shader still loads. Its bytes are in the block and stay zero.
+                            if (!known)
+                                LOG_WARN("[Shader] The material member '{}' is an array, a struct or not 32 bits, so no material can set it and it stays zero", member.name);
+
+                            continue;
+                        }
+
+                        result.Properties[id] = ShaderPropertyInfo{
+                            .Offset = member.offset,
+                            .Size = member.size,
+                            .Type = *type,
+                            .MatrixStride = shader_data::IsMatrix(*type) ? member.numeric.matrix.stride : 0,
+                            .RowMajor = shader_data::IsMatrix(*type) && !(member.decoration_flags & SPV_REFLECT_DECORATION_ROW_MAJOR),
+                            .Name = member.name };
                     }
 
                     return true;
@@ -219,10 +290,12 @@ namespace crimson
 
             property->second.Range = annotation.Range;
 
-            if (annotation.Default.size() * sizeof(float) == property->second.Size)
+            const uint32_t components = shader_data::ComponentCount(property->second.Type);
+
+            if (annotation.Default.size() == components)
                 property->second.Default = annotation.Default;
             else if (!annotation.Default.empty())
-                LOG_WARN("[Shader] The default of '{}' has {} values, which doesn't fit its {} bytes", name, annotation.Default.size(), property->second.Size);
+                LOG_WARN("[Shader] The default of '{}' has {} values, which doesn't fit its {} components", name, annotation.Default.size(), components);
         }
 
         return result;

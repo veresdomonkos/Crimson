@@ -361,6 +361,8 @@ cbuffer MaterialBlock : register(b0, space1)
     float Amount; // @default 0.25 @range 0 2
     float WrongSize; // @default 1 2
     float2 Offset; // @default 1 1 @range 0.01 100
+    int Count; // @default 3
+    float4x4 Basis; // @default 1 0 0 0  0 1 0 0  0 0 1 0  0 0 0 1
 };
 
 Texture2D Plain : register(t0, space1);
@@ -370,7 +372,7 @@ float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position
 
 float4 PSMain() : SV_Target
 {
-    return Tint * Amount * WrongSize * Offset.x + Plain.Sample(LinearWrap, float2(0, 0)) + Bumps.Sample(LinearWrap, float2(0, 0));
+    return Tint * Amount * WrongSize * Offset.x * Count * Basis[0][0] + Plain.Sample(LinearWrap, float2(0, 0)) + Bumps.Sample(LinearWrap, float2(0, 0));
 }
 )", {}, GetEngineResources());
     REQUIRE(binary);
@@ -384,9 +386,110 @@ float4 PSMain() : SV_Target
     CHECK(shader->Properties.at(PropertyId("Offset")).Range == std::pair{ 0.01f, 100.0f });
     CHECK(shader->Properties.at(PropertyId("Offset")).Default.size() == 2);
     CHECK(shader->Properties.at(PropertyId("WrongSize")).Default.empty());
+
+    // A default fits by its number of components, whatever the type
+    CHECK(shader->Properties.at(PropertyId("Count")).Default == std::vector{ 3.0f });
+    CHECK(shader->Properties.at(PropertyId("Basis")).Default.size() == 16);
     CHECK(shader->Textures.at(PropertyId("Plain")).Default == ShaderTextureDefault::White);
     CHECK(shader->Textures.at(PropertyId("Bumps")).Default == ShaderTextureDefault::Normal);
 }
+
+TEST_CASE("Every 32-bit member of the material block is a property with its exact type", "[shaders]")
+{
+    const auto binary = shader_compiler::Compile("members", R"(
+#include "crimson/bindings.hlsli"
+
+cbuffer MaterialBlock : register(b0, space1)
+{
+    float4 Tint;
+    int2 Cells;
+    uint3 Mask;
+    bool Flag;
+    float4x4 Full;
+    float2x3 Skew;
+    float3x3 Grid;
+    float Last;
+};
+
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
+
+float4 PSMain() : SV_Target
+{
+    return Tint * (Cells.x + Mask.y + Flag + Full[1][2] + Skew[1][0] + Grid[2][1] + Last);
+}
+)", {}, GetEngineResources());
+    REQUIRE(binary);
+
+    const auto shader = ReflectShaderInterface(*binary);
+    REQUIRE(shader);
+
+    const auto property = [&](const char* name) -> const ShaderPropertyInfo& { return shader->Properties.at(PropertyId(name)); };
+
+    CHECK(property("Tint").Type == ShaderDataType::Float4);
+    CHECK(property("Cells").Type == ShaderDataType::Int2);
+    CHECK(property("Mask").Type == ShaderDataType::UInt3);
+    CHECK(property("Last").Type == ShaderDataType::Float);
+
+    // A bool is stored as a 32-bit uint
+    CHECK(property("Flag").Type == ShaderDataType::UInt);
+    CHECK(property("Flag").Size == 4);
+
+    CHECK(property("Full").Type == ShaderDataType::Float4x4);
+    CHECK(property("Skew").Type == ShaderDataType::Float2x3);
+    CHECK(property("Grid").Type == ShaderDataType::Float3x3);
+
+    // Each column of the block has its own 16 bytes, so a matrix is larger there than the 24 bytes of its values
+    CHECK(property("Skew").MatrixStride == 16);
+    CHECK(property("Skew").Size == 48);
+    CHECK_FALSE(property("Skew").RowMajor);
+    CHECK(property("Tint").MatrixStride == 0);
+    CHECK(shader->MaterialBlockSize >= property("Last").Offset + 4);
+}
+
+TEST_CASE("A material block with a member that can't be set still loads", "[shaders]")
+{
+    LogCounter log(LogLevel::Warn, "material member");
+
+    const auto binary = shader_compiler::Compile("unsettable", R"(
+#include "crimson/bindings.hlsli"
+
+struct Inner { float A; float B; };
+
+cbuffer MaterialBlock : register(b0, space1)
+{
+    float4 Tint;
+    float Weights[3];
+    Inner Pair;
+    double Wide;
+    float Last;
+};
+
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
+
+float4 PSMain() : SV_Target
+{
+    return Tint * (Weights[1] + Pair.B + float(Wide) + Last);
+}
+)", {}, GetEngineResources());
+    REQUIRE(binary);
+
+    const auto shader = ReflectShaderInterface(*binary);
+    REQUIRE(shader);
+
+    CHECK(shader->Properties.contains(PropertyId("Tint")));
+    CHECK(shader->Properties.contains(PropertyId("Last")));
+    CHECK_FALSE(shader->Properties.contains(PropertyId("Weights")));
+    CHECK_FALSE(shader->Properties.contains(PropertyId("Pair")));
+    CHECK_FALSE(shader->Properties.contains(PropertyId("Wide")));
+
+    // Their bytes are still in the block, after them stays where the shader has it
+    CHECK(shader->MaterialBlockSize >= shader->Properties.at(PropertyId("Last")).Offset + 4);
+    CHECK(shader->Properties.at(PropertyId("Last")).Offset > 16 + 12);
+
+    // One warning for each member, though the vertex and pixel stage both see the block
+    CHECK(log.Count() == 3);
+}
+
 
 TEST_CASE("A shader gets its camera from GetView, in either stage", "[shaders]")
 {

@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -65,6 +66,9 @@ namespace crimson
         // By name, as PropertyId(name), which is how a draw's MaterialProperties names them too
         std::unordered_map<PropertyId, ShaderPropertyInfo, PropertyIdHash> Properties;
         std::unordered_map<PropertyId, ShaderMaterialTexture, PropertyIdHash> Textures;
+
+        // The properties that a value of the wrong type was set for, so that it is warned about once
+        mutable std::unordered_set<PropertyId, PropertyIdHash> WarnedTypeMismatch;
     };
 
     namespace shader_bindings

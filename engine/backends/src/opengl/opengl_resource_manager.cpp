@@ -212,15 +212,30 @@ namespace crimson::opengl
             glEnableVertexArrayAttrib(vao,location);
 
             const bool isBytes = element.Type == ShaderDataType::UByte4Norm;
+            const ShaderScalar scalar = shader_data::Scalar(element.Type);
 
-            glVertexArrayAttribFormat(
-                vao,
-                location,
-                static_cast<GLint>(element.ComponentCount()),
-                isBytes ? GL_UNSIGNED_BYTE : GL_FLOAT,
-                isBytes ? GL_TRUE : GL_FALSE,
-                element.Offset
-            );
+            if (!isBytes && scalar != ShaderScalar::Float)
+            {
+                // Integers stay integers for the shader
+                glVertexArrayAttribIFormat(
+                    vao,
+                    location,
+                    static_cast<GLint>(element.ComponentCount()),
+                    scalar == ShaderScalar::Int ? GL_INT : GL_UNSIGNED_INT,
+                    element.Offset
+                );
+            }
+            else
+            {
+                glVertexArrayAttribFormat(
+                    vao,
+                    location,
+                    static_cast<GLint>(element.ComponentCount()),
+                    isBytes ? GL_UNSIGNED_BYTE : GL_FLOAT,
+                    isBytes ? GL_TRUE : GL_FALSE,
+                    element.Offset
+                );
+            }
 
             glVertexArrayVertexBuffer(
                 vao,
