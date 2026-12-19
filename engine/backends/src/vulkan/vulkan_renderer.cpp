@@ -251,7 +251,7 @@ namespace crimson::vulkan
             {
                 auto* block = static_cast<std::byte*>(frame.PropertyBlocks.Buffer.Mapped()) + frame.PropertyCursor;
 
-                WriteMaterialBlock({ block, static_cast<std::size_t>(size) }, { static_cast<const std::byte*>(material.UniformBuffer.Mapped()), static_cast<std::size_t>(size) },
+                WriteMaterialBlock({ block, static_cast<std::size_t>(size) }, { material.Block.data(), static_cast<std::size_t>(size) },
                                    shader.Interface, entries, packet.GetPropertyBytes(draw.Properties));
 
                 m_propertyBuffer = vk::DescriptorBufferInfo{ frame.PropertyBlocks.Buffer.Get(), frame.PropertyCursor, size };
@@ -261,7 +261,7 @@ namespace crimson::vulkan
             }
             else
             {
-                m_propertyBuffer = vk::DescriptorBufferInfo{ material.UniformBuffer.Get(), 0, size };
+                m_propertyBuffer = vk::DescriptorBufferInfo{ material.Buffers[material.Current].Get(), 0, size };
             }
 
             vk::WriteDescriptorSet write{};
@@ -567,7 +567,7 @@ namespace crimson::vulkan
         VulkanIndexBuffer& indexBuffer = m_resourceManager.GetIndexBuffer(draw.IndexBuffer);
         VulkanMaterial& material = m_resourceManager.GetMaterial(draw.Material);
 
-        if (!*material.DescriptorSet) return;
+        if (material.Sets.empty()) return;
 
         if (!m_bound.PipelineEntry || m_bound.Shader != material.Shader || m_bound.Settings != material.Settings || m_bound.Variant != draw.Variant
             || m_bound.Target != target || m_bound.VertexBufferHandle != draw.VertexBuffer || m_bound.Kind != kind)
@@ -626,7 +626,7 @@ namespace crimson::vulkan
         }
 
         // A draw with properties has a set of its own, so the next draw binds its own again
-        vk::DescriptorSet materialSet = *material.DescriptorSet;
+        vk::DescriptorSet materialSet = *material.Sets[material.Current];
 
         if (draw.Properties)
         {

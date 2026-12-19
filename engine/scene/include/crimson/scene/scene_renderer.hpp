@@ -40,7 +40,7 @@ namespace crimson
         // The material samples the scene from its SceneColor texture. The main pass's target then needs no depth buffer.
         void SetToneMapMaterial(MaterialID material, uint32_t width, uint32_t height);
 
-        // Changes a material, so this has to run between frames. It does nothing when the values are the same, so it is cheap to call every frame.
+        // The exposure and tone mapper the tone map draw is given, so it is cheap to call every frame.
         void SetToneMapping(float exposure, ToneMapper mapper);
 
         [[nodiscard]] TextureHandle GetShadowAtlas() const { return m_shadowAtlas; }
@@ -71,8 +71,6 @@ namespace crimson
         [[nodiscard]] MaterialHandle FindMaterial(MaterialID id) const;
 
         void CreateScreenTriangle();
-        void SetUpToneMap(MaterialHandle material);
-        void ApplyToneMapping(MaterialHandle material);
         void RecordShadows(FrameRecorder& frame);
         void RecordOutlineMask(FrameRecorder& frame, const PassInfo& mainPass);
 
@@ -88,18 +86,15 @@ namespace crimson
         RenderTargetHandle m_shadowTarget;
         TextureHandle m_shadowAtlas;
 
-        // Held by id, and looked up every frame, so they follow the material being made again. What the handle it last
-        // got set up on is, tells when it was.
+        // Held by id, and looked up every frame, so they follow the material being made again
         RenderTargetHandle m_hdrTarget;
         TextureHandle m_hdrColor;
         MaterialID m_toneMapMaterial;
-        MaterialHandle m_toneMapSetUp;
-        std::optional<std::pair<float, ToneMapper>> m_toneMapping; // as last set, for a new handle to get
+        std::optional<std::pair<float, ToneMapper>> m_toneMapping; // as last set, written with every tone map draw
 
         RenderTargetHandle m_outlineMaskTarget;
         TextureHandle m_outlineMask;
         MaterialID m_outlineMaterial;
-        MaterialHandle m_outlineSetUp;
         VertexBufferHandle m_screenTriangleVertices;
         IndexBufferHandle m_screenTriangleIndices;
 

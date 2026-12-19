@@ -31,7 +31,4 @@ namespace crimson
         // As the shader declares it, for what shows or reports it. The map it is in is keyed by the PropertyId of it.
         std::string Name;
     };
-
-    template<typename T>
-    concept MaterialProperty = std::is_trivially_copyable_v<T> && !std::is_pointer_v<T>;
 }

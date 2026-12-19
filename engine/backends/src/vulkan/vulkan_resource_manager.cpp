@@ -402,7 +402,7 @@ namespace crimson::vulkan
         Retire(m_shaders, handle);
     }
 
-    MaterialHandle VulkanResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings)
+    MaterialHandle VulkanResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values)
     {
         VulkanShader* shader = m_shaders.Find(shaderHandle);
 
@@ -414,34 +414,26 @@ namespace crimson::vulkan
             VulkanMaterial material{};
             material.Shader = shaderHandle;
             material.Settings = settings;
-            material.UniformBufferSize = shader->Interface.MaterialBlockSize;
+            material.Block = MaterialBlock(shader->Interface, values);
+            material.Textures = MaterialTexturesOf(shader->Interface, values);
 
-            material.DescriptorSet = AllocateDescriptorSet(*shader->MaterialSetLayout);
-
-            if (material.UniformBufferSize > 0)
+            for (size_t version = 0; version < kBufferVersions; ++version)
             {
-                material.UniformBuffer = CreateAllocatedBuffer(m_device.GetAllocator(), material.UniformBufferSize, vk::BufferUsageFlagBits::eUniformBuffer, BufferMemory::HostMapped);
+                material.Sets.push_back(AllocateDescriptorSet(*shader->MaterialSetLayout));
 
-                if (!material.UniformBuffer)
+                if (shader->Interface.MaterialBlockSize == 0)
+                    continue;
+
+                AllocatedBuffer buffer = CreateAllocatedBuffer(m_device.GetAllocator(), shader->Interface.MaterialBlockSize, vk::BufferUsageFlagBits::eUniformBuffer, BufferMemory::HostMapped);
+
+                if (!buffer)
                     return {};
 
-                vk::DescriptorBufferInfo bufferInfo{};
-                bufferInfo.buffer = material.UniformBuffer.Get();
-                bufferInfo.offset = 0;
-                bufferInfo.range = material.UniformBufferSize;
-
-                vk::WriteDescriptorSet write{};
-                write.dstSet = *material.DescriptorSet;
-                write.dstBinding = shader->Interface.MaterialBlockBinding;
-                write.descriptorCount = 1;
-                write.descriptorType = vk::DescriptorType::eUniformBuffer;
-                write.pBufferInfo = &bufferInfo;
-
-                m_device.GetDevice().updateDescriptorSets(write, nullptr);
+                material.Buffers.push_back(std::move(buffer));
             }
 
-            for (const auto& [name, texture] : shader->Interface.Textures)
-                WriteMaterialTexture(*material.DescriptorSet, texture.Binding, m_textures.Get(m_defaultTexture));
+            for (uint32_t version = 0; version < kBufferVersions; ++version)
+                WriteVersion(material, version, *shader);
 
             return m_materials.Register(std::move(material));
         }
@@ -452,35 +444,63 @@ namespace crimson::vulkan
         }
     }
 
-    void VulkanResourceManager::DestroyMaterial(MaterialHandle handle)
+    void VulkanResourceManager::UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values)
     {
-        Retire(m_materials, handle);
-    }
+        VulkanMaterial* material = m_materials.Find(handle);
 
-    void VulkanResourceManager::SetMaterialTexture(MaterialHandle handle, std::string_view name, TextureHandle textureHandle)
-    {
-        VulkanMaterial& material = m_materials.Get(handle);
-        VulkanShader& shader = m_shaders.Get(material.Shader);
-        VulkanTexture& texture = m_textures.Get(textureHandle ? textureHandle : m_defaultTexture);
-
-        auto it = shader.Interface.Textures.find(PropertyId(name));
-
-        if (it == shader.Interface.Textures.end())
+        if (!material)
         {
-            LOG_WARN("[Vulkan] Texture property '{}' not found in shader", name);
+            LOG_ERROR("[Vulkan] The material to update doesn't exist");
             return;
         }
 
-        // Frames still in flight may be using this set
-        m_device.WaitIdle();
+        const VulkanShader& shader = m_shaders.Get(material->Shader);
 
-        WriteMaterialTexture(*material.DescriptorSet, it->second.Binding, texture);
+        material->Settings = settings;
+        material->Block = MaterialBlock(shader.Interface, values);
+        material->Textures = MaterialTexturesOf(shader.Interface, values);
 
-        // The draws that have properties start from the textures a material has
-        if (textureHandle)
-            material.Textures.insert_or_assign(it->first, textureHandle);
-        else
-            material.Textures.erase(it->first);
+        // The copy of this frame that no submitted frame reads, so nothing waits and nothing is allocated
+        WriteVersion(*material, AdvanceVersion(material->Current, material->UpdatedFrame, GetFrameNumber(), kBufferVersions), shader);
+    }
+
+    void VulkanResourceManager::WriteVersion(VulkanMaterial& material, uint32_t version, const VulkanShader& shader) const
+    {
+        const vk::DescriptorSet set = *material.Sets[version];
+
+        if (!material.Buffers.empty())
+        {
+            const AllocatedBuffer& buffer = material.Buffers[version];
+            std::memcpy(buffer.Mapped(), material.Block.data(), material.Block.size());
+
+            vk::DescriptorBufferInfo bufferInfo{};
+            bufferInfo.buffer = buffer.Get();
+            bufferInfo.offset = 0;
+            bufferInfo.range = shader.Interface.MaterialBlockSize;
+
+            vk::WriteDescriptorSet write{};
+            write.dstSet = set;
+            write.dstBinding = shader.Interface.MaterialBlockBinding;
+            write.descriptorCount = 1;
+            write.descriptorType = vk::DescriptorType::eUniformBuffer;
+            write.pBufferInfo = &bufferInfo;
+
+            m_device.GetDevice().updateDescriptorSets(write, nullptr);
+        }
+
+        // Every slot, as the update is whole and nothing is copied over from another version
+        for (const auto& [id, slot] : shader.Interface.Textures)
+        {
+            const auto assigned = material.Textures.find(id);
+            const VulkanTexture* texture = assigned != material.Textures.end() ? m_textures.Find(assigned->second) : nullptr;
+
+            WriteMaterialTexture(set, slot.Binding, texture ? *texture : m_textures.Get(m_defaultTexture));
+        }
+    }
+
+    void VulkanResourceManager::DestroyMaterial(MaterialHandle handle)
+    {
+        Retire(m_materials, handle);
     }
 
     void VulkanResourceManager::WriteMaterialTexture(vk::DescriptorSet set, uint32_t binding, const VulkanTexture& texture) const
@@ -1006,31 +1026,6 @@ namespace crimson::vulkan
         }
 
         return pipeline;
-    }
-
-    void VulkanResourceManager::SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data)
-    {
-        VulkanMaterial& material = m_materials.Get(handle);
-        VulkanShader& shader = m_shaders.Get(material.Shader);
-
-        auto property = shader.Interface.Properties.find(PropertyId(name));
-
-        if (property == shader.Interface.Properties.end())
-        {
-            LOG_WARN("[Vulkan] Uniform property '{}' not found in shader", name);
-            return;
-        }
-
-        if (data.size() > property->second.Size)
-        {
-            LOG_WARN("[Vulkan] Data size ({}) exceeds property size ({}) for '{}'", data.size(), property->second.Size, name);
-            return;
-        }
-
-        if (!material.UniformBuffer)
-            return;
-
-        std::memcpy(static_cast<std::byte*>(material.UniformBuffer.Mapped()) + property->second.Offset, data.data(), data.size());
     }
 
     void VulkanResourceManager::CopyBuffer(vk::Buffer src, vk::Buffer dst, vk::DeviceSize size) const

@@ -53,7 +53,7 @@ namespace crimson::editor::ui
         if (!m_shader)
             throw std::runtime_error("The ImGui shader can't be created");
 
-        m_material = m_gpu.CreateMaterial(m_shader, MaterialSettings{ .Cull = CullMode::None });
+        m_material = m_gpu.CreateMaterial(m_shader, MaterialSettings{ .Cull = CullMode::None }, {});
         if (!m_material)
         {
             m_gpu.DestroyShader(m_shader);

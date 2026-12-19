@@ -346,10 +346,10 @@ namespace crimson::opengl
         Retire(m_shaders, handle);
     }
 
-    MaterialHandle OpenGLResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings)
+    MaterialHandle OpenGLResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values)
     {
-        const OpenGLShader& shader = m_shaders.Get(shaderHandle);
-        if (!shader.Main.GLHandle)
+        const OpenGLShader* shader = m_shaders.Find(shaderHandle);
+        if (!shader || !shader->Main.GLHandle)
         {
             LOG_ERROR("Cannot create material form invalid ShaderHandle!");
             return MaterialHandle::Invalid();
@@ -358,80 +358,39 @@ namespace crimson::opengl
         OpenGLMaterial mat;
         mat.Shader = shaderHandle;
         mat.Settings = settings;
-        mat.UniformDataSize = shader.Interface.MaterialBlockSize;
+        mat.Block = MaterialBlock(shader->Interface, values);
+        mat.Textures = MaterialTexturesOf(shader->Interface, values);
 
-        if (mat.UniformDataSize > 0)
+        if (!mat.Block.empty())
         {
             glCreateBuffers(1, &mat.GLBufferHandle);
-            glNamedBufferData(mat.GLBufferHandle, static_cast<GLsizeiptr>(mat.UniformDataSize), nullptr, GL_DYNAMIC_DRAW);
-            mat.UniformData = std::make_unique<std::byte[]>(mat.UniformDataSize);
+            glNamedBufferData(mat.GLBufferHandle, static_cast<GLsizeiptr>(mat.Block.size()), nullptr, GL_DYNAMIC_DRAW);
         }
 
         return m_materials.Register(std::move(mat));
     }
 
+    void OpenGLResourceManager::UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values)
+    {
+        OpenGLMaterial* mat = m_materials.Find(handle);
+        if (!mat)
+        {
+            LOG_ERROR("[OpenGL] The material to update doesn't exist");
+            return;
+        }
+
+        const OpenGLShader& shader = m_shaders.Get(mat->Shader);
+
+        // The block goes to the buffer when the next draw needs it, and GL orders that after the frames before
+        mat->Settings = settings;
+        mat->Block = MaterialBlock(shader.Interface, values);
+        mat->Textures = MaterialTexturesOf(shader.Interface, values);
+        mat->IsDirty = true;
+    }
+
     void OpenGLResourceManager::DestroyMaterial(MaterialHandle handle)
     {
         Retire(m_materials, handle);
-    }
-
-    void OpenGLResourceManager::SetMaterialTexture(MaterialHandle material, std::string_view name, TextureHandle texture)
-    {
-        OpenGLMaterial& mat = m_materials.Get(material);
-        if (mat.Shader == ShaderHandle::Invalid())
-        {
-            LOG_WARN("Invalid MaterialHandle in SetMaterialTexture!");
-            return;
-        }
-
-        const OpenGLShader& shader = m_shaders.Get(mat.Shader);
-        auto it = shader.Interface.Textures.find(PropertyId(name));
-        if (it == shader.Interface.Textures.end())
-        {
-            LOG_WARN("Texture property '{}' not found in Shader!", name);
-            return;
-        }
-
-        if (texture)
-            mat.Textures.insert_or_assign(it->first, texture);
-        else
-            mat.Textures.erase(it->first);
-    }
-
-    void OpenGLResourceManager::SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data)
-    {
-        OpenGLMaterial& mat = m_materials.Get(handle);
-        if (mat.Shader == ShaderHandle::Invalid())
-        {
-            LOG_WARN("Invalid MaterialHandle in SetMaterialPropertyByNameImpl!");
-            return;
-        }
-
-        const OpenGLShader& shader = m_shaders.Get(mat.Shader);
-
-        auto it = shader.Interface.Properties.find(PropertyId(name));
-        if (it == shader.Interface.Properties.end())
-        {
-            LOG_WARN("Uniform property '{}' not found in Shader!", name);
-            return;
-        }
-
-        const auto& propInfo = it->second;
-
-        if (data.size() > propInfo.Size)
-        {
-            LOG_WARN("Data size ({}) exceeds property size ({}) for '{}'!", data.size(), propInfo.Size, name);
-            return;
-        }
-
-        if (!mat.UniformData || (propInfo.Offset + data.size() > mat.UniformDataSize))
-        {
-            LOG_ERROR("Material buffer overflow writing property '{}'!", name);
-            return;
-        }
-
-        std::copy_n(data.data(), data.size(), mat.UniformData.get() + propInfo.Offset);
-        mat.IsDirty = true;
     }
 
     GLuint OpenGLResourceManager::CompileShader(GLenum type, std::string_view source)

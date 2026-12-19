@@ -21,7 +21,8 @@ namespace crimson
 {
     class AssetDatabase;
 
-    // The value of one of a material's properties: 1 to 4 numbers
+    // The value of one of a material's properties: 1 to 16 numbers, as many as a 4x4 matrix has, which is listed row by row.
+    // What the shader's property is decides what they become, and a different count is converted, with a warning.
     struct MaterialPropertyValue
     {
         std::vector<float> Numbers;

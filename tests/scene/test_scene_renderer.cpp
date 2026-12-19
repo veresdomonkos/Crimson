@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -113,6 +114,11 @@ namespace
             return materials;
         }
     };
+
+    bool HasEntry(std::span<const MaterialPropertyEntry> entries, const char* name)
+    {
+        return std::ranges::any_of(entries, [&](const MaterialPropertyEntry& entry) { return entry.Id == PropertyId(name); });
+    }
 
     // Draws the triangle with the project material "mine", unless told otherwise
     Entity AddMesh(Fixture& fixture, const char* name, Entity parent = {}, bool castsShadows = true)
@@ -497,11 +503,19 @@ TEST_CASE("Tone mapping renders the scene to an HDR target first", "[scene rende
         CHECK(passes[3]->GetInfo().Target == fixture.MainPass.Target);
     }
 
-    SECTION("Exposure and the tone mapper reach the material")
+    SECTION("Exposure and the tone mapper go with the tone map draw")
     {
         fixture.Subject.SetToneMapping(2.0f, ToneMapper::None);
-        CHECK(fixture.Gpu.Materials.at(fixture.Handle(fixture.ToneMap).GetRaw()).Properties.contains("Exposure"));
-        CHECK(fixture.Gpu.Materials.at(fixture.Handle(fixture.ToneMap).GetRaw()).Properties.contains("ToneMapper"));
+
+        const std::vector<const PassRecord*> passes = fixture.Record(entity);
+        const std::span<const MaterialPropertyEntry> entries = fixture.Renderer.Submitted->GetPropertyEntries(passes[2]->GetDraws()[0].Properties);
+
+        CHECK(HasEntry(entries, "Exposure"));
+        CHECK(HasEntry(entries, "ToneMapper"));
+        CHECK(HasEntry(entries, "SceneColor"));
+
+        // The material itself keeps its own values
+        CHECK(fixture.Gpu.Materials.at(fixture.Handle(fixture.ToneMap).GetRaw()).Updates == 0);
     }
 }
 
@@ -664,7 +678,7 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
     }
 }
 
-TEST_CASE("The tone map and outline materials follow a new handle", "[scene renderer]")
+TEST_CASE("The tone map and outline draws follow a new material handle", "[scene renderer]")
 {
     Fixture fixture;
     fixture.Subject.SetToneMapMaterial(fixture.ToneMap, 64, 64);
@@ -689,15 +703,15 @@ TEST_CASE("The tone map and outline materials follow a new handle", "[scene rend
     CHECK(toneMap == fixture.Handle(fixture.ToneMap));
     CHECK(toneMap != toneMapBefore);
 
-    // Set up the way the old one was
-    const auto& toneMapRecord = fixture.Gpu.Materials.at(toneMap.GetRaw());
-    CHECK(toneMapRecord.Textures.contains("SceneColor"));
-    CHECK(toneMapRecord.Properties.contains("Exposure"));
+    // The values are the draw's, so a new material has them without being set up
+    const std::span<const MaterialPropertyEntry> toneMapEntries = fixture.Renderer.Submitted->GetPropertyEntries(passes[2]->GetDraws()[0].Properties);
+    CHECK(HasEntry(toneMapEntries, "SceneColor"));
+    CHECK(HasEntry(toneMapEntries, "Exposure"));
 
     const MaterialHandle outline = passes[3]->GetDraws()[0].Material;
     CHECK(outline == fixture.Handle(fixture.Outline));
     CHECK(outline != outlineBefore);
-    CHECK(fixture.Gpu.Materials.at(outline.GetRaw()).Textures.contains("OutlineMask"));
+    CHECK(HasEntry(fixture.Renderer.Submitted->GetPropertyEntries(passes[3]->GetDraws()[0].Properties), "OutlineMask"));
 }
 
 TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")

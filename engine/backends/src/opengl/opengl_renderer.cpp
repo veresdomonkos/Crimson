@@ -242,7 +242,7 @@ namespace crimson::opengl
 
         if (material.GLBufferHandle != 0 && material.IsDirty)
         {
-            glNamedBufferSubData(material.GLBufferHandle, 0, static_cast<GLsizeiptr>(material.UniformDataSize), material.UniformData.get());
+            glNamedBufferSubData(material.GLBufferHandle, 0, static_cast<GLsizeiptr>(material.Block.size()), material.Block.data());
             material.IsDirty = false;
         }
 
@@ -267,11 +267,11 @@ namespace crimson::opengl
             {
                 if (SetsValues(entries, shader.Interface))
                 {
-                    const std::size_t size = material.UniformDataSize;
+                    const std::size_t size = material.Block.size();
                     const auto alignment = static_cast<std::size_t>(m_uniformOffsetAlignment);
 
                     m_blockScratch.resize(size);
-                    WriteMaterialBlock(m_blockScratch, { material.UniformData.get(), size }, shader.Interface, entries, packet.GetPropertyBytes(info.Properties));
+                    WriteMaterialBlock(m_blockScratch, { material.Block.data(), size }, shader.Interface, entries, packet.GetPropertyBytes(info.Properties));
 
                     glNamedBufferSubData(m_propertyBlocks, m_propertyCursor, static_cast<GLsizeiptr>(size), m_blockScratch.data());
                     m_state.BindUniformBufferRange(kMaterialBlockSlot, m_propertyBlocks, m_propertyCursor, static_cast<GLsizeiptr>(size));

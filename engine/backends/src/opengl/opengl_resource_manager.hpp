@@ -37,10 +37,9 @@ namespace crimson::opengl
         void DestroyShader(ShaderHandle handle) override;
         [[nodiscard]] const ShaderInterface& GetShaderInterface(ShaderHandle handle) const override { return m_shaders.Get(handle).Interface; }
 
-        MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings) override;
+        MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values) override;
+        void UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values) override;
         void DestroyMaterial(MaterialHandle handle) override;
-        void SetMaterialSettings(MaterialHandle handle, const MaterialSettings& settings) override { m_materials.Get(handle).Settings = settings; }
-        void SetMaterialTexture(MaterialHandle material, std::string_view name, TextureHandle texture) override;
 
         TextureHandle CreateTexture(const TextureInfo& info, const void* data) override;
         void UpdateTexture(TextureHandle texture, const TextureRegion& region, const void* data) override;
@@ -54,8 +53,6 @@ namespace crimson::opengl
         [[nodiscard]] std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle handle) const override;
 
         [[nodiscard]] GLuint GetDefaultTexture() const { return m_textures.Get(m_defaultTexture).GLHandle; }
-    protected:
-        void SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data) override;
     private:
         static GLuint CompileShader(GLenum type, std::string_view source);
         [[nodiscard]] std::optional<OpenGLProgram> LinkProgram(std::span<const uint32_t> vertexSpirv, std::span<const uint32_t> pixelSpirv) const;

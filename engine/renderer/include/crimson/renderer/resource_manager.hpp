@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "crimson/renderer/buffers.hpp"
+#include "crimson/renderer/material_properties.hpp"
 #include "crimson/renderer/material_settings.hpp"
 #include "crimson/renderer/resource_handles.hpp"
 #include "crimson/renderer/shader_interface.hpp"
@@ -39,21 +40,15 @@ namespace crimson
         // What the shader's materials can set
         [[nodiscard]] virtual const ShaderInterface& GetShaderInterface(ShaderHandle handle) const = 0;
 
-        virtual MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings) = 0;
+        // A property or texture the values leave out has what the shader declares: its default, or the default texture
+        virtual MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values) = 0;
         virtual void DestroyMaterial(MaterialHandle handle) = 0;
-        virtual void SetMaterialSettings(MaterialHandle handle, const MaterialSettings& settings) = 0;
 
-        template<MaterialProperty T>
-        void SetMaterialPropertyByName(MaterialHandle handle, std::string_view name, const T& value)
-        {
-            const auto bytes = std::span(
-                reinterpret_cast<const std::byte*>(&value),
-                sizeof(T)
-            );
-            SetMaterialPropertyByNameImpl(handle, name, bytes);
-        }
-        // An invalid texture goes back to the default white one. Can't be called inside a frame.
-        virtual void SetMaterialTexture(MaterialHandle material, std::string_view name, TextureHandle texture) = 0;
+        // Replaces everything the material has, so what the values leave out goes back to the shader's default. It can be
+        // called at any time between submits, while frames that drew the material are in flight, and a frame draws the
+        // material as it is when that frame is submitted. That is safe because backends only record command buffers inside
+        // Submit, which a render thread has to keep. A handle that doesn't exist logs an error.
+        virtual void UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values) = 0;
 
         virtual TextureHandle CreateTexture(const TextureInfo& info, const void* data) = 0;
 
@@ -75,7 +70,5 @@ namespace crimson
 
         [[nodiscard]] virtual TextureHandle GetColorAttachment(RenderTargetHandle handle, uint32_t index) const = 0;
         [[nodiscard]] virtual std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle handle) const = 0;
-    protected:
-        virtual void SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data) = 0;
     };
 }

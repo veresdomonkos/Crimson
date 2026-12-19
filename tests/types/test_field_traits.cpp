@@ -360,13 +360,13 @@ TEST_CASE_METHOD(Fixture, "A reference to what isn't there keeps its id, and is 
     CHECK(warnings.Count() >= 2);
 }
 
-TEST_CASE_METHOD(Fixture, "A property that isn't one to four numbers is left out, named in the warning", "[field traits]")
+TEST_CASE_METHOD(Fixture, "A property that isn't one to sixteen numbers is left out, named in the warning", "[field traits]")
 {
-    const LogCounter sizes(LogLevel::Warn, "Property 'TooLong': unsupported array size 5");
+    const LogCounter sizes(LogLevel::Warn, "Property 'TooLong': unsupported array size 17");
     const LogCounter types(LogLevel::Warn, "Property 'Text': unsupported value type");
 
     Sample read;
-    REQUIRE(Read({ { "values", { { "Fine", 1 }, { "TooLong", { 1, 2, 3, 4, 5 } }, { "Text", "x" }, { "Empty", nlohmann::ordered_json::array() } } } }, read));
+    REQUIRE(Read({ { "values", { { "Fine", 1 }, { "TooLong", { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 } }, { "Text", "x" }, { "Empty", nlohmann::ordered_json::array() } } } }, read));
 
     CHECK(read.Values.size() == 1);
     CHECK(read.Values.at("Fine") == MaterialPropertyValue(1.0f));

@@ -157,6 +157,38 @@ namespace crimson
         }
     }
 
+    // The block of a material: what the shader declares as defaults, with the values over them. A property the values leave
+    // out stays at its default, which is what makes a material update whole. A name the shader doesn't have, or a value of
+    // another type, is skipped like it is for a draw.
+    [[nodiscard]] inline std::vector<std::byte> MaterialBlock(const ShaderInterface& shader, const MaterialProperties& values)
+    {
+        std::vector<std::byte> defaults(shader.MaterialBlockSize);
+
+        for (const auto& [id, property] : shader.Properties)
+        {
+            if (!property.Default.empty())
+                WriteShaderValue(defaults, property, MaterialValueBytes(property, property.Default, {}));
+        }
+
+        std::vector<std::byte> block(shader.MaterialBlockSize);
+        WriteMaterialBlock(block, defaults, shader, values.Entries(), values.Bytes());
+        return block;
+    }
+
+    // The textures of a material's values that are slots of its shader
+    [[nodiscard]] inline MaterialTextures MaterialTexturesOf(const ShaderInterface& shader, const MaterialProperties& values)
+    {
+        MaterialTextures textures;
+
+        for (const MaterialPropertyEntry& entry : values.Entries())
+        {
+            if (entry.Size == 0 && entry.Texture && shader.Textures.contains(entry.Id))
+                textures.insert_or_assign(entry.Id, entry.Texture);
+        }
+
+        return textures;
+    }
+
     // The texture a draw has in a slot: the one its properties set, else the material's, else none, which the backend's default
     // texture stands in for
     [[nodiscard]] inline TextureHandle DrawTexture(PropertyId slot, const MaterialTextures& material, std::span<const MaterialPropertyEntry> entries)

@@ -10,6 +10,7 @@ set(ASSETS_HEADERS
     include/crimson/assets/asset_types.hpp
 
     include/crimson/assets/gpu/gpu_assets.hpp
+    include/crimson/assets/gpu/material_upload.hpp
     include/crimson/assets/gpu/texture_upload.hpp
 
     include/crimson/assets/import/binary_io.hpp
@@ -36,6 +37,7 @@ set(ASSETS_SOURCES
     src/engine_renames.hpp
 
     src/gpu/gpu_assets.cpp
+    src/gpu/material_upload.cpp
     src/gpu/texture_upload.cpp
 
     src/import_cache.cpp

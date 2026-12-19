@@ -137,71 +137,12 @@ namespace crimson
         return uploaded;
     }
 
-    void GpuAssets::ApplyProperty(MaterialHandle material, const std::string& name, const std::vector<float>& v)
-    {
-        switch (v.size())
-        {
-            case 1: m_gpu.SetMaterialPropertyByName(material, name, v[0]); return;
-            case 2: m_gpu.SetMaterialPropertyByName(material, name, glm::vec2(v[0], v[1])); return;
-            case 3: m_gpu.SetMaterialPropertyByName(material, name, glm::vec3(v[0], v[1], v[2])); return;
-            case 4: m_gpu.SetMaterialPropertyByName(material, name, glm::vec4(v[0], v[1], v[2], v[3])); return;
-            default:
-                LOG_WARN("[GpuAssets] Property '{}': unsupported size {}", name, v.size());
-        }
-    }
-
-    // Sets the settings, properties and textures the material lists on the one made from it
-    void GpuAssets::ApplyValues(const Material& material, MaterialHandle handle)
-    {
-        m_gpu.SetMaterialSettings(handle, material.Settings);
-
-        for (const auto& [name, values] : material.Properties)
-            ApplyProperty(handle, name, values.Numbers);
-
-        for (const auto& [slot, id] : material.Textures)
-        {
-            const TextureHandle texture = Get(id);
-
-            // A missing one has been warned about when it was read
-            if (!texture)
-            {
-                if (!m_assets.Database().IsMissing(id))
-                    LOG_WARN("[GpuAssets] Texture '{}' failed to load", slot);
-
-                continue;
-            }
-
-            m_gpu.SetMaterialTexture(handle, slot, texture);
-        }
-
-        // Only a cutout material cuts, so the shader's AlphaCutoff is 0 for any other, which nothing is under
-        if (material.Settings.RenderMode != MaterialRenderMode::Cutout)
-        {
-            const Shader* shader = m_assets.Find(material.Shader);
-            if (shader && shader->Interface.Properties.contains(PropertyId("AlphaCutoff")))
-                m_gpu.SetMaterialPropertyByName(handle, "AlphaCutoff", 0.0f);
-        }
-    }
-
-    // Sets every property the shader declares a default for
-    void GpuAssets::ApplyDefaults(const Shader& shader, MaterialHandle handle)
-    {
-        for (const auto& [id, property] : shader.Interface.Properties)
-        {
-            if (!property.Default.empty())
-                ApplyProperty(handle, property.Name, property.Default);
-        }
-    }
-
-    TextureHandle GpuAssets::EmptySlotTexture(const Shader& shader, const std::string& slot)
+    TextureHandle GpuAssets::FlatNormalFor(const Shader& shader)
     {
         const auto& textures = shader.Interface.Textures;
-        const auto it = textures.find(PropertyId(slot));
+        const bool needed = std::ranges::any_of(textures, [](const auto& slot) { return slot.second.Default == ShaderTextureDefault::Normal; });
 
-        if (it == textures.end() || it->second.Default != ShaderTextureDefault::Normal)
-            return TextureHandle::Invalid();
-
-        if (!m_flatNormal)
+        if (needed && !m_flatNormal)
         {
             // Pointing straight out of the surface
             constexpr std::array<unsigned char, 4> pixel = { 128, 128, 255, 255 };
@@ -211,7 +152,13 @@ namespace crimson
         return m_flatNormal;
     }
 
-    MaterialHandle GpuAssets::Upload(const Material& material, std::string_view name)
+    MaterialProperties GpuAssets::ValuesOf(const Material& material, MaterialID id, const Shader& shader)
+    {
+        return gpu_materials::Values(material, id, NameOf(m_assets, id), shader.Interface, m_assets.Database(),
+                                     [this](TextureID texture) { return Get(texture); }, FlatNormalFor(shader), m_materialWarnings);
+    }
+
+    MaterialHandle GpuAssets::Upload(const Material& material, MaterialID id, std::string_view name)
     {
         const Shader* shader = m_assets.Find(material.Shader);
         const ShaderHandle shaderHandle = Get(material.Shader);
@@ -221,82 +168,28 @@ namespace crimson
             return MaterialHandle::Invalid();
         }
 
-        const MaterialHandle handle = m_gpu.CreateMaterial(shaderHandle, material.Settings);
+        const MaterialHandle handle = m_gpu.CreateMaterial(shaderHandle, material.Settings, ValuesOf(material, id, *shader));
         if (!handle)
         {
             LOG_ERROR("[GpuAssets] CreateMaterial failed for '{}'", name);
             return MaterialHandle::Invalid();
         }
 
-        ApplyDefaults(*shader, handle);
-
-        for (const auto& [id, texture] : shader->Interface.Textures)
-        {
-            if (const TextureHandle empty = EmptySlotTexture(*shader, texture.Name))
-                m_gpu.SetMaterialTexture(handle, texture.Name, empty);
-        }
-
-        ApplyValues(material, handle);
         return handle;
     }
 
-    bool GpuAssets::Update(UploadedMaterial& uploaded, const Material& to)
+    bool GpuAssets::Update(const UploadedMaterial& uploaded, MaterialID id, const Material& to)
     {
-        const Material& from = uploaded.From;
-
         // A material's GPU resources are laid out for its shader, so another shader needs a new material
-        if (from.Shader != to.Shader)
+        if (uploaded.Shader != to.Shader)
             return false;
 
         const Shader* shader = m_assets.Find(to.Shader);
         if (!shader)
             return false;
 
-        // Only what changed: replacing a texture has to wait for the GPU, and a dragged color slider gets here every frame
-        // The defaults first, for a property that is no longer in the material to go back to its default
-        ApplyDefaults(*shader, uploaded.Handle);
-
-        Material values = to;
-        values.Textures.clear();
-        ApplyValues(values, uploaded.Handle);
-
-        for (const auto& [name, texture] : to.Textures)
-        {
-            const auto previous = from.Textures.find(name);
-            if (previous != from.Textures.end() && previous->second == texture)
-                continue;
-
-            if (const TextureHandle handle = Get(texture))
-                m_gpu.SetMaterialTexture(uploaded.Handle, name, handle);
-        }
-
-        for (const auto& [name, texture] : from.Textures)
-        {
-            if (!to.Textures.contains(name))
-                m_gpu.SetMaterialTexture(uploaded.Handle, name, EmptySlotTexture(*shader, name));
-        }
-
-        uploaded.From = to;
+        m_gpu.UpdateMaterial(uploaded.Handle, to.Settings, ValuesOf(to, id, *shader));
         return true;
-    }
-
-    void GpuAssets::UpdateUse(UploadedMaterial& uploaded, TextureID texture)
-    {
-        const Shader* shader = m_assets.Find(uploaded.From.Shader);
-
-        for (const auto& [slot, used] : uploaded.From.Textures)
-        {
-            if (used != texture)
-                continue;
-
-            // Invalid when the texture was removed, which leaves it as a missing one in the material, for it to work again
-            // if the file comes back
-            TextureHandle handle = Get(texture);
-            if (!handle && shader)
-                handle = EmptySlotTexture(*shader, slot);
-
-            m_gpu.SetMaterialTexture(uploaded.Handle, slot, handle);
-        }
     }
 
     void GpuAssets::Recreate(MaterialID id, std::vector<MaterialHandle>& retired)
@@ -313,14 +206,14 @@ namespace crimson
         if (!material)
             return;
 
-        const MaterialHandle handle = Upload(*material, NameOf(m_assets, id));
+        const MaterialHandle handle = Upload(*material, id, NameOf(m_assets, id));
         if (!handle)
         {
             m_notUploaded.insert(id);
             return;
         }
 
-        m_materials.emplace(id, UploadedMaterial{ handle, *material });
+        m_materials.emplace(id, UploadedMaterial{ handle, material->Shader });
     }
 
     void GpuAssets::SyncShaders(std::vector<ShaderHandle>& retired, std::unordered_set<ShaderID>& replaced)
@@ -414,6 +307,7 @@ namespace crimson
             }
 
             m_notUploaded.erase(id);
+            m_materialWarnings.Forget(id);
         }
 
         // Made again with the new shader, as a material is laid out for its shader. One whose shader is gone has nothing
@@ -425,7 +319,7 @@ namespace crimson
             std::vector<MaterialID> affected;
             for (const auto& [id, uploaded] : m_materials)
             {
-                if (shaders.contains(uploaded.From.Shader))
+                if (shaders.contains(uploaded.Shader))
                     affected.push_back(id);
             }
 
@@ -433,7 +327,7 @@ namespace crimson
             {
                 remade.insert(id);
 
-                if (m_assets.Find(m_materials.at(id).From.Shader))
+                if (m_assets.Find(m_materials.at(id).Shader))
                 {
                     Recreate(id, retired);
                 }
@@ -446,7 +340,7 @@ namespace crimson
             }
         }
 
-        // Pointed at the new texture, or the empty one when it is gone
+        // Updated with the new texture, or without when it is gone
         if (!textures.empty())
         {
             for (auto& [id, uploaded] : m_materials)
@@ -454,11 +348,14 @@ namespace crimson
                 if (remade.contains(id))
                     continue;
 
-                for (const auto& [slot, used] : uploaded.From.Textures)
-                {
-                    if (textures.contains(used))
-                        UpdateUse(uploaded, used);
-                }
+                // The asset as it is now, which an edit in this Sync may have changed too
+                const Material* material = m_assets.Find(id);
+                if (!material)
+                    continue;
+
+                const bool uses = std::ranges::any_of(material->Textures, [&](const auto& slot) { return textures.contains(slot.second); });
+                if (uses)
+                    Update(uploaded, id, *material);
             }
         }
 
@@ -471,7 +368,7 @@ namespace crimson
                     continue;
 
                 const auto found = m_materials.find(id);
-                if (found != m_materials.end() && Update(found->second, *material))
+                if (found != m_materials.end() && Update(found->second, id, *material))
                     continue;
 
                 Recreate(id, retired);

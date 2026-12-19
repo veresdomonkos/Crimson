@@ -67,6 +67,19 @@ namespace crimson::vulkan
     // and one for the frame being recorded
     constexpr size_t kBufferVersions = kMaxFramesInFlight + 1;
 
+    // Moves on to the next of count copies the first time it is asked in a frame, and says which one this frame's update
+    // writes. The frames before it read at most the two copies before the current one, so the next is free.
+    inline uint32_t AdvanceVersion(uint32_t& current, uint64_t& updatedFrame, uint64_t frameNumber, size_t count)
+    {
+        if (updatedFrame != frameNumber)
+        {
+            current = static_cast<uint32_t>((current + 1) % count);
+            updatedFrame = frameNumber;
+        }
+
+        return current;
+    }
+
     // The copies of one buffer. A Static buffer has one, and the others one per version.
     struct VulkanBufferCopies
     {
@@ -82,13 +95,7 @@ namespace crimson::vulkan
         // the frames before this one read at most the two copies before the current one.
         [[nodiscard]] AllocatedBuffer& ForUpdate(uint64_t frameNumber)
         {
-            if (UpdatedFrame != frameNumber)
-            {
-                Current = static_cast<uint32_t>((Current + 1) % Versions.size());
-                UpdatedFrame = frameNumber;
-            }
-
-            return Versions[Current];
+            return Versions[AdvanceVersion(Current, UpdatedFrame, frameNumber, Versions.size())];
         }
     };
 
@@ -130,12 +137,19 @@ namespace crimson::vulkan
     {
         ShaderHandle Shader;
         MaterialSettings Settings;
-        AllocatedBuffer UniformBuffer;
-        vk::DeviceSize UniformBufferSize = 0;
-        vk::raii::DescriptorSet DescriptorSet{ nullptr };
 
-        // What was set with SetMaterialTexture, by slot, for the draws that have properties
+        // What the material is as the shader's block, a CPU copy for the draws that have properties
+        std::vector<std::byte> Block;
+
+        // The textures it has, by slot, for the draws that have properties
         MaterialTextures Textures;
+
+        // Like a buffer that changes, it has a copy for each frame that may still read it: an update writes the next one,
+        // and a draw binds the current one. There are no buffers when the shader has no block, but there are sets.
+        uint32_t Current = 0;
+        uint64_t UpdatedFrame = std::numeric_limits<uint64_t>::max();
+        std::vector<AllocatedBuffer> Buffers;
+        std::vector<vk::raii::DescriptorSet> Sets;
     };
 
     // A texture update that waits for the next frame to copy it. The caller's data was copied to the staging buffer.

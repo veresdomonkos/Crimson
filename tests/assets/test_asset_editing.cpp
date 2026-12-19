@@ -176,7 +176,7 @@ TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset edit
 
     const auto data = assets.ParseAsset<Material>(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
-        "properties": { "Number": 2, "Color": [1, 0, 0, 1], "TooLong": [1, 2, 3, 4, 5] },
+        "properties": { "Number": 2, "Color": [1, 0, 0, 1], "TooLong": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
         "textures": { "ColorMap": "image.bmp", "Gone": "no/such.bmp" }
     })", "test");
 

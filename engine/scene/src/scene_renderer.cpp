@@ -58,44 +58,11 @@ namespace crimson
         m_screenTriangleIndices = m_resources.CreateIndexBuffer({ .Size = sizeof(indices), .Usage = BufferUsage::Static, .Type = IndexType::UInt32 }, indices.data());
     }
 
-    // The material an id gives now. If that is another handle than the one it was set up on, it was made again, and
-    // setUp does what it needs. That runs inside a frame, which is safe as a handle that changed was made between frames,
-    // so none in flight uses it.
-    template <typename SetUp>
-    static MaterialHandle FollowMaterial(MaterialHandle found, MaterialHandle& setUp, SetUp&& setUpNew)
-    {
-        if (!found)
-            return {};
-
-        if (found != setUp)
-        {
-            setUp = found;
-            setUpNew(found);
-        }
-
-        return found;
-    }
-
     MaterialHandle SceneRenderer::FindMaterial(MaterialID id) const
     {
         // What GpuAssets gives for a material that isn't there is the missing one, which is no material for these
         const MaterialHandle handle = m_assets.Get(id);
         return handle == m_assets.Get(m_missingMaterial) ? MaterialHandle::Invalid() : handle;
-    }
-
-    void SceneRenderer::SetUpToneMap(MaterialHandle material)
-    {
-        m_resources.SetMaterialTexture(material, "SceneColor", m_hdrColor);
-        ApplyToneMapping(material);
-    }
-
-    void SceneRenderer::ApplyToneMapping(MaterialHandle material)
-    {
-        if (!m_toneMapping)
-            return;
-
-        m_resources.SetMaterialPropertyByName(material, "Exposure", m_toneMapping->first);
-        m_resources.SetMaterialPropertyByName(material, "ToneMapper", static_cast<float>(m_toneMapping->second));
     }
 
     void SceneRenderer::SetToneMapMaterial(MaterialID material, uint32_t width, uint32_t height)
@@ -110,9 +77,6 @@ namespace crimson
         m_hdrTarget = m_resources.CreateRenderTarget(info);
         m_hdrColor = m_resources.GetColorAttachment(m_hdrTarget, 0);
 
-        m_toneMapSetUp = handle;
-        SetUpToneMap(handle);
-
         CreateScreenTriangle();
     }
 
@@ -124,14 +88,6 @@ namespace crimson
             return;
 
         m_toneMapping = values;
-
-        if (m_hdrTarget)
-        {
-            // On the handle it has now, which a new one would have been set up on
-            const MaterialHandle handle = FollowMaterial(FindMaterial(m_toneMapMaterial), m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
-            if (handle)
-                ApplyToneMapping(handle);
-        }
     }
 
     void SceneRenderer::SetOutlineMaterial(MaterialID outline, uint32_t width, uint32_t height)
@@ -146,9 +102,6 @@ namespace crimson
         const RenderTargetInfo info{ .Width = width, .Height = height, .DepthFormat = TextureFormat::Depth32F };
         m_outlineMaskTarget = m_resources.CreateRenderTarget(info);
         m_outlineMask = m_resources.GetDepthAttachment(m_outlineMaskTarget).value();
-
-        m_outlineSetUp = handle;
-        m_resources.SetMaterialTexture(handle, "OutlineMask", m_outlineMask);
 
         CreateScreenTriangle();
     }
@@ -257,16 +210,25 @@ namespace crimson
                 .Viewport = mainPass.Viewport,
                 .Reads = { m_hdrColor }
             };
-            const MaterialHandle toneMap = FollowMaterial(FindMaterial(m_toneMapMaterial), m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
-            frame.AddPass(toneMapInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, toneMap });
+
+            // What changes every frame goes with the draw, so the material itself is never touched
+            MaterialProperties properties;
+            properties.SetTexture("SceneColor", m_hdrColor);
+
+            if (m_toneMapping)
+                properties.Set("Exposure", m_toneMapping->first).Set("ToneMapper", static_cast<float>(m_toneMapping->second));
+
+            const MaterialHandle toneMap = FindMaterial(m_toneMapMaterial);
+            frame.AddPass(toneMapInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, toneMap, frame.AddProperties(properties) });
         }
 
         // In display colors, after the tone mapping, so that it stays the color it was set to
         if (anyOutlined)
         {
             const PassInfo outlineInfo{ .Name = "Outline", .Target = mainPass.Target, .Viewport = mainPass.Viewport, .Reads = { m_outlineMask } };
-            const MaterialHandle outline = FollowMaterial(FindMaterial(m_outlineMaterial), m_outlineSetUp, [this](MaterialHandle made) { m_resources.SetMaterialTexture(made, "OutlineMask", m_outlineMask); });
-            frame.AddPass(outlineInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, outline });
+            const MaterialHandle outline = FindMaterial(m_outlineMaterial);
+            const MaterialPropertiesId properties = frame.AddProperties(MaterialProperties().SetTexture("OutlineMask", m_outlineMask));
+            frame.AddPass(outlineInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, outline, properties });
         }
     }
 

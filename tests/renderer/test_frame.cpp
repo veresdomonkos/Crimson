@@ -945,3 +945,53 @@ TEST_CASE("Material values are made from the numbers of an asset", "[frame]")
         }
     }
 }
+
+TEST_CASE("A material block has the defaults, with the values over them", "[frame]")
+{
+    ShaderInterface shader = MakeTypedShader();
+    shader.Properties.at(PropertyId("Color")).Default = { 1.0f, 0.5f, 0.25f, 1.0f };
+    shader.Properties.at(PropertyId("Count")).Default = { 7.0f };
+
+    // Listed row by row: 0 1 2 3 / 10 11 12 13 / 20 21 22 23
+    std::vector<float> basis;
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int column = 0; column < 4; ++column)
+            basis.push_back(static_cast<float>(row * 10 + column));
+    }
+    shader.Properties.at(PropertyId("Columns")).Default = basis;
+
+    shader.Textures.emplace(PropertyId("Albedo"), ShaderMaterialTexture{ .Binding = 1, .Name = "Albedo" });
+
+    SECTION("What the values leave out stays at its default")
+    {
+        const std::vector<std::byte> block = MaterialBlock(shader, MaterialProperties().Set("Color", glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)));
+
+        REQUIRE(block.size() == shader.MaterialBlockSize);
+        CHECK(FloatAt(block, 8) == 1.0f);
+        CHECK(FloatAt(block, 4) == 0.0f);
+
+        int32_t count = 0;
+        std::memcpy(&count, block.data() + 16, sizeof(count));
+        CHECK(count == 7);
+
+        // The default matrix's row 1, column 2 is 12, and goes to column 2 of the block, at its row 1
+        CHECK(FloatAt(block, 32 + 2 * 16 + 1 * 4) == 12.0f);
+    }
+
+    SECTION("A value of another type, or of a name the shader doesn't have, leaves the default")
+    {
+        const std::vector<std::byte> block = MaterialBlock(shader, MaterialProperties().Set("Color", glm::vec2(0.0f)).Set("Missing", 3.0f));
+        CHECK(FloatAt(block, 0) == 1.0f);
+        CHECK(FloatAt(block, 4) == 0.5f);
+    }
+
+    SECTION("Only the slots of the shader are textures of the material")
+    {
+        const MaterialTextures textures = MaterialTexturesOf(shader, MaterialProperties()
+            .SetTexture("Albedo", TextureHandle{ 5, 1 }).SetTexture("NotASlot", TextureHandle{ 6, 1 }).Set("Color", glm::vec4(0.0f)));
+
+        CHECK(textures.size() == 1);
+        CHECK(textures.at(PropertyId("Albedo")) == TextureHandle{ 5, 1 });
+    }
+}

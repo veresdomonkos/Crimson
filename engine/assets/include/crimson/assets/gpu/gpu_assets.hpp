@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "crimson/assets/asset_manager.hpp"
+#include "crimson/assets/gpu/material_upload.hpp"
 #include "crimson/renderer/gpu_mesh.hpp"
 #include "crimson/renderer/resource_manager.hpp"
 
@@ -41,17 +42,17 @@ namespace crimson
         [[nodiscard]] MaterialHandle Get(MaterialID id) const;
         [[nodiscard]] const GpuMesh& Get(MeshID id) const;
     private:
-        // A material and what it was made from, to tell what an edit changed
+        // A material, and the shader it was made for. Nothing of what it says is kept: the asset is.
         struct UploadedMaterial
         {
             MaterialHandle Handle;
-            Material From;
+            ShaderID Shader;
         };
 
         // What each Upload gives is invalid or empty if it failed, which is logged
         [[nodiscard]] ShaderHandle Upload(const Shader& shader, std::string_view name);
         [[nodiscard]] TextureHandle Upload(const Texture& texture, std::string_view name);
-        [[nodiscard]] MaterialHandle Upload(const Material& material, std::string_view name);
+        [[nodiscard]] MaterialHandle Upload(const Material& material, MaterialID id, std::string_view name);
         [[nodiscard]] std::optional<GpuMesh> Upload(const Mesh& mesh, std::string_view name);
 
         void SyncShaders(std::vector<ShaderHandle>& retired, std::unordered_set<ShaderID>& replaced);
@@ -63,18 +64,14 @@ namespace crimson
         // handle is retired. Keeps nothing for one that doesn't upload.
         void Recreate(MaterialID id, std::vector<MaterialHandle>& retired);
 
-        // Shows what the material is now on the one made from what it was. False means it has to be made again.
-        [[nodiscard]] bool Update(UploadedMaterial& uploaded, const Material& to);
+        // Gives the material's GPU copy what the asset is now, in place. False means it has to be made again.
+        [[nodiscard]] bool Update(const UploadedMaterial& uploaded, MaterialID id, const Material& to);
 
-        // Points the slots that hold the texture at what it is now, or at the empty one if it is gone
-        void UpdateUse(UploadedMaterial& uploaded, TextureID texture);
+        // The values the GPU material takes for the asset
+        [[nodiscard]] MaterialProperties ValuesOf(const Material& material, MaterialID id, const Shader& shader);
 
-        void ApplyValues(const Material& material, MaterialHandle handle);
-        void ApplyDefaults(const Shader& shader, MaterialHandle handle);
-        void ApplyProperty(MaterialHandle material, const std::string& name, const std::vector<float>& values);
-
-        // What a material's texture slot uses when nothing is assigned to it. Invalid means the backend's white texture.
-        [[nodiscard]] TextureHandle EmptySlotTexture(const Shader& shader, const std::string& slot);
+        // The flat normal map for the empty normal slots of the shader. Made the first time a shader has one.
+        [[nodiscard]] TextureHandle FlatNormalFor(const Shader& shader);
 
         AssetManager& m_assets;
         GpuResourceManager& m_gpu;
@@ -90,5 +87,6 @@ namespace crimson
         TextureHandle m_flatNormal; // made when a shader first needs it
         MaterialID m_missingMaterial; // what Get gives for a material that isn't there
         GpuMesh m_emptyMesh;
+        MaterialWarnings m_materialWarnings;
     };
 }

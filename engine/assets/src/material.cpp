@@ -30,7 +30,7 @@ namespace crimson
             {
                 std::vector<float> numbers = j.get<std::vector<float>>();
 
-                if (!numbers.empty() && numbers.size() <= 4)
+                if (!numbers.empty() && numbers.size() <= 16)
                 {
                     value.Numbers = std::move(numbers);
                     return true;

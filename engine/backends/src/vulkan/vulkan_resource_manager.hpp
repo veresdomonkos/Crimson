@@ -44,11 +44,9 @@ namespace crimson::vulkan
         void DestroyShader(ShaderHandle handle) override;
         [[nodiscard]] const ShaderInterface& GetShaderInterface(ShaderHandle handle) const override { return m_shaders.Get(handle).Interface; }
 
-        MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings) override;
+        MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values) override;
+        void UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values) override;
         void DestroyMaterial(MaterialHandle handle) override;
-        void SetMaterialSettings(MaterialHandle handle, const MaterialSettings& settings) override { m_materials.Get(handle).Settings = settings; }
-
-        void SetMaterialTexture(MaterialHandle handle, std::string_view name, TextureHandle texture) override;
 
         TextureHandle CreateTexture(const TextureInfo& info, const void* data) override;
         void UpdateTexture(TextureHandle texture, const TextureRegion& region, const void* data) override;
@@ -80,9 +78,6 @@ namespace crimson::vulkan
         // are made, so a texture can change while frames that sample it are in flight, and each frame samples it as it was
         // when that frame was submitted.
         void RecordPendingUploads(vk::CommandBuffer commandBuffer);
-    protected:
-        void SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data) override;
-
     private:
         void AddDescriptorPool();
         void CreateSamplers();
@@ -105,6 +100,9 @@ namespace crimson::vulkan
 
         [[nodiscard]] vk::raii::ShaderModule CreateShaderModule(std::span<const uint32_t> code) const;
         void WriteMaterialTexture(vk::DescriptorSet set, uint32_t binding, const VulkanTexture& texture) const;
+
+        // Writes the material's block and textures into one of its copies. That copy must not be bound by a frame in flight.
+        void WriteVersion(VulkanMaterial& material, uint32_t version, const VulkanShader& shader) const;
 
         VulkanBufferCopies CreateBufferWithData(vk::DeviceSize size, vk::BufferUsageFlags usage, BufferUsage bufferUsage, const void* data) const;
         void WriteBuffer(VulkanBufferCopies& buffer, vk::DeviceSize size, BufferUsage usage, std::span<const std::byte> data);
