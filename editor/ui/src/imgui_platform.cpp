@@ -75,17 +75,18 @@ namespace crimson::editor::ui
         ImGuiIO& io = ImGui::GetIO();
         EventDispatcher dispatcher(event);
 
+        // By the letter on the key, so Ctrl+Z is the key with the Z on every layout
         dispatcher.Dispatch<KeyPressEvent>([&io](KeyPressEvent& press)
         {
             AddModifiers(io, press.GetModifiers());
-            io.AddKeyEvent(ToImGuiKey(press.GetKey()), true);
+            io.AddKeyEvent(ToImGuiKey(press.GetLayoutKey()), true);
             return false;
         });
 
         dispatcher.Dispatch<KeyReleaseEvent>([&io](KeyReleaseEvent& release)
         {
             AddModifiers(io, release.GetModifiers());
-            io.AddKeyEvent(ToImGuiKey(release.GetKey()), false);
+            io.AddKeyEvent(ToImGuiKey(release.GetLayoutKey()), false);
             return false;
         });
 

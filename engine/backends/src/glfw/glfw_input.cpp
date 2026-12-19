@@ -110,6 +110,21 @@ namespace crimson::glfw
         return std::nullopt;
     }
 
+    Key ToLayoutKey(Key key, int glfwKey, int scancode)
+    {
+        const char* name = glfwGetKeyName(glfwKey, scancode);
+        if (!name || name[0] == '\0' || name[1] != '\0')
+            return key;
+
+        const char letter = name[0];
+        if (letter >= 'a' && letter <= 'z')
+            return static_cast<Key>(static_cast<int>(Key::A) + (letter - 'a'));
+        if (letter >= 'A' && letter <= 'Z')
+            return static_cast<Key>(static_cast<int>(Key::A) + (letter - 'A'));
+
+        return key;
+    }
+
     std::optional<MouseButton> ToMouseButton(int glfwButton)
     {
         switch (glfwButton)

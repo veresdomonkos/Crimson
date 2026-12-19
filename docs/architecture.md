@@ -153,7 +153,7 @@ There is one path from the OS into the engine: the window sends events, and ever
 | `MouseLeaveEvent`, `MouseScrollEvent` | the cursor left the window, or the wheel turned |
 | `WindowFocusEvent`, `WindowResizeEvent`, `WindowCloseEvent` | the window's own changes |
 
-- **One `Key` enum** (`crimson/core/keys.hpp`) names the whole keyboard by what is printed on its keys in a US layout, whatever the layout in use is. The window drops a key it can't name.
+- **One `Key` enum** (`crimson/core/keys.hpp`) names the whole keyboard by what is printed on its keys in a US layout, whatever the layout in use is. The window drops a key it can't name. Key events also have the key by its letter in the layout in use (`GetLayoutKey`), which ImGui gets, so shortcuts go by the letter and `Input` by the position.
 - **`Input` is derived from the events.** `Input::OnEvent` keeps which keys and mouse buttons are down and where the mouse is, and `Update()`, called once a frame after the window polled, turns the movement of that frame into `GetMouseDelta()`. It uses no GLFW and no window, so the tests feed it events directly.
 - **The cursor.** `Window::SetCursorLocked` hides the cursor and keeps it where it was locked, while the mouse moves on without stopping at the edge of the screen. The mouse move events then report the locked position with the real delta, so a UI never sees the hidden cursor wander (`CursorTracker` in `crimson/core/cursor_tracker.hpp`, which has no GLFW and is the same for every platform layer). `SetCursorShape` sets what the cursor looks like, and `GetClipboardText` and `SetClipboardText` read and write the clipboard.
 

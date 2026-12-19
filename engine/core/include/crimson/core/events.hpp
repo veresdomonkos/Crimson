@@ -94,19 +94,25 @@ virtual EventType GetType() const override { return GetStaticType(); }
         bool m_focused;
     };
 
+    // A key event has the key twice. GetKey is the key by its position, the same on every layout, for keys that are used for
+    // where they are, such as WASD. GetLayoutKey is the one with the letter the layout in use has there, for shortcuts.
     class KeyPressEvent : public Event
     {
     public:
         REGISTER_EVENT(KeyPress)
 
-        KeyPressEvent(Key key, KeyModifiers modifiers, bool isRepeat)
-            : m_key(key), m_modifiers(modifiers), m_isRepeat(isRepeat) {}
+        KeyPressEvent(Key key, KeyModifiers modifiers, bool isRepeat) : KeyPressEvent(key, key, modifiers, isRepeat) {}
+
+        KeyPressEvent(Key key, Key layoutKey, KeyModifiers modifiers, bool isRepeat)
+            : m_key(key), m_layoutKey(layoutKey), m_modifiers(modifiers), m_isRepeat(isRepeat) {}
 
         [[nodiscard]] Key GetKey() const { return m_key; }
+        [[nodiscard]] Key GetLayoutKey() const { return m_layoutKey; }
         [[nodiscard]] KeyModifiers GetModifiers() const { return m_modifiers; }
         [[nodiscard]] bool IsRepeat() const { return m_isRepeat; }
     private:
         Key m_key;
+        Key m_layoutKey;
         KeyModifiers m_modifiers;
         bool m_isRepeat;
     };
@@ -116,12 +122,16 @@ virtual EventType GetType() const override { return GetStaticType(); }
     public:
         REGISTER_EVENT(KeyRelease)
 
-        KeyReleaseEvent(Key key, KeyModifiers modifiers) : m_key(key), m_modifiers(modifiers) {}
+        KeyReleaseEvent(Key key, KeyModifiers modifiers) : KeyReleaseEvent(key, key, modifiers) {}
+
+        KeyReleaseEvent(Key key, Key layoutKey, KeyModifiers modifiers) : m_key(key), m_layoutKey(layoutKey), m_modifiers(modifiers) {}
 
         [[nodiscard]] Key GetKey() const { return m_key; }
+        [[nodiscard]] Key GetLayoutKey() const { return m_layoutKey; }
         [[nodiscard]] KeyModifiers GetModifiers() const { return m_modifiers; }
     private:
         Key m_key;
+        Key m_layoutKey;
         KeyModifiers m_modifiers;
     };
 

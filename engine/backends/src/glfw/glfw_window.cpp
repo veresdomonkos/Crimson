@@ -78,23 +78,24 @@ namespace crimson::glfw
 			windowsWindow->m_data.EventCallbackFn(event);
 		});
 
-        glfwSetKeyCallback(m_handle, [](GLFWwindow* window, int glfwKey, int, int action, int mods) {
+        glfwSetKeyCallback(m_handle, [](GLFWwindow* window, int glfwKey, int scancode, int action, int mods) {
             auto* self = static_cast<GLFWWindow*>(glfwGetWindowUserPointer(window));
 
             const std::optional<Key> key = ToKey(glfwKey);
             if (!key)
                 return;
 
+            const Key layoutKey = ToLayoutKey(*key, glfwKey, scancode);
             const KeyModifiers modifiers = ToModifiers(mods);
 
             if (action == GLFW_RELEASE)
             {
-                KeyReleaseEvent event(*key, modifiers);
+                KeyReleaseEvent event(*key, layoutKey, modifiers);
                 self->m_data.EventCallbackFn(event);
             }
             else
             {
-                KeyPressEvent event(*key, modifiers, action == GLFW_REPEAT);
+                KeyPressEvent event(*key, layoutKey, modifiers, action == GLFW_REPEAT);
                 self->m_data.EventCallbackFn(event);
             }
         });

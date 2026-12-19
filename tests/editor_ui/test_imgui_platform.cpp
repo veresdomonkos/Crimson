@@ -71,6 +71,32 @@ TEST_CASE("ImGui gets its input from the window's events", "[editor][imgui]")
     ImGui::EndFrame();
 }
 
+TEST_CASE("ImGui gets a key by its letter in the layout, not by its position", "[editor][imgui]")
+{
+    const ImGuiContextGuard context;
+
+    FakeWindow window;
+    ImGuiPlatform platform(window);
+
+    // The key with the Z on a Hungarian keyboard is where a US one has the Y
+    Send(platform, KeyPressEvent(Key::Y, Key::Z, KeyModifiers::Control, false));
+    platform.NewFrame(1.0f / 60.0f);
+    ImGui::NewFrame();
+
+    CHECK(ImGui::IsKeyDown(ImGuiKey_Z));
+    CHECK_FALSE(ImGui::IsKeyDown(ImGuiKey_Y));
+
+    ImGui::EndFrame();
+
+    Send(platform, KeyReleaseEvent(Key::Y, Key::Z, KeyModifiers::None));
+    platform.NewFrame(1.0f / 60.0f);
+    ImGui::NewFrame();
+
+    CHECK_FALSE(ImGui::IsKeyDown(ImGuiKey_Z));
+
+    ImGui::EndFrame();
+}
+
 TEST_CASE("ImGui's clipboard and cursor go to the window", "[editor][imgui]")
 {
     const ImGuiContextGuard context;
