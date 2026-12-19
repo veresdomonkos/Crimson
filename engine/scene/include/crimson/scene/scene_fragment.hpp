@@ -11,7 +11,7 @@ namespace crimson
 {
     class TypeRegistry;
     struct DocumentContext;
-    struct TypeRegistration;
+    struct TypeInfo;
 
     // Entities that are made again from other entities, with ids of their own. What is under an entity comes with it, and a
     // reference between the entities that are copied points at the copies. A reference to another entity stays if the scene
@@ -40,10 +40,10 @@ namespace crimson
     namespace component_values
     {
         // Empty if the entity doesn't have the component
-        [[nodiscard]] std::string Write(const TypeRegistration& type, Entity entity, const DocumentContext& context);
+        [[nodiscard]] std::string Write(const TypeInfo& type, Entity entity, const DocumentContext& context);
 
         // The registered component the text holds the values of, or null for text that isn't any, which the clipboard may hold
-        [[nodiscard]] const TypeRegistration* TypeOf(std::string_view text, const TypeRegistry& types);
+        [[nodiscard]] const TypeInfo* TypeOfText(std::string_view text, const TypeRegistry& types);
 
         // Gives the entity the component with those values, replacing its own if it has one. An entity that the scene doesn't
         // have is cleared. Returns false for text that isn't the values of a registered component.

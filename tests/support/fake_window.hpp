@@ -34,7 +34,7 @@ namespace crimson::tests
         [[nodiscard]] std::string GetClipboardText() const override { return Clipboard; }
         void SetClipboardText(const std::string& text) override { Clipboard = text; }
 
-        [[nodiscard]] OSWindowHandle GetOSHandle() const override { return { OSWindowHandle::Kind::Win32, 0 }; }
+        [[nodiscard]] OSWindowHandle GetOSHandle() const override { return { WindowSystem::Win32, 0 }; }
 
         std::string Title;
         std::string Clipboard;

@@ -9,6 +9,6 @@ namespace crimson::glfw
 {
     OSWindowHandle GLFWWindow::GetOSHandle() const
     {
-        return { OSWindowHandle::Kind::Cocoa, reinterpret_cast<std::uintptr_t>(glfwGetCocoaWindow(m_handle)) };
+        return { WindowSystem::Cocoa, reinterpret_cast<std::uintptr_t>(glfwGetCocoaWindow(m_handle)) };
     }
 }

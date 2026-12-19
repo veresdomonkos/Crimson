@@ -6,7 +6,7 @@
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_builder.hpp"
 
-#include "native_types.hpp"
+#include "crimson/assets/asset_builder.hpp"
 
 namespace crimson
 {
@@ -50,7 +50,7 @@ namespace crimson
         return false;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<MaterialPropertyValue>::Write(const MaterialPropertyValue& value, const DocumentContext&)
+    std::optional<nlohmann::ordered_json> FieldTraits<MaterialPropertyValue>::Write(const MaterialPropertyValue& value, ConstAnyPtr)
     {
         if (value.Numbers.size() == 1)
             return ShortNumber(value.Numbers[0]);
@@ -71,15 +71,14 @@ namespace crimson
         return true;
     }
 
-    void RegisterMaterialTypes(TypeRegistry& types)
+    void TypeDescription<Material>::Describe(TypeBuilder<Material>& type)
     {
-        types.Register<Material>("Material", "Material")
-            .Asset({ ".mat" })
+        type.Facet<AssetBuilder<Material>>(std::vector<std::string>{ ".mat" })
             .Icon("palette")
             .Color({ 0.66f, 0.42f, 0.52f })
             // Emptied, a material has no shader to draw with
             .Field("shader", "Shader", &Material::Shader, { .Resettable = false })
-            .In(&Material::Settings, [](FieldBuilder<MaterialSettings>& settings)
+            .In(&Material::Settings, [](FieldBuilder<Material, MaterialSettings>& settings)
             {
                 settings
                     .Field("renderMode", "Render Mode", &MaterialSettings::RenderMode)

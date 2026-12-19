@@ -16,7 +16,7 @@
 
 namespace crimson::editor
 {
-    std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetType type, AssetID within)
+    std::string AssetFieldText(const AssetDatabase& assets, AssetID id, const TypeInfo& type, AssetID within)
     {
         if (const AssetInfo* info = assets.GetInfo(id))
         {
@@ -27,7 +27,7 @@ namespace crimson::editor
             return AssetDisplayName(*info);
         }
 
-        if (const MissingAssetRef* missing = assets.GetMissing(id))
+        if (const MissingAsset* missing = assets.GetMissing(id))
         {
             if (missing->Path.empty())
                 return "Missing: " + id.ToString();
@@ -41,10 +41,10 @@ namespace crimson::editor
             return "Missing: " + missing->Path.substr(hash + 1) + " (" + missing->Path.substr(0, hash) + ")";
         }
 
-        return id ? "Missing" : "None (" + std::string(assets.Types().NameOf(type)) + ")";
+        return id ? "Missing" : "None (" + type.Name + ")";
     }
 
-    bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty, AssetFieldOptions options)
+    bool AssetField(const char* id, EditorContext& context, const TypeInfo& type, AssetID& current, AssetID whenEmpty, AssetFieldOptions options)
     {
         const AssetDatabase& assets = context.Session.GetAssets().Database();
 
@@ -131,7 +131,7 @@ namespace crimson::editor
         }
         else
         {
-            drawIcon(frame.Min.x, AssetIcon(assets.Types(), type), AssetColor(assets.Types(), type));
+            drawIcon(frame.Min.x, AssetIcon(assets.Types(), &type), AssetColor(assets.Types(), &type));
         }
 
         // Grey is for what can't be changed, so an empty field or an engine asset is plain text

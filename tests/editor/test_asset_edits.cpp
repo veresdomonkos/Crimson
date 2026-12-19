@@ -21,6 +21,7 @@
 
 #include "support/asset_loading.hpp"
 #include "support/fake_gpu.hpp"
+#include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -29,6 +30,7 @@ using crimson::editor::EditHistory;
 using crimson::editor::SceneEdits;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::LoadAll;
+using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
 
 namespace
@@ -499,5 +501,18 @@ TEST_CASE_METHOD(Fixture, "A document equal to the asset's is no step", "[asset 
     Edits.Set(Id, same);
 
     CHECK_FALSE(Assets.IsUnsaved(Id));
+    CHECK_FALSE(History.Commit());
+}
+
+TEST_CASE_METHOD(Fixture, "A value of another type than the asset's is no edit", "[asset edits]")
+{
+    const LogCounter errors(LogLevel::Error, "was given for an asset of type");
+
+    // A texture's settings aren't a material
+    const Material material = *Edits.Get(Id);
+    Edits.Set(AssetID(Image), &material);
+
+    CHECK(errors.Count() == 1);
+    CHECK_FALSE(Assets.IsUnsaved(Image));
     CHECK_FALSE(History.Commit());
 }

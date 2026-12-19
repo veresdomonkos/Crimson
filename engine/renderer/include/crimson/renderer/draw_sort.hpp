@@ -44,11 +44,11 @@ namespace crimson
             return (static_cast<uint64_t>(value) & ((uint64_t{1} << bits) - 1)) << shift;
         };
 
-        return field(material.Shader.GetId(), 12, 51)
+        return field(material.Shader.GetIndex(), 12, 51)
              | field(static_cast<uint32_t>(material.Settings.Cull), 2, 49)
-             | field(draw.Material.GetId(), 17, 32)
-             | field(draw.VertexBuffer.GetId(), 16, 16)
-             | field(draw.IndexBuffer.GetId(), 16, 0);
+             | field(draw.Material.GetIndex(), 17, 32)
+             | field(draw.VertexBuffer.GetIndex(), 16, 16)
+             | field(draw.IndexBuffer.GetIndex(), 16, 0);
     }
 
     // What ResolveDrawState says of each draw: opaque ones first, grouped by state so the renderers rebind as little as possible,

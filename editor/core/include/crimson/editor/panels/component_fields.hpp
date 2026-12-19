@@ -3,7 +3,10 @@
 #include <string>
 #include <string_view>
 
+#include <crimson/assets/asset_fields.hpp>
 #include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/entity_fields.hpp>
 #include <crimson/types/field_traits.hpp>
 #include <crimson/types/type_registry.hpp>
 
@@ -11,17 +14,17 @@
 
 namespace crimson::editor
 {
-    // The icon a type registered, which can depend on the object's values, or its own where there is no object. Null for a type with none.
-    [[nodiscard]] const char* TypeIcon(const TypeRegistration& type, const void* object = nullptr);
+    // The icon a type registered, which can depend on the target's values, or its own where there is no target. Null for a type with none.
+    [[nodiscard]] const char* TypeIcon(const TypeInfo& type, ConstAnyPtr target = {});
 
     // The widgets a field's value is drawn with, as a row of a props table each. Every field is drawn through them, by what
     // its value is: a field only says which widget it needs, and these are the one place that is drawn. The owner is the
-    // asset whose import settings are drawn, if they are (FieldWidgets::Owner).
+    // asset whose import settings are drawn, if they are (AssetFieldWidgets::Owner).
     [[nodiscard]] FieldWidgets MakeFieldWidgets(EditorContext& context, AssetID owner = {});
 
     // A field's row in a props table, by its type, with its default to reset to, then its tooltip. Returns true when the
-    // value changed. The object is the struct the field is of.
-    bool DrawField(const FieldInfo& field, void* object, const FieldWidgets& widgets);
+    // value changed. The target is the struct the field is of.
+    bool DrawField(const FieldInfo& field, MutAnyPtr target, const FieldWidgets& widgets);
 
     // What a vector becomes when one of its axes was edited and the others follow: the axis that changed sets the ratio.
     // The edited one if none changed, or the one that changed was zero, as there is no ratio to keep then. A vector

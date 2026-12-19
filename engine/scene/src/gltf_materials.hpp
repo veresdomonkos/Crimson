@@ -6,7 +6,7 @@
 
 #include <cgltf.h>
 
-#include "imported_materials.hpp"
+#include "crimson/assets/import/imported_materials.hpp"
 #include "crimson/assets/material.hpp"
 
 namespace crimson

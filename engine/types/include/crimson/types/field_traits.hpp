@@ -16,14 +16,10 @@
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
-#include "crimson/assets/asset_database.hpp"
-#include "crimson/assets/asset_id.hpp"
-#include "crimson/assets/asset_references.hpp"
-#include "crimson/types/field_info.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/core/enum_names.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/scene/entity_id.hpp"
+#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
@@ -46,17 +42,6 @@ namespace crimson
         bool Uniform = false;
     };
 
-    // For an asset: dropping such an asset in the Scene view makes an entity with this component (SpawnsFrom), or sets it
-    // on the entity under the mouse (DropTarget, the first entry of a list)
-    struct AssetHints
-    {
-        bool SpawnsFrom = false;
-        bool DropTarget = false;
-
-        // Whether the field offers to empty itself. Off for one that is no good empty, like a material's shader.
-        bool Resettable = true;
-    };
-
     // One entry of a list in the Inspector
     template <typename V>
     struct ListEntry
@@ -65,37 +50,39 @@ namespace crimson
         V Empty{}; // what the entry uses while it is empty, shown in its place
     };
 
-    class AssetManager;
-
     // For a list of values of one type, whichever it is: the hints of its entries, and what its entries are. Entries is for
-    // a list whose entries follow another of its owner's values, like a mesh's slots: one entry per item, and an edit sizes
-    // the list to them. When it isn't set, a list has one entry per element, named "<Label> <index>".
+    // a list whose entries follow another of its target's values, like a mesh's slots: one entry per item, and an edit sizes
+    // the list to them. The context is what the editor draws with (FieldWidgets::Context), like the asset manager. When
+    // Entries isn't set, a list has one entry per element, named "<Label> <index>".
     template <typename T, typename H, typename V>
     struct ListHints
     {
         H Element;
-        std::function<std::vector<ListEntry<V>>(const T& owner, const AssetManager& assets)> Entries;
+        std::function<std::vector<ListEntry<V>>(const T& target, ConstAnyPtr context)> Entries;
     };
 
-    // What a value type of a field is described by: how it reads and writes JSON, the references it holds and how it is
-    // drawn. Written out as a specialization for each type, with the same members:
+    // What a value type of a field is described by: how it reads and writes JSON, and how it is drawn. Written out as a
+    // specialization for each type, with the same members:
     //
     //   using Hints               the hints a field of this type takes
     //   Read                      into the value, which is made with its default. Throws on a wrong JSON type, which fails
     //                             the file, and returns false for one to leave out (an unknown enum key).
-    //   Write                     nothing for a value that is left out of a file
-    //   WalkReferences, FillIds   on the value's JSON, as FieldInfo has them
-    //   ForEachReference          the assets the value refers to
-    //   RetargetEntities          points the entity ids it holds at other entities, an unset id for none, and says whether
-    //                             any changed
-    //   Draw                      as the widgets it needs, and whether it changed. The owner is for what a list's entries
+    //   Write                     nothing for a value that is left out of a file. The document is what the kind of file
+    //                             needs, as in FieldReadContext.
+    //   Draw                      as the widgets it needs, and whether it changed. The target is for what a list's entries
     //                             follow, and the reset value is what the value goes back to.
+    //   Attach                    optional: what the value's library does with the field besides. It adds facets to the
+    //                             field's info, through the path to the value, which also reaches the values of a list or a
+    //                             map of it.
+    //
+    //   template <typename T>
+    //   static void Attach(FieldInfo& info, const FieldPath<T, V>& path, const HintsFor<T, V>& hints);
     //
     // There is no definition for other types, so a field of a type that isn't described doesn't compile.
     template <typename V>
     struct FieldTraits;
 
-    // The hints of a field of type V in a struct of type T: V's own, but a list's are of its elements and need the owner
+    // The hints of a field of type V in a struct of type T: V's own, but a list's are of its elements and need the target
     template <typename T, typename V>
     struct HintsForImpl
     {
@@ -110,6 +97,201 @@ namespace crimson
 
     template <typename T, typename V>
     using HintsFor = typename HintsForImpl<T, V>::Type;
+
+    // The way from a struct of type T, which is what a field's closures are given, to the values of one field of it, where
+    // the field's value type V is what a library's FieldTraits is about: the one it is, or each of a list's or a map's.
+    // Every way in checks that the target is of the type that owns the field.
+    template <typename T, typename V>
+    class FieldPath
+    {
+    public:
+        using Place = std::string_view;
+        using Visit = std::function<void(V&, Place place)>;
+        using VisitConst = std::function<void(const V&, Place place)>;
+        using VisitJson = std::function<void(nlohmann::ordered_json&, Place place)>;
+
+        // The field is the value that the functions give in the struct, which is of the owner's type
+        FieldPath(const TypeInfo& owner, std::function<V&(T&)> access, std::function<const V&(const T&)> accessConst)
+            : m_owner(&owner)
+            , m_each([access](T& target, const Visit& visit) { visit(access(target), Place()); })
+            , m_eachConst([accessConst](const T& target, const VisitConst& visit) { visit(accessConst(target), Place()); })
+            , m_eachJson([](nlohmann::ordered_json& value, const VisitJson& visit) { visit(value, Place()); })
+            , m_first([access](T& target, ConstAnyPtr) { return &access(target); })
+        {
+        }
+
+        // Visits each value the field holds in the target. Returns false without visiting if the target isn't of the owner's type.
+        bool ForEach(MutAnyPtr target, const Visit& visit) const
+        {
+            T* object = static_cast<T*>(detail::ErasedAccess::Data(target, *m_owner));
+            if (!object)
+                return false;
+
+            m_each(*object, visit);
+            return true;
+        }
+
+        bool ForEach(ConstAnyPtr target, const VisitConst& visit) const
+        {
+            const T* object = static_cast<const T*>(detail::ErasedAccess::Data(target, *m_owner));
+            if (!object)
+                return false;
+
+            m_eachConst(*object, visit);
+            return true;
+        }
+
+        // Visits each value in the field's JSON, which is a place of the same shape as the field holds. The place is a map's key.
+        void ForEachJson(nlohmann::ordered_json& value, const VisitJson& visit) const { m_eachJson(value, visit); }
+
+        // Whether there is a first value, which a map hasn't
+        [[nodiscard]] bool HasFirst() const { return static_cast<bool>(m_first); }
+
+        // The first value, for what sets one: the one it is, or a list's first entry, which a list sized to its entries gets
+        // before. Null if there is none, like a list without entries, and if the target isn't of the owner's type.
+        [[nodiscard]] V* First(MutAnyPtr target, ConstAnyPtr context) const
+        {
+            T* object = static_cast<T*>(detail::ErasedAccess::Data(target, *m_owner));
+            return object && m_first ? m_first(*object, context) : nullptr;
+        }
+
+        // The values of a list. Its entries say how many it has when it has some, and a list is sized to them for its first entry.
+        template <typename X = V> requires std::same_as<X, std::vector<typename X::value_type>>
+        [[nodiscard]] auto Elements(std::function<std::vector<ListEntry<typename X::value_type>>(const T&, ConstAnyPtr)> entries) const
+        {
+            using E = typename X::value_type;
+
+            FieldPath<T, E> path(m_owner);
+            const auto each = m_each;
+            const auto eachConst = m_eachConst;
+            const auto eachJson = m_eachJson;
+            const auto first = m_first;
+
+            path.m_each = [each](T& target, const typename FieldPath<T, E>::Visit& visit)
+            {
+                each(target, [&](V& list, Place place) { for (E& element : list) visit(element, place); });
+            };
+
+            path.m_eachConst = [eachConst](const T& target, const typename FieldPath<T, E>::VisitConst& visit)
+            {
+                eachConst(target, [&](const V& list, Place place) { for (const E& element : list) visit(element, place); });
+            };
+
+            path.m_eachJson = [eachJson](nlohmann::ordered_json& value, const typename FieldPath<T, E>::VisitJson& visit)
+            {
+                eachJson(value, [&](nlohmann::ordered_json& list, Place place)
+                {
+                    if (!list.is_array())
+                        return;
+
+                    for (nlohmann::ordered_json& element : list)
+                        visit(element, place);
+                });
+            };
+
+            if (first)
+            {
+                path.m_first = [first, entries = std::move(entries)](T& target, ConstAnyPtr context) -> E*
+                {
+                    V* list = first(target, context);
+                    if (!list)
+                        return nullptr;
+
+                    // A list without entries has nowhere to put it, like a mesh renderer without its mesh's slots. The ones a
+                    // list has entries for are made, as the first may be the only one chosen.
+                    const size_t count = entries ? entries(target, context).size() : list->size();
+                    if (count == 0)
+                        return nullptr;
+
+                    if (list->size() < count)
+                        list->resize(count);
+
+                    return &list->front();
+                };
+            }
+
+            return path;
+        }
+
+        // The values of a map, by their names
+        template <typename X = V> requires std::same_as<X, std::map<std::string, typename X::mapped_type>>
+        [[nodiscard]] auto Values() const
+        {
+            using E = typename X::mapped_type;
+
+            FieldPath<T, E> path(m_owner);
+            const auto each = m_each;
+            const auto eachConst = m_eachConst;
+            const auto eachJson = m_eachJson;
+
+            path.m_each = [each](T& target, const typename FieldPath<T, E>::Visit& visit)
+            {
+                each(target, [&](V& map, Place) { for (auto& [name, element] : map) visit(element, name); });
+            };
+
+            path.m_eachConst = [eachConst](const T& target, const typename FieldPath<T, E>::VisitConst& visit)
+            {
+                eachConst(target, [&](const V& map, Place) { for (const auto& [name, element] : map) visit(element, name); });
+            };
+
+            path.m_eachJson = [eachJson](nlohmann::ordered_json& value, const typename FieldPath<T, E>::VisitJson& visit)
+            {
+                eachJson(value, [&](nlohmann::ordered_json& map, Place)
+                {
+                    if (!map.is_object())
+                        return;
+
+                    for (auto& [name, element] : map.items())
+                        visit(element, name);
+                });
+            };
+
+            return path;
+        }
+
+        // A member of the value, for a value type that is written as the member is, like a wrapper of a map. The field's JSON
+        // is the member's.
+        template <typename W>
+        [[nodiscard]] FieldPath<T, W> Through(W V::* member) const
+        {
+            FieldPath<T, W> path(m_owner);
+            const auto each = m_each;
+            const auto eachConst = m_eachConst;
+            const auto eachJson = m_eachJson;
+
+            path.m_each = [each, member](T& target, const typename FieldPath<T, W>::Visit& visit)
+            {
+                each(target, [&](V& value, Place place) { visit(value.*member, place); });
+            };
+
+            path.m_eachConst = [eachConst, member](const T& target, const typename FieldPath<T, W>::VisitConst& visit)
+            {
+                eachConst(target, [&](const V& value, Place place) { visit(value.*member, place); });
+            };
+
+            path.m_eachJson = eachJson;
+            return path;
+        }
+    private:
+        template <typename, typename>
+        friend class FieldPath;
+
+        // A path with nothing in it, for what is derived from another to fill in
+        explicit FieldPath(const TypeInfo* owner) : m_owner(owner) {}
+
+        const TypeInfo* m_owner;
+        std::function<void(T&, const Visit&)> m_each;
+        std::function<void(const T&, const VisitConst&)> m_eachConst;
+        std::function<void(nlohmann::ordered_json&, const VisitJson&)> m_eachJson;
+        std::function<V*(T&, ConstAnyPtr)> m_first;
+    };
+
+    // Whether the value type's traits attach something to a field of it in a struct of type T
+    template <typename V, typename T>
+    concept AttachesToField = requires(FieldInfo& info, const FieldPath<T, V>& path, const HintsFor<T, V>& hints)
+    {
+        FieldTraits<V>::template Attach<T>(info, path, hints);
+    };
 
     // The widgets a field is drawn with, one for each family of values. The editor fills them in, as everything that draws is
     // in it, and a value's FieldTraits::Draw says which one it is. A widget changes the value it is given and returns
@@ -126,10 +308,6 @@ namespace crimson
         // An enum's value is its index among the names
         std::function<bool(std::string_view label, size_t& index, std::span<const EnumName> names, size_t reset)> Choice;
 
-        // An empty one shows what it is given for it, and a reset goes to its own reset value
-        std::function<bool(std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset, bool resettable)> Asset;
-        std::function<bool(std::string_view label, EntityID& id)> Entity;
-
         // A list that folds, with its name and count in its header. It draws the entries it is given when it is open, and returns
         // whether they changed.
         std::function<bool(std::string_view label, size_t count, const std::function<bool()>& entries)> List;
@@ -137,18 +315,12 @@ namespace crimson
         // Draws one entry of a list, which has an id of its own, so that the entries' widgets don't share one
         std::function<bool(size_t index, const std::function<bool()>& draw)> Entry;
 
-        // What entries of a list are made from
-        const AssetManager* Assets = nullptr;
+        // What the entries of a list and the widgets of the extensions are made from, like the asset manager
+        ConstAnyPtr Context;
 
-        // The asset whose import settings these are, for fields about what its import made. Empty everywhere else.
-        AssetID Owner;
+        // The widgets of the values that a library describes, each a struct of that library's (like AssetFieldWidgets)
+        FacetTable Extensions;
     };
-
-    // The asset database of an AssetManager, for what only has the manager declared
-    [[nodiscard]] const AssetDatabase& DatabaseOf(const AssetManager& assets);
-
-    // What reading and writing the manager's documents needs, for the same
-    [[nodiscard]] DocumentContext ContextOf(const AssetManager& assets);
 
     // Where the text of a number comes from, as the shortest one that reads back the same, for every field that is written
     // as a number to have the same text
@@ -160,11 +332,7 @@ namespace crimson
         using Hints = NoHints;
 
         static bool Read(const nlohmann::ordered_json& j, bool& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const bool& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const bool&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(bool&, const TypeRegistry&, const EntityRetarget&) { return false; }
+        static std::optional<nlohmann::ordered_json> Write(const bool& value, ConstAnyPtr);
 
         template <typename T>
         static bool Draw(std::string_view label, bool& value, const HintsFor<T, bool>&, const T&, const bool& reset, const FieldWidgets& widgets)
@@ -179,11 +347,7 @@ namespace crimson
         using Hints = NumberHints;
 
         static bool Read(const nlohmann::ordered_json& j, int32_t& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const int32_t& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const int32_t&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(int32_t&, const TypeRegistry&, const EntityRetarget&) { return false; }
+        static std::optional<nlohmann::ordered_json> Write(const int32_t& value, ConstAnyPtr);
 
         template <typename T>
         static bool Draw(std::string_view label, int32_t& value, const HintsFor<T, int32_t>& hints, const T&, const int32_t& reset, const FieldWidgets& widgets)
@@ -199,11 +363,7 @@ namespace crimson
         using Hints = NumberHints;
 
         static bool Read(const nlohmann::ordered_json& j, float& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const float& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const float&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(float&, const TypeRegistry&, const EntityRetarget&) { return false; }
+        static std::optional<nlohmann::ordered_json> Write(const float& value, ConstAnyPtr);
 
         template <typename T>
         static bool Draw(std::string_view label, float& value, const HintsFor<T, float>& hints, const T&, const float& reset, const FieldWidgets& widgets)
@@ -218,11 +378,7 @@ namespace crimson
         using Hints = Vec3Hints;
 
         static bool Read(const nlohmann::ordered_json& j, glm::vec3& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const glm::vec3& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const glm::vec3&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(glm::vec3&, const TypeRegistry&, const EntityRetarget&) { return false; }
+        static std::optional<nlohmann::ordered_json> Write(const glm::vec3& value, ConstAnyPtr);
 
         template <typename T>
         static bool Draw(std::string_view label, glm::vec3& value, const HintsFor<T, glm::vec3>& hints, const T&, const glm::vec3& reset, const FieldWidgets& widgets)
@@ -237,11 +393,7 @@ namespace crimson
         using Hints = NoHints;
 
         static bool Read(const nlohmann::ordered_json& j, std::string& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const std::string& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const std::string&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(std::string&, const TypeRegistry&, const EntityRetarget&) { return false; }
+        static std::optional<nlohmann::ordered_json> Write(const std::string& value, ConstAnyPtr);
 
         template <typename T>
         static bool Draw(std::string_view label, std::string& value, const HintsFor<T, std::string>&, const T&, const std::string& reset, const FieldWidgets& widgets)
@@ -257,49 +409,12 @@ namespace crimson
         using Hints = NoHints;
 
         static bool Read(const nlohmann::ordered_json& j, Color& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const Color& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const Color&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(Color&, const TypeRegistry&, const EntityRetarget&) { return false; }
+        static std::optional<nlohmann::ordered_json> Write(const Color& value, ConstAnyPtr);
 
         template <typename T>
         static bool Draw(std::string_view label, Color& value, const HintsFor<T, Color>&, const T&, const Color& reset, const FieldWidgets& widgets)
         {
             return widgets.Color(label, value, reset);
-        }
-    };
-
-    // Written as its text, and left out while it is unset
-    template <>
-    struct FieldTraits<EntityID>
-    {
-        using Hints = NoHints;
-
-        static bool Read(const nlohmann::ordered_json& j, EntityID& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const EntityID& value, const DocumentContext&);
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const EntityID&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-
-        // A set id is given the entity it is retargeted to, which may be none
-        static bool RetargetEntities(EntityID& value, const TypeRegistry&, const EntityRetarget& retarget)
-        {
-            if (!value)
-                return false;
-
-            const EntityID retargeted = retarget(value);
-            if (retargeted == value)
-                return false;
-
-            value = retargeted;
-            return true;
-        }
-
-        template <typename T>
-        static bool Draw(std::string_view label, EntityID& value, const HintsFor<T, EntityID>&, const T&, const EntityID&, const FieldWidgets& widgets)
-        {
-            return widgets.Entity(label, value);
         }
     };
 
@@ -326,16 +441,11 @@ namespace crimson
             return false;
         }
 
-        static std::optional<nlohmann::ordered_json> Write(const E& value, const DocumentContext&)
+        static std::optional<nlohmann::ordered_json> Write(const E& value, ConstAnyPtr)
         {
             const auto index = static_cast<size_t>(value);
             return std::string(EnumNames<E>::Values[index < EnumNames<E>::Values.size() ? index : 0].Key);
         }
-
-        static bool WalkReferences(nlohmann::ordered_json&, const DocumentContext&, const RefVisitor&, std::string_view) { return false; }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-        static void ForEachReference(const E&, const DocumentContext&, const std::function<void(AssetID)>&) {}
-        static bool RetargetEntities(E&, const TypeRegistry&, const EntityRetarget&) { return false; }
 
         template <typename T>
         static bool Draw(std::string_view label, E& value, const HintsFor<T, E>&, const T&, const E& reset, const FieldWidgets& widgets)
@@ -346,58 +456,6 @@ namespace crimson
                 return false;
 
             value = static_cast<E>(index);
-            return true;
-        }
-    };
-
-    // Written as a reference to the asset, which is read as the kind it is of. A missing asset keeps its id, for the file
-    // to keep the reference until it is back.
-    template <typename A>
-    struct FieldTraits<TypedAssetID<A>>
-    {
-        using Hints = AssetHints;
-
-        // False for a reference that names nothing, which a map leaves out. A warning is for one the file did name.
-        static bool Read(const nlohmann::ordered_json& j, TypedAssetID<A>& value, const FieldReadContext& context)
-        {
-            const std::string where = context.Place.empty() ? std::string(context.File) : std::format("{} {}", context.File, context.Place);
-
-            value = asset_references::Read<A>(context.Document.Assets, j, where);
-            if (!value && !j.is_null())
-                LOG_WARN("[Assets] '{}': no asset for {}", where, j.dump());
-
-            return static_cast<bool>(value);
-        }
-
-        static std::optional<nlohmann::ordered_json> Write(const TypedAssetID<A>& value, const DocumentContext& context)
-        {
-            return asset_references::Write(context.Assets, value);
-        }
-
-        static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext&, const RefVisitor& visit, std::string_view place)
-        {
-            return visit(j, AssetType::Of<A>(), place);
-        }
-
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-
-        static void ForEachReference(const TypedAssetID<A>& value, const DocumentContext&, const std::function<void(AssetID)>& visit)
-        {
-            if (value)
-                visit(value);
-        }
-
-        static bool RetargetEntities(TypedAssetID<A>&, const TypeRegistry&, const EntityRetarget&) { return false; }
-
-        // An empty field shows its reset value in its place, as a list's entries show what they use, and a reset empties it
-        template <typename T>
-        static bool Draw(std::string_view label, TypedAssetID<A>& value, const HintsFor<T, TypedAssetID<A>>& hints, const T&, const TypedAssetID<A>& reset, const FieldWidgets& widgets)
-        {
-            AssetID id = value;
-            if (!widgets.Asset(label, id, AssetType::Of<A>(), reset, AssetID{}, hints.Resettable))
-                return false;
-
-            value = DatabaseOf(*widgets.Assets).As<A>(id);
             return true;
         }
     };
@@ -423,60 +481,36 @@ namespace crimson
             return true;
         }
 
-        static std::optional<nlohmann::ordered_json> Write(const std::vector<V>& values, const DocumentContext& context)
+        static std::optional<nlohmann::ordered_json> Write(const std::vector<V>& values, ConstAnyPtr document)
         {
             nlohmann::ordered_json list = nlohmann::ordered_json::array();
 
             for (const V& value : values)
             {
-                std::optional<nlohmann::ordered_json> written = FieldTraits<V>::Write(value, context);
+                std::optional<nlohmann::ordered_json> written = FieldTraits<V>::Write(value, document);
                 list.push_back(written ? std::move(*written) : nlohmann::ordered_json());
             }
 
             return list;
         }
 
-        static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit, std::string_view place)
+        // What its values attach, to each of the list's
+        template <typename T> requires AttachesToField<V, T>
+        static void Attach(FieldInfo& info, const FieldPath<T, std::vector<V>>& path, const HintsFor<T, std::vector<V>>& hints)
         {
-            if (!j.is_array())
-                return false;
-
-            bool visited = false;
-
-            for (nlohmann::ordered_json& element : j)
-                visited = FieldTraits<V>::WalkReferences(element, context, visit, place) || visited;
-
-            return visited;
-        }
-
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-
-        static void ForEachReference(const std::vector<V>& values, const DocumentContext& context, const std::function<void(AssetID)>& visit)
-        {
-            for (const V& value : values)
-                FieldTraits<V>::ForEachReference(value, context, visit);
-        }
-
-        static bool RetargetEntities(std::vector<V>& values, const TypeRegistry& types, const EntityRetarget& retarget)
-        {
-            bool changed = false;
-
-            for (V& value : values)
-                changed = FieldTraits<V>::RetargetEntities(value, types, retarget) || changed;
-
-            return changed;
+            FieldTraits<V>::template Attach<T>(info, path.Elements(hints.Entries), hints.Element);
         }
 
         // One row per entry, as a list is usually short and each entry has a meaning of its own, like a slot. The list is
         // sized to its entries only in the copy, so looking at it changes nothing, and an edit takes the whole copy.
         template <typename T>
-        static bool Draw(std::string_view label, std::vector<V>& values, const HintsFor<T, std::vector<V>>& hints, const T& owner, const std::vector<V>&, const FieldWidgets& widgets)
+        static bool Draw(std::string_view label, std::vector<V>& values, const HintsFor<T, std::vector<V>>& hints, const T& target, const std::vector<V>&, const FieldWidgets& widgets)
         {
             std::vector<ListEntry<V>> entries;
 
             if (hints.Entries)
             {
-                entries = hints.Entries(owner, *widgets.Assets);
+                entries = hints.Entries(target, widgets.Context);
             }
             else
             {
@@ -495,7 +529,7 @@ namespace crimson
                 {
                     entriesChanged = widgets.Entry(index, [&]
                     {
-                        return FieldTraits<V>::template Draw<T>(entries[index].Label, shown[index], hints.Element, owner, entries[index].Empty, widgets);
+                        return FieldTraits<V>::template Draw<T>(entries[index].Label, shown[index], hints.Element, target, entries[index].Empty, widgets);
                     }) || entriesChanged;
                 }
 
@@ -533,7 +567,7 @@ namespace crimson
             return true;
         }
 
-        static std::optional<nlohmann::ordered_json> Write(const std::map<std::string, V>& values, const DocumentContext& context)
+        static std::optional<nlohmann::ordered_json> Write(const std::map<std::string, V>& values, ConstAnyPtr document)
         {
             if (values.empty())
                 return std::nullopt;
@@ -542,42 +576,19 @@ namespace crimson
 
             for (const auto& [name, value] : values)
             {
-                if (std::optional<nlohmann::ordered_json> written = FieldTraits<V>::Write(value, context))
+                if (std::optional<nlohmann::ordered_json> written = FieldTraits<V>::Write(value, document))
                     object[name] = std::move(*written);
             }
 
             return object;
         }
 
-        static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit, std::string_view)
+        // What its values attach, to each of the map's
+        template <typename T> requires AttachesToField<V, T>
+        static void Attach(FieldInfo& info, const FieldPath<T, std::map<std::string, V>>& path, const HintsFor<T, std::map<std::string, V>>&)
         {
-            if (!j.is_object())
-                return false;
-
-            bool visited = false;
-
-            for (auto& [name, element] : j.items())
-                visited = FieldTraits<V>::WalkReferences(element, context, visit, name) || visited;
-
-            return visited;
-        }
-
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-
-        static void ForEachReference(const std::map<std::string, V>& values, const DocumentContext& context, const std::function<void(AssetID)>& visit)
-        {
-            for (const auto& [name, value] : values)
-                FieldTraits<V>::ForEachReference(value, context, visit);
-        }
-
-        static bool RetargetEntities(std::map<std::string, V>& values, const TypeRegistry& types, const EntityRetarget& retarget)
-        {
-            bool changed = false;
-
-            for (auto& [name, value] : values)
-                changed = FieldTraits<V>::RetargetEntities(value, types, retarget) || changed;
-
-            return changed;
+            // The values have no hints of their own, as a map has none
+            FieldTraits<V>::template Attach<T>(info, path.Values(), HintsFor<T, V>{});
         }
 
         // The Inspector doesn't draw a map, as what a document's own fields mean is for what knows them
@@ -587,129 +598,6 @@ namespace crimson
             return false;
         }
     };
-
-    // What an importer's settings hand out for some of the outputs of type A its import makes, by the output's name: an
-    // entry with an asset is that asset, an entry with an empty id is none, and an output without an entry is its own
-    // sub-asset. A row is only the default the model gives out, so it changes nothing that refers to the sub-asset.
-    template <typename A>
-    struct SubAssetRemap
-    {
-        std::map<std::string, TypedAssetID<A>> Assets;
-
-        bool operator==(const SubAssetRemap&) const = default;
-    };
-
-    // Written as the map it holds, with null for none. Drawn as one row per output of type A that the owner's last import
-    // made, which shows the sub-asset itself while the row has no entry.
-    template <typename A>
-    struct FieldTraits<SubAssetRemap<A>>
-    {
-        using Map = FieldTraits<std::map<std::string, TypedAssetID<A>>>;
-        using Hints = NoHints;
-
-        // Not through Map, which drops an element that reads false, and that would turn a null into no entry
-        static bool Read(const nlohmann::ordered_json& j, SubAssetRemap<A>& value, const FieldReadContext& context)
-        {
-            value.Assets.clear();
-
-            if (!j.is_object())
-                return true;
-
-            for (const auto& [name, element] : j.items())
-            {
-                if (element.is_null())
-                {
-                    value.Assets.emplace(name, TypedAssetID<A>{});
-                    continue;
-                }
-
-                TypedAssetID<A> asset{};
-                if (FieldTraits<TypedAssetID<A>>::Read(element, asset, FieldReadContext{ context.Document, context.File, name }))
-                    value.Assets.emplace(name, asset);
-            }
-
-            return true;
-        }
-
-        static std::optional<nlohmann::ordered_json> Write(const SubAssetRemap<A>& value, const DocumentContext& context)
-        {
-            if (value.Assets.empty())
-                return std::nullopt;
-
-            nlohmann::ordered_json object = nlohmann::ordered_json::object();
-
-            for (const auto& [name, asset] : value.Assets)
-            {
-                if (!asset)
-                {
-                    object[name] = nullptr;
-                }
-                else if (std::optional<nlohmann::ordered_json> written = FieldTraits<TypedAssetID<A>>::Write(asset, context))
-                {
-                    object[name] = std::move(*written);
-                }
-            }
-
-            return object;
-        }
-
-        static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit, std::string_view place) { return Map::WalkReferences(j, context, visit, place); }
-        static bool FillIds(nlohmann::ordered_json&) { return false; }
-
-        static void ForEachReference(const SubAssetRemap<A>& value, const DocumentContext& context, const std::function<void(AssetID)>& visit)
-        {
-            Map::ForEachReference(value.Assets, context, visit);
-        }
-
-        static bool RetargetEntities(SubAssetRemap<A>&, const TypeRegistry&, const EntityRetarget&) { return false; }
-
-        template <typename T>
-        static bool Draw(std::string_view label, SubAssetRemap<A>& value, const HintsFor<T, SubAssetRemap<A>>&, const T&, const SubAssetRemap<A>&, const FieldWidgets& widgets)
-        {
-            if (!widgets.Owner || !widgets.Assets)
-                return false;
-
-            const AssetDatabase& database = DatabaseOf(*widgets.Assets);
-
-            std::vector<std::string> names;
-            for (const ImportedOutput& output : database.OutputsOf(widgets.Owner))
-            {
-                if (output.Type == AssetType::Of<A>())
-                    names.push_back(output.Name);
-            }
-
-            if (names.empty())
-                return false;
-
-            return widgets.List(label, names.size(), [&]
-            {
-                bool changed = false;
-
-                for (size_t index = 0; index < names.size(); ++index)
-                {
-                    changed = widgets.Entry(index, [&]
-                    {
-                        const std::string& name = names[index];
-                        const AssetID own = AssetID::FromName(widgets.Owner, name);
-
-                        const auto found = value.Assets.find(name);
-                        AssetID picked = found != value.Assets.end() ? AssetID(found->second) : own;
-
-                        // An empty row is none, and a reset goes back to the sub-asset
-                        if (!widgets.Asset(name, picked, AssetType::Of<A>(), AssetID{}, own, true))
-                            return false;
-
-                        if (picked == own)
-                            value.Assets.erase(name);
-                        else
-                            value.Assets[name] = database.As<A>(picked);
-
-                        return true;
-                    }) || changed;
-                }
-
-                return changed;
-            });
-        }
-    };
 }
+
+#include "crimson/types/field_builder.hpp"

@@ -1,10 +1,14 @@
-# Scenes, entities and projects, and the scene and glTF assets. Part of crimson_scene (engine/CMakeLists.txt).
+# Scenes, entities and projects, and the scene and glTF assets.. It depends on the assets.
 set(SCENE_HEADERS
+    include/crimson/scene/component_builder.hpp
     include/crimson/scene/component_types.hpp
     include/crimson/scene/components.hpp
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
+    include/crimson/scene/entity_fields.hpp
     include/crimson/scene/entity_id.hpp
+
+    include/crimson/scene/native_types.hpp
 
     include/crimson/scene/project/project.hpp
     include/crimson/scene/project/project_runtime.hpp
@@ -23,12 +27,15 @@ set(SCENE_HEADERS
 )
 
 set(SCENE_SOURCES
+    src/component_builder.cpp
     src/component_types.cpp
     src/entity_copy.cpp
+    src/entity_fields.cpp
     src/gltf_importer.cpp
     src/gltf_materials.cpp
     src/gltf_materials.hpp
     src/native_components.cpp
+    src/native_types.cpp
 
     src/project/project.cpp
     src/project/project_runtime.cpp
@@ -45,5 +52,16 @@ set(SCENE_SOURCES
     src/scene_renderer.cpp
 )
 
-target_sources(crimson_scene PRIVATE ${SCENE_HEADERS} ${SCENE_SOURCES})
+add_library(crimson_scene STATIC ${SCENE_HEADERS} ${SCENE_SOURCES})
+add_library(crimson::scene ALIAS crimson_scene)
+
 target_include_directories(crimson_scene PUBLIC include PRIVATE src)
+
+target_link_libraries(crimson_scene
+    PUBLIC
+        crimson::assets
+    PRIVATE
+        cgltf
+)
+
+crimson_precompile_headers(crimson_scene ${CRIMSON_PRECOMPILED_ENGINE_DEPS})

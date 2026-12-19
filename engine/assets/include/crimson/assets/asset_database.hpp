@@ -18,11 +18,11 @@
 namespace crimson
 {
     // A reference to an asset that isn't there, with what it was written as, for a save to write it back the same way
-    struct MissingAssetRef
+    struct MissingAsset
     {
         std::string Path;
         bool PathOnly = false; // written by hand without a guid, so its id was made up from the path
-        AssetType Type; // what it was read as, so it keeps a typed id while its asset is away
+        const TypeInfo* Type = nullptr; // what it was read as, so it keeps a typed id while its asset is away
     };
 
     // What a scan found out, for the caller to act on
@@ -55,8 +55,8 @@ namespace crimson
         // asked of the registry when they are needed, so a type registered later is known from then on (SyncTypes).
 
         // The registry's types as they are now, for the files they are of: a file that has no importer yet is known as one that
-        // is not imported, and is made an asset once there is one (the ones Added). The assets whose type or importer was taken
-        // back are dropped, which are not assets anymore until it is back (the ones Dropped, as they were). Nothing if the
+        // is not imported, and is made an asset once there is one (the ones Added). The assets whose type or importer was retired
+        // are dropped, which are not assets anymore until it is back (the ones Dropped, as they were). Nothing if the
         // registry is as it was.
         struct TypeSync
         {
@@ -86,7 +86,7 @@ namespace crimson
 
         // The id an engine asset that was renamed has now, for one that was saved with its old id. Any other id stays.
         [[nodiscard]] AssetID Redirect(AssetID id) const;
-        [[nodiscard]] std::vector<const AssetInfo*> List(AssetType type) const; // sorted by path
+        [[nodiscard]] std::vector<const AssetInfo*> List(const TypeInfo& type) const; // sorted by path
         [[nodiscard]] std::vector<const AssetInfo*> ListAll() const; // sorted by path
         [[nodiscard]] const std::filesystem::path& GetRoot() const { return m_root; }
         [[nodiscard]] std::filesystem::path GetFilePath(AssetID id) const; // empty for an engine asset and a sub-asset
@@ -103,31 +103,50 @@ namespace crimson
         // A reference that was read while its asset wasn't there keeps its id, for it to be saved and work again once the
         // file is back. Reading a reference is only a read of the project, so remembering one counts as const.
         [[nodiscard]] bool IsMissing(AssetID id) const { return id && !GetInfo(id); }
-        [[nodiscard]] const MissingAssetRef* GetMissing(AssetID id) const; // null unless IsMissing
-        bool RememberMissing(AssetID id, MissingAssetRef ref) const; // whether it is new, for a warning only the first time
+        [[nodiscard]] const MissingAsset* GetMissing(AssetID id) const; // null unless IsMissing
+        bool RememberMissing(AssetID id, MissingAsset ref) const; // whether it is new, for a warning only the first time
 
-        // The id with its type, or an empty one if there is no such asset or it is of another type. A missing one has the
-        // type it was read as, so a material can keep a texture that isn't there, and save it.
+        // The id with its type, or nothing if it is empty, there is no such asset, or the asset is of another type. A missing
+        // one has the type it was read as, so a material can keep a texture that isn't there, and save it.
+        template <typename T>
+        [[nodiscard]] std::optional<TypedAssetID<T>> TryAs(AssetID id) const
+        {
+            if (!id)
+                return std::nullopt;
+
+            if (const AssetInfo* info = GetInfo(id))
+                return info->Type == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
+
+            const MissingAsset* missing = GetMissing(id);
+            return missing && missing->Type == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
+        }
+
+        // The same for an id that is known to be of the type, which is empty for an empty or unknown id, as a reference to an
+        // asset that was never there is ordinary data. A known or missing asset of another type is a mistake in the caller: it
+        // is logged, and the program ends.
         template <typename T>
         [[nodiscard]] TypedAssetID<T> As(AssetID id) const
         {
-            if (const AssetInfo* info = GetInfo(id))
-                return info->Type.Is<T>() ? TypedAssetID<T>(id) : TypedAssetID<T>();
+            if (const std::optional<TypedAssetID<T>> typed = TryAs<T>(id))
+                return *typed;
 
-            const MissingAssetRef* missing = GetMissing(id);
-            return missing && missing->Type.Is<T>() ? TypedAssetID<T>(id) : TypedAssetID<T>();
+            if (id && (GetInfo(id) || GetMissing(id)))
+                AbortNotOfType(id, TypeOf<T>());
+
+            return {};
         }
 
+        // The asset at the path if it is a T, and none for another type and a path with nothing
         template <typename T>
-        [[nodiscard]] TypedAssetID<T> Find(std::string_view path) const { return As<T>(FindId(path)); }
+        [[nodiscard]] TypedAssetID<T> Find(std::string_view path) const { return TryAs<T>(FindId(path)).value_or(TypedAssetID<T>{}); }
 
         // The file operations. These report failures in the log, and leave the references to the asset to the caller.
 
         // Whether a file of the type can be made at the path. Logs if not.
-        [[nodiscard]] bool CanCreate(std::string_view path, AssetType type) const;
+        [[nodiscard]] bool CanCreate(std::string_view path, const TypeInfo& type) const;
 
         // Writes the file with its meta and makes the asset for it. Project assets can't go under "engine/".
-        AssetID CreateFile(std::string_view path, AssetType type, std::string_view contents);
+        AssetID CreateFile(std::string_view path, const TypeInfo& type, std::string_view contents);
 
         // Moves the file with its meta, and keeps its extension, as that decides what it is
         bool Rename(AssetID id, std::string_view newPath);
@@ -175,8 +194,8 @@ namespace crimson
         // What the files of an extension are
         struct FileType
         {
-            AssetType Type;     // what a file of it is
-            AssetType Importer; // what reads it, empty for a file that is the asset
+            const TypeInfo* Type = nullptr;     // what a file of it is
+            const TypeInfo* Importer = nullptr; // what reads it, null for a file that is the asset
             nlohmann::json DefaultSettings;
         };
 
@@ -189,6 +208,8 @@ namespace crimson
 
         // The records of the source's sub-assets, made again from its outputs, after the ones of the outputs it had before
         // are taken away
+        [[noreturn]] void AbortNotOfType(AssetID id, const TypeInfo& expected) const;
+
         void RebuildOutputs(const AssetInfo& source, std::span<const ImportedOutput> before);
         void EraseOutputs(AssetID source, std::span<const ImportedOutput> outputs);
 
@@ -204,7 +225,7 @@ namespace crimson
         std::unordered_map<std::string, AssetID> m_idsByPath;
         std::unordered_map<std::string, AssetID> m_renamedPaths; // an engine asset's old path to its id
         std::unordered_map<AssetID, AssetID> m_renamedIds; // the id made from an engine asset's old path to its id
-        mutable std::unordered_map<AssetID, MissingAssetRef> m_missing;
+        mutable std::unordered_map<AssetID, MissingAsset> m_missing;
 
         uint64_t m_version = 0;
     };

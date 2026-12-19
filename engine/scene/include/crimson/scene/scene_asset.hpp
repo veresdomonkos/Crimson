@@ -4,7 +4,7 @@
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/mesh.hpp"
 #include "crimson/assets/texture.hpp"
-#include "crimson/types/field_traits.hpp"
+#include "crimson/types/any_ptr.hpp"
 #include "crimson/scene/scene.hpp"
 
 namespace crimson
@@ -31,6 +31,15 @@ namespace crimson
         bool Import(ImportSource& source, ImportOutputs& outputs) const;
 
         bool operator==(const GltfImporter&) const = default;
+    };
+
+    template <>
+    struct TypeDescription<GltfImporter>
+    {
+        static constexpr std::string_view kId = "GltfImporter";
+        static constexpr std::string_view kName = "glTF Importer";
+
+        static void Describe(TypeBuilder<GltfImporter>& type);
     };
 
     namespace scene_files

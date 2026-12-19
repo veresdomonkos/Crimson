@@ -3,8 +3,6 @@
 #include <array>
 #include <charconv>
 
-#include "crimson/assets/asset_manager.hpp"
-
 namespace crimson
 {
     // A float's exact value as a double has many digits, so this goes for the shortest that reads back the same
@@ -16,16 +14,6 @@ namespace crimson
         double shortest = value;
         std::from_chars(buffer.data(), written.ptr, shortest);
         return shortest;
-    }
-
-    const AssetDatabase& DatabaseOf(const AssetManager& assets)
-    {
-        return assets.Database();
-    }
-
-    DocumentContext ContextOf(const AssetManager& assets)
-    {
-        return assets.Context();
     }
 
     static nlohmann::ordered_json WriteVec3(const glm::vec3& value)
@@ -44,7 +32,7 @@ namespace crimson
         return true;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<bool>::Write(const bool& value, const DocumentContext&)
+    std::optional<nlohmann::ordered_json> FieldTraits<bool>::Write(const bool& value, ConstAnyPtr)
     {
         return value;
     }
@@ -55,7 +43,7 @@ namespace crimson
         return true;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<int32_t>::Write(const int32_t& value, const DocumentContext&)
+    std::optional<nlohmann::ordered_json> FieldTraits<int32_t>::Write(const int32_t& value, ConstAnyPtr)
     {
         return value;
     }
@@ -66,7 +54,7 @@ namespace crimson
         return true;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<float>::Write(const float& value, const DocumentContext&)
+    std::optional<nlohmann::ordered_json> FieldTraits<float>::Write(const float& value, ConstAnyPtr)
     {
         return ShortNumber(value);
     }
@@ -77,7 +65,7 @@ namespace crimson
         return true;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<glm::vec3>::Write(const glm::vec3& value, const DocumentContext&)
+    std::optional<nlohmann::ordered_json> FieldTraits<glm::vec3>::Write(const glm::vec3& value, ConstAnyPtr)
     {
         return WriteVec3(value);
     }
@@ -88,7 +76,7 @@ namespace crimson
         return true;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<std::string>::Write(const std::string& value, const DocumentContext&)
+    std::optional<nlohmann::ordered_json> FieldTraits<std::string>::Write(const std::string& value, ConstAnyPtr)
     {
         return value;
     }
@@ -99,22 +87,8 @@ namespace crimson
         return true;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<Color>::Write(const Color& value, const DocumentContext&)
+    std::optional<nlohmann::ordered_json> FieldTraits<Color>::Write(const Color& value, ConstAnyPtr)
     {
         return WriteVec3(value.Rgb);
-    }
-
-    bool FieldTraits<EntityID>::Read(const nlohmann::ordered_json& j, EntityID& value, const FieldReadContext&)
-    {
-        value = EntityID::FromString(j.get<std::string>());
-        return true;
-    }
-
-    std::optional<nlohmann::ordered_json> FieldTraits<EntityID>::Write(const EntityID& value, const DocumentContext&)
-    {
-        if (!value)
-            return std::nullopt;
-
-        return value.ToString();
     }
 }

@@ -10,7 +10,7 @@ namespace crimson::editor
     // What a field shows for an asset: "wood.mat", "None (Texture)", or "Missing: textures/a.png" for one that isn't there,
     // and "Missing: Stone (model.glb)" for a sub-asset. A sub-asset is called by its own name, and as "Stone (imported)"
     // among the fields of its source, where the source goes without saying.
-    [[nodiscard]] std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetType type, AssetID within = {});
+    [[nodiscard]] std::string AssetFieldText(const AssetDatabase& assets, AssetID id, const TypeInfo& type, AssetID within = {});
 
     // What an asset field can be asked for besides its value
     struct AssetFieldOptions
@@ -27,14 +27,14 @@ namespace crimson::editor
     // panel. Returns true when another was picked or dropped, even the one that an empty field shows. The picker's choice
     // arrives on the frame after it was made, when the field takes it. whenEmpty is what an empty field uses, which it shows
     // as it would a chosen one.
-    bool AssetField(const char* id, EditorContext& context, AssetType type, AssetID& current, AssetID whenEmpty = {}, AssetFieldOptions options = {});
+    bool AssetField(const char* id, EditorContext& context, const TypeInfo& type, AssetID& current, AssetID whenEmpty = {}, AssetFieldOptions options = {});
 
     // The same, for when the type is known when compiling
     template <typename T>
     bool AssetField(const char* id, EditorContext& context, TypedAssetID<T>& current)
     {
         AssetID picked = current;
-        if (!AssetField(id, context, AssetType::Of<T>(), picked))
+        if (!AssetField(id, context, TypeOf<T>(), picked))
             return false;
 
         current = context.Session.GetAssets().Database().As<T>(picked);

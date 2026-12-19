@@ -99,6 +99,6 @@ namespace crimson::editor
         std::string m_dialogName;
         AssetID m_dialogAsset;
         std::string m_dialogFolder;
-        AssetType m_dialogType; // of what a new asset is made
+        const TypeInfo* m_dialogType = nullptr; // of what a new asset is made
     };
 }

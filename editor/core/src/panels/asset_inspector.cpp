@@ -62,7 +62,7 @@ namespace crimson::editor
             const ui::FontScope small(ui::theme::FontSmall);
             const std::string where = info.IsSubAsset() ? "made by " + AssetSourceName(info) : info.ReadOnly ? "engine, read-only" : info.Path;
 
-            ui::WrappedText(std::string(types.NameOf(info.Type)) + "  \xC2\xB7  " + where, ui::theme::TextMuted);
+            ui::WrappedText(info.Type->Name + "  \xC2\xB7  " + where, ui::theme::TextMuted);
         }
 
         ui::Spacing();

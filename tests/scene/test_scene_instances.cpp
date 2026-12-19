@@ -142,7 +142,7 @@ TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed und
 
     REQUIRE(instance);
     CHECK(instance.GetComponent<NameComponent>().Name == "crate");
-    CHECK(instance.GetComponent<RelationshipComponent>().Parent == parent.GetHandle());
+    CHECK(instance.GetComponent<RelationshipComponent>().Parent == parent.GetRaw());
     CHECK(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
 
     CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets.Types(), assets, {}));

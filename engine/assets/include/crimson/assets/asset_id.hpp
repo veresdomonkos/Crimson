@@ -7,8 +7,6 @@
 #include <string_view>
 #include <type_traits>
 
-#include <entt/core/type_info.hpp>
-
 #include "crimson/core/hash.hpp"
 
 namespace crimson
@@ -47,35 +45,8 @@ namespace crimson
     // only a path share it on purpose: the same path is the same asset.
     inline constexpr AssetID kAssetPathNamespace{ { 0x15, 0xe9, 0x77, 0x74, 0x22, 0xc0, 0x47, 0xd0, 0x83, 0x83, 0x61, 0xa4, 0x5b, 0xeb, 0x95, 0xb2 } };
 
-    // A type of asset or of importer: the key of its C++ type, the same wherever it is asked for, so it doesn't matter what
-    // is registered when. Its name and the rest of what it is are the TypeRegistry's (NameOf). A default one is no type. A
-    // type with no C++ type, like a script's, is made from the key of its id (FromKey).
-    class AssetType
-    {
-    public:
-        constexpr AssetType() = default;
-
-        template <typename T>
-        [[nodiscard]] static constexpr AssetType Of() { return AssetType(entt::type_hash<T>::value()); }
-
-        [[nodiscard]] static constexpr AssetType FromKey(entt::id_type key) { return AssetType(key); }
-
-        template <typename T>
-        [[nodiscard]] constexpr bool Is() const { return *this == Of<T>(); }
-
-        [[nodiscard]] constexpr entt::id_type Key() const { return m_key; }
-
-        constexpr explicit operator bool() const { return m_key != 0; }
-        bool operator==(const AssetType&) const = default;
-
-    private:
-        constexpr explicit AssetType(entt::id_type key) : m_key(key) {}
-
-        entt::id_type m_key = 0;
-    };
-
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
-    // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type. Forgetting the type is always fine.
+    // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type (As and TryAs). Forgetting the type is always fine.
     // Being of the right type doesn't make it importable: its file can still be broken.
     template <typename T>
     class TypedAssetID
@@ -117,14 +88,5 @@ struct std::hash<crimson::TypedAssetID<T>>
     size_t operator()(const crimson::TypedAssetID<T>& id) const noexcept
     {
         return std::hash<crimson::AssetID>{}(id);
-    }
-};
-
-template<>
-struct std::hash<crimson::AssetType>
-{
-    size_t operator()(const crimson::AssetType& type) const noexcept
-    {
-        return static_cast<size_t>(type.Key());
     }
 };

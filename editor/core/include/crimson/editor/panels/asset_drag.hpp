@@ -13,7 +13,7 @@ namespace crimson::editor
         if (const AssetInfo* info = assets.GetInfo(id))
             return info->Path;
 
-        if (const MissingAssetRef* missing = assets.GetMissing(id))
+        if (const MissingAsset* missing = assets.GetMissing(id))
             return "Missing: " + (missing->Path.empty() ? id.ToString() : missing->Path);
 
         return id ? "Missing" : "None";
@@ -31,12 +31,12 @@ namespace crimson::editor
 
         // Makes the last item accept dropped assets of a type. Returns the asset on the frame it is dropped. A caller that
         // draws the highlight itself passes DropLook::None.
-        inline AssetID AcceptOnLastItem(const AssetDatabase& assets, AssetType type, ui::drag_drop::DropLook look = ui::drag_drop::DropLook::Default)
+        inline AssetID AcceptOnLastItem(const AssetDatabase& assets, const TypeInfo& type, ui::drag_drop::DropLook look = ui::drag_drop::DropLook::Default)
         {
             const auto dropped = ui::drag_drop::Accept<AssetID>(kPayload, [&](const AssetID& id)
             {
                 const AssetInfo* info = assets.GetInfo(id);
-                return info && info->Type == type;
+                return info && info->Type == &type;
             }, look);
 
             return dropped.value_or(AssetID{});
@@ -44,14 +44,14 @@ namespace crimson::editor
 
         // The highlight of a drop target with rounded corners, while an asset of the type is dragged over it. The default one is
         // square, which suits windows and rows, so a rounded target accepts with DropLook::None and draws this.
-        inline void DrawDropHighlight(const AssetDatabase& assets, AssetType type, const ui::Rect& rect, float rounding)
+        inline void DrawDropHighlight(const AssetDatabase& assets, const TypeInfo& type, const ui::Rect& rect, float rounding)
         {
             const auto dragged = ui::drag_drop::Dragged<AssetID>(kPayload);
             if (!dragged)
                 return;
 
             const AssetInfo* info = assets.GetInfo(*dragged);
-            if (info && info->Type == type)
+            if (info && info->Type == &type)
                 ui::drag_drop::Highlight(rect, rounding);
         }
 
@@ -59,7 +59,7 @@ namespace crimson::editor
         template <typename T>
         TypedAssetID<T> AcceptOnLastItem(const AssetDatabase& assets)
         {
-            return assets.As<T>(AcceptOnLastItem(assets, AssetType::Of<T>()));
+            return assets.As<T>(AcceptOnLastItem(assets, TypeOf<T>()));
         }
     }
 }

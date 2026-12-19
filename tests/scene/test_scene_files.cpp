@@ -11,6 +11,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/native_types.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/asset_references.hpp>
@@ -24,11 +28,13 @@
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
+#include "support/runtime_components.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
+using crimson::tests::RuntimeValues;
 using crimson::tests::TempFolder;
 
 namespace fs = std::filesystem;
@@ -57,7 +63,7 @@ namespace
 
         const AssetDatabase database(types, ".");
 
-        return asset_references::FillMissing(types.Find<Scene>()->Fields, text, DocumentContext{ database, types }, "test").value_or(text);
+        return asset_references::FillMissing(TypeOf<Scene>().Fields, text, DocumentContext{ database, types }, "test").value_or(text);
     }
 
     std::string InstanceOf(std::string_view name, std::string_view path)
@@ -196,7 +202,7 @@ TEST_CASE_METHOD(Fixture, "Existing version 1 text reads into a scene and writes
 
     // A component nobody registered is kept as it was
     REQUIRE(parent.HasComponent<UnknownComponents>());
-    CHECK(parent.GetComponent<UnknownComponents>().Components.at(0).Type == "health");
+    CHECK(parent.GetComponent<UnknownComponents>().Components.at(0).TypeId == "health");
 
     CHECK(assets.WriteAsset<Scene>(*scene) == text);
 }
@@ -279,7 +285,7 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
     CHECK_FALSE(assets.ParseAsset<Scene>(SceneWith(R"({ "id": "not hex" })"), "test"));
     CHECK_FALSE(assets.ParseAsset<Scene>(SceneWith(R"({ "name": "A" })"), "test"));
 
-    const auto filled = asset_references::FillMissing(assets.Types().Find<Scene>()->Fields, SceneWith(R"({ "name": "A", "children": [ { "name": "B" } ] }, { "id": "00000000-0000-4000-8000-0000000000ff", "name": "C" })"), assets.Context(), "test");
+    const auto filled = asset_references::FillMissing(TypeOf<Scene>().Fields, SceneWith(R"({ "name": "A", "children": [ { "name": "B" } ] }, { "id": "00000000-0000-4000-8000-0000000000ff", "name": "C" })"), assets.Context(), "test");
     REQUIRE(filled);
 
     const nlohmann::ordered_json j = nlohmann::ordered_json::parse(*filled);
@@ -296,13 +302,13 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
 
     SECTION("Nothing is left to give")
     {
-        CHECK_FALSE(asset_references::FillMissing(assets.Types().Find<Scene>()->Fields, *filled, assets.Context(), "test"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<Scene>().Fields, *filled, assets.Context(), "test"));
     }
 
     SECTION("Text that isn't a scene is left alone")
     {
-        CHECK_FALSE(asset_references::FillMissing(assets.Types().Find<Scene>()->Fields, "{ not json", assets.Context(), "test"));
-        CHECK_FALSE(asset_references::FillMissing(assets.Types().Find<Scene>()->Fields, R"({ "version": 1, "entities": [ { "id": "not hex" } ] })", assets.Context(), "test"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<Scene>().Fields, "{ not json", assets.Context(), "test"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<Scene>().Fields, R"({ "version": 1, "entities": [ { "id": "not hex" } ] })", assets.Context(), "test"));
     }
 }
 
@@ -373,16 +379,16 @@ TEST_CASE_METHOD(Fixture, "New ids are followed by the entity ids of a component
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    const TypeRegistration* follower = assetsRuntime.Types().RegisterRuntimeComponent("follower", "Follower").Field("target", "Target", EntityID{}).Type();
+    const TypeInfo* follower = RegisterRuntimeComponent(assetsRuntime.Types(), "follower", "Follower").Field("target", "Target", EntityID{}).Type();
     REQUIRE(follower);
 
     Scene scene;
     const Entity leader = scene.CreateEntity("Leader");
     const Entity chaser = scene.CreateEntity("Chaser");
-    follower->Component->Add(chaser);
+    ComponentOf(*follower)->Add(chaser);
 
     const EntityID elsewhere = EntityID::Generate();
-    auto& values = static_cast<RuntimeComponent*>(follower->Component->Get(chaser))->Values;
+    auto& values = RuntimeValues(*follower, chaser);
     values[0] = leader.GetComponent<NameComponent>().Id;
 
     scene_files::GiveNewIds(scene, assets.Types());
@@ -594,14 +600,14 @@ TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was, 
         ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         REQUIRE_FALSE(assets.Find(assets.Database().Find<Scene>("door.scene")));
-        REQUIRE(assetsRuntime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 1 }).Type());
+        REQUIRE(RegisterRuntimeComponent(assetsRuntime.Types(), "health", "Health").Field("max", "Max", int32_t{ 1 }).Type());
 
         Scene& scene = Open(assets, "door.scene");
         const Entity door = Root(scene, 0);
 
-        const TypeRegistration* health = assets.Types().Find("health");
+        const TypeInfo* health = assets.Types().Find("health");
         REQUIRE(health);
-        CHECK(health->Component->Has(door));
+        CHECK(ComponentOf(*health)->Has(door));
         CHECK_FALSE(door.HasComponent<UnknownComponents>());
     }
 }
@@ -611,7 +617,7 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    const TypeRegistration* everything = assetsRuntime.Types().RegisterRuntimeComponent("everything", "Everything")
+    const TypeInfo* everything = RegisterRuntimeComponent(assetsRuntime.Types(), "everything", "Everything")
         .Field("flag", "Flag", false)
         .Field("count", "Count", int32_t{ 0 })
         .Field("amount", "Amount", 0.0f)
@@ -624,9 +630,9 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
 
     Scene scene;
     const Entity thing = scene.CreateEntity("Thing");
-    everything->Component->Add(thing);
+    ComponentOf(*everything)->Add(thing);
 
-    auto& values = static_cast<RuntimeComponent*>(everything->Component->Get(thing))->Values;
+    auto& values = RuntimeValues(*everything, thing);
     values[0] = true;
     values[1] = int32_t{ 7 };
     values[2] = 1.25f;
@@ -642,8 +648,8 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
     REQUIRE(loaded);
 
     const Entity read = Root(*loaded, 0);
-    REQUIRE(everything->Component->Has(read));
-    CHECK(static_cast<RuntimeComponent*>(everything->Component->Get(read))->Values == values);
+    REQUIRE(ComponentOf(*everything)->Has(read));
+    CHECK(RuntimeValues(*everything, read) == values);
     CHECK(assets.WriteAsset<Scene>(*loaded) == text);
 
     SECTION("Where it isn't registered, the file keeps it as it was")
@@ -784,7 +790,7 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
     // Only the guids are of interest here, so the entities get their ids first
     const auto fillGuids = [&](std::string text)
     {
-        return asset_references::FillMissing(assets.Types().Find<Scene>()->Fields, WithIds(std::move(text)), assets.Context(), "test");
+        return asset_references::FillMissing(TypeOf<Scene>().Fields, WithIds(std::move(text)), assets.Context(), "test");
     };
 
     SECTION("A path alone gets its guid, in an instance and in an asset field")
@@ -821,7 +827,7 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
     {
         const std::string text = WithIds(SceneWith(R"({ "meshRenderer": { "mesh": "meshes/thing.obj", "materials": [ "materials/thing.mat" ] }, "children": [ )" + InstanceOf("Crate", "crate.scene") + " ] }"));
 
-        const auto filled = asset_references::FillMissing(assets.Types().Find<Scene>()->Fields, text, assets.Context(), "test");
+        const auto filled = asset_references::FillMissing(TypeOf<Scene>().Fields, text, assets.Context(), "test");
         REQUIRE(filled);
 
         const nlohmann::ordered_json file = nlohmann::ordered_json::parse(*filled);

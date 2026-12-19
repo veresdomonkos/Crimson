@@ -8,6 +8,7 @@
 
 #include <glm/glm.hpp>
 
+#include <crimson/scene/native_types.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/assets/gpu/gpu_assets.hpp>

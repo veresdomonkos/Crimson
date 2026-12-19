@@ -46,7 +46,7 @@ namespace crimson::editor
                     return;
 
                 // To know what it has, for the properties and textures that go with it
-                draw.Editor.Session.GetAssets().Load(static_cast<Material*>(draw.Object)->Shader);
+                draw.Editor.Session.GetAssets().Load(draw.Target.As<Material>().Shader);
 
                 // Not before its picker closes, so Escape can put the old one back with everything it had
                 m_prunePending = true;
@@ -54,7 +54,7 @@ namespace crimson::editor
 
             void Sections(SectionList& sections, InspectorDraw& draw) override
             {
-                Material& material = *static_cast<Material*>(draw.Object);
+                Material& material = draw.Target.As<Material>();
                 const AssetManager& assets = draw.Editor.Session.GetAssets();
 
                 if (m_prunePending && !draw.Editor.Picker.IsOpen())
@@ -87,10 +87,10 @@ namespace crimson::editor
             {
                 m_prunePending = false;
 
-                Material& material = *static_cast<Material*>(draw.Object);
-                const Shader* shader = draw.Editor.Session.GetAssets().Find(material.Shader);
+                Material* material = draw.Target.TryAs<Material>();
+                const Shader* shader = material ? draw.Editor.Session.GetAssets().Find(material->Shader) : nullptr;
 
-                if (shader && materials::PruneToShader(material, shader->Interface))
+                if (shader && materials::PruneToShader(*material, shader->Interface))
                     draw.Changed = true;
             }
 
@@ -214,7 +214,7 @@ namespace crimson::editor
         class MaterialPlugin final : public TypePlugin
         {
         public:
-            bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Material>(); }
+            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Material>(); }
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<MaterialAddon>(); }
         };
     }

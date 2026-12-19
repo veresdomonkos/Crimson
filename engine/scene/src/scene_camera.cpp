@@ -20,7 +20,7 @@ namespace crimson
     {
         entt::registry& registry = entity.GetRegistry();
 
-        for (entt::entity handle = entity.GetHandle(); handle != entt::null; handle = registry.get<RelationshipComponent>(handle).Parent)
+        for (entt::entity handle = entity.GetRaw(); handle != entt::null; handle = registry.get<RelationshipComponent>(handle).Parent)
         {
             if (!registry.get<NameComponent>(handle).Active)
                 return false;

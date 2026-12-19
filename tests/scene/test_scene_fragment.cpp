@@ -7,6 +7,9 @@
 
 #include <glm/glm.hpp>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/scene_asset.hpp>
@@ -18,11 +21,13 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/log_counter.hpp"
+#include "support/runtime_components.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using Catch::Approx;
 using crimson::tests::LogCounter;
+using crimson::tests::RuntimeValues;
 using crimson::tests::TempFolder;
 
 namespace
@@ -102,7 +107,7 @@ namespace
 
 TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes right after the original", "[scene fragment]")
 {
-    const TypeRegistration* health = Runtime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
     REQUIRE(health);
 
     const Entity before = Level.CreateEntity("Before");
@@ -111,10 +116,10 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
     parent.AddComponent<LightComponent>(LightComponent{ .Intensity = 4.0f });
     parent.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
     parent.GetComponent<NameComponent>().Active = false;
-    parent.GetRegistry().emplace<UnknownComponents>(parent.GetHandle(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
+    parent.GetRegistry().emplace<UnknownComponents>(parent.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
 
     const Entity child = Level.CreateEntity("Child", parent);
-    health->Component->Add(child);
+    ComponentOf(*health)->Add(child);
     const Entity grandchild = Level.CreateEntity("Grandchild", child);
 
     const std::vector<Entity> selected{ parent };
@@ -131,10 +136,10 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
     CHECK(IdOf(Child(Level, copiedChild, 0)) != IdOf(grandchild));
 
     REQUIRE(Level.GetRoots().size() == 4);
-    CHECK(Level.GetRoots()[0] == before.GetHandle());
-    CHECK(Level.GetRoots()[1] == parent.GetHandle());
-    CHECK(Level.GetRoots()[2] == copy.GetHandle());
-    CHECK(Level.GetRoots()[3] == after.GetHandle());
+    CHECK(Level.GetRoots()[0] == before.GetRaw());
+    CHECK(Level.GetRoots()[1] == parent.GetRaw());
+    CHECK(Level.GetRoots()[2] == copy.GetRaw());
+    CHECK(Level.GetRoots()[3] == after.GetRaw());
 
     SECTION("Entities under another of them are copied with it, once")
     {
@@ -149,7 +154,7 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
         const std::vector<Entity> again = scene_fragments::Duplicate(Level, one, Assets, SceneID{});
 
         REQUIRE(again.size() == 1);
-        CHECK(again[0].GetComponent<RelationshipComponent>().Parent == parent.GetHandle());
+        CHECK(again[0].GetComponent<RelationshipComponent>().Parent == parent.GetRaw());
         CHECK(Level.GetSiblingIndex(again[0]) == Level.GetSiblingIndex(child) + 1);
     }
 }
@@ -184,16 +189,16 @@ TEST_CASE_METHOD(Fixture, "Duplicating an instance root gives another instance, 
 
 TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the references among the entities follow", "[scene fragment]")
 {
-    const TypeRegistration* follower = Runtime.Types().RegisterRuntimeComponent("follower", "Follower").Field("target", "Target", EntityID{}).Type();
+    const TypeInfo* follower = RegisterRuntimeComponent(Runtime.Types(), "follower", "Follower").Field("target", "Target", EntityID{}).Type();
     REQUIRE(follower);
 
     const Entity outside = Level.CreateEntity("Outside");
     const Entity parent = Level.CreateEntity("Parent");
     const Entity child = Level.CreateEntity("Child", parent);
-    follower->Component->Add(child);
-    follower->Component->Add(parent);
+    ComponentOf(*follower)->Add(child);
+    ComponentOf(*follower)->Add(parent);
 
-    const auto target = [&](Entity entity) -> EntityID& { return std::get<EntityID>(static_cast<RuntimeComponent*>(follower->Component->Get(entity))->Values[0]); };
+    const auto target = [&](Entity entity) -> EntityID& { return std::get<EntityID>(RuntimeValues(*follower, entity)[0]); };
     target(child) = IdOf(parent);
     target(parent) = IdOf(outside);
 
@@ -215,7 +220,7 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
 
         // The originals are as they were
         CHECK(target(child) == IdOf(parent));
-        CHECK(Level.GetRoots()[0] == copy.GetHandle());
+        CHECK(Level.GetRoots()[0] == copy.GetRaw());
     }
 
     SECTION("In a scene that doesn't have what they point at outside")
@@ -261,7 +266,7 @@ TEST_CASE_METHOD(Fixture, "Pasting puts the roots at the index, in order, and ke
     const std::vector<Entity> made = scene_fragments::Paste(text, Other, parent, 0, Assets, SceneID{});
 
     REQUIRE(made.size() == 2);
-    CHECK(ChildrenOf(parent) == std::vector{ made[0].GetHandle(), made[1].GetHandle(), existing.GetHandle() });
+    CHECK(ChildrenOf(parent) == std::vector{ made[0].GetRaw(), made[1].GetRaw(), existing.GetRaw() });
     CHECK(made[0].GetComponent<NameComponent>().Name == "First");
     CHECK(made[1].GetComponent<NameComponent>().Name == "Second");
 
@@ -338,8 +343,8 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
     const MeshID mesh = Assets.Database().Find<Mesh>("meshes/thing.obj");
     REQUIRE(mesh);
 
-    const TypeRegistration* light = Assets.Types().Find<LightComponent>();
-    const TypeRegistration* renderer = Assets.Types().Find<MeshRendererComponent>();
+    const TypeInfo* light = &TypeOf<LightComponent>();
+    const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
     REQUIRE(light);
     REQUIRE(renderer);
 
@@ -353,7 +358,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
     SECTION("Onto a component of the same type")
     {
         const std::string text = component_values::Write(*light, source, Assets.Context());
-        REQUIRE(component_values::TypeOf(text, Assets.Types()) == light);
+        REQUIRE(component_values::TypeOfText(text, Assets.Types()) == light);
 
         REQUIRE(component_values::Paste(text, target, Level, Assets));
         CHECK(target.GetComponent<LightComponent>() == source.GetComponent<LightComponent>());
@@ -385,7 +390,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
         source.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
         source.GetComponent<TransformComponent>().Scale = glm::vec3(2.0f);
 
-        const TypeRegistration* transform = Assets.Types().Find<TransformComponent>();
+        const TypeInfo* transform = &TypeOf<TransformComponent>();
         REQUIRE(transform);
         REQUIRE(component_values::Paste(component_values::Write(*transform, source, Assets.Context()), target, Level, Assets));
 
@@ -396,7 +401,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
 
 TEST_CASE_METHOD(Fixture, "Pasted values keep an entity reference only where that entity is", "[scene fragment]")
 {
-    const TypeRegistration* follower = Runtime.Types().RegisterRuntimeComponent("follower", "Follower")
+    const TypeInfo* follower = RegisterRuntimeComponent(Runtime.Types(), "follower", "Follower")
         .Field("speed", "Speed", 1.0f)
         .Field("target", "Target", EntityID{})
         .Type();
@@ -404,34 +409,34 @@ TEST_CASE_METHOD(Fixture, "Pasted values keep an entity reference only where tha
 
     const Entity leader = Level.CreateEntity("Leader");
     const Entity source = Level.CreateEntity("Source");
-    follower->Component->Add(source);
+    ComponentOf(*follower)->Add(source);
 
-    auto& values = static_cast<RuntimeComponent*>(follower->Component->Get(source))->Values;
+    auto& values = RuntimeValues(*follower, source);
     values[0] = 4.5f;
     values[1] = IdOf(leader);
 
     const std::string text = component_values::Write(*follower, source, Assets.Context());
 
-    const auto pasted = [&](Scene& scene) -> const RuntimeComponent&
+    const auto pasted = [&](Scene& scene) -> const std::vector<RuntimeValue>&
     {
         const Entity entity = scene.CreateEntity("Pasted");
         REQUIRE(component_values::Paste(text, entity, scene, Assets));
-        return *static_cast<RuntimeComponent*>(follower->Component->Get(entity));
+        return RuntimeValues(*follower, entity);
     };
 
-    const RuntimeComponent& here = pasted(Level);
-    CHECK(std::get<float>(here.Values[0]) == 4.5f);
-    CHECK(std::get<EntityID>(here.Values[1]) == IdOf(leader));
+    const std::vector<RuntimeValue>& here = pasted(Level);
+    CHECK(std::get<float>(here[0]) == 4.5f);
+    CHECK(std::get<EntityID>(here[1]) == IdOf(leader));
 
-    const RuntimeComponent& elsewhere = pasted(Other);
-    CHECK(std::get<float>(elsewhere.Values[0]) == 4.5f);
-    CHECK_FALSE(std::get<EntityID>(elsewhere.Values[1]));
+    const std::vector<RuntimeValue>& elsewhere = pasted(Other);
+    CHECK(std::get<float>(elsewhere[0]) == 4.5f);
+    CHECK_FALSE(std::get<EntityID>(elsewhere[1]));
 }
 
 TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from", "[scene fragment]")
 {
-    const TypeRegistration* light = Assets.Types().Find<LightComponent>();
-    const TypeRegistration* camera = Assets.Types().Find<CameraComponent>();
+    const TypeInfo* light = &TypeOf<LightComponent>();
+    const TypeInfo* camera = &TypeOf<CameraComponent>();
     REQUIRE(light);
     REQUIRE(camera);
 
@@ -440,15 +445,15 @@ TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from
 
     const std::string text = component_values::Write(*light, entity, Assets.Context());
 
-    CHECK(component_values::TypeOf(text, Assets.Types()) == light);
-    CHECK(component_values::TypeOf(text, Assets.Types()) != camera);
+    CHECK(component_values::TypeOfText(text, Assets.Types()) == light);
+    CHECK(component_values::TypeOfText(text, Assets.Types()) != camera);
 
     const LogCounter errors(LogLevel::Error, "");
-    CHECK_FALSE(component_values::TypeOf("", Assets.Types()));
-    CHECK_FALSE(component_values::TypeOf("some text", Assets.Types()));
-    CHECK_FALSE(component_values::TypeOf(scene_fragments::Write(Level, std::vector<Entity>{ entity }, Assets), Assets.Types()));
-    CHECK_FALSE(component_values::TypeOf(R"({ "crimson": "component", "type": "nope", "values": {} })", Assets.Types()));
-    CHECK_FALSE(component_values::TypeOf(R"({ "crimson": "component", "type": "mesh", "values": {} })", Assets.Types()));
+    CHECK_FALSE(component_values::TypeOfText("", Assets.Types()));
+    CHECK_FALSE(component_values::TypeOfText("some text", Assets.Types()));
+    CHECK_FALSE(component_values::TypeOfText(scene_fragments::Write(Level, std::vector<Entity>{ entity }, Assets), Assets.Types()));
+    CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "nope", "values": {} })", Assets.Types()));
+    CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "mesh", "values": {} })", Assets.Types()));
     CHECK_FALSE(component_values::Paste("some text", entity, Level, Assets));
 
     // An entity without that component has nothing to write

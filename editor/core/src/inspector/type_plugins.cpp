@@ -29,7 +29,7 @@ namespace crimson::editor
             shell::OpenInDefaultApp(file);
     }
 
-    const TypePlugin* TypePlugins::For(const TypeRegistration& type) const
+    const TypePlugin* TypePlugins::For(const TypeInfo& type) const
     {
         if (const auto cached = m_cache.find(&type); cached != m_cache.end())
             return cached->second;
@@ -41,7 +41,7 @@ namespace crimson::editor
         return plugin;
     }
 
-    std::vector<std::unique_ptr<InspectorAddon>> TypePlugins::MakeAddons(const TypeRegistration& type) const
+    std::vector<std::unique_ptr<InspectorAddon>> TypePlugins::MakeAddons(const TypeInfo& type) const
     {
         std::vector<std::unique_ptr<InspectorAddon>> addons;
 
@@ -59,7 +59,7 @@ namespace crimson::editor
 
     bool TypePlugins::HasOpen(const AssetInfo& asset, const TypeRegistry& types) const
     {
-        const TypeRegistration* type = types.Find(asset.Type);
+        const TypeInfo* type = types.Listed(asset.Type);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
         return plugin && plugin->HasOpen();
@@ -67,7 +67,7 @@ namespace crimson::editor
 
     bool TypePlugins::CanOpen(const AssetInfo& asset, EditorContext& editor) const
     {
-        const TypeRegistration* type = editor.Session.GetTypes().Find(asset.Type);
+        const TypeInfo* type = editor.Session.GetTypes().Listed(asset.Type);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
         return plugin && plugin->CanOpen(asset, editor);
@@ -75,7 +75,7 @@ namespace crimson::editor
 
     void TypePlugins::Open(const AssetInfo& asset, EditorContext& editor) const
     {
-        const TypeRegistration* type = editor.Session.GetTypes().Find(asset.Type);
+        const TypeInfo* type = editor.Session.GetTypes().Listed(asset.Type);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
         if (plugin && plugin->CanOpen(asset, editor))
@@ -84,15 +84,15 @@ namespace crimson::editor
 
     TextureHandle TypePlugins::Thumbnail(const AssetInfo& asset, EditorContext& editor) const
     {
-        const TypeRegistration* type = editor.Session.GetTypes().Find(asset.Type);
+        const TypeInfo* type = editor.Session.GetTypes().Listed(asset.Type);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
         return plugin ? plugin->Thumbnail(asset, editor) : TextureHandle{};
     }
 
-    bool TypePlugins::DropsInViewport(AssetType assetType, const TypeRegistry& types) const
+    bool TypePlugins::DropsInViewport(const TypeInfo& assetType, const TypeRegistry& types) const
     {
-        const TypeRegistration* type = types.Find(assetType);
+        const TypeInfo* type = types.Listed(&assetType);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
         return plugin && plugin->DropsInViewport();
@@ -100,7 +100,7 @@ namespace crimson::editor
 
     void TypePlugins::DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const
     {
-        const TypeRegistration* type = editor.Session.GetTypes().Find(asset.Type);
+        const TypeInfo* type = editor.Session.GetTypes().Listed(asset.Type);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
         if (plugin && plugin->DropsInViewport())

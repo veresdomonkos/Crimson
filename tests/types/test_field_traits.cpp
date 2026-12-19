@@ -9,15 +9,18 @@
 
 #include <nlohmann/json.hpp>
 
+#include <crimson/assets/asset_fields.hpp>
 #include <crimson/assets/asset_manager.hpp>
-#include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/texture.hpp>
-#include <crimson/types/field_builder.hpp>
-#include <crimson/renderer/light.hpp>
-#include <crimson/types/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/renderer/light.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/entity_fields.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/types/field_builder.hpp>
+#include <crimson/types/type_builder.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -63,38 +66,135 @@ namespace
         float Loose = 0.0f;
     };
 
-    std::vector<FieldInfo> SampleFields()
+    struct Remapping
     {
-        std::vector<FieldInfo> fields;
-        FieldBuilder<Sample> builder(fields);
+        SubAssetRemap<Material> Remap;
+        std::map<std::string, MaterialID> Plain;
+    };
 
-        builder.Field("flag", "Flag", &Sample::Flag)
-            .Field("count", "Count", &Sample::Count, { .Range = std::pair(0.0f, 9.0f), .Speed = 1.0f })
-            .Field("amount", "Amount", &Sample::Amount)
-            .Field("offset", "Offset", &Sample::Offset, { .Uniform = true })
-            .Field("title", "Title", &Sample::Title)
-            .Field("tint", "Tint", &Sample::Tint)
-            .Field("kind", "Kind", &Sample::Kind)
-            .Field("image", "Image", &Sample::Image, { .SpawnsFrom = true })
-            .Field("materials", "Materials", &Sample::Materials, { .Element = { .DropTarget = true }, .Entries = [](const Sample& sample, const AssetManager&)
+    // Nothing that a field can be of is described by it, so it can be told from the types that are
+    struct Stranger {};
+}
+
+namespace crimson
+{
+    template <>
+    struct TypeDescription<Sample>
+    {
+        static constexpr std::string_view kId = "test.sample";
+        static constexpr std::string_view kName = "Sample";
+
+        static void Describe(TypeBuilder<Sample>& type)
+        {
+            type.Field("flag", "Flag", &Sample::Flag)
+                .Field("count", "Count", &Sample::Count, { .Range = std::pair(0.0f, 9.0f), .Speed = 1.0f })
+                .Field("amount", "Amount", &Sample::Amount)
+                .Field("offset", "Offset", &Sample::Offset, { .Uniform = true })
+                .Field("title", "Title", &Sample::Title)
+                .Field("tint", "Tint", &Sample::Tint)
+                .Field("kind", "Kind", &Sample::Kind)
+                .Field("image", "Image", &Sample::Image, { .SpawnsFrom = true })
+                .Field("materials", "Materials", &Sample::Materials, { .Element = { .DropTarget = true }, .Entries = [](const Sample& sample, ConstAnyPtr)
+                {
+                    std::vector<ListEntry<MaterialID>> entries;
+                    for (size_t index = 0; index < sample.Materials.size() + 1; ++index)
+                        entries.push_back({ "Slot " + std::to_string(index), {} });
+                    return entries;
+                } })
+                .Field("textures", "Textures", &Sample::Textures)
+                .Field("values", "Values", &Sample::Values)
+                .Field("owner", "Owner", &Sample::Owner);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Links>
+    {
+        static constexpr std::string_view kId = "test.links";
+        static constexpr std::string_view kName = "Links";
+    };
+
+    template <>
+    struct TypeDescription<LinksWrapper>
+    {
+        static constexpr std::string_view kId = "test.links_wrapper";
+        static constexpr std::string_view kName = "Links wrapper";
+
+        static void Describe(TypeBuilder<LinksWrapper>& type)
+        {
+            type.In(&LinksWrapper::Inner, [](FieldBuilder<LinksWrapper, Links>& inner)
             {
-                std::vector<ListEntry<MaterialID>> entries;
-                for (size_t index = 0; index < sample.Materials.size() + 1; ++index)
-                    entries.push_back({ "Slot " + std::to_string(index), {} });
-                return entries;
-            } })
-            .Field("textures", "Textures", &Sample::Textures)
-            .Field("values", "Values", &Sample::Values)
-            .Field("owner", "Owner", &Sample::Owner);
+                inner.Field("target", "Target", &Links::Target)
+                    .Field("targets", "Targets", &Links::Targets)
+                    .Field("named", "Named", &Links::Named);
+            });
+        }
+    };
 
-        return fields;
-    }
+    template <>
+    struct TypeDescription<Wrapper>
+    {
+        static constexpr std::string_view kId = "test.wrapper";
+        static constexpr std::string_view kName = "Wrapper";
 
+        static void Describe(TypeBuilder<Wrapper>& type)
+        {
+            type.In(&Wrapper::Inner, [](FieldBuilder<Wrapper, Sample>& inner)
+            {
+                inner.Field("settings.image", "Image", &Sample::Image).Field("settings.count", "Count", &Sample::Count);
+            });
+            type.Field("loose", "Loose", &Wrapper::Loose);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Remapping>
+    {
+        static constexpr std::string_view kId = "test.remapping";
+        static constexpr std::string_view kName = "Remapping";
+
+        static void Describe(TypeBuilder<Remapping>& type)
+        {
+            type.Field("replaced", "Remap", &Remapping::Remap)
+                .Field("plain", "Plain", &Remapping::Plain);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Stranger>
+    {
+        static constexpr std::string_view kId = "test.stranger";
+        static constexpr std::string_view kName = "Stranger";
+    };
+}
+
+namespace
+{
     const FieldInfo& Find(const std::vector<FieldInfo>& fields, std::string_view key)
     {
         const auto found = std::ranges::find(fields, key, &FieldInfo::Key);
         REQUIRE(found != fields.end());
         return *found;
+    }
+
+    // Points the entity ids the fields hold at other entities, as a copy of entities does
+    bool Retarget(const std::vector<FieldInfo>& fields, MutAnyPtr target, const TypeRegistry& types, const EntityRetarget& retarget)
+    {
+        bool changed = false;
+
+        for (const FieldInfo& field : fields)
+        {
+            if (const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>(); facet && facet->RetargetEntities)
+                changed = facet->RetargetEntities(target, types, retarget) || changed;
+        }
+
+        return changed;
+    }
+
+    // What the widgets of the asset fields are, which a test sets one of
+    AssetFieldWidgets& AssetWidgets(FieldWidgets& widgets)
+    {
+        return widgets.Extensions.Add<AssetFieldWidgets>();
     }
 
     // Apart from the fixture, so the files are there before the asset manager looks
@@ -109,7 +209,7 @@ namespace
     {
         ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
-        std::vector<FieldInfo> Fields = SampleFields();
+        const std::vector<FieldInfo>& Fields = TypeOf<Sample>().Fields;
 
         [[nodiscard]] nlohmann::ordered_json Write(const Sample& sample) const
         {
@@ -131,7 +231,7 @@ namespace
         [[nodiscard]] FieldWidgets Widgets(const AssetManager& assets)
         {
             FieldWidgets widgets;
-            widgets.Assets = &assets;
+            widgets.Context = &assets;
 
             widgets.Checkbox = [this](std::string_view label, bool&, bool reset) { Seen.push_back("checkbox " + std::string(label) + " reset " + (reset ? "on" : "off")); return false; };
             widgets.Int = [this](std::string_view label, int32_t&, const NumberHints& hints, int32_t reset) { Seen.push_back("int " + std::string(label) + " speed " + std::to_string(static_cast<int>(hints.Speed)) + " max " + std::to_string(static_cast<int>(hints.Range->second)) + " reset " + std::to_string(reset)); return false; };
@@ -140,9 +240,9 @@ namespace
             widgets.Color = [this](std::string_view label, Color&, const Color&) { Seen.push_back("color " + std::string(label)); return false; };
             widgets.Text = [this](std::string_view label, std::string&, const std::string&) { Seen.push_back("text " + std::string(label)); return false; };
             widgets.Choice = [this](std::string_view label, size_t& index, std::span<const EnumName> names, size_t reset) { Seen.push_back("choice " + std::string(label) + " of " + std::to_string(names.size()) + " at " + std::to_string(index) + " reset " + std::to_string(reset)); return false; };
-            widgets.Asset = [this, &assets](std::string_view label, AssetID&, AssetType type, AssetID, AssetID, bool) { Seen.push_back("asset " + std::string(label) + " " + std::string(assets.Types().NameOf(type))); return false; };
+            AssetWidgets(widgets).Asset = [this](std::string_view label, AssetID&, const TypeInfo& type, AssetID, AssetID, bool) { Seen.push_back("asset " + std::string(label) + " " + type.Name); return false; };
             widgets.List = [this](std::string_view label, size_t count, const std::function<bool()>& entries) { Seen.push_back("list " + std::string(label) + " of " + std::to_string(count)); return entries(); };
-            widgets.Entity = [this](std::string_view label, EntityID&) { Seen.push_back("entity " + std::string(label)); return false; };
+            widgets.Extensions.Add<EntityFieldWidgets>().Entity = [this](std::string_view label, EntityID&) { Seen.push_back("entity " + std::string(label)); return false; };
             widgets.Entry = [this](size_t index, const std::function<bool()>& draw) { Entries.push_back(index); return draw(); };
             return widgets;
         }
@@ -296,16 +396,16 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
 
     std::vector<std::pair<std::string, std::string>> visits;
 
-    CHECK_FALSE(documents::WalkReferences(file, Fields, Assets.Context(), [&](nlohmann::ordered_json&, AssetType type, std::string_view place)
+    CHECK_FALSE(documents::WalkReferences(file, Fields, Assets.Context(), [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
     {
-        visits.emplace_back(std::string(Assets.Types().NameOf(type)), std::string(place));
+        visits.emplace_back(type.Name, std::string(place));
         return false;
     }));
 
     CHECK(visits == std::vector<std::pair<std::string, std::string>>{
         { "Texture", "" }, { "Material", "" }, { "Material", "" }, { "Texture", "ColorMap" }, { "Texture", "NormalMap" } });
 
-    CHECK(documents::WalkReferences(file, Fields, Assets.Context(), [](nlohmann::ordered_json&, AssetType, std::string_view) { return true; }));
+    CHECK(documents::WalkReferences(file, Fields, Assets.Context(), [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return true; }));
 }
 
 TEST_CASE("The walk goes into the fields of a member struct, and its keys can be nested", "[field traits]")
@@ -314,13 +414,7 @@ TEST_CASE("The walk goes into the fields of a member struct, and its keys can be
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    std::vector<FieldInfo> fields;
-    FieldBuilder<Wrapper> builder(fields);
-    builder.In(&Wrapper::Inner, [](FieldBuilder<Sample>& inner)
-    {
-        inner.Field("settings.image", "Image", &Sample::Image).Field("settings.count", "Count", &Sample::Count);
-    });
-    builder.Field("loose", "Loose", &Wrapper::Loose);
+    const std::vector<FieldInfo>& fields = TypeOf<Wrapper>().Fields;
 
     Wrapper wrapper;
     wrapper.Inner.Count = 3;
@@ -337,7 +431,7 @@ TEST_CASE("The walk goes into the fields of a member struct, and its keys can be
 
     nlohmann::ordered_json file = { { "settings", { { "image", "x.bmp" } } } };
     int visited = 0;
-    documents::WalkReferences(file, fields, assets.Context(), [&](nlohmann::ordered_json&, AssetType, std::string_view) { ++visited; return false; });
+    documents::WalkReferences(file, fields, assets.Context(), [&](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { ++visited; return false; });
     CHECK(visited == 1);
 }
 
@@ -347,14 +441,7 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
     const EntityID second = EntityID::Generate();
     const EntityID other = EntityID::Generate();
 
-    std::vector<FieldInfo> fields;
-    FieldBuilder<LinksWrapper> builder(fields);
-    builder.In(&LinksWrapper::Inner, [](FieldBuilder<Links>& inner)
-    {
-        inner.Field("target", "Target", &Links::Target)
-            .Field("targets", "Targets", &Links::Targets)
-            .Field("named", "Named", &Links::Named);
-    });
+    const std::vector<FieldInfo>& fields = TypeOf<LinksWrapper>().Fields;
 
     LinksWrapper wrapper;
     wrapper.Inner.Target = first;
@@ -363,11 +450,7 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
 
     const EntityRetarget swap = [&](EntityID id) { return id == first ? second : id; };
 
-    bool changed = false;
-    for (const FieldInfo& field : fields)
-        changed = field.RetargetEntities(&wrapper, Assets.Types(), swap) || changed;
-
-    CHECK(changed);
+    CHECK(Retarget(fields, &wrapper, Assets.Types(), swap));
     CHECK(wrapper.Inner.Target == second);
     CHECK(wrapper.Inner.Targets == std::vector<EntityID>{ second, EntityID{}, other });
     CHECK(wrapper.Inner.Named.at("a") == second);
@@ -378,18 +461,13 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
         int asked = 0;
         const EntityRetarget count = [&](EntityID id) { ++asked; return id; };
 
-        bool again = false;
-        for (const FieldInfo& field : fields)
-            again = field.RetargetEntities(&wrapper, Assets.Types(), count) || again;
-
-        CHECK_FALSE(again);
+        CHECK_FALSE(Retarget(fields, &wrapper, Assets.Types(), count));
         CHECK(asked == 5);
     }
 
     SECTION("An unset id given back clears the reference")
     {
-        for (const FieldInfo& field : fields)
-            field.RetargetEntities(&wrapper, Assets.Types(), [](EntityID) { return EntityID{}; });
+        Retarget(fields, &wrapper, Assets.Types(), [](EntityID) { return EntityID{}; });
 
         CHECK_FALSE(wrapper.Inner.Target);
         CHECK(wrapper.Inner.Targets == std::vector<EntityID>(3));
@@ -403,16 +481,16 @@ TEST_CASE_METHOD(Fixture, "Only a field of entity ids retargets, and it says so"
 
     for (const FieldInfo& field : Fields)
     {
-        if (field.Key != "owner")
-            CHECK_FALSE(field.RetargetEntities(&sample, Assets.Types(), [](EntityID) { return EntityID::Generate(); }));
+        const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>();
+        CHECK((facet != nullptr) == (field.Key == "owner"));
     }
 
-    CHECK(Find(Fields, "owner").RetargetEntities(&sample, Assets.Types(), [](EntityID) { return EntityID::Generate(); }));
+    CHECK(Retarget(Fields, &sample, Assets.Types(), [](EntityID) { return EntityID::Generate(); }));
 }
 
 TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a component registered at runtime", "[field traits]")
 {
-    const TypeRegistration* follower = Runtime.Types().RegisterRuntimeComponent("follower", "Follower")
+    const TypeInfo* follower = RegisterRuntimeComponent(Runtime.Types(), "follower", "Follower")
         .Field("speed", "Speed", 1.0f)
         .Field("target", "Target", EntityID{})
         .Type();
@@ -420,36 +498,99 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a componen
 
     SceneEntities entities;
     const Entity entity = entities.Create("Entity", EntityID::Generate(), Entity{});
-    follower->Component->Add(entity);
+    const ComponentFacet& facet = *ComponentOf(*follower);
+    facet.Add(entity);
 
     const EntityID before = EntityID::Generate();
     const EntityID after = EntityID::Generate();
-    static_cast<RuntimeComponent*>(follower->Component->Get(entity))->Values[1] = before;
+
+    facet.Patch(entity, [&](MutAnyPtr component)
+    {
+        // Pointers to it say the script's type, which isn't RuntimeComponent's
+        CHECK(component.Type() == follower);
+
+        static_cast<RuntimeComponent*>(detail::ErasedAccess::Data(component, *follower))->Values[1] = before;
+        return true;
+    });
 
     bool changed = false;
-    for (const FieldInfo& field : follower->Fields)
-        changed = field.RetargetEntities(follower->Component->Get(entity), Assets.Types(), [&](EntityID) { return after; }) || changed;
+    facet.Patch(entity, [&](MutAnyPtr component)
+    {
+        changed = Retarget(follower->Fields, component, Assets.Types(), [&](EntityID) { return after; });
+        return changed;
+    });
 
     CHECK(changed);
-    CHECK(std::get<EntityID>(static_cast<RuntimeComponent*>(follower->Component->Get(entity))->Values[1]) == after);
+    CHECK(std::get<EntityID>(static_cast<const RuntimeComponent*>(detail::ErasedAccess::Data(facet.Find(entities.GetRegistry(), entity.GetRaw()), *follower))->Values[1]) == after);
 }
 
-TEST_CASE_METHOD(Fixture, "Only component fields compare, and only asset fields can be dropped on", "[field traits]")
+TEST_CASE_METHOD(Fixture, "Every field compares by its member, and only asset fields can be dropped on", "[field traits]")
 {
     for (const FieldInfo& field : Fields)
-        CHECK_FALSE(field.Equal);
+        CHECK(field.Equal);
 
-    REQUIRE(Find(Fields, "image").Drop);
-    CHECK(Find(Fields, "image").Drop->SpawnsFrom);
-    CHECK(Find(Fields, "image").Drop->Type.Is<Texture>());
+    Sample a;
+    Sample b;
+    b.Count = 3;
 
-    REQUIRE(Find(Fields, "materials").Drop);
-    CHECK(Find(Fields, "materials").Drop->DropTarget);
-    CHECK(Find(Fields, "materials").Drop->Type.Is<Material>());
+    CHECK(Find(Fields, "count").Equal(&a, &a));
+    CHECK_FALSE(Find(Fields, "count").Equal(&a, &b));
+    CHECK(Find(Fields, "title").Equal(&a, &b));
 
-    CHECK_FALSE(Find(Fields, "amount").Drop);
-    CHECK_FALSE(Find(Fields, "kind").Drop);
-    CHECK_FALSE(Find(Fields, "textures").Drop);
+    const AssetDrop* image = DropOf(Find(Fields, "image"));
+    REQUIRE(image);
+    CHECK(image->SpawnsFrom);
+    CHECK(image->Type == &TypeOf<Texture>());
+
+    const AssetDrop* materials = DropOf(Find(Fields, "materials"));
+    REQUIRE(materials);
+    CHECK(materials->DropTarget);
+    CHECK(materials->Type == &TypeOf<Material>());
+
+    CHECK_FALSE(DropOf(Find(Fields, "amount")));
+    CHECK_FALSE(DropOf(Find(Fields, "kind")));
+
+    // A map of assets has references, but no first one to set
+    CHECK_FALSE(DropOf(Find(Fields, "textures")));
+    CHECK(Find(Fields, "textures").Facets.Find<AssetFieldFacet>());
+}
+
+TEST_CASE_METHOD(Fixture, "A field only works on the type that owns it, and logs for another", "[field traits]")
+{
+    const FieldInfo& count = Find(Fields, "count");
+    CHECK(count.Owner == &TypeOf<Sample>());
+
+    const LogCounter errors(LogLevel::Error, "is needed");
+
+    Stranger stranger;
+    Sample sample;
+    const DocumentContext context = Assets.Context();
+
+    CHECK_FALSE(count.Write(&stranger, &context));
+    CHECK_FALSE(count.Read(nlohmann::ordered_json(5), &stranger, FieldReadContext{ &context, "test", "count" }));
+    CHECK_FALSE(count.Equal(&sample, &stranger));
+    CHECK(errors.Count() == 3);
+
+    // A pointer of no type is no sample either
+    CHECK_FALSE(count.Write(ConstAnyPtr(), &context));
+    CHECK(errors.Count() == 4);
+}
+
+TEST_CASE("Fields declared in a member struct are the outer type's, and reach through it", "[field traits]")
+{
+    const TypeInfo& type = TypeOf<Wrapper>();
+    REQUIRE(type.Fields.size() == 3);
+
+    // Every one is a field of the wrapper, whichever struct its member is in
+    for (const FieldInfo& field : type.Fields)
+        CHECK(field.Owner == &type);
+
+    Wrapper wrapper;
+    wrapper.Inner.Count = 5;
+
+    Wrapper other;
+    CHECK_FALSE(type.Fields[1].Equal(&wrapper, &other));
+    CHECK(type.Fields[0].Equal(&wrapper, &other));
 }
 
 TEST_CASE_METHOD(Fixture, "A list's entries size the list in what it drops on", "[field traits]")
@@ -458,7 +599,7 @@ TEST_CASE_METHOD(Fixture, "A list's entries size the list in what it drops on", 
     const MaterialID material = Assets.Database().Find<Material>("engine/materials/M_Default.mat");
 
     // One more than it holds, as the entries say
-    REQUIRE(Find(Fields, "materials").Drop->Assign(&sample, material, Assets));
+    REQUIRE(DropOf(Find(Fields, "materials"))->Assign(&sample, material, Assets));
     CHECK(sample.Materials == std::vector{ material });
 }
 
@@ -521,7 +662,7 @@ TEST_CASE_METHOD(Fixture, "A list is sized to its entries only when something in
     CHECK_FALSE(Find(Fields, "materials").Draw(&sample, widgets));
     CHECK(sample.Materials.empty());
 
-    widgets.Asset = [&](std::string_view, AssetID& id, AssetType, AssetID, AssetID, bool)
+    AssetWidgets(widgets).Asset = [&](std::string_view, AssetID& id, const TypeInfo&, AssetID, AssetID, bool)
     {
         id = material;
         return true;
@@ -531,21 +672,9 @@ TEST_CASE_METHOD(Fixture, "A list is sized to its entries only when something in
     CHECK(sample.Materials == std::vector{ material });
 }
 
-namespace
-{
-    struct Remapping
-    {
-        SubAssetRemap<Material> Remap;
-        std::map<std::string, MaterialID> Plain;
-    };
-}
-
 TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references, with null for none, and visits them", "[field traits]")
 {
-    std::vector<FieldInfo> fields;
-    FieldBuilder<Remapping>(fields)
-        .Field("replaced", "Remap", &Remapping::Remap)
-        .Field("plain", "Plain", &Remapping::Plain);
+    const std::vector<FieldInfo>& fields = TypeOf<Remapping>().Fields;
 
     const MaterialID material = Assets.Database().Find<Material>("engine/materials/M_Default.mat");
 
@@ -561,7 +690,10 @@ TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references,
     CHECK(read.Remap == remapping.Remap);
 
     std::vector<AssetID> visited;
-    Find(fields, "replaced").ForEachReference(&remapping, Assets.Context(), [&](AssetID id) { visited.push_back(id); });
+    const DocumentContext context = Assets.Context();
+    const AssetFieldFacet* references = Find(fields, "replaced").Facets.Find<AssetFieldFacet>();
+    REQUIRE(references);
+    references->ForEachReference(&remapping, &context, [&](AssetID id) { visited.push_back(id); });
     CHECK(visited == std::vector{ AssetID(material) });
 
     SECTION("None is an entry that is null, and no entry stays missing")
@@ -581,7 +713,7 @@ TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references,
         CHECK_FALSE(again.Remap.Assets.contains("glass"));
 
         visited.clear();
-        Find(fields, "replaced").ForEachReference(&remapping, Assets.Context(), [&](AssetID id) { visited.push_back(id); });
+        references->ForEachReference(&remapping, &context, [&](AssetID id) { visited.push_back(id); });
         CHECK(visited == std::vector{ AssetID(material) });
     }
 }
@@ -597,7 +729,7 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     const AssetManager& assets = runtime.Assets();
     const AssetID mesh = assets.Database().FindId("model.obj");
     const MaterialID own = assets.Database().Find<Material>("own.mat");
-    const FieldInfo& field = Find(runtime.Types().Find<ObjImporter>()->Fields, "materials");
+    const FieldInfo& field = Find(TypeOf<ObjImporter>().Fields, "materials");
 
     ObjImporter settings;
     Calls calls;
@@ -607,14 +739,14 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     CHECK_FALSE(field.Draw(&settings, widgets));
     CHECK(calls.Seen.empty());
 
-    widgets.Owner = mesh;
+    AssetWidgets(widgets).Owner = mesh;
     CHECK_FALSE(field.Draw(&settings, widgets));
     CHECK(calls.Seen == std::vector<std::string>{ "list Materials of 2", "asset stone Material", "asset wood Material" });
 
     SECTION("A row with no entry shows the output's own sub-asset, and an empty one is none")
     {
         std::vector<std::pair<AssetID, AssetID>> shown; // what each row starts with, and what it resets to
-        widgets.Asset = [&](std::string_view, AssetID& id, AssetType, AssetID empty, AssetID reset, bool)
+        AssetWidgets(widgets).Asset = [&](std::string_view, AssetID& id, const TypeInfo&, AssetID empty, AssetID reset, bool)
         {
             shown.emplace_back(id, reset);
             CHECK_FALSE(empty);
@@ -631,7 +763,7 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
 
     SECTION("Picking none stores an empty entry")
     {
-        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID, bool)
+        AssetWidgets(widgets).Asset = [&](std::string_view label, AssetID& id, const TypeInfo&, AssetID, AssetID, bool)
         {
             if (label == "wood")
                 id = {};
@@ -647,7 +779,7 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     {
         settings.Materials.Assets = { { "wood", {} }, { "stone", own } };
 
-        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID reset, bool)
+        AssetWidgets(widgets).Asset = [&](std::string_view label, AssetID& id, const TypeInfo&, AssetID, AssetID reset, bool)
         {
             if (label == "wood")
                 id = reset;
@@ -661,7 +793,7 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
 
     SECTION("Picking another material sets the row")
     {
-        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID, bool)
+        AssetWidgets(widgets).Asset = [&](std::string_view label, AssetID& id, const TypeInfo&, AssetID, AssetID, bool)
         {
             if (label == "wood")
                 id = own;
@@ -677,7 +809,7 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     {
         settings.Materials.Assets = { { "wood", own } };
 
-        widgets.Asset = [&](std::string_view label, AssetID& id, AssetType, AssetID, AssetID, bool)
+        AssetWidgets(widgets).Asset = [&](std::string_view label, AssetID& id, const TypeInfo&, AssetID, AssetID, bool)
         {
             if (label == "wood")
                 id = AssetID::FromName(mesh, "wood");

@@ -1,29 +1,32 @@
 #pragma once
+#include <functional>
 #include <unordered_map>
 #include <utility>
 
-#include <entt/core/any.hpp>
-
 #include "crimson/assets/asset_id.hpp"
+#include "crimson/core/log.hpp"
+#include "crimson/types/any_value.hpp"
 
 namespace crimson
 {
     // The assets of one type, found by id. The manager keeps one for each type that is registered, made by the type's own
-    // registration, so a type that is only data, like a script's, can keep them its own way. Only here is a type erased.
+    // facet, so a type that is only data, like a script's, can keep them its own way. Only here is a type erased.
     class IAssetStore
     {
     public:
         virtual ~IAssetStore() = default;
 
-        [[nodiscard]] virtual AssetType Type() const = 0;
+        [[nodiscard]] virtual const TypeInfo& Type() const = 0;
         [[nodiscard]] virtual bool Contains(AssetID id) const = 0;
 
-        // A reference to the asset, which is empty if there is none
-        [[nodiscard]] virtual entt::any Find(AssetID id) = 0;
-        [[nodiscard]] virtual entt::any Find(AssetID id) const = 0;
+        // The asset, which is empty if there is none
+        [[nodiscard]] virtual ConstAnyPtr Find(AssetID id) const = 0;
 
-        // Takes the value, which is false and nothing taken if it is of another type
-        virtual bool Insert(AssetID id, entt::any&& value) = 0;
+        // Changes the asset through a pointer that lasts for the call, if there is one
+        virtual void Patch(AssetID id, const std::function<void(MutAnyPtr asset)>& change) = 0;
+
+        // Takes the value, which is logged and refused, with nothing taken, if it is of another type
+        virtual bool Insert(AssetID id, AnyValue&& value) = 0;
         virtual bool Erase(AssetID id) = 0;
     };
 
@@ -32,26 +35,25 @@ namespace crimson
     class AssetStore final : public IAssetStore
     {
     public:
-        [[nodiscard]] AssetType Type() const override { return AssetType::Of<T>(); }
+        [[nodiscard]] const TypeInfo& Type() const override { return TypeOf<T>(); }
         [[nodiscard]] bool Contains(AssetID id) const override { return m_assets.contains(id); }
 
-        [[nodiscard]] entt::any Find(AssetID id) override
+        [[nodiscard]] ConstAnyPtr Find(AssetID id) const override { return Get(id); }
+
+        void Patch(AssetID id, const std::function<void(MutAnyPtr asset)>& change) override
         {
-            T* asset = Get(id);
-            return asset ? entt::forward_as_any(*asset) : entt::any{};
+            if (T* asset = Get(id))
+                change(asset);
         }
 
-        [[nodiscard]] entt::any Find(AssetID id) const override
+        bool Insert(AssetID id, AnyValue&& value) override
         {
-            const T* asset = Get(id);
-            return asset ? entt::forward_as_any(*asset) : entt::any{};
-        }
-
-        bool Insert(AssetID id, entt::any&& value) override
-        {
-            T* typed = entt::any_cast<T>(&value);
+            T* typed = value.TryAs<T>();
             if (!typed)
+            {
+                LOG_ERROR("[Assets] A {} can't be put in the assets of type {}", value.Type() ? value.Type()->Name : "value with no type", TypeOf<T>().Name);
                 return false;
+            }
 
             Set(id, std::move(*typed));
             return true;

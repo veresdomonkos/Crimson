@@ -33,6 +33,7 @@ set(EDITOR_UI_SOURCES
     src/imgui_platform.hpp
     src/imgui_renderer.cpp
     src/imgui_renderer.hpp
+    src/imgui_textures.hpp
     src/input.cpp
     src/layout.cpp
     src/linear_color.cpp

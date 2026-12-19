@@ -32,11 +32,9 @@ namespace crimson::tests
     template <typename I>
     bool SaveImportSettings(AssetManager& assets, AssetID id, I settings)
     {
-        const MutableStoredRef stored = assets.EditStored(id);
-        if (!stored)
+        if (!assets.PatchStored(id, [&](MutAnyPtr stored) { stored.As<I>() = std::move(settings); }))
             return false;
 
-        *static_cast<I*>(stored.Object) = std::move(settings);
         return assets.Save(id);
     }
 }

@@ -60,7 +60,7 @@ namespace crimson
         {
             if (!Contains(handle)) return;
 
-            const std::uint32_t id = handle.GetId();
+            const std::uint32_t id = handle.GetIndex();
             auto& slot = m_slots[id];
             slot.Value.reset();
             slot.Occupied = false;
@@ -76,7 +76,7 @@ namespace crimson
 
         bool Contains(const Handle& handle) const
         {
-            const std::uint32_t id = handle.GetId();
+            const std::uint32_t id = handle.GetIndex();
             if (id >= m_slots.size()) return false;
 
             const auto& slot = m_slots[id];
@@ -86,23 +86,23 @@ namespace crimson
         T& Get(const Handle& handle)
         {
             assert(Contains(handle));
-            return *(m_slots[handle.GetId()].Value);
+            return *(m_slots[handle.GetIndex()].Value);
         }
 
         const T& Get(const Handle& handle) const
         {
             assert(Contains(handle));
-            return *(m_slots[handle.GetId()].Value);
+            return *(m_slots[handle.GetIndex()].Value);
         }
 
         T* Find(const Handle& handle)
         {
-            return Contains(handle) ? &*(m_slots[handle.GetId()].Value) : nullptr;
+            return Contains(handle) ? &*(m_slots[handle.GetIndex()].Value) : nullptr;
         }
 
         const T* Find(const Handle& handle) const
         {
-            return Contains(handle) ? &*(m_slots[handle.GetId()].Value) : nullptr;
+            return Contains(handle) ? &*(m_slots[handle.GetIndex()].Value) : nullptr;
         }
 
         void Clear()

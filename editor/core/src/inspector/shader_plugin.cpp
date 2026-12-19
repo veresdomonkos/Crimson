@@ -72,7 +72,7 @@ namespace crimson::editor
         class ShaderPlugin final : public TypePlugin
         {
         public:
-            bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Shader>(); }
+            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Shader>(); }
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<ShaderAddon>(); }
 
             bool HasOpen() const override { return true; }

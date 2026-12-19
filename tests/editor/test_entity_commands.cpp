@@ -359,7 +359,7 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
         CHECK_FALSE(entity_commands::Reorder(Session, floor, inner, RowZone::Into, false));
         CHECK_FALSE(entity_commands::Reorder(Session, floor, inner, RowZone::Before, false));
         CHECK(NameAt(0) == "Floor");
-        CHECK(inner.GetComponent<RelationshipComponent>().Parent == floor.GetHandle());
+        CHECK(inner.GetComponent<RelationshipComponent>().Parent == floor.GetRaw());
     }
 
     SECTION("Not into an instance, nor from inside one, but beside an instance root")

@@ -17,7 +17,7 @@ namespace crimson
         m_registry.emplace<TransformComponent>(handle);
         m_registry.emplace<RelationshipComponent>(handle);
 
-        Attach(handle, parent ? parent.GetHandle() : entt::null);
+        Attach(handle, parent ? parent.GetRaw() : entt::null);
         return { handle, this };
     }
 
@@ -31,8 +31,8 @@ namespace crimson
         for (const entt::entity child : children)
             Destroy({ child, this });
 
-        Detach(entity.GetHandle());
-        m_registry.destroy(entity.GetHandle());
+        Detach(entity.GetRaw());
+        m_registry.destroy(entity.GetRaw());
     }
 
     void SceneEntities::Clear()
@@ -44,14 +44,14 @@ namespace crimson
     bool SceneEntities::SetParent(Entity entity, Entity parent)
     {
         // A stale handle must not reach the registry, where it would act on whatever entity now holds its slot
-        if (!entity || (parent.GetHandle() != entt::null && !parent))
+        if (!entity || (parent.GetRaw() != entt::null && !parent))
             return false;
 
-        const entt::entity newParent = parent ? parent.GetHandle() : entt::null;
+        const entt::entity newParent = parent ? parent.GetRaw() : entt::null;
 
         for (entt::entity ancestor = newParent; ancestor != entt::null; ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
         {
-            if (ancestor == entity.GetHandle())
+            if (ancestor == entity.GetRaw())
                 return false;
         }
 
@@ -61,8 +61,8 @@ namespace crimson
         const glm::mat4 world = ComputeWorldMatrix(entity);
         const glm::mat4 parentWorld = ComputeWorldMatrix(parent);
 
-        Detach(entity.GetHandle());
-        Attach(entity.GetHandle(), newParent);
+        Detach(entity.GetRaw());
+        Attach(entity.GetRaw(), newParent);
 
         entity.GetComponent<TransformComponent>().SetFromMatrix(glm::inverse(parentWorld) * world);
         return true;
@@ -110,16 +110,16 @@ namespace crimson
 
     void SceneEntities::SetSiblingIndex(Entity entity, size_t index)
     {
-        std::vector<entt::entity>& siblings = SiblingsOf(entity.GetHandle());
+        std::vector<entt::entity>& siblings = SiblingsOf(entity.GetRaw());
 
-        std::erase(siblings, entity.GetHandle());
-        siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(std::min(index, siblings.size())), entity.GetHandle());
+        std::erase(siblings, entity.GetRaw());
+        siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(std::min(index, siblings.size())), entity.GetRaw());
     }
 
     size_t SceneEntities::GetSiblingIndex(Entity entity)
     {
-        const std::vector<entt::entity>& siblings = SiblingsOf(entity.GetHandle());
-        return static_cast<size_t>(std::ranges::find(siblings, entity.GetHandle()) - siblings.begin());
+        const std::vector<entt::entity>& siblings = SiblingsOf(entity.GetRaw());
+        return static_cast<size_t>(std::ranges::find(siblings, entity.GetRaw()) - siblings.begin());
     }
 
     std::vector<entt::entity>& SceneEntities::SiblingsOf(entt::entity handle)

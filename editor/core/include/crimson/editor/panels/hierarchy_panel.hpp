@@ -4,6 +4,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include <crimson/scene/component_builder.hpp>
+
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/panel.hpp"
@@ -23,7 +25,7 @@ namespace crimson::editor
         {
             std::string Menu; // empty for Create Empty
             std::string Name;
-            const TypeRegistration* Type = nullptr;
+            const TypeInfo* Type = nullptr;
             const ComponentPreset* Preset = nullptr;
         };
 

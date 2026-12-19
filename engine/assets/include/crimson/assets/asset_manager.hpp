@@ -14,16 +14,16 @@
 #include <utility>
 #include <vector>
 
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_database.hpp"
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/assets/asset_references.hpp"
 #include "crimson/assets/asset_store.hpp"
+#include "crimson/assets/import_cache.hpp"
 #include "crimson/assets/material.hpp"
 #include "crimson/assets/mesh.hpp"
-#include "crimson/scene/scene_asset.hpp"
 #include "crimson/assets/shader.hpp"
 #include "crimson/assets/texture.hpp"
-#include "crimson/types/field_builder.hpp"
-#include "crimson/assets/import_cache.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
 
@@ -36,23 +36,6 @@ namespace crimson
         std::vector<TypedAssetID<T>> Added;   // imported for the first time
         std::vector<TypedAssetID<T>> Changed; // imported again, or edited
         std::vector<TypedAssetID<T>> Removed; // gone, so Find gives nothing for them
-    };
-
-    // What is saved for an asset, and the type that says what is in it
-    struct StoredRef
-    {
-        const TypeRegistration* Type = nullptr;
-        const void* Object = nullptr;
-
-        explicit operator bool() const { return Object != nullptr; }
-    };
-
-    struct MutableStoredRef
-    {
-        const TypeRegistration* Type = nullptr;
-        void* Object = nullptr;
-
-        explicit operator bool() const { return Object != nullptr; }
     };
 
     // Imports the assets that are used into plain data in memory, and keeps it: what exists and where is the database's
@@ -87,7 +70,7 @@ namespace crimson
         // What importing the project's files makes is kept in cacheFolder, or only in memory if it is empty, and what it holds
         // that no stamp uses and nothing has hit for a month is deleted when the project is opened. The engine's own assets
         // have their own, ImportCache::Engine().
-        // The types are looked up in the registry whenever they are needed, so a type registered or taken back later is known
+        // The types are looked up in the registry whenever they are needed, so a type registered, retired or revived later is known
         // from the next call that SyncTypes is part of. Nothing is loaded by the time this returns, and only the sources
         // that are new or changed since their last import are imported, for their outputs.
         // engineResources are the engine's own files (AssetDatabase::AddEngineResources), which must outlive the manager.
@@ -104,7 +87,10 @@ namespace crimson
 
         [[nodiscard]] DocumentContext Context() const { return { m_database, m_types }; }
 
-        // The id with its type, or an empty one if there is no such asset or it is of another type
+        // The id with its type, as the database has them (AssetDatabase::TryAs and As)
+        template <typename T>
+        [[nodiscard]] std::optional<TypedAssetID<T>> TryAs(AssetID id) const { return m_database.TryAs<T>(id); }
+
         template <typename T>
         [[nodiscard]] TypedAssetID<T> As(AssetID id) const { return m_database.As<T>(id); }
 
@@ -141,7 +127,7 @@ namespace crimson
             assert(asset && "The asset isn't imported");
 
             m_unsaved.insert(id);
-            NoteEdited(AssetType::Of<T>(), id);
+            NoteEdited(TypeOf<T>(), id);
             return *asset;
         }
 
@@ -157,7 +143,7 @@ namespace crimson
         // Goes back to what the file says, which is Reimport
         bool Revert(AssetID id) { return Reimport(id); }
 
-        // Writes what is stored (StoredObject) to its file, or to its meta for an imported one, which is imported again, as
+        // Writes what is stored (FindStored) to its file, or to its meta for an imported one, which is imported again, as
         // what it imported as depends on its settings. Engine assets and sub-assets can't be saved.
         bool Save(AssetID id);
         bool SaveAll();
@@ -176,11 +162,12 @@ namespace crimson
         // What Save writes, and the type whose fields it is written by: the asset itself for a data asset, and for an
         // imported one the settings it was imported with, with its importer. Nothing for one that isn't imported. A
         // sub-asset's is the asset, which can be looked at.
-        [[nodiscard]] StoredRef StoredObject(AssetID id) const;
+        [[nodiscard]] ConstAnyPtr FindStored(AssetID id) const;
 
-        // The same to change, which marks it unsaved. A data asset is marked changed too, while settings change nothing until
-        // they are applied by saving. Nothing for an engine asset and a sub-asset.
-        [[nodiscard]] MutableStoredRef EditStored(AssetID id);
+        // Changes the same, through a pointer that lasts for the call, which marks it unsaved. A data asset is marked changed
+        // too, while settings change nothing until they are applied by saving. Nothing for an engine asset and a sub-asset.
+        // Returns whether there was something to change.
+        bool PatchStored(AssetID id, const std::function<void(MutAnyPtr stored)>& change);
 
         // The settings the source was imported with, which are null for a source that isn't imported
         template <typename I>
@@ -216,14 +203,14 @@ namespace crimson
 
         // Makes a source file of an imported type, with its text, such as a new shader
         template <typename T>
-        TypedAssetID<T> CreateFile(std::string_view path, std::string_view text) { return m_database.As<T>(CreateAsset(path, AssetType::Of<T>(), text)); }
+        TypedAssetID<T> CreateFile(std::string_view path, std::string_view text) { return m_database.As<T>(CreateAsset(path, TypeOf<T>(), text)); }
 
         // Makes a new file of a type that says what one starts as: a data asset, or one whose importer does. Logs if it
         // can't be made.
-        AssetID CreateNew(AssetType type, std::string_view path);
+        AssetID CreateNew(const TypeInfo& type, std::string_view path);
 
         // The types CreateNew can make, in the order they were registered
-        [[nodiscard]] std::vector<AssetType> CreatableTypes() const;
+        [[nodiscard]] std::vector<const TypeInfo*> CreatableTypes() const;
 
         // Copies the sub-asset to a file of its own, which is an asset like any other, and which its source's import settings
         // hand out in its place from now on. The sub-asset stays as it is, and so does every reference to it. Only for a type
@@ -235,9 +222,9 @@ namespace crimson
         // id for each that couldn't be, which is logged and doesn't stop the rest.
         std::vector<AssetID> Extract(std::span<const SubAssetExtraction> extractions);
 
-        // Takes in the types that were registered or taken back since it last did, which every call that loads, looks at the
+        // Takes in the types that were registered, retired or revived since it last did, which every call that loads, looks at the
         // folder or imports does first. A file that waited for an importer of its extension is an asset now, and what a type that
-        // was taken back made is dropped, with its files waiting again. Returns the assets that appeared.
+        // was retired made is dropped, with its files waiting again. Returns the assets that appeared.
         std::vector<AssetID> SyncTypes();
 
         // Looks at the folder again: new files appear, files moved along with their meta keep their id, and the assets whose
@@ -273,20 +260,20 @@ namespace crimson
         template <typename T>
         [[nodiscard]] AssetStore<T>& StoreOf() const
         {
-            IAssetStore* store = StoreFor(AssetType::Of<T>());
+            IAssetStore* store = StoreFor(TypeOf<T>());
             assert(store && "The type isn't registered");
             return static_cast<AssetStore<T>&>(*store);
         }
 
-        [[nodiscard]] IAssetStore* StoreFor(AssetType type) const;
+        [[nodiscard]] IAssetStore* StoreFor(const TypeInfo& type) const;
 
-        // The registration of a type that is saved whole, which asserts that it is
+        // The type that is saved whole, which asserts that it is
         template <typename T>
-        [[nodiscard]] const TypeRegistration& DataType() const
+        [[nodiscard]] const TypeInfo& DataType() const
         {
-            const TypeRegistration* type = m_types.Find<T>();
-            assert(type && type->Asset && type->Asset->IsData() && "The type isn't saved whole");
-            return *type;
+            const TypeInfo& type = TypeOf<T>();
+            assert(m_types.Contains(type) && AssetOf(type) && AssetOf(type)->IsData() && "The type isn't saved whole");
+            return type;
         }
 
         // Imports the asset, or the source of a sub-asset, from its file and settings. Keeps the old one if it doesn't
@@ -316,7 +303,7 @@ namespace crimson
         [[nodiscard]] std::optional<nlohmann::ordered_json> ReadStored(AssetID id) const;
         bool WriteStored(AssetID id, const nlohmann::ordered_json& stored);
 
-        AssetID CreateAsset(std::string_view path, AssetType type, std::string_view text);
+        AssetID CreateAsset(std::string_view path, const TypeInfo& type, std::string_view text);
 
         void UpdateReferencesTo(const std::unordered_map<std::string, AssetID>& moved); // old path to id
 
@@ -330,10 +317,10 @@ namespace crimson
         // Points the record of an asset at its file, after it moved
         void RetargetRecord(AssetID id);
 
-        void NoteImported(AssetType type, AssetID id, bool existed);
-        void NoteEdited(AssetType type, AssetID id);
-        void NoteRemoved(AssetType type, AssetID id);
-        [[nodiscard]] ChangeSet TakeChangeSet(AssetType type);
+        void NoteImported(const TypeInfo& type, AssetID id, bool existed);
+        void NoteEdited(const TypeInfo& type, AssetID id);
+        void NoteRemoved(const TypeInfo& type, AssetID id);
+        [[nodiscard]] ChangeSet TakeChangeSet(const TypeInfo& type);
 
         // In the order they are declared, as each is made from the ones before it
         const TypeRegistry& m_types;
@@ -341,11 +328,11 @@ namespace crimson
         ImportCache m_cache;
 
         // One for each type of assets that was used, and each importer, which keeps the settings of what it imported
-        mutable std::unordered_map<AssetType, std::unique_ptr<IAssetStore>> m_stores;
+        mutable std::unordered_map<const TypeInfo*, std::unique_ptr<IAssetStore>> m_stores;
 
         std::unordered_map<AssetID, ImportRecord> m_records;
         std::unordered_map<AssetID, ImportRecord> m_checked; // the sources ImportStale looked at, which aren't loaded
-        std::unordered_map<AssetType, ChangeSet> m_changes;
+        std::unordered_map<const TypeInfo*, ChangeSet> m_changes;
         std::unordered_set<AssetID> m_unsaved; // edited since the last save or import
     };
 
@@ -360,21 +347,21 @@ namespace crimson
             return {};
         }
 
-        const TypedAssetID<T> id = m_database.As<T>(found);
+        const std::optional<TypedAssetID<T>> id = m_database.TryAs<T>(found);
         if (!id)
         {
-            LOG_WARN("[Assets] '{}' isn't a {}", path, m_types.NameOf(AssetType::Of<T>()));
+            LOG_WARN("[Assets] '{}' isn't a {}", path, TypeOf<T>().Name);
             return {};
         }
 
-        Load(AssetID(id));
-        return id;
+        Load(AssetID(*id));
+        return *id;
     }
 
     template <typename T>
     AssetChanges<T> AssetManager::TakeChanges()
     {
-        ChangeSet taken = TakeChangeSet(AssetType::Of<T>());
+        ChangeSet taken = TakeChangeSet(TypeOf<T>());
 
         // The same order every time, whatever order the sets keep them in
         const auto typed = [](const std::unordered_set<AssetID>& ids)
@@ -395,8 +382,8 @@ namespace crimson
     template <typename I>
     I AssetManager::SavedImportSettings(AssetID source) const
     {
-        const TypeRegistration* importer = m_types.Find<I>();
-        assert(importer && importer->Importer && "The type isn't an importer");
+        const TypeInfo& importer = TypeOf<I>();
+        assert(m_types.Contains(importer) && ImporterOf(importer) && "The type isn't an importer");
 
         const AssetInfo* info = m_database.GetInfo(source);
         const std::optional<nlohmann::ordered_json> stored = info ? ReadStored(source) : std::nullopt;
@@ -404,7 +391,7 @@ namespace crimson
         I settings{};
         if (stored)
         {
-            if (!documents::ReadFields(importer->Fields, *stored, &settings, Context(), info->Path))
+            if (!documents::ReadFields(importer.Fields, *stored, &settings, Context(), info->Path))
                 return I{};
         }
 
@@ -414,12 +401,12 @@ namespace crimson
     template <typename I>
     bool AssetManager::ChangeImportSettings(AssetID source, const std::function<void(I&)>& change)
     {
-        const TypeRegistration* importer = m_types.Find<I>();
+        const TypeInfo& importer = TypeOf<I>();
         const AssetInfo* info = m_database.GetInfo(source);
 
-        if (!importer || !importer->Importer || !info || info->Importer != importer->Key)
+        if (!m_types.Contains(importer) || !ImporterOf(importer) || !info || info->Importer != &importer)
         {
-            LOG_ERROR("[Assets] {} isn't imported by a {}", info ? info->Path : "This asset", m_types.NameOf(AssetType::Of<I>()));
+            LOG_ERROR("[Assets] {} isn't imported by a {}", info ? info->Path : "This asset", importer.Name);
             return false;
         }
 
@@ -430,7 +417,7 @@ namespace crimson
         if (settings == before)
             return true;
 
-        if (!WriteStored(source, documents::WriteFields(importer->Fields, &settings, Context())))
+        if (!WriteStored(source, documents::WriteFields(importer.Fields, &settings, Context())))
             return false;
 
         // What it imported as depends on its settings, and so can what it makes besides
@@ -440,7 +427,7 @@ namespace crimson
     template <typename T>
     T AssetManager::SavedAsset(TypedAssetID<T> id) const
     {
-        const TypeRegistration& type = DataType<T>();
+        const TypeInfo& type = DataType<T>();
 
         const AssetInfo* info = m_database.GetInfo(id);
         const std::optional<nlohmann::ordered_json> stored = info ? ReadStored(id) : std::nullopt;
@@ -475,6 +462,6 @@ namespace crimson
     template <typename T>
     TypedAssetID<T> AssetManager::Create(std::string_view path, const T& asset)
     {
-        return m_database.As<T>(CreateAsset(path, AssetType::Of<T>(), WriteAsset(asset)));
+        return m_database.As<T>(CreateAsset(path, TypeOf<T>(), WriteAsset(asset)));
     }
 }

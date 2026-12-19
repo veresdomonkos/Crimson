@@ -36,13 +36,13 @@ TEST_CASE("The window gives its OS handle", "[window]")
     const OSWindowHandle handle = GpuWindow().GetOSHandle();
 
 #ifdef _WIN32
-    CHECK(handle.Type == OSWindowHandle::Kind::Win32);
+    CHECK(handle.Kind == WindowSystem::Win32);
 #elif defined(__APPLE__)
-    CHECK(handle.Type == OSWindowHandle::Kind::Cocoa);
+    CHECK(handle.Kind == WindowSystem::Cocoa);
 #else
-    CHECK(handle.Type == OSWindowHandle::Kind::X11);
+    CHECK(handle.Kind == WindowSystem::X11);
 #endif
-    CHECK(handle.Value != 0);
+    CHECK(handle.Native != 0);
 }
 
 TEST_CASE("The window's clipboard keeps text, and every cursor shape can be set", "[window]")

@@ -14,6 +14,9 @@
 #include <string>
 #include <vector>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/meta_file.hpp>
@@ -290,8 +293,8 @@ TEST_CASE_METHOD(Fixture, "A sub-asset can't be edited, renamed or deleted", "[s
     const AssetID plain = Sub(assets, mesh, "plain");
 
     // It can be looked at, and nothing changes it
-    CHECK(assets.StoredObject(plain));
-    CHECK_FALSE(assets.EditStored(plain));
+    CHECK(assets.FindStored(plain));
+    CHECK_FALSE(assets.PatchStored(plain, [](MutAnyPtr) {}));
     CHECK(assets.Database().GetFilePath(plain).empty());
     CHECK(assets.Database().GetInfo(plain)->ReadOnly == false);
     CHECK_FALSE(CanEdit(*assets.Database().GetInfo(plain)));
@@ -519,15 +522,13 @@ TEST_CASE_METHOD(Fixture, "A row that is null in the meta makes a slot empty whe
     CHECK_FALSE(assets.Database().Output(mesh, "plain"));
     CHECK(assets.Database().Output(mesh, "glass") == AssetID::FromName(mesh, "glass"));
 
-    const TypeRegistration* renderer = runtime.Types().Find("meshRenderer");
-    REQUIRE(renderer);
-    const FieldRef spawn = FindSpawnField(runtime.Types(), AssetType::Of<Mesh>());
+    const FieldInfo* spawn = FindSpawnField(runtime.Types(), TypeOf<Mesh>());
     REQUIRE(spawn);
 
     Scene world;
     const Entity thing = world.CreateEntity("Thing");
-    renderer->Component->Add(thing);
-    REQUIRE(AssignAsset(*renderer, spawn.Field, thing, mesh, assets));
+    ComponentOf(TypeOf<MeshRendererComponent>())->Add(thing);
+    REQUIRE(AssignAsset(*spawn, thing, mesh, assets));
 
     const std::vector<MaterialID>& materials = thing.GetComponent<MeshRendererComponent>().MaterialAssets;
     REQUIRE(materials.size() == 3);
@@ -550,15 +551,13 @@ TEST_CASE_METHOD(Fixture, "Changing a row leaves the renderers that were assigne
     const MaterialID own = assets.Database().Find<Material>("own.mat");
     const MaterialID plain = Sub(assets, mesh, "plain");
 
-    const TypeRegistration* renderer = runtime.Types().Find("meshRenderer");
-    REQUIRE(renderer);
-    const FieldRef spawn = FindSpawnField(runtime.Types(), AssetType::Of<Mesh>());
+    const FieldInfo* spawn = FindSpawnField(runtime.Types(), TypeOf<Mesh>());
     REQUIRE(spawn);
 
     Scene world;
     const Entity before = world.CreateEntity("Before");
-    renderer->Component->Add(before);
-    REQUIRE(AssignAsset(*renderer, spawn.Field, before, mesh, assets));
+    ComponentOf(TypeOf<MeshRendererComponent>())->Add(before);
+    REQUIRE(AssignAsset(*spawn, before, mesh, assets));
 
     const auto slotOf = [&](const Entity entity)
     {
@@ -572,8 +571,8 @@ TEST_CASE_METHOD(Fixture, "Changing a row leaves the renderers that were assigne
     REQUIRE(assets.ChangeImportSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials.Assets["plain"] = own; }));
 
     const Entity after = world.CreateEntity("After");
-    renderer->Component->Add(after);
-    REQUIRE(AssignAsset(*renderer, spawn.Field, after, mesh, assets));
+    ComponentOf(TypeOf<MeshRendererComponent>())->Add(after);
+    REQUIRE(AssignAsset(*spawn, after, mesh, assets));
 
     CHECK(slotOf(before) == plain);
     CHECK(slotOf(after) == own);
@@ -588,9 +587,7 @@ TEST_CASE_METHOD(Fixture, "Extracting while the settings have an unsaved edit ke
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
     const AssetID plain = Sub(assets, mesh, "plain");
 
-    const MutableStoredRef edited = assets.EditStored(mesh);
-    REQUIRE(edited);
-    static_cast<ObjImporter*>(edited.Object)->FlipV = false;
+    REQUIRE(assets.PatchStored(mesh, [](MutAnyPtr settings) { settings.As<ObjImporter>().FlipV = false; }));
 
     const AssetID extracted = assets.Extract(plain, "model/plain.mat");
     REQUIRE(extracted);
@@ -1002,9 +999,7 @@ TEST_CASE_METHOD(Fixture, "Extracting many while the settings have an unsaved ed
     const AssetID plain = Sub(assets, mesh, "plain");
     const AssetID glass = Sub(assets, mesh, "glass");
 
-    const MutableStoredRef edited = assets.EditStored(mesh);
-    REQUIRE(edited);
-    static_cast<ObjImporter*>(edited.Object)->FlipV = false;
+    REQUIRE(assets.PatchStored(mesh, [](MutAnyPtr settings) { settings.As<ObjImporter>().FlipV = false; }));
 
     const std::array extractions = { SubAssetExtraction{ plain, "model/plain.mat" }, SubAssetExtraction{ glass, "model/glass.mat" } };
     const std::vector<AssetID> made = assets.Extract(extractions);

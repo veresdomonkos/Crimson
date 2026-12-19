@@ -6,6 +6,7 @@
 #include <crimson/renderer/resource_handles.hpp>
 
 #include "crimson/editor/ui/types.hpp"
+#include "imgui_textures.hpp"
 
 namespace crimson::editor::ui
 {
@@ -20,8 +21,8 @@ namespace crimson::editor::ui
 
     [[nodiscard]] inline ImGuiMouseButton ToImGuiMouseButton(MouseButton button) { return static_cast<ImGuiMouseButton>(button); }
 
-    // An ImGui texture id holds the engine's texture handle, so drawing an image takes no registering and a texture can be
-    // destroyed without telling ImGui first. The invalid handle is ImGui's no texture, as both are 0.
-    [[nodiscard]] inline ImTextureID ToImTextureID(TextureHandle texture) { return static_cast<ImTextureID>(texture.GetRaw()); }
-    [[nodiscard]] inline TextureHandle FromImTextureID(ImTextureID id) { return TextureHandle::FromRaw(id); }
+    // The ImGui texture id of an engine texture, through the table (imgui_textures.hpp), as a handle isn't a number to keep in
+    // one. Both are 0 for no texture.
+    [[nodiscard]] inline ImTextureID ToImTextureID(TextureHandle texture) { return Textures().Put(texture); }
+    [[nodiscard]] inline TextureHandle FromImTextureID(ImTextureID id) { return Textures().Get(id); }
 }

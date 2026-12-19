@@ -228,10 +228,8 @@ namespace crimson::editor
     {
         const AssetDatabase& assets = m_context.Session.GetAssets().Database();
 
-        for (const TypeRegistration& registration : m_context.Session.GetTypes().AssetTypes())
+        for (const TypeInfo& type : AssetTypes(m_context.Session.GetTypes()))
         {
-            const AssetType type = registration.Key;
-
             if (const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type, look))
                 MoveAssetToFolder(dropped, folder);
 
@@ -531,10 +529,10 @@ namespace crimson::editor
 
         for (const asset_tiles::Tile& tile : sub->second)
         {
-            const TypeRegistration* type = m_context.Session.GetTypes().Find(tile.Type);
+            const TypeInfo* type = m_context.Session.GetTypes().Listed(tile.Type);
 
             // One whose row is set already stays as it is, or every call would make another copy
-            if (tile.Kind == asset_tiles::TileKind::Sub && type && type->Asset && type->Asset->IsData() && !tile.ReadOnly && !database.Replacement(source, tile.Name))
+            if (tile.Kind == asset_tiles::TileKind::Sub && type && AssetOf(*type) && AssetOf(*type)->IsData() && !tile.ReadOnly && !database.Replacement(source, tile.Name))
                 found.push_back(tile.Id);
         }
 
@@ -548,9 +546,9 @@ namespace crimson::editor
             return;
 
         // Part of its source, so it can be copied to a file of its own, and nothing else is done to it
-        const TypeRegistration* type = m_context.Session.GetTypes().Find(item.Type);
+        const TypeInfo* type = m_context.Session.GetTypes().Listed(item.Type);
         const AssetInfo* source = m_context.Session.GetAssets().Database().GetInfo(item.Source);
-        const bool canExtract = type && type->Asset && type->Asset->IsData() && source && !source->ReadOnly;
+        const bool canExtract = type && AssetOf(*type) && AssetOf(*type)->IsData() && source && !source->ReadOnly;
 
         if (ui::MenuItem("Extract", {}, canExtract))
         {
@@ -649,7 +647,7 @@ namespace crimson::editor
             switch (m_dialog)
             {
                 case Dialog::NewFolder:    return "New Folder";
-                case Dialog::NewAsset:     return "New " + std::string(m_context.Session.GetTypes().NameOf(m_dialogType));
+                case Dialog::NewAsset:     return "New " + m_dialogType->Name;
                 case Dialog::Extract:      return "Extract";
                 case Dialog::ExtractAll:   return "Extract All";
                 case Dialog::RenameAsset:
@@ -743,7 +741,7 @@ namespace crimson::editor
             case Dialog::NewAsset:
                 refreshAfter([this, type = m_dialogType, path = JoinToCurrent(name + asset_tiles::NewFileExtension(m_context.Session.GetTypes(), m_dialogType))]
                 {
-                    if (const AssetID id = m_context.Session.GetAssets().CreateNew(type, path))
+                    if (const AssetID id = m_context.Session.GetAssets().CreateNew(*type, path))
                         m_context.Session.SelectAsset(id);
                 });
                 break;

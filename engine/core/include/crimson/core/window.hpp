@@ -24,14 +24,15 @@ namespace crimson
         Arrow, TextInput, ResizeAll, ResizeVertical, ResizeHorizontal, ResizeDiagonalUp, ResizeDiagonalDown, Hand, NotAllowed
     };
 
+    // The windowing system a window belongs to, which says what a native handle of it is
+    enum class WindowSystem { Win32, X11, Cocoa };
+
     // The operating system's own window, for what has to name it outside the engine, such as the parent of a native
-    // dialog. Value holds an HWND, an X11 Window or an NSWindow*.
+    // dialog. Native holds an HWND, an X11 Window or an NSWindow*.
     struct OSWindowHandle
     {
-        enum class Kind { Win32, X11, Cocoa };
-
-        Kind Type;
-        std::uintptr_t Value;
+        WindowSystem Kind;
+        std::uintptr_t Native;
     };
 
 	class Window

@@ -8,8 +8,8 @@
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_builder.hpp"
 
-#include "texture_decoding.hpp"
-#include "native_types.hpp"
+#include "crimson/assets/import/texture_decoding.hpp"
+#include "crimson/assets/asset_builder.hpp"
 
 namespace crimson
 {
@@ -66,15 +66,16 @@ namespace crimson
         return true;
     }
 
-    void RegisterTextureTypes(TypeRegistry& types)
+    void TypeDescription<Texture>::Describe(TypeBuilder<Texture>& type)
     {
-        types.Register<Texture>("Texture", "Texture")
-            .Asset()
+        type.Facet<AssetBuilder<Texture>>()
             .Icon("image")
             .Color({ 0.40f, 0.62f, 0.48f });
+    }
 
-        types.Register<TextureImporter>("TextureImporter", "Texture Importer")
-            .Importer({ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
+    void TypeDescription<TextureImporter>::Describe(TypeBuilder<TextureImporter>& type)
+    {
+        type.Facet<ImporterBuilder<TextureImporter>>(std::vector<std::string>{ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
             .Produces<Texture>()
             .Field("srgb", "sRGB", &TextureImporter::Srgb, {}, { .Tooltip = "On for colors. Off for data, like normal, roughness and occlusion maps." })
             .Field("generateMips", "Generate Mips", &TextureImporter::GenerateMips)

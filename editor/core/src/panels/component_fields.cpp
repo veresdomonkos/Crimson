@@ -26,9 +26,9 @@ namespace crimson::editor
             CollectEntities(scene, child, accepts, entities);
     }
 
-    const char* TypeIcon(const TypeRegistration& type, const void* object)
+    const char* TypeIcon(const TypeInfo& type, ConstAnyPtr target)
     {
-        return ui::icons::Named(type.Icon ? type.Icon(object) : std::string_view());
+        return ui::icons::Named(type.Icon ? type.Icon(target) : std::string_view());
     }
 
     glm::vec3 ScaleUniformly(glm::vec3 previous, glm::vec3 edited, glm::vec3 shape)
@@ -91,7 +91,6 @@ namespace crimson::editor
     FieldWidgets MakeFieldWidgets(EditorContext& context, AssetID owner)
     {
         FieldWidgets widgets;
-        widgets.Owner = owner;
 
         widgets.Checkbox = [](std::string_view label, bool& value, bool reset)
         {
@@ -173,7 +172,10 @@ namespace crimson::editor
             return true;
         };
 
-        widgets.Asset = [&context, owner](std::string_view label, AssetID& id, AssetType type, AssetID empty, AssetID reset, bool resettable)
+        AssetFieldWidgets& assetWidgets = widgets.Extensions.Add<AssetFieldWidgets>();
+        assetWidgets.Owner = owner;
+
+        assetWidgets.Asset = [&context, owner](std::string_view label, AssetID& id, const TypeInfo& type, AssetID empty, AssetID reset, bool resettable)
         {
             ui::props::BeginRow(std::string(label).c_str());
 
@@ -190,7 +192,7 @@ namespace crimson::editor
             return changed;
         };
 
-        widgets.Entity = [&context](std::string_view label, EntityID& id)
+        widgets.Extensions.Add<EntityFieldWidgets>().Entity = [&context](std::string_view label, EntityID& id)
         {
             return EntityField(label, context, id, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](Entity) { return true; });
         };
@@ -211,13 +213,13 @@ namespace crimson::editor
             return draw();
         };
 
-        widgets.Assets = &context.Session.GetAssets();
+        widgets.Context = &context.Session.GetAssets();
         return widgets;
     }
 
-    bool DrawField(const FieldInfo& field, void* object, const FieldWidgets& widgets)
+    bool DrawField(const FieldInfo& field, MutAnyPtr target, const FieldWidgets& widgets)
     {
-        const bool changed = field.Draw(object, widgets);
+        const bool changed = field.Draw(target, widgets);
 
         if (!field.Tooltip.empty())
             ui::Tooltip(field.Tooltip);

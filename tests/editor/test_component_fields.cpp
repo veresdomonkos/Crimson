@@ -6,7 +6,11 @@
 
 #include <imgui.h>
 
-#include <crimson/types/field_builder.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/types/type_builder.hpp>
 #include <crimson/scene/project/project.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -78,7 +82,31 @@ namespace
         glm::vec3 Scale{ 1.0f };
         std::vector<MaterialID> Materials;
     };
+}
 
+namespace crimson
+{
+    template <>
+    struct TypeDescription<Settings>
+    {
+        static constexpr std::string_view kId = "test.settings";
+        static constexpr std::string_view kName = "Settings";
+
+        static void Describe(TypeBuilder<Settings>& type)
+        {
+            type.Field("flag", "Flag", &Settings::Flag, {}, { .Tooltip = "Whether it is on" })
+                .Field("count", "Count", &Settings::Count)
+                .Field("scale", "Scale", &Settings::Scale, { .Uniform = true })
+                .Field("materials", "Materials", &Settings::Materials, { .Entries = [](const Settings&, ConstAnyPtr)
+                {
+                    return std::vector<ListEntry<MaterialID>>{ { "First", {} }, { "Second", {} }, { "Third", {} } };
+                } });
+        }
+    };
+}
+
+namespace
+{
     // A project to draw fields in, and a frame of ImGui without a GPU
     struct DrawRig
     {
@@ -92,7 +120,7 @@ namespace
         TypePlugins Plugins = MakeTypePlugins();
         EditorContext Context{ .Session = Session, .Thumbnails = Thumbnails, .Plugins = Plugins };
 
-        std::vector<FieldInfo> Fields;
+        const std::vector<FieldInfo>& Fields = TypeOf<Settings>().Fields;
         Settings Target;
 
         DrawRig()
@@ -102,15 +130,6 @@ namespace
 
             // Text is drawn with the theme's fonts, which belong to the context they were made in
             ui::theme::Apply();
-
-            FieldBuilder<Settings> builder(Fields);
-            builder.Field("flag", "Flag", &Settings::Flag, {}, { .Tooltip = "Whether it is on" })
-                .Field("count", "Count", &Settings::Count)
-                .Field("scale", "Scale", &Settings::Scale, { .Uniform = true })
-                .Field("materials", "Materials", &Settings::Materials, { .Entries = [](const Settings&, const AssetManager&)
-                {
-                    return std::vector<ListEntry<MaterialID>>{ { "First", {} }, { "Second", {} }, { "Third", {} } };
-                } });
         }
 
         // One frame with every field drawn, which gives which of them changed
@@ -129,7 +148,7 @@ namespace
             {
                 for (const FieldInfo& field : Fields)
                 {
-                    changed.push_back(DrawField(field, &Target, widgets));
+                    changed.push_back(DrawField(field, MutAnyPtr(&Target), widgets));
                 }
 
                 ui::props::EndTable();

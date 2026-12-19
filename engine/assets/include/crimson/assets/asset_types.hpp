@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/assets/asset_id.hpp"
+#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
@@ -15,7 +16,7 @@ namespace crimson
     struct ImportedOutput
     {
         std::string Name;
-        AssetType Type;
+        const TypeInfo* Type = nullptr;
 
         bool operator==(const ImportedOutput&) const = default;
     };
@@ -23,8 +24,8 @@ namespace crimson
     struct AssetInfo
     {
         AssetID Id;
-        AssetType Type;
-        AssetType Importer; // the importer the file is read by, empty for a file that is the asset itself
+        const TypeInfo* Type = nullptr;
+        const TypeInfo* Importer = nullptr; // the importer the file is read by, null for a file that is the asset itself
         std::string Path; // relative to the asset folder, with forward slashes. "<source path>#<name>" for a sub-asset.
         bool ReadOnly = false; // one of the engine's own, built into the executable
         uint32_t ImporterVersion = 1;

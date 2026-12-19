@@ -10,7 +10,7 @@
 
 #include "shader_cache_format.hpp"
 #include "crimson/renderer/shader_reflection.hpp"
-#include "native_types.hpp"
+#include "crimson/assets/asset_builder.hpp"
 
 namespace fs = std::filesystem;
 
@@ -82,15 +82,16 @@ float4 PSMain(VertexOutput input) : SV_Target
         const std::string_view kNewSource = kNewShaderText;
     }
 
-    void RegisterShaderTypes(TypeRegistry& types)
+    void TypeDescription<Shader>::Describe(TypeBuilder<Shader>& type)
     {
-        types.Register<Shader>("Shader", "Shader")
-            .Asset()
+        type.Facet<AssetBuilder<Shader>>()
             .Icon("file-code")
             .Color({ 0.52f, 0.46f, 0.70f });
+    }
 
-        types.Register<ShaderImporter>("ShaderImporter", "Shader Importer")
-            .Importer({ ".hlsl" })
+    void TypeDescription<ShaderImporter>::Describe(TypeBuilder<ShaderImporter>& type)
+    {
+        type.Facet<ImporterBuilder<ShaderImporter>>(std::vector<std::string>{ ".hlsl" })
             .Produces<Shader>()
             // Bump the version when the serialized binary changes, and with the pins of glslang and SPIRV-Tools, as their
             // reported versions can stay the same between two commits

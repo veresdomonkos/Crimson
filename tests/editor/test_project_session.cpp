@@ -1071,7 +1071,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK(Assets().Database().IsMissing(other));
-        CHECK(AssetFieldText(Assets().Database(), other, AssetType::Of<Scene>()) == "Missing: scenes/other.scene");
+        CHECK(AssetFieldText(Assets().Database(), other, TypeOf<Scene>()) == "Missing: scenes/other.scene");
         CHECK(MainScenePath(Created.Root()) == "scenes/other.scene");
         CHECK(Project::Load(Created.Root())->GetSettings().at("mainScene").at("guid") == AssetID(other).ToString());
         CHECK(warnings.Count() == 0);
@@ -1114,7 +1114,7 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
     const SceneID missing = Session().GetProjectSettings().MainScene;
     CHECK(AssetID(missing) == guid);
     CHECK(Assets().Database().IsMissing(missing));
-    CHECK(AssetFieldText(Assets().Database(), missing, AssetType::Of<Scene>()) == "Missing: scenes/gone.scene");
+    CHECK(AssetFieldText(Assets().Database(), missing, TypeOf<Scene>()) == "Missing: scenes/gone.scene");
     CHECK(warnings.Count() == 1);
     CHECK(errors.Count() == 0);
     CHECK(ReadBytes(Created.Root() / Project::kFileName) == before);

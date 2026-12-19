@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -10,9 +11,11 @@
 
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/types/field_info.hpp"
+#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
+    class AssetManager;
     class TypeRegistry;
 
     // What reading and writing a document needs besides its fields: the assets its references name, and the types of
@@ -22,6 +25,25 @@ namespace crimson
         const AssetDatabase& Assets;
         const TypeRegistry& Types;
     };
+
+    template <>
+    struct TypeDescription<DocumentContext>
+    {
+        static constexpr std::string_view kId = "crimson.document_context";
+        static constexpr std::string_view kName = "Document context";
+    };
+
+    // The context of the asset widgets and of the lists' entries: what the editor draws the assets of
+    template <>
+    struct TypeDescription<AssetManager>
+    {
+        static constexpr std::string_view kId = "crimson.asset_manager";
+        static constexpr std::string_view kName = "Asset manager";
+    };
+
+    // Gets one reference of a document, the type it is expected to be, and where in the document it sits (like a texture's
+    // slot, empty if the field has no more than one place for it). Returns whether it changed the reference.
+    using RefVisitor = std::function<bool(nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view place)>;
 
     // The JSON object the text holds. Nothing if it isn't one, which is logged under the name.
     [[nodiscard]] std::optional<nlohmann::ordered_json> ReadJsonObject(std::string_view text, std::string_view name);
@@ -34,12 +56,12 @@ namespace crimson
         // The id goes first, and the path is what's left if the id went away. One whose asset isn't there keeps its id
         // (made up from the path if it had none), and AssetDatabase remembers how it was written and as what type, for
         // Write. One to an asset of another type is dropped, with a warning.
-        [[nodiscard]] AssetID Read(const AssetDatabase& assets, const nlohmann::ordered_json& ref, AssetType expected, std::string_view context);
+        [[nodiscard]] AssetID Read(const AssetDatabase& assets, const nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view context);
 
         template <typename T>
         [[nodiscard]] TypedAssetID<T> Read(const AssetDatabase& assets, const nlohmann::ordered_json& ref, std::string_view context)
         {
-            return assets.As<T>(Read(assets, ref, AssetType::Of<T>(), context));
+            return assets.As<T>(Read(assets, ref, TypeOf<T>(), context));
         }
 
         // The guid the reference was written with, whether its asset exists or not, and empty if it has none that can be read
@@ -62,7 +84,7 @@ namespace crimson
     }
 
     // Reading and writing what a file or a meta holds, as the struct of the type that is saved, over the fields it is
-    // registered with (TypeRegistration::Fields).
+    // registered with (TypeInfo::Fields).
     namespace documents
     {
         // The text of a document: two spaces of indent and a line feed at the end, with lists of numbers staying on one
@@ -77,14 +99,14 @@ namespace crimson
         // Sets the value under the key, making the objects of a key with dots on the way
         void SetKey(nlohmann::ordered_json& object, std::string_view key, nlohmann::ordered_json value);
 
-        // Reads each field's value from its key into the object, which is made with its defaults for a key that isn't
+        // Reads each field's value from its key into the target, which is made with its defaults for a key that isn't
         // there to keep. Returns false if a value is of the wrong type, which is logged under the name.
-        [[nodiscard]] bool ReadFields(std::span<const FieldInfo> fields, const nlohmann::ordered_json& file, void* object, const DocumentContext& context, std::string_view name);
+        [[nodiscard]] bool ReadFields(std::span<const FieldInfo> fields, const nlohmann::ordered_json& file, MutAnyPtr target, const DocumentContext& context, std::string_view name);
 
-        // The JSON of the object's fields, each under its key
-        [[nodiscard]] nlohmann::ordered_json WriteFields(std::span<const FieldInfo> fields, const void* object, const DocumentContext& context);
+        // The JSON of the target's fields, each under its key
+        [[nodiscard]] nlohmann::ordered_json WriteFields(std::span<const FieldInfo> fields, ConstAnyPtr target, const DocumentContext& context);
 
-        // Visits the references in the fields' values, in the object that has them. Returns whether any visit did.
+        // Visits the references in the fields' values, in the target that has them. Returns whether any visit did.
         bool WalkReferences(nlohmann::ordered_json& object, std::span<const FieldInfo> fields, const DocumentContext& context, const RefVisitor& visit);
     }
 }

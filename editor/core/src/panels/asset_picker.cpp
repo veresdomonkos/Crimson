@@ -85,10 +85,10 @@ namespace crimson::editor
         }
     }
 
-    void AssetPicker::Open(ui::WidgetId owner, AssetType type, AssetID current, glm::vec2 below)
+    void AssetPicker::Open(ui::WidgetId owner, const TypeInfo& type, AssetID current, glm::vec2 below)
     {
         m_owner = owner;
-        m_type = type;
+        m_type = &type;
         m_selected = current;
         m_original = current;
         m_pending.reset();
@@ -214,7 +214,7 @@ namespace crimson::editor
 
         {
             const ui::BoldScope bold;
-            ui::Text("Select " + std::string(assets.Types().NameOf(m_type)));
+            ui::Text("Select " + m_type->Name);
         }
 
         const float buttonWidth = ui::TextSize("Grid").x + ui::FramePadding().x * 2.0f;
@@ -234,7 +234,7 @@ namespace crimson::editor
                 m_view = View::Grid;
         }
 
-        const std::vector<const AssetInfo*> listed = assets.List(m_type);
+        const std::vector<const AssetInfo*> listed = assets.List(*m_type);
         const std::vector<PickerEntry> entries = asset_picker::Entries(listed, m_search);
         int selectedIndex = IndexOf(entries, m_selected);
 

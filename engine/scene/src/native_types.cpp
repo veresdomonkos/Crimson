@@ -1,0 +1,29 @@
+#include "crimson/scene/native_types.hpp"
+
+#include "crimson/assets/material.hpp"
+#include "crimson/assets/mesh.hpp"
+#include "crimson/assets/shader.hpp"
+#include "crimson/assets/texture.hpp"
+#include "crimson/scene/components.hpp"
+#include "crimson/scene/scene_asset.hpp"
+#include "crimson/types/type_registry.hpp"
+
+namespace crimson
+{
+    void RegisterNativeTypes(TypeRegistry& types)
+    {
+        types.Register<Texture>();
+        types.Register<TextureImporter>();
+        types.Register<Mesh>();
+        types.Register<ObjImporter>();
+        types.Register<Shader>();
+        types.Register<ShaderImporter>();
+        types.Register<Material>();
+        types.Register<Scene>();
+        types.Register<GltfImporter>();
+        types.Register<TransformComponent>();
+        types.Register<LightComponent>();
+        types.Register<CameraComponent>();
+        types.Register<MeshRendererComponent>();
+    }
+}

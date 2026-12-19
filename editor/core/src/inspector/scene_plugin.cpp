@@ -22,7 +22,7 @@ namespace crimson::editor
         class ScenePlugin final : public TypePlugin
         {
         public:
-            bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Scene>(); }
+            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Scene>(); }
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<SceneAddon>(); }
 
             bool HasOpen() const override { return true; }

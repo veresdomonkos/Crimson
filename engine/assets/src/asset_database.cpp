@@ -2,10 +2,12 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <system_error>
 #include <utility>
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/meta_file.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
@@ -67,7 +69,7 @@ namespace crimson
             const DocumentContext context{ *this, m_types };
 
             // The first to claim an extension has it, and a later one is refused
-            const auto claim = [&](const TypeRegistration& type, const std::vector<std::string>& extensions, AssetType main, AssetType importer, const nlohmann::json& defaults)
+            const auto claim = [&](const TypeInfo& type, const std::vector<std::string>& extensions, const TypeInfo* main, const TypeInfo* importer, const nlohmann::json& defaults)
             {
                 for (const std::string& claimed : extensions)
                 {
@@ -82,22 +84,24 @@ namespace crimson
             };
 
             // What a new file has in its meta is its importer's defaults, and nothing for a file that is the asset
-            for (const TypeRegistration& type : m_types.AssetTypes())
+            for (const TypeInfo& type : AssetTypes(m_types))
             {
-                if (type.Asset->IsData())
-                    claim(type, type.Asset->Extensions, type.Key, {}, nlohmann::json::object());
+                if (AssetOf(type)->IsData())
+                    claim(type, AssetOf(type)->Extensions, &type, nullptr, nlohmann::json::object());
             }
 
-            for (const TypeRegistration& type : m_types.Importers())
+            for (const TypeInfo& type : Importers(m_types))
             {
-                if (!type.Importer->Main || !m_types.Find(type.Importer->Main) || !type.Value)
+                const ImporterFacet& importer = *ImporterOf(type);
+
+                if (!m_types.Listed(importer.Main) || !type.Value)
                 {
                     LOG_ERROR("[Assets] {} can't be used: it needs to produce a registered asset, and to be copyable and comparable", type.Name);
                     continue;
                 }
 
-                entt::any settings = type.Value->Construct();
-                claim(type, type.Importer->Extensions, type.Importer->Main, type.Key, documents::WriteFields(type.Fields, settings.data(), context));
+                const AnyValue settings = type.Value->Construct();
+                claim(type, importer.Extensions, importer.Main, &type, documents::WriteFields(type.Fields, settings.View(), context));
             }
         }
 
@@ -292,7 +296,7 @@ namespace crimson
         }
 
         const fs::path metaPath = meta::PathFor(file);
-        std::optional<AssetInfo> existing = meta::Read(metaPath, fileType->Type, m_types);
+        std::optional<AssetInfo> existing = meta::Read(metaPath, *fileType->Type, m_types);
 
         // Already known from an earlier scan. If only its meta is gone, it keeps the id it has.
         if (const AssetID known = FindId(path); known && (!existing || existing->Id == known))
@@ -358,7 +362,7 @@ namespace crimson
             WriteMeta(info);
         }
 
-        LOG_INFO("[Assets] {} [{}] id={}", info.Path, m_types.NameOf(info.Type), info.Id.ToString());
+        LOG_INFO("[Assets] {} [{}] id={}", info.Path, info.Type->Name, info.Id.ToString());
 
         m_idsByPath[info.Path] = info.Id;
         const AssetID id = info.Id;
@@ -370,7 +374,7 @@ namespace crimson
 
     void AssetDatabase::WriteMeta(const AssetInfo& info) const
     {
-        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info, m_types))
+        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info))
             LOG_ERROR("[Assets] Failed to write the meta file of {}", info.Path);
     }
 
@@ -411,7 +415,7 @@ namespace crimson
         return it != m_assets.end() ? &it->second.Info : nullptr;
     }
 
-    const MissingAssetRef* AssetDatabase::GetMissing(AssetID id) const
+    const MissingAsset* AssetDatabase::GetMissing(AssetID id) const
     {
         if (!IsMissing(id))
             return nullptr;
@@ -420,9 +424,18 @@ namespace crimson
         return it != m_missing.end() ? &it->second : nullptr;
     }
 
-    bool AssetDatabase::RememberMissing(AssetID id, MissingAssetRef ref) const
+    bool AssetDatabase::RememberMissing(AssetID id, MissingAsset ref) const
     {
         return id && m_missing.insert_or_assign(id, std::move(ref)).second;
+    }
+
+    void AssetDatabase::AbortNotOfType(AssetID id, const TypeInfo& expected) const
+    {
+        const AssetInfo* info = GetInfo(id);
+        const TypeInfo* actual = info ? info->Type : GetMissing(id)->Type;
+
+        LOG_ERROR("[Assets] {} is a {}, not a {}", info ? info->Path : id.ToString(), actual ? actual->Name : std::string("type that is gone"), expected.Name);
+        std::abort();
     }
 
     AssetID AssetDatabase::FindId(std::string_view path) const
@@ -446,12 +459,12 @@ namespace crimson
         return id;
     }
 
-    std::vector<const AssetInfo*> AssetDatabase::List(AssetType type) const
+    std::vector<const AssetInfo*> AssetDatabase::List(const TypeInfo& type) const
     {
         std::vector<const AssetInfo*> assets;
 
         for (const auto& [id, record] : m_assets)
-            if (record.Info.Type == type)
+            if (record.Info.Type == &type)
                 assets.push_back(&record.Info);
 
         std::ranges::sort(assets, {}, &AssetInfo::Path);
@@ -482,13 +495,13 @@ namespace crimson
         return it != m_assets.end() ? it->second.Embedded : nullptr;
     }
 
-    bool AssetDatabase::CanCreate(std::string_view path, AssetType type) const
+    bool AssetDatabase::CanCreate(std::string_view path, const TypeInfo& type) const
     {
         const FileType* fileType = FileTypeOf(NormalizeExt(fs::path(path)));
 
-        if (!IsUsableAssetPath(path) || !fileType || fileType->Type != type)
+        if (!IsUsableAssetPath(path) || !fileType || fileType->Type != &type)
         {
-            LOG_ERROR("[Assets] Can't create a {} file at '{}'", m_types.NameOf(type), path);
+            LOG_ERROR("[Assets] Can't create a {} file at '{}'", type.Name, path);
             return false;
         }
 
@@ -503,7 +516,7 @@ namespace crimson
         return true;
     }
 
-    AssetID AssetDatabase::CreateFile(std::string_view path, AssetType type, std::string_view contents)
+    AssetID AssetDatabase::CreateFile(std::string_view path, const TypeInfo& type, std::string_view contents)
     {
         if (!CanCreate(path, type))
             return {};
@@ -732,11 +745,12 @@ namespace crimson
     std::optional<AssetID> AssetDatabase::Replacement(AssetID source, std::string_view name) const
     {
         const AssetInfo* info = GetInfo(source);
-        const TypeRegistration* importer = info ? m_types.Find(info->Importer) : nullptr;
-        if (!importer || !importer->Importer)
+        const TypeInfo* importerType = info ? m_types.Listed(info->Importer) : nullptr;
+        const ImporterFacet* importer = importerType ? ImporterOf(*importerType) : nullptr;
+        if (!importer)
             return std::nullopt;
 
-        for (const SubAssetKind& kind : importer->Importer->SubAssets)
+        for (const SubAssetKind& kind : importer->SubAssets)
         {
             if (!kind.Remapped)
                 continue;

@@ -16,13 +16,13 @@ namespace crimson::editor
         const OSWindowHandle handle = window.GetOSHandle();
 
         nfdwindowhandle_t parent{};
-        switch (handle.Type)
+        switch (handle.Kind)
         {
-            case OSWindowHandle::Kind::Win32: parent.type = NFD_WINDOW_HANDLE_TYPE_WINDOWS; break;
-            case OSWindowHandle::Kind::X11:   parent.type = NFD_WINDOW_HANDLE_TYPE_X11; break;
-            case OSWindowHandle::Kind::Cocoa: parent.type = NFD_WINDOW_HANDLE_TYPE_COCOA; break;
+            case WindowSystem::Win32: parent.type = NFD_WINDOW_HANDLE_TYPE_WINDOWS; break;
+            case WindowSystem::X11:   parent.type = NFD_WINDOW_HANDLE_TYPE_X11; break;
+            case WindowSystem::Cocoa: parent.type = NFD_WINDOW_HANDLE_TYPE_COCOA; break;
         }
-        parent.handle = reinterpret_cast<void*>(handle.Value);
+        parent.handle = reinterpret_cast<void*>(handle.Native);
         return parent;
     }
 

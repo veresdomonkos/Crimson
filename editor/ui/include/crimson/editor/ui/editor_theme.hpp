@@ -57,7 +57,7 @@ namespace crimson::editor::ui
         // Behind images and render targets, where nothing is drawn yet
         inline constexpr Color Backdrop = { 0.00f, 0.00f, 0.00f, 1.00f };
 
-        // What an asset is drawn in when its type has no color of its own, which a type registers (TypeRegistration::Color)
+        // What an asset is drawn in when its type has no color of its own, which a type registers (TypeInfo::Color)
         inline constexpr Color AssetOther    = { 0.42f, 0.43f, 0.46f, 1.00f };
 
         // A row of the Inspector the pointer is over, and the tint behind the entries of an open list. Both are a faint white over

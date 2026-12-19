@@ -119,8 +119,8 @@ namespace crimson::tests
         RenderTargetHandle CreateRenderTarget(const RenderTargetInfo&) override { ++LiveRenderTargets; return RenderTargetHandle{ m_nextId++, 1 }; }
         void DestroyRenderTarget(RenderTargetHandle) override { --LiveRenderTargets; }
 
-        [[nodiscard]] TextureHandle GetColorAttachment(RenderTargetHandle target, uint32_t) const override { return TextureHandle{ target.GetId(), 1 }; }
-        [[nodiscard]] std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle target) const override { return TextureHandle{ target.GetId(), 1 }; }
+        [[nodiscard]] TextureHandle GetColorAttachment(RenderTargetHandle target, uint32_t) const override { return TextureHandle{ target.GetIndex(), 1 }; }
+        [[nodiscard]] std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle target) const override { return TextureHandle{ target.GetIndex(), 1 }; }
 
         [[nodiscard]] bool NothingAlive() const
         {

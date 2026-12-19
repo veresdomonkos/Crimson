@@ -3,6 +3,9 @@
 #include <string>
 #include <vector>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/material.hpp>
@@ -17,6 +20,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
+#include "support/runtime_components.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -103,7 +107,7 @@ TEST_CASE_METHOD(Fixture, "Nothing changed is no step", "[scene edits]")
 
 TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", "[scene edits]")
 {
-    const TypeRegistration* health = Runtime.Types().RegisterRuntimeComponent("health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
     REQUIRE(health);
 
     World.CreateEntity("First");
@@ -111,8 +115,8 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     const Entity light = World.CreateEntity("Light", parent);
     light.AddComponent<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 3.0f });
     const Entity guard = World.CreateEntity("Guard", parent);
-    health->Component->Add(guard);
-    std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(guard))->Values[0]) = 10;
+    ComponentOf(*health)->Add(guard);
+    std::get<int32_t>(crimson::tests::RuntimeValues(*health, guard)[0]) = 10;
     World.CreateEntity("Last");
 
     const EntityID parentId = IdOf(parent);
@@ -131,7 +135,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     CHECK(IdOf(restored) == parentId);
     CHECK(Child(restored, 0).GetComponent<LightComponent>().Type == LightType::Spot);
     CHECK(IdOf(Child(restored, 1)) == guardId);
-    CHECK(std::get<int32_t>(static_cast<RuntimeComponent*>(health->Component->Get(Child(restored, 1)))->Values[0]) == 10);
+    CHECK(std::get<int32_t>(crimson::tests::RuntimeValues(*health, Child(restored, 1))[0]) == 10);
 
     REQUIRE(History.Redo());
     CHECK_FALSE(World.FindEntity(parentId));
@@ -176,11 +180,11 @@ TEST_CASE_METHOD(Fixture, "A reparented entity goes back where it was", "[scene 
 
     REQUIRE(History.Undo());
     CHECK(Capture() == before);
-    CHECK(World.GetRoots()[1] == moved.GetHandle());
+    CHECK(World.GetRoots()[1] == moved.GetRaw());
     CHECK(moved.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 0.0f, 0.0f));
 
     REQUIRE(History.Redo());
-    CHECK(moved.GetComponent<RelationshipComponent>().Parent == first.GetHandle());
+    CHECK(moved.GetComponent<RelationshipComponent>().Parent == first.GetRaw());
 }
 
 TEST_CASE_METHOD(Fixture, "An entity moved to another parent and index is one step, which undo and redo put back as a whole", "[scene edits]")
@@ -201,16 +205,16 @@ TEST_CASE_METHOD(Fixture, "An entity moved to another parent and index is one st
     REQUIRE(History.Commit());
 
     const std::string after = Capture();
-    CHECK(second.GetComponent<RelationshipComponent>().Children == std::vector{ a.GetHandle(), moved.GetHandle(), b.GetHandle() });
+    CHECK(second.GetComponent<RelationshipComponent>().Children == std::vector{ a.GetRaw(), moved.GetRaw(), b.GetRaw() });
 
     REQUIRE(History.Undo());
     CHECK(Capture() == before);
-    CHECK(first.GetComponent<RelationshipComponent>().Children == std::vector{ moved.GetHandle(), last.GetHandle() });
+    CHECK(first.GetComponent<RelationshipComponent>().Children == std::vector{ moved.GetRaw(), last.GetRaw() });
     CHECK_FALSE(History.CanUndo());
 
     REQUIRE(History.Redo());
     CHECK(Capture() == after);
-    CHECK(second.GetComponent<RelationshipComponent>().Children == std::vector{ a.GetHandle(), moved.GetHandle(), b.GetHandle() });
+    CHECK(second.GetComponent<RelationshipComponent>().Children == std::vector{ a.GetRaw(), moved.GetRaw(), b.GetRaw() });
 }
 
 TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene edits]")
@@ -299,24 +303,21 @@ TEST_CASE_METHOD(Fixture, "The selection before a step comes back with its undo,
 
 TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
 {
-    const TypeRegistration* renderer = Assets.Types().Find<MeshRendererComponent>();
-    REQUIRE(renderer);
-
     const Entity thing = World.CreateEntity("Thing");
-    renderer->Component->Add(thing);
+    ComponentOf(TypeOf<MeshRendererComponent>())->Add(thing);
 
-    const FieldRef spawn = FindSpawnField(Assets.Types(), AssetType::Of<Mesh>());
+    const FieldInfo* spawn = FindSpawnField(Assets.Types(), TypeOf<Mesh>());
     REQUIRE(spawn);
-    AssignAsset(*spawn.Type, spawn.Field, thing, Assets.Database().Find<Mesh>("triangle.obj"), Assets);
+    AssignAsset(*spawn, thing, Assets.Database().Find<Mesh>("triangle.obj"), Assets);
 
     const MaterialID material = Assets.Database().Find<Material>("thing.mat");
-    const FieldRef drop = FindDropField(Assets.Types(), thing, AssetType::Of<Material>());
+    const FieldInfo* drop = FindDropField(Assets.Types(), thing, TypeOf<Material>());
     REQUIRE(drop);
 
     const std::string before = Capture();
 
     Edits.Record(thing);
-    AssignAsset(*drop.Type, drop.Field, thing, material, Assets);
+    AssignAsset(*drop, thing, material, Assets);
     REQUIRE(History.Commit());
 
     const auto& component = thing.GetComponent<MeshRendererComponent>();

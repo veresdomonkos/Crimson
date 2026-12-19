@@ -10,6 +10,6 @@ namespace crimson::glfw
 {
     OSWindowHandle GLFWWindow::GetOSHandle() const
     {
-        return { OSWindowHandle::Kind::X11, static_cast<std::uintptr_t>(glfwGetX11Window(m_handle)) };
+        return { WindowSystem::X11, static_cast<std::uintptr_t>(glfwGetX11Window(m_handle)) };
     }
 }

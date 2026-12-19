@@ -3,15 +3,15 @@
 #include <unordered_map>
 
 #include "crimson/assets/asset_manager.hpp"
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/types/field_builder.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity_copy.hpp"
+#include "crimson/scene/entity_fields.hpp"
 #include "crimson/types/type_builder.hpp"
 #include "crimson/scene/scene_file.hpp"
-
-#include "native_types.hpp"
 
 namespace crimson
 {
@@ -29,17 +29,16 @@ namespace crimson
         return true;
     }
 
-    void RegisterSceneTypes(TypeRegistry& types)
+    void TypeDescription<Scene>::Describe(TypeBuilder<Scene>& type)
     {
-        types.Register<Scene>("Scene", "Scene")
-            .Asset({ ".scene" })
+        type.Facet<AssetBuilder<Scene>>(std::vector<std::string>{ ".scene" })
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
             .Field("version", "Version", &Scene::Version)
-            .In(&Scene::Settings, [](FieldBuilder<SceneSettings>& settings)
+            .In(&Scene::Settings, [](FieldBuilder<Scene, SceneSettings>& settings)
             {
                 settings.Field("environment.ambient", "Ambient", &SceneSettings::Ambient)
-                    .In(&SceneSettings::PostProcessing, [](FieldBuilder<PostProcessSettings>& postProcessing)
+                    .In(&SceneSettings::PostProcessing, [](FieldBuilder<Scene, PostProcessSettings>& postProcessing)
                     {
                         postProcessing
                             .Field("environment.exposure", "Exposure", &PostProcessSettings::Exposure)
@@ -65,10 +64,10 @@ namespace crimson
                 return found != renamed.end() ? found->second : id;
             };
 
-            if (const TypeRegistration* type = types.Find<Scene>())
+            for (const FieldInfo& field : TypeOf<Scene>().Fields)
             {
-                for (const FieldInfo& field : type->Fields)
-                    field.RetargetEntities(&scene, types, follow);
+                if (const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>(); facet && facet->RetargetEntities)
+                    facet->RetargetEntities(&scene, types, follow);
             }
         }
 

@@ -112,7 +112,7 @@ namespace crimson::editor
         class TexturePlugin final : public TypePlugin
         {
         public:
-            bool Handles(const TypeRegistration& type) const override { return type.Key.Is<Texture>(); }
+            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Texture>(); }
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<TextureAddon>(); }
 
             bool HasOpen() const override { return true; }

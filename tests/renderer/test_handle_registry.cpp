@@ -21,7 +21,7 @@ TEST_CASE("A default handle is invalid, and a registered one isn't", "[handles]"
     const TextureHandle first = registry.Register("first");
 
     // The first slot has id 0, the generation is what keeps it apart from an invalid handle
-    CHECK(first.GetId() == 0);
+    CHECK(first.GetIndex() == 0);
     CHECK(first);
     CHECK(registry.Get(first) == "first");
 }
@@ -38,7 +38,7 @@ TEST_CASE("An unregistered handle stops working, even after its slot is reused",
 
     const TextureHandle reused = registry.Register("new");
 
-    CHECK(reused.GetId() == old.GetId());
+    CHECK(reused.GetIndex() == old.GetIndex());
     CHECK(reused != old);
     CHECK_FALSE(registry.Contains(old));
     CHECK(registry.Get(reused) == "new");
