@@ -6,6 +6,7 @@
 #include "opengl_device.hpp"
 #include "opengl_resources.hpp"
 #include "vertex_array_cache.hpp"
+#include "crimson/renderer/draw_material.hpp"
 #include "crimson/renderer/resource_handles.hpp"
 #include "crimson/renderer/handle_registry.hpp"
 #include "crimson/renderer/resource_manager.hpp"
@@ -65,5 +66,6 @@ namespace crimson::opengl
         GLuint m_linearClampSampler = 0;
         GLuint m_pointClampSampler = 0;
         GLuint m_shadowCompareSampler = 0;
+        ShaderPropertyWarnings m_propertyWarnings; // of CreateMaterial and UpdateMaterial, apart from the renderer's
     };
 }

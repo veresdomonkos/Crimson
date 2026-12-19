@@ -213,6 +213,8 @@ namespace crimson::vulkan
         const VulkanShader& shader = m_resourceManager.GetShader(material.Shader);
         const std::span<const MaterialPropertyEntry> entries = packet.GetPropertyEntries(draw.Properties);
 
+        WarnMistypedValues(entries, material.Shader, shader.Interface, m_propertyWarnings);
+
         // A failed growth of the block buffer leaves it too small, so the draw is skipped like one without a set
         if (shader.Interface.MaterialBlockSize > 0 && SetsValues(entries, shader.Interface) && frame.PropertyCursor + shader.Interface.MaterialBlockSize > frame.PropertyBlocks.Capacity)
         {

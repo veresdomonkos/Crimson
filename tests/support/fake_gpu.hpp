@@ -76,6 +76,7 @@ namespace crimson::tests
         {
             --LiveShaders;
             DestroyOrder.emplace_back("shader");
+            m_propertyWarnings.Forget(shader);
 
             for (const auto& [raw, material] : Materials)
             {
@@ -89,6 +90,7 @@ namespace crimson::tests
             const MaterialHandle handle{ m_nextId++, 1 };
             const ShaderInterface& interface = GetShaderInterface(shader);
 
+            WarnMistypedValues(values.Entries(), shader, interface, m_propertyWarnings);
             Materials[handle.GetRaw()] = { .Shader = shader, .Settings = settings, .Values = values, .Block = MaterialBlock(interface, values),
                                            .Textures = MaterialTexturesOf(interface, values), .Interface = &interface };
             ++LiveMaterials;
@@ -99,6 +101,7 @@ namespace crimson::tests
         {
             MaterialRecord& record = Materials.at(material.GetRaw());
 
+            WarnMistypedValues(values.Entries(), record.Shader, *record.Interface, m_propertyWarnings);
             record.Settings = settings;
             record.Values = values;
             record.Block = MaterialBlock(*record.Interface, values);
@@ -170,6 +173,7 @@ namespace crimson::tests
         uint32_t m_nextId = 1;
         std::map<uint64_t, ShaderInterface> m_shaderInterfaces;
         std::set<uint64_t> m_destroyedMaterials;
+        ShaderPropertyWarnings m_propertyWarnings;
     };
 
     // A renderer that renders nothing and only keeps the last submitted frame, to look at what was recorded

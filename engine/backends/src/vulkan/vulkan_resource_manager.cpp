@@ -400,6 +400,7 @@ namespace crimson::vulkan
         // Its pipelines go first, so they are freed before the layout they were made with
         RetirePipelinesOf([&](const GraphicsPipelineInfo& key) { return key.Shader == handle; });
         Retire(m_shaders, handle);
+        m_propertyWarnings.Forget(handle);
     }
 
     MaterialHandle VulkanResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values)
@@ -414,6 +415,7 @@ namespace crimson::vulkan
             VulkanMaterial material{};
             material.Shader = shaderHandle;
             material.Settings = settings;
+            WarnMistypedValues(values.Entries(), shaderHandle, shader->Interface, m_propertyWarnings);
             material.Block = MaterialBlock(shader->Interface, values);
             material.Textures = MaterialTexturesOf(shader->Interface, values);
 
@@ -456,6 +458,7 @@ namespace crimson::vulkan
 
         const VulkanShader& shader = m_shaders.Get(material->Shader);
 
+        WarnMistypedValues(values.Entries(), material->Shader, shader.Interface, m_propertyWarnings);
         material->Settings = settings;
         material->Block = MaterialBlock(shader.Interface, values);
         material->Textures = MaterialTexturesOf(shader.Interface, values);

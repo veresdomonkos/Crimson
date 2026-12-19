@@ -1,41 +1,18 @@
 #pragma once
 #include <functional>
 #include <string_view>
-#include <unordered_set>
 
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/material.hpp"
 #include "crimson/renderer/material_properties.hpp"
+#include "crimson/renderer/property_warnings.hpp"
 #include "crimson/renderer/shader_interface.hpp"
 
 namespace crimson
 {
     // Which problems of a material were warned about, so that a material that is updated on every move of a slider says
     // each of them once and not on every update
-    class MaterialWarnings
-    {
-    public:
-        // True only the first time it is asked about the material and the property
-        [[nodiscard]] bool First(AssetID material, PropertyId property);
-
-        // Forgets a material that is gone, for it to warn again if it is made again
-        void Forget(AssetID material);
-    private:
-        struct Key
-        {
-            AssetID Material;
-            PropertyId Property;
-
-            bool operator==(const Key&) const = default;
-        };
-
-        struct KeyHash
-        {
-            std::size_t operator()(const Key& key) const;
-        };
-
-        std::unordered_set<Key, KeyHash> m_warned;
-    };
+    using MaterialWarnings = PropertyWarnings<AssetID>;
 
     namespace gpu_materials
     {

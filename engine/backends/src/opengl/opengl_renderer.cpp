@@ -263,6 +263,8 @@ namespace crimson::opengl
             const OpenGLShader& shader = m_resourceManager.GetShader(material.Shader);
             const std::span<const MaterialPropertyEntry> entries = info.Properties ? packet.GetPropertyEntries(info.Properties) : std::span<const MaterialPropertyEntry>{};
 
+            WarnMistypedValues(entries, material.Shader, shader.Interface, m_propertyWarnings);
+
             if (material.GLBufferHandle != 0)
             {
                 if (SetsValues(entries, shader.Interface))

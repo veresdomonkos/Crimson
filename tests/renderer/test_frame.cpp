@@ -16,8 +16,10 @@
 #include <crimson/renderer/frame_validation.hpp>
 
 #include "crimson/renderer/draw_material.hpp"
+#include "support/log_counter.hpp"
 
 using namespace crimson;
+using crimson::tests::LogCounter;
 
 namespace
 {
@@ -859,6 +861,39 @@ TEST_CASE("A value of another type than its property is skipped, even when it fi
     // A glm matrix names its columns first, so a mat4x3 is HLSL's float3x4
     CHECK(SetsValues(MaterialProperties().Set("Columns", glm::mat4x3(1.0f)).Entries(), shader));
     CHECK_FALSE(SetsValues(MaterialProperties().Set("Columns", glm::mat3x4(1.0f)).Entries(), shader));
+}
+
+TEST_CASE("A value of another type is warned about once for each property of a shader, by the warnings its caller keeps", "[frame]")
+{
+    const ShaderInterface shader = MakeTypedShader();
+    const ShaderHandle first{ 1, 1 };
+    const ShaderHandle second{ 2, 1 };
+    const MaterialProperties mistyped = MaterialProperties().Set("Color", glm::vec2(0.0f)).Set("Count", 1.0f).Set("Missing", 1.0f);
+
+    const LogCounter warnings(LogLevel::Warn, "so the value is skipped");
+    ShaderPropertyWarnings warned;
+
+    // Checking the entries changes nothing it could share with another caller
+    CHECK_FALSE(SetsValues(mistyped.Entries(), shader));
+    CHECK(warnings.Count() == 0);
+
+    WarnMistypedValues(mistyped.Entries(), first, shader, warned);
+    CHECK(warnings.Count() == 2);
+
+    WarnMistypedValues(mistyped.Entries(), first, shader, warned);
+    WarnMistypedValues(MaterialProperties().Set("Color", glm::vec4(0.0f)).Entries(), first, shader, warned);
+    CHECK(warnings.Count() == 2);
+
+    WarnMistypedValues(mistyped.Entries(), second, shader, warned);
+    CHECK(warnings.Count() == 4);
+
+    ShaderPropertyWarnings other;
+    WarnMistypedValues(mistyped.Entries(), first, shader, other);
+    CHECK(warnings.Count() == 6);
+
+    warned.Forget(first);
+    WarnMistypedValues(mistyped.Entries(), first, shader, warned);
+    CHECK(warnings.Count() == 8);
 }
 
 TEST_CASE("A matrix is written the way the block stores it, and the padding is left alone", "[frame]")

@@ -15,17 +15,21 @@
 #include "crimson/renderer/frame_recorder.hpp"
 #include "crimson/renderer/material_properties.hpp"
 #include "crimson/renderer/property_id.hpp"
+#include "crimson/renderer/property_warnings.hpp"
 #include "crimson/renderer/resource_handles.hpp"
 #include "crimson/renderer/shader_interface.hpp"
 
 // What a draw's MaterialProperties change of its material, written once for both backends. A backend only allocates, writes
 // and binds. A name the shader doesn't have is skipped without a message, as one per draw would repeat every frame. A typed value
-// of another type than its property is a programming error in engine code: it is skipped, with one warning for each property
-// of a shader.
+// of another type than its property is a programming error in engine code: it is skipped, and WarnMistypedValues says so once
+// for each property of a shader, through warnings its caller keeps.
 namespace crimson
 {
     // The textures a material has set, by the id of their slot. A slot that isn't in it shows the backend's default texture.
     using MaterialTextures = std::unordered_map<PropertyId, TextureHandle, PropertyIdHash>;
+
+    // The values of another type than their property that were warned about, by shader
+    using ShaderPropertyWarnings = PropertyWarnings<ShaderHandle, HandleHash<ShaderTag>>;
 
     // What a frame's draws with properties need, counted before any is recorded, so a backend sizes its pool and buffer once
     struct MaterialPropertiesBudget
@@ -48,14 +52,25 @@ namespace crimson
             return nullptr;
 
         if (entry.Type != property->second.Type)
-        {
-            if (shader.WarnedTypeMismatch.insert(entry.Id).second)
-                LOG_WARN("[Material] '{}' is {} in the shader but was set as {}, so the value is skipped", property->second.Name, shader_data::Name(property->second.Type), shader_data::Name(entry.Type));
-
             return nullptr;
-        }
 
         return &property->second;
+    }
+
+    // Warns about each value of the entries that has another type than its property, which FindWritableProperty skips, once
+    // for each property of the shader
+    inline void WarnMistypedValues(std::span<const MaterialPropertyEntry> entries, ShaderHandle handle, const ShaderInterface& shader, ShaderPropertyWarnings& warnings)
+    {
+        for (const MaterialPropertyEntry& entry : entries)
+        {
+            if (entry.Size == 0)
+                continue;
+
+            const auto property = shader.Properties.find(entry.Id);
+
+            if (property != shader.Properties.end() && entry.Type != property->second.Type && warnings.First(handle, entry.Id))
+                LOG_WARN("[Material] '{}' is {} in the shader but was set as {}, so the value is skipped", property->second.Name, shader_data::Name(property->second.Type), shader_data::Name(entry.Type));
+        }
     }
 
     // Writes a value of the property's type into the block, where the block has it: a vector as it is, and a matrix with

@@ -5,21 +5,6 @@
 
 namespace crimson
 {
-    std::size_t MaterialWarnings::KeyHash::operator()(const Key& key) const
-    {
-        return std::hash<AssetID>{}(key.Material) ^ (PropertyIdHash{}(key.Property) * 0x9e3779b97f4a7c15ull);
-    }
-
-    bool MaterialWarnings::First(AssetID material, PropertyId property)
-    {
-        return m_warned.insert(Key{ material, property }).second;
-    }
-
-    void MaterialWarnings::Forget(AssetID material)
-    {
-        std::erase_if(m_warned, [&](const Key& key) { return key.Material == material; });
-    }
-
     MaterialProperties gpu_materials::Values(const Material& material, AssetID id, std::string_view name, const ShaderInterface& shader,
                                             const AssetDatabase& database, const std::function<TextureHandle(TextureID)>& texture,
                                             TextureHandle flatNormal, MaterialWarnings& warnings)

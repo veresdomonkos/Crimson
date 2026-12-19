@@ -3,10 +3,12 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <fmt/format.h>
 
@@ -19,6 +21,7 @@
 
 #include "gpu/gpu_test.hpp"
 #include "support/gltf_files.hpp"
+#include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -1021,6 +1024,41 @@ TEST_CASE_METHOD(Fixture, "A texture updated every frame shows what it held when
 
     gpu.UpdateMaterial(material, kNoCull, {});
     gpu.DestroyTexture(texture);
+}
+
+TEST_CASE_METHOD(Fixture, "A value of another type than its property is warned about once, however often it is drawn or updated", "[rendering]")
+{
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("red.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    const LogCounter warnings(LogLevel::Warn, "so the value is skipped");
+
+    // The draw's value is skipped, so the draw shows its material's own color
+    for (int i = 0; i < 3; ++i)
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = material,
+                .Properties = frame.AddProperties(MaterialProperties().Set("Color", glm::vec2(0.0f, 1.0f))) });
+        });
+
+        CHECK(IsNear(Target.Read().AtClip(0.0f, 0.0f), kRed));
+    }
+
+    CHECK(warnings.Count() == 1);
+
+    for (int i = 0; i < 3; ++i)
+        gpu.UpdateMaterial(material, kNoCull, MaterialProperties().Set("Color", glm::vec3(0.0f, 1.0f, 0.0f)));
+
+    // The updates warn through their own warnings, apart from the draws'
+    CHECK(warnings.Count() == 2);
 }
 
 TEST_CASE_METHOD(Fixture, "A draw's scissor and base vertex pick what it draws and where", "[rendering]")

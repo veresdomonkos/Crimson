@@ -42,6 +42,9 @@ namespace crimson::opengl
         GLintptr m_propertyCursor = 0;
         GLint m_uniformOffsetAlignment = 1;
         std::vector<std::byte> m_blockScratch;
+
+        // Only Submit uses it. It never forgets a destroyed shader, which is fine: handles aren't reused and only a bug adds one.
+        ShaderPropertyWarnings m_propertyWarnings;
         GLuint m_shadowAtlas = 0;
 
         OpenGLDevice& m_device;

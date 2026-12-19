@@ -22,6 +22,7 @@ set(RENDERER_HEADERS
     include/crimson/renderer/material_settings.hpp
     include/crimson/renderer/mesh.hpp
     include/crimson/renderer/property_id.hpp
+    include/crimson/renderer/property_warnings.hpp
     include/crimson/renderer/render_stats.hpp
     include/crimson/renderer/renderer.hpp
     include/crimson/renderer/resource_handles.hpp

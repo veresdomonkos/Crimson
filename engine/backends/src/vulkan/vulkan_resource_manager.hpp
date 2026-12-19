@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "vulkan_device.hpp"
+#include "crimson/renderer/draw_material.hpp"
 #include "crimson/renderer/resource_manager_base.hpp"
 #include "vulkan_pipeline_cache.hpp"
 #include "vulkan_resources.hpp"
@@ -125,5 +126,6 @@ namespace crimson::vulkan
         VulkanSurface m_primarySurface;
         GraphicsPipelineCache<VulkanGraphicsPipeline> m_graphicsPipelines;
         std::vector<PendingTextureUpload> m_pendingUploads;
+        ShaderPropertyWarnings m_propertyWarnings; // of CreateMaterial and UpdateMaterial, apart from the renderer's
     };
 }

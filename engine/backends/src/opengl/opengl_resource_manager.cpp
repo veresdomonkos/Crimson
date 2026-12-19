@@ -344,6 +344,7 @@ namespace crimson::opengl
     void OpenGLResourceManager::DestroyShader(ShaderHandle handle)
     {
         Retire(m_shaders, handle);
+        m_propertyWarnings.Forget(handle);
     }
 
     MaterialHandle OpenGLResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values)
@@ -358,6 +359,7 @@ namespace crimson::opengl
         OpenGLMaterial mat;
         mat.Shader = shaderHandle;
         mat.Settings = settings;
+        WarnMistypedValues(values.Entries(), shaderHandle, shader->Interface, m_propertyWarnings);
         mat.Block = MaterialBlock(shader->Interface, values);
         mat.Textures = MaterialTexturesOf(shader->Interface, values);
 
@@ -382,6 +384,7 @@ namespace crimson::opengl
         const OpenGLShader& shader = m_shaders.Get(mat->Shader);
 
         // The block goes to the buffer when the next draw needs it, and GL orders that after the frames before
+        WarnMistypedValues(values.Entries(), mat->Shader, shader.Interface, m_propertyWarnings);
         mat->Settings = settings;
         mat->Block = MaterialBlock(shader.Interface, values);
         mat->Textures = MaterialTexturesOf(shader.Interface, values);
