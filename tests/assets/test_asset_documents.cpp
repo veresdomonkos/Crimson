@@ -18,9 +18,9 @@
 #include <crimson/assets/asset_references.hpp>
 
 #include <crimson/types/type_builder.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
-#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -111,7 +111,7 @@ namespace
 
 TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture, and nothing else", "[asset documents]")
 {
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     nlohmann::ordered_json file = Parsed(R"({
@@ -151,7 +151,7 @@ TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture,
 
 TEST_CASE_METHOD(Fixture, "The scene walk visits the asset fields of the registered components and every instance", "[asset documents]")
 {
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     assetsRuntime.Types().Register<NodeLook>("look", "Look").Component().PartOfNode().Field("image", "Image", &NodeLook::Image);
     assetsRuntime.Types().Register<Prop>("prop", "Prop").Component().Field("mesh", "Mesh", &Prop::Mesh).Field("materials", "Materials", &Prop::Materials);
@@ -198,7 +198,7 @@ TEST_CASE_METHOD(Fixture, "The scene walk visits the asset fields of the registe
 TEST_CASE_METHOD(Fixture, "Reading a document reads each reference to the asset it names", "[asset documents]")
 {
     Temp.Write("image.bmp", "");
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
@@ -247,7 +247,7 @@ TEST_CASE_METHOD(Fixture, "UpdateMoved points only the references to moved paths
     Temp.Write("new.bmp", "");
     Temp.Write("keep.bmp", "");
     Temp.Write("elsewhere.bmp", "");
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
@@ -329,7 +329,7 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
     Temp.Write("crate.scene", SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000a1", "name": "Crate" })"));
     Temp.Write("thing.obj", kTriangleObj);
     Temp.Write("image.bmp", "");
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
@@ -403,7 +403,7 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
 TEST_CASE_METHOD(Fixture, "A document is written with references that have their id and path", "[asset documents]")
 {
     Temp.Write("image.bmp", "");
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
@@ -450,7 +450,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
     Temp.Write("image.bmp", "");
     Temp.Write("thing.obj", kTriangleObj);
     Temp.Write("thing.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
@@ -569,7 +569,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
 
 TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset documents]")
 {
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
@@ -619,7 +619,7 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
 
 TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one without has none", "[asset documents]")
 {
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 

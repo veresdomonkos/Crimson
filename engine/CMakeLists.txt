@@ -23,9 +23,5 @@ add_subdirectory(scene)
 
 crimson_precompile_headers(crimson_scene ${CRIMSON_PRECOMPILED_ENGINE_DEPS})
 
-# Each library's resources. A library with resources adds its folder here, and the apps embed them into one table.
-set(CRIMSON_ENGINE_RESOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/renderer/resources
-    ${CMAKE_CURRENT_SOURCE_DIR}/assets/resources
-    ${CMAKE_CURRENT_SOURCE_DIR}/scene/resources
-    PARENT_SCOPE)
+# Each library's resources, in one table. A library with resources adds its folder there.
+add_subdirectory(engine_resources)

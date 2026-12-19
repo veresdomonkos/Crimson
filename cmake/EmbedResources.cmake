@@ -7,8 +7,8 @@ set(CRIMSON_EMBED_FILE_SCRIPT "${CMAKE_CURRENT_LIST_DIR}/EmbedFile.cmake")
 function(crimson_embed_resources target)
     cmake_parse_arguments(PARSE_ARGV 1 ARG "" "NAMESPACE;FUNCTION" "DIRECTORY")
 
-    # Named for the target too, as crimson_tests and crimson_gpu_tests are in one folder and embed the same function, and
-    # would register the same generated files twice
+    # Named for the target too, so two targets in one folder that embed a function of the same name don't register the
+    # same generated files twice
     set(outputDir "${CMAKE_CURRENT_BINARY_DIR}/embedded_${target}_${ARG_FUNCTION}")
 
     set(inputs "")

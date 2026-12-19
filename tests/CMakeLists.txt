@@ -1,5 +1,4 @@
 add_executable(crimson_tests
-    support/engine_resources.hpp
     support/fake_gpu.hpp
     support/fake_window.hpp
     support/gltf_files.hpp
@@ -92,11 +91,10 @@ target_link_libraries(crimson_tests
         crimson::scene
         crimson::backends
         crimson::editor_core
+        crimson::engine_resources
         imgui
         Catch2::Catch2WithMain
 )
-
-crimson_embed_resources(crimson_tests DIRECTORY ${CRIMSON_ENGINE_RESOURCES} NAMESPACE crimson::tests FUNCTION GetEngineResources)
 
 crimson_precompile_headers(crimson_tests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
 
@@ -125,11 +123,10 @@ target_link_libraries(crimson_gpu_tests
         crimson::scene
         crimson::backends
         crimson::editor_core
+        crimson::engine_resources
         imgui
         Catch2::Catch2
 )
-
-crimson_embed_resources(crimson_gpu_tests DIRECTORY ${CRIMSON_ENGINE_RESOURCES} NAMESPACE crimson::tests FUNCTION GetEngineResources)
 
 crimson_precompile_headers(crimson_gpu_tests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
 

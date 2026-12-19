@@ -15,6 +15,7 @@
 #include <crimson/scene/project/project.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/types/type_builder.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
@@ -24,7 +25,6 @@
 
 #include "theme_style.hpp"
 
-#include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/imgui_context.hpp"
@@ -86,7 +86,7 @@ namespace
     struct Rig : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, tests::GetEngineResources(), Recents, [] { return false; } };
+        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
         crimson::tests::FakeGpuResourceManager Gpu;
         AssetThumbnails Thumbnails{ Session.GetAssets(), Gpu };
         TypePlugins Plugins = MakeTypePlugins();

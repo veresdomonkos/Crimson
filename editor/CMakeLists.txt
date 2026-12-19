@@ -4,12 +4,10 @@ add_subdirectory(core)
 
 add_executable(crimson_editor main.cpp)
 
-target_link_libraries(crimson_editor PRIVATE crimson::editor_core)
+# Only the executable links the backends: it opens the window and passes it to the editor
+target_link_libraries(crimson_editor PRIVATE crimson::editor_core crimson::backends crimson::engine_resources)
 
 # The file is called CrimsonEditor, which is the one name users see
 set_target_properties(crimson_editor PROPERTIES OUTPUT_NAME CrimsonEditor)
-
-# In the executable and not in the editor's library, so the test programs that link it carry their own table and not two
-crimson_embed_resources(crimson_editor DIRECTORY ${CRIMSON_ENGINE_RESOURCES} NAMESPACE crimson::editor FUNCTION GetEngineResources)
 
 crimson_link_statically(crimson_editor)

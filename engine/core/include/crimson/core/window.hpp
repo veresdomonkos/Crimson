@@ -40,6 +40,10 @@ namespace crimson
 		virtual ~Window() = default;
 
 		virtual void PollEvents() = 0;
+
+        // Replaces the one the window was opened with, for when what handles the events comes after the window
+        virtual void SetEventCallback(EventCallback callback) = 0;
+
 	    virtual uint32_t Width() const = 0;
 	    virtual uint32_t Height() const = 0;
 

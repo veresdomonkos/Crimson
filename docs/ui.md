@@ -1,6 +1,6 @@
 # The editor's look
 
-The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor/ui/include/crimson/editor/ui/editor_theme.hpp). A panel uses those names and writes no color, spacing, radius or font size of its own. `tests/editor/test_editor_theme.cpp` checks the panels' sources for it.
+The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor/ui/include/crimson/editor/ui/editor_theme.hpp). A panel uses those names and writes no color, spacing, radius or font size of its own. `tests/editor_ui/test_editor_theme.cpp` checks the panels' sources for it.
 
 ## References
 

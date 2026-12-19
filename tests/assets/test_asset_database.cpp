@@ -18,8 +18,8 @@
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/types/type_registry.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
-#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -182,7 +182,7 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
     const TempFolder temp;
 
     AssetDatabase database(Types(), temp.Path());
-    database.AddEngineResources(tests::GetEngineResources());
+    database.AddEngineResources(GetEngineResources());
 
     const AssetID id = database.FindId("engine/materials/M_Default.mat");
     REQUIRE(id);
@@ -229,7 +229,7 @@ TEST_CASE("A renamed engine asset is found by its old path and old id", "[assets
     const TempFolder temp;
 
     AssetDatabase database(Types(), temp.Path());
-    database.AddEngineResources(tests::GetEngineResources());
+    database.AddEngineResources(GetEngineResources());
 
     const AssetID now = database.FindId("engine/materials/M_Default.mat");
     REQUIRE(now);

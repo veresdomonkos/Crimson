@@ -11,8 +11,8 @@
 #include <crimson/editor/entity_commands.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
-#include "support/engine_resources.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -57,7 +57,7 @@ namespace
     struct Fixture : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, tests::GetEngineResources(), Recents, [] { return false; } };
+        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
 
         // The project opens the first scene there is, which is the crate
         Fixture()

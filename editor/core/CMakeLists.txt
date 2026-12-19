@@ -106,12 +106,11 @@ target_include_directories(crimson_editor_core PUBLIC include PRIVATE src)
 
 crimson_embed_resources(crimson_editor_core DIRECTORY resources NAMESPACE crimson::editor FUNCTION GetEditorResources)
 
-# Backends are public because editor_application.hpp holds the Display, so what includes it needs the header
+# No backends: the executable opens the window and backend and passes them in as the core and renderer types
 target_link_libraries(crimson_editor_core
     PUBLIC
         crimson::scene
         crimson::editor_ui
-        crimson::backends
     PRIVATE
         nfd
 )

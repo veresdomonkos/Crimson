@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <utility>
 
 #include "crimson/core/window.hpp"
 #include "crimson/renderer/graphics_api.hpp"
@@ -24,6 +25,7 @@ namespace crimson::glfw
         ~GLFWWindow() override;
 
 		void PollEvents() override;
+        void SetEventCallback(EventCallback callback) override { m_data.EventCallbackFn = std::move(callback); }
 
 	    uint32_t Width() const override { return m_data.Width; }
 	    uint32_t Height() const override { return m_data.Height; }

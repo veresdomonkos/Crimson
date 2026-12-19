@@ -7,9 +7,11 @@
 #include <span>
 #include <string>
 
-#include <crimson/backends/display.hpp>
 #include <crimson/core/embedded_resource.hpp>
 #include <crimson/core/input.hpp>
+#include <crimson/core/window.hpp>
+#include <crimson/renderer/graphics_api.hpp>
+#include <crimson/renderer/graphics_backend.hpp>
 #include <crimson/scene/project/project.hpp>
 
 #include "crimson/editor/app_mode.hpp"
@@ -20,13 +22,18 @@
 
 namespace crimson::editor
 {
-	// What lives for the whole run: the window, the graphics backend and the mode being shown
+    // What lives for the whole run in a window the caller opened: the UI, the user's settings and the mode being shown
 	class EditorApplication
 	{
 	public:
-		// An empty path starts with the project manager
-        EditorApplication(GraphicsApi rendererType, std::span<const EmbeddedFile> engineResources, const std::filesystem::path& projectPath);
+        // The window and backend must outlive the editor; api is the one they were opened with. An empty path starts
+        // with the project manager.
+        EditorApplication(Window& window, GraphicsBackend& graphics, GraphicsApi api, std::span<const EmbeddedFile> engineResources,
+                          const std::filesystem::path& projectPath);
         ~EditorApplication();
+
+        // What the caller opens the window with, before the editor sets its title and size
+        [[nodiscard]] static WindowData StartWindow();
 		void Run();
 
 		// One step of Run, for driving the editor from outside
@@ -53,9 +60,10 @@ namespace crimson::editor
 	    bool m_running;
         std::chrono::steady_clock::time_point m_lastTime;
 
-        backends::Display                m_display;
+        Window& m_window;
+        GraphicsBackend& m_graphics;
 
-        // After the backend, so what the UI made on the GPU is destroyed while it is there
+        // Declared first, so the UI and its ImGui context are destroyed after everything that draws with them
         std::unique_ptr<ui::Host>        m_ui;
 
 	    std::unique_ptr<Input>           m_input;

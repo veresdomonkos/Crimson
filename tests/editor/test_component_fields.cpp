@@ -8,6 +8,7 @@
 
 #include <crimson/types/field_builder.hpp>
 #include <crimson/scene/project/project.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
@@ -18,7 +19,6 @@
 #include "crimson/editor/ui/layout.hpp"
 #include "theme_style.hpp"
 
-#include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/imgui_context.hpp"
 #include "support/temp_folder.hpp"
@@ -86,7 +86,7 @@ namespace
         crimson::tests::TempFolder Temp;
         Project Created = *Project::Create(Temp.Path(), "Game");
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, tests::GetEngineResources(), Recents, [] { return false; } };
+        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
         crimson::tests::FakeGpuResourceManager Gpu;
         AssetThumbnails Thumbnails{ Session.GetAssets(), Gpu };
         TypePlugins Plugins = MakeTypePlugins();

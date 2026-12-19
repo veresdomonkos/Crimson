@@ -9,9 +9,9 @@
 
 #include <crimson/backends/display.hpp>
 #include <crimson/core/log.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
-#include "support/engine_resources.hpp"
 
 namespace crimson::tests
 {

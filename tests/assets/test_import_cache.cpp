@@ -21,8 +21,8 @@
 
 #include <crimson/core/hash.hpp>
 #include <crimson/core/log.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
-#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -446,7 +446,7 @@ TEST_CASE("A dependency that appears where one was missing is a miss", "[import 
 
 TEST_CASE("A changed engine resource is a miss", "[import cache]")
 {
-    const EmbeddedFile* header = FindEmbeddedFile(tests::GetEngineResources(), kEngineHeader);
+    const EmbeddedFile* header = FindEmbeddedFile(GetEngineResources(), kEngineHeader);
     REQUIRE(header);
 
     const TempFolder temp;
@@ -454,7 +454,7 @@ TEST_CASE("A changed engine resource is a miss", "[import cache]")
 
     TypeRegistry types;
     AssetDatabase database(types, temp.Path());
-    database.AddEngineResources(tests::GetEngineResources());
+    database.AddEngineResources(GetEngineResources());
 
     // Whether an import that read the engine resource with that hash and path is found again by one with the stamp it made
     const auto found = [&](const ImportDependency& read)

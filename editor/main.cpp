@@ -1,18 +1,14 @@
 #include "crimson/editor/editor_application.hpp"
 #include "crimson/editor/platform.hpp"
-#include <crimson/core/embedded_resource.hpp>
+#include <crimson/backends/display.hpp>
+#include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/renderer/graphics_api.hpp>
+#include <exception>
 #include <filesystem>
 #include <iostream>
-#include <span>
 #include <string_view>
-
-namespace crimson::editor
-{
-    // The engine libraries' resource folders, embedded into this executable by CMake
-    std::span<const EmbeddedFile> GetEngineResources();
-}
 
 int main(int argc, char* argv[])
 {
@@ -49,7 +45,25 @@ int main(int argc, char* argv[])
         }
     }
 
-    crimson::editor::EditorApplication app(apiType, crimson::editor::GetEngineResources(), projectPath);
+    // Declared before the editor, which draws to it until it is destroyed
+    crimson::backends::Display display;
+
+    try
+    {
+        display = crimson::backends::OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
+    }
+    catch (const std::exception& error)
+    {
+        if (apiType != crimson::GraphicsApi::Vulkan)
+            throw;
+
+        // OpenDisplay left nothing behind, so the OpenGL window is the only one
+        LOG_ERROR("[Editor] Vulkan couldn't start ({}), using OpenGL", error.what());
+        apiType = crimson::GraphicsApi::OpenGL;
+        display = crimson::backends::OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
+    }
+
+    crimson::editor::EditorApplication app(*display.Window, *display.Graphics, apiType, crimson::GetEngineResources(), projectPath);
     app.Run();
 
     return 0;

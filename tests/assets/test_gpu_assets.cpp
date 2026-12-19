@@ -13,9 +13,9 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/gpu/gpu_assets.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
-#include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -104,7 +104,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     struct Fixture : ProjectFiles
     {
         FakeGpuResourceManager Gpu;
-        ProjectRuntime Runtime{ tests::GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         GpuAssets Resources{ Assets, Gpu };
 
@@ -647,7 +647,7 @@ TEST_CASE("Destroying the GPU assets frees everything, the materials before what
     FakeGpuResourceManager gpu;
 
     {
-        ProjectRuntime assetsRuntime(tests::GetEngineResources(), files.Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), files.Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         GpuAssets resources(assets, gpu);

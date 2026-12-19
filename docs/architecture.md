@@ -4,9 +4,12 @@ How Crimson is put together, for working on the engine and the editor. Writing s
 
 ```mermaid
 flowchart TD
-    App[EditorApplication] --> Disp[backends::Display]
+    Main[main] --> Disp[backends::Display]
+    Main --> App[EditorApplication]
     Disp --> Win[Window]
     Disp --> GB[GraphicsBackend]
+    App --> Win
+    App --> GB
     GB --> Dev[GraphicsDevice]
     GB --> Res[GpuResourceManager]
     GB --> Ren[Renderer]
@@ -50,18 +53,19 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | types | `engine/types/` | `crimson::types` | the type registry, fields and how they are read and written |
 | assets | `engine/assets/` | `crimson::assets` | asset ids, the database, importing and its cache, loading, the assets on the GPU, and the engine's materials and meshes |
 | scene | `engine/scene/` | `crimson::scene` | scenes and entities, projects, the scene asset, the glTF importer, and the engine's scenes |
+| engine resources | `engine/engine_resources/` | `crimson::engine_resources` | `GetEngineResources()`, the one embedded table of the resource folders above. Only the programs link it |
 | editor ui | `editor/ui/` | `crimson::editor_ui` | the theme, the widgets, the panel framework and the ImGui glue |
 | editor core | `editor/core/` | `crimson::editor_core` | the editor application, its modes, the panels and the project session |
 
 - **Dependencies:** core < renderer < backends, and renderer < types < assets < scene < editor core. The editor's UI layer depends on core and the renderer only, and editor core on it.
-- **Backends are linked only by what opens a window:** the editor core's `EditorApplication`, and the GPU tests. Nothing else sees GLFW, Vulkan or OpenGL.
-- **Types, assets and scene are one target for now,** `crimson_scene`, with `crimson::types`, `crimson::assets` and `crimson::scene` as aliases. The type system and the assets and scenes include each other (types and assets, types and scene), and breaking that cycle is [#262](https://github.com/veresdomonkos/Crimson/issues/262). Until then their folders are separate and the build doesn't enforce the order between them.
+- **Backends are linked only by the executables that open a window:** the editor's `main.cpp` and the GPU tests open the `backends::Display` and pass its `Window&` and `GraphicsBackend&` to `EditorApplication`, so the editor core doesn't link them. `crimson_tests` links them too, for the GLSL translation tests in `tests/backends/`. Nothing else sees GLFW, Vulkan or OpenGL.
+- **Types, assets and scene are one target for now,** `crimson_scene`, with `crimson::types`, `crimson::assets` and `crimson::scene` as aliases. The three include each other: types and assets, types and scene, and assets and scene, where `asset_manager.hpp` includes `crimson/scene/scene_asset.hpp`. Breaking those cycles is [#262](https://github.com/veresdomonkos/Crimson/issues/262). Until then their folders are separate and the build doesn't enforce the order between them.
 - **`src/` mirrors `include/crimson/<library>/`.** A `src/` subfolder with no header folder holds code for one backend or one OS: `glfw`, `opengl` and `vulkan`, and `os/windows` and `os/posix`. What the other folders hold is private to the library, and a test includes only its own library's, through directories set on the test target.
-- **A library's `resources/` holds the files it reads:** the renderer's shaders, the assets' materials and meshes, and the scene's own scenes. The apps embed them into one table (`crimson_embed_resources`) and pass it down as a `std::span<const EmbeddedFile>`, so there is no global list of them.
+- **A library's `resources/` holds the files it reads:** the renderer's shaders, the assets' materials and meshes, and the scene's own scenes. `crimson::engine_resources` embeds them into one table (`crimson_embed_resources`), and the programs that link it pass it down as a `std::span<const EmbeddedFile>`, so no library reads a global list of them.
 
 ## Two backends, one API
 
-Vulkan 1.3 (dynamic rendering, synchronization2) and OpenGL 4.5 implement the same `GpuResourceManager` and `Renderer` interfaces, so code above them never touches a native API type. The backend is picked when the `EditorApplication` is created, from `--vulkan` or `--opengl` (see `editor/main.cpp`).
+Vulkan 1.3 (dynamic rendering, synchronization2) and OpenGL 4.5 implement the same `GpuResourceManager` and `Renderer` interfaces, so code above them never touches a native API type. The backend is picked in `editor/main.cpp`, from `--vulkan` or `--opengl`, before the `EditorApplication` is created.
 
 ### GraphicsBackend
 
@@ -72,7 +76,7 @@ backends::Display display = backends::OpenDisplay(GraphicsApi::Vulkan, data);
 // display.Window, display.Graphics->Device, ->GPUResources, ->Renderer
 ```
 
-`OpenDisplay` throws when either can't start, and nothing half-made is left behind. A caller that wants another API opens a new display, which is how the editor falls back from Vulkan to OpenGL. The window has to outlive the backend, so `Display` declares them in that order and the backend is destroyed first. Members of the backend are declared so that destruction order is correct (renderer, resources, device). The renderer only holds references; it does not own the device or the resource manager.
+`OpenDisplay` throws when either can't start, and nothing half-made is left behind. A caller that wants another API opens a new display, which is how the editor's `main` falls back from Vulkan to OpenGL. The window has to outlive the backend, so `Display` declares them in that order and the backend is destroyed first. Members of the backend are declared so that destruction order is correct (renderer, resources, device). The renderer only holds references; it does not own the device or the resource manager.
 
 ### The platform layer and GLFW
 
@@ -205,7 +209,7 @@ Every entity has the first three, and the others are optional. Meshes and render
 
 What scene files know of a component, they know from its registration in the `TypeRegistry` (see [Types](#types)). The registration has a stable id that files use, a name, and its fields, and its `Component` facet knows how to add, get, remove, copy and compare the component on an entity, and what the editor does with it: its presets, and which assets can be dropped on it. A field has a key, a label and a tooltip, and what it is comes from the C++ type of its member: nothing else says whether it is a number, a color or an asset. Fields are read, written and drawn through their value type's `FieldTraits`, so code that works on components in general, such as saving and the Inspector, never names a C++ type.
 
-A C++ component registers with `TypeRegistry::Register<T>(id, name).Component()` (`types/type_builder.hpp`, which only registration code includes). The fields are declared with a `FieldBuilder<T>` (`asset_manager/field_builder.hpp`), which the builder of every kind of registration holds. It has one `Field(key, label, &T::member, hints, options)`, and the member's type decides the rest: a field of a type that has no `FieldTraits` doesn't compile, and neither do hints that are another type's.
+A C++ component registers with `TypeRegistry::Register<T>(id, name).Component()` (`types/type_builder.hpp`, which only registration code includes). The fields are declared with a `FieldBuilder<T>` (`crimson/types/field_builder.hpp`), which the builder of every kind of registration holds. It has one `Field(key, label, &T::member, hints, options)`, and the member's type decides the rest: a field of a type that has no `FieldTraits` doesn't compile, and neither do hints that are another type's.
 
 ```cpp
 auto renderer = types.Register<MeshRendererComponent>("meshRenderer", "Mesh Renderer").Component();
@@ -319,7 +323,7 @@ flowchart TD
 | `IAssetStore`, `AssetStore<T>` (`asset_store.hpp`) | the assets of one type, by id, made by the type's registration | the asset's own type |
 | `ImportSource`, `ImportOutputs` (`import_source.hpp`) | what an import reads (its file, other files as dependencies, the import cache, the database), and what it makes | the cache |
 | `AssetManager` | imports, keeps and saves the assets, and keeps what changed | all of the above |
-| `GpuAssets` (`gpu_assets/`) | the GPU copy of each shader, texture, material and mesh | `AssetManager`, `GpuResourceManager` |
+| `GpuAssets` (`crimson/assets/gpu/`) | the GPU copy of each shader, texture, material and mesh | `AssetManager`, `GpuResourceManager` |
 
 ### Importing
 
@@ -430,7 +434,7 @@ An import makes one main asset and any number of **sub-assets**, named outputs o
 
 ### Engine assets
 
-The engine's own shaders, materials, meshes and scenes live in the `resources/` folders of the libraries that read them: the shaders in `engine/renderer/resources/`, the materials and meshes in `engine/assets/resources/`, and the scenes in `engine/scene/resources/`. Their paths below `engine/` in the asset database are the same as ever. The editor and the test programs embed them into one table (`crimson_embed_resources`, in `cmake/`) and pass it to `AssetManager`, `ProjectRuntime`, the shader compiler and `ExportShaderIncludes`. They are always available under `engine/`, read-only and with the same ids in every project, so a project's material can use `"shader": "engine/shaders/S_Lit.hlsl"`. They are named with a prefix for their kind (`S_` shaders, `M_` materials, `SM_` meshes, `T_` textures, `SC_` scenes). Whatever is under an `internal/` folder, of any kind, is left out of the asset picker and the Assets panel: the shaders and materials only the renderer uses, for tone mapping, shadows and the selection outline, and the scene a new one is copied from. The picker lists the rest, marked as the engine's, and the Assets panel shows it only with **Show Engine Content**, under an Engine root apart from the project's folders, and a project can't have a folder of its own named `engine`. A renamed engine asset can get a line in `kRenamedEngineAssets` (`engine_renames.hpp`): what was saved with its old path or id still finds it, through any later renames too, and opening a project writes the new path into its `.mat` and `.scene` files.
+The engine's own shaders, materials, meshes and scenes live in the `resources/` folders of the libraries that read them: the shaders in `engine/renderer/resources/`, the materials and meshes in `engine/assets/resources/`, and the scenes in `engine/scene/resources/`. Their paths below `engine/` in the asset database are the same as ever. `crimson::engine_resources` embeds them into one table (`crimson_embed_resources`, in `cmake/`), and the editor and the test programs pass it to `AssetManager`, `ProjectRuntime`, the shader compiler and `ExportShaderIncludes`. They are always available under `engine/`, read-only and with the same ids in every project, so a project's material can use `"shader": "engine/shaders/S_Lit.hlsl"`. They are named with a prefix for their kind (`S_` shaders, `M_` materials, `SM_` meshes, `T_` textures, `SC_` scenes). Whatever is under an `internal/` folder, of any kind, is left out of the asset picker and the Assets panel: the shaders and materials only the renderer uses, for tone mapping, shadows and the selection outline, and the scene a new one is copied from. The picker lists the rest, marked as the engine's, and the Assets panel shows it only with **Show Engine Content**, under an Engine root apart from the project's folders, and a project can't have a folder of its own named `engine`. A renamed engine asset can get a line in `kRenamedEngineAssets` (`engine_renames.hpp`): what was saved with its old path or id still finds it, through any later renames too, and opening a project writes the new path into its `.mat` and `.scene` files.
 
 The built-in meshes are sized like Unity's: `engine/meshes/SM_Cube.obj` (1 m), `SM_Sphere.obj` (1 m across), `SM_Cylinder.obj` and `SM_Capsule.obj` (2 m tall, 1 m across), `SM_Plane.obj` (10 m, facing up) and `SM_Quad.obj` (1 m, facing +Z). `tools/generate_primitives.ps1` makes them, so a change goes there and the script is run again.
 
@@ -438,7 +442,7 @@ The embedded files are kept in Git LFS, like the editor's, and CI pulls `engine/
 
 ## Editor
 
-`EditorApplication` owns what lives for the whole run (window, graphics backend, input, the recent projects and the user's settings) and shows one `AppMode` at a time. Modes are only swapped between frames, so a mode can free its GPU resources when it is destroyed.
+`EditorApplication` owns what lives for the whole run (the UI, input, the recent projects and the user's settings) and shows one `AppMode` at a time. It draws to a window and graphics backend that `main` opens and keeps alive longer than it, and it takes the window's events while it lives (`Window::SetEventCallback`). Modes are only swapped between frames, so a mode can free its GPU resources when it is destroyed.
 
 - `ProjectManagerMode` - shown on start. Lists the recent projects, and creates, imports or opens one. `--project <folder>` skips it.
 - `ProjectSessionMode` - the editor with one project open. Its `ProjectSession`, scene renderer and panels all live and die with it, and **File > Close Project** goes back to the project manager. The session holds the project's document without a window or a GPU: the asset manager and the assets' edits, the scene and its settings, undo, what is selected, saving, closing and the recovery copies. The mode draws it, and the dialogs ask it what to do.
@@ -447,7 +451,7 @@ A project is a folder with a `project.crimson` file and an `assets/` folder. It 
 
 ### How the UI is drawn and fed
 
-**The engine doesn't link ImGui and has no UI concepts.** The editor's UI layer (below) owns the ImGui context, and `EditorApplication` holds it as one `ui::Host`, made once the window and the backend are final. It is destroyed before them, with the context last. Inside the layer there are two classes of glue, which nothing outside it can see:
+**The engine doesn't link ImGui and has no UI concepts.** The editor's UI layer (below) owns the ImGui context, and `EditorApplication` holds it as one `ui::Host`, made from the window and the backend it is given. It is destroyed before them, with the context last. Inside the layer there are two classes of glue, which nothing outside it can see:
 
 - **`ImGuiPlatform`** turns the window's events into ImGui's input events, and keeps the display's size, the time of the frame and the mouse cursor ImGui wants up to date before each `ImGui::NewFrame()`. ImGui's clipboard is the window's. Nothing in the editor reaches into GLFW.
 - **`ImGuiRenderer`** records ImGui's draw data as an `Overlay` pass, through `GpuResourceManager` and `FrameRecorder` like any other code. It has one material, made from `editor/ui/resources/shaders/S_ImGui.hlsl`, for all of the UI, and each draw sets its texture with `MaterialProperties`, so there is no material for each texture. Its vertices and indices go into Stream buffers updated every frame, and each ImGui clip rect is the draw's `Scissor`. ImGui's own textures, the fonts, are kept as engine textures: it makes and updates them from the requests ImGui puts in its draw data (`ImGuiBackendFlags_RendererHasTextures`).

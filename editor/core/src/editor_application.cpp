@@ -23,9 +23,19 @@ namespace crimson::editor
     constexpr uint32_t kEditorWidth = 1280;
     constexpr uint32_t kEditorHeight = 720;
 
-    EditorApplication::EditorApplication(GraphicsApi rendererType, std::span<const EmbeddedFile> engineResources, const std::filesystem::path& projectPath)
-        : m_running(true), m_lastTime(std::chrono::steady_clock::now())
+    WindowData EditorApplication::StartWindow()
     {
+        // The editor's callback replaces this one when it starts
+        return WindowData{ "Crimson", kProjectManagerWidth, kProjectManagerHeight, [](Event&) {} };
+    }
+
+    EditorApplication::EditorApplication(Window& window, GraphicsBackend& graphics, GraphicsApi api, std::span<const EmbeddedFile> engineResources,
+                                         const std::filesystem::path& projectPath)
+        : m_running(true), m_lastTime(std::chrono::steady_clock::now()), m_window(window), m_graphics(graphics)
+    {
+        // Before anything resizes the window, as that sends events right away
+        m_window.SetEventCallback(BIND_FN(OnEvent));
+
         if (NFD_Init() != NFD_OKAY)
             LOG_ERROR("[Editor] The folder picker is unavailable: {}", NFD_GetError());
 
@@ -34,41 +44,19 @@ namespace crimson::editor
 
         const std::filesystem::path configFolder = paths::UserConfigFolder();
 
-        const auto windowData = [this]
-        {
-            return WindowData{ "Crimson", kProjectManagerWidth, kProjectManagerHeight, BIND_FN(OnEvent) };
-        };
-
-        // OpenDisplay throws before m_display is assigned, so a failed Vulkan start leaves nothing behind and
-        // the fallback's window is the only one
-        try
-        {
-            m_display = backends::OpenDisplay(rendererType, windowData());
-        }
-        catch (const std::exception& error)
-        {
-            if (rendererType != GraphicsApi::Vulkan)
-                throw;
-
-            LOG_ERROR("[Editor] Vulkan couldn't start ({}), using OpenGL", error.what());
-            rendererType = GraphicsApi::OpenGL;
-            m_display = backends::OpenDisplay(rendererType, windowData());
-        }
-
-        // After the graphics backend is final, as the fallback above makes a new window and backend
-        m_ui              = std::make_unique<ui::Host>(*m_display.Window, *m_display.Graphics->GPUResources, configFolder / "imgui.ini", engineResources);
+        m_ui              = std::make_unique<ui::Host>(m_window, *m_graphics.GPUResources, configFolder / "imgui.ini", engineResources);
 
         m_input           = std::make_unique<Input>();
-        m_icons           = std::make_unique<EditorIcons>(*m_display.Graphics->GPUResources);
+        m_icons           = std::make_unique<EditorIcons>(*m_graphics.GPUResources);
         m_recentProjects  = std::make_unique<RecentProjects>(configFolder / "recent_projects.json");
         m_settings        = std::make_unique<EditorSettings>(configFolder / "settings.json");
 
         m_services = std::make_unique<EditorServices>(EditorServices{
-            .AppWindow = *m_display.Window,
-            .Graphics = *m_display.Graphics,
+            .AppWindow = m_window,
+            .Graphics = m_graphics,
             .EngineResources = engineResources,
             .AppInput = *m_input,
-            .RendererType = rendererType,
+            .RendererType = api,
             .Icons = *m_icons,
             .Recents = *m_recentProjects,
             .Settings = *m_settings,
@@ -95,6 +83,9 @@ namespace crimson::editor
         // Before the backend is gone
         m_mode.reset();
 
+        // The window outlives the editor, so its events must no longer reach it
+        m_window.SetEventCallback([](Event&) {});
+
         NFD_Quit();
     }
 
@@ -105,9 +96,9 @@ namespace crimson::editor
         if (!error.empty())
             LOG_ERROR("[Editor] {}", error);
 
-        m_display.Window->SetTitle("Crimson - Projects");
-        m_display.Window->Restore();
-        m_display.Window->SetSize(kProjectManagerWidth, kProjectManagerHeight);
+        m_window.SetTitle("Crimson - Projects");
+        m_window.Restore();
+        m_window.SetSize(kProjectManagerWidth, kProjectManagerHeight);
         m_mode = std::make_unique<ProjectManagerMode>(*m_services, std::move(error));
     }
 
@@ -118,11 +109,11 @@ namespace crimson::editor
 
         m_recentProjects->Add(project);
 
-        m_display.Window->SetTitle(project.Name() + " - Crimson Editor");
+        m_window.SetTitle(project.Name() + " - Crimson Editor");
 
         // The size is what it goes back to when no longer maximized
-        m_display.Window->SetSize(kEditorWidth, kEditorHeight);
-        m_display.Window->Maximize();
+        m_window.SetSize(kEditorWidth, kEditorHeight);
+        m_window.Maximize();
 
         m_mode = std::make_unique<ProjectSessionMode>(*m_services, std::move(project));
     }
@@ -164,7 +155,7 @@ namespace crimson::editor
 
         {
             CRIMSON_PROFILE_SCOPE("Poll Events");
-            m_display.Window->PollEvents();
+            m_window.PollEvents();
         }
         RenderFrame(deltaTime);
 
@@ -180,7 +171,7 @@ namespace crimson::editor
     {
         CRIMSON_PROFILE_FUNCTION();
 
-        auto& renderer = *m_display.Graphics->Renderer;
+        auto& renderer = *m_graphics.Renderer;
 
         if (!renderer.CanRender())
             return;

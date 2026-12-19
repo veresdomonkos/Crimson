@@ -17,8 +17,8 @@
 #include <crimson/types/field_builder.hpp>
 #include <crimson/renderer/light.hpp>
 #include <crimson/types/type_builder.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
-#include "support/engine_resources.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -107,7 +107,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ tests::GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         std::vector<FieldInfo> Fields = SampleFields();
 
@@ -311,7 +311,7 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
 TEST_CASE("The walk goes into the fields of a member struct, and its keys can be nested", "[field traits]")
 {
     const TempFolder temp;
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     std::vector<FieldInfo> fields;
@@ -593,7 +593,7 @@ TEST_CASE("A remap draws a row for each output of its type that the owner's impo
     temp.Write("model.mtl", "newmtl stone\nKd 1 1 1\n\nnewmtl wood\nKd 1 0 0\n");
     temp.Write("own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime runtime(tests::GetEngineResources(), temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
     const AssetManager& assets = runtime.Assets();
     const AssetID mesh = assets.Database().FindId("model.obj");
     const MaterialID own = assets.Database().Find<Material>("own.mat");

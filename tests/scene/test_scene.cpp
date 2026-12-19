@@ -12,8 +12,8 @@
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/entity.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
-#include "support/engine_resources.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -43,7 +43,7 @@ namespace
     {
         TempFolder Temp;
         std::filesystem::path BoxFile = Temp.Write("box.obj", kBoxObj); // before the manager, for it to find the file
-        ProjectRuntime Runtime{ tests::GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
     };
 }

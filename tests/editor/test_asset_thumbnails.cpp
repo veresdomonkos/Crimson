@@ -9,8 +9,8 @@
 #include <crimson/assets/texture.hpp>
 #include <crimson/assets/gpu/gpu_assets.hpp>
 #include <crimson/editor/asset_thumbnails.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
-#include "support/engine_resources.hpp"
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
@@ -39,7 +39,7 @@ TEST_CASE("A texture preview shows what is stored, and belongs to the caller", "
     temp.Write("image.bmp", MakeImage());
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
@@ -74,12 +74,12 @@ TEST_CASE("The preview of an image a model holds is made from what was imported,
 
     // Imported once, for the next run to know what it made, as it knows the images of a model it hasn't loaded yet
     {
-        ProjectRuntime first(tests::GetEngineResources(), temp.Path());
+        ProjectRuntime first(GetEngineResources(), temp.Path());
         REQUIRE(first.Assets().Load(first.Assets().Database().Find<Scene>("model.glb")));
     }
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(tests::GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const SceneID scene = assets.Database().Find<Scene>("model.glb");

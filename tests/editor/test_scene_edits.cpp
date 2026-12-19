@@ -14,9 +14,9 @@
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/edit_history.hpp>
 #include <crimson/editor/scene_edits.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
-#include "support/engine_resources.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -42,7 +42,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ tests::GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene World;
         SceneEdits Edits{ Assets };
