@@ -22,7 +22,7 @@ namespace crimson::vulkan
         AddDescriptorPool();
         CreateSamplers();
         CreateStandardSetLayouts();
-        CreateDefaultTexture();
+        CreateDefaultTextures();
         CreateSwapchainResources(m_primarySurface);
     }
 
@@ -179,12 +179,15 @@ namespace crimson::vulkan
         m_frameSetLayout = m_device.GetDevice().createDescriptorSetLayout(frameInfo);
     }
 
-    void VulkanResourceManager::CreateDefaultTexture()
+    void VulkanResourceManager::CreateDefaultTextures()
     {
-        constexpr uint32_t white = 0xFFFFFFFF;
-
         const TextureInfo info{ .Width = 1, .Height = 1, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::Sampled };
-        m_defaultTexture = CreateTexture(info, &white);
+
+        for (size_t i = 0; i < kShaderTextureDefaultCount; ++i)
+        {
+            const auto pixel = shader_textures::DefaultPixel(static_cast<ShaderTextureDefault>(i));
+            m_defaultTextures[i] = CreateTexture(info, pixel.data());
+        }
     }
 
     RenderTargetHandle VulkanResourceManager::GetCurrentBackBuffer() const
@@ -497,7 +500,7 @@ namespace crimson::vulkan
             const auto assigned = material.Textures.find(id);
             const VulkanTexture* texture = assigned != material.Textures.end() ? m_textures.Find(assigned->second) : nullptr;
 
-            WriteMaterialTexture(set, slot.Binding, texture ? *texture : m_textures.Get(m_defaultTexture));
+            WriteMaterialTexture(set, slot.Binding, texture ? *texture : m_textures.Get(GetDefaultTexture(slot.Default)));
         }
     }
 

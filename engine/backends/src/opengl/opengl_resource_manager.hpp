@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -53,14 +54,14 @@ namespace crimson::opengl
         [[nodiscard]] TextureHandle GetColorAttachment(RenderTargetHandle handle, uint32_t index) const override;
         [[nodiscard]] std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle handle) const override;
 
-        [[nodiscard]] GLuint GetDefaultTexture() const { return m_textures.Get(m_defaultTexture).GLHandle; }
+        [[nodiscard]] GLuint GetDefaultTexture(ShaderTextureDefault texture) const { return m_textures.Get(m_defaultTextures[static_cast<size_t>(texture)]).GLHandle; }
     private:
         static GLuint CompileShader(GLenum type, std::string_view source);
         [[nodiscard]] std::optional<OpenGLProgram> LinkProgram(std::span<const uint32_t> vertexSpirv, std::span<const uint32_t> pixelSpirv) const;
         [[nodiscard]] GLuint GetSharedSampler(std::string_view name) const;
     private:
         VertexArrayCache m_vertexArrays;
-        TextureHandle m_defaultTexture; // what a material's textures show until they are set
+        std::array<TextureHandle, kShaderTextureDefaultCount> m_defaultTextures; // what a material's textures show until they are set
 
         GLuint m_linearWrapSampler = 0;
         GLuint m_linearClampSampler = 0;

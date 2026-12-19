@@ -1126,6 +1126,62 @@ TEST_CASE_METHOD(Fixture, "A material's texture swapped every frame shows the on
         gpu.DestroyTexture(texture);
 }
 
+TEST_CASE_METHOD(Fixture, "An empty texture slot shows the default its shader declares, whatever sets or leaves it out", "[rendering]")
+{
+    // The point sampled shader with its slot declared as a normal map, and a second slot that keeps the white default
+    std::string shader(kPointSampledShader);
+    const std::string_view slot = "Texture2D Albedo : register(t0, space1);";
+    shader.replace(shader.find(slot), slot.size(), "Texture2D Albedo : register(t0, space1); // @default normal");
+
+    Project.Write("normal.hlsl", shader);
+    Project.Write("normal.mat", R"({ "shader": "normal.hlsl", "cull": "none" })");
+    Project.Write("white.hlsl", kPointSampledShader);
+    Project.Write("white.mat", R"({ "shader": "white.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle normal = assets.GetMaterial("normal.mat");
+    const MaterialHandle white = assets.GetMaterial("white.mat");
+    REQUIRE(mesh);
+    REQUIRE(normal);
+    REQUIRE(white);
+
+    const auto render = [&](MaterialHandle material, const MaterialProperties& properties = {})
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = material, .Properties = frame.AddProperties(properties) });
+        });
+
+        return Target.Read().AtClip(0.0f, 0.0f);
+    };
+
+    const glm::ivec3 flatNormal(128, 128, 255);
+
+    // As created, with no texture
+    CHECK(IsNear(render(normal), flatNormal));
+    CHECK(IsNear(render(white), glm::ivec3(255, 255, 255)));
+
+    // A draw that brings no texture for the slot
+    CHECK(IsNear(render(normal, MaterialProperties().Set("NotInTheShader", 1.0f)), flatNormal));
+
+    // After an update that has a texture and one that leaves it out again
+    const std::array<unsigned char, 4> red = { 255, 0, 0, 255 };
+    const TextureHandle texture = gpu.CreateTexture({ .Width = 1, .Height = 1 }, red.data());
+    REQUIRE(texture);
+
+    gpu.UpdateMaterial(normal, kNoCull, MaterialProperties().SetTexture("Albedo", texture));
+    CHECK(IsNear(render(normal), kRed));
+
+    gpu.UpdateMaterial(normal, kNoCull, {});
+    CHECK(IsNear(render(normal), flatNormal));
+
+    gpu.DestroyTexture(texture);
+}
+
 TEST_CASE_METHOD(Fixture, "A value of another type than its property is warned about once, however often it is drawn or updated", "[rendering]")
 {
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));

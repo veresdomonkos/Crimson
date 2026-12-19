@@ -324,10 +324,10 @@ TEST_CASE_METHOD(Fixture, "A material starts from what its shader declares", "[g
     CHECK(FloatProperty(Gpu, handle, "Amount") == 0.25f);
     CHECK(FloatProperty(Gpu, handle, "Other") == 0.5f);
 
-    const TextureHandle flatNormal = Record(Bumped).Texture("Bumps");
-    CHECK(flatNormal);
+    // The slot is left unset, and the backend's flat normal map stands in for it
+    CHECK_FALSE(Record(Bumped).Texture("Bumps"));
 
-    SECTION("Assigning a texture and clearing it again goes back to the flat normal")
+    SECTION("Assigning a texture and clearing it again leaves the slot to the backend's default")
     {
         Material data = Assets.Get(Bumped);
         data.Textures["Bumps"] = Image;
@@ -341,7 +341,7 @@ TEST_CASE_METHOD(Fixture, "A material starts from what its shader declares", "[g
         Assets.Edit(Bumped) = data;
         Resources.Sync();
 
-        CHECK(Record(Bumped).Texture("Bumps") == flatNormal);
+        CHECK_FALSE(Record(Bumped).Texture("Bumps"));
     }
 
     SECTION("Removing a property from the material goes back to its default")
@@ -529,9 +529,8 @@ TEST_CASE_METHOD(Fixture, "A texture that goes leaves the slot empty, and one th
         LoadAll(Assets);
     Resources.Sync();
 
-    // The shader's own default for the slot, and the material still names it
-    const TextureHandle flatNormal = Record(bumped).Texture("Bumps");
-    CHECK(flatNormal != texture);
+    // The slot is left to the shader's own default, and the material still names the texture
+    CHECK_FALSE(Record(bumped).Texture("Bumps"));
     CHECK(Assets.Get(bumped).Textures.at("Bumps") == Image);
     CHECK_FALSE(Resources.Get(Image));
     CHECK(Gpu.TexturesFreedWhileUsed == 0);

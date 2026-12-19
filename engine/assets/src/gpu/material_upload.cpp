@@ -7,7 +7,7 @@ namespace crimson
 {
     MaterialProperties gpu_materials::Values(const Material& material, AssetID id, std::string_view name, const ShaderInterface& shader,
                                             const AssetDatabase& database, const std::function<TextureHandle(TextureID)>& texture,
-                                            TextureHandle flatNormal, MaterialWarnings& warnings)
+                                            MaterialWarnings& warnings)
     {
         MaterialProperties values;
 
@@ -66,10 +66,6 @@ namespace crimson
                 if (!handle && !database.IsMissing(assigned->second) && warnings.First(id, slot))
                     LOG_WARN("[GpuAssets] '{}': texture '{}' failed to load", name, info.Name);
             }
-
-            // Pointing straight out of the surface, for a normal map that has none
-            if (!handle && info.Default == ShaderTextureDefault::Normal)
-                handle = flatNormal;
 
             values.SetTexture(slot, handle);
         }

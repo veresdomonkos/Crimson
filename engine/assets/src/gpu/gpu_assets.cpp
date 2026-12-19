@@ -39,9 +39,6 @@ namespace crimson
 
         for (const auto& [id, shader] : m_shaders)
             m_gpu.DestroyShader(shader);
-
-        if (m_flatNormal)
-            m_gpu.DestroyTexture(m_flatNormal);
     }
 
     // Where an asset is, or where what replaced it is when it isn't there, like an engine asset that was renamed
@@ -137,25 +134,10 @@ namespace crimson
         return uploaded;
     }
 
-    TextureHandle GpuAssets::FlatNormalFor(const Shader& shader)
-    {
-        const auto& textures = shader.Interface.Textures;
-        const bool needed = std::ranges::any_of(textures, [](const auto& slot) { return slot.second.Default == ShaderTextureDefault::Normal; });
-
-        if (needed && !m_flatNormal)
-        {
-            // Pointing straight out of the surface
-            constexpr std::array<unsigned char, 4> pixel = { 128, 128, 255, 255 };
-            m_flatNormal = m_gpu.CreateTexture({ .Width = 1, .Height = 1, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::Sampled }, pixel.data());
-        }
-
-        return m_flatNormal;
-    }
-
     MaterialProperties GpuAssets::ValuesOf(const Material& material, MaterialID id, const Shader& shader)
     {
         return gpu_materials::Values(material, id, NameOf(m_assets, id), shader.Interface, m_assets.Database(),
-                                     [this](TextureID texture) { return Get(texture); }, FlatNormalFor(shader), m_materialWarnings);
+                                     [this](TextureID texture) { return Get(texture); }, m_materialWarnings);
     }
 
     MaterialHandle GpuAssets::Upload(const Material& material, MaterialID id, std::string_view name)

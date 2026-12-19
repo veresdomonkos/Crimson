@@ -51,7 +51,7 @@ namespace crimson::opengl
 
     void OpenGLRenderer::SetShadowAtlas(TextureHandle shadowAtlas)
     {
-        m_shadowAtlas = shadowAtlas ? m_resourceManager.GetTexture(shadowAtlas).GLHandle : m_resourceManager.GetDefaultTexture();
+        m_shadowAtlas = shadowAtlas ? m_resourceManager.GetTexture(shadowAtlas).GLHandle : m_resourceManager.GetDefaultTexture(ShaderTextureDefault::White);
     }
 
     // Replaces the buffer's storage, so a frame the GPU is still reading isn't waited on.
@@ -292,7 +292,10 @@ namespace crimson::opengl
                 if (!unit.IsShadowAtlas)
                 {
                     const TextureHandle drawTexture = DrawTexture(unit.Texture, material.Textures, entries);
-                    texture = drawTexture ? m_resourceManager.GetTexture(drawTexture).GLHandle : m_resourceManager.GetDefaultTexture();
+                    const auto slot = shader.Interface.Textures.find(unit.Texture);
+                    const ShaderTextureDefault fallback = slot != shader.Interface.Textures.end() ? slot->second.Default : ShaderTextureDefault::White;
+
+                    texture = drawTexture ? m_resourceManager.GetTexture(drawTexture).GLHandle : m_resourceManager.GetDefaultTexture(fallback);
                 }
 
                 m_state.BindTexture(unit.Unit, texture);

@@ -93,10 +93,13 @@ namespace crimson::opengl
         m_pointClampSampler = createSampler(GL_NEAREST, GL_CLAMP_TO_EDGE, false);
         m_shadowCompareSampler = createSampler(GL_LINEAR, GL_CLAMP_TO_EDGE, true);
 
-        constexpr uint32_t white = 0xFFFFFFFF;
-
         const TextureInfo defaultInfo{ .Width = 1, .Height = 1, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::Sampled };
-        m_defaultTexture = CreateTexture(defaultInfo, &white);
+
+        for (size_t i = 0; i < kShaderTextureDefaultCount; ++i)
+        {
+            const auto pixel = shader_textures::DefaultPixel(static_cast<ShaderTextureDefault>(i));
+            m_defaultTextures[i] = CreateTexture(defaultInfo, pixel.data());
+        }
     }
 
     GLuint OpenGLResourceManager::GetSharedSampler(std::string_view name) const
@@ -585,6 +588,9 @@ namespace crimson::opengl
 
     OpenGLResourceManager::~OpenGLResourceManager()
     {
+        for (const TextureHandle texture : m_defaultTextures)
+            DestroyTexture(texture);
+
         // The backend is destroyed before its window, so the context is still current
         ReleaseAllRetired(GlRelease{});
     }

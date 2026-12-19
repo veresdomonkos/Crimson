@@ -40,11 +40,12 @@ namespace crimson
         // What the shader's materials can set
         [[nodiscard]] virtual const ShaderInterface& GetShaderInterface(ShaderHandle handle) const = 0;
 
-        // A property or texture the values leave out has what the shader declares: its default, or the default texture
+        // A property or texture the values leave out has what the shader declares: its default, or the default texture of its slot
         virtual MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values) = 0;
         virtual void DestroyMaterial(MaterialHandle handle) = 0;
 
-        // Replaces everything the material has, so what the values leave out goes back to the shader's default. It can be
+        // Replaces everything the material has, so what the values leave out goes back to the shader's default: a white texture,
+        // a flat normal map or the declared value. It can be
         // called at any time between submits, while frames that drew the material are in flight, and a frame draws the
         // material as it is when that frame is submitted. That is safe because backends only record command buffers inside
         // Submit, which a render thread has to keep. A handle that doesn't exist logs an error.

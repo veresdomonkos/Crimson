@@ -70,9 +70,6 @@ namespace crimson
         // The values the GPU material takes for the asset
         [[nodiscard]] MaterialProperties ValuesOf(const Material& material, MaterialID id, const Shader& shader);
 
-        // The flat normal map for the empty normal slots of the shader. Made the first time a shader has one.
-        [[nodiscard]] TextureHandle FlatNormalFor(const Shader& shader);
-
         AssetManager& m_assets;
         GpuResourceManager& m_gpu;
 
@@ -84,7 +81,6 @@ namespace crimson
         // Materials that didn't upload, for another try when the shader they are waiting for shows up
         std::unordered_set<MaterialID> m_notUploaded;
 
-        TextureHandle m_flatNormal; // made when a shader first needs it
         MaterialID m_missingMaterial; // what Get gives for a material that isn't there
         GpuMesh m_emptyMesh;
         MaterialWarnings m_materialWarnings;

@@ -279,7 +279,7 @@ namespace crimson::vulkan
         {
             const TextureHandle texture = DrawTexture(id, material.Textures, entries);
 
-            m_propertyImages.push_back({ {}, *m_resourceManager.GetTexture(texture ? texture : m_resourceManager.GetDefaultTexture()).View, vk::ImageLayout::eShaderReadOnlyOptimal });
+            m_propertyImages.push_back({ {}, *m_resourceManager.GetTexture(texture ? texture : m_resourceManager.GetDefaultTexture(slot.Default)).View, vk::ImageLayout::eShaderReadOnlyOptimal });
 
             vk::WriteDescriptorSet write{};
             write.dstSet = set;
@@ -298,7 +298,7 @@ namespace crimson::vulkan
 
     void VulkanRenderer::SetShadowAtlas(TextureHandle shadowAtlas)
     {
-        VulkanTexture& tex = m_resourceManager.GetTexture(shadowAtlas ? shadowAtlas : m_resourceManager.GetDefaultTexture());
+        VulkanTexture& tex = m_resourceManager.GetTexture(shadowAtlas ? shadowAtlas : m_resourceManager.GetDefaultTexture(ShaderTextureDefault::White));
 
         // Called between frames, so frames still in flight must finish before their sets change
         m_device.WaitIdle();

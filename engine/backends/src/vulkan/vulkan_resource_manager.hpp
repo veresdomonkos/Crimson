@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -66,8 +67,8 @@ namespace crimson::vulkan
         [[nodiscard]] size_t GetDescriptorPoolCount() const { return m_descriptorPools.size(); }
         [[nodiscard]] vk::DescriptorSetLayout GetFrameSetLayout() const { return *m_frameSetLayout; }
 
-        // What a slot shows when no texture was set
-        [[nodiscard]] TextureHandle GetDefaultTexture() const { return m_defaultTexture; }
+        // What a slot shows when no texture was set, as its shader declares it
+        [[nodiscard]] TextureHandle GetDefaultTexture(ShaderTextureDefault texture) const { return m_defaultTextures[static_cast<size_t>(texture)]; }
 
         VulkanGraphicsPipeline& GetOrCreateGraphicsPipeline(const GraphicsPipelineInfo& info);
 
@@ -83,7 +84,7 @@ namespace crimson::vulkan
         void AddDescriptorPool();
         void CreateSamplers();
         void CreateStandardSetLayouts();
-        void CreateDefaultTexture();
+        void CreateDefaultTextures();
 
         void DestroyResources();
 
@@ -122,7 +123,7 @@ namespace crimson::vulkan
         vk::raii::Sampler m_shadowCompareSampler{ nullptr };
         vk::raii::DescriptorSetLayout m_frameSetLayout{ nullptr };
         std::vector<vk::raii::DescriptorPool> m_descriptorPools; // a set goes back to its own pool when it is destroyed
-        TextureHandle m_defaultTexture; // what a material's textures show until they are set
+        std::array<TextureHandle, kShaderTextureDefaultCount> m_defaultTextures; // what a material's textures show until they are set
         VulkanSurface m_primarySurface;
         GraphicsPipelineCache<VulkanGraphicsPipeline> m_graphicsPipelines;
         std::vector<PendingTextureUpload> m_pendingUploads;
