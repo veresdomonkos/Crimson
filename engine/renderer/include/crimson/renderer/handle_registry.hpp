@@ -56,12 +56,15 @@ namespace crimson
             return Handle{index, generation};
         }
 
-        void Unregister(const Handle& handle)
+        // Kills the handle at once and hands the value over, so the caller decides when the object itself dies.
+        // Empty for an invalid or dead handle.
+        [[nodiscard]] std::optional<T> Take(const Handle& handle)
         {
-            if (!Contains(handle)) return;
+            if (!Contains(handle)) return std::nullopt;
 
             const std::uint32_t id = handle.GetIndex();
             auto& slot = m_slots[id];
+            std::optional<T> value = std::move(slot.Value);
             slot.Value.reset();
             slot.Occupied = false;
 
@@ -72,6 +75,12 @@ namespace crimson
             }
 
             m_freeSlots.push_back(id);
+            return value;
+        }
+
+        void Unregister(const Handle& handle)
+        {
+            (void)Take(handle);
         }
 
         bool Contains(const Handle& handle) const

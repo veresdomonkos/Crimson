@@ -10,6 +10,33 @@
 
 namespace crimson::opengl
 {
+    namespace
+    {
+        // Deletes what a retired object owns
+        struct GlRelease
+        {
+            void operator()(OpenGLVertexBuffer& buffer) const { glDeleteBuffers(1, &buffer.GLHandle); }
+            void operator()(OpenGLIndexBuffer& buffer) const { glDeleteBuffers(1, &buffer.GLHandle); }
+
+            void operator()(OpenGLShader& shader) const
+            {
+                glDeleteProgram(shader.Main.GLHandle);
+                glDeleteProgram(shader.Depth.GLHandle);
+            }
+
+            void operator()(OpenGLMaterial& material) const
+            {
+                if (material.GLBufferHandle != 0)
+                    glDeleteBuffers(1, &material.GLBufferHandle);
+            }
+
+            void operator()(OpenGLTexture& texture) const { glDeleteTextures(1, &texture.GLHandle); }
+
+            // Its attachments were retired as textures
+            void operator()(OpenGLRenderTarget& target) const { glDeleteFramebuffers(1, &target.FrameBufferHandle); }
+        };
+    }
+
     // The rows of the data are tightly packed, whatever their width, which the default row alignment of 4 would break
     static void UploadTexels(const OpenGLTexture& texture, const TextureRegion& region, const void* data)
     {
@@ -118,9 +145,7 @@ namespace crimson::opengl
             return true;
         });
 
-        OpenGLVertexBuffer& vbo = m_vertexBuffers.Get(handle);
-        glDeleteBuffers(1, &vbo.GLHandle);
-        m_vertexBuffers.Unregister(handle);
+        Retire(m_vertexBuffers, handle);
     }
 
     IndexBufferHandle OpenGLResourceManager::CreateIndexBuffer(const IndexBufferInfo &info, const void *data)
@@ -161,9 +186,7 @@ namespace crimson::opengl
             return true;
         });
 
-        OpenGLIndexBuffer& ibo = m_indexBuffers.Get(handle);
-        glDeleteBuffers(1, &ibo.GLHandle);
-        m_indexBuffers.Unregister(handle);
+        Retire(m_indexBuffers, handle);
     }
 
     GLuint OpenGLResourceManager::GetOrCreateVertexArray(VertexBufferHandle vertexBufferHandle, IndexBufferHandle indexBufferHandle)
@@ -305,13 +328,7 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyShader(ShaderHandle handle)
     {
-        if (handle)
-        {
-            const OpenGLShader& shader = m_shaders.Get(handle);
-            glDeleteProgram(shader.Main.GLHandle);
-            glDeleteProgram(shader.Depth.GLHandle);
-            m_shaders.Unregister(handle);
-        }
+        Retire(m_shaders, handle);
     }
 
     MaterialHandle OpenGLResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings)
@@ -340,20 +357,7 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyMaterial(MaterialHandle handle)
     {
-        if (!handle.IsValid())
-        {
-            return;
-        }
-
-        OpenGLMaterial& mat = m_materials.Get(handle);
-
-        if (mat.GLBufferHandle != 0)
-        {
-            glDeleteBuffers(1, &mat.GLBufferHandle);
-            mat.GLBufferHandle = 0;
-        }
-
-        m_materials.Unregister(handle);
+        Retire(m_materials, handle);
     }
 
     void OpenGLResourceManager::SetMaterialTexture(MaterialHandle material, std::string_view name, TextureHandle texture)
@@ -495,11 +499,7 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyTexture(TextureHandle handle)
     {
-        if (!handle) return;
-
-        OpenGLTexture& tex = m_textures.Get(handle);
-        glDeleteTextures(1, &tex.GLHandle);
-        m_textures.Unregister(handle);
+        Retire(m_textures, handle);
     }
 
     std::vector<std::byte> OpenGLResourceManager::ReadColorPixels(TextureHandle handle)
@@ -585,14 +585,15 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyRenderTarget(RenderTargetHandle handle)
     {
-        if (!handle) return;
+        const OpenGLRenderTarget* rt = m_renderTargets.Find(handle);
 
-        OpenGLRenderTarget& rt = m_renderTargets.Get(handle);
-        for (auto h : rt.ColorAttachments) DestroyTexture(h);
-        if (rt.DepthAttachment) DestroyTexture(rt.DepthAttachment);
+        if (!rt)
+            return;
 
-        glDeleteFramebuffers(1, &rt.FrameBufferHandle);
-        m_renderTargets.Unregister(handle);
+        for (auto h : rt->ColorAttachments) DestroyTexture(h);
+        if (rt->DepthAttachment) DestroyTexture(rt->DepthAttachment);
+
+        Retire(m_renderTargets, handle);
     }
 
     TextureHandle OpenGLResourceManager::GetColorAttachment(RenderTargetHandle handle, uint32_t index) const
@@ -603,5 +604,16 @@ namespace crimson::opengl
     std::optional<TextureHandle> OpenGLResourceManager::GetDepthAttachment(RenderTargetHandle handle) const
     {
         return m_renderTargets.Get(handle).DepthAttachment;
+    }
+
+    OpenGLResourceManager::~OpenGLResourceManager()
+    {
+        // The backend is destroyed before its window, so the context is still current
+        ReleaseAllRetired(GlRelease{});
+    }
+
+    void OpenGLResourceManager::ReleaseRetired()
+    {
+        ReleaseAllRetired(GlRelease{});
     }
 }

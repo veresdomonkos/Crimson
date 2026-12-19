@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <tuple>
 #include <vector>
 #include <unordered_map>
 
@@ -146,5 +147,8 @@ namespace crimson::vulkan
         using IndexBuffer     = VulkanIndexBuffer;
         using Shader          = VulkanShader;
         using Material        = VulkanMaterial;
+
+        // What is retired without a handle: a pipeline cached for a destroyed shader or target
+        using ExtraRetired    = std::tuple<VulkanGraphicsPipeline>;
     };
 }

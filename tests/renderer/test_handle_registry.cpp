@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -65,4 +66,25 @@ TEST_CASE("Iterating skips free slots", "[handles]")
 
     CHECK(values == std::vector<std::string>{ "a", "c" });
     CHECK(registry.GetHandles() == std::vector<TextureHandle>{ a, c });
+}
+
+TEST_CASE("Take kills the handle at once and hands the value over", "[handles]")
+{
+    Registry registry;
+
+    const TextureHandle old = registry.Register("old");
+    const std::optional<std::string> taken = registry.Take(old);
+
+    REQUIRE(taken.has_value());
+    CHECK(*taken == "old");
+    CHECK_FALSE(registry.Contains(old));
+    CHECK_FALSE(registry.Take(old).has_value());
+    CHECK_FALSE(registry.Take(TextureHandle{}).has_value());
+
+    // The slot is reused with a new generation
+    const TextureHandle reused = registry.Register("new");
+
+    CHECK(reused.GetIndex() == old.GetIndex());
+    CHECK(reused != old);
+    CHECK(registry.Get(reused) == "new");
 }

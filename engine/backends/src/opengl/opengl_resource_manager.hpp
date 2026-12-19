@@ -17,6 +17,11 @@ namespace crimson::opengl
     {
     public:
         OpenGLResourceManager();
+        ~OpenGLResourceManager() override;
+
+        // Frees what was destroyed since the last call. GL orders the frees after the commands already issued, so it is
+        // safe between frames, which is where the renderer calls it.
+        void ReleaseRetired();
 
         VertexBufferHandle CreateVertexBuffer(const VertexBufferInfo& info, const void* data) override;
         void UpdateVertexBuffer(VertexBufferHandle handle, std::span<const std::byte> data) override;

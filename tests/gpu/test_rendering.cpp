@@ -511,6 +511,44 @@ TEST_CASE_METHOD(Fixture, "Assets can be loaded and freed again and again", "[re
     }
 }
 
+TEST_CASE_METHOD(Fixture, "Destroying what the last frames drew is safe while they are still in flight", "[rendering]")
+{
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+
+    // Nothing waits for a frame here: its mesh, material, texture, shader and target are destroyed right after the submit
+    for (int i = 0; i < 3; ++i)
+    {
+        const std::array<unsigned char, 4> white = { 255, 255, 255, 255 };
+        const TextureHandle texture = gpu.CreateTexture({ .Width = 1, .Height = 1 }, white.data());
+
+        {
+            OffscreenTarget target(kSize, kSize);
+            ProjectAssets assets(gpu, Project.Path());
+
+            const GpuMesh* mesh = assets.GetMesh("all.obj");
+            const MaterialHandle material = assets.GetMaterial("red.mat");
+            REQUIRE(mesh);
+            REQUIRE(material);
+
+            RenderOneFrame([&](FrameRecorder& frame)
+            {
+                frame.AddPass({ .Target = target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                    .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+            });
+        }
+
+        gpu.DestroyTexture(texture);
+    }
+
+    // Frames that run after the destroyed objects were used by the last ones in flight
+    for (uint32_t i = 0; i <= kMaxFramesInFlight; ++i)
+        RenderOneFrame([](FrameRecorder&) {});
+
+    // The run fails on a validation error, which is the check
+    SUCCEED();
+}
+
 TEST_CASE("The back buffer survives a window resize", "[rendering]")
 {
     Fixture fixture;

@@ -72,9 +72,9 @@ namespace crimson::vulkan
 
         VulkanGraphicsPipeline& GetOrCreateGraphicsPipeline(const GraphicsPipelineInfo& info);
 
-        // Counts the frames the renderer submitted. An update writes the copy of a buffer that the frame with this number reads.
-        [[nodiscard]] uint64_t GetFrameNumber() const { return m_frameNumber; }
-        void FinishFrame() { ++m_frameNumber; }
+        // Frees what was retired for the frames up to and including the one submitted as `submitted`, once its fence has
+        // signaled. Fences on one queue signal in order, so every earlier frame is done too.
+        void ReleaseFinished(uint64_t submitted);
     protected:
         void SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data) override;
 
@@ -85,6 +85,10 @@ namespace crimson::vulkan
         void CreateDefaultTexture();
 
         void DestroyResources();
+
+        // Retires the cached pipelines whose key matches, before the shader or target they were made for
+        template <typename Match>
+        void RetirePipelinesOf(Match&& match);
 
         VulkanGraphicsPipeline CreateGraphicsPipeline(const GraphicsPipelineInfo& info);
 
@@ -113,6 +117,5 @@ namespace crimson::vulkan
         TextureHandle m_defaultTexture; // what a material's textures show until they are set
         VulkanSurface m_primarySurface;
         GraphicsPipelineCache<VulkanGraphicsPipeline> m_graphicsPipelines;
-        uint64_t m_frameNumber = 0;
     };
 }

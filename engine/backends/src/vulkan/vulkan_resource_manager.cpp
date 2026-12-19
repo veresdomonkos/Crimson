@@ -31,6 +31,32 @@ namespace crimson::vulkan
 
         // The registries live in the base class and would otherwise outlive the pool and layouts below
         DestroyResources();
+
+        // The retired objects too: a material's descriptor set goes back to a pool that must still exist
+        ReleaseAllRetired([](auto&) {});
+    }
+
+    void VulkanResourceManager::ReleaseFinished(uint64_t submitted)
+    {
+        // Nothing to run: the vk::raii members free themselves when their entry is dropped
+        ReleaseRetiredBefore(submitted + 2, [](auto&) {});
+    }
+
+    template <typename Match>
+    void VulkanResourceManager::RetirePipelinesOf(Match&& match)
+    {
+        for (auto it = m_graphicsPipelines.begin(); it != m_graphicsPipelines.end();)
+        {
+            if (match(it->first))
+            {
+                Retire(std::move(it->second));
+                it = m_graphicsPipelines.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
     }
 
     void VulkanResourceManager::AddDescriptorPool()
@@ -223,7 +249,7 @@ namespace crimson::vulkan
             return;
         }
 
-        std::memcpy(buffer.ForUpdate(m_frameNumber).Mapped(), data.data(), data.size());
+        std::memcpy(buffer.ForUpdate(GetFrameNumber()).Mapped(), data.data(), data.size());
     }
 
     VertexBufferHandle VulkanResourceManager::CreateVertexBuffer(const VertexBufferInfo& info, const void* data)
@@ -255,8 +281,7 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyVertexBuffer(VertexBufferHandle handle)
     {
-        m_device.WaitIdle();
-        m_vertexBuffers.Unregister(handle);
+        Retire(m_vertexBuffers, handle);
     }
 
     IndexBufferHandle VulkanResourceManager::CreateIndexBuffer(const IndexBufferInfo& info, const void* data)
@@ -288,8 +313,7 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyIndexBuffer(IndexBufferHandle handle)
     {
-        m_device.WaitIdle();
-        m_indexBuffers.Unregister(handle);
+        Retire(m_indexBuffers, handle);
     }
 
     ShaderHandle VulkanResourceManager::CreateShader(const ShaderBinary& binary)
@@ -372,8 +396,9 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyShader(ShaderHandle handle)
     {
-        m_device.WaitIdle();
-        m_shaders.Unregister(handle);
+        // Its pipelines go first, so they are freed before the layout they were made with
+        RetirePipelinesOf([&](const GraphicsPipelineInfo& key) { return key.Shader == handle; });
+        Retire(m_shaders, handle);
     }
 
     MaterialHandle VulkanResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings)
@@ -428,8 +453,7 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyMaterial(MaterialHandle handle)
     {
-        m_device.WaitIdle();
-        m_materials.Unregister(handle);
+        Retire(m_materials, handle);
     }
 
     void VulkanResourceManager::SetMaterialTexture(MaterialHandle handle, std::string_view name, TextureHandle textureHandle)
@@ -590,8 +614,7 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyTexture(TextureHandle handle)
     {
-        m_device.WaitIdle();
-        m_textures.Unregister(handle);
+        Retire(m_textures, handle);
     }
 
     std::vector<std::byte> VulkanResourceManager::ReadColorPixels(TextureHandle handle)
@@ -600,6 +623,7 @@ namespace crimson::vulkan
 
         // The frames still in flight may be writing to it
         m_device.WaitIdle();
+        ReleaseAllRetired([](auto&) {});
 
         const VulkanTexture& texture = m_textures.Get(handle);
 
@@ -730,12 +754,12 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyRenderTarget(RenderTargetHandle handle)
     {
-        m_device.WaitIdle();
-
         VulkanRenderTarget* target = m_renderTargets.Find(handle);
 
         if (!target)
             return;
+
+        RetirePipelinesOf([&](const GraphicsPipelineInfo& key) { return key.Target == handle; });
 
         for (TextureHandle texture : target->ColorAttachments)
             DestroyTexture(texture);
@@ -743,7 +767,7 @@ namespace crimson::vulkan
         if (target->DepthAttachment)
             DestroyTexture(target->DepthAttachment);
 
-        m_renderTargets.Unregister(handle);
+        Retire(m_renderTargets, handle);
     }
 
     TextureHandle VulkanResourceManager::GetColorAttachment(RenderTargetHandle handle, uint32_t index) const
@@ -1212,6 +1236,9 @@ namespace crimson::vulkan
     {
         for (RenderTargetHandle handle : surface.SwapchainTargetHandles)
             DestroyRenderTarget(handle);
+
+        // The GPU is idle, and the image views of the swapchain's targets must go before the swapchain does
+        ReleaseAllRetired([](auto&) {});
 
         surface.SwapchainTargetHandles.clear();
         surface.RenderFinishedSemaphores.clear();

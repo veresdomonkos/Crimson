@@ -735,6 +735,10 @@ namespace crimson::vulkan
             (void)device.waitForFences(*frame.InFlightFence, VK_TRUE, UINT64_MAX);
         }
 
+        // The slot's last frame is done, and so are the ones before it
+        if (frame.Submitted)
+            m_resourceManager.ReleaseFinished(*frame.Submitted);
+
         // The slot's last frame is done, so nothing reads its buffers anymore, and nothing has bound its set yet,
         // so they can still grow
         m_gpuData.Build(packet.GetLighting(), packet.GetViews(), m_clock.Tick(std::chrono::steady_clock::now()));
@@ -816,6 +820,8 @@ namespace crimson::vulkan
             CRIMSON_PROFILE_SCOPE("Queue Submit");
             queue.submit(submit, *frame.InFlightFence);
         }
+
+        frame.Submitted = m_resourceManager.GetFrameNumber();
 
         const vk::SwapchainKHR swapchain = *surface.Swapchain;
 

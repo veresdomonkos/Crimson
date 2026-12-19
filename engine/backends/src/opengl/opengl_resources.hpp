@@ -121,5 +121,8 @@ namespace crimson::opengl
         using Shader = OpenGLShader;
         using Material = OpenGLMaterial;
         using Texture = OpenGLTexture;
+
+        // OpenGL keeps no object that no handle names
+        using ExtraRetired = std::tuple<>;
     };
 }

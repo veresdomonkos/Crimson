@@ -80,6 +80,9 @@ namespace crimson::opengl
 
         const FramePacket& packet = frame.GetPacket();
 
+        // What was destroyed since the last frame; GL orders the frees after the commands already issued
+        m_resourceManager.ReleaseRetired();
+
         // Resource creation may have touched GL state since the last frame
         ResetBoundState();
 
@@ -131,6 +134,7 @@ namespace crimson::opengl
         TracyGpuCollect;
 
         m_lastStats = m_stats;
+        m_resourceManager.FinishFrame();
         return true;
     }
 

@@ -58,6 +58,7 @@ namespace crimson::vulkan
         vk::raii::CommandBuffer CommandBuffer{ nullptr };
         vk::raii::Semaphore ImageAvailableSemaphore{ nullptr };
         vk::raii::Fence InFlightFence{ nullptr };
+        std::optional<uint64_t> Submitted; // the frame number it was last submitted as, none before the first
 
         AllocatedBuffer FrameBlockBuffer;
         FrameHostBuffer Lights;
