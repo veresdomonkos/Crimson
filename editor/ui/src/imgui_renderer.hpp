@@ -1,7 +1,9 @@
 #pragma once
 #include <cstddef>
+#include <span>
 #include <vector>
 
+#include <crimson/core/embedded_resource.hpp>
 #include <crimson/renderer/frame_recorder.hpp>
 #include <crimson/renderer/resource_handles.hpp>
 #include <crimson/renderer/resource_manager.hpp>
@@ -15,7 +17,7 @@ namespace crimson::editor::ui
     class ImGuiRenderer
     {
     public:
-        explicit ImGuiRenderer(GpuResourceManager& gpu);
+        ImGuiRenderer(GpuResourceManager& gpu, std::span<const EmbeddedFile> engineResources);
         ~ImGuiRenderer();
 
         ImGuiRenderer(const ImGuiRenderer&) = delete;

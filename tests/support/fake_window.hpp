@@ -13,6 +13,7 @@ namespace crimson::tests
     {
     public:
         void PollEvents() override {}
+        void SetEventCallback(EventCallback) override {}
         uint32_t Width() const override { return m_width; }
         uint32_t Height() const override { return m_height; }
 
@@ -34,8 +35,6 @@ namespace crimson::tests
         void SetClipboardText(const std::string& text) override { Clipboard = text; }
 
         [[nodiscard]] OSWindowHandle GetOSHandle() const override { return { OSWindowHandle::Kind::Win32, 0 }; }
-
-        [[nodiscard]] std::unique_ptr<GraphicsBackend> CreateGraphicsBackend() override { return nullptr; }
 
         std::string Title;
         std::string Clipboard;

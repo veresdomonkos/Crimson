@@ -5,7 +5,7 @@
 #include <crimson/core/keys.hpp>
 #include <crimson/renderer/resource_handles.hpp>
 
-#include "crimson_editor/ui/types.hpp"
+#include "crimson/editor/ui/types.hpp"
 
 namespace crimson::editor::ui
 {

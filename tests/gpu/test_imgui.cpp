@@ -4,6 +4,8 @@
 
 #include <imgui.h>
 
+#include <crimson/engine_resources/engine_resources.hpp>
+
 #include "imgui_convert.hpp"
 #include "imgui_renderer.hpp"
 #include "gpu/gpu_test.hpp"
@@ -37,7 +39,7 @@ TEST_CASE("ImGui draws through the engine, with its own font texture", "[imgui]"
 {
     // The renderer goes before the context, as it destroys ImGui's textures
     const ImGuiContextGuard context;
-    ImGuiRenderer renderer(*Gpu().GPUResources);
+    ImGuiRenderer renderer(*Gpu().GPUResources, GetEngineResources());
 
     OffscreenTarget target(kSize, kSize);
 

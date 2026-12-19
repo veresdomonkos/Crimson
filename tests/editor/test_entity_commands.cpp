@@ -5,12 +5,13 @@
 #include <string_view>
 #include <vector>
 
-#include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson_editor/entity_commands.hpp>
-#include <crimson_editor/project_session.hpp>
-#include <crimson_editor/recent_projects.hpp>
+#include <crimson/editor/entity_commands.hpp>
+#include <crimson/editor/project_session.hpp>
+#include <crimson/editor/recent_projects.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/temp_folder.hpp"
 
@@ -56,7 +57,7 @@ namespace
     struct Fixture : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, Recents, [] { return false; } };
+        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
 
         // The project opens the first scene there is, which is the crate
         Fixture()

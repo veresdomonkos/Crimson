@@ -1,4 +1,4 @@
-#include "crimson_editor/ui/linear_color.hpp"
+#include "crimson/editor/ui/linear_color.hpp"
 
 #include <algorithm>
 #include <array>

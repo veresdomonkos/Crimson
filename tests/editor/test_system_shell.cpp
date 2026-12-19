@@ -2,7 +2,7 @@
 
 #include <filesystem>
 
-#include <crimson_editor/system_shell.hpp>
+#include <crimson/editor/system_shell.hpp>
 
 namespace shell = crimson::editor::shell;
 

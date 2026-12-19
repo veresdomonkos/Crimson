@@ -1,4 +1,4 @@
-#include "crimson_editor/ui/workspace.hpp"
+#include "crimson/editor/ui/workspace.hpp"
 
 #include <algorithm>
 #include <span>

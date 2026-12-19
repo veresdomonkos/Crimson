@@ -7,16 +7,17 @@
 #include <string>
 #include <vector>
 
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/project/project_runtime.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
 
 #include <crimson/scene/entity.hpp>
-#include <crimson/gpu_assets/gpu_assets.hpp>
-#include <crimson_editor/asset_edits.hpp>
-#include <crimson_editor/edit_history.hpp>
-#include <crimson_editor/scene_edits.hpp>
+#include <crimson/assets/gpu/gpu_assets.hpp>
+#include <crimson/editor/asset_edits.hpp>
+#include <crimson/editor/edit_history.hpp>
+#include <crimson/editor/scene_edits.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/fake_gpu.hpp"
@@ -56,7 +57,7 @@ namespace
         FakeGpuResourceManager Gpu;
         std::filesystem::path File = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [1, 0, 0, 1] } })");
         std::filesystem::path Picture = Temp.Write("picture.bmp", MakeImage());
-        ProjectRuntime Runtime{ Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         GpuAssets Resources{ Assets, Gpu };
         AssetEdits Edits{ Assets };
@@ -138,7 +139,7 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
         CHECK_FALSE(Assets.IsUnsaved(Id));
         CHECK(ReadFile(File) != before);
 
-        ProjectRuntime reopenedRuntime(Temp.Path());
+        ProjectRuntime reopenedRuntime(GetEngineResources(), Temp.Path());
         AssetManager& reopened = reopenedRuntime.Assets();
         LoadAll(reopened);
         CHECK(reopened.Get(Id).Properties.at("Color") == changed.Properties.at("Color"));

@@ -27,7 +27,7 @@ Build commands are in `docs/development.md`; use the build folder and PATH setup
 While working, build only the target you need and run only the tests you touched. Once at the end:
 
 ```bash
-cmake --build <dir> --target Editor CrimsonTests CrimsonGpuTests 2>&1 | tail -30
+cmake --build <dir> --target crimson_editor crimson_tests crimson_gpu_tests 2>&1 | tail -30
 ctest --test-dir <dir> --output-on-failure 2>&1 | tail -30
 git diff --check HEAD -- . ':!external'
 ```

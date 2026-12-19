@@ -3,17 +3,18 @@
 #include <string>
 #include <vector>
 
-#include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/project/project_runtime.hpp>
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/mesh.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/scene/scene_asset.hpp>
 
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson_editor/edit_history.hpp>
-#include <crimson_editor/scene_edits.hpp>
+#include <crimson/editor/edit_history.hpp>
+#include <crimson/editor/scene_edits.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/temp_folder.hpp"
@@ -41,7 +42,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene World;
         SceneEdits Edits{ Assets };

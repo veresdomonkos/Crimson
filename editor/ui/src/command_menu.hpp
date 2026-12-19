@@ -3,8 +3,8 @@
 #include <string>
 #include <vector>
 
-#include "crimson_editor/ui/commands.hpp"
-#include "crimson_editor/ui/panel.hpp"
+#include "crimson/editor/ui/commands.hpp"
+#include "crimson/editor/ui/panel.hpp"
 
 namespace crimson::editor::ui
 {

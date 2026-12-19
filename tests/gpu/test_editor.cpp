@@ -9,26 +9,28 @@
 #include <utility>
 #include <vector>
 
+#include <crimson/backends/display.hpp>
 #include <crimson/core/log.hpp>
-#include <crimson/project/project.hpp>
-#include <crimson/asset_manager/import_cache.hpp>
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/mesh.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/shader.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/scene/project/project.hpp>
+#include <crimson/assets/import_cache.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/shader.hpp>
+#include <crimson/assets/texture.hpp>
 
 #include <imgui.h>
 #include <imgui_internal.h>
 
 #include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson_editor/editor_application.hpp>
-#include <crimson_editor/editor_settings.hpp>
-#include <crimson_editor/project_manager_mode.hpp>
-#include <crimson_editor/project_session_mode.hpp>
-#include <crimson_editor/panels/asset_field.hpp>
-#include <crimson_editor/ui/window.hpp>
+#include <crimson/editor/editor_application.hpp>
+#include <crimson/editor/editor_settings.hpp>
+#include <crimson/editor/project_manager_mode.hpp>
+#include <crimson/editor/project_session_mode.hpp>
+#include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/ui/window.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "gpu/gpu_test.hpp"
 #include "support/temp_folder.hpp"
@@ -45,6 +47,13 @@ using crimson::editor::ProjectSessionMode;
 constexpr std::string_view kQuad = "v -1 0 1\nv 1 0 1\nv 1 0 -1\nv -1 0 -1\nvn 0 1 0\nf 1//1 2//1 3//1 4//1\n";
 
 constexpr int kFrames = 4;
+
+// The window and backend the editor draws to, opened the way main does but without falling back to OpenGL, as the
+// test asked for its backend
+static backends::Display OpenEditorDisplay()
+{
+    return backends::OpenDisplay(SelectedBackend(), EditorApplication::StartWindow());
+}
 
 static void RunFrames(EditorApplication& app, int frames = kFrames)
 {
@@ -84,7 +93,8 @@ TEST_CASE("The editor starts on the project manager", "[editor]")
 {
     ShutdownGpu();
 
-    EditorApplication app(SelectedBackend(), {});
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), {});
     RunFrames(app);
 
     CHECK(IsShowing<ProjectManagerMode>(app));
@@ -95,7 +105,8 @@ TEST_CASE("The editor opens a project and draws it", "[editor]")
     ShutdownGpu();
 
     const TempFolder temp;
-    EditorApplication app(SelectedBackend(), {});
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), {});
     RunFrames(app);
 
     app.Services().OpenProject(MakeProject(temp, "Game", true));
@@ -146,7 +157,8 @@ TEST_CASE("Starting with --project goes straight to it", "[editor]")
     const TempFolder temp;
     const Project project = MakeProject(temp, "Game", false);
 
-    EditorApplication app(SelectedBackend(), project.Root());
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), project.Root());
     RunFrames(app);
 
     CHECK(IsShowing<ProjectSessionMode>(app));
@@ -158,7 +170,8 @@ TEST_CASE("Starting with a bad --project shows the project manager and the error
 
     const TempFolder temp;
 
-    EditorApplication app(SelectedBackend(), temp.Path() / "nothing");
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), temp.Path() / "nothing");
     RunFrames(app);
 
     CHECK(IsShowing<ProjectManagerMode>(app));
@@ -175,7 +188,8 @@ TEST_CASE("Projects can be opened and closed again and again", "[editor]")
     const Project withMeshes = MakeProject(temp, "Meshes", true);
     const Project empty = MakeProject(temp, "Empty", false);
 
-    EditorApplication app(SelectedBackend(), {});
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), {});
     RunFrames(app);
 
     // The built-in shaders are what these projects use, so it is the engine's cache that fills
@@ -213,7 +227,8 @@ TEST_CASE("One project can replace another directly", "[editor]")
 
     const TempFolder temp;
 
-    EditorApplication app(SelectedBackend(), MakeProject(temp, "First", true).Root());
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), MakeProject(temp, "First", true).Root());
     RunFrames(app);
 
     app.Services().OpenProject(MakeProject(temp, "Second", false));
@@ -229,10 +244,12 @@ namespace
     {
         TempFolder Temp;
         Project OpenProject;
+        backends::Display Display;
         EditorApplication App;
 
         AssetFixture()
-            : OpenProject(MakeAssetProject(Temp)), App(SelectedBackend(), OpenProject.Root())
+            : OpenProject(MakeAssetProject(Temp)), Display(OpenEditorDisplay()),
+              App(*Display.Window, *Display.Graphics, SelectedBackend(), GetEngineResources(), OpenProject.Root())
         {
             RunFrames(App);
             REQUIRE(IsShowing<ProjectSessionMode>(App));
@@ -604,7 +621,8 @@ TEST_CASE("A project with a broken shader still opens", "[editor]")
     temp.Write("Broken/assets/broken.hlsl", "this does not compile");
     temp.Write("Broken/assets/materials/floor.mat", R"({ "shader": "broken.hlsl" })");
 
-    EditorApplication app(SelectedBackend(), project.Root());
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), project.Root());
     RunFrames(app);
 
     CHECK(IsShowing<ProjectSessionMode>(app));
@@ -621,7 +639,8 @@ TEST_CASE("A project with a broken scene still opens", "[editor]")
     const Project project = MakeProject(temp, "Broken", true);
     temp.Write("Broken/assets/scenes/main.scene", "{ not json");
 
-    EditorApplication app(SelectedBackend(), project.Root());
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), project.Root());
     RunFrames(app);
 
     CHECK(IsShowing<ProjectSessionMode>(app));
@@ -639,7 +658,8 @@ TEST_CASE("A scene that wasn't closed normally is offered again", "[editor]")
 
     SceneID id;
     {
-        EditorApplication app(SelectedBackend(), project.Root());
+        backends::Display display = OpenEditorDisplay();
+        EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), project.Root());
         RunFrames(app);
 
         ProjectSession& session = dynamic_cast<ProjectSessionMode&>(app.CurrentMode()).GetSession();
@@ -657,7 +677,8 @@ TEST_CASE("A scene that wasn't closed normally is offered again", "[editor]")
 
     REQUIRE(std::filesystem::exists(copy / (id.ToString() + ".scene")));
 
-    EditorApplication app(SelectedBackend(), project.Root());
+    backends::Display display = OpenEditorDisplay();
+    EditorApplication app(*display.Window, *display.Graphics, SelectedBackend(), GetEngineResources(), project.Root());
     RunFrames(app);
 
     ProjectSession& session = dynamic_cast<ProjectSessionMode&>(app.CurrentMode()).GetSession();

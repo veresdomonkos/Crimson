@@ -6,16 +6,17 @@
 
 #include <imgui.h>
 
-#include <crimson/asset_manager/field_builder.hpp>
-#include <crimson/project/project.hpp>
+#include <crimson/types/field_builder.hpp>
+#include <crimson/scene/project/project.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
-#include "crimson_editor/inspector/type_plugin.hpp"
-#include "crimson_editor/panels/component_fields.hpp"
-#include "crimson_editor/project_session.hpp"
-#include "crimson_editor/recent_projects.hpp"
-#include "crimson_editor/ui/icons.hpp"
-#include "crimson_editor/ui/property_fields.hpp"
-#include "crimson_editor/ui/layout.hpp"
+#include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/panels/component_fields.hpp"
+#include "crimson/editor/project_session.hpp"
+#include "crimson/editor/recent_projects.hpp"
+#include "crimson/editor/ui/icons.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
+#include "crimson/editor/ui/layout.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
@@ -85,7 +86,7 @@ namespace
         crimson::tests::TempFolder Temp;
         Project Created = *Project::Create(Temp.Path(), "Game");
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, Recents, [] { return false; } };
+        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
         crimson::tests::FakeGpuResourceManager Gpu;
         AssetThumbnails Thumbnails{ Session.GetAssets(), Gpu };
         TypePlugins Plugins = MakeTypePlugins();

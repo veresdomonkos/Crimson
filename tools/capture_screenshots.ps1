@@ -1,5 +1,5 @@
 # Takes the screenshots in docs/images from the running editor, on a copy of samples/Demo.
-#   pwsh tools/capture_screenshots.ps1 [-Editor <path to Editor.exe>]
+#   pwsh tools/capture_screenshots.ps1 [-Editor <path to CrimsonEditor.exe>]
 #
 # Build the editor in Release first. The editor opens on screen while it runs, and the mouse and keyboard are used to
 # click through it, so leave them alone until it closes. Windows only, as it uses the Win32 API to find, size, click and
@@ -10,7 +10,7 @@
 # moving them (the Shots table below).
 
 param(
-    [string]$Editor = (Join-Path $PSScriptRoot '..\cmake-build-release-msys2-ucrt64\editor\Editor.exe'),
+    [string]$Editor = (Join-Path $PSScriptRoot '..\cmake-build-release-msys2-ucrt64\editor\CrimsonEditor.exe'),
     [string]$OutDir = (Join-Path $PSScriptRoot '..\docs\images'),
     [int]$Width = 1600,
     [int]$Height = 900

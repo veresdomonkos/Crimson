@@ -1,6 +1,6 @@
 # The editor's look
 
-The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor/ui/include/crimson_editor/ui/editor_theme.hpp). A panel uses those names and writes no color, spacing, radius or font size of its own. `tests/editor/test_editor_theme.cpp` checks the panels' sources for it.
+The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor/ui/include/crimson/editor/ui/editor_theme.hpp). A panel uses those names and writes no color, spacing, radius or font size of its own. `tests/editor_ui/test_editor_theme.cpp` checks the panels' sources for it.
 
 ## References
 
@@ -52,7 +52,7 @@ Inter stays, in Regular and Bold, at its 18 pt optical size, the smallest that i
 - `ui::FontScope` for one scope in another font or type size, `ui::BoldScope` for bold at the current size.
 - `ui::TintedToggle` for a toggle that takes the color of a status while it is on, such as the Console's level buttons.
 - `ui::Painter` for what is drawn by hand, such as a thumbnail or a highlight. It takes only `ui::Color`s, so a panel has no ImGui types to write.
-- Nothing else: a panel includes only `crimson_editor/ui/`, whose headers hold no ImGui. [architecture.md](architecture.md#the-ui-layer) says why.
+- Nothing else: a panel includes only `crimson/editor/ui/`, whose headers hold no ImGui. [architecture.md](architecture.md#the-ui-layer) says why.
 - `ui::WithAlpha` for a status color as a tint.
 - `AssetField` for any reference to an asset, never a combo. Its picker marks the engine's assets with an `Engine` label, and the field has the accent border while its picker is open. With `ReadOnly` it is greyed, takes no drop and has no picker, and clicking it still shows the asset.
 - `ui::props` for the Inspector's rows (`BeginTable`, `BeginRow`, `BeginList`...).

@@ -2,7 +2,7 @@
 
 #include <crimson/renderer/camera_data.hpp>
 #include <crimson/scene/scene_camera.hpp>
-#include <crimson_editor/scene_view.hpp>
+#include <crimson/editor/scene_view.hpp>
 
 using namespace crimson;
 using crimson::editor::SceneView;

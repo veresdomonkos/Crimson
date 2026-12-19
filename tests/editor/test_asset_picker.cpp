@@ -2,10 +2,11 @@
 
 #include <vector>
 
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/project/project_runtime.hpp>
-#include <crimson_editor/panels/asset_field.hpp>
-#include <crimson_editor/panels/asset_picker.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/panels/asset_picker.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/temp_folder.hpp"
 
@@ -313,7 +314,7 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[asset p
     const TempFolder temp;
     temp.Write("floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime assetsRuntime(temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const MaterialID floor = assets.Database().Find<Material>("floor.mat");
@@ -342,7 +343,7 @@ TEST_CASE("A field names a sub-asset by its own name, and marks the imported one
     temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
     temp.Write("model.mtl", "newmtl stone\nKd 1 1 1\n");
 
-    ProjectRuntime runtime(temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
     const AssetDatabase& database = runtime.Assets().Database();
 
     const AssetID mesh = database.FindId("model.obj");

@@ -11,18 +11,19 @@
 #include <string_view>
 #include <vector>
 
-#include <crimson/asset_manager/asset_manager.hpp>
-#include <crimson/asset_manager/assets/material.hpp>
-#include <crimson/asset_manager/assets/scene.hpp>
-#include <crimson/asset_manager/assets/texture.hpp>
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson_editor/inspector/type_plugin.hpp>
-#include <crimson_editor/panels/asset_field.hpp>
-#include <crimson_editor/asset_thumbnails.hpp>
-#include <crimson_editor/editor_context.hpp>
-#include <crimson_editor/project_session.hpp>
-#include <crimson_editor/recent_projects.hpp>
+#include <crimson/editor/inspector/type_plugin.hpp>
+#include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/asset_thumbnails.hpp>
+#include <crimson/editor/editor_context.hpp>
+#include <crimson/editor/project_session.hpp>
+#include <crimson/editor/recent_projects.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
@@ -140,7 +141,7 @@ namespace
         void Reopen()
         {
             Open.reset();
-            Open.emplace(Created, Recents, [this] { return Editing; });
+            Open.emplace(Created, GetEngineResources(), Recents, [this] { return Editing; });
         }
 
         // A scene made the way the editor makes one
@@ -1032,7 +1033,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
     {
         Recents.SetLastScene(Created.Root(), main);
         Open.reset();
-        Open.emplace(*Project::Load(Created.Root()), Recents, [this] { return Editing; });
+        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK(Session().GetSceneAsset() == main);
@@ -1053,7 +1054,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
         REQUIRE(edited.SetSettings(MainSceneSection(AssetID::Generate(), "scenes/other.scene")));
 
         Open.reset();
-        Open.emplace(*Project::Load(Created.Root()), Recents, [this] { return Editing; });
+        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK((*Project::Load(Created.Root())).GetSettings().at("mainScene").at("guid") == AssetID(other).ToString());
@@ -1108,7 +1109,7 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
     const LogCounter warnings(LogLevel::Warn, "main scene");
     const LogCounter errors(LogLevel::Error, "");
     Open.reset();
-    Open.emplace(*Project::Load(Created.Root()), Recents, [this] { return Editing; });
+    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
 
     const SceneID missing = Session().GetProjectSettings().MainScene;
     CHECK(AssetID(missing) == guid);

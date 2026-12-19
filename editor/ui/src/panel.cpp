@@ -1,4 +1,4 @@
-#include "crimson_editor/ui/panel.hpp"
+#include "crimson/editor/ui/panel.hpp"
 
 #include <utility>
 

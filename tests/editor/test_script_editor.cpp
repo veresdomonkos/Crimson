@@ -4,9 +4,9 @@
 #include <string>
 #include <vector>
 
-#include <crimson_editor/editor_settings.hpp>
-#include <crimson_editor/script_editor.hpp>
-#include <crimson_editor/system_shell.hpp>
+#include <crimson/editor/editor_settings.hpp>
+#include <crimson/editor/script_editor.hpp>
+#include <crimson/editor/system_shell.hpp>
 
 #include "support/temp_folder.hpp"
 

@@ -1,11 +1,11 @@
-#include "crimson_editor/ui/drag_drop.hpp"
+#include "crimson/editor/ui/drag_drop.hpp"
 
 #include <cstring>
 #include <string>
 
 #include <imgui.h>
 
-#include "crimson_editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "imgui_convert.hpp"
 
 namespace crimson::editor::ui::drag_drop

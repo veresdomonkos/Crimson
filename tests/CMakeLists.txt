@@ -1,4 +1,4 @@
-add_executable(CrimsonTests
+add_executable(crimson_tests
     support/fake_gpu.hpp
     support/fake_window.hpp
     support/gltf_files.hpp
@@ -6,88 +6,104 @@ add_executable(CrimsonTests
     support/log_counter.hpp
     support/temp_folder.hpp
 
-    engine/test_asset_database.cpp
-    engine/test_asset_editing.cpp
-    engine/test_asset_documents.cpp
-    engine/test_asset_id.cpp
-    engine/test_asset_manager.cpp
-    engine/test_asset_store.cpp
-    engine/test_asset_types.cpp
-    engine/test_type_registry.cpp
-    engine/test_types.cpp
-    engine/test_entity_copy.cpp
-    engine/test_field_traits.cpp
-    engine/test_gltf_import.cpp
-    engine/test_gpu_assets.cpp
-    engine/test_frame.cpp
-    engine/test_handle_registry.cpp
-    engine/test_import_cache.cpp
-    engine/test_input.cpp
-    engine/test_log.cpp
-    engine/test_material_prune.cpp
-    engine/test_mesh_tangents.cpp
-    engine/test_project.cpp
-    engine/test_scene.cpp
-    engine/test_scene_camera.cpp
-    engine/test_scene_files.cpp
-    engine/test_scene_fragment.cpp
-    engine/test_scene_instances.cpp
-    engine/test_sub_assets.cpp
-    engine/test_scene_renderer.cpp
-    engine/test_sha1.cpp
-    engine/test_shader_cache.cpp
-    engine/test_shaders.cpp
-    engine/test_shadow_atlas.cpp
+    core/test_input.cpp
+    core/test_log.cpp
+    core/test_sha1.cpp
+
+    renderer/test_frame.cpp
+    renderer/test_handle_registry.cpp
+    renderer/test_shadow_atlas.cpp
+
+    backends/test_shaders.cpp
+
+    types/test_field_traits.cpp
+    types/test_type_registry.cpp
+    types/test_types.cpp
+
+    assets/test_asset_database.cpp
+    assets/test_asset_documents.cpp
+    assets/test_asset_editing.cpp
+    assets/test_asset_id.cpp
+    assets/test_asset_manager.cpp
+    assets/test_asset_store.cpp
+    assets/test_asset_types.cpp
+    assets/test_gpu_assets.cpp
+    assets/test_import_cache.cpp
+    assets/test_material_prune.cpp
+    assets/test_mesh_tangents.cpp
+    assets/test_shader_cache.cpp
+    assets/test_sub_assets.cpp
+
+    scene/test_entity_copy.cpp
+    scene/test_gltf_import.cpp
+    scene/test_project.cpp
+    scene/test_scene.cpp
+    scene/test_scene_camera.cpp
+    scene/test_scene_files.cpp
+    scene/test_scene_fragment.cpp
+    scene/test_scene_instances.cpp
+    scene/test_scene_renderer.cpp
+
+    editor_ui/test_command_menu.cpp
+    editor_ui/test_drag_drop.cpp
+    editor_ui/test_editor_theme.cpp
+    editor_ui/test_imgui_platform.cpp
+    editor_ui/test_linear_color.cpp
+    editor_ui/test_property_fields.cpp
+    editor_ui/test_workspace.cpp
 
     editor/test_asset_browser.cpp
     editor/test_asset_edits.cpp
     editor/test_asset_picker.cpp
     editor/test_asset_thumbnails.cpp
-    editor/test_command_menu.cpp
     editor/test_component_fields.cpp
-    editor/test_drag_drop.cpp
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp
-    editor/test_editor_theme.cpp
-    editor/test_imgui_platform.cpp
-    editor/test_linear_color.cpp
+    editor/test_inspector_view.cpp
     editor/test_platform.cpp
     editor/test_project_session.cpp
-    editor/test_property_fields.cpp
-    editor/test_inspector_view.cpp
-    editor/test_type_plugins.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp
     editor/test_scene_edits.cpp
     editor/test_scene_view.cpp
     editor/test_script_editor.cpp
     editor/test_system_shell.cpp
-    editor/test_workspace.cpp
+    editor/test_type_plugins.cpp
 )
 
-# The engine's src folder is for the parts of the backends that run without a GPU, such as GLSL translation, and the UI
-# layer's for its private headers, which the tests of what is inside it include
-target_include_directories(CrimsonTests PRIVATE . ${PROJECT_SOURCE_DIR}/engine/src ${PROJECT_SOURCE_DIR}/editor/ui/src)
+# "." is for support/, the tests' own helpers
+target_include_directories(crimson_tests PRIVATE .)
+
+# The private headers of the library a test belongs to, which it includes by their path in src/
+# - the assets': engine_renames.hpp, mesh_tangents.hpp and shader_cache_format.hpp, for test_asset_manager.cpp,
+#   test_mesh_tangents.cpp and test_shader_cache.cpp
+target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/assets/src)
+# - the backends': opengl/spirv_to_glsl.hpp, for test_shaders.cpp, as GLSL translation runs without a GPU
+target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/backends/src)
+# - the UI layer's: the glue and theme headers, for the tests in editor_ui/ and the editor tests of the inspector
+target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/ui/src)
 
 # For the tests that read the sample projects
-target_compile_definitions(CrimsonTests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_compile_definitions(crimson_tests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
-target_link_libraries(CrimsonTests
+target_link_libraries(crimson_tests
     PRIVATE
-        Engine
-        EditorCore
+        crimson::scene
+        crimson::backends
+        crimson::editor_core
+        crimson::engine_resources
         imgui
         Catch2::Catch2WithMain
 )
 
-crimson_precompile_headers(CrimsonTests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
+crimson_precompile_headers(crimson_tests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
 
-crimson_link_statically(CrimsonTests)
+crimson_link_statically(crimson_tests)
 
-add_test(NAME CrimsonTests COMMAND CrimsonTests)
+add_test(NAME crimson_tests COMMAND crimson_tests)
 
 # The real backends. They need Vulkan 1.3 and OpenGL 4.5, from a GPU or a software renderer, and they open a window.
-add_executable(CrimsonGpuTests
+add_executable(crimson_gpu_tests
     gpu/gpu_test.cpp
     gpu/gpu_test.hpp
     gpu/main.cpp
@@ -99,22 +115,24 @@ add_executable(CrimsonGpuTests
     gpu/test_rendering.cpp
 )
 
-# The UI layer's private headers, for the tests of its glue
-target_include_directories(CrimsonGpuTests PRIVATE . ${PROJECT_SOURCE_DIR}/editor/ui/src)
+# "." is for gpu/gpu_test.hpp and support/, and the UI layer's private headers are for the tests of its glue
+target_include_directories(crimson_gpu_tests PRIVATE . ${PROJECT_SOURCE_DIR}/editor/ui/src)
 
-target_link_libraries(CrimsonGpuTests
+target_link_libraries(crimson_gpu_tests
     PRIVATE
-        Engine
-        EditorCore
+        crimson::scene
+        crimson::backends
+        crimson::editor_core
+        crimson::engine_resources
         imgui
         Catch2::Catch2
 )
 
-crimson_precompile_headers(CrimsonGpuTests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
+crimson_precompile_headers(crimson_gpu_tests ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h> <catch2/catch_test_macros.hpp>)
 
-crimson_link_statically(CrimsonGpuTests)
+crimson_link_statically(crimson_gpu_tests)
 
 foreach(backend gl vk)
-    add_test(NAME CrimsonGpuTests.${backend} COMMAND CrimsonGpuTests --backend ${backend})
-    set_tests_properties(CrimsonGpuTests.${backend} PROPERTIES LABELS gpu TIMEOUT 600)
+    add_test(NAME crimson_gpu_tests.${backend} COMMAND crimson_gpu_tests --backend ${backend})
+    set_tests_properties(crimson_gpu_tests.${backend} PROPERTIES LABELS gpu TIMEOUT 600)
 endforeach()

@@ -1,11 +1,11 @@
-# Writes the engine's built-in meshes to engine/resources/meshes, as OBJ files with normals and UVs.
+# Writes the engine's built-in meshes to engine/assets/resources/meshes, as OBJ files with normals and UVs.
 # Run it again after changing a size or the amount of detail:
 #   pwsh tools/generate_primitives.ps1
 #
 # Y is up, a triangle's front is the side its corners go counterclockwise on, and V goes up the texture,
 # as in most exported OBJ files. Sizes follow Unity's built-in meshes.
 
-param([string]$OutDir = (Join-Path $PSScriptRoot '..\engine\resources\meshes'))
+param([string]$OutDir = (Join-Path $PSScriptRoot '..\engine\assets\resources\meshes'))
 
 $ErrorActionPreference = 'Stop'
 

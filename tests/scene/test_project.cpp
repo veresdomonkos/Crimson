@@ -1,0 +1,485 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <string_view>
+
+#include <nlohmann/json.hpp>
+
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/core/log.hpp>
+#include <crimson/scene/project/project.hpp>
+#include <crimson/scene/project/project_settings.hpp>
+#include <crimson/scene/project/shader_includes.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
+
+#include "support/fake_gpu.hpp"
+#include "support/log_counter.hpp"
+#include "support/temp_folder.hpp"
+
+#ifdef _WIN32
+    #include <windows.h>
+#endif
+
+using namespace crimson;
+using crimson::tests::FakeGpuResourceManager;
+using crimson::tests::LogCounter;
+using crimson::tests::TempFolder;
+using Catch::Matchers::ContainsSubstring;
+
+namespace fs = std::filesystem;
+
+static std::string ReadFile(const fs::path& file)
+{
+    std::ifstream stream(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+}
+
+static void WriteFile(const fs::path& file, std::string_view text)
+{
+    std::ofstream(file, std::ios::binary) << text;
+}
+
+TEST_CASE("Creating a project makes the folder, the file and the assets folder", "[project]")
+{
+    const TempFolder temp;
+
+    const auto project = Project::Create(temp.Path(), "Game");
+
+    REQUIRE(project);
+    CHECK(project->Name() == "Game");
+    CHECK(project->Root() == (temp.Path() / "Game").lexically_normal());
+    CHECK(fs::is_regular_file(project->Root() / Project::kFileName));
+    CHECK(fs::is_directory(project->AssetsDir()));
+}
+
+TEST_CASE("A created project can be loaded again", "[project]")
+{
+    const TempFolder temp;
+    const fs::path root = Project::Create(temp.Path(), "Game")->Root();
+
+    // The suffix is what varies, as the temp folder is a new one for each value
+    const std::string suffix = GENERATE(as<std::string>{}, "", "/project.crimson", "/");
+
+    const auto loaded = Project::Load(root.string() + suffix);
+
+    CAPTURE(suffix);
+    REQUIRE(loaded);
+    CHECK(loaded->Name() == "Game");
+    CHECK(loaded->Root() == root);
+}
+
+TEST_CASE("Creating a project works with non-ASCII names", "[project]")
+{
+    const TempFolder temp;
+    const std::string name = "J\xC3\xA1t\xC3\xA9k";
+
+    const auto created = Project::Create(temp.Path(), name);
+    REQUIRE(created);
+
+    const auto loaded = Project::Load(created->Root());
+    REQUIRE(loaded);
+    CHECK(loaded->Name() == name);
+}
+
+TEST_CASE("Creating a project refuses a folder that has something in it", "[project]")
+{
+    const TempFolder temp;
+    temp.Write("Game/precious.txt", "keep me");
+
+    const auto project = Project::Create(temp.Path(), "Game");
+
+    REQUIRE_FALSE(project);
+    CHECK_THAT(project.error(), ContainsSubstring("isn't empty"));
+    CHECK(fs::exists(temp.Path() / "Game" / "precious.txt"));
+    CHECK_FALSE(fs::exists(temp.Path() / "Game" / Project::kFileName));
+}
+
+TEST_CASE("Creating a project can use an existing empty folder", "[project]")
+{
+    const TempFolder temp;
+    fs::create_directories(temp.Path() / "Game");
+
+    CHECK(Project::Create(temp.Path(), "Game"));
+}
+
+TEST_CASE("Loading explains what is wrong", "[project]")
+{
+    const TempFolder temp;
+
+    SECTION("No project file")
+    {
+        const auto project = Project::Load(temp.Path());
+        REQUIRE_FALSE(project);
+        CHECK_THAT(project.error(), ContainsSubstring("No project.crimson"));
+    }
+
+    SECTION("A folder that doesn't exist")
+    {
+        CHECK_FALSE(Project::Load(temp.Path() / "nothing" / "here"));
+    }
+
+    SECTION("Broken JSON")
+    {
+        temp.Write(Project::kFileName, "{ not json");
+        const auto project = Project::Load(temp.Path());
+        REQUIRE_FALSE(project);
+        CHECK_THAT(project.error(), ContainsSubstring("Invalid"));
+    }
+
+    SECTION("No name")
+    {
+        temp.Write(Project::kFileName, R"({ "version": 1 })");
+        CHECK_FALSE(Project::Load(temp.Path()));
+    }
+
+    SECTION("A newer version than the engine knows")
+    {
+        temp.Write(Project::kFileName, R"({ "name": "Future", "version": 999 })");
+        const auto project = Project::Load(temp.Path());
+        REQUIRE_FALSE(project);
+        CHECK_THAT(project.error(), ContainsSubstring("Unsupported"));
+    }
+}
+
+TEST_CASE("Project names have to work as folder names", "[project]")
+{
+    SECTION("Accepted")
+    {
+        const std::string name = GENERATE("Game", "My Game", "game-2_final", "con1", "a.b", "J\xC3\xA1t\xC3\xA9k");
+        CAPTURE(name);
+        CHECK(Project::ValidateName(name).empty());
+    }
+
+    SECTION("Rejected")
+    {
+        const std::string name = GENERATE("", "a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", "tab\tname", "dot.", "space ", " space", "CON", "con", "NUL", "COM1", "lpt9");
+        CAPTURE(name);
+        CHECK_FALSE(Project::ValidateName(name).empty());
+    }
+}
+
+TEST_CASE("Creating a project validates its name", "[project]")
+{
+    const TempFolder temp;
+
+    CHECK_FALSE(Project::Create(temp.Path(), "../escape"));
+    CHECK_FALSE(fs::exists(temp.Path().parent_path() / "escape"));
+}
+
+TEST_CASE("Projects get copies of the engine's shader headers for code editors", "[project]")
+{
+    const TempFolder temp;
+    const auto project = Project::Create(temp.Path(), "Game");
+    REQUIRE(project);
+
+    const fs::path folder = project->DataDir() / "shader_includes";
+    const fs::path config = project->Root() / "shadertoolsconfig.json";
+
+    const auto readConfig = [&] { return nlohmann::json::parse(ReadFile(config)); };
+
+    SECTION("The headers, and the config pointing at them")
+    {
+        ExportShaderIncludes(*project, GetEngineResources());
+
+        const EmbeddedFile* bindings = FindEmbeddedFile(GetEngineResources(), "shaders/crimson/bindings.hlsli");
+        REQUIRE(bindings);
+        CHECK(ReadFile(folder / "crimson/bindings.hlsli") == bindings->Text());
+        CHECK(fs::exists(folder / "crimson/lighting.hlsli"));
+
+        // Shaders are assets, not headers
+        CHECK_FALSE(fs::exists(folder / "S_Lit.hlsl"));
+        CHECK_FALSE(fs::exists(folder / "internal"));
+
+        CHECK(readConfig().at("hlsl.additionalIncludeDirectories") == nlohmann::json::array({ ".crimson/shader_includes" }));
+    }
+
+    SECTION("Out of date and leftover copies are fixed, and the config isn't added to twice")
+    {
+        ExportShaderIncludes(*project, GetEngineResources());
+        WriteFile(folder / "crimson/bindings.hlsli", "changed");
+        WriteFile(folder / "crimson/gone.hlsli", "no longer in the engine");
+
+        ExportShaderIncludes(*project, GetEngineResources());
+
+        CHECK(ReadFile(folder / "crimson/bindings.hlsli") != "changed");
+        CHECK_FALSE(fs::exists(folder / "crimson/gone.hlsli"));
+        CHECK(readConfig().at("hlsl.additionalIncludeDirectories").size() == 1);
+    }
+
+    SECTION("A config the user made keeps what is in it")
+    {
+        WriteFile(config, R"({ "hlsl.preprocessorDefinitions": { "MINE": "1" }, "hlsl.additionalIncludeDirectories": [ "mine" ] })");
+
+        ExportShaderIncludes(*project, GetEngineResources());
+
+        const nlohmann::json json = readConfig();
+        CHECK(json.at("hlsl.preprocessorDefinitions").at("MINE") == "1");
+        CHECK(json.at("hlsl.additionalIncludeDirectories") == nlohmann::json::array({ "mine", ".crimson/shader_includes" }));
+    }
+
+    SECTION("A config that isn't JSON is left alone")
+    {
+        WriteFile(config, "not json");
+
+        ExportShaderIncludes(*project, GetEngineResources());
+
+        CHECK(ReadFile(config) == "not json");
+        CHECK(fs::exists(folder / "crimson/bindings.hlsli"));
+    }
+}
+
+TEST_CASE("The data folder is made when needed, and hidden on Windows", "[project]")
+{
+    const TempFolder temp;
+    const auto project = Project::Create(temp.Path(), "Game");
+    REQUIRE(project);
+
+    CHECK_FALSE(fs::exists(project->DataDir()));
+    REQUIRE(project->EnsureDataDir());
+    CHECK(fs::is_directory(project->DataDir()));
+
+#ifdef _WIN32
+    const DWORD attributes = GetFileAttributesW(project->DataDir().c_str());
+    REQUIRE(attributes != INVALID_FILE_ATTRIBUTES);
+    CHECK((attributes & FILE_ATTRIBUTE_HIDDEN) != 0);
+#endif
+
+    // Again on a folder that is already there
+    CHECK(project->EnsureDataDir());
+}
+
+TEST_CASE("A project's settings section is kept as it was written", "[project]")
+{
+    const TempFolder temp;
+    auto project = Project::Create(temp.Path(), "Game");
+    REQUIRE(project);
+
+    const fs::path file = project->Root() / Project::kFileName;
+    const nlohmann::ordered_json scene = { { "mainScene", { { "guid", "3d2215de-4684-4f85-b18d-c0fb98cd2d47" }, { "path", "scenes/demo.scene" } } } };
+
+    SECTION("A new project has none")
+    {
+        CHECK(project->GetSettings().empty());
+        CHECK_FALSE(nlohmann::json::parse(ReadFile(file)).contains("settings"));
+    }
+
+    SECTION("They are written under settings, and loaded again")
+    {
+        REQUIRE(project->SetSettings(scene));
+
+        const nlohmann::ordered_json json = nlohmann::ordered_json::parse(ReadFile(file));
+        CHECK(json.at("version") == 1);
+        CHECK(json.at("settings") == scene);
+
+        const auto loaded = Project::Load(project->Root());
+        REQUIRE(loaded);
+        CHECK(loaded->GetSettings() == scene);
+    }
+
+    SECTION("An empty object removes the key")
+    {
+        REQUIRE(project->SetSettings(scene));
+        REQUIRE(project->SetSettings(nlohmann::ordered_json::object()));
+
+        CHECK(project->GetSettings().empty());
+        CHECK_FALSE(nlohmann::json::parse(ReadFile(file)).contains("settings"));
+    }
+
+    SECTION("A path-only value is written as it is")
+    {
+        const nlohmann::ordered_json pathOnly = { { "mainScene", "scenes/demo.scene" } };
+        REQUIRE(project->SetSettings(pathOnly));
+
+        CHECK(nlohmann::ordered_json::parse(ReadFile(file)).at("settings") == pathOnly);
+
+        const auto loaded = Project::Load(project->Root());
+        REQUIRE(loaded);
+        CHECK(loaded->GetSettings() == pathOnly);
+    }
+
+    SECTION("A hand-written section is loaded")
+    {
+        temp.Write("Game/project.crimson", R"({ "name": "Game", "version": 1,
+            "settings": { "mainScene": { "guid": "3d2215de-4684-4f85-b18d-c0fb98cd2d47", "path": "scenes/demo.scene" } } })");
+
+        const auto loaded = Project::Load(project->Root());
+        REQUIRE(loaded);
+        CHECK(loaded->GetSettings() == scene);
+    }
+
+    SECTION("One that isn't an object is none, and doesn't stop the project from opening")
+    {
+        const std::string_view text = GENERATE(as<std::string_view>{},
+            R"({ "name": "Game", "version": 1, "settings": 42 })",
+            R"({ "name": "Game", "version": 1, "settings": [ "a" ] })");
+        CAPTURE(text);
+        temp.Write("Game/project.crimson", text);
+
+        const auto loaded = Project::Load(project->Root());
+        REQUIRE(loaded);
+        CHECK(loaded->GetSettings().is_object());
+        CHECK(loaded->GetSettings().empty());
+    }
+
+    SECTION("A file that can't be written keeps the old settings")
+    {
+        REQUIRE(project->SetSettings(scene));
+
+        // A folder where the project file is makes the write fail on every platform
+        fs::remove(file);
+        fs::create_directory(file);
+
+        CHECK_FALSE(project->SetSettings(nlohmann::ordered_json::object()));
+        CHECK(project->GetSettings() == scene);
+    }
+}
+
+TEST_CASE("Project settings are read through the assets", "[project]")
+{
+    const TempFolder temp;
+    temp.Write("scenes/level.scene", R"({ "version": 1, "entities": [ { "name": "A" } ] })");
+    temp.Write("materials/a.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+
+    FakeGpuResourceManager gpu;
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
+    const SceneID level = assets.Database().Find<Scene>("scenes/level.scene");
+    REQUIRE(level);
+
+    const auto section = [](const AssetID id, std::string_view path)
+    {
+        return nlohmann::ordered_json{ { "mainScene", { { "guid", id.ToString() }, { "path", path } } } };
+    };
+
+    SECTION("An existing reference gives its scene, and is written as it was")
+    {
+        const nlohmann::ordered_json written = section(level, "scenes/level.scene");
+
+        const LogCounter warnings(LogLevel::Warn, "main scene");
+        const ProjectSettings settings = project_settings::Read(written, assets.Database());
+
+        CHECK(settings.MainScene == level);
+        CHECK(warnings.Count() == 0);
+        CHECK(project_settings::Write(settings, assets.Database()) == written);
+    }
+
+    SECTION("A stale guid is found by the path, and written with the real one")
+    {
+        const LogCounter warnings(LogLevel::Warn, "stale guid");
+        const ProjectSettings settings = project_settings::Read(section(AssetID::Generate(), "scenes/level.scene"), assets.Database());
+
+        CHECK(settings.MainScene == level);
+        CHECK(warnings.Count() == 1);
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/level.scene"));
+    }
+
+    SECTION("A path alone to a scene that is there is written with its guid")
+    {
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", "scenes/level.scene" } }, assets.Database());
+
+        CHECK(settings.MainScene == level);
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/level.scene"));
+    }
+
+    SECTION("An unreadable guid warns, and is written from the path")
+    {
+        const nlohmann::ordered_json guid = GENERATE(nlohmann::ordered_json("not a guid"), nlohmann::ordered_json(42));
+
+        const LogCounter warnings(LogLevel::Warn, "unreadable guid");
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", guid }, { "path", "scenes/level.scene" } } } }, assets.Database());
+
+        CHECK(settings.MainScene == level);
+        CHECK(warnings.Count() == 1);
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/level.scene"));
+    }
+
+    SECTION("An unreadable guid to a missing scene is kept by its path")
+    {
+        const LogCounter warnings(LogLevel::Warn, "unreadable guid");
+        const ProjectSettings settings = project_settings::Read({ { "mainScene", { { "guid", "not a guid" }, { "path", "scenes/gone.scene" } } } }, assets.Database());
+
+        CHECK(warnings.Count() == 1);
+        REQUIRE(settings.MainScene);
+        REQUIRE(assets.Database().GetMissing(settings.MainScene));
+        CHECK(assets.Database().GetMissing(settings.MainScene)->PathOnly);
+    }
+
+    SECTION("A scene that isn't there is kept as missing, and written back as it was")
+    {
+        const nlohmann::ordered_json written = section(AssetID::Generate(), "scenes/gone.scene");
+
+        const LogCounter warnings(LogLevel::Warn, "is missing");
+        const ProjectSettings settings = project_settings::Read(written, assets.Database());
+
+        REQUIRE(settings.MainScene);
+        CHECK(settings.MainScene != level);
+        CHECK(assets.Database().IsMissing(settings.MainScene));
+        REQUIRE(assets.Database().GetMissing(settings.MainScene));
+        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == AssetType::Of<Scene>());
+        CHECK(warnings.Count() == 1);
+
+        // Said once, not each time the assets change
+        CHECK(project_settings::Read(written, assets.Database()).MainScene == settings.MainScene);
+        CHECK(warnings.Count() == 1);
+
+        CHECK(project_settings::Write(settings, assets.Database()) == written);
+    }
+
+    SECTION("A path alone is kept as missing, and written as a path")
+    {
+        const nlohmann::ordered_json written = { { "mainScene", "scenes/gone.scene" } };
+        const ProjectSettings settings = project_settings::Read(written, assets.Database());
+
+        REQUIRE(settings.MainScene);
+        REQUIRE(assets.Database().GetMissing(settings.MainScene));
+        CHECK(assets.Database().GetMissing(settings.MainScene)->PathOnly);
+        CHECK(project_settings::Write(settings, assets.Database()) == written);
+    }
+
+    SECTION("A moved scene is written with its new path")
+    {
+        const ProjectSettings settings = project_settings::Read(section(level, "scenes/level.scene"), assets.Database());
+        REQUIRE(assets.Rename(level, "scenes/moved.scene"));
+
+        CHECK(project_settings::Write(settings, assets.Database()) == section(level, "scenes/moved.scene"));
+    }
+
+    SECTION("An asset of another type is none, with a warning")
+    {
+        const MaterialID material = assets.Database().Find<Material>("materials/a.mat");
+        REQUIRE(material);
+
+        const LogCounter warnings(LogLevel::Warn, "isn't a");
+        const ProjectSettings settings = project_settings::Read(section(material, "materials/a.mat"), assets.Database());
+
+        CHECK_FALSE(settings.MainScene);
+        CHECK(warnings.Count() == 1);
+    }
+
+    SECTION("What can't be read is none, and writes as an empty section")
+    {
+        const nlohmann::ordered_json text = GENERATE(
+            nlohmann::ordered_json{ { "mainScene", 42 } },
+            nlohmann::ordered_json{ { "mainScene", nullptr } },
+            nlohmann::ordered_json::object(),
+            nlohmann::ordered_json(42),
+            nlohmann::ordered_json::array({ "a" }),
+            nlohmann::ordered_json());
+        CAPTURE(text.dump());
+
+        ProjectSettings settings;
+        REQUIRE_NOTHROW(settings = project_settings::Read(text, assets.Database()));
+
+        CHECK_FALSE(settings.MainScene);
+        CHECK(project_settings::Write(settings, assets.Database()) == nlohmann::ordered_json::object());
+    }
+}

@@ -8,9 +8,10 @@
 #include <unordered_set>
 #include <vector>
 
-#include <crimson/project/project_runtime.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/types/type_builder.hpp>
-#include <crimson_editor/panels/asset_browser_panel.hpp>
+#include <crimson/editor/panels/asset_browser_panel.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/temp_folder.hpp"
 
@@ -57,7 +58,7 @@ namespace
     struct ModelProject
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ (Write(Temp), Temp.Path()) };
+        ProjectRuntime Runtime{ GetEngineResources(), (Write(Temp), Temp.Path()) };
         AssetManager& Assets = Runtime.Assets();
         AssetID Mesh = Assets.Database().FindId("model/model.obj");
 
@@ -229,7 +230,7 @@ TEST_CASE("Extract All gives names that are all different, taken by a file or by
     temp.Write("model/model.mtl", "newmtl stone\nKd 1 1 1\n\nnewmtl stone_2\nKd 1 0 0\n");
     temp.Write("model/stone.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime runtime(temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
     const AssetID mesh = assets.Database().FindId("model/model.obj");
     const std::array subs = { AssetID::FromName(mesh, "stone"), AssetID::FromName(mesh, "stone_2") };
@@ -258,7 +259,7 @@ TEST_CASE("The new asset menu has every type that can be made new, in the order 
     };
 
     const TempFolder temp;
-    ProjectRuntime runtime(temp.Path(), {}, [](TypeRegistry& types)
+    ProjectRuntime runtime(GetEngineResources(), temp.Path(), {}, [](TypeRegistry& types)
     {
         types.Register<Memo>("Memo", "Memo").Asset({ ".memo" }).Field("text", "Text", &Memo::Text).Creatable([](const AssetManager&) { return std::optional(Memo{}); });
     });

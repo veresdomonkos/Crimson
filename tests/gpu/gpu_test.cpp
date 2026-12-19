@@ -7,7 +7,9 @@
 #include <memory>
 #include <utility>
 
+#include <crimson/backends/display.hpp>
 #include <crimson/core/log.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
 
@@ -15,20 +17,17 @@ namespace crimson::tests
 {
     static GraphicsApi s_backend = GraphicsApi::OpenGL;
 
-    // In this order, as the backend needs the window while it is destroyed
-    static std::unique_ptr<Window> s_window;
-    static std::unique_ptr<GraphicsBackend> s_graphics;
+    static backends::Display s_display;
 
     static uint64_t s_errorSubscription = 0;
     static std::vector<std::string> s_errors;
 
     static void EnsureGpu()
     {
-        if (s_graphics)
+        if (s_display.Graphics)
             return;
 
-        s_window = Window::Create(s_backend, WindowData{ "Crimson GPU tests", 320, 240, [](Event&) {} });
-        s_graphics = s_window->CreateGraphicsBackend();
+        s_display = backends::OpenDisplay(s_backend, WindowData{ "Crimson GPU tests", 320, 240, [](Event&) {} });
     }
 
     GraphicsApi SelectedBackend() { return s_backend; }
@@ -37,19 +36,20 @@ namespace crimson::tests
     GraphicsBackend& Gpu()
     {
         EnsureGpu();
-        return *s_graphics;
+        return *s_display.Graphics;
     }
 
     Window& GpuWindow()
     {
         EnsureGpu();
-        return *s_window;
+        return *s_display.Window;
     }
 
     void ShutdownGpu()
     {
-        s_graphics.reset();
-        s_window.reset();
+        // The backend first, as it needs the window while it is destroyed
+        s_display.Graphics.reset();
+        s_display.Window.reset();
     }
 
     void StartCollectingErrors()
@@ -214,7 +214,7 @@ namespace crimson::tests
     }
 
     ProjectAssets::ProjectAssets(GpuResourceManager& gpu, const std::filesystem::path& root)
-        : AssetManager(NativeTypes::Types, root), Resources(*this, gpu)
+        : AssetManager(NativeTypes::Types, GetEngineResources(), root), Resources(*this, gpu)
     {
         // What a test draws is loaded, as nothing in drawing does
         LoadAll(*this);
