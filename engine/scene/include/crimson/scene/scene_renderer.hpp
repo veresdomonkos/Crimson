@@ -82,6 +82,7 @@ namespace crimson
         }
 
         GpuResourceManager& m_resources;
+        Renderer& m_renderer;
         GpuAssets& m_assets;
         ShadowAtlasSettings m_atlas;
         RenderTargetHandle m_shadowTarget;

@@ -296,7 +296,7 @@ namespace crimson::vulkan
 
     void VulkanRenderer::SetShadowAtlas(TextureHandle shadowAtlas)
     {
-        VulkanTexture& tex = m_resourceManager.GetTexture(shadowAtlas);
+        VulkanTexture& tex = m_resourceManager.GetTexture(shadowAtlas ? shadowAtlas : m_resourceManager.GetDefaultTexture());
 
         // Called between frames, so frames still in flight must finish before their sets change
         m_device.WaitIdle();
@@ -784,6 +784,9 @@ namespace crimson::vulkan
         vk::CommandBufferBeginInfo begin{};
         begin.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
         frame.CommandBuffer.begin(begin);
+
+        // The texture updates made since the last frame. A frame dropped before this keeps them for the next one.
+        m_resourceManager.RecordPendingUploads(*frame.CommandBuffer);
         m_bound = {};
 
         TracyVkCollect(m_tracyContext, static_cast<VkCommandBuffer>(*frame.CommandBuffer));

@@ -12,7 +12,7 @@
 namespace crimson
 {
     SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, GpuAssets& assets, const AssetDatabase& database, ShadowAtlasSettings atlas)
-        : m_resources(resources), m_assets(assets), m_atlas(atlas)
+        : m_resources(resources), m_renderer(renderer), m_assets(assets), m_atlas(atlas)
     {
         const RenderTargetInfo info{ .Width = atlas.AtlasSize, .Height = atlas.AtlasSize, .DepthFormat = TextureFormat::Depth32F };
         m_shadowTarget = resources.CreateRenderTarget(info);
@@ -27,6 +27,9 @@ namespace crimson
 
     SceneRenderer::~SceneRenderer()
     {
+        // The frames bind the atlas, so they must not keep it once it is destroyed
+        m_renderer.SetShadowAtlas({});
+
         m_resources.DestroyRenderTarget(m_shadowTarget);
 
         if (m_hdrTarget)

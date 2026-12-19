@@ -974,6 +974,54 @@ float4 PSMain(VertexOutput input) : SV_Target { return input.Color; }
     static_assert(sizeof(ColoredVertex) == 16);
 }
 
+TEST_CASE_METHOD(Fixture, "A texture updated every frame shows what it held when each frame was submitted", "[rendering]")
+{
+    Project.Write("point.hlsl", kPointSampledShader);
+    Project.Write("point.mat", R"({ "shader": "point.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("point.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    const std::array<unsigned char, 4> red = { 255, 0, 0, 255 };
+    const TextureHandle texture = gpu.CreateTexture({ .Width = 1, .Height = 1 }, red.data());
+    REQUIRE(texture);
+    gpu.SetMaterialTexture(material, "Albedo", texture);
+
+    // A target for every frame, read only at the end, so the frames really are in flight together
+    constexpr int kFrames = kMaxFramesInFlight + 1;
+    constexpr std::array<std::array<unsigned char, 4>, kFrames> kColors = {{ { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 } }};
+    std::vector<std::unique_ptr<OffscreenTarget>> targets;
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        targets.push_back(std::make_unique<OffscreenTarget>(kSize, kSize));
+        gpu.UpdateTexture(texture, { 0, 0, 1, 1 }, kColors[i].data());
+
+        // Updated again before the frame, so only the last update of a frame counts
+        if (i == 1)
+            gpu.UpdateTexture(texture, { 0, 0, 1, 1 }, kColors[i].data());
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+        });
+    }
+
+    CHECK(IsNear(targets[0]->Read().AtClip(0.0f, 0.0f), kRed));
+    CHECK(IsNear(targets[1]->Read().AtClip(0.0f, 0.0f), kGreen));
+    CHECK(IsNear(targets[2]->Read().AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255)));
+
+    gpu.SetMaterialTexture(material, "Albedo", {});
+    gpu.DestroyTexture(texture);
+}
+
 TEST_CASE_METHOD(Fixture, "A draw's scissor and base vertex pick what it draws and where", "[rendering]")
 {
     Project.Write("vertex_color.hlsl", kVertexColorShader);

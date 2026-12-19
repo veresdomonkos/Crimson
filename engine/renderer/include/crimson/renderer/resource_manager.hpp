@@ -60,7 +60,8 @@ namespace crimson
         // Replaces a region of the texture, which has to be a color texture with one mip level that shaders sample. The data
         // is the rows of the region, one after the other with nothing between them, in the format the texture was created
         // with. A region that isn't inside the texture, or a texture that can't be updated, logs an error and changes
-        // nothing. It can be called while recording: the frames in flight that sample the texture are waited for.
+        // nothing. It can be called at any time, and the data may go out of scope after the call: what a frame draws is what the
+        // texture holds when that frame is submitted, whatever the frames before it drew.
         virtual void UpdateTexture(TextureHandle texture, const TextureRegion& region, const void* data) = 0;
 
         virtual void DestroyTexture(TextureHandle handle) = 0;

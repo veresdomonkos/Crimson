@@ -138,6 +138,14 @@ namespace crimson::vulkan
         MaterialTextures Textures;
     };
 
+    // A texture update that waits for the next frame to copy it. The caller's data was copied to the staging buffer.
+    struct PendingTextureUpload
+    {
+        TextureHandle Texture;
+        TextureRegion Region;
+        AllocatedBuffer Staging;
+    };
+
     struct VulkanResourceTraits
     {
         using RenderSurface   = VulkanSurface;
@@ -148,7 +156,7 @@ namespace crimson::vulkan
         using Shader          = VulkanShader;
         using Material        = VulkanMaterial;
 
-        // What is retired without a handle: a pipeline cached for a destroyed shader or target
-        using ExtraRetired    = std::tuple<VulkanGraphicsPipeline>;
+        // What is retired without a handle: a pipeline cached for a destroyed shader or target, and a staging buffer of a texture update
+        using ExtraRetired    = std::tuple<VulkanGraphicsPipeline, AllocatedBuffer>;
     };
 }

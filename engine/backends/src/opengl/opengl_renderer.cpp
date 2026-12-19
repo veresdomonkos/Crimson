@@ -51,7 +51,7 @@ namespace crimson::opengl
 
     void OpenGLRenderer::SetShadowAtlas(TextureHandle shadowAtlas)
     {
-        m_shadowAtlas = m_resourceManager.GetTexture(shadowAtlas).GLHandle;
+        m_shadowAtlas = shadowAtlas ? m_resourceManager.GetTexture(shadowAtlas).GLHandle : m_resourceManager.GetDefaultTexture();
     }
 
     // Replaces the buffer's storage, so a frame the GPU is still reading isn't waited on.

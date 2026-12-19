@@ -75,6 +75,11 @@ namespace crimson::vulkan
         // Frees what was retired for the frames up to and including the one submitted as `submitted`, once its fence has
         // signaled. Fences on one queue signal in order, so every earlier frame is done too.
         void ReleaseFinished(uint64_t submitted);
+
+        // Copies the texture updates made since the last frame into this one's command buffer. Updates are not copied when they
+        // are made, so a texture can change while frames that sample it are in flight, and each frame samples it as it was
+        // when that frame was submitted.
+        void RecordPendingUploads(vk::CommandBuffer commandBuffer);
     protected:
         void SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data) override;
 
@@ -104,7 +109,11 @@ namespace crimson::vulkan
         VulkanBufferCopies CreateBufferWithData(vk::DeviceSize size, vk::BufferUsageFlags usage, BufferUsage bufferUsage, const void* data) const;
         void WriteBuffer(VulkanBufferCopies& buffer, vk::DeviceSize size, BufferUsage usage, std::span<const std::byte> data);
         void CopyBuffer(vk::Buffer src, vk::Buffer dst, vk::DeviceSize size) const;
-        void UploadTextureData(VulkanTexture& texture, const TextureRegion& region, const void* data) const;
+
+        // A host-mapped buffer holding the region's data. Empty when it couldn't be made.
+        [[nodiscard]] AllocatedBuffer CreateTextureStaging(const VulkanTexture& texture, const TextureRegion& region, const void* data) const;
+        void RecordTextureCopy(vk::CommandBuffer commandBuffer, VulkanTexture& texture, const TextureRegion& region, vk::Buffer staging) const;
+        void FlushPendingUploads();
 
     private:
         VulkanDevice& m_device;
@@ -117,5 +126,6 @@ namespace crimson::vulkan
         TextureHandle m_defaultTexture; // what a material's textures show until they are set
         VulkanSurface m_primarySurface;
         GraphicsPipelineCache<VulkanGraphicsPipeline> m_graphicsPipelines;
+        std::vector<PendingTextureUpload> m_pendingUploads;
     };
 }

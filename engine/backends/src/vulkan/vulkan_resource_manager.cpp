@@ -585,7 +585,15 @@ namespace crimson::vulkan
         TextureHandle handle = m_textures.Register(std::move(texture));
 
         if (data)
-            UploadTextureData(m_textures.Get(handle), TextureRegion{ 0, 0, info.Width, info.Height }, data);
+        {
+            // Creation stays immediate: the caller gets a texture that is ready, and nothing in flight can use it yet
+            VulkanTexture& created = m_textures.Get(handle);
+            const TextureRegion whole{ 0, 0, info.Width, info.Height };
+            const AllocatedBuffer staging = CreateTextureStaging(created, whole, data);
+
+            if (staging)
+                m_device.ImmediateSubmit([&](vk::CommandBuffer commandBuffer) { RecordTextureCopy(commandBuffer, created, whole, staging.Get()); });
+        }
 
         return handle;
     }
@@ -609,7 +617,34 @@ namespace crimson::vulkan
         if (region.IsEmpty())
             return;
 
-        UploadTextureData(*texture, region, data);
+        // The data is only valid during this call, so it goes to a buffer that waits for the next frame
+        AllocatedBuffer staging = CreateTextureStaging(*texture, region, data);
+
+        if (staging)
+            m_pendingUploads.push_back({ handle, region, std::move(staging) });
+    }
+
+    void VulkanResourceManager::RecordPendingUploads(vk::CommandBuffer commandBuffer)
+    {
+        for (PendingTextureUpload& upload : m_pendingUploads)
+        {
+            // A texture destroyed since the update has nothing left to copy to
+            if (VulkanTexture* texture = m_textures.Find(upload.Texture))
+                RecordTextureCopy(commandBuffer, *texture, upload.Region, upload.Staging.Get());
+
+            // This frame reads the buffer, so it is free once the frame is done
+            RetireAfterFrame(GetFrameNumber(), std::move(upload.Staging));
+        }
+
+        m_pendingUploads.clear();
+    }
+
+    void VulkanResourceManager::FlushPendingUploads()
+    {
+        if (m_pendingUploads.empty())
+            return;
+
+        m_device.ImmediateSubmit([&](vk::CommandBuffer commandBuffer) { RecordPendingUploads(commandBuffer); });
     }
 
     void VulkanResourceManager::DestroyTexture(TextureHandle handle)
@@ -624,6 +659,9 @@ namespace crimson::vulkan
         // The frames still in flight may be writing to it
         m_device.WaitIdle();
         ReleaseAllRetired([](auto&) {});
+
+        // A read sees every update made before it
+        FlushPendingUploads();
 
         const VulkanTexture& texture = m_textures.Get(handle);
 
@@ -999,106 +1037,106 @@ namespace crimson::vulkan
         });
     }
 
-    void VulkanResourceManager::UploadTextureData(VulkanTexture& texture, const TextureRegion& region, const void* data) const
+    AllocatedBuffer VulkanResourceManager::CreateTextureStaging(const VulkanTexture& texture, const TextureRegion& region, const void* data) const
     {
         const vk::DeviceSize size = static_cast<vk::DeviceSize>(region.Width) * region.Height * utils::GetBytesPerPixel(texture.Info.Format);
 
         AllocatedBuffer staging = CreateAllocatedBuffer(m_device.GetAllocator(), size, vk::BufferUsageFlagBits::eTransferSrc, BufferMemory::HostMapped);
 
-        if (!staging)
-            return;
+        if (staging)
+            std::memcpy(staging.Mapped(), data, static_cast<size_t>(size));
 
-        std::memcpy(staging.Mapped(), data, static_cast<size_t>(size));
+        return staging;
+    }
 
-        m_device.ImmediateSubmit([&](vk::CommandBuffer commandBuffer)
+    void VulkanResourceManager::RecordTextureCopy(vk::CommandBuffer commandBuffer, VulkanTexture& texture, const TextureRegion& region, vk::Buffer staging) const
+    {
+        // A new texture has nothing to wait for. One that shaders read may be sampled by the frames in flight, which are
+        // earlier on the queue, so their fragment shaders have to finish before the copy.
+        vk::ImageMemoryBarrier2 barrier{};
+        barrier.srcStageMask = vk::PipelineStageFlagBits2::eNone;
+        barrier.srcAccessMask = vk::AccessFlagBits2::eNone;
+
+        if (texture.Layout == vk::ImageLayout::eShaderReadOnlyOptimal)
         {
-            // A new texture has nothing to wait for. One that shaders read may be sampled by the frames in flight, which are
-            // earlier on the queue, so their fragment shaders have to finish before the copy.
-            vk::ImageMemoryBarrier2 barrier{};
-            barrier.srcStageMask = vk::PipelineStageFlagBits2::eNone;
-            barrier.srcAccessMask = vk::AccessFlagBits2::eNone;
+            barrier.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
+        }
+        else if (texture.Layout != vk::ImageLayout::eUndefined)
+        {
+            barrier.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands;
+            barrier.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
+        }
 
-            if (texture.Layout == vk::ImageLayout::eShaderReadOnlyOptimal)
-            {
-                barrier.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
-            }
-            else if (texture.Layout != vk::ImageLayout::eUndefined)
-            {
-                barrier.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands;
-                barrier.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
-            }
+        barrier.dstStageMask = vk::PipelineStageFlagBits2::eCopy;
+        barrier.dstAccessMask = vk::AccessFlagBits2::eTransferWrite;
+        barrier.oldLayout = texture.Layout;
+        barrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = texture.Image;
+        barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, 0, VK_REMAINING_MIP_LEVELS, 0, 1 };
 
-            barrier.dstStageMask = vk::PipelineStageFlagBits2::eCopy;
-            barrier.dstAccessMask = vk::AccessFlagBits2::eTransferWrite;
-            barrier.oldLayout = texture.Layout;
-            barrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
-            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image = texture.Image;
-            barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, 0, VK_REMAINING_MIP_LEVELS, 0, 1 };
+        vk::DependencyInfo dependency{};
+        dependency.imageMemoryBarrierCount = 1;
+        dependency.pImageMemoryBarriers = &barrier;
+        commandBuffer.pipelineBarrier2(dependency);
 
-            vk::DependencyInfo dependency{};
-            dependency.imageMemoryBarrierCount = 1;
-            dependency.pImageMemoryBarriers = &barrier;
+        vk::BufferImageCopy copy{};
+        copy.imageSubresource.aspectMask = texture.Aspect;
+        copy.imageSubresource.mipLevel = 0;
+        copy.imageSubresource.baseArrayLayer = 0;
+        copy.imageSubresource.layerCount = 1;
+        copy.imageOffset = vk::Offset3D{ static_cast<int32_t>(region.X), static_cast<int32_t>(region.Y), 0 };
+        copy.imageExtent = vk::Extent3D{ region.Width, region.Height, 1 };
+        commandBuffer.copyBufferToImage(staging, texture.Image, vk::ImageLayout::eTransferDstOptimal, copy);
+
+        const auto transitionLevel = [&](uint32_t level, vk::ImageLayout from, vk::ImageLayout to,
+            vk::PipelineStageFlags2 srcStage, vk::AccessFlags2 srcAccess, vk::PipelineStageFlags2 dstStage, vk::AccessFlags2 dstAccess)
+        {
+            barrier.srcStageMask = srcStage;
+            barrier.srcAccessMask = srcAccess;
+            barrier.dstStageMask = dstStage;
+            barrier.dstAccessMask = dstAccess;
+            barrier.oldLayout = from;
+            barrier.newLayout = to;
+            barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, level, 1, 0, 1 };
             commandBuffer.pipelineBarrier2(dependency);
+        };
 
-            vk::BufferImageCopy copy{};
-            copy.imageSubresource.aspectMask = texture.Aspect;
-            copy.imageSubresource.mipLevel = 0;
-            copy.imageSubresource.baseArrayLayer = 0;
-            copy.imageSubresource.layerCount = 1;
-            copy.imageOffset = vk::Offset3D{ static_cast<int32_t>(region.X), static_cast<int32_t>(region.Y), 0 };
-            copy.imageExtent = vk::Extent3D{ region.Width, region.Height, 1 };
-            commandBuffer.copyBufferToImage(staging.Get(), texture.Image, vk::ImageLayout::eTransferDstOptimal, copy);
+        // Only a new texture has mip levels, and its region is all of it
+        int32_t width = static_cast<int32_t>(texture.Info.Width);
+        int32_t height = static_cast<int32_t>(texture.Info.Height);
 
-            const auto transitionLevel = [&](uint32_t level, vk::ImageLayout from, vk::ImageLayout to,
-                vk::PipelineStageFlags2 srcStage, vk::AccessFlags2 srcAccess, vk::PipelineStageFlags2 dstStage, vk::AccessFlags2 dstAccess)
-            {
-                barrier.srcStageMask = srcStage;
-                barrier.srcAccessMask = srcAccess;
-                barrier.dstStageMask = dstStage;
-                barrier.dstAccessMask = dstAccess;
-                barrier.oldLayout = from;
-                barrier.newLayout = to;
-                barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, level, 1, 0, 1 };
-                commandBuffer.pipelineBarrier2(dependency);
-            };
+        for (uint32_t level = 1; level < texture.Info.MipLevels; ++level)
+        {
+            transitionLevel(level - 1, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
+                level == 1 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
+                vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead);
 
-            // Only a new texture has mip levels, and its region is all of it
-            int32_t width = static_cast<int32_t>(texture.Info.Width);
-            int32_t height = static_cast<int32_t>(texture.Info.Height);
+            const int32_t nextWidth = std::max(width / 2, 1);
+            const int32_t nextHeight = std::max(height / 2, 1);
 
-            for (uint32_t level = 1; level < texture.Info.MipLevels; ++level)
-            {
-                transitionLevel(level - 1, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
-                    level == 1 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
-                    vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead);
+            vk::ImageBlit blit{};
+            blit.srcSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level - 1, 0, 1 };
+            blit.srcOffsets[1] = vk::Offset3D{ width, height, 1 };
+            blit.dstSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level, 0, 1 };
+            blit.dstOffsets[1] = vk::Offset3D{ nextWidth, nextHeight, 1 };
 
-                const int32_t nextWidth = std::max(width / 2, 1);
-                const int32_t nextHeight = std::max(height / 2, 1);
+            commandBuffer.blitImage(texture.Image, vk::ImageLayout::eTransferSrcOptimal, texture.Image, vk::ImageLayout::eTransferDstOptimal, blit, vk::Filter::eLinear);
 
-                vk::ImageBlit blit{};
-                blit.srcSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level - 1, 0, 1 };
-                blit.srcOffsets[1] = vk::Offset3D{ width, height, 1 };
-                blit.dstSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level, 0, 1 };
-                blit.dstOffsets[1] = vk::Offset3D{ nextWidth, nextHeight, 1 };
-
-                commandBuffer.blitImage(texture.Image, vk::ImageLayout::eTransferSrcOptimal, texture.Image, vk::ImageLayout::eTransferDstOptimal, blit, vk::Filter::eLinear);
-
-                transitionLevel(level - 1, vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
-                    vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead,
-                    vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead);
-
-                width = nextWidth;
-                height = nextHeight;
-            }
-
-            const uint32_t lastLevel = texture.Info.MipLevels > 0 ? texture.Info.MipLevels - 1 : 0;
-
-            transitionLevel(lastLevel, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
-                lastLevel == 0 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
+            transitionLevel(level - 1, vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+                vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead,
                 vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead);
-        });
+
+            width = nextWidth;
+            height = nextHeight;
+        }
+
+        const uint32_t lastLevel = texture.Info.MipLevels > 0 ? texture.Info.MipLevels - 1 : 0;
+
+        transitionLevel(lastLevel, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+            lastLevel == 0 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
+            vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead);
 
         texture.Layout = vk::ImageLayout::eShaderReadOnlyOptimal;
     }
