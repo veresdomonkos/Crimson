@@ -37,12 +37,21 @@ namespace crimson
             m_pendingDelta += move.GetDelta();
             return false;
         });
+
+        dispatcher.Dispatch<MouseScrollEvent>([this](MouseScrollEvent& scroll)
+        {
+            m_pendingScroll += scroll.GetOffset();
+            return false;
+        });
     }
 
     void Input::Update()
     {
         m_mouseDelta = m_pendingDelta;
         m_pendingDelta = glm::vec2(0.0f);
+
+        m_scrollDelta = m_pendingScroll;
+        m_pendingScroll = glm::vec2(0.0f);
     }
 
     bool Input::IsKeyDown(Key key) const

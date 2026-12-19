@@ -19,8 +19,7 @@ namespace crimson::editor::ui
         [[nodiscard]] bool MouseClicked(MouseButton button);
         [[nodiscard]] bool MouseDoubleClicked(MouseButton button);
         [[nodiscard]] bool MouseDown(MouseButton button);
-            [[nodiscard]] glm::vec2 MousePosition();
-        [[nodiscard]] float MouseWheel();
+        [[nodiscard]] glm::vec2 MousePosition();
         [[nodiscard]] KeyModifiers Modifiers();
 
         // Any field, slider or drag is being used

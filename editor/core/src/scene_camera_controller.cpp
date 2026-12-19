@@ -13,6 +13,7 @@ namespace crimson::editor
     constexpr float kMaxFlySpeed = 200.0f;
     constexpr float kFlySpeedStep = 1.2f;
     constexpr float kDollyStep = 0.1f;
+    constexpr float kMinDollyStep = 0.1f;
     constexpr float kZoomSensitivity = 0.005f;
     constexpr float kMinPivotDistance = 0.1f;
 
@@ -106,7 +107,7 @@ namespace crimson::editor
         m_camera.Rotate(mouse.x * kLookSensitivity, -mouse.y * kLookSensitivity);
 
         // The wheel changes the speed while flying
-        const float wheel = ui::input::MouseWheel();
+        const float wheel = m_input.GetScrollDelta().y;
         if (wheel != 0.0f)
             m_flySpeed = std::clamp(m_flySpeed * std::pow(kFlySpeedStep, wheel), kMinFlySpeed, kMaxFlySpeed);
 
@@ -142,9 +143,12 @@ namespace crimson::editor
     // The move keys only fly while the right mouse button is held, which leaves W, E and R for the gizmo tools
     void SceneCameraController::UpdateWithoutGesture()
     {
-        const float wheel = ui::input::MouseWheel();
-        if (wheel != 0.0f && m_viewport.IsHovered())
-            Dolly(wheel * kDollyStep * m_pivotDistance);
+        const float wheel = m_input.GetScrollDelta().y;
+        if (wheel == 0.0f || !m_viewport.IsHovered())
+            return;
+
+        // A part of the way to the pivot, but never so little that the camera seems stuck close to it
+        Dolly(wheel * std::max(kDollyStep * m_pivotDistance, kMinDollyStep));
     }
 
     void SceneCameraController::MoveWithKeys(float deltaTime)
