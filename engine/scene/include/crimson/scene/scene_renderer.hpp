@@ -101,7 +101,6 @@ namespace crimson
         std::vector<Drawable> m_drawables;
         std::vector<MaterialHandle> m_materials; // every drawable's, one per slot of its mesh
         MaterialID m_defaultMaterial; // what an empty slot draws
-        MaterialID m_missingMaterial; // what GpuAssets draws for one that isn't there
         bool m_atlasFullLogged = false;
     };
 }

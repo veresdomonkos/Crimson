@@ -643,7 +643,8 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
 
     SECTION("A new file is imported")
     {
-        std::ignore = assets.TakeChanges<Mesh>();
+        AssetChangeReader<Mesh> meshChanges = assets.ReadChanges<Mesh>();
+        std::ignore = meshChanges.Take();
 
         Temp.Write("new/file.obj", kTriangleObj);
         CHECK(assets.Refresh().empty());
@@ -652,7 +653,7 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
         const MeshID added = assets.Database().Find<Mesh>("new/file.obj");
         REQUIRE(added);
         CHECK(assets.Find(added));
-        CHECK(assets.TakeChanges<Mesh>().Added == std::vector<MeshID>{ added });
+        CHECK(meshChanges.Take().Added == std::vector<MeshID>{ added });
     }
 
     SECTION("A file moved with its meta keeps its id")
@@ -678,7 +679,8 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
     SECTION("A deleted file is removed, and its asset is gone")
     {
         REQUIRE(assets.Find(goneId));
-        std::ignore = assets.TakeChanges<Mesh>();
+        AssetChangeReader<Mesh> meshChanges = assets.ReadChanges<Mesh>();
+        std::ignore = meshChanges.Take();
 
         fs::remove(gone);
 
@@ -689,7 +691,7 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
         CHECK(assets.Database().GetInfo(goneId) == nullptr);
         CHECK_FALSE(assets.Database().Find<Mesh>("gone.obj"));
         CHECK(assets.Find(goneId) == nullptr);
-        CHECK(assets.TakeChanges<Mesh>().Removed == std::vector<MeshID>{ goneId });
+        CHECK(meshChanges.Take().Removed == std::vector<MeshID>{ goneId });
     }
 
     SECTION("A lost meta is written again with the same id")
@@ -1012,7 +1014,8 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
     LoadAll(assets);
     const MaterialID id = assets.Database().Find<Material>("mine.mat");
     const std::string fileBefore = ReadFile(file);
-    std::ignore = assets.TakeChanges<Material>();
+    AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
+    std::ignore = materialChanges.Take();
 
     Material data = assets.Get(id);
 
@@ -1027,7 +1030,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
         CHECK(assets.Get(id) == data);
         CHECK(assets.Get(id).Settings.Cull == CullMode::None);
         CHECK(ReadFile(file) == fileBefore);
-        CHECK(assets.TakeChanges<Material>().Changed == std::vector<MaterialID>{ id });
+        CHECK(materialChanges.Take().Changed == std::vector<MaterialID>{ id });
     }
 
     SECTION("The file still says what was saved")

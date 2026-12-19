@@ -22,7 +22,6 @@ namespace crimson
 
         // The engine's own, so it is the same for as long as there are assets
         m_defaultMaterial = engine_materials::Default(database);
-        m_missingMaterial = engine_materials::Missing(database);
     }
 
     SceneRenderer::~SceneRenderer()
@@ -62,7 +61,7 @@ namespace crimson
     {
         // What GpuAssets gives for a material that isn't there is the missing one, which is no material for these
         const MaterialHandle handle = m_assets.Get(id);
-        return handle == m_assets.Get(m_missingMaterial) ? MaterialHandle::Invalid() : handle;
+        return m_assets.IsMissing(handle) ? MaterialHandle::Invalid() : handle;
     }
 
     void SceneRenderer::SetToneMapMaterial(MaterialID material, uint32_t width, uint32_t height)

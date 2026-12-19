@@ -226,6 +226,15 @@ TEST_CASE_METHOD(Fixture, "What isn't there gives a fallback", "[gpu assets]")
         CHECK(Resources.Get(Mine) != missing);
     }
 
+    SECTION("The missing material is the one that says so, and no other is")
+    {
+        CHECK(Resources.IsMissing(missing));
+        CHECK(Resources.IsMissing(Resources.Get(Assets.As<Material>(AssetID::Generate()))));
+        CHECK_FALSE(Resources.IsMissing(Resources.Get(Mine)));
+        CHECK_FALSE(Resources.IsMissing(Resources.Get(Plain)));
+        CHECK_FALSE(Resources.IsMissing(MaterialHandle::Invalid()));
+    }
+
     SECTION("A texture and a shader that aren't there are invalid, and a mesh draws nothing")
     {
         CHECK_FALSE(Resources.Get(TextureID{}));
@@ -291,7 +300,8 @@ TEST_CASE_METHOD(Fixture, "A texture's settings pick its format and its mips", "
 
     SECTION("sRGB on is the default")
     {
-        std::ignore = Assets.TakeChanges<Texture>();
+        AssetChangeReader<Texture> textureChanges = Assets.ReadChanges<Texture>();
+        std::ignore = textureChanges.Take();
         REQUIRE(SaveImportSettings(Assets, Image, TextureImporter{ .Srgb = true }));
         Resources.Sync();
         CHECK(Gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);
@@ -639,6 +649,63 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
 
     CHECK(Resources.Get(material) != missing);
     CHECK(Resources.Get(material));
+}
+
+TEST_CASE_METHOD(Fixture, "A material that waits for its shader is made once the shader appears", "[gpu assets]")
+{
+    Temp.Write("later.hlsl", "this does not compile");
+    Temp.Write("waiting.mat", R"({ "shader": "later.hlsl" })");
+    Assets.Refresh();
+    LoadAll(Assets);
+
+    {
+        const LogCounter errors(LogLevel::Error, "shader not found or failed to load");
+        Resources.Sync();
+        CHECK(errors.Count() == 1);
+    }
+
+    const MaterialID waiting = Assets.Database().Find<Material>("waiting.mat");
+    const MaterialHandle missing = Resources.Get(engine_materials::Missing(Assets.Database()));
+    REQUIRE(waiting);
+    CHECK(Resources.Get(waiting) == missing);
+
+    // Not tried again while nothing it is made from changes
+    {
+        const LogCounter errors(LogLevel::Error, "shader not found or failed to load");
+        Resources.Sync();
+        Resources.Sync();
+        CHECK(errors.Count() == 0);
+    }
+
+    Temp.Write("later.hlsl", kOwnShader);
+    Touch(Temp.Path() / "later.hlsl");
+    REQUIRE_FALSE(Assets.ReimportChanged().empty());
+    Resources.Sync();
+
+    CHECK(Resources.Get(waiting) != missing);
+    CHECK(Resources.Get(waiting));
+    CHECK(Record(waiting).Shader == Resources.Get(Assets.Database().Find<Shader>("later.hlsl")));
+}
+
+TEST_CASE_METHOD(Fixture, "GPU assets made after the assets were loaded make everything on their first sync", "[gpu assets]")
+{
+    Resources.Sync();
+    CHECK(Resources.Get(Mine));
+
+    // A second one has seen none of it, however much the first took
+    FakeGpuResourceManager lateGpu;
+    GpuAssets late(Assets, lateGpu);
+    CHECK_FALSE(late.Get(Mine));
+    CHECK_FALSE(late.Get(Image));
+
+    late.Sync();
+
+    CHECK(late.Get(Mine));
+    CHECK(late.Get(Image));
+    CHECK(late.Get(Triangle).VertexBuffer);
+    CHECK(late.Get(Assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl")));
+    CHECK(lateGpu.LiveMaterials == Gpu.LiveMaterials);
+    CHECK(lateGpu.LiveShaders == Gpu.LiveShaders);
 }
 
 TEST_CASE_METHOD(Fixture, "A mesh imported again, or removed, is uploaded again, or freed", "[gpu assets]")

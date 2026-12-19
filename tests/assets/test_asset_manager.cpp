@@ -471,7 +471,8 @@ TEST_CASE("Everything is imported once, when the manager opens", "[assets]")
     const MaterialID a = assets.Database().Find<Material>("a.mat");
     const MaterialID b = assets.Database().Find<Material>("b.mat");
 
-    const AssetChanges<Material> first = assets.TakeChanges<Material>();
+    AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
+    const AssetChanges<Material> first = materialChanges.Take();
     CHECK(Contains(first.Added, a));
     CHECK(Contains(first.Added, b));
     CHECK(first.Changed.empty());
@@ -482,7 +483,7 @@ TEST_CASE("Everything is imported once, when the manager opens", "[assets]")
     CHECK(&assets.Get(a) == assets.Find(a));
     CHECK(&assets.Get(a) == &assets.Get(assets.Load<Material>("a.mat")));
 
-    const AssetChanges<Material> second = assets.TakeChanges<Material>();
+    const AssetChanges<Material> second = materialChanges.Take();
     CHECK(second.Added.empty());
     CHECK(second.Changed.empty());
 }
@@ -513,7 +514,7 @@ TEST_CASE("A failed import is logged once and not tried again", "[assets]")
     CHECK(assets.Find(assets.Load<Material>("also_uses_broken.mat")));
 
     CHECK(errors.Count() == 1);
-    CHECK_FALSE(Contains(assets.TakeChanges<Shader>().Added, shader));
+    CHECK_FALSE(Contains(assets.ReadChanges<Shader>().Take().Added, shader));
 }
 
 TEST_CASE("Materials that can't import fail cleanly", "[assets]")
@@ -1254,9 +1255,12 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     REQUIRE(assets.Find(mesh));
 
     // What was imported before is no change
-    std::ignore = assets.TakeChanges<Shader>();
-    std::ignore = assets.TakeChanges<Mesh>();
-    std::ignore = assets.TakeChanges<Texture>();
+    AssetChangeReader<Shader> shaderChanges = assets.ReadChanges<Shader>();
+    std::ignore = shaderChanges.Take();
+    AssetChangeReader<Mesh> meshChanges = assets.ReadChanges<Mesh>();
+    std::ignore = meshChanges.Take();
+    AssetChangeReader<Texture> textureChanges = assets.ReadChanges<Texture>();
+    std::ignore = textureChanges.Take();
     CHECK(assets.ReimportChanged().empty());
 
     SECTION("An included file imports the shader again")
@@ -1266,7 +1270,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
         const std::vector<AssetID> reimported = assets.ReimportChanged();
         CHECK(reimported == std::vector<AssetID>{ shader });
-        CHECK(Contains(assets.TakeChanges<Shader>().Changed, shader));
+        CHECK(Contains(shaderChanges.Take().Changed, shader));
     }
 
     SECTION("An include that wasn't there is noticed when it is made")
@@ -1340,7 +1344,8 @@ TEST_CASE("A file that doesn't import any more keeps the last version", "[assets
     REQUIRE(assets.Find(shader));
 
     const Shader before = *assets.Find(shader);
-    std::ignore = assets.TakeChanges<Shader>();
+    AssetChangeReader<Shader> shaderChanges = assets.ReadChanges<Shader>();
+    std::ignore = shaderChanges.Take();
 
     const LogCounter errors(LogLevel::Error, "last version that did stays");
 
@@ -1356,7 +1361,7 @@ TEST_CASE("A file that doesn't import any more keeps the last version", "[assets
 
     REQUIRE(assets.Find(shader));
     CHECK(assets.Find(shader)->Binary.Vertex == before.Binary.Vertex);
-    CHECK(assets.TakeChanges<Shader>().Changed.empty());
+    CHECK(shaderChanges.Take().Changed.empty());
 
     temp.Write("mine.hlsl", kShader);
     Touch(file, std::chrono::seconds(4));
@@ -1374,7 +1379,8 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
     const MaterialID material = assets.Database().Find<Material>("mine.mat");
     REQUIRE(material);
 
-    std::ignore = assets.TakeChanges<Material>();
+    AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
+    std::ignore = materialChanges.Take();
     CHECK_FALSE(assets.IsUnsaved(material));
     CHECK_FALSE(assets.HasUnsaved());
 
@@ -1384,10 +1390,10 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
     CHECK(assets.HasUnsaved());
     CHECK(assets.Unsaved() == std::vector<AssetID>{ material });
 
-    const AssetChanges<Material> changes = assets.TakeChanges<Material>();
+    const AssetChanges<Material> changes = materialChanges.Take();
     CHECK(changes.Changed == std::vector<MaterialID>{ material });
     CHECK(changes.Added.empty());
-    CHECK(assets.TakeChanges<Material>().Changed.empty());
+    CHECK(materialChanges.Take().Changed.empty());
 
     // The file says what it said
     CHECK(assets.SavedAsset(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
@@ -1417,7 +1423,7 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
 
         CHECK_FALSE(assets.IsUnsaved(material));
         CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
-        CHECK(Contains(assets.TakeChanges<Material>().Changed, material));
+        CHECK(Contains(materialChanges.Take().Changed, material));
     }
 
     SECTION("An edited asset is not imported again from a file that changed, with a warning")
@@ -1461,14 +1467,15 @@ TEST_CASE("An asset that is removed is gone for whoever has its id", "[assets]")
     const MaterialID material = assets.Database().Find<Material>("mine.mat");
     REQUIRE(assets.Find(texture));
 
-    std::ignore = assets.TakeChanges<Texture>();
+    AssetChangeReader<Texture> textureChanges = assets.ReadChanges<Texture>();
+    std::ignore = textureChanges.Take();
 
     REQUIRE(assets.Delete(texture));
 
     CHECK(assets.Find(texture) == nullptr);
     CHECK(assets.Database().IsMissing(texture));
 
-    const AssetChanges<Texture> changes = assets.TakeChanges<Texture>();
+    const AssetChanges<Texture> changes = textureChanges.Take();
     CHECK(changes.Removed == std::vector<TextureID>{ texture });
     CHECK(changes.Added.empty());
 
@@ -1483,13 +1490,14 @@ TEST_CASE("An asset made and deleted before the changes were taken is nothing", 
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
-    std::ignore = assets.TakeChanges<Material>();
+    AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
+    std::ignore = materialChanges.Take();
 
     const MaterialID made = assets.Create<Material>("new.mat", materials::New(assets.Database()));
     REQUIRE(made);
     REQUIRE(assets.Delete(made));
 
-    const AssetChanges<Material> changes = assets.TakeChanges<Material>();
+    const AssetChanges<Material> changes = materialChanges.Take();
     CHECK_FALSE(Contains(changes.Added, made));
     CHECK_FALSE(Contains(changes.Changed, made));
 }
@@ -1506,7 +1514,8 @@ TEST_CASE("A texture's settings are stored in its meta, and imported again with 
     REQUIRE(id);
 
     CHECK(assets.SavedImportSettings<TextureImporter>(id) == TextureImporter{});
-    std::ignore = assets.TakeChanges<Texture>();
+    AssetChangeReader<Texture> textureChanges = assets.ReadChanges<Texture>();
+    std::ignore = textureChanges.Take();
 
     REQUIRE(SaveImportSettings(assets, id, TextureImporter{ .Srgb = false, .GenerateMips = false, .FlipY = true }));
 
@@ -1522,7 +1531,7 @@ TEST_CASE("A texture's settings are stored in its meta, and imported again with 
     CHECK_FALSE(stored.GenerateMips);
 
     CHECK(*assets.ImportSettings<TextureImporter>(id) == stored);
-    CHECK(Contains(assets.TakeChanges<Texture>().Changed, id));
+    CHECK(Contains(textureChanges.Take().Changed, id));
 
     // And it sticks
     ProjectRuntime reopenedRuntime(GetEngineResources(), temp.Path());
@@ -1563,11 +1572,12 @@ TEST_CASE("Reimporting a material reads its file again", "[assets]")
     // Not by itself, as nothing looked
     CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
 
-    std::ignore = assets.TakeChanges<Material>();
+    AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
+    std::ignore = materialChanges.Take();
     REQUIRE(assets.Reimport(material));
 
     CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 1.0f, 0.0f, 1.0f });
-    CHECK(assets.TakeChanges<Material>().Changed == std::vector<MaterialID>{ material });
+    CHECK(materialChanges.Take().Changed == std::vector<MaterialID>{ material });
 }
 
 TEST_CASE("A reimport that fails keeps the asset as it was", "[assets]")
@@ -1580,7 +1590,8 @@ TEST_CASE("A reimport that fails keeps the asset as it was", "[assets]")
     LoadAll(assets);
     const MaterialID material = assets.Database().Find<Material>("mine.mat");
     const Material before = assets.Get(material);
-    std::ignore = assets.TakeChanges<Material>();
+    AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
+    std::ignore = materialChanges.Take();
 
     temp.Write("mine.mat", "{ not json");
 
@@ -1589,7 +1600,7 @@ TEST_CASE("A reimport that fails keeps the asset as it was", "[assets]")
     CHECK(errors.Count() == 1);
 
     CHECK(assets.Get(material) == before);
-    CHECK(assets.TakeChanges<Material>().Changed.empty());
+    CHECK(materialChanges.Take().Changed.empty());
 }
 
 namespace
@@ -1627,11 +1638,11 @@ TEST_CASE_METHOD(UsedFiles, "Opening a project imports nothing of what it has", 
     for (const AssetInfo* info : assets.Database().ListAll())
         CHECK_FALSE(assets.FindStored(info->Id));
 
-    CHECK(assets.TakeChanges<Texture>().Added.empty());
-    CHECK(assets.TakeChanges<Mesh>().Added.empty());
-    CHECK(assets.TakeChanges<Shader>().Added.empty());
-    CHECK(assets.TakeChanges<Material>().Added.empty());
-    CHECK(assets.TakeChanges<Scene>().Added.empty());
+    CHECK(assets.ReadChanges<Texture>().Take().Added.empty());
+    CHECK(assets.ReadChanges<Mesh>().Take().Added.empty());
+    CHECK(assets.ReadChanges<Shader>().Take().Added.empty());
+    CHECK(assets.ReadChanges<Material>().Take().Added.empty());
+    CHECK(assets.ReadChanges<Scene>().Take().Added.empty());
 }
 
 TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing else", "[assets]")
@@ -1785,7 +1796,8 @@ TEST_CASE_METHOD(UsedFiles, "Saving a texture whose settings were edited imports
     REQUIRE(assets.Load(id));
     REQUIRE(assets.ImportSettings<TextureImporter>(id)->FlipY == false);
 
-    std::ignore = assets.TakeChanges<Texture>();
+    AssetChangeReader<Texture> textureChanges = assets.ReadChanges<Texture>();
+    std::ignore = textureChanges.Take();
     REQUIRE(assets.PatchStored(id, [](MutAnyPtr stored) { stored.As<TextureImporter>().FlipY = true; }));
 
     // Only the settings are what is edited, so the pixels are as they were imported until it is saved
@@ -1797,7 +1809,7 @@ TEST_CASE_METHOD(UsedFiles, "Saving a texture whose settings were edited imports
     CHECK_FALSE(assets.IsUnsaved(id));
 
     // The reimport is a change for whoever draws it
-    CHECK(Contains(assets.TakeChanges<Texture>().Changed, id));
+    CHECK(Contains(textureChanges.Take().Changed, id));
 }
 
 TEST_CASE_METHOD(UsedFiles, "A mesh that is new to the project has its sub-assets known when it is found", "[assets]")

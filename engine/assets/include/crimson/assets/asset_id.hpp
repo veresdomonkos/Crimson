@@ -47,6 +47,9 @@ namespace crimson
 
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
     // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type (As and TryAs). Forgetting the type is always fine.
+    template <typename T>
+    class AssetChangeReader;
+
     // Being of the right type doesn't make it importable: its file can still be broken.
     template <typename T>
     class TypedAssetID
@@ -66,6 +69,7 @@ namespace crimson
     private:
         friend class AssetDatabase;
         friend class AssetManager;
+        friend class AssetChangeReader<T>; // the ids it reads are the ones its own store logged
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;

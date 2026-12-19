@@ -36,7 +36,7 @@ namespace crimson
         // Only a data asset, one saved whole in a file of its own, lists them. An imported one is read from the files of its importer.
         std::vector<std::string> Extensions;
 
-        std::function<std::unique_ptr<IAssetStore>()> MakeStore;
+        std::function<std::unique_ptr<AssetStore>()> MakeStore;
 
         // For a data asset: reads the file through the type's fields and hands over the asset
         std::function<bool(const nlohmann::ordered_json& file, const DocumentContext& context, ImportSource& source, ImportOutputs& outputs)> Load;
@@ -94,7 +94,7 @@ namespace crimson
         std::function<std::optional<std::string>()> NewFile;
 
         // Keeps the settings of each source it imported
-        std::function<std::unique_ptr<IAssetStore>()> MakeStore;
+        std::function<std::unique_ptr<AssetStore>()> MakeStore;
 
         // The settings without the rows of sub-assets. What an importer caches doesn't depend on them, as they only say what
         // the model hands out, so a cache of it can be found without them.
@@ -147,7 +147,7 @@ namespace crimson
             AssetFacet& facet = type.Facets.Add<AssetFacet>();
             facet = AssetFacet{};
             facet.Extensions = std::move(extensions);
-            facet.MakeStore = [] { return std::make_unique<AssetStore<T>>(); };
+            facet.MakeStore = [] { return std::make_unique<TypedAssetStore<T>>(); };
 
             // The fields are the type's by the time it runs
             const TypeInfo* self = &type;
@@ -208,7 +208,7 @@ namespace crimson
             ImporterFacet& facet = type.Facets.Add<ImporterFacet>();
             facet = ImporterFacet{};
             facet.Extensions = std::move(extensions);
-            facet.MakeStore = [] { return std::make_unique<AssetStore<T>>(); };
+            facet.MakeStore = [] { return std::make_unique<TypedAssetStore<T>>(); };
 
             facet.Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs)
             {

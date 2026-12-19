@@ -467,11 +467,17 @@ TEST_CASE("A type that is taken back drops what it made, and its files wait for 
     REQUIRE(assets.Load(id));
     REQUIRE(assets.ImportSettings<MemoImporter>(id));
 
+    // Its store stays while the type is gone, so whoever follows its changes is told what went and what came back
+    const TypedAssetID<Memo> asMemo = assets.As<Memo>(id);
+    AssetChangeReader<Memo> changes = assets.ReadChanges<Memo>();
+    CHECK(changes.Take().Added == std::vector{ asMemo });
+
     REQUIRE(runtime.Types().Retire(TypeOf<MemoImporter>()));
     REQUIRE(runtime.Types().Retire(TypeOf<Memo>()));
 
     assets.SyncTypes();
 
+    CHECK(changes.Take().Removed == std::vector{ asMemo });
     CHECK_FALSE(assets.Database().GetInfo(id));
     CHECK_FALSE(assets.FindStored(id));
     CHECK(fs::exists(temp.Path() / "a.txtnote"));
@@ -487,6 +493,7 @@ TEST_CASE("A type that is taken back drops what it made, and its files wait for 
         const TypedAssetID<Memo> memo = assets.Load<Memo>("a.txtnote");
         REQUIRE(memo);
         CHECK(assets.Get(memo).Text == "hello");
+        CHECK(changes.Take().Added == std::vector{ memo });
     }
 }
 

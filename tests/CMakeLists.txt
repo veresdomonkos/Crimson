@@ -12,6 +12,7 @@ add_executable(crimson_tests
 
     renderer/test_buffer_layout.cpp
     renderer/test_frame.cpp
+    renderer/test_gpu_cache.cpp
     renderer/test_handle_registry.cpp
     renderer/test_retire_queue.cpp
     renderer/test_shadow_atlas.cpp

@@ -29,18 +29,9 @@
 
 namespace crimson
 {
-    // What changed in the assets of one type since TakeChanges was last called, by id
-    template <typename T>
-    struct AssetChanges
-    {
-        std::vector<TypedAssetID<T>> Added;   // imported for the first time
-        std::vector<TypedAssetID<T>> Changed; // imported again, or edited
-        std::vector<TypedAssetID<T>> Removed; // gone, so Find gives nothing for them
-    };
-
     // Imports the assets that are used into plain data in memory, and keeps it: what exists and where is the database's
     // (Database()), and what an asset is, is here, found by its id. It knows nothing of the GPU. What shows changed is for
-    // whoever draws to take (TakeChanges).
+    // whoever draws to follow (ReadChanges).
     //
     // Opening a project finds what is there, and imports only the sources that are new or changed since they were last
     // imported, for what they make to be known, without keeping any of it: the import cache has what an import made, and
@@ -123,17 +114,18 @@ namespace crimson
         template <typename T>
         T& Edit(TypedAssetID<T> id)
         {
-            T* asset = StoreOf<T>().Get(id);
+            T* asset = nullptr;
+            StoreOf<T>().Patch(id, [&asset](T& found) { asset = &found; });
             assert(asset && "The asset isn't imported");
 
-            m_unsaved.insert(id);
-            NoteEdited(TypeOf<T>(), id);
+            m_records[id].Unsaved = true;
             return *asset;
         }
 
-        // What changed in the assets of the type since the last call
+        // A reader of the changes of the assets of the type, for whoever keeps something made from them. Each reader takes
+        // what happened since it last did, and its first Take gives every asset there is as added. The manager has to outlive it.
         template <typename T>
-        [[nodiscard]] AssetChanges<T> TakeChanges();
+        [[nodiscard]] AssetChangeReader<T> ReadChanges() { return AssetChangeReader<T>(StoreOf<T>()); }
 
         // Imports the asset again from its file, which discards what was edited and not saved, and records the sub-assets
         // its import makes. One that doesn't import keeps the version it had, with an error in the log. Fails for engine
@@ -150,11 +142,11 @@ namespace crimson
 
         // Whether it was edited since it was saved or imported. It is a mark and nothing is compared, so an edit that is
         // changed back counts, unless whoever knows it is as stored again says so with MarkSaved.
-        [[nodiscard]] bool IsUnsaved(AssetID id) const { return m_unsaved.contains(id); }
-        [[nodiscard]] bool HasUnsaved() const { return !m_unsaved.empty(); }
+        [[nodiscard]] bool IsUnsaved(AssetID id) const;
+        [[nodiscard]] bool HasUnsaved() const;
 
         // The editor knows it is as its file says again when undo goes back to the step it was saved at, which clears the mark
-        void MarkSaved(AssetID id) { m_unsaved.erase(id); }
+        void MarkSaved(AssetID id) { ForgetEdit(id); }
 
         // Every asset that IsUnsaved, in path order
         [[nodiscard]] std::vector<AssetID> Unsaved() const;
@@ -239,33 +231,31 @@ namespace crimson
         bool Rename(AssetID id, std::string_view newPath);
         bool Delete(AssetID id);
     private:
-        // What was added, changed and removed of one type, until it is taken
-        struct ChangeSet
-        {
-            std::unordered_set<AssetID> Added;
-            std::unordered_set<AssetID> Changed;
-            std::unordered_set<AssetID> Removed;
-        };
-
-        // The files an asset was imported from, as they were then, to tell when it needs to be again. A file that wasn't
-        // there has no time. The first is its own, if it has a file. An asset with a record has been tried, and isn't again
-        // until one of them changes, whether it imported or not.
-        struct ImportRecord
+        // What the manager knows of an asset besides what it is: the files it was imported from, as they were then, to tell
+        // when it needs to be again, and whether it was edited. A file that wasn't there has no time. The first is its own,
+        // if it has a file. An asset that has files has been tried, and isn't again until one of them changes, whether it
+        // imported or not.
+        struct AssetRecord
         {
             std::vector<std::pair<std::filesystem::path, std::optional<std::filesystem::file_time_type>>> Files;
             bool Failed = false;
+            bool Kept = false;    // imported into memory, as opposed to only looked at to make what it makes known
+            bool Unsaved = false; // edited since it was saved or imported
+
+            // Imported, or looked at, as the files say
+            [[nodiscard]] bool WasTried() const { return !Files.empty(); }
         };
 
         // The store of a type that is registered, which is made when it is first asked for
         template <typename T>
-        [[nodiscard]] AssetStore<T>& StoreOf() const
+        [[nodiscard]] TypedAssetStore<T>& StoreOf() const
         {
-            IAssetStore* store = StoreFor(TypeOf<T>());
+            AssetStore* store = StoreFor(TypeOf<T>());
             assert(store && "The type isn't registered");
-            return static_cast<AssetStore<T>&>(*store);
+            return static_cast<TypedAssetStore<T>&>(*store);
         }
 
-        [[nodiscard]] IAssetStore* StoreFor(const TypeInfo& type) const;
+        [[nodiscard]] AssetStore* StoreFor(const TypeInfo& type) const;
 
         // The type that is saved whole, which asserts that it is
         template <typename T>
@@ -295,7 +285,9 @@ namespace crimson
         bool LoadWithReferences(AssetID id, std::unordered_set<AssetID>& visited);
 
         // Forgets that the asset was edited, after it was saved or imported again, or is gone
-        void ForgetEdit(AssetID id) { m_unsaved.erase(id); }
+        void ForgetEdit(AssetID id);
+
+        [[nodiscard]] bool IsKept(AssetID id) const;
 
         void RemoveAssets(std::span<const AssetID> ids);
 
@@ -309,7 +301,7 @@ namespace crimson
 
         [[nodiscard]] ImportCache& CacheFor(const AssetInfo& info) { return info.ReadOnly ? ImportCache::Engine() : m_cache; }
         [[nodiscard]] static std::optional<std::filesystem::file_time_type> TimeOf(const std::filesystem::path& file);
-        [[nodiscard]] static bool IsChanged(const ImportRecord& record);
+        [[nodiscard]] static bool IsChanged(const AssetRecord& record);
 
         // Records what the file of an asset is now, after the manager itself wrote it, for that not to count as a change
         void AcknowledgeFile(AssetID id);
@@ -317,23 +309,15 @@ namespace crimson
         // Points the record of an asset at its file, after it moved
         void RetargetRecord(AssetID id);
 
-        void NoteImported(const TypeInfo& type, AssetID id, bool existed);
-        void NoteEdited(const TypeInfo& type, AssetID id);
-        void NoteRemoved(const TypeInfo& type, AssetID id);
-        [[nodiscard]] ChangeSet TakeChangeSet(const TypeInfo& type);
-
         // In the order they are declared, as each is made from the ones before it
         const TypeRegistry& m_types;
         AssetDatabase m_database;
         ImportCache m_cache;
 
         // One for each type of assets that was used, and each importer, which keeps the settings of what it imported
-        mutable std::unordered_map<const TypeInfo*, std::unique_ptr<IAssetStore>> m_stores;
+        mutable std::unordered_map<const TypeInfo*, std::unique_ptr<AssetStore>> m_stores;
 
-        std::unordered_map<AssetID, ImportRecord> m_records;
-        std::unordered_map<AssetID, ImportRecord> m_checked; // the sources ImportStale looked at, which aren't loaded
-        std::unordered_map<const TypeInfo*, ChangeSet> m_changes;
-        std::unordered_set<AssetID> m_unsaved; // edited since the last save or import
+        std::unordered_map<AssetID, AssetRecord> m_records;
     };
 
     template <typename T>
@@ -356,27 +340,6 @@ namespace crimson
 
         Load(AssetID(*id));
         return *id;
-    }
-
-    template <typename T>
-    AssetChanges<T> AssetManager::TakeChanges()
-    {
-        ChangeSet taken = TakeChangeSet(TypeOf<T>());
-
-        // The same order every time, whatever order the sets keep them in
-        const auto typed = [](const std::unordered_set<AssetID>& ids)
-        {
-            std::vector<TypedAssetID<T>> result;
-            result.reserve(ids.size());
-
-            for (const AssetID id : ids)
-                result.push_back(TypedAssetID<T>(id));
-
-            std::ranges::sort(result, {}, [](TypedAssetID<T> id) { return AssetID(id).Bytes; });
-            return result;
-        };
-
-        return { typed(taken.Added), typed(taken.Changed), typed(taken.Removed) };
     }
 
     template <typename I>
@@ -421,7 +384,7 @@ namespace crimson
             return false;
 
         // What it imported as depends on its settings, and so can what it makes besides
-        return ImportOne(source, m_records.contains(source));
+        return ImportOne(source, IsKept(source));
     }
 
     template <typename T>

@@ -267,7 +267,8 @@ TEST_CASE_METHOD(Fixture, "A material the .mtl no longer has goes, and a referen
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
     const MaterialID glass = Sub(assets, mesh, "glass");
     REQUIRE(glass);
-    std::ignore = assets.TakeChanges<Material>();
+    AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
+    std::ignore = materialChanges.Take();
 
     Temp.Write("model/model.mtl", std::string(kMtl).substr(0, std::string(kMtl).find("newmtl glass")) + "\nnewmtl wood\nKd 0 1 0\n");
     REQUIRE(assets.Reimport(mesh));
@@ -279,7 +280,7 @@ TEST_CASE_METHOD(Fixture, "A material the .mtl no longer has goes, and a referen
     CHECK(assets.Database().Output(mesh, "wood"));
     CHECK(assets.Database().SubAssetsOf(mesh).size() == 3);
 
-    const AssetChanges<Material> changes = assets.TakeChanges<Material>();
+    const AssetChanges<Material> changes = materialChanges.Take();
     CHECK(std::ranges::find(changes.Removed, glass) != changes.Removed.end());
 }
 

@@ -12,6 +12,7 @@ set(RENDERER_HEADERS
     include/crimson/renderer/frame_recorder.hpp
     include/crimson/renderer/frame_table.hpp
     include/crimson/renderer/frame_validation.hpp
+    include/crimson/renderer/gpu_cache.hpp
     include/crimson/renderer/gpu_mesh.hpp
     include/crimson/renderer/graphics_api.hpp
     include/crimson/renderer/graphics_backend.hpp
