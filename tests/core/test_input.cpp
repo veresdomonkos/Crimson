@@ -59,8 +59,8 @@ TEST_CASE("Input follows the window's events", "[input]")
 
     SECTION("Events of other kinds change nothing, and stay unhandled")
     {
-        MouseScrollEvent scroll({ 0.0f, 1.0f });
-        input.OnEvent(scroll);
+        MouseLeaveEvent leave;
+        input.OnEvent(leave);
 
         KeyPressEvent press(Key::A, KeyModifiers::Control, false);
         press.Handled = false;

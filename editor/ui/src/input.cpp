@@ -16,7 +16,6 @@ namespace crimson::editor::ui
         bool MouseDoubleClicked(MouseButton button) { return ImGui::IsMouseDoubleClicked(ToImGuiMouseButton(button)); }
         bool MouseDown(MouseButton button) { return ImGui::IsMouseDown(ToImGuiMouseButton(button)); }
         glm::vec2 MousePosition() { return FromImVec2(ImGui::GetIO().MousePos); }
-        float MouseWheel() { return ImGui::GetIO().MouseWheel; }
 
         KeyModifiers Modifiers()
         {
