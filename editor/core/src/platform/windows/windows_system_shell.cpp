@@ -94,7 +94,10 @@ namespace crimson::editor
 
             bool revealed = false;
 
-            if (PIDLIST_ABSOLUTE item = ILCreateFromPathW(path.wstring().c_str()))
+            // Asset paths are kept with forward slashes, which ILCreateFromPathW doesn't take
+            const std::wstring nativePath = fs::path(path).make_preferred().wstring();
+
+            if (PIDLIST_ABSOLUTE item = ILCreateFromPathW(nativePath.c_str()))
             {
                 revealed = SUCCEEDED(SHOpenFolderAndSelectItems(item, 0, nullptr, 0));
                 ILFree(item);
