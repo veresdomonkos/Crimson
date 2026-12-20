@@ -49,6 +49,7 @@ set(SCENE_SOURCES
     src/scene_file.cpp
     src/scene_fragment.cpp
     src/scene_instances.cpp
+    src/scene_internal.hpp
     src/scene_renderer.cpp
 )
 

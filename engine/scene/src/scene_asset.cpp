@@ -35,7 +35,7 @@ namespace crimson
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
             .Field("version", "Version", &Scene::Version)
-            .In(&Scene::Settings, [](FieldBuilder<Scene, SceneSettings>& settings)
+            .In(&Scene::m_settings, [](FieldBuilder<Scene, SceneSettings>& settings)
             {
                 settings.Field("environment.ambient", "Ambient", &SceneSettings::Ambient)
                     .In(&SceneSettings::PostProcessing, [](FieldBuilder<Scene, PostProcessSettings>& postProcessing)

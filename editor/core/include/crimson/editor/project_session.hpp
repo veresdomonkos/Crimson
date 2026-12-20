@@ -53,7 +53,7 @@ namespace crimson::editor
         // The open scene, or an empty one if there is none. The scene is an asset of the manager and so is where it is,
         // but another one is shown when a scene is opened.
         [[nodiscard]] Scene& GetScene() { return *m_scene; }
-        [[nodiscard]] SceneSettings& GetSettings() { return m_scene->Settings; }
+        [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene->GetSettings(); }
 
         // For undo of the scene: record an entity before changing it, or after creating it. The selected one is recorded already.
         [[nodiscard]] SceneEdits& GetSceneEdits() { return m_sceneEdits; }

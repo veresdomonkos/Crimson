@@ -53,9 +53,9 @@ namespace crimson::editor
         // Copy and paste of the component's values, in its context menu
         void DrawValuesMenu(const TypeInfo& type);
 
-        // The fields of the object that are visible, in a table of rows. Returns whether any changed, which the addons are told
-        // of and, for a component, the type's hooks run for.
-        bool DrawFields(InspectorDraw& draw, bool isComponent);
+        // The fields of the object that are visible, in a table of rows. Returns the ones that changed, which the addons are
+        // told of and, for a component, the type's hooks run for once it is drawn.
+        std::vector<const FieldInfo*> DrawFields(InspectorDraw& draw);
 
         void DrawSections(const SectionList& sections, const InspectorDraw& draw);
         void DrawImportSettings(const AssetInfo& info, ConstAnyPtr stored, bool readOnly);

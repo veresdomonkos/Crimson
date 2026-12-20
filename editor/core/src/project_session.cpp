@@ -213,7 +213,7 @@ namespace crimson::editor
 
         std::vector<Entity> emptied;
 
-        for (auto [handle, instance] : m_scene->GetRegistry().view<SceneInstanceComponent>().each())
+        for (auto [handle, instance] : m_scene->View<SceneInstanceComponent>().each())
         {
             if (isRemoved(instance.Scene))
                 emptied.push_back(m_scene->GetEntity(handle));
@@ -277,7 +277,7 @@ namespace crimson::editor
 
         std::vector<Entity> instances;
 
-        for (const auto [handle, instance] : scene.GetRegistry().view<SceneInstanceComponent>(entt::exclude<InstancedComponent>).each())
+        for (const auto [handle, instance] : scene.View<SceneInstanceComponent>(entt::exclude<InstancedComponent>).each())
             instances.push_back(scene.GetEntity(handle));
 
         for (const Entity instance : instances)
@@ -432,7 +432,7 @@ namespace crimson::editor
         m_sceneEdits.Record(m_selected);
         m_sceneEdits.RecordSettings();
 
-        m_sceneEdits.RecordSelection(m_selected ? m_selected.GetComponent<IdComponent>().Id : EntityID{});
+        m_sceneEdits.RecordSelection(m_selected ? m_selected.Get<IdComponent>().Id : EntityID{});
     }
 
     void ProjectSession::Undo()

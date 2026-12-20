@@ -92,34 +92,30 @@ namespace crimson::editor
         m_editor.Session.GetAssets().Load(asset);
     }
 
-    bool InspectorView::DrawFields(InspectorDraw& draw, bool isComponent)
+    std::vector<const FieldInfo*> InspectorView::DrawFields(InspectorDraw& draw)
     {
         const TypeInfo& type = draw.Type;
 
         if (!ui::props::BeginTable(type.Id.c_str()))
-            return false;
+            return {};
 
         // An importer's fields can be about what its import made, like the materials that replace a mesh's
         const FieldWidgets widgets = MakeFieldWidgets(m_editor, draw.Asset && ImporterOf(type) ? draw.Asset->Id : AssetID{});
 
-        bool changed = false;
+        std::vector<const FieldInfo*> changed;
 
         for (const FieldInfo& field : type.Fields)
         {
-
             if (field.Visible && !field.Visible(draw.Target))
                 continue;
 
             if (!DrawField(field, draw.Target, widgets))
                 continue;
 
-            changed = true;
+            changed.push_back(&field);
 
             for (const std::unique_ptr<InspectorAddon>& addon : m_addons)
                 addon->FieldChanged(draw, field);
-
-            if (isComponent)
-                AssignField(field, m_entity, m_editor.Session.GetAssets());
         }
 
         ui::props::EndTable();
@@ -152,10 +148,10 @@ namespace crimson::editor
     {
         const TypeInfo& type = *m_type;
         const ComponentFacet& facet = *ComponentOf(type);
-        if (!facet.Has(m_entity))
+        if (!m_entity.Has(type))
             return;
 
-        const char* icon = TypeIcon(type, facet.Find(m_entity.GetRegistry(), m_entity.GetRaw()));
+        const char* icon = TypeIcon(type, m_entity.Find(type));
 
         // What can be added can be removed, which every entity's own, like the transform, can't
         bool removed = false;
@@ -180,11 +176,12 @@ namespace crimson::editor
             {
                 m_titles.push_back(type.Name);
 
-                facet.Patch(m_entity, [&](MutAnyPtr component)
+                // Drawn on a copy, which is written back only if something changed it
+                const bool wrote = PatchIfChanged(m_entity, type, [&](MutAnyPtr component)
                 {
                     InspectorDraw draw{ .Editor = m_editor, .Type = type, .Entity = m_entity, .Target = component };
 
-                    bool edited = DrawFields(draw, true);
+                    const std::vector<const FieldInfo*> changed = DrawFields(draw);
 
                     SectionList sections;
                     for (const std::unique_ptr<InspectorAddon>& addon : m_addons)
@@ -192,19 +189,19 @@ namespace crimson::editor
 
                     DrawSections(sections, draw);
 
-                    edited = edited || draw.Changed;
-
-                    if (edited)
-                        m_editor.Session.MarkEdited();
-
-                    return edited;
+                    // The hooks of the fields that changed, on the copy, so the write is one
+                    for (const FieldInfo* field : changed)
+                        AssignField(*field, component, m_editor.Session.GetAssets());
                 });
+
+                if (wrote)
+                    m_editor.Session.MarkEdited();
             }
         }
 
         if (removed)
         {
-            facet.Remove(m_entity);
+            m_entity.Remove(type);
             m_editor.Session.MarkEdited();
         }
     }
@@ -212,30 +209,22 @@ namespace crimson::editor
     void InspectorView::DrawInHeader()
     {
         const TypeInfo& type = *m_type;
-        const ComponentFacet& facet = *ComponentOf(type);
         const FieldWidgets widgets = MakeFieldWidgets(m_editor, {}, true);
 
-        facet.Patch(m_entity, [&](MutAnyPtr component)
+        const bool wrote = PatchIfChanged(m_entity, type, [&](MutAnyPtr component)
         {
-            bool edited = false;
-
             for (const FieldInfo& field : type.Fields)
             {
                 if (field.Visible && !field.Visible(component))
                     continue;
 
-                if (!DrawField(field, component, widgets))
-                    continue;
-
-                edited = true;
-                AssignField(field, m_entity, m_editor.Session.GetAssets());
+                if (DrawField(field, component, widgets))
+                    AssignField(field, component, m_editor.Session.GetAssets());
             }
-
-            if (edited)
-                m_editor.Session.MarkEdited();
-
-            return edited;
         });
+
+        if (wrote)
+            m_editor.Session.MarkEdited();
     }
 
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The
@@ -251,11 +240,11 @@ namespace crimson::editor
         const TypeInfo* held = component_values::TypeOfText(text, editor.Session.GetTypes());
 
         // What comes from an instance's scene can't change, and an instance only saves its inline fields and no components
-        const bool instanced = m_entity.HasComponent<InstancedComponent>();
-        const bool instanceRoot = m_entity.HasComponent<SceneInstanceComponent>();
+        const bool instanced = m_entity.Has<InstancedComponent>();
+        const bool instanceRoot = m_entity.Has<SceneInstanceComponent>();
 
         const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.InlineInFile);
-        const bool canPasteNew = held && ComponentOf(*held)->Addable && !ComponentOf(*held)->Has(m_entity) && !instanced && !instanceRoot;
+        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
 
         const auto paste = [&editor, entity = m_entity, text]
         {
@@ -316,7 +305,7 @@ namespace crimson::editor
                     m_titles.push_back(type->Name);
 
                     const ui::Disabled disabled(readOnly);
-                    if (DrawFields(draw, false))
+                    if (!DrawFields(draw).empty())
                         draw.Changed = true;
                 }
             }
@@ -363,7 +352,7 @@ namespace crimson::editor
 
                 if (importer.Fields.empty())
                     ui::Text("No settings", ui::TextStyle::Muted);
-                else if (DrawFields(draw, false))
+                else if (!DrawFields(draw).empty())
                     draw.Changed = true;
             });
 

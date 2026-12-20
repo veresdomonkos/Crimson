@@ -7,13 +7,13 @@ namespace crimson::editor
     // The scene is where the entity has to be, which is told without looking at the entity, as it can be in a scene that went
     bool SceneView::CanLookThrough(Entity entity, Scene& scene)
     {
-        return entity.GetEntities() == &scene.Entities() && entity && entity.HasComponent<CameraComponent>();
+        return entity.GetEntities() == &scene.Entities() && entity && entity.Has<CameraComponent>();
     }
 
     void SceneView::LookThrough(Entity camera)
     {
         // Only an entity that exists, which is of the scene that is shown, as it is looked at now
-        m_lookThrough = camera && camera.HasComponent<CameraComponent>() ? camera : Entity{};
+        m_lookThrough = camera && camera.Has<CameraComponent>() ? camera : Entity{};
     }
 
     void SceneView::Update(Scene& scene)
@@ -28,6 +28,6 @@ namespace crimson::editor
         if (!CanLookThrough(m_lookThrough, scene))
             return m_editorCamera.GetCameraView();
 
-        return ComputeCameraView(m_lookThrough.GetComponent<CameraComponent>(), scene.ComputeWorldMatrix(m_lookThrough), m_aspect);
+        return ComputeCameraView(m_lookThrough.Get<CameraComponent>(), scene.ComputeWorldMatrix(m_lookThrough), m_aspect);
     }
 }

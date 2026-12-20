@@ -86,7 +86,7 @@ static std::string MaterialWith(std::string_view shader, std::string_view color)
 // The id of a scene's first root entity
 static EntityID FirstRootId(const Scene& scene)
 {
-    return scene.GetRegistry().get<IdComponent>(scene.GetRoots().front()).Id;
+    return scene.Entities().Get<IdComponent>(scene.GetRoots().front()).Id;
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -865,7 +865,7 @@ TEST_CASE("Engine assets saved under their old names still import", "[assets]")
         REQUIRE(data);
         REQUIRE(data->GetRoots().size() == 1);
 
-        const auto& renderer = data->GetEntity(data->GetRoots()[0]).GetComponent<MeshRendererComponent>();
+        const auto& renderer = data->GetEntity(data->GetRoots()[0]).Get<MeshRendererComponent>();
         CHECK(AssetID(renderer.MeshAsset) == cube);
         CHECK(renderer.MaterialAssets.at(0) == engine_materials::Default(assets.Database()));
 
@@ -1672,8 +1672,10 @@ TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing els
         CHECK_FALSE(assets.Find(other));
 
         Scene& scene = assets.Edit(level);
-        auto& renderer = scene.GetEntity(scene.GetRoots()[0]).GetComponent<MeshRendererComponent>();
-        renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
+        scene.GetEntity(scene.GetRoots()[0]).Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        {
+            renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
+        });
 
         CHECK(assets.Load(level));
         CHECK(assets.Find(database.Find<Material>("unused.mat")));

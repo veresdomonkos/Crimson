@@ -17,15 +17,23 @@ namespace crimson::editor
 {
     void SceneSettingsPanel::Draw()
     {
-        ui::linear_color::Edit("Ambient", &m_context.Session.GetSettings().Ambient.Rgb.x, 3);
-        DrawMainCamera();
-        DrawPostProcessing();
+        SceneSettings settings = m_context.Session.GetSettings();
+
+        ui::linear_color::Edit("Ambient", &settings.Ambient.Rgb.x, 3);
+        DrawMainCamera(settings);
+        DrawPostProcessing(settings);
+
+        // A frame that changes nothing writes nothing
+        if (settings != m_context.Session.GetSettings())
+        {
+            m_context.Session.GetScene().PatchSettings([&](SceneSettings& scene) { scene = settings; });
+            m_context.Session.MarkEdited();
+        }
     }
 
-    void SceneSettingsPanel::DrawMainCamera()
+    void SceneSettingsPanel::DrawMainCamera(SceneSettings& settings)
     {
         Scene& scene = m_context.Session.GetScene();
-        SceneSettings& settings = m_context.Session.GetSettings();
 
         const Entity first = FindMainCamera(scene, {});
 
@@ -35,31 +43,25 @@ namespace crimson::editor
             .Missing = "Missing camera" };
 
         // The cameras can be the main one
-        const auto isCamera = [](Entity entity) { return entity.HasComponent<CameraComponent>(); };
+        const auto isCamera = [](Entity entity) { return entity.Has<CameraComponent>(); };
 
         EntityID camera = settings.MainCamera;
 
         if (EntityField("Main Camera", m_context, camera, text, isCamera))
-        {
             settings.MainCamera = camera;
-
-            // A step at once, the state from before it is already recorded
-            m_context.Session.MarkEdited();
-        }
     }
 
-    void SceneSettingsPanel::DrawPostProcessing()
+    void SceneSettingsPanel::DrawPostProcessing(SceneSettings& settings)
     {
         ui::SectionTitle("Post-processing");
 
-        PostProcessSettings& post = m_context.Session.GetSettings().PostProcessing;
+        PostProcessSettings& post = settings.PostProcessing;
 
         // The label sits after the widgets, as it does for the other fields of this panel
         ui::NextItemWidth(ui::ItemWidth() - (ui::TextSize("Exposure").x + ui::InnerSpacing().x));
-        bool changed;
         {
             const ui::IdScope scope("Exposure");
-            changed = ui::props::SliderField(post.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
+            ui::props::SliderField(post.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
         }
 
         {
@@ -80,13 +82,9 @@ namespace crimson::editor
                     if (ui::Selectable(names[static_cast<size_t>(mapper)].Label, mapper == current))
                     {
                         post.Mapper = static_cast<ToneMapper>(mapper);
-                        changed = true;
                     }
                 }
             }
         }
-
-        if (changed)
-            m_context.Session.MarkEdited();
     }
 }

@@ -124,17 +124,20 @@ namespace
     Entity AddMesh(Fixture& fixture, const char* name, Entity parent = {}, bool castsShadows = true)
     {
         const Entity entity = fixture.World.CreateEntity(name, parent);
-        auto& renderer = entity.AddComponent<MeshRendererComponent>();
-        renderer.CastsShadows = castsShadows;
-        renderer.MeshAsset = fixture.Triangle;
-        renderer.MaterialAssets = { fixture.Mine };
+        entity.Emplace<MeshRendererComponent>();
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        {
+            renderer.CastsShadows = castsShadows;
+            renderer.MeshAsset = fixture.Triangle;
+            renderer.MaterialAssets = { fixture.Mine };
+        });
         return entity;
     }
 
     Entity AddLight(Scene& scene, LightType type, bool castsShadow)
     {
         const Entity entity = scene.CreateEntity("Light");
-        entity.AddComponent<LightComponent>(LightComponent{ .Type = type, .CastsShadow = castsShadow });
+        entity.Emplace<LightComponent>(LightComponent{ .Type = type, .CastsShadow = castsShadow });
         return entity;
     }
 }
@@ -193,12 +196,12 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
     SECTION("A light points along its -Z axis, from where its parents put it")
     {
         const Entity parent = fixture.World.CreateEntity("Parent");
-        parent.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 0.0f, 0.0f);
+        parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 0.0f, 0.0f); });
 
         const Entity light = fixture.World.CreateEntity("Light", parent);
-        light.AddComponent<LightComponent>();
-        light.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 2.0f, 0.0f);
-        light.GetComponent<TransformComponent>().RotationDegrees = glm::vec3(-90.0f, 0.0f, 0.0f);
+        light.Emplace<LightComponent>();
+        light.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 0.0f); });
+        light.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(-90.0f, 0.0f, 0.0f); });
 
         fixture.Record();
 
@@ -210,7 +213,7 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
     SECTION("Cone angles turn into radians")
     {
         const Entity light = fixture.World.CreateEntity("Light");
-        light.AddComponent<LightComponent>(LightComponent{ .Type = LightType::Spot, .InnerConeDegrees = 90.0f, .OuterConeDegrees = 180.0f });
+        light.Emplace<LightComponent>(LightComponent{ .Type = LightType::Spot, .InnerConeDegrees = 90.0f, .OuterConeDegrees = 180.0f });
 
         fixture.Record();
 
@@ -222,7 +225,7 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
     SECTION("An inactive light is left out")
     {
         const Entity light = AddLight(fixture.World, LightType::Point, true);
-        light.AddComponent<InactiveComponent>();
+        light.Emplace<InactiveComponent>();
 
         fixture.Record();
 
@@ -384,10 +387,10 @@ TEST_CASE("Only active, loaded meshes are drawn", "[scene renderer]")
     AddMesh(fixture, "Drawn");
 
     const Entity inactive = AddMesh(fixture, "Inactive");
-    inactive.AddComponent<InactiveComponent>();
+    inactive.Emplace<InactiveComponent>();
 
     const Entity parent = fixture.World.CreateEntity("Inactive parent");
-    parent.AddComponent<InactiveComponent>();
+    parent.Emplace<InactiveComponent>();
     AddMesh(fixture, "Inactive child", parent);
 
     const Entity notLoaded = AddMesh(fixture, "Not loaded");
@@ -395,7 +398,7 @@ TEST_CASE("Only active, loaded meshes are drawn", "[scene renderer]")
     fixture.Assets.Refresh();
     LoadAll(fixture.Assets);
     const MeshID gone = fixture.Assets.Database().Find<Mesh>("gone.obj");
-    notLoaded.GetComponent<MeshRendererComponent>().MeshAsset = gone;
+    notLoaded.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MeshAsset = gone; });
     REQUIRE(fixture.Assets.Delete(gone));
 
     const std::vector<const PassRecord*> passes = fixture.Record();
@@ -409,7 +412,7 @@ TEST_CASE("A draw's object is its world transform", "[scene renderer]")
     Fixture fixture;
 
     const Entity entity = AddMesh(fixture, "Moved");
-    entity.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
+    entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
 
     const std::vector<const PassRecord*> passes = fixture.Record();
 
@@ -595,7 +598,7 @@ TEST_CASE("An empty slot draws the default, even with a material of the mesh for
     Fixture fixture;
 
     const Entity entity = fixture.World.CreateEntity("Painted");
-    entity.AddComponent<MeshRendererComponent>().MeshAsset = fixture.Slots;
+    entity.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = fixture.Slots });
 
     const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
@@ -607,7 +610,7 @@ TEST_CASE("An empty slot draws the default, even with a material of the mesh for
 
     SECTION("A material the mesh made draws")
     {
-        entity.GetComponent<MeshRendererComponent>().MaterialAssets = { paint };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MaterialAssets = { paint }; });
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(paint) });
 
         // Extracted, and the file deleted, it is still the sub-asset that is drawn, as that stays as it is
@@ -619,7 +622,7 @@ TEST_CASE("An empty slot draws the default, even with a material of the mesh for
 
     SECTION("Any other chosen material stays chosen")
     {
-        entity.GetComponent<MeshRendererComponent>().MaterialAssets = { fixture.Mine };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MaterialAssets = { fixture.Mine }; });
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(fixture.Mine) });
     }
 }
@@ -644,7 +647,6 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
 {
     Fixture fixture;
     const Entity entity = AddMesh(fixture, "Mesh");
-    auto& renderer = entity.GetComponent<MeshRendererComponent>();
 
     const MaterialHandle missing = fixture.Handle(engine_materials::Missing(fixture.Assets.Database()));
     CHECK(missing != fixture.Handle(engine_materials::Default(fixture.Assets.Database())));
@@ -657,13 +659,13 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
 
     SECTION("One that exists but doesn't load")
     {
-        renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer) { renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") }; });
         CHECK(fixture.DrawnMaterials() == std::vector{ missing });
     }
 
     SECTION("In the shadows and the outline mask too")
     {
-        renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer) { renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") }; });
         AddLight(fixture.World, LightType::Directional, true);
         fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
 
@@ -738,7 +740,7 @@ TEST_CASE("Slots a reimport adds draw the default", "[scene renderer]")
     Fixture fixture;
 
     const Entity entity = fixture.World.CreateEntity("Painted");
-    entity.AddComponent<MeshRendererComponent>().MeshAsset = fixture.Slots;
+    entity.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = fixture.Slots });
 
     const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });

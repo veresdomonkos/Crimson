@@ -1,8 +1,10 @@
 #pragma once
+#include <concepts>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
@@ -52,7 +54,6 @@ namespace crimson
     class Scene
     {
     public:
-        SceneSettings Settings;
         int32_t Version = scene_files::kVersion; // of the file it was read from
 
         Entity CreateEntity(std::string name, Entity parent);
@@ -99,9 +100,23 @@ namespace crimson
         // Call once a frame before reading TransformComponent::World or ActiveInHierarchy
         void UpdateWorldTransforms();
 
-        [[nodiscard]] entt::registry& GetRegistry() { return m_entities.GetRegistry(); }
-        [[nodiscard]] const entt::registry& GetRegistry() const { return m_entities.GetRegistry(); }
+        // The entities that have all the components, as they are, to be read (see SceneEntities::View)
+        template <typename... Ts, typename... Ex>
+        [[nodiscard]] auto View(entt::exclude_t<Ex...> = entt::exclude_t<Ex...>{}) const
+        {
+            return m_entities.template View<Ts...>(entt::exclude<Ex...>);
+        }
 
+        [[nodiscard]] const SceneSettings& GetSettings() const { return m_settings; }
+
+        // Changes the settings. Call it only for a real change.
+        template <std::invocable<SceneSettings&> F>
+        void PatchSettings(F&& change)
+        {
+            std::forward<F>(change)(m_settings);
+        }
+
+        // Every write to the entities is public, so they can be handed out. Undo and the fragments copy into it.
         [[nodiscard]] SceneEntities& Entities() { return m_entities; }
         [[nodiscard]] const SceneEntities& Entities() const { return m_entities; }
     private:
@@ -109,6 +124,7 @@ namespace crimson
 
         void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
     private:
+        SceneSettings m_settings;
         SceneEntities m_entities;
     };
 

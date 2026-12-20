@@ -104,7 +104,7 @@ map_Kd textures/gone.bmp
     {
         std::vector<AssetID> materials;
 
-        for (const auto [handle, component] : assets.Get(scene).GetRegistry().view<const MeshRendererComponent>().each())
+        for (const auto [handle, component] : assets.Get(scene).View<MeshRendererComponent>().each())
         {
             for (const MaterialID material : component.MaterialAssets)
                 materials.push_back(material);
@@ -528,10 +528,10 @@ TEST_CASE_METHOD(Fixture, "A row that is null in the meta makes a slot empty whe
 
     Scene world;
     const Entity thing = world.CreateEntity("Thing");
-    ComponentOf(TypeOf<MeshRendererComponent>())->Add(thing);
+    thing.Emplace(TypeOf<MeshRendererComponent>());
     REQUIRE(AssignAsset(*spawn, thing, mesh, assets));
 
-    const std::vector<MaterialID>& materials = thing.GetComponent<MeshRendererComponent>().MaterialAssets;
+    const std::vector<MaterialID>& materials = thing.Get<MeshRendererComponent>().MaterialAssets;
     REQUIRE(materials.size() == 3);
 
     const Mesh& imported = assets.Get(mesh);
@@ -557,14 +557,14 @@ TEST_CASE_METHOD(Fixture, "Changing a row leaves the renderers that were assigne
 
     Scene world;
     const Entity before = world.CreateEntity("Before");
-    ComponentOf(TypeOf<MeshRendererComponent>())->Add(before);
+    before.Emplace(TypeOf<MeshRendererComponent>());
     REQUIRE(AssignAsset(*spawn, before, mesh, assets));
 
     const auto slotOf = [&](const Entity entity)
     {
         const Mesh& imported = assets.Get(mesh);
         const size_t slot = static_cast<size_t>(std::ranges::find(imported.MaterialSlots, "plain") - imported.MaterialSlots.begin());
-        return entity.GetComponent<MeshRendererComponent>().MaterialAssets.at(slot);
+        return entity.Get<MeshRendererComponent>().MaterialAssets.at(slot);
     };
 
     CHECK(slotOf(before) == plain);
@@ -572,7 +572,7 @@ TEST_CASE_METHOD(Fixture, "Changing a row leaves the renderers that were assigne
     REQUIRE(assets.ChangeImportSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials.Assets["plain"] = own; }));
 
     const Entity after = world.CreateEntity("After");
-    ComponentOf(TypeOf<MeshRendererComponent>())->Add(after);
+    after.Emplace(TypeOf<MeshRendererComponent>());
     REQUIRE(AssignAsset(*spawn, after, mesh, assets));
 
     CHECK(slotOf(before) == plain);

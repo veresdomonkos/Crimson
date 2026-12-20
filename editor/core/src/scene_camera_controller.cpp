@@ -32,7 +32,7 @@ namespace crimson::editor
         constexpr float kDefaultRadius = 1.0f;
         constexpr float kMargin = 1.2f;
 
-        const glm::mat4& world = entity.GetComponent<TransformComponent>().World;
+        const glm::mat4& world = entity.Get<TransformComponent>().World;
 
         glm::vec3 center(world[3]);
         float radius = kDefaultRadius;

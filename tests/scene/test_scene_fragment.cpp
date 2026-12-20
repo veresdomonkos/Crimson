@@ -20,6 +20,7 @@
 #include <crimson/types/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
+#include "scene_internal.hpp"
 #include "support/log_counter.hpp"
 #include "support/runtime_components.hpp"
 #include "support/temp_folder.hpp"
@@ -44,9 +45,9 @@ namespace
         return R"({ "id": "00000000-0000-4000-8000-000000000001", "name": ")" + std::string(name) + R"(", "instance": ")" + std::string(path) + R"(" })";
     }
 
-    EntityID IdOf(Entity entity) { return entity.GetComponent<IdComponent>().Id; }
+    EntityID IdOf(Entity entity) { return entity.Get<IdComponent>().Id; }
 
-    std::vector<entt::entity> ChildrenOf(Entity entity) { return entity.GetComponent<RelationshipComponent>().Children; }
+    std::vector<entt::entity> ChildrenOf(Entity entity) { return entity.Get<RelationshipComponent>().Children; }
 
     Entity Child(Scene& scene, Entity parent, size_t index) { return scene.GetEntity(ChildrenOf(parent).at(index)); }
 
@@ -72,7 +73,7 @@ namespace
         {
             SceneEntities scratch;
             const Entity copy = CopyEntity(b, scratch, Entity{}, Assets.Types(), false);
-            copy.GetComponent<IdComponent>().Id = IdOf(a);
+            SceneInternal::Registry(scratch).get<IdComponent>(copy.GetRaw()).Id = IdOf(a);
 
             if (!SameEntity(a, copy, Assets.Types()))
                 return false;
@@ -113,13 +114,13 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
     const Entity before = Level.CreateEntity("Before");
     const Entity parent = Level.CreateEntity("Parent");
     const Entity after = Level.CreateEntity("After");
-    parent.AddComponent<LightComponent>(LightComponent{ .Intensity = 4.0f });
-    parent.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
-    parent.AddComponent<InactiveComponent>();
-    parent.GetRegistry().emplace<UnknownComponents>(parent.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
+    parent.Emplace<LightComponent>(LightComponent{ .Intensity = 4.0f });
+    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
+    parent.Emplace<InactiveComponent>();
+    SceneInternal::Registry(*parent.GetEntities()).emplace<UnknownComponents>(parent.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
 
     const Entity child = Level.CreateEntity("Child", parent);
-    ComponentOf(*health)->Add(child);
+    child.Emplace(*health);
     const Entity grandchild = Level.CreateEntity("Grandchild", child);
 
     const std::vector<Entity> selected{ parent };
@@ -154,7 +155,7 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
         const std::vector<Entity> again = scene_fragments::Duplicate(Level, one, Assets, SceneID{});
 
         REQUIRE(again.size() == 1);
-        CHECK(again[0].GetComponent<RelationshipComponent>().Parent == parent.GetRaw());
+        CHECK(again[0].Get<RelationshipComponent>().Parent == parent.GetRaw());
         CHECK(Level.GetSiblingIndex(again[0]) == Level.GetSiblingIndex(child) + 1);
     }
 }
@@ -175,11 +176,11 @@ TEST_CASE_METHOD(Fixture, "Duplicating an instance root gives another instance, 
     REQUIRE(made.size() == 1);
     const Entity copy = made[0];
 
-    CHECK(copy.GetComponent<SceneInstanceComponent>().Scene == root.GetComponent<SceneInstanceComponent>().Scene);
-    CHECK_FALSE(copy.HasComponent<InstancedComponent>());
+    CHECK(copy.Get<SceneInstanceComponent>().Scene == root.Get<SceneInstanceComponent>().Scene);
+    CHECK_FALSE(copy.Has<InstancedComponent>());
     REQUIRE(ChildrenOf(copy).size() == 2);
-    CHECK(Child(scene, copy, 0).HasComponent<InstancedComponent>());
-    CHECK(Child(scene, copy, 0).GetComponent<NameComponent>().Name == "Lid");
+    CHECK(Child(scene, copy, 0).Has<InstancedComponent>());
+    CHECK(Child(scene, copy, 0).Get<NameComponent>().Name == "Lid");
     CHECK(ChildrenOf(Child(scene, copy, 0)).size() == 1);
 
     // Its own entities are still the instance's, and the copy's are the same ones
@@ -195,8 +196,8 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
     const Entity outside = Level.CreateEntity("Outside");
     const Entity parent = Level.CreateEntity("Parent");
     const Entity child = Level.CreateEntity("Child", parent);
-    ComponentOf(*follower)->Add(child);
-    ComponentOf(*follower)->Add(parent);
+    child.Emplace(*follower);
+    parent.Emplace(*follower);
 
     const auto target = [&](Entity entity) -> EntityID& { return std::get<EntityID>(RuntimeValues(*follower, entity)[0]); };
     target(child) = IdOf(parent);
@@ -237,7 +238,7 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
     SECTION("In a scene that has it")
     {
         const Entity same = Other.CreateEntity("Same");
-        same.GetComponent<IdComponent>().Id = IdOf(outside);
+        SceneInternal::Registry(*same.GetEntities()).get<IdComponent>(same.GetRaw()).Id = IdOf(outside);
 
         const std::vector<Entity> made = scene_fragments::Paste(text, Other, Entity{}, 0, Assets, SceneID{});
 
@@ -250,25 +251,25 @@ TEST_CASE_METHOD(Fixture, "Pasting puts the roots at the index, in order, and ke
 {
     const Entity first = Level.CreateEntity("First");
     const Entity second = Level.CreateEntity("Second");
-    first.GetComponent<TransformComponent>().Position = glm::vec3(5.0f, 0.0f, 0.0f);
-    second.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 7.0f, 0.0f);
-    second.GetComponent<TransformComponent>().RotationDegrees = glm::vec3(0.0f, 30.0f, 0.0f);
+    first.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(5.0f, 0.0f, 0.0f); });
+    second.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 7.0f, 0.0f); });
+    second.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 30.0f, 0.0f); });
 
     const std::vector<Entity> selected{ first, second };
     const std::string text = scene_fragments::Write(Level, selected, Assets);
 
     const Entity parent = Other.CreateEntity("Parent");
-    parent.GetComponent<TransformComponent>().Position = glm::vec3(-3.0f, 1.0f, 2.0f);
-    parent.GetComponent<TransformComponent>().RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f);
-    parent.GetComponent<TransformComponent>().Scale = glm::vec3(2.0f, 2.0f, 2.0f);
+    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(-3.0f, 1.0f, 2.0f); });
+    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f); });
+    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(2.0f, 2.0f, 2.0f); });
     const Entity existing = Other.CreateEntity("Existing", parent);
 
     const std::vector<Entity> made = scene_fragments::Paste(text, Other, parent, 0, Assets, SceneID{});
 
     REQUIRE(made.size() == 2);
     CHECK(ChildrenOf(parent) == std::vector{ made[0].GetRaw(), made[1].GetRaw(), existing.GetRaw() });
-    CHECK(made[0].GetComponent<NameComponent>().Name == "First");
-    CHECK(made[1].GetComponent<NameComponent>().Name == "Second");
+    CHECK(made[0].Get<NameComponent>().Name == "First");
+    CHECK(made[1].Get<NameComponent>().Name == "Second");
 
     CheckNear(Other.ComputeWorldMatrix(made[0]), Level.ComputeWorldMatrix(first));
     CheckNear(Other.ComputeWorldMatrix(made[1]), Level.ComputeWorldMatrix(second));
@@ -329,9 +330,9 @@ TEST_CASE_METHOD(Fixture, "A fragment with an instance of the scene it is pasted
         const std::vector<Entity> made = scene_fragments::Paste(text, Level, Entity{}, 0, Assets, SceneID{});
 
         REQUIRE(made.size() == 1);
-        CHECK(made[0].HasComponent<SceneInstanceComponent>());
+        CHECK(made[0].Has<SceneInstanceComponent>());
         CHECK(ChildrenOf(made[0]).size() == 1);
-        CHECK(Child(Level, made[0], 0).HasComponent<InstancedComponent>());
+        CHECK(Child(Level, made[0], 0).Has<InstancedComponent>());
     }
 }
 
@@ -349,11 +350,11 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
     REQUIRE(renderer);
 
     const Entity source = Level.CreateEntity("Source");
-    source.AddComponent<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 8.0f, .Range = 21.0f });
-    source.AddComponent<MeshRendererComponent>().MeshAsset = mesh;
+    source.Emplace<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 8.0f, .Range = 21.0f });
+    source.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = mesh });
 
     const Entity target = Level.CreateEntity("Target");
-    target.AddComponent<LightComponent>(LightComponent{ .Intensity = 1.0f });
+    target.Emplace<LightComponent>(LightComponent{ .Intensity = 1.0f });
 
     SECTION("Onto a component of the same type")
     {
@@ -361,7 +362,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
         REQUIRE(component_values::TypeOfText(text, Assets.Types()) == light);
 
         REQUIRE(component_values::Paste(text, target, Level, Assets));
-        CHECK(target.GetComponent<LightComponent>() == source.GetComponent<LightComponent>());
+        CHECK(target.Get<LightComponent>() == source.Get<LightComponent>());
     }
 
     SECTION("An asset comes along, and is loaded")
@@ -371,8 +372,8 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
         const std::string text = component_values::Write(*renderer, source, Assets.Context());
         REQUIRE(component_values::Paste(text, target, Level, Assets));
 
-        REQUIRE(target.HasComponent<MeshRendererComponent>());
-        CHECK(target.GetComponent<MeshRendererComponent>().MeshAsset == mesh);
+        REQUIRE(target.Has<MeshRendererComponent>());
+        CHECK(target.Get<MeshRendererComponent>().MeshAsset == mesh);
         CHECK(Assets.Find(mesh));
     }
 
@@ -382,20 +383,20 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
         const std::string text = component_values::Write(*light, source, Assets.Context());
 
         REQUIRE(component_values::Paste(text, bare, Level, Assets));
-        CHECK(bare.GetComponent<LightComponent>() == source.GetComponent<LightComponent>());
+        CHECK(bare.Get<LightComponent>() == source.Get<LightComponent>());
     }
 
     SECTION("The transform's values are the entity's own")
     {
-        source.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
-        source.GetComponent<TransformComponent>().Scale = glm::vec3(2.0f);
+        source.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
+        source.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
 
         const TypeInfo* transform = &TypeOf<TransformComponent>();
         REQUIRE(transform);
         REQUIRE(component_values::Paste(component_values::Write(*transform, source, Assets.Context()), target, Level, Assets));
 
-        CHECK(target.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-        CHECK(target.GetComponent<TransformComponent>().Scale == glm::vec3(2.0f));
+        CHECK(target.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+        CHECK(target.Get<TransformComponent>().Scale == glm::vec3(2.0f));
     }
 }
 
@@ -409,7 +410,7 @@ TEST_CASE_METHOD(Fixture, "Pasted values keep an entity reference only where tha
 
     const Entity leader = Level.CreateEntity("Leader");
     const Entity source = Level.CreateEntity("Source");
-    ComponentOf(*follower)->Add(source);
+    source.Emplace(*follower);
 
     auto& values = RuntimeValues(*follower, source);
     values[0] = 4.5f;
@@ -441,7 +442,7 @@ TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from
     REQUIRE(camera);
 
     const Entity entity = Level.CreateEntity("Entity");
-    entity.AddComponent<LightComponent>();
+    entity.Emplace<LightComponent>();
 
     const std::string text = component_values::Write(*light, entity, Assets.Context());
 

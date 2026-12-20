@@ -7,6 +7,7 @@
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/component_types.hpp"
 #include "crimson/scene/scene_asset.hpp"
+#include "scene_internal.hpp"
 #include "crimson/types/type_registry.hpp"
 
 namespace crimson
@@ -26,7 +27,7 @@ namespace crimson
         {
             const ComponentFacet& facet = *ComponentOf(type);
 
-            facet.Patch(entity, [&](MutAnyPtr component)
+            entity.Patch(type, [&](MutAnyPtr component)
             {
                 for (const FieldInfo& field : type.Fields)
                 {
@@ -36,14 +37,12 @@ namespace crimson
 
                 if (facet.Constrain)
                     facet.Constrain(component);
-
-                return true;
             });
         }
 
         void AddUnknown(Entity entity, const std::string& type, const nlohmann::ordered_json& value)
         {
-            entity.GetRegistry().get_or_emplace<UnknownComponents>(entity.GetRaw()).Components.push_back({ type, value.dump() });
+            SceneInternal::Registry(*entity.GetEntities()).get_or_emplace<UnknownComponents>(entity.GetRaw()).Components.push_back({ type, value.dump() });
         }
 
         void ReadNode(const nlohmann::ordered_json& j, SceneEntities& entities, Entity parent, const FieldReadContext& context)
@@ -65,8 +64,6 @@ namespace crimson
                 if (!type.InlineInFile)
                     continue;
 
-                const ComponentFacet& facet = *ComponentOf(type);
-
                 // A tag that is kept as a flag is added when its key holds the value that means it is there
                 if (type.Flag)
                 {
@@ -77,20 +74,20 @@ namespace crimson
                     if (!flag->is_boolean())
                         throw std::runtime_error(std::format("'{}' isn't true or false", type.Flag->Key));
 
-                    if (flag->get<bool>() == type.Flag->WhenPresent && !facet.Has(entity))
-                        facet.Add(entity);
+                    if (flag->get<bool>() == type.Flag->WhenPresent && !entity.Has(type))
+                        entity.Emplace(type);
 
                     continue;
                 }
 
                 // One that the entity wasn't made with, like the name, is added only when the node has one of its keys. That is
                 // the twin of the write, which writes an inline component's keys only when the entity has it.
-                if (!facet.Has(entity))
+                if (!entity.Has(type))
                 {
                     if (std::ranges::none_of(type.Fields, [&](const FieldInfo& field) { return documents::FindKey(j, field.Key) != nullptr; }))
                         continue;
 
-                    facet.Add(entity);
+                    entity.Emplace(type);
                 }
 
                 ReadFieldsFrom(type, j, entity, context);
@@ -112,8 +109,8 @@ namespace crimson
                 if (!value.is_object())
                     throw std::runtime_error(std::format("'{}' isn't an object", key));
 
-                if (!ComponentOf(*type)->Has(entity))
-                    ComponentOf(*type)->Add(entity);
+                if (!entity.Has(*type))
+                    entity.Emplace(*type);
 
                 ReadFieldsFrom(*type, value, entity, context);
             }
@@ -123,7 +120,7 @@ namespace crimson
                 SceneID source;
 
                 if (FieldTraits<SceneID>::Read(*instance, source, FieldReadContext{ context.Document, context.File, "instance" }))
-                    entity.AddComponent<SceneInstanceComponent>(source);
+                    SceneInternal::Registry(entities).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
             }
 
             if (const auto children = j.find("children"); children != j.end())
@@ -148,14 +145,12 @@ namespace crimson
 
         nlohmann::ordered_json WriteNode(const SceneEntities& entities, entt::entity handle, const DocumentContext& context)
         {
-            const entt::registry& registry = entities.GetRegistry();
-
             // An instance only has what can differ between instances, the rest comes from its scene
-            const auto* instance = registry.try_get<SceneInstanceComponent>(handle);
+            const auto* instance = entities.TryGet<SceneInstanceComponent>(handle);
 
             nlohmann::ordered_json j;
 
-            j["id"] = registry.get<IdComponent>(handle).Id.ToString();
+            j["id"] = entities.Get<IdComponent>(handle).Id.ToString();
 
             // In the order the types were registered
             for (const TypeInfo& type : Components(context.Types))
@@ -163,7 +158,7 @@ namespace crimson
                 if (!type.InlineInFile)
                     continue;
 
-                if (const ConstAnyPtr component = ComponentOf(type)->Find(registry, handle))
+                if (const ConstAnyPtr component = entities.Find(handle, type))
                 {
                     WriteFieldsTo(type, component, context, j);
 
@@ -179,7 +174,7 @@ namespace crimson
                     if (type.InlineInFile)
                         continue;
 
-                    if (const ConstAnyPtr component = ComponentOf(type)->Find(registry, handle))
+                    if (const ConstAnyPtr component = entities.Find(handle, type))
                     {
                         nlohmann::ordered_json object = nlohmann::ordered_json::object();
                         WriteFieldsTo(type, component, context, object);
@@ -187,7 +182,7 @@ namespace crimson
                     }
                 }
 
-                if (const auto* unknown = registry.try_get<UnknownComponents>(handle))
+                if (const auto* unknown = entities.TryGet<UnknownComponents>(handle))
                 {
                     for (const UnknownComponent& component : unknown->Components)
                         j[component.TypeId] = nlohmann::ordered_json::parse(component.Json);
@@ -198,7 +193,7 @@ namespace crimson
                 j["instance"] = asset_references::Write(context.Assets, instance->Scene);
             }
 
-            const auto& children = registry.get<RelationshipComponent>(handle).Children;
+            const auto& children = entities.Get<RelationshipComponent>(handle).Children;
 
             if (!instance && !children.empty())
             {
@@ -206,7 +201,7 @@ namespace crimson
 
                 for (const entt::entity child : children)
                 {
-                    if (!registry.all_of<InstancedComponent>(child))
+                    if (!entities.Has<InstancedComponent>(child))
                         list.push_back(WriteNode(entities, child, context));
                 }
 
@@ -299,7 +294,7 @@ namespace crimson
 
         for (const entt::entity root : entities.GetRoots())
         {
-            if (!entities.GetRegistry().all_of<InstancedComponent>(root))
+            if (!entities.Has<InstancedComponent>(root))
                 list.push_back(WriteNode(entities, root, *context));
         }
 
@@ -334,13 +329,11 @@ namespace crimson
 
     void FieldTraits<SceneEntities>::ForEachReference(const SceneEntities& entities, const DocumentContext& context, const std::function<void(AssetID)>& visit)
     {
-        const entt::registry& registry = entities.GetRegistry();
-
-        for (const entt::entity handle : registry.view<IdComponent>(entt::exclude<InstancedComponent>))
+        for (const entt::entity handle : entities.View<IdComponent>(entt::exclude<InstancedComponent>))
         {
             for (const TypeInfo& type : Components(context.Types))
             {
-                if (const ConstAnyPtr component = ComponentOf(type)->Find(registry, handle))
+                if (const ConstAnyPtr component = entities.Find(handle, type))
                 {
                     for (const FieldInfo& field : type.Fields)
                     {
@@ -350,35 +343,51 @@ namespace crimson
                 }
             }
 
-            if (const auto* instance = registry.try_get<SceneInstanceComponent>(handle); instance && instance->Scene)
+            if (const auto* instance = entities.TryGet<SceneInstanceComponent>(handle); instance && instance->Scene)
                 visit(instance->Scene);
         }
     }
 
     bool FieldTraits<SceneEntities>::RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
     {
-        entt::registry& registry = entities.GetRegistry();
+        // The types that have a field that refers to an entity, which are the only ones that can change
+        std::vector<const TypeInfo*> referring;
+
+        for (const TypeInfo& type : Components(types))
+        {
+            const auto refers = [](const FieldInfo& field)
+            {
+                const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>();
+                return facet && facet->RetargetEntities;
+            };
+
+            if (std::ranges::any_of(type.Fields, refers))
+                referring.push_back(&type);
+        }
+
+        // Collected first, as a write can't happen while the entities are walked
+        const auto view = entities.View<IdComponent>(entt::exclude<InstancedComponent>);
+        const std::vector<entt::entity> handles(view.begin(), view.end());
+
         bool changed = false;
 
-        for (const entt::entity handle : registry.view<IdComponent>(entt::exclude<InstancedComponent>))
+        for (const entt::entity handle : handles)
         {
             const Entity entity = entities.GetEntity(handle);
 
-            for (const TypeInfo& type : Components(types))
+            for (const TypeInfo* type : referring)
             {
-                ComponentOf(type)->Patch(entity, [&](MutAnyPtr component)
-                {
-                    bool retargeted = false;
+                if (!entity.Has(*type))
+                    continue;
 
-                    for (const FieldInfo& field : type.Fields)
+                changed = PatchIfChanged(entity, *type, [&](MutAnyPtr component)
+                {
+                    for (const FieldInfo& field : type->Fields)
                     {
                         if (const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>(); facet && facet->RetargetEntities)
-                            retargeted = facet->RetargetEntities(component, types, retarget) || retargeted;
+                            facet->RetargetEntities(component, types, retarget);
                     }
-
-                    changed = changed || retargeted;
-                    return retargeted;
-                });
+                }) || changed;
             }
         }
 

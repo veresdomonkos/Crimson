@@ -12,12 +12,12 @@ namespace crimson::editor::entity_commands
     // as they are its scene's, and come back by themselves when it is expanded.
     static void RecordCreatedTree(SceneEdits& edits, Scene& scene, Entity entity)
     {
-        if (entity.HasComponent<InstancedComponent>())
+        if (entity.Has<InstancedComponent>())
             return;
 
         edits.RecordCreated(entity);
 
-        const std::vector<entt::entity> children = entity.GetComponent<RelationshipComponent>().Children;
+        const std::vector<entt::entity> children = entity.Get<RelationshipComponent>().Children;
 
         for (const entt::entity child : children)
             RecordCreatedTree(edits, scene, scene.GetEntity(child));
@@ -35,7 +35,7 @@ namespace crimson::editor::entity_commands
         session.MarkEdited();
     }
 
-    static bool IsInstanced(Entity entity) { return entity.HasComponent<InstancedComponent>(); }
+    static bool IsInstanced(Entity entity) { return entity.Has<InstancedComponent>(); }
 
     bool CanCopy(const ProjectSession& session)
     {
@@ -52,7 +52,7 @@ namespace crimson::editor::entity_commands
     bool CanPasteAsChild(const ProjectSession& session)
     {
         const Entity selected = session.GetSelected();
-        return selected && !IsInstanced(selected) && !selected.HasComponent<SceneInstanceComponent>();
+        return selected && !IsInstanced(selected) && !selected.Has<SceneInstanceComponent>();
     }
 
     void Duplicate(ProjectSession& session)
@@ -82,15 +82,15 @@ namespace crimson::editor::entity_commands
 
         if (target)
         {
-            if (IsInstanced(target) || (asChild && target.HasComponent<SceneInstanceComponent>()))
+            if (IsInstanced(target) || (asChild && target.Has<SceneInstanceComponent>()))
                 return;
 
-            const entt::entity above = target.GetComponent<RelationshipComponent>().Parent;
+            const entt::entity above = target.Get<RelationshipComponent>().Parent;
 
             if (asChild)
             {
                 parent = target;
-                index = target.GetComponent<RelationshipComponent>().Children.size();
+                index = target.Get<RelationshipComponent>().Children.size();
             }
             else
             {
@@ -109,7 +109,7 @@ namespace crimson::editor::entity_commands
         if (!moved || !target || moved == target || IsInstanced(moved) || IsInstanced(target))
             return false;
 
-        const bool isInstance = target.HasComponent<SceneInstanceComponent>();
+        const bool isInstance = target.Has<SceneInstanceComponent>();
         if (zone == RowZone::Into && isInstance)
             return false;
 
@@ -123,17 +123,17 @@ namespace crimson::editor::entity_commands
         {
             done = scene.SetParent(moved, target);
         }
-        else if (zone == RowZone::After && targetOpen && !isInstance && !target.GetComponent<RelationshipComponent>().Children.empty())
+        else if (zone == RowZone::After && targetOpen && !isInstance && !target.Get<RelationshipComponent>().Children.empty())
         {
             done = scene.Move(moved, target, 0);
         }
         else
         {
-            const entt::entity above = target.GetComponent<RelationshipComponent>().Parent;
+            const entt::entity above = target.Get<RelationshipComponent>().Parent;
             const Entity parent = above == entt::null ? Entity{} : scene.GetEntity(above);
 
             // Where the target is without the entity, as it is taken out first
-            std::vector<entt::entity> siblings = parent ? parent.GetComponent<RelationshipComponent>().Children : std::vector<entt::entity>(scene.GetRoots().begin(), scene.GetRoots().end());
+            std::vector<entt::entity> siblings = parent ? parent.Get<RelationshipComponent>().Children : std::vector<entt::entity>(scene.GetRoots().begin(), scene.GetRoots().end());
             std::erase(siblings, moved.GetRaw());
 
             const size_t at = static_cast<size_t>(std::ranges::find(siblings, target.GetRaw()) - siblings.begin());

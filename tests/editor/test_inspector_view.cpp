@@ -33,6 +33,7 @@
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 
+#include "scene_internal.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
@@ -364,12 +365,12 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
 
     const Entity entity = Session.GetSelected();
     REQUIRE(entity);
-    REQUIRE(entity.HasComponent<SceneInstanceComponent>());
-    CHECK(AssetID(entity.GetComponent<SceneInstanceComponent>().Scene) == prop.Id);
-    CHECK(entity.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+    REQUIRE(entity.Has<SceneInstanceComponent>());
+    CHECK(AssetID(entity.Get<SceneInstanceComponent>().Scene) == prop.Id);
+    CHECK(entity.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
 
     // One step, which takes it away again
-    const EntityID id = entity.GetComponent<IdComponent>().Id;
+    const EntityID id = entity.Get<IdComponent>().Id;
     REQUIRE(Session.GetHistory().Commit());
 
     Session.Undo();
@@ -392,12 +393,17 @@ TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and noth
     ImGui::EndFrame();
 
     CHECK(view.SectionTitles().empty());
-    CHECK(entity.GetComponent<NameComponent>().Name == "Guard");
-    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
+    CHECK_FALSE(entity.Has<InactiveComponent>());
 }
 
 namespace
 {
+    void CountUpdate(int* count, entt::registry&, entt::entity)
+    {
+        ++*count;
+    }
+
     // The workspace is what draws a panel in the editor, so these let a test draw one in the rig's window
     class DrawnInspector final : public InspectorPanel
     {
@@ -518,6 +524,37 @@ namespace
     }
 }
 
+TEST_CASE_METHOD(PanelRig, "Drawing an entity's components for many frames writes nothing to the scene", "[inspector view]")
+{
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    entity.Emplace<LightComponent>();
+    entity.Emplace<CameraComponent>();
+    entity.Emplace<MeshRendererComponent>();
+    Session.SelectEntity(entity);
+
+    // Every write to any of the entity's components is announced by the registry
+    int updates = 0;
+    entt::registry& registry = SceneInternal::Registry(Session.GetScene().Entities());
+    registry.on_update<NameComponent>().connect<&CountUpdate>(&updates);
+    registry.on_update<TransformComponent>().connect<&CountUpdate>(&updates);
+    registry.on_update<LightComponent>().connect<&CountUpdate>(&updates);
+    registry.on_update<CameraComponent>().connect<&CountUpdate>(&updates);
+    registry.on_update<MeshRendererComponent>().connect<&CountUpdate>(&updates);
+
+    DrawnHierarchy hierarchy(Context);
+
+    for (int frame = 0; frame < 5; ++frame)
+    {
+        DrawInspector();
+        Frame([&] { hierarchy.Draw(); });
+    }
+
+    CHECK(updates == 0);
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
+    CHECK(entity.Get<LightComponent>() == LightComponent{});
+    CHECK(entity.Get<CameraComponent>() == CameraComponent{});
+}
+
 TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a second click on again", "[inspector view]")
 {
     const Entity entity = Session.GetScene().CreateEntity("Guard");
@@ -529,13 +566,13 @@ TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a
     const auto draw = [this] { Inspector.Draw(); };
 
     Click(ToggleCentre(), draw);
-    CHECK(entity.HasComponent<InactiveComponent>());
+    CHECK(entity.Has<InactiveComponent>());
 
     Click(ToggleCentre(), draw);
-    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
+    CHECK_FALSE(entity.Has<InactiveComponent>());
 
     // The toggle is all that was clicked
-    CHECK(entity.GetComponent<NameComponent>().Name == "Guard");
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
 }
 
 TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity", "[inspector view]")
@@ -548,18 +585,23 @@ TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity
 
     const auto draw = [this] { Inspector.Draw(); };
 
+    int updates = 0;
+    SceneInternal::Registry(Session.GetScene().Entities()).on_update<NameComponent>().connect<&CountUpdate>(&updates);
+
     // The field fills the header after the toggle
     Click(ImVec2(First.x + 200.0f, ToggleCentre().y), draw);
     Type("Captain", draw);
 
-    CHECK(entity.GetComponent<NameComponent>().Name == "Captain");
-    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
+    // However many frames the typing took, the rename is one write
+    CHECK(updates == 1);
+    CHECK(entity.Get<NameComponent>().Name == "Captain");
+    CHECK_FALSE(entity.Has<InactiveComponent>());
 }
 
 TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off switch, and Add Component doesn't offer them", "[inspector view]")
 {
     const Entity entity = Session.GetScene().CreateEntity("Guard");
-    entity.AddComponent<InactiveComponent>();
+    entity.Emplace<InactiveComponent>();
     Session.SelectEntity(entity);
 
     const std::string panel = DrawInspector();
@@ -574,7 +616,7 @@ TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off
     CHECK(AddComponentEntries(panel).empty());
 
     // The popup's id is in the entity's scope, where the panel opens it
-    const std::string scope = entity.GetComponent<IdComponent>().Id.ToString();
+    const std::string scope = entity.Get<IdComponent>().Id.ToString();
 
     Frame([&]
     {
@@ -596,7 +638,7 @@ TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off
 TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy gives it one", "[inspector view]")
 {
     const Entity entity = Session.GetScene().CreateEntity("Guard");
-    entity.RemoveComponent<NameComponent>();
+    entity.Remove<NameComponent>();
     Session.SelectEntity(entity);
 
     DrawnHierarchy hierarchy(Context);
@@ -611,6 +653,6 @@ TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy g
     Frame(draw);
     Type("Scout", draw);
 
-    REQUIRE(entity.HasComponent<NameComponent>());
-    CHECK(entity.GetComponent<NameComponent>().Name == "Scout");
+    REQUIRE(entity.Has<NameComponent>());
+    CHECK(entity.Get<NameComponent>().Name == "Scout");
 }

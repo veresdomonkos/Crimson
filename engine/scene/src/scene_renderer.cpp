@@ -109,7 +109,7 @@ namespace crimson
     {
         lighting.Lights.clear();
 
-        for (const auto [handle, component, transform] : scene.GetRegistry().view<LightComponent, TransformComponent>().each())
+        for (const auto [handle, component, transform] : scene.View<LightComponent, TransformComponent>().each())
         {
             if (!transform.ActiveInHierarchy)
                 continue;
@@ -144,7 +144,7 @@ namespace crimson
         const bool outlining = outlined && m_outlineMaskTarget;
         bool anyOutlined = false;
 
-        for (const auto [handle, renderer, transform] : scene.GetRegistry().view<MeshRendererComponent, TransformComponent>().each())
+        for (const auto [handle, renderer, transform] : scene.View<MeshRendererComponent, TransformComponent>().each())
         {
             if (!transform.ActiveInHierarchy)
                 continue;
@@ -158,7 +158,7 @@ namespace crimson
 
             if (outlining)
             {
-                for (entt::entity ancestor = handle; ancestor != entt::null && !isOutlined; ancestor = scene.GetRegistry().get<RelationshipComponent>(ancestor).Parent)
+                for (entt::entity ancestor = handle; ancestor != entt::null && !isOutlined; ancestor = scene.Entities().Get<RelationshipComponent>(ancestor).Parent)
                     isOutlined = ancestor == outlined.GetRaw();
             }
 

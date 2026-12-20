@@ -79,13 +79,13 @@ namespace
         }
     }
 
-    const NameComponent& NameOf(const Scene& scene, entt::entity entity) { return scene.GetRegistry().get<NameComponent>(entity); }
+    const NameComponent& NameOf(const Scene& scene, entt::entity entity) { return scene.Entities().Get<NameComponent>(entity); }
 
     bool Exists(entt::entity entity) { return entity != entt::null; }
 
     entt::entity Named(const Scene& scene, std::string_view name)
     {
-        for (const auto [entity, component] : scene.GetRegistry().view<const NameComponent>().each())
+        for (const auto [entity, component] : scene.View<NameComponent>().each())
         {
             if (component.Name == name)
                 return entity;
@@ -99,7 +99,7 @@ namespace
     {
         const entt::entity entity = Named(scene, name);
         REQUIRE(Exists(entity));
-        return scene.GetRegistry().get<T>(entity);
+        return scene.Entities().Get<T>(entity);
     }
 
     // The id of every entity, by name
@@ -107,13 +107,13 @@ namespace
     {
         std::map<std::string, EntityID> ids;
 
-        for (const auto [entity, component, identity] : scene.GetRegistry().view<const NameComponent, const IdComponent>().each())
+        for (const auto [entity, component, identity] : scene.View<NameComponent, IdComponent>().each())
             ids[component.Name] = identity.Id;
 
         return ids;
     }
 
-    size_t EntitiesIn(const Scene& scene) { return scene.GetRegistry().storage<entt::entity>()->size(); }
+    size_t EntitiesIn(const Scene& scene) { return std::ranges::distance(scene.View<IdComponent>()); }
 
     // What a model's import made, for a test that doesn't care how it is found
     struct Project
@@ -186,11 +186,11 @@ TEST_CASE("A .glb imports as a scene of its nodes, with a sub-asset for each mes
 
         const entt::entity child = Named(scene, "Child");
         REQUIRE(Exists(child));
-        CHECK(scene.GetRegistry().get<RelationshipComponent>(child).Parent == scene.GetRoots()[0]);
+        CHECK(scene.Entities().Get<RelationshipComponent>(child).Parent == scene.GetRoots()[0]);
 
         CHECK(Of<TransformComponent>(scene, "Root").Position == glm::vec3(1.0f, 2.0f, 3.0f));
         CHECK(Of<TransformComponent>(scene, "Child").Position == glm::vec3(0.0f, 5.0f, 0.0f));
-        CHECK_FALSE(scene.GetRegistry().all_of<MeshRendererComponent>(scene.GetRoots()[0]));
+        CHECK_FALSE(scene.Entities().Has<MeshRendererComponent>(scene.GetRoots()[0]));
     }
 
     SECTION("The sub-assets are the meshes, then the materials, then the textures")
@@ -350,7 +350,7 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
     const Scene& scene = project.Imported();
 
     std::vector<EntityID> ids;
-    for (const auto [entity, identity] : scene.GetRegistry().view<const IdComponent>().each())
+    for (const auto [entity, identity] : scene.View<IdComponent>().each())
         ids.push_back(identity.Id);
 
     REQUIRE(ids.size() == 7);
@@ -365,7 +365,7 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
     SECTION("Same-named siblings keep theirs in the order of the file")
     {
         std::vector<EntityID> doors;
-        for (const auto [entity, component, identity] : scene.GetRegistry().view<const NameComponent, const IdComponent>().each())
+        for (const auto [entity, component, identity] : scene.View<NameComponent, IdComponent>().each())
         {
             if (component.Name == "Door")
                 doors.push_back(identity.Id);
@@ -374,7 +374,7 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
         // Another import has the same ones in the same places
         Project again(temp.Path());
         std::vector<EntityID> doorsAgain;
-        for (const auto [entity, component, identity] : again.Imported().GetRegistry().view<const NameComponent, const IdComponent>().each())
+        for (const auto [entity, component, identity] : again.Imported().View<NameComponent, IdComponent>().each())
         {
             if (component.Name == "Door")
                 doorsAgain.push_back(identity.Id);
@@ -428,23 +428,23 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
 
     REQUIRE(scene.GetRoots().size() == 1);
     const Entity here = scene.GetEntity(scene.GetRoots()[0]);
-    CHECK(here.GetComponent<SceneInstanceComponent>().Scene == assets.Database().Find<Scene>("model.glb"));
+    CHECK(here.Get<SceneInstanceComponent>().Scene == assets.Database().Find<Scene>("model.glb"));
 
     SECTION("Its entities are the model's, with the model's ids, and can't be changed")
     {
-        REQUIRE(here.GetComponent<RelationshipComponent>().Children.size() == 1);
-        const Entity root = scene.GetEntity(here.GetComponent<RelationshipComponent>().Children[0]);
-        CHECK(root.GetComponent<NameComponent>().Name == "Root");
-        CHECK(root.GetComponent<IdComponent>().Id == imported.at("Root"));
-        CHECK(root.HasComponent<InstancedComponent>());
+        REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
+        const Entity root = scene.GetEntity(here.Get<RelationshipComponent>().Children[0]);
+        CHECK(root.Get<NameComponent>().Name == "Root");
+        CHECK(root.Get<IdComponent>().Id == imported.at("Root"));
+        CHECK(root.Has<InstancedComponent>());
 
-        const Entity child = scene.GetEntity(root.GetComponent<RelationshipComponent>().Children.at(0));
-        CHECK(child.GetComponent<IdComponent>().Id == imported.at("Child"));
-        CHECK(child.HasComponent<InstancedComponent>());
-        REQUIRE(child.HasComponent<MeshRendererComponent>());
+        const Entity child = scene.GetEntity(root.Get<RelationshipComponent>().Children.at(0));
+        CHECK(child.Get<IdComponent>().Id == imported.at("Child"));
+        CHECK(child.Has<InstancedComponent>());
+        REQUIRE(child.Has<MeshRendererComponent>());
 
         // The materials are loaded, for it to be drawn
-        const MaterialID paint = child.GetComponent<MeshRendererComponent>().MaterialAssets.at(0);
+        const MaterialID paint = child.Get<MeshRendererComponent>().MaterialAssets.at(0);
         REQUIRE(paint);
         CHECK(assets.Find(paint));
     }
@@ -480,10 +480,10 @@ TEST_CASE("A mesh of a model that is assigned by hand has its slots filled from 
 
     Scene world;
     const Entity thing = world.CreateEntity("Thing");
-    ComponentOf(TypeOf<MeshRendererComponent>())->Add(thing);
+    thing.Emplace(TypeOf<MeshRendererComponent>());
 
     REQUIRE(AssignAsset(*spawn, thing, mesh, project.Assets));
-    CHECK(thing.GetComponent<MeshRendererComponent>().MaterialAssets == std::vector{ project.Output<Material>("B"), project.Output<Material>("A") });
+    CHECK(thing.Get<MeshRendererComponent>().MaterialAssets == std::vector{ project.Output<Material>("B"), project.Output<Material>("A") });
 }
 
 TEST_CASE("What a row hands out for an output of a model is what the scene uses and loads, and none is nothing", "[gltf]")
@@ -1027,7 +1027,7 @@ TEST_CASE("A mesh with nothing to draw is left out, and so are the renderers tha
     CHECK(leftOut.Count() >= 1);
     CHECK(project.Assets.Database().SubAssetsOf(project.Source).empty());
     CHECK(EntitiesIn(scene) == 2);
-    CHECK_FALSE(scene.GetRegistry().all_of<MeshRendererComponent>(Named(scene, "Child")));
+    CHECK_FALSE(scene.Entities().Has<MeshRendererComponent>(Named(scene, "Child")));
 }
 
 TEST_CASE("A model with no nodes is an empty scene", "[gltf]")

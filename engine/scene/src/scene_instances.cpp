@@ -7,6 +7,7 @@
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
 #include "crimson/scene/entity_copy.hpp"
+#include "scene_internal.hpp"
 
 namespace crimson
 {
@@ -44,18 +45,16 @@ namespace crimson
             // What is under an instance in the source is its own copy, so only what the source has itself is copied
             void CopyInstanced(const SceneEntities& source, entt::entity from, Entity parent)
             {
-                const entt::registry& registry = source.GetRegistry();
-
-                if (registry.all_of<InstancedComponent>(from))
+                if (source.Has<InstancedComponent>(from))
                     return;
 
                 const Entity copy = CopyEntity(source, from, Target.Entities(), parent, Assets.Types(), false);
-                copy.AddComponent<InstancedComponent>();
+                SceneInternal::Registry(Target.Entities()).emplace<InstancedComponent>(copy.GetRaw());
 
-                if (const auto* nested = copy.TryGetComponent<SceneInstanceComponent>())
+                if (const auto* nested = copy.TryGet<SceneInstanceComponent>())
                     Expand(copy, nested->Scene);
 
-                const std::vector<entt::entity> children = registry.get<RelationshipComponent>(from).Children;
+                const std::vector<entt::entity> children = source.Get<RelationshipComponent>(from).Children;
 
                 for (const entt::entity child : children)
                     CopyInstanced(source, child, copy);
@@ -64,7 +63,7 @@ namespace crimson
 
         void CollectInstances(const Scene& scene, std::vector<SceneID>& instances)
         {
-            for (const auto [handle, instance] : scene.GetRegistry().view<const SceneInstanceComponent>().each())
+            for (const auto [handle, instance] : scene.View<SceneInstanceComponent>().each())
                 instances.push_back(instance.Scene);
         }
     }
@@ -74,9 +73,9 @@ namespace crimson
         // Collected first, as expanding adds entities
         std::vector<Entity> instances;
 
-        for (const auto [handle, instance] : scene.GetRegistry().view<SceneInstanceComponent>(entt::exclude<InstancedComponent>).each())
+        for (const auto [handle, instance] : scene.View<SceneInstanceComponent>(entt::exclude<InstancedComponent>).each())
         {
-            if (scene.GetRegistry().get<RelationshipComponent>(handle).Children.empty())
+            if (scene.Entities().Get<RelationshipComponent>(handle).Children.empty())
                 instances.push_back(scene.GetEntity(handle));
         }
 
@@ -86,7 +85,7 @@ namespace crimson
             expansion.Chain.push_back(owner);
 
         for (const Entity instance : instances)
-            expansion.Expand(instance, instance.GetComponent<SceneInstanceComponent>().Scene);
+            expansion.Expand(instance, instance.Get<SceneInstanceComponent>().Scene);
     }
 
     Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const TypeRegistry&, const AssetManager& assets, SceneID owner)
@@ -102,7 +101,7 @@ namespace crimson
         }
 
         const Entity entity = scene.CreateEntity(std::filesystem::path(info->Path).stem().string(), parent);
-        entity.AddComponent<SceneInstanceComponent>(source);
+        SceneInternal::Registry(scene.Entities()).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
 
         Expansion expansion{ scene, assets, {} };
 
@@ -141,7 +140,7 @@ namespace crimson
     void EmptySceneInstance(Entity instance, Scene& scene)
     {
         // Each child removes itself from this list, so it needs a copy
-        const std::vector<entt::entity> children = instance.GetComponent<RelationshipComponent>().Children;
+        const std::vector<entt::entity> children = instance.Get<RelationshipComponent>().Children;
         for (const entt::entity child : children)
             scene.DestroyEntity(scene.GetEntity(child));
     }

@@ -64,7 +64,7 @@ namespace crimson::editor
                      .Enabled = [this, notFlying]
                      {
                          const Entity selected = m_context.Session.GetSelected();
-                         return notFlying() && selected && !selected.HasComponent<InstancedComponent>();
+                         return notFlying() && selected && !selected.Has<InstancedComponent>();
                      },
                      .Run = [this]
                      {
@@ -144,8 +144,8 @@ namespace crimson::editor
         Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets());
 
         // What is inside an instance can't be changed here, so a click means the instance
-        while (entity && entity.HasComponent<InstancedComponent>())
-            entity = scene.GetEntity(entity.GetComponent<RelationshipComponent>().Parent);
+        while (entity && entity.Has<InstancedComponent>())
+            entity = scene.GetEntity(entity.Get<RelationshipComponent>().Parent);
 
         m_context.Session.SelectEntity(entity);
     }
@@ -216,9 +216,9 @@ namespace crimson::editor
             return;
 
         const Entity entity = m_context.Session.GetScene().CreateEntity(std::filesystem::path(info->Path).stem().string());
-        entity.GetComponent<TransformComponent>().Position = GetDropPosition(origin, direction);
+        entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = GetDropPosition(origin, direction); });
 
-        ComponentOf(*spawn.Owner)->Add(entity);
+        entity.Emplace(*spawn.Owner);
         AssignAsset(spawn, entity, asset, m_context.Session.GetAssets());
 
         m_context.Session.GetSceneEdits().RecordCreated(entity);
@@ -228,7 +228,7 @@ namespace crimson::editor
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
     {
         const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
-        if (!entity || entity.HasComponent<InstancedComponent>())
+        if (!entity || entity.Has<InstancedComponent>())
             return;
 
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
@@ -270,7 +270,7 @@ namespace crimson::editor
         const bool looking = m_view.IsLookingThrough();
 
         {
-            const ui::Disabled disabled(!looking && !(selected && selected.HasComponent<CameraComponent>()));
+            const ui::Disabled disabled(!looking && !(selected && selected.Has<CameraComponent>()));
 
             const ui::IdScope scope("LookThrough");
             if (ui::ToggleButton(ui::icons::kCamera, looking))
@@ -291,7 +291,7 @@ namespace crimson::editor
     void SceneViewportPanel::DrawGizmo(glm::vec2 position, glm::vec2 size)
     {
         const Entity entity = m_context.Session.GetSelected();
-        if (!entity || entity.HasComponent<InstancedComponent>())
+        if (!entity || entity.Has<InstancedComponent>())
             return;
 
         // The gizmo would be at the eye, and dragging it would move the view under the drag
@@ -322,8 +322,13 @@ namespace crimson::editor
 
         if (m_context.GizmoInUse)
         {
-            const Entity parent = scene.GetEntity(entity.GetComponent<RelationshipComponent>().Parent);
-            entity.GetComponent<TransformComponent>().SetFromMatrix(glm::inverse(scene.ComputeWorldMatrix(parent)) * world);
+            const Entity parent = scene.GetEntity(entity.Get<RelationshipComponent>().Parent);
+
+            // The gizmo moved the matrix, which is a write only if it ended up somewhere else
+            PatchIfChanged(entity, TypeOf<TransformComponent>(), [&](MutAnyPtr component)
+            {
+                component.As<TransformComponent>().SetFromMatrix(glm::inverse(scene.ComputeWorldMatrix(parent)) * world);
+            });
         }
     }
 }

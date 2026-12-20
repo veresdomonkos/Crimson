@@ -1,5 +1,6 @@
 #include "crimson/scene/component_types.hpp"
 
+#include <cassert>
 #include <optional>
 
 #include "crimson/assets/asset_fields.hpp"
@@ -11,22 +12,28 @@ namespace crimson
 {
     void CopyComponent(const TypeInfo& type, Entity from, Entity to)
     {
-        const ComponentFacet& component = *ComponentOf(type);
-
-        if (component.Has(from))
-            component.Copy(from.GetRegistry(), from.GetRaw(), to.GetRegistry(), to.GetRaw());
+        to.GetEntities()->CopyComponent(type, *from.GetEntities(), from.GetRaw(), to.GetRaw());
     }
 
     void ApplyPreset(const TypeInfo& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets)
     {
-        const ComponentFacet& component = *ComponentOf(type);
+        entity.Emplace(type);
+        entity.Patch(type, [&](MutAnyPtr target) { preset.Apply(target, assets); });
+    }
 
-        component.Add(entity);
-        component.Patch(entity, [&](MutAnyPtr target)
-        {
-            preset.Apply(target, assets);
-            return true;
-        });
+    bool PatchIfChanged(Entity entity, const TypeInfo& component, const std::function<void(MutAnyPtr)>& edit)
+    {
+        const ConstAnyPtr current = entity.Find(component);
+        assert(current && component.Value && "Only a component the entity has, which can be copied and compared, is edited as a copy");
+
+        AnyValue copy = component.Value->Copy(current);
+        copy.Patch(edit);
+
+        if (component.Value->Equal(current, copy.View()))
+            return false;
+
+        entity.Patch(component, [&](MutAnyPtr target) { component.Value->Assign(target, copy.View()); });
+        return true;
     }
 
     const FieldInfo* FindSpawnField(const TypeRegistry& registry, const TypeInfo& asset)
@@ -49,7 +56,7 @@ namespace crimson
     {
         for (const TypeInfo& type : Components(registry))
         {
-            if (!ComponentOf(type)->Has(entity))
+            if (!entity.Has(type))
                 continue;
 
             for (const FieldInfo& field : type.Fields)
@@ -64,83 +71,84 @@ namespace crimson
         return nullptr;
     }
 
-    void LoadComponentAssets(AssetManager& assets, Entity entity)
+    void LoadReferences(AssetManager& assets, ConstAnyPtr component)
     {
+        const TypeInfo* type = component.Type();
+        if (!component || !type)
+            return;
+
         const DocumentContext context = assets.Context();
 
-        for (const TypeInfo& type : Components(assets.Types()))
+        for (const FieldInfo& field : type->Fields)
         {
-            const ConstAnyPtr component = ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw());
-            if (!component)
-                continue;
+            const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>();
 
-            for (const FieldInfo& field : type.Fields)
-            {
-                const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>();
-
-                if (facet && facet->ForEachReference)
-                    facet->ForEachReference(component, &context, [&assets](AssetID id) { assets.Load(id); });
-            }
+            if (facet && facet->ForEachReference)
+                facet->ForEachReference(component, &context, [&assets](AssetID id) { assets.Load(id); });
         }
     }
 
-    void AssignField(const FieldInfo& field, Entity entity, AssetManager& assets)
+    void LoadComponentAssets(AssetManager& assets, Entity entity)
+    {
+        for (const TypeInfo& type : Components(assets.Types()))
+            LoadReferences(assets, entity.Find(type));
+    }
+
+    void AssignField(const FieldInfo& field, MutAnyPtr component, AssetManager& assets)
     {
         const TypeInfo* type = field.Owner;
-        const ComponentFacet* component = type ? ComponentOf(*type) : nullptr;
-        if (!component || !component->Has(entity))
+        const ComponentFacet* facet = type ? ComponentOf(*type) : nullptr;
+        if (!facet || component.Type() != type)
             return;
 
         const size_t index = static_cast<size_t>(&field - type->Fields.data());
 
         // The hooks look at what the field refers to, and set fields that refer to more
-        LoadComponentAssets(assets, entity);
+        LoadReferences(assets, component);
 
-        component->Patch(entity, [&](MutAnyPtr target)
+        for (const AssignedHook& hook : facet->Assigned)
         {
-            for (const AssignedHook& hook : component->Assigned)
-            {
-                if (hook.Field == index)
-                    hook.Run(target, assets);
-            }
-
-            return true;
-        });
-
-        LoadComponentAssets(assets, entity);
-
-        if (component->Constrain)
-        {
-            component->Patch(entity, [&](MutAnyPtr target)
-            {
-                component->Constrain(target);
-                return true;
-            });
+            if (hook.Field == index)
+                hook.Run(component, assets);
         }
+
+        LoadReferences(assets, component);
+
+        if (facet->Constrain)
+            facet->Constrain(component);
+    }
+
+    void AssignField(const FieldInfo& field, Entity entity, AssetManager& assets)
+    {
+        const TypeInfo* type = field.Owner;
+        if (!type || !ComponentOf(*type) || !entity.Has(*type))
+            return;
+
+        PatchIfChanged(entity, *type, [&](MutAnyPtr component) { AssignField(field, component, assets); });
     }
 
     bool AssignAsset(const FieldInfo& field, Entity entity, AssetID asset, AssetManager& assets)
     {
         const TypeInfo* type = field.Owner;
-        const ComponentFacet* component = type ? ComponentOf(*type) : nullptr;
         const AssetDrop* drop = DropOf(field);
 
-        if (!component || !drop || !drop->Assign)
+        if (!type || !ComponentOf(*type) || !entity.Has(*type) || !drop || !drop->Assign)
             return false;
 
         assets.Load(asset);
 
+        // A drop that is refused, or sets what the field already holds, changes the copy not at all, so nothing is written
         bool assigned = false;
-        const bool has = component->Patch(entity, [&](MutAnyPtr target)
+
+        const bool written = PatchIfChanged(entity, *type, [&](MutAnyPtr component)
         {
-            assigned = drop->Assign(target, asset, assets);
-            return assigned;
+            if (drop->Assign(component, asset, assets))
+            {
+                assigned = true;
+                AssignField(field, component, assets);
+            }
         });
 
-        if (!has || !assigned)
-            return false;
-
-        AssignField(field, entity, assets);
-        return true;
+        return assigned && written;
     }
 }

@@ -26,18 +26,18 @@ namespace crimson::editor
         {
             m_assetInspector.Leave();
 
-            const ui::IdScope scope(entity.GetComponent<IdComponent>().Id.ToString());
+            const ui::IdScope scope(entity.Get<IdComponent>().Id.ToString());
 
             {
                 // What comes from an instance's scene is only changed by opening that scene
-                const ui::Disabled disabled(entity.HasComponent<InstancedComponent>());
+                const ui::Disabled disabled(entity.Has<InstancedComponent>());
 
                 DrawHeader(entity);
                 DrawComponents(entity);
                 DrawUnknownComponents(entity);
 
                 // An instance's own components wouldn't be saved
-                if (!entity.HasComponent<SceneInstanceComponent>())
+                if (!entity.Has<SceneInstanceComponent>())
                     DrawAddComponent(entity);
             }
 
@@ -59,17 +59,15 @@ namespace crimson::editor
 
         if (const TypeInfo* toggle = HeaderType(types, HeaderSlot::Toggle))
         {
-            const ComponentFacet& facet = *ComponentOf(*toggle);
-
             // The toggle is a tag that switches the entity off, so it is checked while the entity doesn't have it
-            bool active = !facet.Has(entity);
+            bool active = !entity.Has(*toggle);
 
             if (ui::Checkbox("##Toggle", active))
             {
                 if (active)
-                    facet.Remove(entity);
+                    entity.Remove(*toggle);
                 else
-                    facet.Add(entity);
+                    entity.Emplace(*toggle);
 
                 m_context.Session.MarkEdited();
             }
@@ -85,7 +83,7 @@ namespace crimson::editor
                 m_titleView = std::make_unique<InspectorView>(m_context, *title, entity);
             }
 
-            if (ComponentOf(*title)->Has(entity))
+            if (entity.Has(*title))
             {
                 m_titleView->DrawInHeader();
             }
@@ -126,7 +124,7 @@ namespace crimson::editor
 
     void InspectorPanel::DrawUnknownComponents(Entity entity)
     {
-        const auto* unknown = entity.TryGetComponent<UnknownComponents>();
+        const auto* unknown = entity.TryGet<UnknownComponents>();
         if (!unknown)
             return;
 
@@ -140,7 +138,7 @@ namespace crimson::editor
 
     void InspectorPanel::DrawSceneInstance(Entity entity)
     {
-        const auto* instance = entity.TryGetComponent<SceneInstanceComponent>();
+        const auto* instance = entity.TryGet<SceneInstanceComponent>();
         if (!instance)
             return;
 
@@ -186,14 +184,14 @@ namespace crimson::editor
                     continue;
 
                 // Between frames, as adding a component can move the others, which this frame's panels still point to
-                if (ui::MenuItem(type.Name, {}, !facet.Has(entity)))
+                if (ui::MenuItem(type.Name, {}, !entity.Has(type)))
                 {
-                    m_context.Deferred.emplace_back([this, &facet, entity]
+                    m_context.Deferred.emplace_back([this, &type, entity]
                     {
-                        if (!entity || facet.Has(entity))
+                        if (!entity || entity.Has(type))
                             return;
 
-                        facet.Add(entity);
+                        entity.Emplace(type);
                     });
                 }
             }

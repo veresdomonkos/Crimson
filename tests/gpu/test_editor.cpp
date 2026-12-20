@@ -36,6 +36,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "gpu/gpu_test.hpp"
+#include "scene_internal.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -433,19 +434,19 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     for (const LightType type : { LightType::Directional, LightType::Point, LightType::Spot })
     {
         const Entity light = scene.CreateEntity("Light");
-        light.AddComponent<LightComponent>().Type = type;
+        light.Emplace<LightComponent>(LightComponent{ .Type = type });
         entities.push_back(light);
     }
 
     for (const CameraProjection projection : { CameraProjection::Perspective, CameraProjection::Orthographic })
     {
         const Entity camera = scene.CreateEntity("Camera");
-        camera.AddComponent<CameraComponent>().Projection = projection;
+        camera.Emplace<CameraComponent>(CameraComponent{ .Projection = projection });
         entities.push_back(camera);
     }
 
     const Entity guard = scene.CreateEntity("Guard");
-    ComponentOf(*health)->Add(guard);
+    guard.Emplace(*health);
     entities.push_back(guard);
 
     // What the Create menu makes, with the mesh renderer's slots named after the mesh's
@@ -460,7 +461,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
 
     // An entity that is off, and one a runtime made, which has no name and shows as "Unnamed"
     const Entity off = scene.CreateEntity("Off");
-    off.AddComponent<InactiveComponent>();
+    off.Emplace<InactiveComponent>();
     entities.push_back(off);
 
     const Entity unnamed = scene.Entities().Create(EntityID::Generate(), Entity{});
@@ -468,7 +469,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     entities.push_back(unnamed);
 
     const Entity door = scene.CreateEntity("Door");
-    door.GetRegistry().emplace<UnknownComponents>(door.GetRaw(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
+    SceneInternal::Registry(*door.GetEntities()).emplace<UnknownComponents>(door.GetRaw(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
     entities.push_back(door);
 
     for (const entt::entity root : scene.GetRoots())
@@ -487,9 +488,9 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     RunFrames(App);
 
     REQUIRE(instance);
-    REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
+    REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
     entities.push_back(instance);
-    entities.push_back(scene.GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]));
+    entities.push_back(scene.GetEntity(instance.Get<RelationshipComponent>().Children[0]));
 
     for (const Entity entity : entities)
     {
@@ -498,7 +499,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
         RunFrames(App, 2);
     }
 
-    CHECK(ComponentOf(*health)->Has(guard));
+    CHECK(guard.Has(*health));
 }
 
 TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[editor]")
@@ -506,8 +507,8 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
     Scene& scene = Context().Session.GetScene();
 
     const Entity camera = scene.CreateEntity("Camera");
-    camera.AddComponent<CameraComponent>();
-    camera.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 2.0f, 6.0f);
+    camera.Emplace<CameraComponent>();
+    camera.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 6.0f); });
     Context().Session.SelectEntity(camera);
 
     auto& view = Session().GetSceneView();
@@ -516,7 +517,7 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
     RunFrames(App);
     CHECK(view.IsLookingThrough());
 
-    camera.GetComponent<CameraComponent>().Projection = CameraProjection::Orthographic;
+    camera.Patch<CameraComponent>([&](CameraComponent& c) { c.Projection = CameraProjection::Orthographic; });
     RunFrames(App);
     CHECK(view.IsLookingThrough());
 
@@ -545,7 +546,7 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Find(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Find(created.Get<MeshRendererComponent>().MeshAsset));
 
     Context().Deferred.emplace_back([&]
     {
@@ -554,7 +555,7 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Find(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Find(created.Get<MeshRendererComponent>().MeshAsset));
 }
 
 TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene drawing", "[editor]")

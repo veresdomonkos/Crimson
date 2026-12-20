@@ -421,7 +421,7 @@ TEST_CASE_METHOD(Fixture, "Clearing the history keeps unsaved edits", "[asset ed
 TEST_CASE_METHOD(SceneFixture, "Scene and material edits undo in the order they were made", "[asset edits]")
 {
     const Entity lamp = World.CreateEntity("Lamp");
-    const auto x = [&] { return lamp.GetComponent<TransformComponent>().Position.x; };
+    const auto x = [&] { return lamp.Get<TransformComponent>().Position.x; };
 
     const Material original = *Edits.Get(Id);
     const Material changed = MakeChanged();
@@ -429,7 +429,7 @@ TEST_CASE_METHOD(SceneFixture, "Scene and material edits undo in the order they 
     const auto move = [&](float to)
     {
         SceneUndo.Record(lamp);
-        lamp.GetComponent<TransformComponent>().Position = glm::vec3(to, 0.0f, 0.0f);
+        lamp.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(to, 0.0f, 0.0f); });
         REQUIRE(History.Commit());
     };
 

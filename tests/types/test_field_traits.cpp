@@ -498,30 +498,27 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a componen
 
     SceneEntities entities;
     const Entity entity = entities.Create("Entity", EntityID::Generate(), Entity{});
-    const ComponentFacet& facet = *ComponentOf(*follower);
-    facet.Add(entity);
+    entity.Emplace(*follower);
 
     const EntityID before = EntityID::Generate();
     const EntityID after = EntityID::Generate();
 
-    facet.Patch(entity, [&](MutAnyPtr component)
+    entity.Patch(*follower, [&](MutAnyPtr component)
     {
         // Pointers to it say the script's type, which isn't RuntimeComponent's
         CHECK(component.Type() == follower);
 
         static_cast<RuntimeComponent*>(detail::ErasedAccess::Data(component, *follower))->Values[1] = before;
-        return true;
     });
 
     bool changed = false;
-    facet.Patch(entity, [&](MutAnyPtr component)
+    entity.Patch(*follower, [&](MutAnyPtr component)
     {
         changed = Retarget(follower->Fields, component, Assets.Types(), [&](EntityID) { return after; });
-        return changed;
     });
 
     CHECK(changed);
-    CHECK(std::get<EntityID>(static_cast<const RuntimeComponent*>(detail::ErasedAccess::Data(facet.Find(entities.GetRegistry(), entity.GetRaw()), *follower))->Values[1]) == after);
+    CHECK(std::get<EntityID>(static_cast<const RuntimeComponent*>(detail::ErasedAccess::Data(entity.Find(*follower), *follower))->Values[1]) == after);
 }
 
 TEST_CASE_METHOD(Fixture, "Every field compares by its member, and only asset fields can be dropped on", "[field traits]")

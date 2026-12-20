@@ -31,7 +31,7 @@ namespace crimson
 
         Entity ParentOf(Scene& scene, Entity entity)
         {
-            const entt::entity parent = entity.GetComponent<RelationshipComponent>().Parent;
+            const entt::entity parent = entity.Get<RelationshipComponent>().Parent;
             return parent == entt::null ? Entity{} : scene.GetEntity(parent);
         }
 
@@ -47,8 +47,8 @@ namespace crimson
 
                 bool covered = false;
 
-                for (entt::entity ancestor = entity.GetComponent<RelationshipComponent>().Parent; ancestor != entt::null && !covered;
-                    ancestor = entity.GetRegistry().get<RelationshipComponent>(ancestor).Parent)
+                for (entt::entity ancestor = entity.Get<RelationshipComponent>().Parent; ancestor != entt::null && !covered;
+                    ancestor = entity.GetEntities()->Get<RelationshipComponent>(ancestor).Parent)
                 {
                     covered = std::ranges::any_of(entities, [&](Entity other) { return other.GetRaw() == ancestor && other.GetEntities() == entity.GetEntities(); });
                 }
@@ -64,7 +64,7 @@ namespace crimson
         {
             LoadComponentAssets(assets, entity);
 
-            const std::vector<entt::entity> children = entity.GetComponent<RelationshipComponent>().Children;
+            const std::vector<entt::entity> children = entity.Get<RelationshipComponent>().Children;
 
             for (const entt::entity child : children)
                 LoadAssetsUnder(assets, entity.GetEntities()->GetEntity(child));
@@ -90,7 +90,7 @@ namespace crimson
 
             if (owner)
             {
-                for (const auto [handle, instance] : staging.GetRegistry().view<const SceneInstanceComponent>().each())
+                for (const auto [handle, instance] : staging.View<SceneInstanceComponent>().each())
                 {
                     if (instance.Scene && SceneUses(instance.Scene, owner, assets))
                     {
@@ -191,7 +191,7 @@ namespace crimson
             for (const Entity root : CollectRoots(entities))
             {
                 const Entity copy = CopyEntity(root, staging, Entity{}, assets.Types(), true);
-                copy.GetComponent<TransformComponent>().SetFromMatrix(scene.ComputeWorldMatrix(root));
+                copy.Patch<TransformComponent>([&](TransformComponent& transform) { transform.SetFromMatrix(scene.ComputeWorldMatrix(root)); });
             }
 
             nlohmann::ordered_json file;
@@ -231,7 +231,7 @@ namespace crimson
 
             for (const entt::entity root : staging.GetRoots())
             {
-                worlds.push_back(staging.GetRegistry().get<TransformComponent>(root).GetLocalMatrix());
+                worlds.push_back(staging.Get<TransformComponent>(root).GetLocalMatrix());
                 slots.push_back({ .Parent = parent, .Index = index + slots.size() });
             }
 
@@ -239,8 +239,7 @@ namespace crimson
             const glm::mat4 toLocal = glm::inverse(scene.ComputeWorldMatrix(parent));
 
             for (size_t root = 0; root < created.size(); ++root)
-                created[root].GetComponent<TransformComponent>().SetFromMatrix(toLocal * worlds[root]);
-
+                created[root].Patch<TransformComponent>([&](TransformComponent& transform) { transform.SetFromMatrix(toLocal * worlds[root]); });
             return created;
         }
     }
@@ -249,7 +248,7 @@ namespace crimson
     {
         std::string Write(const TypeInfo& type, Entity entity, const DocumentContext& context)
         {
-            const ConstAnyPtr component = ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw());
+            const ConstAnyPtr component = entity.Find(type);
             if (!component)
                 return {};
 
@@ -279,17 +278,17 @@ namespace crimson
             const Entity staged = holder.Create("", EntityID{}, Entity{});
             const ComponentFacet& facet = *ComponentOf(*type);
 
-            if (!facet.Has(staged))
-                facet.Add(staged);
+            if (!staged.Has(*type))
+                staged.Emplace(*type);
 
             const DocumentContext context = assets.Context();
             bool read = false;
 
-            facet.Patch(staged, [&](MutAnyPtr component)
+            staged.Patch(*type, [&](MutAnyPtr component)
             {
                 read = documents::ReadFields(type->Fields, values, component, context, "the clipboard");
                 if (!read)
-                    return false;
+                    return;
 
                 if (facet.Constrain)
                     facet.Constrain(component);
@@ -300,14 +299,17 @@ namespace crimson
                     if (const EntityFieldFacet* retarget = field.Facets.Find<EntityFieldFacet>(); retarget && retarget->RetargetEntities)
                         retarget->RetargetEntities(component, assets.Types(), [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
                 }
-
-                return true;
             });
 
             if (!read)
                 return false;
 
-            facet.Copy(holder.GetRegistry(), staged.GetRaw(), entity.GetRegistry(), entity.GetRaw());
+            // The same values are no write, as for any edit
+            const ConstAnyPtr current = entity.Find(*type);
+
+            if (!current || !type->Value->Equal(current, staged.Find(*type)))
+                entity.GetEntities()->CopyComponent(*type, holder, staged.GetRaw(), entity.GetRaw());
+
             LoadComponentAssets(assets, entity);
             return true;
         }

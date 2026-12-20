@@ -61,7 +61,9 @@ namespace crimson
         Title   // a component whose fields are drawn without labels and fill the rest of the row
     };
 
-    // What only a component has: how an entity gets, adds and removes one, and how two are compared and copied
+    // What only a component has: how a registry gets, adds and removes one, and how two are compared and copied. These are the
+    // raw primitives on registries. Scene code writes through SceneEntities and Entity, which call them and are what can tell
+    // an observer, and the editor can't reach a registry to skip that.
     struct ComponentFacet
     {
         // Through the editor's Add Component and Remove Component, which the components every entity has, like the transform,
@@ -70,17 +72,17 @@ namespace crimson
 
         HeaderSlot Header = HeaderSlot::None;
 
-        std::function<bool(Entity)> Has;
-        std::function<void(Entity)> Add; // with its fields' defaults
-        std::function<void(Entity)> Remove;
+        std::function<bool(const entt::registry& registry, entt::entity entity)> Has;
+        std::function<void(entt::registry& registry, entt::entity entity)> Add; // with its fields' defaults
+        std::function<void(entt::registry& registry, entt::entity entity)> Remove;
 
         // The entity's component, which is empty if it doesn't have it. It works on registries that can't be changed, like a
         // scene being written.
         std::function<ConstAnyPtr(const entt::registry& registry, entt::entity entity)> Find;
 
-        // Changes the entity's component through the callback, which says whether it did, for the registry to announce it
-        // then. Returns whether the entity has it.
-        std::function<bool(Entity entity, const std::function<bool(MutAnyPtr component)>& change)> Patch;
+        // Changes the entity's component, which it has to have, through the callback, and announces it on the registry, which
+        // it does every time
+        std::function<void(entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr component)>& change)> Patch;
 
         // Copies the component the first entity has onto the second, which gets it or has its own replaced. Nothing if the
         // first doesn't have it.
@@ -160,9 +162,9 @@ namespace crimson
             facet = ComponentFacet{};
             const TypeInfo* self = &type;
 
-            facet.Has = [](Entity entity) { return entity.HasComponent<T>(); };
-            facet.Add = [](Entity entity) { entity.AddComponent<T>(); };
-            facet.Remove = [](Entity entity) { entity.RemoveComponent<T>(); };
+            facet.Has = [](const entt::registry& registry, entt::entity entity) { return registry.all_of<T>(entity); };
+            facet.Add = [](entt::registry& registry, entt::entity entity) { registry.emplace<T>(entity); };
+            facet.Remove = [](entt::registry& registry, entt::entity entity) { registry.remove<T>(entity); };
 
             const auto find = [](const entt::registry& registry, entt::entity entity) -> ConstAnyPtr
             {
@@ -180,30 +182,18 @@ namespace crimson
 
             facet.Find = find;
 
-            facet.Patch = [](Entity entity, const std::function<bool(MutAnyPtr)>& change)
+            facet.Patch = [](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
             {
                 if constexpr (std::is_empty_v<T>)
                 {
                     // Nothing in a tag can change, but a caller that doesn't know it is one gets the same call
-                    if (!entity.HasComponent<T>())
-                        return false;
-
                     T tag;
-                    if (change(MutAnyPtr(&tag)))
-                        entity.GetRegistry().patch<T>(entity.GetRaw());
-
-                    return true;
+                    change(MutAnyPtr(&tag));
+                    registry.patch<T>(entity);
                 }
                 else
                 {
-                    T* component = entity.TryGetComponent<T>();
-                    if (!component)
-                        return false;
-
-                    if (change(MutAnyPtr(component)))
-                        entity.GetRegistry().patch<T>(entity.GetRaw());
-
-                    return true;
+                    registry.patch<T>(entity, [&](T& component) { change(MutAnyPtr(&component)); });
                 }
             };
 

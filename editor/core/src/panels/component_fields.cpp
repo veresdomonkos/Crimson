@@ -16,13 +16,13 @@ namespace crimson::editor
     static void CollectEntities(Scene& scene, entt::entity handle, const std::function<bool(Entity)>& accepts, std::vector<Entity>& entities)
     {
         const Entity entity = scene.GetEntity(handle);
-        if (entity.HasComponent<InstancedComponent>())
+        if (entity.Has<InstancedComponent>())
             return;
 
         if (accepts(entity))
             entities.push_back(entity);
 
-        for (const entt::entity child : entity.GetComponent<RelationshipComponent>().Children)
+        for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
             CollectEntities(scene, child, accepts, entities);
     }
 
@@ -74,7 +74,7 @@ namespace crimson::editor
 
         for (const Entity entity : entities)
         {
-            const EntityID entityId = entity.GetComponent<IdComponent>().Id;
+            const EntityID entityId = entity.Get<IdComponent>().Id;
 
             const ui::IdScope scope(entityId.ToString());
             if (ui::Selectable(nameOf(entity), entityId == id))

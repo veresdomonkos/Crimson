@@ -523,16 +523,18 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
     {
         Scene scene;
         const Entity parent = scene.CreateEntity("Parent");
-        parent.GetComponent<TransformComponent>().Position = glm::vec3(1.5f, -2.25f, 3.1f);
+        parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.5f, -2.25f, 3.1f); });
         scene.CreateEntity("Child", parent);
 
         const Entity mesh = scene.CreateEntity("Mesh");
-        auto& renderer = mesh.AddComponent<MeshRendererComponent>();
-        renderer.MeshAsset = database.Find<Mesh>("thing.obj");
-        renderer.MaterialAssets = { database.Find<Material>("thing.mat") };
+        mesh.Emplace<MeshRendererComponent>();
+        mesh.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        {
+            renderer.MeshAsset = database.Find<Mesh>("thing.obj");
+            renderer.MaterialAssets = { database.Find<Material>("thing.mat") };
+        });
 
-        scene.Settings = { .Ambient = Color{ glm::vec3(0.2f) }, .PostProcessing = { .Exposure = 1.5f, .Mapper = ToneMapper::None } };
-
+        scene.PatchSettings([&](SceneSettings& settings) { settings = SceneSettings{ .Ambient = Color{ glm::vec3(0.2f) }, .PostProcessing = { .Exposure = 1.5f, .Mapper = ToneMapper::None } }; });
         const std::string text = assets.WriteAsset<Scene>(scene);
         CHECK(text.find("\"position\": [1.5, -2.25, 3.1]") != std::string::npos);
 
@@ -571,7 +573,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
 
         const auto scene = ReadJson<Scene>(assets, nlohmann::ordered_json::object(), "test");
         REQUIRE(scene);
-        CHECK(scene->Settings == SceneSettings{});
+        CHECK(scene->GetSettings() == SceneSettings{});
         CHECK(scene->GetRoots().empty());
     }
 
@@ -630,8 +632,8 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
         REQUIRE(one->GetRoots().size() == 1);
         REQUIRE(two->GetRoots().size() == 1);
 
-        const auto idOf = [](const Scene& scene) { return scene.GetRegistry().get<IdComponent>(scene.GetRoots()[0]).Id; };
-        const auto nameOf = [](const Scene& scene) { return scene.GetRegistry().get<NameComponent>(scene.GetRoots()[0]).Name; };
+        const auto idOf = [](const Scene& scene) { return scene.Entities().Get<IdComponent>(scene.GetRoots()[0]).Id; };
+        const auto nameOf = [](const Scene& scene) { return scene.Entities().Get<NameComponent>(scene.GetRoots()[0]).Name; };
 
         CHECK(idOf(*one));
         CHECK(idOf(*two));

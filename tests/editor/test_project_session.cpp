@@ -85,7 +85,7 @@ namespace
 
     bool HasEntityNamed(Scene& scene, std::string_view name)
     {
-        for (auto [handle, entityName] : scene.GetRegistry().view<NameComponent>().each())
+        for (auto [handle, entityName] : scene.View<NameComponent>().each())
         {
             if (entityName.Name == name)
                 return true;
@@ -96,13 +96,13 @@ namespace
 
     EntityID IdOf(Entity entity)
     {
-        return entity.GetComponent<IdComponent>().Id;
+        return entity.Get<IdComponent>().Id;
     }
 
     // The name of the scene's last root
     std::string LastRootName(const Scene& scene)
     {
-        return scene.GetRegistry().get<NameComponent>(scene.GetRoots().back()).Name;
+        return scene.Entities().Get<NameComponent>(scene.GetRoots().back()).Name;
     }
 
     // Apart from the fixture, so the files are there before the asset manager looks
@@ -312,12 +312,12 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
     SECTION("The main camera is part of the scene")
     {
         const Entity camera = AddEntity("Camera");
-        camera.AddComponent<CameraComponent>();
+        camera.Emplace<CameraComponent>();
         REQUIRE(Session().SaveAll());
         REQUIRE_FALSE(Session().IsSceneChanged());
 
         Session().GetSceneEdits().RecordSettings();
-        Session().GetSettings().MainCamera = IdOf(camera);
+        Session().GetScene().PatchSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
         Session().MarkEdited();
         Session().Update(0.0f);
         CHECK(Session().IsSceneChanged());
@@ -326,7 +326,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         CHECK_FALSE(Session().IsSceneChanged());
 
         // What a reopened scene is made from
-        CHECK(Assets().SavedAsset(id).Settings.MainCamera == IdOf(camera));
+        CHECK(Assets().SavedAsset(id).GetSettings().MainCamera == IdOf(camera));
     }
 
     SECTION("A step ends on the timer, which is when what was recorded shows as a change")
@@ -351,7 +351,7 @@ TEST_CASE_METHOD(Fixture, "A new order of the entities is saved, and comes back 
         std::vector<std::string> order;
 
         for (const entt::entity root : World().GetRoots())
-            order.push_back(World().GetRegistry().get<NameComponent>(root).Name);
+            order.push_back(World().Entities().Get<NameComponent>(root).Name);
 
         return order;
     };
@@ -441,7 +441,7 @@ TEST_CASE_METHOD(Fixture, "Opening another scene asks first, and replaces the on
     CHECK(Session().GetSceneAsset() == other);
     CHECK_FALSE(Session().GetSelected());
     REQUIRE(World().GetRoots().size() == 1);
-    CHECK(Root(0).GetComponent<NameComponent>().Name == "Sun");
+    CHECK(Root(0).Get<NameComponent>().Name == "Sun");
     CHECK_FALSE(Session().GetHistory().CanUndo());
     CHECK_FALSE(Session().GetHistory().CanRedo());
     CHECK(LastRootName(Assets().SavedAsset(main)) == "Sun");
@@ -515,7 +515,7 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
         // Changed over a few updates, as a drag would
         for (int update = 0; update < 3; ++update)
         {
-            selected.GetComponent<TransformComponent>().Position.x += 1.0f;
+            selected.Patch<TransformComponent>([&](TransformComponent& c) { c.Position.x += 1.0f; });
             Session().Update(0.0f);
         }
 
@@ -526,7 +526,7 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
         // The same entity, as only it was put back
         CHECK(Session().GetSelected() == selected);
-        CHECK(selected.GetComponent<TransformComponent>().Position.x == 0.0f);
+        CHECK(selected.Get<TransformComponent>().Position.x == 0.0f);
         CHECK_FALSE(Session().GetHistory().CanUndo());
     }
 
@@ -564,7 +564,7 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
         Session().Update(0.0f);
 
         Editing = true;
-        selected.GetComponent<TransformComponent>().Position.x = 5.0f;
+        selected.Patch<TransformComponent>([&](TransformComponent& c) { c.Position.x = 5.0f; });
         Session().Update(0.0f);
         CHECK_FALSE(Session().GetHistory().CanUndo());
 
@@ -577,7 +577,7 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
         CHECK(Session().GetHistory().CanUndo());
 
         Session().Undo();
-        CHECK(selected.GetComponent<TransformComponent>().Position.x == 0.0f);
+        CHECK(selected.Get<TransformComponent>().Position.x == 0.0f);
     }
 
     SECTION("Opening another scene forgets the steps")
@@ -601,7 +601,7 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
     SECTION("Undoing a settings change puts the settings back")
     {
         Session().GetSceneEdits().RecordSettings();
-        Session().GetSettings().PostProcessing.Exposure = 2.0f;
+        Session().GetScene().PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 2.0f; });
         Session().MarkEdited();
         Session().Update(0.0f);
 
@@ -656,7 +656,7 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
     Session().Update(0.0f);
 
     Session().GetSceneEdits().Record(entity);
-    entity.GetComponent<TransformComponent>().Position.x += 1.0f;
+    entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position.x += 1.0f; });
     REQUIRE(Session().GetHistory().Commit());
     Session().Undo();
     Session().Redo();
@@ -799,9 +799,9 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
 
         const Entity instance = CreateSceneInstance(source, World(), {}, Assets().Types(), Assets(), Session().GetSceneAsset());
         REQUIRE(instance);
-        REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
+        REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
 
-        const Entity child = World().GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]);
+        const Entity child = World().GetEntity(instance.Get<RelationshipComponent>().Children[0]);
 
         REQUIRE(Assets().Delete(source));
         const std::array<AssetID, 1> removed = { source };
@@ -809,7 +809,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
 
         CHECK(instance);
         CHECK_FALSE(child);
-        CHECK(Assets().Database().IsMissing(instance.GetComponent<SceneInstanceComponent>().Scene));
+        CHECK(Assets().Database().IsMissing(instance.Get<SceneInstanceComponent>().Scene));
     }
 }
 
@@ -934,8 +934,8 @@ TEST_CASE_METHOD(Fixture, "A scene file without ids keeps the ids it is given", 
     SECTION("The main camera survives saving and opening again")
     {
         const Entity camera = AddEntity("Camera");
-        camera.AddComponent<CameraComponent>();
-        Session().GetSettings().MainCamera = IdOf(camera);
+        camera.Emplace<CameraComponent>();
+        Session().GetScene().PatchSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
         Session().MarkEdited();
         Session().Update(0.0f);
         REQUIRE(Session().SaveAll());
@@ -947,7 +947,7 @@ TEST_CASE_METHOD(Fixture, "A scene file without ids keeps the ids it is given", 
 
         bool found = false;
 
-        for (auto [handle, name, identity] : World().GetRegistry().view<NameComponent, IdComponent>().each())
+        for (auto [handle, name, identity] : World().View<NameComponent, IdComponent>().each())
         {
             if (name.Name == "Camera")
             {
@@ -1237,8 +1237,8 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
 
         REQUIRE(World().GetRoots().size() == 1);
         const Entity instance = Root(0);
-        REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
-        CHECK(World().GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]).HasComponent<InstancedComponent>());
+        REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
+        CHECK(World().GetEntity(instance.Get<RelationshipComponent>().Children[0]).Has<InstancedComponent>());
     }
 
     SECTION("It shows its source as it is now when opened again")
@@ -1256,8 +1256,8 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
         Session().Update(0.0f);
 
         const Entity instance = Root(0);
-        REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
-        CHECK(World().GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]).GetComponent<NameComponent>().Name == "Changed");
+        REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
+        CHECK(World().GetEntity(instance.Get<RelationshipComponent>().Children[0]).Get<NameComponent>().Name == "Changed");
     }
 }
 
@@ -1309,8 +1309,8 @@ TEST_CASE_METHOD(Fixture, "The open scene changed on disk shows the file, with a
 
     REQUIRE(World().GetRoots().size() == 2);
     const Entity instance = Root(1);
-    REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
-    CHECK(World().GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]).HasComponent<InstancedComponent>());
+    REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
+    CHECK(World().GetEntity(instance.Get<RelationshipComponent>().Children[0]).Has<InstancedComponent>());
 }
 
 namespace
@@ -1338,7 +1338,7 @@ namespace
 
         Entity Crate() { return World().FindEntity(CrateId); }
 
-        AssetID UsedMaterial() { return Crate().GetComponent<MeshRendererComponent>().MaterialAssets.at(0); }
+        AssetID UsedMaterial() { return Crate().Get<MeshRendererComponent>().MaterialAssets.at(0); }
     };
 }
 
@@ -1351,7 +1351,7 @@ TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses leaves the sc
     // A step that holds the entity as it was, with the material the model makes
     Session().SelectEntity(Crate());
     Session().Update(0.0f);
-    Crate().GetComponent<TransformComponent>().Position.x += 1.0f;
+    Crate().Patch<TransformComponent>([&](TransformComponent& c) { c.Position.x += 1.0f; });
     Session().MarkEdited();
     Session().Update(0.0f);
     REQUIRE(Session().GetHistory().CanUndo());
@@ -1368,7 +1368,7 @@ TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses leaves the sc
     {
         Session().Undo();
 
-        CHECK(Crate().GetComponent<TransformComponent>().Position.x == 0.0f);
+        CHECK(Crate().Get<TransformComponent>().Position.x == 0.0f);
         CHECK(UsedMaterial() == Plain);
         CHECK(Assets().Database().GetInfo(UsedMaterial()));
 
@@ -1377,7 +1377,7 @@ TEST_CASE_METHOD(ModelScene, "Extracting a material the scene uses leaves the sc
 
         Session().Redo();
 
-        CHECK(Crate().GetComponent<TransformComponent>().Position.x == 1.0f);
+        CHECK(Crate().Get<TransformComponent>().Position.x == 1.0f);
         CHECK(UsedMaterial() == Plain);
     }
 }
@@ -1429,7 +1429,7 @@ TEST_CASE_METHOD(ModelScene, "What an instance shows stays the sub-asset once it
     {
         std::vector<AssetID> materials;
 
-        for (const auto [handle, renderer] : World().GetRegistry().view<const MeshRendererComponent, const InstancedComponent>().each())
+        for (const auto [handle, renderer] : World().View<MeshRendererComponent, InstancedComponent>().each())
         {
             for (const MaterialID material : renderer.MaterialAssets)
                 materials.push_back(material);

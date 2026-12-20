@@ -38,7 +38,7 @@ namespace crimson::editor
     // What kind of entity it is, at a glance
     static const char* EntityIcon(Entity entity, const TypeRegistry& types)
     {
-        if (entity.HasComponent<SceneInstanceComponent>())
+        if (entity.Has<SceneInstanceComponent>())
             return ui::icons::kSceneInstance;
 
         // The first component with an icon, in the order they were registered, which puts a light before a mesh
@@ -47,7 +47,7 @@ namespace crimson::editor
             if (type.InlineInFile)
                 continue;
 
-            if (const ConstAnyPtr component = ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw()))
+            if (const ConstAnyPtr component = entity.Find(type))
             {
                 if (const char* icon = TypeIcon(type, component))
                     return icon;
@@ -101,7 +101,7 @@ namespace crimson::editor
     bool HierarchyPanel::IsSelectionEditable() const
     {
         const Entity selected = m_context.Session.GetSelected();
-        return selected && !selected.HasComponent<InstancedComponent>();
+        return selected && !selected.Has<InstancedComponent>();
     }
 
     void HierarchyPanel::Draw()
@@ -166,7 +166,7 @@ namespace crimson::editor
         }
 
         // The entity may have gone while its name was being edited
-        if (m_renaming != entt::null && !scene.GetRegistry().valid(m_renaming))
+        if (m_renaming != entt::null && !scene.Entities().Valid(m_renaming))
             m_renaming = entt::null;
 
         // They are edits made at once, so they are steps of their own right away
@@ -234,7 +234,7 @@ namespace crimson::editor
         bool shown = m_filter.Matches(DisplayName(entity));
 
         // Every child, not only up to the first match, as each one can be shown on its own
-        for (const entt::entity child : entity.GetComponent<RelationshipComponent>().Children)
+        for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
             shown = CollectMatches(child) || shown;
 
         if (shown)
@@ -253,12 +253,12 @@ namespace crimson::editor
         Scene& scene = m_context.Session.GetScene();
         const Entity entity = scene.GetEntity(handle);
 
-        const auto& relationship = entity.GetComponent<RelationshipComponent>();
+        const auto& relationship = entity.Get<RelationshipComponent>();
         const std::string name(DisplayName(entity));
 
         // What comes from an instance's scene can only be looked at
-        const bool readOnly = entity.HasComponent<InstancedComponent>();
-        const bool isInstance = entity.HasComponent<SceneInstanceComponent>();
+        const bool readOnly = entity.Has<InstancedComponent>();
+        const bool isInstance = entity.Has<SceneInstanceComponent>();
 
         const ui::IdScope scope(static_cast<int>(entt::to_integral(handle)));
         const bool renaming = handle == m_renaming;
@@ -272,7 +272,7 @@ namespace crimson::editor
             .Leaf = relationship.Children.empty(),
             .DefaultOpen = true,
             .ForceOpen = searching,
-            .Muted = readOnly || !entity.GetComponent<TransformComponent>().ActiveInHierarchy || !entity.HasComponent<NameComponent>()
+            .Muted = readOnly || !entity.Get<TransformComponent>().ActiveInHierarchy || !entity.Has<NameComponent>()
         });
 
         if (row.Clicked())
@@ -376,11 +376,16 @@ namespace crimson::editor
             {
                 m_context.Session.GetSceneEdits().Record(entity);
 
-                // An entity without a name gets one
-                if (NameComponent* component = entity.TryGetComponent<NameComponent>())
-                    component->Name = name;
+                // An entity without a name gets one, and the same name is no edit
+                if (const NameComponent* component = entity.TryGet<NameComponent>())
+                {
+                    if (component->Name != name)
+                        entity.Patch<NameComponent>([&](NameComponent& current) { current.Name = name; });
+                }
                 else
-                    entity.AddComponent<NameComponent>(name);
+                {
+                    entity.Emplace<NameComponent>(name);
+                }
             });
     }
 

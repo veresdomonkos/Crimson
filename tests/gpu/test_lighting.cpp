@@ -86,13 +86,14 @@ namespace
         {
             const Entity entity = World.CreateEntity(mesh);
 
-            auto& transform = entity.GetComponent<TransformComponent>();
-            transform.Position = position;
-            transform.Scale = scale;
+            entity.Patch<TransformComponent>([&](TransformComponent& transform)
+            {
+                transform.Position = position;
+                transform.Scale = scale;
+            });
 
-            auto& renderer = entity.AddComponent<MeshRendererComponent>();
-            renderer.MeshAsset = Assets->Database().Find<Mesh>(mesh);
-            renderer.MaterialAssets = { Assets->Database().Find<Material>("white.mat") };
+            const MeshRendererComponent renderer{ .MeshAsset = Assets->Database().Find<Mesh>(mesh), .MaterialAssets = { Assets->Database().Find<Material>("white.mat") } };
+            entity.Emplace<MeshRendererComponent>(renderer);
             REQUIRE(Assets->Find(renderer.MeshAsset));
 
             return entity;
@@ -101,11 +102,13 @@ namespace
         Entity AddLight(const LightComponent& light, const glm::vec3& position, const glm::vec3& direction)
         {
             const Entity entity = World.CreateEntity("Light");
-            entity.AddComponent<LightComponent>(light);
+            entity.Emplace<LightComponent>(light);
 
-            auto& transform = entity.GetComponent<TransformComponent>();
-            transform.Position = position;
-            transform.RotationDegrees = glm::degrees(glm::eulerAngles(glm::quatLookAt(glm::normalize(direction), glm::vec3(0.0f, 1.0f, 0.1f))));
+            entity.Patch<TransformComponent>([&](TransformComponent& transform)
+            {
+                transform.Position = position;
+                transform.RotationDegrees = glm::degrees(glm::eulerAngles(glm::quatLookAt(glm::normalize(direction), glm::vec3(0.0f, 1.0f, 0.1f))));
+            });
 
             return entity;
         }
@@ -150,7 +153,7 @@ TEST_CASE_METHOD(Fixture, "The camera sees a mesh's front but not its back", "[l
 
     SECTION("From behind")
     {
-        wall.GetComponent<TransformComponent>().RotationDegrees = glm::vec3(0.0f, 180.0f, 0.0f);
+        wall.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 180.0f, 0.0f); });
         CHECK(IsNear(PixelAt(Render(), glm::vec3(0.0f)), kClearPixel));
     }
 }
@@ -207,7 +210,7 @@ TEST_CASE_METHOD(Fixture, "A surface is lit by what faces it", "[lighting]")
     SECTION("An inactive light does nothing")
     {
         const Entity light = AddLight({ .Type = LightType::Directional }, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
-        light.AddComponent<InactiveComponent>();
+        light.Emplace<InactiveComponent>();
         CHECK(IsNear(PixelAt(Render(), glm::vec3(0.0f)), glm::ivec3(0, 0, 0)));
     }
 }
@@ -312,7 +315,7 @@ TEST_CASE_METHOD(ShadowFixture, "A mesh casts a shadow from a directional light"
 
     SECTION("A mesh that doesn't cast shadows leaves none")
     {
-        Roof.GetComponent<MeshRendererComponent>().CastsShadows = false;
+        Roof.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.CastsShadows = false; });
 
         const Image image = Render();
         const float shadow = LinearBrightness(PixelAt(image, kInShadow));
@@ -484,9 +487,8 @@ namespace
             Assets->Refresh();
             LoadAll(*Assets);
             const Entity entity = World.CreateEntity(name);
-            auto& renderer = entity.AddComponent<MeshRendererComponent>();
-            renderer.MeshAsset = Assets->Database().Find<Mesh>(mesh);
-            renderer.MaterialAssets = { Assets->Database().Find<Material>(name) };
+            const MeshRendererComponent renderer{ .MeshAsset = Assets->Database().Find<Mesh>(mesh), .MaterialAssets = { Assets->Database().Find<Material>(name) } };
+            entity.Emplace<MeshRendererComponent>(renderer);
             REQUIRE(Assets->Find(renderer.MeshAsset));
 
             return entity;
@@ -579,7 +581,7 @@ TEST_CASE_METHOD(MaterialFixture, "Light falls off with the square of the distan
     const Entity light = AddLight({ .Type = LightType::Point, .Intensity = 2.0f, .Range = 1000.0f }, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, -1.0f));
     const float nearLight = RenderCenter();
 
-    light.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 0.0f, 2.0f);
+    light.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 0.0f, 2.0f); });
     const float farLight = RenderCenter();
 
     CAPTURE(nearLight, farLight);
@@ -645,8 +647,10 @@ TEST_CASE_METHOD(MaterialFixture, "A normal map bends the light the same way on 
         Project.Write("nouv.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 1 }, "textures": { "NormalMap": "lean.bmp" } })");
         Assets->Refresh();
         LoadAll(*Assets);
-        auto& renderer = AddMesh("wall.obj").GetComponent<MeshRendererComponent>();
-        renderer.MaterialAssets = { Assets->Database().Find<Material>("nouv.mat") };
+        AddMesh("wall.obj").Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        {
+            renderer.MaterialAssets = { Assets->Database().Find<Material>("nouv.mat") };
+        });
 
         const float right = render(kFromRight);
         const float left = render(kFromLeft);
@@ -778,8 +782,10 @@ static std::string CutNothing(std::string_view shader)
 
 static void UseMaterial(Entity entity, ProjectAssets& assets, std::string_view path)
 {
-    auto& renderer = entity.GetComponent<MeshRendererComponent>();
-    renderer.MaterialAssets = { assets.Database().Find<Material>(path) };
+    entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+    {
+        renderer.MaterialAssets = { assets.Database().Find<Material>(path) };
+    });
 }
 
 TEST_CASE_METHOD(Fixture, "What a cutout material cuts away isn't drawn", "[lighting]")

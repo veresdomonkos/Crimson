@@ -18,7 +18,7 @@ namespace crimson::editor
     {
         std::vector<EntityID> ids;
 
-        for (const auto [handle, identity] : state.Snapshot.GetRegistry().view<IdComponent>().each())
+        for (const auto [handle, identity] : state.Snapshot.View<IdComponent>().each())
             ids.push_back(identity.Id);
 
         return ids;
@@ -43,12 +43,12 @@ namespace crimson::editor
 
     EntityState SceneEdits::Capture(Entity entity, bool withChildren)
     {
-        const entt::entity parent = entity.GetComponent<RelationshipComponent>().Parent;
+        const entt::entity parent = entity.Get<RelationshipComponent>().Parent;
 
         EntityState state;
         CopyEntity(entity, state.Snapshot, {}, m_assets.Types(), withChildren);
 
-        state.Parent = parent != entt::null ? m_scene->GetEntity(parent).GetComponent<IdComponent>().Id : EntityID{};
+        state.Parent = parent != entt::null ? m_scene->GetEntity(parent).Get<IdComponent>().Id : EntityID{};
         state.Index = m_scene->GetSiblingIndex(entity);
         return state;
     }
@@ -61,32 +61,32 @@ namespace crimson::editor
 
     void SceneEdits::Record(Entity entity)
     {
-        if (!entity || entity.HasComponent<InstancedComponent>())
+        if (!entity || entity.Has<InstancedComponent>())
             return;
 
-        const EntityID id = entity.GetComponent<IdComponent>().Id;
+        const EntityID id = entity.Get<IdComponent>().Id;
         if (!FindPending(id))
             m_pending.push_back({ id, Capture(entity, false) });
     }
 
     void SceneEdits::RecordCreated(Entity entity)
     {
-        if (!entity || entity.HasComponent<InstancedComponent>())
+        if (!entity || entity.Has<InstancedComponent>())
             return;
 
-        const EntityID id = entity.GetComponent<IdComponent>().Id;
+        const EntityID id = entity.Get<IdComponent>().Id;
         if (!FindPending(id))
             m_pending.push_back({ id, std::nullopt });
     }
 
     void SceneEdits::RecordDestroy(Entity entity)
     {
-        if (!entity || entity.HasComponent<InstancedComponent>())
+        if (!entity || entity.Has<InstancedComponent>())
             return;
 
         // What is under it comes back with it, so it isn't recorded on its own as well
         EntityState state = Capture(entity, true);
-        const EntityID id = state.Root().GetComponent<IdComponent>().Id;
+        const EntityID id = state.Root().Get<IdComponent>().Id;
 
         const std::vector<EntityID> ids = IdsOf(state);
         std::erase_if(m_pending, [&](const Pending& pending) { return pending.Id != id && std::ranges::find(ids, pending.Id) != ids.end(); });
@@ -111,7 +111,7 @@ namespace crimson::editor
     void SceneEdits::RecordSettings()
     {
         if (!m_settingsBefore)
-            m_settingsBefore = m_scene->Settings;
+            m_settingsBefore = m_scene->GetSettings();
     }
 
     // What one commit took from the scene, which puts the entities and the settings back or forward again
@@ -131,7 +131,7 @@ namespace crimson::editor
                 m_edits.Apply(change.Id, change.Before);
 
             if (m_settings)
-                m_edits.m_scene->Settings = m_settings->first;
+                m_edits.m_scene->PatchSettings([&](SceneSettings& settings) { settings = m_settings->first; });
 
             m_edits.MarkScene();
         }
@@ -144,7 +144,7 @@ namespace crimson::editor
                 m_edits.Apply(change.Id, change.After);
 
             if (m_settings)
-                m_edits.m_scene->Settings = m_settings->second;
+                m_edits.m_scene->PatchSettings([&](SceneSettings& settings) { settings = m_settings->second; });
 
             m_edits.MarkScene();
         }
@@ -175,8 +175,8 @@ namespace crimson::editor
         }
 
         std::optional<std::pair<SceneSettings, SceneSettings>> settings;
-        if (m_settingsBefore && *m_settingsBefore != m_scene->Settings)
-            settings = std::pair(*m_settingsBefore, m_scene->Settings);
+        if (m_settingsBefore && *m_settingsBefore != m_scene->GetSettings())
+            settings = std::pair(*m_settingsBefore, m_scene->GetSettings());
 
         m_pending.clear();
         m_settingsBefore.reset();

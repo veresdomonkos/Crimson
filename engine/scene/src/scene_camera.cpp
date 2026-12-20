@@ -18,11 +18,9 @@ namespace crimson
 
     static bool IsActiveInHierarchy(Entity entity)
     {
-        entt::registry& registry = entity.GetRegistry();
-
-        for (entt::entity handle = entity.GetRaw(); handle != entt::null; handle = registry.get<RelationshipComponent>(handle).Parent)
+        for (entt::entity handle = entity.GetRaw(); handle != entt::null; handle = entity.GetEntities()->Get<RelationshipComponent>(handle).Parent)
         {
-            if (registry.all_of<InactiveComponent>(handle))
+            if (entity.GetEntities()->Has<InactiveComponent>(handle))
                 return false;
         }
 
@@ -32,15 +30,15 @@ namespace crimson
     // Depth-first, in the order the Hierarchy shows them. Inactive subtrees are skipped.
     static Entity FirstActiveCamera(Scene& scene, entt::entity handle)
     {
-        entt::registry& registry = scene.GetRegistry();
+        const Entity entity = scene.GetEntity(handle);
 
-        if (registry.all_of<InactiveComponent>(handle))
+        if (entity.Has<InactiveComponent>())
             return {};
 
-        if (registry.all_of<CameraComponent>(handle))
-            return scene.GetEntity(handle);
+        if (entity.Has<CameraComponent>())
+            return entity;
 
-        for (const entt::entity child : registry.get<RelationshipComponent>(handle).Children)
+        for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
         {
             if (const Entity found = FirstActiveCamera(scene, child))
                 return found;
@@ -84,7 +82,7 @@ namespace crimson
     Entity FindMainCamera(Scene& scene, EntityID mainCamera)
     {
         const Entity referenced = scene.FindEntity(mainCamera);
-        if (referenced && referenced.HasComponent<CameraComponent>() && IsActiveInHierarchy(referenced))
+        if (referenced && referenced.Has<CameraComponent>() && IsActiveInHierarchy(referenced))
             return referenced;
 
         for (const entt::entity root : scene.GetRoots())

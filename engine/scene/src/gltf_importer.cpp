@@ -548,8 +548,7 @@ namespace crimson
 
                     glm::mat4 local;
                     cgltf_node_transform_local(node, glm::value_ptr(local));
-                    entity.GetComponent<TransformComponent>().SetFromMatrix(local);
-
+                    entity.Patch<TransformComponent>([&](TransformComponent& transform) { transform.SetFromMatrix(local); });
                     AddRenderer(*node, entity);
                     AddNodes(std::span<cgltf_node* const>(node->children, node->children_count), entity, path);
                 }
@@ -570,7 +569,7 @@ namespace crimson
                 for (const std::string& slot : m_meshes[mesh].Slots)
                     renderer.MaterialAssets.push_back(slot == kNoMaterialSlot ? MaterialID{} : OutputId(m_settings.Materials, m_database, m_source, slot));
 
-                entity.AddComponent<MeshRendererComponent>(std::move(renderer));
+                entity.Emplace<MeshRendererComponent>(std::move(renderer));
             }
 
             const GltfImporter& m_settings;

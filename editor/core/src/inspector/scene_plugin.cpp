@@ -51,7 +51,7 @@ namespace crimson::editor
                 if (!entity)
                     return;
 
-                entity.GetComponent<TransformComponent>().Position = position;
+                entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = position; });
 
                 editor.Session.GetSceneEdits().RecordCreated(entity);
                 editor.Session.SelectEntity(entity);

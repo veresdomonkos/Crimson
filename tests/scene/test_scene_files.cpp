@@ -105,45 +105,49 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
 
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");
-    parent.AddComponent<InactiveComponent>();
+    parent.Emplace<InactiveComponent>();
 
-    auto& transform = parent.GetComponent<TransformComponent>();
-    transform.Position = glm::vec3(1.5f, -2.25f, 3.1f);
-    transform.RotationDegrees = glm::vec3(190.0f, -45.5f, 370.0f); // doesn't change into equal angles
-    transform.Scale = glm::vec3(0.1f, 2.0f, 3.0f);
+    parent.Patch<TransformComponent>([&](TransformComponent& transform)
+    {
+        transform.Position = glm::vec3(1.5f, -2.25f, 3.1f);
+        transform.RotationDegrees = glm::vec3(190.0f, -45.5f, 370.0f); // doesn't change into equal angles
+        transform.Scale = glm::vec3(0.1f, 2.0f, 3.0f);
+    });
 
     const Entity light = scene.CreateEntity("Light", parent);
-    light.AddComponent<LightComponent>(LightComponent{ .Type = LightType::Spot, .Color = Color{ glm::vec3(0.1f, 0.2f, 0.3f) }, .Intensity = 7.5f, .Range = 3.0f, .InnerConeDegrees = 5.0f, .OuterConeDegrees = 6.0f, .CastsShadow = true });
+    light.Emplace<LightComponent>(LightComponent{ .Type = LightType::Spot, .Color = Color{ glm::vec3(0.1f, 0.2f, 0.3f) }, .Intensity = 7.5f, .Range = 3.0f, .InnerConeDegrees = 5.0f, .OuterConeDegrees = 6.0f, .CastsShadow = true });
 
     const Entity mesh = scene.CreateEntity("Mesh");
-    auto& renderer = mesh.AddComponent<MeshRendererComponent>();
-    renderer.MeshAsset = assets.Database().Find<Mesh>("meshes/thing.obj");
-    renderer.MaterialAssets = { assets.Database().Find<Material>("materials/thing.mat") };
-    renderer.CastsShadows = false;
+    mesh.Emplace<MeshRendererComponent>();
+    mesh.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+    {
+        renderer.MeshAsset = assets.Database().Find<Mesh>("meshes/thing.obj");
+        renderer.MaterialAssets = { assets.Database().Find<Material>("materials/thing.mat") };
+        renderer.CastsShadows = false;
+    });
 
     const Entity camera = scene.CreateEntity("Camera");
-    camera.AddComponent<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 45.0f, .NearClip = 0.3f, .FarClip = 250.0f });
+    camera.Emplace<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 45.0f, .NearClip = 0.3f, .FarClip = 250.0f });
 
-    scene.Settings = { .Ambient = Color{ glm::vec3(0.2f) }, .MainCamera = camera.GetComponent<IdComponent>().Id, .PostProcessing = { .Exposure = 2.5f, .Mapper = ToneMapper::None } };
-
+    scene.PatchSettings([&](SceneSettings& settings) { settings = SceneSettings{ .Ambient = Color{ glm::vec3(0.2f) }, .MainCamera = camera.Get<IdComponent>().Id, .PostProcessing = { .Exposure = 2.5f, .Mapper = ToneMapper::None } }; });
     const std::string text = assets.WriteAsset<Scene>(scene);
 
     auto loaded = assets.ParseAsset<Scene>(text, "test");
     REQUIRE(loaded);
 
-    CHECK(loaded->Settings == scene.Settings);
+    CHECK(loaded->GetSettings() == scene.GetSettings());
     CHECK(assets.WriteAsset<Scene>(*loaded) == text);
 
     REQUIRE(loaded->GetRoots().size() == 3);
     const Entity loadedMesh = Root(*loaded, 1);
-    CHECK(loadedMesh.GetComponent<IdComponent>().Id == mesh.GetComponent<IdComponent>().Id);
-    CHECK(loadedMesh.GetComponent<MeshRendererComponent>().MeshAsset == renderer.MeshAsset);
+    CHECK(loadedMesh.Get<IdComponent>().Id == mesh.Get<IdComponent>().Id);
+    CHECK(loadedMesh.Get<MeshRendererComponent>().MeshAsset == mesh.Get<MeshRendererComponent>().MeshAsset);
 
     const Entity loadedParent = Root(*loaded, 0);
-    CHECK(loadedParent.HasComponent<InactiveComponent>());
-    CHECK(loadedParent.GetComponent<TransformComponent>().RotationDegrees == transform.RotationDegrees);
-    REQUIRE(loadedParent.GetComponent<RelationshipComponent>().Children.size() == 1);
-    CHECK(loaded->GetEntity(loadedParent.GetComponent<RelationshipComponent>().Children[0]).GetComponent<LightComponent>() == light.GetComponent<LightComponent>());
+    CHECK(loadedParent.Has<InactiveComponent>());
+    CHECK(loadedParent.Get<TransformComponent>().RotationDegrees == parent.Get<TransformComponent>().RotationDegrees);
+    REQUIRE(loadedParent.Get<RelationshipComponent>().Children.size() == 1);
+    CHECK(loaded->GetEntity(loadedParent.Get<RelationshipComponent>().Children[0]).Get<LightComponent>() == light.Get<LightComponent>());
 }
 
 TEST_CASE_METHOD(Fixture, "Existing version 1 text reads into a scene and writes back the same", "[scene files]")
@@ -195,12 +199,12 @@ TEST_CASE_METHOD(Fixture, "Existing version 1 text reads into a scene and writes
 
     REQUIRE(scene->GetRoots().size() == 1);
     const Entity parent = Root(*scene, 0);
-    CHECK(parent.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK(scene->Settings.MainCamera == EntityID::FromString("00000000-0000-4000-8000-0000000000a2"));
+    CHECK(parent.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(scene->GetSettings().MainCamera == EntityID::FromString("00000000-0000-4000-8000-0000000000a2"));
 
     // A component nobody registered is kept as it was
-    REQUIRE(parent.HasComponent<UnknownComponents>());
-    CHECK(parent.GetComponent<UnknownComponents>().Components.at(0).TypeId == "health");
+    REQUIRE(parent.Has<UnknownComponents>());
+    CHECK(parent.Get<UnknownComponents>().Components.at(0).TypeId == "health");
 
     CHECK(assets.WriteAsset<Scene>(*scene) == text);
 }
@@ -211,8 +215,7 @@ TEST_CASE_METHOD(Fixture, "Numbers are written the short way", "[scene files]")
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene scene;
-    scene.Settings.PostProcessing.Exposure = 0.1f;
-
+    scene.PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 0.1f; });
     const std::string text = assets.WriteAsset<Scene>(scene);
     CHECK(text.find("\"exposure\": 0.1,") != std::string::npos);
     CHECK(text.find("0.100000") == std::string::npos);
@@ -227,11 +230,10 @@ TEST_CASE_METHOD(Fixture, "Every tone mapper survives a save", "[scene files]")
     for (const ToneMapper mapper : { ToneMapper::Gt7, ToneMapper::None })
     {
         Scene scene;
-        scene.Settings.PostProcessing.Mapper = mapper;
-
+        scene.PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Mapper = mapper; });
         const auto parsed = assets.ParseAsset<Scene>(assets.WriteAsset<Scene>(scene), "test");
         REQUIRE(parsed);
-        CHECK(parsed->Settings.PostProcessing.Mapper == mapper);
+        CHECK(parsed->GetSettings().PostProcessing.Mapper == mapper);
     }
 }
 
@@ -242,7 +244,7 @@ TEST_CASE_METHOD(Fixture, "Scenes saved with ACES, the old tone mapper, load wit
 
     const auto scene = assets.ParseAsset<Scene>(R"({ "version": 1, "environment": { "toneMapper": "aces" } })", "test");
     REQUIRE(scene);
-    CHECK(scene->Settings.PostProcessing.Mapper == ToneMapper::Gt7);
+    CHECK(scene->GetSettings().PostProcessing.Mapper == ToneMapper::Gt7);
 }
 
 TEST_CASE_METHOD(Fixture, "Scene files written by hand work", "[scene files]")
@@ -257,10 +259,10 @@ TEST_CASE_METHOD(Fixture, "Scene files written by hand work", "[scene files]")
     REQUIRE(scene->GetRoots().size() == 1);
 
     const Entity root = Root(*scene, 0);
-    CHECK(root.GetComponent<IdComponent>().Id);
-    CHECK_FALSE(root.HasComponent<InactiveComponent>());
-    CHECK(root.GetComponent<TransformComponent>().Scale == glm::vec3(1.0f));
-    CHECK(root.GetComponent<MeshRendererComponent>().MeshAsset == assets.Database().Find<Mesh>("thing.obj"));
+    CHECK(root.Get<IdComponent>().Id);
+    CHECK_FALSE(root.Has<InactiveComponent>());
+    CHECK(root.Get<TransformComponent>().Scale == glm::vec3(1.0f));
+    CHECK(root.Get<MeshRendererComponent>().MeshAsset == assets.Database().Find<Mesh>("thing.obj"));
 }
 
 TEST_CASE_METHOD(Fixture, "An entity is off only while its file says \"active\": false, and is saved that way", "[scene files]")
@@ -279,7 +281,7 @@ TEST_CASE_METHOD(Fixture, "An entity is off only while its file says \"active\":
     SECTION("False is the tag, and is written back right after the name")
     {
         Scene scene = parse(R"({ "name": "A", "active": false })");
-        CHECK(Root(scene, 0).HasComponent<InactiveComponent>());
+        CHECK(Root(scene, 0).Has<InactiveComponent>());
 
         const nlohmann::ordered_json j = nlohmann::ordered_json::parse(assets.WriteAsset<Scene>(scene));
         const std::vector<std::string> keys = [&]
@@ -303,7 +305,7 @@ TEST_CASE_METHOD(Fixture, "An entity is off only while its file says \"active\":
         for (const std::string_view node : { R"({ "name": "A", "active": true })", R"({ "name": "A" })" })
         {
             Scene scene = parse(node);
-            CHECK_FALSE(Root(scene, 0).HasComponent<InactiveComponent>());
+            CHECK_FALSE(Root(scene, 0).Has<InactiveComponent>());
 
             const nlohmann::ordered_json j = nlohmann::ordered_json::parse(assets.WriteAsset<Scene>(scene));
             CHECK_FALSE(j.at("entities")[0].contains("active"));
@@ -327,8 +329,8 @@ TEST_CASE_METHOD(Fixture, "An entity without a name in its file has none, and is
     REQUIRE(scene);
 
     const Entity root = Root(*scene, 0);
-    CHECK_FALSE(root.HasComponent<NameComponent>());
-    CHECK(root.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK_FALSE(root.Has<NameComponent>());
+    CHECK(root.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
 
     nlohmann::ordered_json j = nlohmann::ordered_json::parse(assets.WriteAsset<Scene>(*scene));
     CHECK_FALSE(j.at("entities")[0].contains("name"));
@@ -345,7 +347,7 @@ TEST_CASE_METHOD(Fixture, "An entity without a name in its file has none, and is
     // And one with a name has it back
     auto named = assets.ParseAsset<Scene>(WithIds(SceneWith(R"({ "name": "Here" })")), "test");
     REQUIRE(named);
-    CHECK(Root(*named, 0).GetComponent<NameComponent>().Name == "Here");
+    CHECK(Root(*named, 0).Get<NameComponent>().Name == "Here");
 }
 
 TEST_CASE_METHOD(Fixture, "A broken scene file doesn't load", "[scene files]")
@@ -418,9 +420,9 @@ TEST_CASE_METHOD(Fixture, "Entities that came from an instance aren't written", 
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
-    REQUIRE(Root(scene, 0).GetComponent<RelationshipComponent>().Children.size() == 2);
+    REQUIRE(Root(scene, 0).Get<RelationshipComponent>().Children.size() == 2);
 
-    Root(scene, 0).GetComponent<TransformComponent>().Position = glm::vec3(9.0f);
+    Root(scene, 0).Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(9.0f); });
 
     const nlohmann::ordered_json written = nlohmann::ordered_json::parse(assets.WriteAsset<Scene>(scene));
     const auto& entities = written.at("entities");
@@ -439,22 +441,21 @@ TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows
     Scene scene;
     const Entity root = scene.CreateEntity("Root");
     const Entity child = scene.CreateEntity("Child", root);
-    scene.Settings.MainCamera = child.GetComponent<IdComponent>().Id;
-
-    const EntityID oldRoot = root.GetComponent<IdComponent>().Id;
-    const EntityID oldChild = child.GetComponent<IdComponent>().Id;
+    scene.PatchSettings([&](SceneSettings& settings) { settings.MainCamera = child.Get<IdComponent>().Id; });
+    const EntityID oldRoot = root.Get<IdComponent>().Id;
+    const EntityID oldChild = child.Get<IdComponent>().Id;
 
     scene_files::GiveNewIds(scene, assets.Types());
 
-    const EntityID newRoot = root.GetComponent<IdComponent>().Id;
-    const EntityID newChild = child.GetComponent<IdComponent>().Id;
+    const EntityID newRoot = root.Get<IdComponent>().Id;
+    const EntityID newChild = child.Get<IdComponent>().Id;
 
     CHECK(newRoot);
     CHECK(newChild);
     CHECK(newRoot != newChild);
     CHECK(newRoot != oldRoot);
     CHECK(newChild != oldChild);
-    CHECK(scene.Settings.MainCamera == newChild);
+    CHECK(scene.GetSettings().MainCamera == newChild);
 }
 
 TEST_CASE_METHOD(Fixture, "New ids are followed by the entity ids of a component, and an id of no entity stays", "[scene files]")
@@ -468,15 +469,15 @@ TEST_CASE_METHOD(Fixture, "New ids are followed by the entity ids of a component
     Scene scene;
     const Entity leader = scene.CreateEntity("Leader");
     const Entity chaser = scene.CreateEntity("Chaser");
-    ComponentOf(*follower)->Add(chaser);
+    chaser.Emplace(*follower);
 
     const EntityID elsewhere = EntityID::Generate();
     auto& values = RuntimeValues(*follower, chaser);
-    values[0] = leader.GetComponent<IdComponent>().Id;
+    values[0] = leader.Get<IdComponent>().Id;
 
     scene_files::GiveNewIds(scene, assets.Types());
 
-    CHECK(std::get<EntityID>(values[0]) == leader.GetComponent<IdComponent>().Id);
+    CHECK(std::get<EntityID>(values[0]) == leader.Get<IdComponent>().Id);
 
     values[0] = elsewhere;
     scene_files::GiveNewIds(scene, assets.Types());
@@ -498,12 +499,12 @@ TEST_CASE_METHOD(Fixture, "A new scene is read from the template without loading
     SECTION("It is a scene with a light, and each one has ids of its own")
     {
         const Entity sun = Root(const_cast<Scene&>(*fresh), 0);
-        CHECK(sun.GetComponent<NameComponent>().Name == "Sun");
-        CHECK(sun.GetComponent<LightComponent>().Type == LightType::Directional);
+        CHECK(sun.Get<NameComponent>().Name == "Sun");
+        CHECK(sun.Get<LightComponent>().Type == LightType::Directional);
 
         const std::optional<Scene> other = scene_files::New(assets);
         REQUIRE(other);
-        CHECK(Root(const_cast<Scene&>(*other), 0).GetComponent<IdComponent>().Id != sun.GetComponent<IdComponent>().Id);
+        CHECK(Root(const_cast<Scene&>(*other), 0).Get<IdComponent>().Id != sun.Get<IdComponent>().Id);
     }
 
     SECTION("And can be made a file, and deleted")
@@ -528,13 +529,12 @@ TEST_CASE_METHOD(Fixture, "An empty material slot stays empty in the file", "[sc
     LoadAll(assets);
 
     Scene scene;
-    auto& renderer = scene.CreateEntity("Mesh").AddComponent<MeshRendererComponent>();
-    renderer.MeshAsset = assets.Database().Find<Mesh>("thing.obj");
+    scene.CreateEntity("Mesh").Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = assets.Database().Find<Mesh>("thing.obj") });
 
     // Not the material it draws with, so one made for the slot later gets used
     auto loaded = assets.ParseAsset<Scene>(assets.WriteAsset<Scene>(scene), "test");
     REQUIRE(loaded);
-    CHECK(Root(*loaded, 0).GetComponent<MeshRendererComponent>().MaterialAssets.empty());
+    CHECK(Root(*loaded, 0).Get<MeshRendererComponent>().MaterialAssets.empty());
 }
 
 TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[scene files]")
@@ -574,10 +574,10 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
         Scene& scene = Open(assets, "level.scene");
 
         REQUIRE(scene.GetRoots().size() == 2);
-        const auto& renderer = Root(scene, 0).GetComponent<MeshRendererComponent>();
+        const auto& renderer = Root(scene, 0).Get<MeshRendererComponent>();
         CHECK(assets.Database().GetMissing(renderer.MeshAsset)->Path == "thing.obj");
         CHECK(assets.Database().GetMissing(renderer.MaterialAssets.at(0))->Path == "thing.mat");
-        CHECK(assets.Database().GetMissing(Root(scene, 1).GetComponent<SceneInstanceComponent>().Scene)->Path == "crate.scene");
+        CHECK(assets.Database().GetMissing(Root(scene, 1).Get<SceneInstanceComponent>().Scene)->Path == "crate.scene");
 
         REQUIRE(assets.Save(assets.Database().Find<Scene>("level.scene")));
         CHECK(ReadText(levelFile) == saved);
@@ -591,10 +591,10 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
         AssetManager& assets = assetsRuntime.Assets();
         Scene& scene = Open(assets, "level.scene");
 
-        const auto& renderer = Root(scene, 0).GetComponent<MeshRendererComponent>();
+        const auto& renderer = Root(scene, 0).Get<MeshRendererComponent>();
         CHECK(assets.Find(renderer.MeshAsset));
         CHECK(renderer.MaterialAssets.at(0) == assets.Database().FindId("thing.mat"));
-        CHECK(Root(scene, 1).GetComponent<SceneInstanceComponent>().Scene == assets.Database().Find<Scene>("crate.scene"));
+        CHECK(Root(scene, 1).Get<SceneInstanceComponent>().Scene == assets.Database().Find<Scene>("crate.scene"));
     }
 }
 
@@ -608,7 +608,7 @@ TEST_CASE_METHOD(Fixture, "A missing material stays in its slot", "[scene files]
     auto scene = assets.ParseAsset<Scene>(text, "test");
     REQUIRE(scene);
 
-    const auto& renderer = Root(*scene, 0).GetComponent<MeshRendererComponent>();
+    const auto& renderer = Root(*scene, 0).Get<MeshRendererComponent>();
     CHECK(assets.Database().IsMissing(renderer.MaterialAssets.at(0)));
     CHECK(assets.WriteAsset<Scene>(*scene).find("gone.mat") != std::string::npos);
 }
@@ -641,13 +641,13 @@ TEST_CASE_METHOD(Fixture, "Moving a file updates the scenes referencing it", "[s
     Scene& scene = Open(reopened, "level.scene");
 
     const Entity parent = Root(scene, 0);
-    const auto& renderer = parent.GetComponent<MeshRendererComponent>();
+    const auto& renderer = parent.Get<MeshRendererComponent>();
     CHECK(renderer.MeshAsset == mesh);
     CHECK(renderer.MaterialAssets[0] == material);
     CHECK_FALSE(renderer.MaterialAssets[1]);
 
-    const Entity child = scene.GetEntity(parent.GetComponent<RelationshipComponent>().Children[0]);
-    CHECK(child.GetComponent<SceneInstanceComponent>().Scene == source);
+    const Entity child = scene.GetEntity(parent.Get<RelationshipComponent>().Children[0]);
+    CHECK(child.Get<SceneInstanceComponent>().Scene == source);
     CHECK(ReadText(file).find("folder/new.scene") != std::string::npos);
 }
 
@@ -664,8 +664,8 @@ TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was, 
         REQUIRE(scene);
 
         const Entity door = Root(*scene, 0);
-        REQUIRE(door.HasComponent<UnknownComponents>());
-        CHECK(door.HasComponent<LightComponent>());
+        REQUIRE(door.Has<UnknownComponents>());
+        CHECK(door.Has<LightComponent>());
 
         const std::string written = assets.WriteAsset<Scene>(*scene);
         CHECK(written.find(R"("max": 3)") != std::string::npos);
@@ -690,8 +690,8 @@ TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was, 
 
         const TypeInfo* health = assets.Types().Find("health");
         REQUIRE(health);
-        CHECK(ComponentOf(*health)->Has(door));
-        CHECK_FALSE(door.HasComponent<UnknownComponents>());
+        CHECK(door.Has(*health));
+        CHECK_FALSE(door.Has<UnknownComponents>());
     }
 }
 
@@ -713,7 +713,7 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
 
     Scene scene;
     const Entity thing = scene.CreateEntity("Thing");
-    ComponentOf(*everything)->Add(thing);
+    thing.Emplace(*everything);
 
     auto& values = RuntimeValues(*everything, thing);
     values[0] = true;
@@ -731,7 +731,7 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
     REQUIRE(loaded);
 
     const Entity read = Root(*loaded, 0);
-    REQUIRE(ComponentOf(*everything)->Has(read));
+    REQUIRE(read.Has(*everything));
     CHECK(RuntimeValues(*everything, read) == values);
     CHECK(assets.WriteAsset<Scene>(*loaded) == text);
 
@@ -742,7 +742,7 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
 
         auto unregistered = other.ParseAsset<Scene>(text, "test");
         REQUIRE(unregistered);
-        CHECK(Root(*unregistered, 0).HasComponent<UnknownComponents>());
+        CHECK(Root(*unregistered, 0).Has<UnknownComponents>());
         CHECK(other.WriteAsset<Scene>(*unregistered) == text);
     }
 }
@@ -756,14 +756,14 @@ TEST_CASE_METHOD(Fixture, "A light's fields are read from a file as they were wr
         "innerCone": 20.0, "outerCone": 35.0, "castsShadow": true } })")), "test");
     REQUIRE(scene);
 
-    CHECK(Root(*scene, 0).GetComponent<LightComponent>() == LightComponent{ .Type = LightType::Spot, .Color = Color{ glm::vec3(1.0f, 0.5f, 0.2f) }, .Intensity = 10.0f, .Range = 12.0f,
+    CHECK(Root(*scene, 0).Get<LightComponent>() == LightComponent{ .Type = LightType::Spot, .Color = Color{ glm::vec3(1.0f, 0.5f, 0.2f) }, .Intensity = 10.0f, .Range = 12.0f,
                                                                            .InnerConeDegrees = 20.0f, .OuterConeDegrees = 35.0f, .CastsShadow = true });
 
     SECTION("A type it doesn't know is a point light, with a warning")
     {
         auto unknown = assets.ParseAsset<Scene>(WithIds(SceneWith(R"({ "light": { "type": "laser" } })")), "test");
         REQUIRE(unknown);
-        CHECK(Root(*unknown, 0).GetComponent<LightComponent>().Type == LightType::Point);
+        CHECK(Root(*unknown, 0).Get<LightComponent>().Type == LightType::Point);
     }
 }
 
@@ -775,7 +775,7 @@ TEST_CASE_METHOD(Fixture, "A transform's keys stay at the node's level", "[scene
     auto scene = assets.ParseAsset<Scene>(WithIds(SceneWith(R"({ "name": "A", "position": [1, 2, 3], "scale": [2, 2, 2] })")), "test");
     REQUIRE(scene);
 
-    const auto& transform = Root(*scene, 0).GetComponent<TransformComponent>();
+    const auto& transform = Root(*scene, 0).Get<TransformComponent>();
     CHECK(transform.Position == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK(transform.RotationDegrees == glm::vec3(0.0f));
     CHECK(transform.Scale == glm::vec3(2.0f));
@@ -811,14 +811,14 @@ TEST_CASE_METHOD(Fixture, "An orthographic camera survives being saved and loade
     const CameraComponent camera{ .Projection = CameraProjection::Orthographic, .OrthographicSize = 7.5f, .NearClip = 0.5f, .FarClip = 90.0f };
 
     Scene scene;
-    scene.CreateEntity("Camera").AddComponent<CameraComponent>(camera);
+    scene.CreateEntity("Camera").Emplace<CameraComponent>(camera);
 
     const std::string text = assets.WriteAsset<Scene>(scene);
     CHECK(text.find("\"projection\": \"orthographic\"") != std::string::npos);
 
     auto parsed = assets.ParseAsset<Scene>(text, "test");
     REQUIRE(parsed);
-    CHECK(Root(*parsed, 0).GetComponent<CameraComponent>() == camera);
+    CHECK(Root(*parsed, 0).Get<CameraComponent>() == camera);
 }
 
 TEST_CASE_METHOD(Fixture, "A scene file without a main camera loads it as unset", "[scene files]")
@@ -829,8 +829,8 @@ TEST_CASE_METHOD(Fixture, "A scene file without a main camera loads it as unset"
     const auto scene = assets.ParseAsset<Scene>(R"({ "version": 1, "environment": { "exposure": 2.0 }, "entities": [ { "id": "00000000-0000-4000-8000-0000000000a1", "name": "A" } ] })", "test");
 
     REQUIRE(scene);
-    CHECK_FALSE(scene->Settings.MainCamera);
-    CHECK(scene->Settings.PostProcessing.Exposure == 2.0f);
+    CHECK_FALSE(scene->GetSettings().MainCamera);
+    CHECK(scene->GetSettings().PostProcessing.Exposure == 2.0f);
     CHECK(assets.WriteAsset<Scene>(*scene).find("mainCamera") == std::string::npos);
 }
 
@@ -840,14 +840,13 @@ TEST_CASE_METHOD(Fixture, "A main camera that isn't there keeps its reference", 
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene scene;
-    scene.Settings.MainCamera = EntityID::Generate();
-
+    scene.PatchSettings([&](SceneSettings& settings) { settings.MainCamera = EntityID::Generate(); });
     const std::string text = assets.WriteAsset<Scene>(scene);
     CHECK(text.find("\"mainCamera\"") != std::string::npos);
 
     const auto parsed = assets.ParseAsset<Scene>(text, "test");
     REQUIRE(parsed);
-    CHECK(parsed->Settings.MainCamera == scene.Settings.MainCamera);
+    CHECK(parsed->GetSettings().MainCamera == scene.GetSettings().MainCamera);
     CHECK(assets.WriteAsset<Scene>(*parsed) == text);
 }
 
@@ -924,10 +923,10 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
             REQUIRE(scene);
 
             const Entity root = Root(*scene, 0);
-            CHECK(root.GetComponent<MeshRendererComponent>().MeshAsset == assets.Database().Find<Mesh>("meshes/thing.obj"));
+            CHECK(root.Get<MeshRendererComponent>().MeshAsset == assets.Database().Find<Mesh>("meshes/thing.obj"));
 
-            const Entity child = scene->GetEntity(root.GetComponent<RelationshipComponent>().Children.at(0));
-            CHECK(child.GetComponent<SceneInstanceComponent>().Scene == assets.Database().Find<Scene>("crate.scene"));
+            const Entity child = scene->GetEntity(root.Get<RelationshipComponent>().Children.at(0));
+            CHECK(child.Get<SceneInstanceComponent>().Scene == assets.Database().Find<Scene>("crate.scene"));
         }
     }
 }

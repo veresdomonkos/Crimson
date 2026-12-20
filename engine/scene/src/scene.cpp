@@ -11,6 +11,7 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/scene/entity.hpp"
+#include "scene_internal.hpp"
 
 namespace crimson
 {
@@ -138,7 +139,7 @@ namespace crimson
         entt::entity closest = entt::null;
         float closestDistance = std::numeric_limits<float>::max();
 
-        for (const auto [handle, renderer, transform] : GetRegistry().view<MeshRendererComponent, TransformComponent>().each())
+        for (const auto [handle, renderer, transform] : View<MeshRendererComponent, TransformComponent>().each())
         {
             const Mesh* mesh = transform.ActiveInHierarchy ? assets.Find(renderer.MeshAsset) : nullptr;
             if (!mesh || mesh->SubMeshes.empty())
@@ -163,8 +164,8 @@ namespace crimson
 
     std::optional<MeshBounds> Scene::WorldBounds(Entity entity, const AssetManager& assets) const
     {
-        const auto* renderer = entity.TryGetComponent<MeshRendererComponent>();
-        const auto* transform = entity.TryGetComponent<TransformComponent>();
+        const auto* renderer = entity.TryGet<MeshRendererComponent>();
+        const auto* transform = entity.TryGet<TransformComponent>();
         const Mesh* mesh = renderer ? assets.Find(renderer->MeshAsset) : nullptr;
         if (!mesh || !transform || mesh->SubMeshes.empty())
             return std::nullopt;
@@ -193,12 +194,14 @@ namespace crimson
 
     void Scene::UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive)
     {
-        TransformComponent& transform = GetRegistry().get<TransformComponent>(handle);
+        // What is worked out from the authored values, so no one is told
+        entt::registry& registry = SceneInternal::Registry(m_entities);
+        TransformComponent& transform = registry.get<TransformComponent>(handle);
 
         transform.World = parentWorld * transform.GetLocalMatrix();
-        transform.ActiveInHierarchy = parentActive && !GetRegistry().all_of<InactiveComponent>(handle);
+        transform.ActiveInHierarchy = parentActive && !m_entities.Has<InactiveComponent>(handle);
 
-        for (const entt::entity child : GetRegistry().get<RelationshipComponent>(handle).Children)
+        for (const entt::entity child : m_entities.Get<RelationshipComponent>(handle).Children)
             UpdateWorldTransform(child, transform.World, transform.ActiveInHierarchy);
     }
 }
