@@ -263,15 +263,6 @@ namespace crimson
         return true;
     }
 
-    bool SceneEntities::DoMove(Entity entity, Entity parent, size_t index)
-    {
-        if (!DoSetParent(entity, parent))
-            return false;
-
-        DoSetSiblingIndex(entity, index);
-        return true;
-    }
-
     Entity SceneEntities::FindEntity(EntityID id)
     {
         // An unset id would match any entity that has none

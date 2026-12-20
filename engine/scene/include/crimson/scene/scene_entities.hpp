@@ -164,7 +164,6 @@ namespace crimson
         void DoClear();
         bool DoSetParent(Entity entity, Entity parent);
         void DoSetSiblingIndex(Entity entity, size_t index);
-        bool DoMove(Entity entity, Entity parent, size_t index);
         void DoPatch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change);
         void DoEmplace(entt::entity handle, const TypeInfo& component);
         void DoRemove(entt::entity handle, const TypeInfo& component);
