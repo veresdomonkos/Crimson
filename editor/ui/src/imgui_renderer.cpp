@@ -35,8 +35,76 @@ namespace crimson::editor::ui
     // there is nothing to reset. ImGui needs it set, as it leaves the slot empty.
     static void ResetRenderState(const ImDrawList*, const ImDrawCmd*) {}
 
+    ImGuiTextureChanges ImGuiTextureSource::Take() const
+    {
+        ImGuiTextureChanges changes;
+
+        for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
+        {
+            switch (texture->Status)
+            {
+            case ImTextureStatus_WantCreate:  changes.Added.push_back(texture); break;
+            case ImTextureStatus_WantUpdates: changes.Changed.push_back(texture); break;
+            case ImTextureStatus_WantDestroy: changes.Removed.push_back(texture); break;
+            default: break;
+            }
+        }
+
+        return changes;
+    }
+
+    std::optional<ImGuiTexture> ImGuiTextureTraits::Upload(const Context& context, const Key& texture)
+    {
+        assert(texture->Format == ImTextureFormat_RGBA32 && "The renderer only makes 4 byte textures");
+
+        const TextureHandle handle = context.Gpu.CreateTexture(
+            { .Width = static_cast<uint32_t>(texture->Width), .Height = static_cast<uint32_t>(texture->Height), .Format = TextureFormat::RGBA8 },
+            texture->GetPixels());
+
+        if (!handle)
+        {
+            LOG_ERROR("[Editor] An ImGui texture of {}x{} couldn't be created", texture->Width, texture->Height);
+            return std::nullopt;
+        }
+
+        const ImTextureID id = Textures().PutManaged(handle);
+        texture->SetTexID(id);
+        texture->SetStatus(ImTextureStatus_OK);
+        return ImGuiTexture{ handle, id };
+    }
+
+    bool ImGuiTextureTraits::Update(const Context& context, Resource& resource, const Key& texture)
+    {
+        for (const ImTextureRect& rect : texture->Updates)
+        {
+            // The rows of the rect are apart in ImGui's pixels, and the engine takes them packed
+            const size_t rowBytes = static_cast<size_t>(rect.w) * texture->BytesPerPixel;
+            context.Rows.resize(rowBytes * rect.h);
+
+            for (int row = 0; row < rect.h; ++row)
+                std::memcpy(context.Rows.data() + row * rowBytes, texture->GetPixelsAt(rect.x, rect.y + row), rowBytes);
+
+            context.Gpu.UpdateTexture(resource.Handle, { .X = rect.x, .Y = rect.y, .Width = rect.w, .Height = rect.h }, context.Rows.data());
+        }
+
+        texture->SetStatus(ImTextureStatus_OK);
+        return true;
+    }
+
+    void ImGuiTextureTraits::Destroy(GpuResourceManager& gpu, const Resource& resource)
+    {
+        gpu.DestroyTexture(resource.Handle);
+        Textures().Remove(resource.Id);
+    }
+
+    void ImGuiTextureTraits::Dropped(const Context&, const Key& texture)
+    {
+        texture->SetTexID(ImTextureID_Invalid);
+        texture->SetStatus(ImTextureStatus_Destroyed);
+    }
+
     ImGuiRenderer::ImGuiRenderer(GpuResourceManager& gpu, std::span<const EmbeddedFile> engineResources)
-        : m_gpu(gpu)
+        : m_gpu(gpu), m_textures(gpu, ImGuiTextureContext{ gpu, m_textureRows })
     {
         const EmbeddedFile* file = FindEmbeddedFile(GetUiResources(), kShaderPath);
         if (!file)
@@ -68,11 +136,11 @@ namespace crimson::editor::ui
 
     ImGuiRenderer::~ImGuiRenderer()
     {
+        // The ones ImGui has, which it is told are gone
         for (ImTextureData* texture : ImGui::GetPlatformIO().Textures)
-        {
-            if (texture->GetTexID() != ImTextureID_Invalid)
-                DestroyTexture(*texture);
-        }
+            m_textures.Forget(texture);
+
+        m_textures.DestroyRetired();
 
         if (m_vertexBuffer)
             m_gpu.DestroyVertexBuffer(m_vertexBuffer);
@@ -87,64 +155,6 @@ namespace crimson::editor::ui
         io.BackendFlags &= ~(ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset);
         io.BackendRendererName = nullptr;
         ImGui::GetPlatformIO().DrawCallback_ResetRenderState = nullptr;
-    }
-
-    void ImGuiRenderer::DestroyTexture(ImTextureData& texture)
-    {
-        m_gpu.DestroyTexture(FromImTextureID(texture.GetTexID()));
-        Textures().Remove(texture.GetTexID());
-        texture.SetTexID(ImTextureID_Invalid);
-        texture.SetStatus(ImTextureStatus_Destroyed);
-    }
-
-    void ImGuiRenderer::UpdateTextures(const ImDrawData& drawData)
-    {
-        if (!drawData.Textures)
-            return;
-
-        for (ImTextureData* texture : *drawData.Textures)
-        {
-            assert(texture->Format == ImTextureFormat_RGBA32 && "The renderer only makes 4 byte textures");
-
-            if (texture->Status == ImTextureStatus_WantCreate)
-            {
-                const TextureHandle handle = m_gpu.CreateTexture(
-                    { .Width = static_cast<uint32_t>(texture->Width), .Height = static_cast<uint32_t>(texture->Height), .Format = TextureFormat::RGBA8 },
-                    texture->GetPixels());
-
-                if (!handle)
-                {
-                    LOG_ERROR("[Editor] An ImGui texture of {}x{} couldn't be created", texture->Width, texture->Height);
-                    continue;
-                }
-
-                texture->SetTexID(Textures().PutManaged(handle));
-                texture->SetStatus(ImTextureStatus_OK);
-            }
-            else if (texture->Status == ImTextureStatus_WantUpdates)
-            {
-                const TextureHandle handle = FromImTextureID(texture->GetTexID());
-
-                for (const ImTextureRect& rect : texture->Updates)
-                {
-                    // The rows of the rect are apart in ImGui's pixels, and the engine takes them packed
-                    const size_t rowBytes = static_cast<size_t>(rect.w) * texture->BytesPerPixel;
-                    m_textureRows.resize(rowBytes * rect.h);
-
-                    for (int row = 0; row < rect.h; ++row)
-                        std::memcpy(m_textureRows.data() + row * rowBytes, texture->GetPixelsAt(rect.x, rect.y + row), rowBytes);
-
-                    m_gpu.UpdateTexture(handle, { .X = rect.x, .Y = rect.y, .Width = rect.w, .Height = rect.h }, m_textureRows.data());
-                }
-
-                texture->SetStatus(ImTextureStatus_OK);
-            }
-            else if (texture->Status == ImTextureStatus_WantDestroy && texture->UnusedFrames >= static_cast<int>(kMaxFramesInFlight))
-            {
-                // Frames still in flight may be drawing it, until it has been unused for as many
-                DestroyTexture(*texture);
-            }
-        }
     }
 
     void ImGuiRenderer::UpdateBuffers(const ImDrawData& drawData)
@@ -199,7 +209,9 @@ namespace crimson::editor::ui
         if (width <= 0.0f || height <= 0.0f)
             return;
 
-        UpdateTextures(drawData);
+        // The textures ImGui asks for are made, updated and destroyed here, as the resource manager keeps what frames in flight use
+        m_textures.Sync();
+        m_textures.DestroyRetired();
 
         if (drawData.TotalVtxCount > 0 && drawData.TotalIdxCount > 0)
             UpdateBuffers(drawData);
