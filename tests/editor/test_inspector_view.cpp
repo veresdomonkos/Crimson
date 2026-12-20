@@ -687,6 +687,30 @@ TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy g
     CHECK(Session.GetHistory().UndoLabel() == "Rename");
 }
 
+TEST_CASE_METHOD(PanelRig, "Confirming the rename of an entity without a name as it was shown gives it no name", "[inspector view]")
+{
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    entity.Remove<NameComponent>();
+    Session.SelectEntity(entity);
+    Session.GetHistory().Clear();
+
+    DrawnHierarchy hierarchy(Context);
+    const auto draw = [&] { hierarchy.Draw(); };
+
+    Frame(draw);
+
+    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
+    REQUIRE(rename != hierarchy.Commands().end());
+    rename->Run();
+
+    Frame(draw);
+    Key(ImGuiKey_Enter, draw);
+
+    // Not written, as the fallback it started from isn't a name
+    CHECK_FALSE(entity.Has<NameComponent>());
+    CHECK_FALSE(Session.GetHistory().Commit());
+}
+
 namespace
 {
     // The middle of the value of the last row of the table drawn last, which is where the last field's checkbox is

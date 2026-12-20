@@ -78,7 +78,6 @@ namespace crimson::editor
         Discard();
     }
 
-
     // Writes made by undo and redo, which are not edits
     class SceneEdits::Applying
     {
@@ -230,21 +229,28 @@ namespace crimson::editor
             }
         }
 
-        const auto isUnder = [&](const Pending& pending) { return pending.What != Kind::Recorded && std::ranges::find(under, pending.Id) != under.end(); };
-
         // Made in this step and gone in it, as is all that is left under it, so there is nothing to undo
         if (IsCreated(id))
         {
-            std::erase_if(m_pending, isUnder);
+            std::erase_if(m_pending, [&](const Pending& pending) { return IsUnder(pending, under); });
             return;
         }
 
-        // What comes back is what is there now, and what the ones in it did before is undone after, in the order it was done
         EntityState state = Capture(entity, true);
+        FoldPending(state, under);
+        m_pending.push_back({ .Id = id, .What = Kind::Recorded, .Recorded = { .Id = id, .What = EntityChange::Kind::Destroyed, .State = std::move(state) } });
+    }
 
+    bool SceneEdits::IsUnder(const Pending& pending, const std::vector<EntityID>& entities)
+    {
+        return pending.What != Kind::Recorded && std::ranges::find(entities, pending.Id) != entities.end();
+    }
+
+    void SceneEdits::FoldPending(EntityState& state, const std::vector<EntityID>& deleted)
+    {
         for (Pending& pending : m_pending)
         {
-            if (!isUnder(pending))
+            if (!IsUnder(pending, deleted))
                 continue;
 
             if (pending.What == Kind::Created)
@@ -263,8 +269,7 @@ namespace crimson::editor
             }
         }
 
-        std::erase_if(m_pending, isUnder);
-        m_pending.push_back({ .Id = id, .What = Kind::Recorded, .Recorded = { .Id = id, .Before = std::move(state) } });
+        std::erase_if(m_pending, [&](const Pending& pending) { return IsUnder(pending, deleted); });
     }
 
     void SceneEdits::BeforeSettingsWrite()
@@ -373,7 +378,7 @@ namespace crimson::editor
 
             if (pending.What == Kind::Created)
             {
-                entities.push_back({ .Id = pending.Id, .After = Capture(entity, false) });
+                entities.push_back({ .Id = pending.Id, .What = EntityChange::Kind::Created, .State = Capture(entity, false) });
                 continue;
             }
 
@@ -399,10 +404,14 @@ namespace crimson::editor
 
     void SceneEdits::ApplyChange(EntityChange& change, bool forward)
     {
-        // Made or deleted: put there or taken away
-        if (change.Before || change.After)
+        if (change.What != EntityChange::Kind::Changed)
         {
-            Apply(change.Id, forward ? change.After : change.Before);
+            // Made or deleted: put there or taken away
+            if (forward == (change.What == EntityChange::Kind::Created))
+                Restore(change.Id, *change.State);
+            else
+                m_scene->DestroyEntity(m_scene->FindEntity(change.Id));
+
             return;
         }
 
@@ -422,27 +431,19 @@ namespace crimson::editor
         PutComponents(entity, forward ? change.AfterComponents : change.BeforeComponents);
     }
 
-    void SceneEdits::Apply(EntityID id, std::optional<EntityState>& state)
+    void SceneEdits::Restore(EntityID id, EntityState& state)
     {
-        Entity entity = m_scene->FindEntity(id);
-
-        if (!state)
-        {
-            m_scene->DestroyEntity(entity);
-            return;
-        }
-
-        if (entity)
+        if (m_scene->FindEntity(id))
             return;
 
-        const Entity parent = state->Parent ? m_scene->FindEntity(state->Parent) : Entity{};
+        const Entity parent = state.Parent ? m_scene->FindEntity(state.Parent) : Entity{};
 
         // With the ids it had, and what was under it, and an instance among it gets what is under it again
-        entity = CopyEntity(state->Root(), m_scene->Entities(), parent, m_assets.Types(), true);
+        const Entity entity = CopyEntity(state.Root(), m_scene->Entities(), parent, m_assets.Types(), true);
         ExpandSceneInstances(*m_scene, m_assets, m_sceneId);
 
         if (entity)
-            m_scene->SetSiblingIndex(entity, state->Index);
+            m_scene->SetSiblingIndex(entity, state.Index);
     }
 
     void SceneEdits::Discard()

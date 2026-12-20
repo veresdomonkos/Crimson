@@ -48,13 +48,15 @@ namespace crimson::editor
         bool operator==(const EntityPlace&) const = default;
     };
 
-    // What an edit did to one entity: made it (no Before), deleted it (no After), or, with neither, changed its place or the
-    // components it touched. Only what really changed is in the last.
+    // What an edit did to one entity: made it, deleted it, or changed its place or the components it touched. Only what really
+    // changed is in the last.
     struct EntityChange
     {
+        enum class Kind { Changed, Created, Destroyed };
+
         EntityID Id;
-        std::optional<EntityState> Before;
-        std::optional<EntityState> After;
+        Kind What = Kind::Changed;
+        std::optional<EntityState> State; // created: the entity as it was made. Destroyed: as it was, with what was under it.
 
         std::vector<ComponentValue> BeforeComponents;
         std::vector<ComponentValue> AfterComponents; // of the same types in the same order
@@ -124,13 +126,21 @@ namespace crimson::editor
         // Records the deletion of the entity and what is under it, as it is now
         void RecordDestroy(Entity entity);
 
+        // Whether the pending entry is of one of the entities, which the step isn't done with as it is a record
+        [[nodiscard]] static bool IsUnder(const Pending& pending, const std::vector<EntityID>& entities);
+
+        // What the step did to the entities that are deleted is undone after they are back, in the order it was done, so
+        // each is recorded at its place, and the ones made in the step aren't in what comes back
+        void FoldPending(EntityState& state, const std::vector<EntityID>& deleted);
+
         // The first thing the step knows about the entity, which is a change unless it was made in the step
         [[nodiscard]] Pending* Touch(Entity entity);
 
         // Marks the step as begun, with the selection it began with
         void Begin();
 
-        void Apply(EntityID id, std::optional<EntityState>& state);
+        // Puts the entity there, unless it is, with what was under it
+        void Restore(EntityID id, EntityState& state);
         void ApplyChange(EntityChange& change, bool forward);
 
         // Stops listening to the scene, for before the edits are gone

@@ -374,16 +374,16 @@ namespace crimson::editor
         if (!name.empty())
             m_deferred.emplace_back([this, entity, name = std::move(name)]
             {
-                // An entity without a name gets one, and the same name is no edit
-                if (const NameComponent* component = entity.TryGet<NameComponent>())
-                {
-                    if (component->Name != name)
-                        entity.Patch<NameComponent>([&](NameComponent& current) { current.Name = name; });
-                }
+                // An entity without a name shows a fallback, which keeping is no edit either
+                const NameComponent* component = entity.TryGet<NameComponent>();
+                if (name == (component ? std::string_view(component->Name) : DisplayName(entity)))
+                    return;
+
+                // An entity without a name gets one
+                if (component)
+                    entity.Patch<NameComponent>([&](NameComponent& current) { current.Name = name; });
                 else
-                {
                     entity.Emplace<NameComponent>(name);
-                }
 
                 m_context.Session.GetHistory().Label("Rename");
             });
