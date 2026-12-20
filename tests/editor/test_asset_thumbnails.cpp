@@ -9,6 +9,7 @@
 #include <crimson/assets/texture.hpp>
 #include <crimson/assets/gpu/gpu_assets.hpp>
 #include <crimson/editor/asset_thumbnails.hpp>
+#include <crimson/editor/editor_icons.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/fake_gpu.hpp"
@@ -17,7 +18,6 @@
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
-using crimson::editor::CreateTexturePreview;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::TempFolder;
 
@@ -33,7 +33,7 @@ static std::string MakeImage()
     return std::string(reinterpret_cast<const char*>(kBytes.data()), kBytes.size());
 }
 
-TEST_CASE("A texture preview shows what is stored, and belongs to the caller", "[editor][assets]")
+TEST_CASE("A texture preview shows what is stored, is made between frames, and goes with the thumbnails", "[editor][assets]")
 {
     const TempFolder temp;
     temp.Write("image.bmp", MakeImage());
@@ -43,21 +43,114 @@ TEST_CASE("A texture preview shows what is stored, and belongs to the caller", "
     AssetManager& assets = assetsRuntime.Assets();
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
+    // Not loaded, as what the Assets panel shows is a file
+    REQUIRE_FALSE(assets.Find(id));
+
+    {
+        editor::AssetThumbnails thumbnails(assets, gpu);
+
+        CHECK_FALSE(thumbnails.Get(id));
+        CHECK_FALSE(thumbnails.Failed(id));
+        CHECK(gpu.LiveTextures == 0);
+
+        thumbnails.Sync();
+
+        const TextureHandle preview = thumbnails.Get(id);
+        REQUIRE(preview);
+        CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
+        CHECK(gpu.LiveTextures == 1);
+
+        // Asked for again, it is the same one
+        thumbnails.Sync();
+        CHECK(thumbnails.Get(id).GetRaw() == preview.GetRaw());
+        CHECK(gpu.LiveTextures == 1);
+    }
+
+    CHECK(gpu.LiveTextures == 0);
+}
+
+TEST_CASE("A texture's preview is made again when its settings change, and when that is undone", "[editor][assets]")
+{
+    const TempFolder temp;
+    temp.Write("image.bmp", MakeImage());
+
+    FakeGpuResourceManager gpu;
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
     REQUIRE(assets.Load(id));
 
-    GpuAssets gpuAssets(assets, gpu);
-    gpuAssets.Sync();
-    REQUIRE(gpuAssets.Get(id));
+    editor::AssetThumbnails thumbnails(assets, gpu);
+    std::ignore = thumbnails.Get(id);
+    thumbnails.Sync();
 
-    const int before = gpu.LiveTextures;
+    const TextureHandle before = thumbnails.Get(id);
+    REQUIRE(before);
 
-    const TextureHandle preview = CreateTexturePreview(gpu, assets, id);
-    REQUIRE(preview);
-    CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
-    CHECK(gpu.LiveTextures == before + 1);
+    const auto setFlip = [&](bool flip)
+    {
+        return assets.PatchSettings(id, [&](MutAnyPtr settings) { settings.As<TextureImporter>().FlipY = flip; });
+    };
 
-    gpu.DestroyTexture(preview);
-    CHECK(gpu.LiveTextures == before);
+    REQUIRE(setFlip(true));
+    thumbnails.Sync();
+
+    const TextureHandle flipped = thumbnails.Get(id);
+    REQUIRE(flipped);
+    CHECK(flipped.GetRaw() != before.GetRaw());
+
+    // What undoing an Apply does
+    REQUIRE(setFlip(false));
+    thumbnails.Sync();
+
+    CHECK(thumbnails.Get(id).GetRaw() != flipped.GetRaw());
+    CHECK(gpu.LiveTextures == 1);
+}
+
+TEST_CASE("The preview of a deleted texture goes, though it was never loaded", "[editor][assets]")
+{
+    const TempFolder temp;
+    temp.Write("image.bmp", MakeImage());
+
+    FakeGpuResourceManager gpu;
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
+
+    editor::AssetThumbnails thumbnails(assets, gpu);
+    std::ignore = thumbnails.Get(id);
+    thumbnails.Sync();
+    REQUIRE(thumbnails.Get(id));
+    REQUIRE(gpu.LiveTextures == 1);
+
+    REQUIRE(assets.Delete(id));
+    thumbnails.Forget(id);
+    thumbnails.Sync();
+
+    CHECK(gpu.LiveTextures == 0);
+}
+
+TEST_CASE("An editor icon is made between frames, and a missing one is reported once", "[editor][assets]")
+{
+    FakeGpuResourceManager gpu;
+    editor::EditorIcons icons(gpu);
+
+    const crimson::tests::LogCounter errors(LogLevel::Error, "No embedded icon");
+
+    CHECK_FALSE(icons.Get("icons/crimson.png"));
+    CHECK_FALSE(icons.Get("icons/nothing.png"));
+    CHECK(gpu.LiveTextures == 0);
+
+    icons.Sync();
+
+    CHECK(icons.Get("icons/crimson.png"));
+    CHECK_FALSE(icons.Get("icons/nothing.png"));
+    CHECK(gpu.LiveTextures == 1);
+    CHECK(gpu.LastTextureInfo.MipLevels == 1);
+
+    icons.Sync();
+    CHECK(icons.Get("icons/crimson.png"));
+    CHECK(errors.Count() == 1);
 }
 
 TEST_CASE("The preview of an image a model holds is made from what was imported, once it is loaded", "[editor][assets]")
@@ -93,13 +186,18 @@ TEST_CASE("The preview of an image a model holds is made from what was imported,
     {
         const crimson::tests::LogCounter errors(LogLevel::Error, "");
 
-        CHECK_FALSE(CreateTexturePreview(gpu, assets, albedo));
+        std::ignore = thumbnails.Get(albedo);
+        thumbnails.Sync();
+
         CHECK_FALSE(thumbnails.Get(albedo));
+        CHECK(thumbnails.Failed(albedo));
         CHECK(errors.Count() == 0);
         CHECK(gpu.LiveTextures == 0);
 
         // And it isn't remembered as one that can't be, for it to show once it is loaded
         REQUIRE(assets.Load(albedo));
+        thumbnails.Sync();
+
         CHECK(thumbnails.Get(albedo));
         CHECK(gpu.LiveTextures == 1);
         CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
@@ -110,17 +208,19 @@ TEST_CASE("The preview of an image a model holds is made from what was imported,
         REQUIRE(assets.Load(albedo));
         REQUIRE(assets.Get(albedo).Srgb);
 
-        const TextureHandle preview = CreateTexturePreview(gpu, assets, albedo);
-        REQUIRE(preview);
-        CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
+        std::ignore = thumbnails.Get(albedo);
+        thumbnails.Sync();
 
-        gpu.DestroyTexture(preview);
-        CHECK(gpu.LiveTextures == 0);
+        REQUIRE(thumbnails.Get(albedo));
+        CHECK(gpu.LastTextureInfo.Format == TextureFormat::RGBA8);
     }
 
     SECTION("When the model is imported again, the preview of its image is made again from the new one")
     {
         REQUIRE(assets.Load(albedo));
+        std::ignore = thumbnails.Get(albedo);
+        thumbnails.Sync();
+
         const TextureHandle before = thumbnails.Get(albedo);
         REQUIRE(before);
         const std::vector<std::byte> oldPixels = assets.Get(albedo).Pixels;
@@ -135,12 +235,11 @@ TEST_CASE("The preview of an image a model holds is made from what was imported,
         REQUIRE(assets.Reimport(scene));
         REQUIRE(assets.Get(albedo).Pixels != oldPixels);
 
-        thumbnails.Release(scene);
-        CHECK(gpu.LiveTextures == 0);
+        thumbnails.Sync();
+        CHECK(gpu.LiveTextures == 1);
 
         const TextureHandle after = thumbnails.Get(albedo);
         REQUIRE(after);
         CHECK(after.GetRaw() != before.GetRaw());
-        CHECK(gpu.LiveTextures == 1);
     }
 }

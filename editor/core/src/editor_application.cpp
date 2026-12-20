@@ -161,6 +161,7 @@ namespace crimson::editor
 
         m_input->Update();
         m_mode->Update(deltaTime);
+        m_icons->Sync();
 
         ApplyRequestedMode();
 

@@ -1279,17 +1279,48 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
         CHECK(*Assets().FindSettings<TextureImporter>(id) == TextureImporter{});
     }
 
-    SECTION("Importing it again, which lets go of its thumbnail first")
+    SECTION("Importing it again makes its thumbnail again, between frames")
     {
+        std::ignore = thumbnails.Get(id);
+        thumbnails.Sync();
+
         const TextureHandle thumbnail = thumbnails.Get(id);
         REQUIRE(thumbnail);
         const int liveTextures = gpu.LiveTextures;
 
         context.Reimport(id);
-        CHECK(gpu.LiveTextures == liveTextures);
+        CHECK(thumbnails.Get(id).GetRaw() == thumbnail.GetRaw());
 
         runDeferred();
-        CHECK(gpu.LiveTextures == liveTextures - 1);
+        thumbnails.Sync();
+
+        CHECK(thumbnails.Get(id).GetRaw() != thumbnail.GetRaw());
+        CHECK(gpu.LiveTextures == liveTextures);
+    }
+
+    SECTION("Applying settings makes the thumbnail again, and so does undoing it")
+    {
+        std::ignore = thumbnails.Get(id);
+        thumbnails.Sync();
+
+        const TextureHandle original = thumbnails.Get(id);
+        REQUIRE(original);
+
+        const TextureImporter edited{ .Srgb = false, .FlipY = true };
+        context.ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Copy(ConstAnyPtr(&edited)));
+        runDeferred();
+        Session().Update(0.0f);
+        thumbnails.Sync();
+
+        const TextureHandle applied = thumbnails.Get(id);
+        REQUIRE(applied);
+        CHECK(applied.GetRaw() != original.GetRaw());
+
+        REQUIRE(Session().GetHistory().Undo());
+        thumbnails.Sync();
+
+        CHECK(thumbnails.Get(id).GetRaw() != applied.GetRaw());
+        CHECK(gpu.LiveTextures == 1);
     }
 
     SECTION("An asset that is gone in the meantime is left alone")

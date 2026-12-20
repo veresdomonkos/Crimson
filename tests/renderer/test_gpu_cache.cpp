@@ -361,9 +361,12 @@ TEST_CASE("A key that is asked for and can't be uploaded isn't tried on every sy
     rig.Where.Broken.insert(1);
     rig.Add(1);
 
+    CHECK_FALSE(rig.Cache.Failed(1));
+
     rig.Cache.Request(1);
     rig.Cache.Sync();
     CHECK(rig.Cache.Find(1) == nullptr);
+    CHECK(rig.Cache.Failed(1));
 
     rig.Where.Broken.clear();
     rig.Cache.Request(1);
@@ -374,6 +377,7 @@ TEST_CASE("A key that is asked for and can't be uploaded isn't tried on every sy
     rig.Change(1, 2);
     rig.Cache.Sync();
     CHECK(rig.VersionOf(1) == 2);
+    CHECK_FALSE(rig.Cache.Failed(1));
 }
 
 TEST_CASE("Forgetting a key retires its copy", "[gpu cache]")

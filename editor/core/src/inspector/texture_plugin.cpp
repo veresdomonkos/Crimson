@@ -74,7 +74,10 @@ namespace crimson::editor
 
                 if (!preview)
                 {
-                    ui::Text("This image can't be read, see the console", ui::TextStyle::Muted);
+                    // Not made until the Sync after it was asked for
+                    if (draw.Editor.Thumbnails.Failed(id))
+                        ui::Text("This image can't be read, see the console", ui::TextStyle::Muted);
+
                     return;
                 }
 

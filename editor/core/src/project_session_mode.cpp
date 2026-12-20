@@ -68,7 +68,7 @@ namespace crimson::editor
                          m_sceneView.StopLookingThrough();
 
                          for (const AssetID id : removed)
-                             m_assetThumbnails->Release(id);
+                             m_assetThumbnails->Forget(id);
 
                          m_session.ForgetAssets(removed);
                      },
@@ -336,6 +336,7 @@ namespace crimson::editor
 
         // Once the edits and what the session did are in, for what is drawn to show them
         m_gpuAssets.Sync();
+        m_assetThumbnails->Sync();
 
         m_sceneView.Update(m_session.GetScene());
         UpdateFrameStats();
@@ -349,10 +350,6 @@ namespace crimson::editor
             m_sinceShaderCheck = 0.0f;
 
             const std::vector<AssetID> reimported = m_session.GetAssets().ReimportChanged();
-
-            for (const AssetID id : reimported)
-                m_assetThumbnails->Release(id);
-
             m_session.AssetsReimported(reimported);
         }
 

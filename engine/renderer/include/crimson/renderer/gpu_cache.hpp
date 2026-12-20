@@ -199,6 +199,9 @@ namespace crimson
             return found != m_entries.end() ? &found->second : nullptr;
         }
 
+        // Whether the last try to make the copy of the key failed, which is when asking for it again is no use until it changes
+        [[nodiscard]] bool Failed(const Key& key) const { return m_failed.contains(key); }
+
         // The keys whose copy was made, made again or retired by the last Sync, which a cache that makes its own from
         // them is told. A copy that was only updated in place isn't one.
         [[nodiscard]] std::span<const Key> Replaced() const { return m_replaced; }

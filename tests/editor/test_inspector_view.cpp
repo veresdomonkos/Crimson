@@ -274,8 +274,10 @@ TEST_CASE_METHOD(Rig, "What the plugins say about an asset goes by its type and 
     // The scene of a model is made again from its file, so there is nothing to open and save
     CHECK_FALSE(Plugins.CanOpen(*assets.Database().GetInfo(Id("models/a.glb")), Context));
 
-    // A texture is shown as itself, with the GPU it has
+    // A texture is shown as itself, with the GPU it has, from the Sync after it was asked for
     const AssetInfo& picture = *assets.Database().GetInfo(Id("picture.bmp"));
+    CHECK_FALSE(Plugins.Thumbnail(picture, Context));
+    Thumbnails.Sync();
     CHECK(Plugins.Thumbnail(picture, Context));
     CHECK_FALSE(Plugins.Thumbnail(*assets.Database().GetInfo(Id("mine.mat")), Context));
 }
