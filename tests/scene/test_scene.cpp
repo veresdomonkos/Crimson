@@ -1012,21 +1012,3 @@ TEST_CASE("Reads, what the engine works out, and a scene with no observer tell n
         CHECK(observer.Take().empty());
     }
 }
-
-TEST_CASE("Moving entities into the ones an observer is of keeps the observer", "[scene observer]")
-{
-    Scene scene;
-    RecordingObserver observer;
-    scene.SetObserver(&observer);
-
-    // What a scene that is imported again does to the one that is open
-    Scene replacement;
-    replacement.CreateEntity("Fresh");
-    scene = std::move(replacement);
-
-    CHECK(scene.GetRoots().size() == 1);
-    CHECK(observer.Take().empty());
-
-    scene.CreateEntity("After");
-    CHECK(observer.Take() == Told{ "create After" });
-}

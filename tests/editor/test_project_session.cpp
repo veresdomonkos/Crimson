@@ -1383,6 +1383,14 @@ TEST_CASE_METHOD(Fixture, "The open scene changed on disk shows the file, with a
     const Entity instance = Root(1);
     REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
     CHECK(World().GetEntity(instance.Get<RelationshipComponent>().Children[0]).Has<InstancedComponent>());
+
+    // The scene the file replaced reports to the history again, so an edit of it is one step of its own
+    AddEntity("After");
+    REQUIRE(Session().GetHistory().CanUndo());
+    Session().Undo();
+    CHECK_FALSE(HasEntityNamed(World(), "After"));
+    CHECK(HasEntityNamed(World(), "Barrel"));
+    CHECK_FALSE(Session().GetHistory().CanUndo());
 }
 
 namespace

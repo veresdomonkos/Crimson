@@ -12,18 +12,6 @@
 
 namespace crimson
 {
-    SceneEntities::SceneEntities(SceneEntities&& other) noexcept
-        : m_registry(std::move(other.m_registry)), m_roots(std::move(other.m_roots))
-    {
-    }
-
-    SceneEntities& SceneEntities::operator=(SceneEntities&& other) noexcept
-    {
-        m_registry = std::move(other.m_registry);
-        m_roots = std::move(other.m_roots);
-        return *this;
-    }
-
     Entity SceneEntities::Create(EntityID id, Entity parent)
     {
         const Entity entity = DoCreate(id, parent);

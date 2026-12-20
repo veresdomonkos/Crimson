@@ -34,14 +34,11 @@ namespace crimson
     // change, as it announces one every time. What the engine works out itself (instance content, world transforms) is
     // written through SceneInternal, which only the scene library can include.
     //
-    // An observer, if there is one, is told of each public write before it is made (SceneObserver). Moving entities in
-    // keeps the observer of the ones they replace, as it is of the object and not of what it holds.
+    // An observer, if there is one, is told of each public write before it is made (SceneObserver).
     class SceneEntities
     {
     public:
         SceneEntities() = default;
-        SceneEntities(SceneEntities&& other) noexcept;
-        SceneEntities& operator=(SceneEntities&& other) noexcept;
 
         // The observer is told of each write from now on. Not owned, and null for none.
         void SetObserver(SceneObserver* observer) { m_observer = observer; }
