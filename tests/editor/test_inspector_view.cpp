@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -427,13 +428,16 @@ namespace
         // Where the first item of the window is, which is the header's toggle
         ImVec2 First;
 
+        // Of the window, which a view with a preview needs taller to have room for what is under it
+        ImVec2 Size{ 380.0f, 580.0f };
+
         // Draws in the rig's window and then runs what was deferred, as the editor does after each frame. Gives the text
         // that was drawn, a line for each row.
         std::string Frame(const std::function<void()>& draw)
         {
             ImGui::NewFrame();
             ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-            ImGui::SetNextWindowSize(ImVec2(380.0f, 580.0f));
+            ImGui::SetNextWindowSize(Size);
             ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
             First = ImGui::GetCursorScreenPos();
@@ -679,4 +683,111 @@ TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy g
 
     REQUIRE(Session.GetHistory().Commit());
     CHECK(Session.GetHistory().UndoLabel() == "Rename");
+}
+
+namespace
+{
+    // The middle of the value of the last row of the table drawn last, which is where the last field's checkbox is
+    ImVec2 LastFieldValue()
+    {
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        const ImGuiTable* last = nullptr;
+
+        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
+        {
+            const ImGuiTable* table = g.Tables.TryGetMapData(n);
+            if (table && table->LastFrameActive == g.FrameCount && (!last || table->OuterRect.Min.y > last->OuterRect.Min.y))
+                last = table;
+        }
+
+        REQUIRE(last);
+        return ImVec2(last->Columns[1].WorkMinX + ImGui::GetFontSize() * 0.5f, (last->RowPosY1 + last->RowPosY2) * 0.5f);
+    }
+
+    // A texture's view, drawn in a window tall enough for its import settings and their buttons
+    struct SettingsRig : PanelRig
+    {
+        TextureID Picture = Session.GetAssets().Database().Find<Texture>("picture.bmp");
+        std::optional<InspectorView> View;
+
+        // Of the last item the view draws, which is Revert, with Apply before it
+        ImRect Revert;
+
+        std::function<void()> Draw = [this]
+        {
+            View->Draw();
+            Revert = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        };
+
+        SettingsRig()
+        {
+            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+            Size = ImVec2(380.0f, 880.0f);
+
+            REQUIRE(Session.GetAssets().Load(Picture));
+            View.emplace(Context, Picture);
+
+            // Once to lay the table out, and again for where it is
+            Frame(Draw);
+            Frame(Draw);
+        }
+
+        TextureImporter Applied() { return *Session.GetAssets().FindSettings<TextureImporter>(Picture); }
+
+        // Flip Y is the last field of a texture's settings
+        void ClickFlipY() { Click(LastFieldValue(), Draw); }
+
+        void ClickApply() { Click(ImVec2(Revert.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Revert.GetCenter().y), Draw); }
+        void ClickRevert() { Click(Revert.GetCenter(), Draw); }
+    };
+}
+
+TEST_CASE_METHOD(SettingsRig, "Import settings changed in the Inspector change nothing until applied, and Revert drops them", "[inspector view]")
+{
+    ClickFlipY();
+
+    CHECK(Applied() == TextureImporter{});
+    CHECK_FALSE(Session.GetHistory().Commit());
+
+    ClickRevert();
+    ClickApply();
+    CHECK(Applied() == TextureImporter{});
+
+    // The checkbox shows what is applied again, so a click turns it on rather than off
+    ClickFlipY();
+    ClickApply();
+    CHECK(Applied() == TextureImporter{ .FlipY = true });
+}
+
+TEST_CASE_METHOD(SettingsRig, "Applying import settings in the Inspector is one step, which undo takes back", "[inspector view]")
+{
+    ClickFlipY();
+    ClickApply();
+
+    CHECK(Applied() == TextureImporter{ .FlipY = true });
+    CHECK_FALSE(Session.GetAssets().IsUnsaved(Picture));
+
+    REQUIRE(Session.GetHistory().Commit());
+    CHECK(Session.GetHistory().UndoLabel() == "Apply Import Settings");
+
+    REQUIRE(Session.GetHistory().Undo());
+    CHECK(Applied() == TextureImporter{});
+    CHECK_FALSE(Session.GetHistory().CanUndo());
+}
+
+TEST_CASE_METHOD(SettingsRig, "A draft of import settings is dropped when the settings change under it", "[inspector view]")
+{
+    ClickFlipY();
+
+    const TextureImporter changed{ .Srgb = false };
+    REQUIRE(Session.GetAssets().PatchSettings<TextureImporter>(Picture, [&](TextureImporter& settings) { settings = changed; }));
+    Frame(Draw);
+
+    // What was drawn is what was applied, so there is nothing to apply
+    ClickApply();
+    CHECK(Applied() == changed);
+
+    ClickFlipY();
+    ClickApply();
+    CHECK(Applied() == TextureImporter{ .Srgb = false, .FlipY = true });
 }
