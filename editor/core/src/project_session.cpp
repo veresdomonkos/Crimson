@@ -249,11 +249,11 @@ namespace crimson::editor
 
     void ProjectSession::LoadSceneReferences()
     {
-        // Written as what its file holds, which is what the manager knows how to walk
-        SceneAsset content;
-        m_scene.WriteTo(content, m_runtime.Types());
+        // Walked as it is, as a copy of a large scene on each step would cost more than the loading
+        std::vector<AssetID> references;
+        m_scene.ForEachReference(m_runtime.Assets(), [&](AssetID id) { references.push_back(id); });
 
-        m_runtime.Assets().LoadReferences(ConstAnyPtr(&content));
+        m_runtime.Assets().Load(references);
     }
 
     void ProjectSession::ShowScene(const SceneAsset& content, SceneID id, bool matchesFile)

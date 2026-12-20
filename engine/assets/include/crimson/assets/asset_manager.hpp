@@ -98,6 +98,10 @@ namespace crimson
         // Returns whether the asset is imported.
         bool Load(AssetID id);
 
+        // Loads each asset and what it refers to like Load, walking what they share once, for what a value that isn't
+        // registered refers to
+        void Load(std::span<const AssetID> ids);
+
         // What it imported as, which is the last version that did if the file doesn't import now. Get asserts that there
         // is one, and Find gives null: for an invalid or removed id, one of another type, and one that never imported.
         // Valid until the assets change, so keep the id, not this. A type that isn't registered asserts.

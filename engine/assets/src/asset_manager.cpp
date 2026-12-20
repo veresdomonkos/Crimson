@@ -480,6 +480,15 @@ namespace crimson
         ForEachReference(value, [&](AssetID reference) { LoadWithReferences(reference, visited); });
     }
 
+    void AssetManager::Load(std::span<const AssetID> ids)
+    {
+        SyncTypes();
+
+        std::unordered_set<AssetID> visited;
+        for (const AssetID id : ids)
+            LoadWithReferences(id, visited);
+    }
+
     void AssetManager::RemoveAssets(std::span<const AssetID> ids)
     {
         // Before the database forgets them, as that is where their type is

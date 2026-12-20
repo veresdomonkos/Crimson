@@ -1,6 +1,7 @@
 #pragma once
 #include <concepts>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -63,6 +64,9 @@ namespace crimson
         // Makes the asset what the scene is: its settings, and the entities it has itself, which leaves out what its
         // instances brought. What else the asset has, its version, stays.
         void WriteTo(SceneAsset& asset, const TypeRegistry& types) const;
+
+        // Calls visit with each asset what WriteTo writes refers to, as the manager walks it, without writing a copy
+        void ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const;
 
         Entity CreateEntity(std::string name, Entity parent);
         Entity CreateEntity(std::string name);

@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -298,6 +299,28 @@ TEST_CASE_METHOD(Fixture, "Opening a scene copies its asset and expands its inst
 
     CHECK(std::ranges::distance(written.Entities.View<IdComponent>()) == 1);
     CHECK(assets.WriteAsset<SceneAsset>(written) == assets.WriteAsset<SceneAsset>(asset));
+}
+
+TEST_CASE_METHOD(Fixture, "What an open scene refers to is what writing it back refers to, without what its instances brought", "[scene instances]")
+{
+    Temp.Write("box.obj", "v -1 0 1\nv 1 0 1\nv 1 0 -1\nvn 0 1 0\nf 1//1 2//1 3//1\n");
+    Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "meshRenderer": { "mesh": "box.obj" } })"));
+    Temp.Write("level.scene", SceneWith(InstanceOf("Here", "crate.scene")));
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
+    const Scene& scene = Open(assets, "level.scene");
+
+    std::vector<AssetID> walked;
+    scene.ForEachReference(assets, [&](AssetID id) { walked.push_back(id); });
+
+    SceneAsset written;
+    scene.WriteTo(written, assets.Types());
+    std::vector<AssetID> fromWritten;
+    assets.ForEachReference(ConstAnyPtr(&written), [&](AssetID id) { fromWritten.push_back(id); });
+
+    CHECK(walked == std::vector{ AssetID(assets.Database().Find<SceneAsset>("crate.scene")) });
+    CHECK(walked == fromWritten);
 }
 
 TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the scene is changed, until the scene is saved", "[scene instances]")

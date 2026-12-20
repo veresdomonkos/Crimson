@@ -13,6 +13,7 @@
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/scene_asset.hpp"
+#include "crimson/scene/scene_file.hpp"
 #include "crimson/scene/scene_instances.hpp"
 #include "crimson/scene/scene_observer.hpp"
 #include "scene_internal.hpp"
@@ -74,6 +75,17 @@ namespace crimson
         // What an instance brought is its scene's to say, so a copy leaves it out
         for (const entt::entity root : m_entities.GetRoots())
             CopyEntity(m_entities, root, asset.Entities, Entity{}, types, true);
+    }
+
+    void Scene::ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const
+    {
+        // The settings' fields are the scene asset's, so they are walked on one that holds only them, which is cheap
+        SceneAsset settings;
+        settings.Settings = m_settings;
+        assets.ForEachReference(ConstAnyPtr(&settings), visit);
+
+        // Leaves out what instances brought, like WriteTo
+        FieldTraits<SceneEntities>::ForEachReference(m_entities, assets.Context(), visit);
     }
 
     void Scene::NotifySettingsWrite()
