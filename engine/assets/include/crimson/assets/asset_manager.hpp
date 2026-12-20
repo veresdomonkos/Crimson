@@ -168,7 +168,23 @@ namespace crimson
         // A reader of the changes of the assets of the type, for whoever keeps something made from them. Each reader takes
         // what happened since it last did, and its first Take gives every asset there is as added. The manager has to outlive it.
         template <typename T>
-        [[nodiscard]] AssetChangeReader<T> ReadChanges() { return AssetChangeReader<T>(StoreOf<T>()); }
+        [[nodiscard]] AssetChangeReader<T> ReadChanges() { return StoreOf<T>().Follow(); }
+
+        // A reader of which assets of the type were imported again successfully (loaded or not: Load, Reimport, PatchSettings,
+        // and a changed file, which ReimportChanged finds for a loaded asset and Refresh for an imported source that isn't
+        // loaded; a data asset that isn't loaded is never imported, so its file changing isn't reported) or removed from the
+        // project, since the last Take. The first gives every asset the database has as added. For what is made from what
+        // an asset imports as, such as a preview, rather than from the loaded copy (ReadChanges).
+        template <typename T>
+        [[nodiscard]] AssetChangeReader<T> ReadImports()
+        {
+            std::vector<AssetID> existing;
+
+            for (const AssetInfo* info : m_database.List(TypeOf<T>()))
+                existing.push_back(info->Id);
+
+            return AssetChangeReader<T>(m_imports[&TypeOf<T>()], std::move(existing));
+        }
 
         // Imports the asset again from its file, which discards what was edited and not saved, and records the sub-assets
         // its import makes. One that doesn't import keeps the version it had, with an error in the log. Fails for engine
@@ -325,6 +341,9 @@ namespace crimson
 
         void RemoveAssets(std::span<const AssetID> ids);
 
+        // Tells the readers of the type's imports (ReadImports), if it has one
+        void LogImport(AssetID id, const TypeInfo* type, AssetChangeKind kind);
+
         // The file of a data asset, and writing it
         [[nodiscard]] std::optional<nlohmann::ordered_json> ReadStored(AssetID id) const;
         bool WriteStored(AssetID id, const nlohmann::ordered_json& stored);
@@ -352,6 +371,10 @@ namespace crimson
         mutable std::unordered_map<const TypeInfo*, std::unique_ptr<AssetStore>> m_stores;
 
         std::unordered_map<AssetID, AssetRecord> m_records;
+
+        // What each type's assets import as, kept like the stores: never erased, so a reader outlives a type that is retired
+        // and back, and a node keeps its address for the readers that point at it
+        std::unordered_map<const TypeInfo*, AssetChangeLog> m_imports;
 
         AssetObserver* m_observer = nullptr;
     };

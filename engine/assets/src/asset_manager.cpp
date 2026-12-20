@@ -308,6 +308,19 @@ namespace crimson
                 CacheFor(info).StoreStamp(id, *stamp);
         }
 
+        // What it imports as changed, kept or not, and what it no longer makes is gone. Every import counts, so the first
+        // Load of an asset that was imported as it is makes what follows its imports, like a preview, once more.
+        LogImport(id, info.Type, AssetChangeKind::Changed);
+
+        for (const ImportedOutput& output : made)
+            LogImport(AssetID::FromName(id, output.Name), output.Type, AssetChangeKind::Changed);
+
+        for (const ImportedOutput& output : info.Outputs)
+        {
+            if (std::ranges::find(made, output.Name, &ImportedOutput::Name) == made.end())
+                LogImport(AssetID::FromName(id, output.Name), output.Type, AssetChangeKind::Removed);
+        }
+
         if (!keep)
             return true;
 
@@ -500,6 +513,8 @@ namespace crimson
                 {
                     if (AssetStore* store = type ? StoreFor(*type) : nullptr)
                         store->Erase(asset);
+
+                    LogImport(asset, type, AssetChangeKind::Removed);
                 };
 
                 erase(info->Type, id);
@@ -512,6 +527,12 @@ namespace crimson
         }
 
         m_database.Remove(ids);
+    }
+
+    void AssetManager::LogImport(AssetID id, const TypeInfo* type, AssetChangeKind kind)
+    {
+        if (type)
+            m_imports[type].Record(id, kind);
     }
 
     std::vector<AssetID> AssetManager::Refresh()

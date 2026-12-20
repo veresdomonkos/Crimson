@@ -96,7 +96,7 @@ TEST_CASE("A reader's first take gives every asset that is stored as added", "[a
     store.Put(b, { "b" });
     CHECK(store.PendingChanges() == 0);
 
-    AssetChangeReader<Stone> reader(store);
+    AssetChangeReader<Stone> reader = store.Follow();
     store.Patch(b, [](Stone& stone) { stone.Name = "bee"; });
 
     const AssetChanges<Stone> first = reader.Take();
@@ -113,11 +113,25 @@ TEST_CASE("A reader's first take gives every asset that is stored as added", "[a
     static_assert(std::is_nothrow_move_constructible_v<AssetChangeReader<Stone>>);
 }
 
+TEST_CASE("What is stored after a reader is made and before its first take is added", "[asset store]")
+{
+    TypedAssetStore<Stone> store;
+    AssetChangeReader<Stone> reader = store.Follow();
+
+    const AssetID id = AssetID::Generate();
+    store.Put(id, { "one" });
+
+    const AssetChanges<Stone> first = reader.Take();
+    CHECK(Plain(first.Added) == std::vector{ id });
+    CHECK(first.Changed.empty());
+    CHECK(first.Removed.empty());
+}
+
 TEST_CASE("Each operation of a store is logged as what it did", "[asset store]")
 {
     TypedAssetStore<Stone> store;
     AssetStore& erased = store;
-    AssetChangeReader<Stone> reader(store);
+    AssetChangeReader<Stone> reader = store.Follow();
     std::ignore = Taken(reader);
 
     const AssetID id = AssetID::Generate();
@@ -215,14 +229,14 @@ TEST_CASE("Readers advance on their own, and the log keeps only what a reader ha
     store.Put(id, { "one" });
     CHECK(store.PendingChanges() == 0);
 
-    AssetChangeReader<Stone> early(store);
+    AssetChangeReader<Stone> early = store.Follow();
     std::ignore = Taken(early);
 
     store.Patch(id, [](Stone& stone) { stone.Name = "two"; });
     CHECK(store.PendingChanges() == 1);
 
     // Made after the change, it starts with what is stored and has no change to take after that
-    AssetChangeReader<Stone> late(store);
+    AssetChangeReader<Stone> late = store.Follow();
     CHECK(Plain(Taken(late).Added) == std::vector{ id });
     CHECK(Taken(late).Changed.empty());
 
@@ -239,7 +253,7 @@ TEST_CASE("Readers advance on their own, and the log keeps only what a reader ha
     SECTION("A reader that is gone no longer holds the log")
     {
         {
-            AssetChangeReader<Stone> gone(store);
+            AssetChangeReader<Stone> gone = store.Follow();
             std::ignore = Taken(gone);
             store.Patch(id, [](Stone& stone) { stone.Name = "four"; });
             CHECK(store.PendingChanges() == 1);

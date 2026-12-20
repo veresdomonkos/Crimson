@@ -5,7 +5,6 @@
 #include <deque>
 #include <functional>
 #include <memory>
-#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -50,7 +49,6 @@ namespace crimson
         struct Cursor
         {
             uint64_t Seen = 0;
-            bool Started = false; // a reader starts with what is stored, not with what was logged before it
         };
 
         [[nodiscard]] std::shared_ptr<Cursor> Follow()
@@ -214,11 +212,12 @@ namespace crimson
             return ids;
         }
 
+        // A reader of the changes from now on, whose first Take gives what is stored now as added
+        [[nodiscard]] AssetChangeReader<T> Follow() { return AssetChangeReader<T>(m_log, Ids()); }
+
         // How many log entries wait for a reader
         [[nodiscard]] size_t PendingChanges() const { return m_log.Size(); }
     private:
-        friend class AssetChangeReader<T>;
-
         [[nodiscard]] T* Mutable(AssetID id)
         {
             const auto found = m_assets.find(id);
@@ -229,15 +228,14 @@ namespace crimson
         AssetChangeLog m_log;
     };
 
-    // Follows the changes of the assets of one type from where it was made, at its own pace: each reader takes what
-    // happened since it last did, whoever else reads. The first Take gives every asset that is stored as added, as the
-    // reader has seen none. The store has to outlive it.
+    // Follows a log of the assets of one type from where it was made, at its own pace: each reader takes what happened
+    // since it last did, whoever else reads. The first Take gives the assets there were when it was made as added, as the
+    // reader has seen none. Made only by a store (Follow) and the manager (ReadImports), whose logs hold only ids of the
+    // type, and the log has to outlive it.
     template <typename T>
     class AssetChangeReader
     {
     public:
-        explicit AssetChangeReader(TypedAssetStore<T>& store) : m_store(&store), m_cursor(store.m_log.Follow()) {}
-
         AssetChangeReader(AssetChangeReader&&) noexcept = default;
         AssetChangeReader& operator=(AssetChangeReader&&) noexcept = default;
 
@@ -252,35 +250,29 @@ namespace crimson
             std::unordered_set<AssetID> changed;
             std::unordered_set<AssetID> removed;
 
-            if (!m_cursor->Started)
+            // Empty after the first Take
+            added.insert_range(std::exchange(m_existing, {}));
+
+            for (const AssetChangeEntry& change : m_log->Advance(*m_cursor))
             {
-                m_cursor->Started = true;
-                std::ignore = m_store->m_log.Advance(*m_cursor);
-                added.insert_range(m_store->Ids());
-            }
-            else
-            {
-                for (const AssetChangeEntry& change : m_store->m_log.Advance(*m_cursor))
+                switch (change.Kind)
                 {
-                    switch (change.Kind)
-                    {
-                    case AssetChangeKind::Added:
-                        // Removed and back before anyone looked is a change, not a new asset
-                        if (removed.erase(change.Id))
-                            changed.insert(change.Id);
-                        else
-                            added.insert(change.Id);
-                        break;
-                    case AssetChangeKind::Changed:
-                        if (!added.contains(change.Id))
-                            changed.insert(change.Id);
-                        break;
-                    case AssetChangeKind::Removed:
-                        added.erase(change.Id);
-                        changed.erase(change.Id);
-                        removed.insert(change.Id);
-                        break;
-                    }
+                case AssetChangeKind::Added:
+                    // Removed and back before anyone looked is a change, not a new asset
+                    if (removed.erase(change.Id))
+                        changed.insert(change.Id);
+                    else
+                        added.insert(change.Id);
+                    break;
+                case AssetChangeKind::Changed:
+                    if (!added.contains(change.Id))
+                        changed.insert(change.Id);
+                    break;
+                case AssetChangeKind::Removed:
+                    added.erase(change.Id);
+                    changed.erase(change.Id);
+                    removed.insert(change.Id);
+                    break;
                 }
             }
 
@@ -300,7 +292,13 @@ namespace crimson
             return { typed(added), typed(changed), typed(removed) };
         }
     private:
-        TypedAssetStore<T>* m_store;
+        friend class TypedAssetStore<T>;
+        friend class AssetManager;
+
+        AssetChangeReader(AssetChangeLog& log, std::vector<AssetID> existing) : m_log(&log), m_cursor(log.Follow()), m_existing(std::move(existing)) {}
+
+        AssetChangeLog* m_log;
         std::shared_ptr<AssetChangeLog::Cursor> m_cursor;
+        std::vector<AssetID> m_existing; // what there was when it was made, for the first Take
     };
 }

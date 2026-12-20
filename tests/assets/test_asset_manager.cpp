@@ -29,6 +29,7 @@
 #include "engine_renames.hpp"
 
 #include "support/asset_loading.hpp"
+#include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
@@ -1903,6 +1904,143 @@ TEST_CASE_METHOD(UsedFiles, "Settings that stay the same import nothing, and a s
     REQUIRE(assets.PatchSettings<TextureImporter>(image, [](TextureImporter& settings) { settings.FlipY = true; }));
     CHECK(Contains(changes.Take().Changed, assets.As<Texture>(image)));
     CHECK_FALSE(assets.IsUnsaved(image));
+}
+
+TEST_CASE_METHOD(UsedFiles, "ReadImports reports an import that isn't kept, which the readers of what is stored aren't told", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
+    REQUIRE_FALSE(assets.Find(id));
+
+    AssetChangeReader<Texture> imports = assets.ReadImports<Texture>();
+    AssetChangeReader<Texture> stored = assets.ReadChanges<Texture>();
+    std::ignore = imports.Take();
+    std::ignore = stored.Take();
+
+    REQUIRE(assets.PatchSettings<TextureImporter>(id, [](TextureImporter& settings) { settings.FlipY = true; }));
+
+    const AssetChanges<Texture> imported = imports.Take();
+    CHECK(imported.Changed == std::vector{ id });
+    CHECK(imported.Added.empty());
+    CHECK(imported.Removed.empty());
+
+    // Still not loaded, so nothing that is stored changed
+    CHECK_FALSE(assets.Find(id));
+    const AssetChanges<Texture> kept = stored.Take();
+    CHECK(kept.Added.empty());
+    CHECK(kept.Changed.empty());
+    CHECK(kept.Removed.empty());
+}
+
+TEST_CASE("ReadImports reports a removal, loaded or not", "[assets]")
+{
+    using namespace crimson::tests::gltf;
+
+    const TempFolder temp;
+    temp.Write("image.bmp", MakeImage());
+
+    Model model = Triangle();
+    const int texture = AddTexture(model, MakeBmp(), "Albedo");
+    model.Json["materials"] = nlohmann::json::array({ { { "name", "Paint" }, { "pbrMetallicRoughness", { { "baseColorTexture", { { "index", texture } } } } } } });
+    model.Json["meshes"][0]["primitives"][0]["material"] = 0;
+    temp.Write("model.glb", Glb(model));
+
+    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const AssetDatabase& database = assets.Database();
+    const TextureID image = database.Find<Texture>("image.bmp");
+    const SceneID scene = database.Find<SceneAsset>("model.glb");
+    REQUIRE(assets.Load(scene));
+
+    const TextureID albedo = database.As<Texture>(database.Output(scene, "Albedo"));
+    const std::vector<ImportedOutput>& outputs = database.GetInfo(scene)->Outputs;
+    const auto meshOutput = std::ranges::find(outputs, &TypeOf<Mesh>(), &ImportedOutput::Type);
+    REQUIRE(meshOutput != outputs.end());
+    const MeshID mesh = database.As<Mesh>(AssetID::FromName(scene, meshOutput->Name));
+
+    AssetChangeReader<Texture> textures = assets.ReadImports<Texture>();
+    AssetChangeReader<Mesh> meshes = assets.ReadImports<Mesh>();
+    std::ignore = textures.Take();
+    std::ignore = meshes.Take();
+
+    // Never loaded
+    REQUIRE_FALSE(assets.Find(image));
+    REQUIRE(assets.Delete(image));
+    CHECK(textures.Take().Removed == std::vector{ image });
+
+    // Loaded, with what its import made
+    REQUIRE(assets.Delete(scene));
+    CHECK(textures.Take().Removed == std::vector{ albedo });
+    CHECK(meshes.Take().Removed == std::vector{ mesh });
+}
+
+TEST_CASE_METHOD(UsedFiles, "ReadImports reports a file of an asset that isn't loaded changed on disk once Refresh finds it", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const TextureID id = assets.Database().Find<Texture>("image.bmp");
+
+    AssetChangeReader<Texture> imports = assets.ReadImports<Texture>();
+    std::ignore = imports.Take();
+
+    // Green instead of blue
+    std::string repainted = MakeImage();
+    repainted[54] = 0;
+    repainted[55] = static_cast<char>(255);
+    Touch(Temp.Write("image.bmp", repainted));
+
+    CHECK(imports.Take().Changed.empty());
+
+    std::ignore = assets.Refresh();
+    CHECK(imports.Take().Changed == std::vector{ id });
+    CHECK_FALSE(assets.Find(id));
+}
+
+TEST_CASE_METHOD(UsedFiles, "ReadImports gives every asset the database has as added first, and a patch isn't an import", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const MaterialID material = assets.Database().Find<Material>("used.mat");
+    REQUIRE(assets.Load(material));
+
+    AssetChangeReader<Material> imports = assets.ReadImports<Material>();
+
+    std::vector<AssetID> listed;
+    for (const AssetInfo* info : assets.Database().List(TypeOf<Material>()))
+        listed.push_back(info->Id);
+
+    std::ranges::sort(listed, {}, [](AssetID id) { return id.Bytes; });
+
+    const AssetChanges<Material> first = imports.Take();
+    CHECK(std::vector<AssetID>(first.Added.begin(), first.Added.end()) == listed);
+
+    REQUIRE(assets.Patch(material, [](Material& edited) { edited.Settings.Cull = CullMode::None; }));
+
+    const AssetChanges<Material> next = imports.Take();
+    CHECK(next.Added.empty());
+    CHECK(next.Changed.empty());
+    CHECK(next.Removed.empty());
+}
+
+TEST_CASE_METHOD(UsedFiles, "An import that fails isn't reported to the readers of imports", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
+    AssetChangeReader<Texture> imports = assets.ReadImports<Texture>();
+    std::ignore = imports.Take();
+
+    Touch(Temp.Write("image.bmp", "not an image"));
+
+    const LogCounter errors(LogLevel::Error, "Failed to load image.bmp");
+    std::ignore = assets.Refresh();
+    CHECK(errors.Count() == 1);
+
+    const AssetChanges<Texture> changes = imports.Take();
+    CHECK(changes.Added.empty());
+    CHECK(changes.Changed.empty());
+    CHECK(changes.Removed.empty());
 }
 
 TEST_CASE_METHOD(UsedFiles, "Saving to a file that can't be written leaves the asset as it was", "[assets]")

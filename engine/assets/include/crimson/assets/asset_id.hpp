@@ -69,7 +69,7 @@ namespace crimson
     private:
         friend class AssetDatabase;
         friend class AssetManager;
-        friend class AssetChangeReader<T>; // the ids it reads are the ones its own store logged
+        friend class AssetChangeReader<T>; // the ids it reads were logged for T, by a store or the manager
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;
