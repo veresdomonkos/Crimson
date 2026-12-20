@@ -171,6 +171,10 @@ namespace crimson::editor
 
         // After a step was undone or redone
         void FinishUndoRedo(bool applied);
+
+        // Clears the manager's unsaved mark of each asset the history says is saved, as a patch marks it even when its step
+        // ends with no change
+        void MarkSavedAsHistorySays();
     private:
         // Declared so that whatever uses something is destroyed before it
         Project m_project;

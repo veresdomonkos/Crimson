@@ -720,6 +720,35 @@ TEST_CASE_METHOD(Fixture, "Undo and redo back to where something was saved mark 
     }
 }
 
+TEST_CASE_METHOD(Fixture, "An asset patched away and back in one step is saved, and takes a change of its file", "[project session]")
+{
+    const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
+    const Material original = Assets().Get(id);
+
+    // Like a field dragged away and back in one drag
+    Material changed = original;
+    changed.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+    Assets().Patch(id, [&](Material& asset) { asset = changed; });
+    Assets().Patch(id, [&](Material& asset) { asset = original; });
+    REQUIRE(Assets().IsUnsaved(id));
+
+    Session().MarkEdited();
+    Session().Update(0.0f);
+
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+    CHECK_FALSE(Session().IsUnsaved(id));
+    CHECK_FALSE(Assets().IsUnsaved(id));
+
+    // With no unsaved mark in the way, what another program wrote is read
+    const fs::path file = Created.AssetsDir() / "materials/floor.mat";
+    Temp.Write("Game/assets/materials/floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 0.25 } })");
+    fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(2));
+
+    const std::vector<AssetID> reimported = Assets().ReimportChanged();
+    CHECK(std::ranges::find(reimported, AssetID(id)) != reimported.end());
+    CHECK(Assets().Get(id).Properties.at("Roughness").Numbers == std::vector{ 0.25f });
+}
+
 TEST_CASE_METHOD(Fixture, "A step of an asset leaves the scene saved, and each is unsaved by its own saved position", "[project session]")
 {
     const MaterialID material = Assets().Database().Find<Material>("materials/floor.mat");

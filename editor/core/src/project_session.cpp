@@ -109,6 +109,9 @@ namespace crimson::editor
         if (committed)
             LoadSceneReferences();
 
+        // A patch that ended where it started left a mark that no step clears
+        MarkSavedAsHistorySays();
+
         return committed;
     }
 
@@ -448,17 +451,24 @@ namespace crimson::editor
         }
 
         // Back at the step something was saved at, it is as its file says again
-        for (const AssetID id : m_runtime.Assets().Unsaved())
-        {
-            if (!m_history.IsUnsaved(id))
-                m_runtime.Assets().MarkSaved(id);
-        }
+        MarkSavedAsHistorySays();
 
         // What an undone or redone step refers to
         LoadSceneReferences();
 
         // An entity that was destroyed has no id to give, and is not selected any more
         m_sceneEdits.RecordSelection(m_selected ? m_selected.Get<IdComponent>().Id : EntityID{});
+    }
+
+    void ProjectSession::MarkSavedAsHistorySays()
+    {
+        AssetManager& assets = m_runtime.Assets();
+
+        for (const AssetID id : assets.Unsaved())
+        {
+            if (!m_history.IsUnsaved(id))
+                assets.MarkSaved(id);
+        }
     }
 
     bool ProjectSession::Save(AssetID id)
