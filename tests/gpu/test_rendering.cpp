@@ -515,8 +515,43 @@ TEST_CASE_METHOD(Fixture, "Assets can be loaded and freed again and again", "[re
     }
 }
 
+namespace
+{
+    // The textured shader with no filtering, so each pixel shows the texel it lands in
+    constexpr std::string_view kPointSampledShader = R"(
+#include "crimson/bindings.hlsli"
+
+Texture2D Albedo : register(t0, space1);
+
+struct VertexInput
+{
+    float3 Position : POSITION;
+    float3 Normal : NORMAL;
+    float2 UV : TEXCOORD0;
+};
+
+struct VertexOutput
+{
+    float4 ClipPosition : SV_Position;
+    float2 UV : TEXCOORD0;
+};
+
+VertexOutput VSMain(VertexInput input)
+{
+    VertexOutput output;
+    output.ClipPosition = mul(GetView().ViewProj, mul(GetObjectData().Transform, float4(input.Position, 1.0)));
+    output.UV = input.UV;
+    return output;
+}
+
+float4 PSMain(VertexOutput input) : SV_Target { return Albedo.Sample(PointClamp, input.UV); }
+)";
+}
+
 TEST_CASE_METHOD(Fixture, "Destroying what the last frames drew is safe while they are still in flight", "[rendering]")
 {
+    Project.Write("point.hlsl", kPointSampledShader);
+    Project.Write("point.mat", R"({ "shader": "point.hlsl", "cull": "none" })");
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
     GpuResourceManager& gpu = *Gpu().GPUResources;
 
@@ -531,9 +566,12 @@ TEST_CASE_METHOD(Fixture, "Destroying what the last frames drew is safe while th
             ProjectAssets assets(gpu, Project.Path());
 
             const GpuMesh* mesh = assets.GetMesh("all.obj");
-            const MaterialHandle material = assets.GetMaterial("red.mat");
+            const MaterialHandle material = assets.GetMaterial("point.mat");
             REQUIRE(mesh);
             REQUIRE(material);
+
+            // The frame samples the texture that is destroyed after it
+            gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", texture));
 
             RenderOneFrame([&](FrameRecorder& frame)
             {
@@ -840,39 +878,6 @@ TEST_CASE_METHOD(Fixture, "A stream buffer updated every frame draws what it was
     gpu.DestroyIndexBuffer(indices);
 }
 
-namespace
-{
-    // The textured shader with no filtering, so each pixel shows the texel it lands in
-    constexpr std::string_view kPointSampledShader = R"(
-#include "crimson/bindings.hlsli"
-
-Texture2D Albedo : register(t0, space1);
-
-struct VertexInput
-{
-    float3 Position : POSITION;
-    float3 Normal : NORMAL;
-    float2 UV : TEXCOORD0;
-};
-
-struct VertexOutput
-{
-    float4 ClipPosition : SV_Position;
-    float2 UV : TEXCOORD0;
-};
-
-VertexOutput VSMain(VertexInput input)
-{
-    VertexOutput output;
-    output.ClipPosition = mul(GetView().ViewProj, mul(GetObjectData().Transform, float4(input.Position, 1.0)));
-    output.UV = input.UV;
-    return output;
-}
-
-float4 PSMain(VertexOutput input) : SV_Target { return Albedo.Sample(PointClamp, input.UV); }
-)";
-}
-
 TEST_CASE_METHOD(Fixture, "Updating a region of a texture changes only that region", "[rendering]")
 {
     Project.Write("point.hlsl", kPointSampledShader);
@@ -999,6 +1004,7 @@ TEST_CASE_METHOD(Fixture, "A texture updated every frame shows what it held when
 
     // A target for every frame, read only at the end, so the frames really are in flight together
     constexpr int kFrames = kMaxFramesInFlight + 1;
+    static_assert(kFrames == 3, "The colors and the checks below are one for each of three frames");
     constexpr std::array<std::array<unsigned char, 4>, kFrames> kColors = {{ { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 } }};
     std::vector<std::unique_ptr<OffscreenTarget>> targets;
 
@@ -1040,6 +1046,7 @@ TEST_CASE_METHOD(Fixture, "A material updated every frame shows the values it ha
 
     // A target for every frame, read only at the end, so the frames really are in flight together
     constexpr int kFrames = kMaxFramesInFlight + 1;
+    static_assert(kFrames == 3, "The colors and the checks below are one for each of three frames");
     constexpr std::array<glm::vec4, kFrames> kColors = { glm::vec4(1.0f, 0.0f, 0.0f, 1.0f), glm::vec4(0.0f, 1.0f, 0.0f, 1.0f), glm::vec4(0.0f, 0.0f, 1.0f, 1.0f) };
     std::vector<std::unique_ptr<OffscreenTarget>> targets;
 
@@ -1080,6 +1087,7 @@ TEST_CASE_METHOD(Fixture, "A material's texture swapped every frame shows the on
     REQUIRE(material);
 
     constexpr int kFrames = kMaxFramesInFlight + 1;
+    static_assert(kFrames == 3, "The colors and the checks below are one for each of three frames");
     constexpr std::array<std::array<unsigned char, 4>, kFrames> kColors = {{ { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 } }};
     std::array<TextureHandle, kFrames> textures{};
 
