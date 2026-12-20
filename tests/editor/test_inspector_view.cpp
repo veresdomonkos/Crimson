@@ -34,12 +34,13 @@
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 
-#include "scene_internal.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/imgui_context.hpp"
+#include "support/runtime_fields.hpp"
+#include "support/scene_write_counter.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -403,11 +404,6 @@ TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and noth
 
 namespace
 {
-    void CountUpdate(int* count, entt::registry&, entt::entity)
-    {
-        ++*count;
-    }
-
     // The workspace is what draws a panel in the editor, so these let a test draw one in the rig's window
     class DrawnInspector final : public InspectorPanel
     {
@@ -542,14 +538,8 @@ TEST_CASE_METHOD(PanelRig, "Drawing an entity's components for many frames write
     // What was made isn't what is drawn
     Session.GetHistory().Clear();
 
-    // Every write to any of the entity's components is announced by the registry
-    int updates = 0;
-    entt::registry& registry = SceneInternal::Registry(Session.GetScene().Entities());
-    registry.on_update<NameComponent>().connect<&CountUpdate>(&updates);
-    registry.on_update<TransformComponent>().connect<&CountUpdate>(&updates);
-    registry.on_update<LightComponent>().connect<&CountUpdate>(&updates);
-    registry.on_update<CameraComponent>().connect<&CountUpdate>(&updates);
-    registry.on_update<MeshRendererComponent>().connect<&CountUpdate>(&updates);
+    // Every write to any of the entity's components is told to the scene's observer
+    const crimson::tests::SceneWriteCounter counter(Session.GetScene(), &Session.GetSceneEdits());
 
     DrawnHierarchy hierarchy(Context);
 
@@ -559,7 +549,7 @@ TEST_CASE_METHOD(PanelRig, "Drawing an entity's components for many frames write
         Frame([&] { hierarchy.Draw(); });
     }
 
-    CHECK(updates == 0);
+    CHECK(counter.Writes() == 0);
     CHECK_FALSE(Session.GetHistory().Commit());
     CHECK(entity.Get<NameComponent>().Name == "Guard");
     CHECK(entity.Get<LightComponent>() == LightComponent{});
@@ -605,15 +595,15 @@ TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity
 
     const auto draw = [this] { Inspector.Draw(); };
 
-    int updates = 0;
-    SceneInternal::Registry(Session.GetScene().Entities()).on_update<NameComponent>().connect<&CountUpdate>(&updates);
+    const crimson::tests::SceneWriteCounter counter(Session.GetScene(), &Session.GetSceneEdits());
 
     // The field fills the header after the toggle
     Click(ImVec2(First.x + 200.0f, ToggleCentre().y), draw);
     Type("Captain", draw);
 
     // However many frames the typing took, the rename is one write
-    CHECK(updates == 1);
+    CHECK(counter.Writes(TypeOf<NameComponent>()) == 1);
+    CHECK(counter.Writes() == 1);
     CHECK(entity.Get<NameComponent>().Name == "Captain");
     CHECK_FALSE(entity.Has<InactiveComponent>());
 
@@ -816,4 +806,109 @@ TEST_CASE_METHOD(SettingsRig, "A draft of import settings is dropped when the se
     ClickFlipY();
     ClickApply();
     CHECK(Applied() == TextureImporter{ .Srgb = false, .FlipY = true });
+}
+
+namespace
+{
+    // The picker button of the first field of the section drawn last, at the right end of the first row of the last table
+    // that isn't inside another
+    ImVec2 FirstFieldPicker()
+    {
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        std::vector<const ImGuiTable*> drawn;
+
+        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
+        {
+            const ImGuiTable* table = g.Tables.TryGetMapData(n);
+            if (table && table->LastFrameActive == g.FrameCount)
+                drawn.push_back(table);
+        }
+
+        const ImGuiTable* last = nullptr;
+
+        for (const ImGuiTable* table : drawn)
+        {
+            const bool nested = std::ranges::any_of(drawn, [&](const ImGuiTable* other) { return other != table && other->OuterRect.Contains(table->OuterRect); });
+            if (!nested && (!last || table->OuterRect.Min.y > last->OuterRect.Min.y))
+                last = table;
+        }
+
+        REQUIRE(last);
+        const float height = ImGui::GetFrameHeight();
+        return ImVec2(last->Columns[1].WorkMaxX - height * 0.5f, last->OuterRect.Min.y + g.Style.CellPadding.y + height * 0.5f);
+    }
+}
+
+TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer runs its WhenAssigned hook once, and the scene gets one write", "[inspector view]")
+{
+    const AssetDatabase& database = Session.GetAssets().Database();
+    const MeshID mesh = database.Find<Mesh>("model/model.obj");
+    REQUIRE(Session.GetAssets().Load(mesh));
+    const MaterialID stone = database.As<Material>(database.Output(mesh, "stone"));
+    REQUIRE(stone);
+
+    const Entity entity = Session.GetScene().CreateEntity("Rock");
+    entity.Emplace<MeshRendererComponent>();
+    Session.SelectEntity(entity);
+    Session.GetHistory().Clear();
+
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    const crimson::tests::SceneWriteCounter counter(Session.GetScene(), &Session.GetSceneEdits());
+
+    Click(FirstFieldPicker(), draw);
+    REQUIRE(Context.Picker.IsOpen());
+    Context.Picker.Choose(mesh);
+    DrawInspector();
+
+    // The hook filled the slots on the copy before it was written, so the mesh and its materials are one write
+    CHECK(entity.Get<MeshRendererComponent>().MeshAsset == mesh);
+    CHECK(entity.Get<MeshRendererComponent>().MaterialAssets == std::vector{ stone });
+    CHECK(counter.Writes(TypeOf<MeshRendererComponent>()) == 1);
+    CHECK(counter.Writes() == 1);
+
+    // One step, which takes both back
+    REQUIRE(Session.GetHistory().Commit());
+    REQUIRE(Session.GetHistory().Undo());
+    CHECK_FALSE(entity.Get<MeshRendererComponent>().MeshAsset);
+    CHECK(entity.Get<MeshRendererComponent>().MaterialAssets.empty());
+    CHECK_FALSE(Session.GetHistory().CanUndo());
+}
+
+TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyValue copy", "[inspector view]")
+{
+    const TypeInfo* health = RegisterRuntimeComponent(Session.GetTypes(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    REQUIRE(health);
+
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    entity.Emplace(*health);
+    Session.SelectEntity(entity);
+    Session.GetHistory().Clear();
+
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    const crimson::tests::SceneWriteCounter counter(Session.GetScene(), &Session.GetSceneEdits());
+
+    // A drag field takes typing once it is clicked with Ctrl held
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    Click(LastFieldValue(), draw);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    Type("7", draw);
+
+    CHECK(crimson::tests::RuntimeField(entity, *health, "max") == 7);
+    CHECK(counter.Writes(*health) == 1);
+    CHECK(counter.Writes() == 1);
+
+    // Drawing it again writes nothing more
+    DrawInspector();
+    DrawInspector();
+    CHECK(counter.Writes() == 1);
+
+    REQUIRE(Session.GetHistory().Commit());
+    REQUIRE(Session.GetHistory().Undo());
+    CHECK(crimson::tests::RuntimeField(entity, *health, "max") == 3);
 }

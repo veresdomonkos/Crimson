@@ -18,9 +18,9 @@
 #include <crimson/types/type_builder.hpp>
 #include <crimson/types/type_registry.hpp>
 
-#include "scene_internal.hpp"
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
+#include "support/scene_write_counter.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -159,8 +159,8 @@ namespace
 
         Fixture() { LoadAll(Assets); }
 
-        // The raw registry, for a test of what the facets do on one
-        entt::registry& Raw() { return SceneInternal::Registry(World.Entities()); }
+        // A registry of the test's own, apart from any scene, as the facets work on any
+        entt::registry Bare;
 
         const TypeInfo& Type(std::string_view id) const
         {
@@ -212,6 +212,19 @@ namespace
 
         // What a field of an entity's component writes
         [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, Entity entity) const
+        {
+            return Written(type, key, Found(type, entity));
+        }
+
+        // The same three for an entity of Bare, through the type's facet
+        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, entt::entity entity) const { return ComponentOf(type)->Find(Bare, entity); }
+
+        void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, entt::entity entity)
+        {
+            ComponentOf(type)->Patch(Bare, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
+        }
+
+        [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, entt::entity entity) const
         {
             return Written(type, key, Found(type, entity));
         }
@@ -307,36 +320,36 @@ TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its facet 
 {
     const TypeInfo& inactive = Type("entityInactive");
     const ComponentFacet& facet = *ComponentOf(inactive);
-    const Entity other = World.CreateEntity("Other");
-    entt::registry& registry = Raw();
+    const entt::entity first = Bare.create();
+    const entt::entity second = Bare.create();
 
-    CHECK_FALSE(Found(inactive, Thing));
-    CHECK(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+    CHECK_FALSE(Found(inactive, first));
+    CHECK(facet.Equal(Bare, first, Bare, second));
 
-    Thing.Emplace<InactiveComponent>();
-    CHECK(Found(inactive, Thing));
-    CHECK(Found(inactive, Thing).Type() == &inactive);
+    facet.Add(Bare, first);
+    CHECK(Found(inactive, first));
+    CHECK(Found(inactive, first).Type() == &inactive);
 
     // One has it and the other doesn't
-    CHECK_FALSE(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+    CHECK_FALSE(facet.Equal(Bare, first, Bare, second));
 
-    facet.Copy(registry, Thing.GetRaw(), registry, other.GetRaw());
-    CHECK(other.Has<InactiveComponent>());
-    CHECK(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+    facet.Copy(Bare, first, Bare, second);
+    CHECK(facet.Has(Bare, second));
+    CHECK(facet.Equal(Bare, first, Bare, second));
 
     // Copied as a value too, which an edit's before and after are
-    const AnyValue value = inactive.Value->Copy(Found(inactive, Thing));
+    const AnyValue value = inactive.Value->Copy(Found(inactive, first));
     REQUIRE(value);
-    CHECK(inactive.Value->Equal(value.View(), Found(inactive, other)));
+    CHECK(inactive.Value->Equal(value.View(), Found(inactive, second)));
 
     SECTION("Patching a present tag announces it once and leaves it there")
     {
         int updates = 0;
-        registry.on_update<InactiveComponent>().connect<&CountUpdate>(&updates);
+        Bare.on_update<InactiveComponent>().connect<&CountUpdate>(&updates);
 
-        facet.Patch(registry, Thing.GetRaw(), [](MutAnyPtr) {});
+        facet.Patch(Bare, first, [](MutAnyPtr) {});
         CHECK(updates == 1);
-        CHECK(Thing.Has<InactiveComponent>());
+        CHECK(facet.Has(Bare, first));
     }
 }
 
@@ -441,17 +454,19 @@ TEST_CASE_METHOD(Fixture, "A component is added, found and removed through its t
     const TypeInfo& light = Type("light");
     const ComponentFacet& facet = *ComponentOf(light);
 
-    CHECK_FALSE(facet.Has(Raw(), Thing.GetRaw()));
-    CHECK_FALSE(Found(light, Thing));
+    const entt::entity entity = Bare.create();
 
-    facet.Add(Raw(), Thing.GetRaw());
-    CHECK(facet.Has(Raw(), Thing.GetRaw()));
-    CHECK(Found(light, Thing).TryAs<LightComponent>() == Thing.TryGet<LightComponent>());
-    CHECK(Found(light, Thing).Type() == &light);
+    CHECK_FALSE(facet.Has(Bare, entity));
+    CHECK_FALSE(Found(light, entity));
 
-    facet.Remove(Raw(), Thing.GetRaw());
-    CHECK_FALSE(Thing.Has<LightComponent>());
-    CHECK_FALSE(Found(light, Thing));
+    facet.Add(Bare, entity);
+    CHECK(facet.Has(Bare, entity));
+    CHECK(Found(light, entity).TryAs<LightComponent>() == Bare.try_get<LightComponent>(entity));
+    CHECK(Found(light, entity).Type() == &light);
+
+    facet.Remove(Bare, entity);
+    CHECK_FALSE(Bare.all_of<LightComponent>(entity));
+    CHECK_FALSE(Found(light, entity));
 }
 
 TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through its facet and through the entity", "[components]")
@@ -459,21 +474,31 @@ TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through
     const TypeInfo& light = Type("light");
     const ComponentFacet& facet = *ComponentOf(light);
 
-    facet.Add(Raw(), Thing.GetRaw());
+    SECTION("Its facet announces it to the registry")
+    {
+        const entt::entity entity = Bare.create();
+        facet.Add(Bare, entity);
 
-    int updates = 0;
-    Raw().on_update<LightComponent>().connect<&CountUpdate>(&updates);
+        int updates = 0;
+        Bare.on_update<LightComponent>().connect<&CountUpdate>(&updates);
 
-    facet.Patch(Raw(), Thing.GetRaw(), [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 8.0f; });
-    CHECK(updates == 1);
-    CHECK(Thing.Get<LightComponent>().Intensity == 8.0f);
+        facet.Patch(Bare, entity, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 8.0f; });
+        CHECK(updates == 1);
+        CHECK(Bare.get<LightComponent>(entity).Intensity == 8.0f);
+    }
 
-    Thing.Patch(light, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 9.0f; });
-    CHECK(updates == 2);
+    SECTION("The entity tells the scene's observer, by the type and by the C++ type")
+    {
+        Thing.Emplace<LightComponent>();
+        const crimson::tests::SceneWriteCounter counter(World);
 
-    Thing.Patch<LightComponent>([](LightComponent& component) { component.Intensity = 10.0f; });
-    CHECK(updates == 3);
-    CHECK(Thing.Get<LightComponent>().Intensity == 10.0f);
+        Thing.Patch(light, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 9.0f; });
+        CHECK(counter.Writes(light) == 1);
+
+        Thing.Patch<LightComponent>([](LightComponent& component) { component.Intensity = 10.0f; });
+        CHECK(counter.Writes(light) == 2);
+        CHECK(Thing.Get<LightComponent>().Intensity == 10.0f);
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ type", "[components]")
@@ -494,45 +519,49 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
 
     SECTION("It is added with its initial values, edited and removed")
     {
-        CHECK_FALSE(facet.Has(Raw(), Thing.GetRaw()));
-        facet.Add(Raw(), Thing.GetRaw());
-        REQUIRE(facet.Has(Raw(), Thing.GetRaw()));
+        const entt::entity entity = Bare.create();
+
+        CHECK_FALSE(facet.Has(Bare, entity));
+        facet.Add(Bare, entity);
+        REQUIRE(facet.Has(Bare, entity));
 
         // Pointers to it are of its own type, and not of the C++ one that holds the values
-        CHECK(Found(*health, Thing).Type() == health);
+        CHECK(Found(*health, entity).Type() == health);
 
-        CHECK(Written(*health, "max", Thing) == 3);
-        CHECK(Written(*health, "regen", Thing) == 0.5);
-        CHECK(Written(*health, "tag", Thing) == "none");
+        CHECK(Written(*health, "max", entity) == 3);
+        CHECK(Written(*health, "regen", entity) == 0.5);
+        CHECK(Written(*health, "tag", entity) == "none");
 
-        Read(*health, "max", 10, Thing);
-        Read(*health, "tag", "boss", Thing);
+        Read(*health, "max", 10, entity);
+        Read(*health, "tag", "boss", entity);
 
-        CHECK(Written(*health, "max", Thing) == 10);
-        CHECK(Written(*health, "tag", Thing) == "boss");
+        CHECK(Written(*health, "max", entity) == 10);
+        CHECK(Written(*health, "tag", entity) == "boss");
 
-        facet.Remove(Raw(), Thing.GetRaw());
-        CHECK_FALSE(facet.Has(Raw(), Thing.GetRaw()));
+        facet.Remove(Bare, entity);
+        CHECK_FALSE(facet.Has(Bare, entity));
     }
 
     SECTION("Each entity has its own values, which go with it")
     {
-        const Entity other = World.CreateEntity("Other");
-        facet.Add(Raw(), Thing.GetRaw());
-        facet.Add(Raw(), other.GetRaw());
+        const entt::entity first = Bare.create();
+        const entt::entity second = Bare.create();
+        facet.Add(Bare, first);
+        facet.Add(Bare, second);
 
-        Read(*health, "max", 7, other);
-        CHECK(Written(*health, "max", Thing) == 3);
-        CHECK(Written(*health, "max", other) == 7);
+        Read(*health, "max", 7, second);
+        CHECK(Written(*health, "max", first) == 3);
+        CHECK(Written(*health, "max", second) == 7);
 
-        World.DestroyEntity(other);
-        CHECK(facet.Has(Raw(), Thing.GetRaw()));
+        Bare.destroy(second);
+        CHECK(facet.Has(Bare, first));
     }
 
     SECTION("It has value hooks of its own type")
     {
-        facet.Add(Raw(), Thing.GetRaw());
-        Read(*health, "max", 12, Thing);
+        const entt::entity entity = Bare.create();
+        facet.Add(Bare, entity);
+        Read(*health, "max", 12, entity);
 
         const ValueHooks& hooks = *health->Value;
 
@@ -541,7 +570,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         REQUIRE(made);
         CHECK(made.Type() == health);
 
-        AnyValue copy = hooks.Copy(Found(*health, Thing));
+        AnyValue copy = hooks.Copy(Found(*health, entity));
         REQUIRE(copy);
         CHECK(copy.Type() == health);
         CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
@@ -574,33 +603,31 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
 
     SECTION("Its facet compares by the same hooks")
     {
-        const Entity other = World.CreateEntity("Other");
-        facet.Add(Raw(), Thing.GetRaw());
-        facet.Add(Raw(), other.GetRaw());
+        const entt::entity first = Bare.create();
+        const entt::entity second = Bare.create();
+        facet.Add(Bare, first);
+        facet.Add(Bare, second);
 
-        entt::registry& registry = Raw();
-        CHECK(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+        CHECK(facet.Equal(Bare, first, Bare, second));
 
-        Read(*health, "max", 5, other);
-        CHECK_FALSE(facet.Equal(registry, Thing.GetRaw(), registry, other.GetRaw()));
+        Read(*health, "max", 5, second);
+        CHECK_FALSE(facet.Equal(Bare, first, Bare, second));
     }
 
     SECTION("It is copied and compared like any other")
     {
         const Entity other = World.CreateEntity("Other");
-        facet.Add(Raw(), Thing.GetRaw());
+        Thing.Emplace(*health);
         Read(*health, "max", 12, Thing);
 
-        CHECK(facet.Equal(Raw(), Thing.GetRaw(), Raw(), Thing.GetRaw()));
-        CHECK_FALSE(facet.Equal(Raw(), Thing.GetRaw(), Raw(), other.GetRaw()));
-
         CopyComponent(*health, Thing, other);
-        REQUIRE(facet.Has(Raw(), other.GetRaw()));
+        REQUIRE(other.Has(*health));
         CHECK(Written(*health, "max", other) == 12);
-        CHECK(facet.Equal(Raw(), Thing.GetRaw(), Raw(), other.GetRaw()));
+        CHECK(health->Value->Equal(Found(*health, Thing), Found(*health, other)));
 
         // Copying over one that is there replaces it
         Read(*health, "max", 1, other);
+        CHECK_FALSE(health->Value->Equal(Found(*health, Thing), Found(*health, other)));
         CopyComponent(*health, Thing, other);
         CHECK(Written(*health, "max", other) == 12);
     }
@@ -621,7 +648,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
 
     SECTION("Taking it back and registering it again gives the same type, with what is described again")
     {
-        facet.Add(Raw(), Thing.GetRaw());
+        Thing.Emplace(*health);
         REQUIRE(Registry.Retire(*health));
         CHECK_FALSE(Registry.Find("health"));
 
@@ -674,15 +701,15 @@ TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[
     const Entity other = World.CreateEntity("Other");
     Thing.Emplace<LightComponent>(LightComponent{ .Color = Color{ glm::vec3(1.0f, 0.0f, 0.0f) }, .Intensity = 2.5f });
 
-    const ComponentFacet& light = *ComponentOf(Type("light"));
-    CopyComponent(Type("light"), Thing, other);
+    const TypeInfo& light = Type("light");
+    CopyComponent(light, Thing, other);
 
     REQUIRE(other.Has<LightComponent>());
     CHECK(other.Get<LightComponent>() == Thing.Get<LightComponent>());
-    CHECK(light.Equal(Raw(), Thing.GetRaw(), Raw(), other.GetRaw()));
+    CHECK(light.Value->Equal(Found(light, Thing), Found(light, other)));
 
     other.Patch<LightComponent>([&](LightComponent& c) { c.Intensity = 1.0f; });
-    CHECK_FALSE(light.Equal(Raw(), Thing.GetRaw(), Raw(), other.GetRaw()));
+    CHECK_FALSE(light.Value->Equal(Found(light, Thing), Found(light, other)));
 
     SECTION("The name is copied, and the id of the entity it goes to stays")
     {
@@ -699,9 +726,7 @@ TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[
     {
         CopyComponent(Type("meshRenderer"), Thing, other);
         CHECK_FALSE(other.Has<MeshRendererComponent>());
-
-        // Neither has one, which is the same
-        CHECK(ComponentOf(Type("meshRenderer"))->Equal(Raw(), Thing.GetRaw(), Raw(), other.GetRaw()));
+        CHECK_FALSE(Thing.Has<MeshRendererComponent>());
     }
 }
 
@@ -1010,28 +1035,28 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
     SECTION("A drop is one write, and what the field already holds or a refused drop is none")
     {
         Thing.Emplace(renderer);
-
-        int updates = 0;
-        Raw().on_update<MeshRendererComponent>().connect<&CountUpdate>(&updates);
-
         const MeshID two = Assets.Database().Find<Mesh>("two.obj");
 
-        // The mesh, the materials its import made and the hooks that set them are one patch
-        REQUIRE(AssignAsset(spawn, Thing, two, Assets));
-        CHECK(updates == 1);
+        {
+            const crimson::tests::SceneWriteCounter counter(World);
 
-        // The same mesh again sets what it already holds
-        CHECK_FALSE(AssignAsset(spawn, Thing, two, Assets));
-        CHECK(updates == 1);
+            // The mesh, the materials its import made and the hooks that set them are one patch
+            REQUIRE(AssignAsset(spawn, Thing, two, Assets));
+            CHECK(counter.Writes(renderer) == 1);
+
+            // The same mesh again sets what it already holds
+            CHECK_FALSE(AssignAsset(spawn, Thing, two, Assets));
+            CHECK(counter.Writes(renderer) == 1);
+        }
 
         // A list that has no slots refuses a material
         Thing.Patch<MeshRendererComponent>([](MeshRendererComponent& component) { component.MeshAsset = {}; component.MaterialAssets.clear(); });
-        updates = 0;
+        const crimson::tests::SceneWriteCounter counter(World);
 
         const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
         REQUIRE(drop);
         CHECK_FALSE(AssignAsset(*drop, Thing, Assets.Database().Find<Material>("thing.mat"), Assets));
-        CHECK(updates == 0);
+        CHECK(counter.Writes() == 0);
     }
 
     SECTION("A list without slots has nowhere to put it")

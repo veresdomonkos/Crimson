@@ -22,9 +22,8 @@
 #include <crimson/editor/scene_edits.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
-#include "scene_internal.hpp"
 #include "support/asset_loading.hpp"
-#include "support/runtime_components.hpp"
+#include "support/runtime_fields.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 
@@ -32,6 +31,8 @@ using namespace crimson;
 using crimson::editor::EditHistory;
 using crimson::editor::SceneEdits;
 using crimson::tests::LoadAll;
+using crimson::tests::RuntimeField;
+using crimson::tests::SetRuntimeField;
 using crimson::tests::TempFolder;
 using crimson::tests::WrittenScene;
 
@@ -74,10 +75,6 @@ namespace
 
         // What a test sets up is not a step of what it tests
         void Settle() { History.Clear(); }
-
-        // A change that the scene doesn't tell of, as what the engine writes for itself is
-        template <typename T, typename F>
-        void Unrecorded(Entity entity, F&& change) { SceneInternal::Registry(World.Entities()).patch<T>(entity.GetRaw(), std::forward<F>(change)); }
     };
 }
 
@@ -108,25 +105,25 @@ TEST_CASE_METHOD(Fixture, "A change to an entity is undone and redone", "[scene 
     CHECK(lamp);
 }
 
-TEST_CASE_METHOD(Fixture, "Undo puts back the component that was patched, and leaves the others", "[scene edits]")
+TEST_CASE_METHOD(Fixture, "Undo puts back the component that was patched, and nothing the engine worked out", "[scene edits]")
 {
     const Entity lamp = World.CreateEntity("Lamp");
-    lamp.Emplace<LightComponent>(LightComponent{ .Intensity = 2.0f });
+    const Entity bulb = World.CreateEntity("Bulb", lamp);
     Settle();
 
     lamp.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
 
-    // Not told to the history, so it isn't part of the step
-    Unrecorded<LightComponent>(lamp, [](LightComponent& light) { light.Intensity = 9.0f; });
+    // The child's world transform is worked out without telling the history, so it isn't part of the step
+    World.UpdateWorldTransforms();
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
     CHECK(lamp.Get<TransformComponent>().Position == glm::vec3(0.0f));
-    CHECK(lamp.Get<LightComponent>().Intensity == 9.0f);
+    CHECK(glm::vec3(bulb.Get<TransformComponent>().World[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
 
     REQUIRE(History.Redo());
     CHECK(lamp.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK(lamp.Get<LightComponent>().Intensity == 9.0f);
+    CHECK(glm::vec3(bulb.Get<TransformComponent>().World[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
 }
 
 TEST_CASE_METHOD(Fixture, "Nothing changed is no step", "[scene edits]")
@@ -171,16 +168,16 @@ TEST_CASE_METHOD(Fixture, "A component of a runtime type, or one that can't be c
     guard.Emplace(TypeOf<MeshRendererComponent>());
     Settle();
 
-    guard.Patch(*health, [&](MutAnyPtr) { std::get<int32_t>(crimson::tests::RuntimeValues(*health, guard)[0]) = 10; });
+    SetRuntimeField(guard, *health, "max", 10);
     guard.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MaterialAssets.resize(2); });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(std::get<int32_t>(crimson::tests::RuntimeValues(*health, guard)[0]) == 3);
+    CHECK(RuntimeField(guard, *health, "max") == 3);
     CHECK(guard.Get<MeshRendererComponent>().MaterialAssets.empty());
 
     REQUIRE(History.Redo());
-    CHECK(std::get<int32_t>(crimson::tests::RuntimeValues(*health, guard)[0]) == 10);
+    CHECK(RuntimeField(guard, *health, "max") == 10);
     CHECK(guard.Get<MeshRendererComponent>().MaterialAssets.size() == 2);
 }
 
@@ -195,7 +192,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     light.Emplace<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 3.0f });
     const Entity guard = World.CreateEntity("Guard", parent);
     guard.Emplace(*health);
-    std::get<int32_t>(crimson::tests::RuntimeValues(*health, guard)[0]) = 10;
+    SetRuntimeField(guard, *health, "max", 10);
     World.CreateEntity("Last");
     Settle();
 
@@ -214,7 +211,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     CHECK(IdOf(restored) == parentId);
     CHECK(Child(restored, 0).Get<LightComponent>().Type == LightType::Spot);
     CHECK(IdOf(Child(restored, 1)) == guardId);
-    CHECK(std::get<int32_t>(crimson::tests::RuntimeValues(*health, Child(restored, 1))[0]) == 10);
+    CHECK(RuntimeField(Child(restored, 1), *health, "max") == 10);
 
     REQUIRE(History.Redo());
     CHECK_FALSE(World.FindEntity(parentId));

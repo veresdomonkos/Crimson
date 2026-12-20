@@ -20,6 +20,7 @@
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_fragment.hpp>
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
 
@@ -37,7 +38,6 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "gpu/gpu_test.hpp"
-#include "scene_internal.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -469,9 +469,12 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     CHECK(DisplayName(unnamed) == "Unnamed");
     entities.push_back(unnamed);
 
-    const Entity door = scene.CreateEntity("Door");
-    SceneInternal::Registry(*door.GetEntities()).emplace<UnknownComponents>(door.GetRaw(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
-    entities.push_back(door);
+    // A component no type is registered for, which is kept as it was read
+    const std::vector<Entity> door = scene_fragments::Paste(R"({ "crimson": "entities", "entities": [ { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Door", "lock": { "code": 1234 } } ] })",
+                                                             scene, Entity{}, 0, Assets(), Context().Session.GetSceneAsset());
+    REQUIRE(door.size() == 1);
+    REQUIRE(door[0].Has<UnknownComponents>());
+    entities.push_back(door[0]);
 
     for (const entt::entity root : scene.GetRoots())
         entities.push_back(scene.GetEntity(root));

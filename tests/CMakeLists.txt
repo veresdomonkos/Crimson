@@ -84,7 +84,7 @@ target_include_directories(crimson_tests PRIVATE .)
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/assets/src)
 # - the backends': opengl/spirv_to_glsl.hpp, for test_shaders.cpp, as GLSL translation runs without a GPU
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/backends/src)
-# - the scene's: scene_internal.hpp, for the tests of what the engine writes by itself
+# - the scene's: scene_internal.hpp, for the scene library's own tests (tests/scene and support/runtime_components.hpp)
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/scene/src)
 # - the UI layer's: the glue and theme headers, for the tests in editor_ui/ and the editor tests of the inspector
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/ui/src)
@@ -122,7 +122,7 @@ add_executable(crimson_gpu_tests
 )
 
 # "." is for gpu/gpu_test.hpp and support/, and the UI layer's private headers are for the tests of its glue
-target_include_directories(crimson_gpu_tests PRIVATE . ${PROJECT_SOURCE_DIR}/editor/ui/src ${PROJECT_SOURCE_DIR}/engine/scene/src)
+target_include_directories(crimson_gpu_tests PRIVATE . ${PROJECT_SOURCE_DIR}/editor/ui/src)
 
 target_link_libraries(crimson_gpu_tests
     PRIVATE
