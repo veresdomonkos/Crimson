@@ -185,7 +185,7 @@ namespace crimson::editor
 
         assert(!entity.Has<InstancedComponent>());
         Begin();
-        RecordDestroy(entity);
+        CaptureDestroy(entity);
     }
 
     bool SceneEdits::IsCreated(EntityID id)
@@ -194,7 +194,7 @@ namespace crimson::editor
         return pending && pending->What == Kind::Created;
     }
 
-    void SceneEdits::RecordDestroy(Entity entity)
+    void SceneEdits::CaptureDestroy(Entity entity)
     {
         const EntityID id = entity.Get<IdComponent>().Id;
 
@@ -220,7 +220,7 @@ namespace crimson::editor
 
                 if (parentCreated && !IsCreated(childId))
                 {
-                    RecordDestroy(child);
+                    CaptureDestroy(child);
                     continue;
                 }
 

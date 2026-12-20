@@ -123,8 +123,8 @@ namespace crimson::editor
         // What a changed entity is now against what it was, which is nothing if it is as it was
         [[nodiscard]] std::optional<EntityChange> Finish(Pending& pending, Entity entity);
 
-        // Records the deletion of the entity and what is under it, as it is now
-        void RecordDestroy(Entity entity);
+        // Captures the entity and what is under it as they are now, for their deletion to be undone
+        void CaptureDestroy(Entity entity);
 
         // Whether the pending entry is of one of the entities, which the step isn't done with as it is a record
         [[nodiscard]] static bool IsUnder(const Pending& pending, const std::vector<EntityID>& entities);
