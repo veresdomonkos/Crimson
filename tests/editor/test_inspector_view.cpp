@@ -1,11 +1,15 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/scene/component_builder.hpp>
@@ -22,9 +26,12 @@
 
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/panels/hierarchy_panel.hpp"
+#include "crimson/editor/panels/inspector_panel.hpp"
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/layout.hpp"
 
 #include "theme_style.hpp"
 
@@ -387,4 +394,223 @@ TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and noth
     CHECK(view.SectionTitles().empty());
     CHECK(entity.GetComponent<NameComponent>().Name == "Guard");
     CHECK_FALSE(entity.HasComponent<InactiveComponent>());
+}
+
+namespace
+{
+    // The workspace is what draws a panel in the editor, so these let a test draw one in the rig's window
+    class DrawnInspector final : public InspectorPanel
+    {
+    public:
+        using InspectorPanel::InspectorPanel;
+        using InspectorPanel::Draw;
+    };
+
+    class DrawnHierarchy final : public HierarchyPanel
+    {
+    public:
+        using HierarchyPanel::HierarchyPanel;
+        using HierarchyPanel::Draw;
+    };
+
+    struct PanelRig : Rig
+    {
+        DrawnInspector Inspector{ Context };
+
+        // Where the first item of the window is, which is the header's toggle
+        ImVec2 First;
+
+        // Draws in the rig's window and then runs what was deferred, as the editor does after each frame. Gives the text
+        // that was drawn, a line for each row.
+        std::string Frame(const std::function<void()>& draw)
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+            ImGui::SetNextWindowSize(ImVec2(380.0f, 580.0f));
+            ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+            First = ImGui::GetCursorScreenPos();
+
+            ImGui::LogToBuffer();
+            draw();
+            std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+
+            ImGui::End();
+            ImGui::EndFrame();
+
+            for (const std::function<void()>& action : std::exchange(Context.Deferred, {}))
+                action();
+
+            return text;
+        }
+
+        std::string DrawInspector() { return Frame([this] { Inspector.Draw(); }); }
+
+        void Click(const ImVec2& at, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(0, true);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+            Frame(draw);
+        }
+
+        void Key(ImGuiKey key, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddKeyEvent(key, true);
+            Frame(draw);
+            ImGui::GetIO().AddKeyEvent(key, false);
+            Frame(draw);
+        }
+
+        // Replaces what the focused field holds with the text, and presses Enter
+        void Type(const char* text, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+            Key(ImGuiKey_A, draw);
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+
+            ImGui::GetIO().AddInputCharactersUTF8(text);
+            Frame(draw);
+            Key(ImGuiKey_Enter, draw);
+        }
+
+        // The middle of the header's toggle, once the panel was drawn
+        [[nodiscard]] ImVec2 ToggleCentre() const
+        {
+            const float half = ImGui::GetFrameHeight() * 0.5f;
+            return ImVec2(First.x + half, First.y + half);
+        }
+    };
+
+    size_t Count(std::string_view text, std::string_view part)
+    {
+        size_t count = 0;
+        for (size_t at = text.find(part); at != std::string_view::npos; at = text.find(part, at + part.size()))
+            ++count;
+
+        return count;
+    }
+
+    // The entries of the Add Component list, which the panel draws after its button
+    std::vector<std::string> AddComponentEntries(const std::string& text)
+    {
+        constexpr std::string_view kButton = "[ Add Component ]";
+        const size_t button = text.find(kButton);
+        if (button == std::string::npos)
+            return {};
+
+        std::vector<std::string> entries;
+        std::istringstream stream(text.substr(button + kButton.size()));
+
+        for (std::string line; std::getline(stream, line);)
+        {
+            line.erase(0, line.find_first_not_of(" \t"));
+            line.erase(line.find_last_not_of(" \t\r") + 1);
+
+            if (!line.empty())
+                entries.push_back(line);
+        }
+
+        return entries;
+    }
+}
+
+TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a second click on again", "[inspector view]")
+{
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    Session.SelectEntity(entity);
+
+    DrawInspector();
+    DrawInspector();
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    Click(ToggleCentre(), draw);
+    CHECK(entity.HasComponent<InactiveComponent>());
+
+    Click(ToggleCentre(), draw);
+    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
+
+    // The toggle is all that was clicked
+    CHECK(entity.GetComponent<NameComponent>().Name == "Guard");
+}
+
+TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity", "[inspector view]")
+{
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    Session.SelectEntity(entity);
+
+    DrawInspector();
+    DrawInspector();
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // The field fills the header after the toggle
+    Click(ImVec2(First.x + 200.0f, ToggleCentre().y), draw);
+    Type("Captain", draw);
+
+    CHECK(entity.GetComponent<NameComponent>().Name == "Captain");
+    CHECK_FALSE(entity.HasComponent<InactiveComponent>());
+}
+
+TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off switch, and Add Component doesn't offer them", "[inspector view]")
+{
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    entity.AddComponent<InactiveComponent>();
+    Session.SelectEntity(entity);
+
+    const std::string panel = DrawInspector();
+
+    // A section is a framed node, which logs as a pair of ###, so the Transform's is the only one
+    CHECK(Count(panel, "###") == 2);
+    CHECK(Count(panel, "Position") == 1);
+
+    // The name is only in the header, with no field of a section of its own
+    CHECK(Count(panel, "Guard") == 1);
+    CHECK(Count(panel, "Name") == 0);
+    CHECK(AddComponentEntries(panel).empty());
+
+    // The popup's id is in the entity's scope, where the panel opens it
+    const std::string scope = entity.GetComponent<IdComponent>().Id.ToString();
+
+    Frame([&]
+    {
+        {
+            const ui::IdScope id(scope);
+            ImGui::OpenPopup("AddComponent");
+        }
+
+        Inspector.Draw();
+    });
+
+    const std::vector<std::string> entries = AddComponentEntries(DrawInspector());
+
+    CHECK(std::ranges::find(entries, "Camera") != entries.end());
+    CHECK(std::ranges::find(entries, "Name") == entries.end());
+    CHECK(std::ranges::find(entries, "Inactive") == entries.end());
+}
+
+TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy gives it one", "[inspector view]")
+{
+    const Entity entity = Session.GetScene().CreateEntity("Guard");
+    entity.RemoveComponent<NameComponent>();
+    Session.SelectEntity(entity);
+
+    DrawnHierarchy hierarchy(Context);
+    const auto draw = [&] { hierarchy.Draw(); };
+
+    Frame(draw);
+
+    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
+    REQUIRE(rename != hierarchy.Commands().end());
+    rename->Run();
+
+    Frame(draw);
+    Type("Scout", draw);
+
+    REQUIRE(entity.HasComponent<NameComponent>());
+    CHECK(entity.GetComponent<NameComponent>().Name == "Scout");
 }
