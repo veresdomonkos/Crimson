@@ -64,13 +64,12 @@ namespace crimson::editor
     }
 
     AssetThumbnails::AssetThumbnails(AssetManager& assets, GpuResourceManager& gpu)
-        : m_previews(gpu, TexturePreviewContext{ gpu, assets }, assets.ReadChanges<Texture>())
+        : m_previews(gpu, TexturePreviewContext{ gpu, assets }, assets.ReadImports<Texture>())
     {
     }
 
     TextureHandle AssetThumbnails::Get(TextureID id)
     {
-        m_asked.emplace(id, id);
         m_previews.Request(id);
 
         const TextureHandle* found = m_previews.Find(id);
@@ -83,14 +82,5 @@ namespace crimson::editor
 
         // Nothing is made from a preview, so what was replaced can go now
         m_previews.DestroyRetired();
-    }
-
-    void AssetThumbnails::Forget(AssetID id)
-    {
-        if (const auto asked = m_asked.find(id); asked != m_asked.end())
-        {
-            m_previews.Forget(asked->second);
-            m_asked.erase(asked);
-        }
     }
 }

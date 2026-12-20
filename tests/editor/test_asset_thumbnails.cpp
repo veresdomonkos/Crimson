@@ -1,7 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <chrono>
+#include <filesystem>
 #include <string>
+#include <string_view>
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -124,10 +127,95 @@ TEST_CASE("The preview of a deleted texture goes, though it was never loaded", "
     REQUIRE(gpu.LiveTextures == 1);
 
     REQUIRE(assets.Delete(id));
-    thumbnails.Forget(id);
     thumbnails.Sync();
 
     CHECK(gpu.LiveTextures == 0);
+}
+
+namespace
+{
+    // A project with one texture that is never loaded, whose preview was made
+    struct UnloadedPreview
+    {
+        TempFolder Temp;
+        std::filesystem::path File = Temp.Write("image.bmp", MakeImage());
+
+        FakeGpuResourceManager Gpu;
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
+        TextureID Id = Assets.Database().Find<Texture>("image.bmp");
+        editor::AssetThumbnails Thumbnails{ Assets, Gpu };
+        TextureHandle Before;
+
+        UnloadedPreview()
+        {
+            std::ignore = Thumbnails.Get(Id);
+            Thumbnails.Sync();
+
+            Before = Thumbnails.Get(Id);
+            REQUIRE(Before);
+            REQUIRE_FALSE(Assets.Find(Id));
+        }
+
+        // The file times can be too coarse to tell two quick writes apart, so the change is made to look later
+        void Rewrite(std::string_view contents)
+        {
+            Temp.Write("image.bmp", contents);
+            std::filesystem::last_write_time(File, std::filesystem::last_write_time(File) + std::chrono::seconds(2));
+        }
+    };
+}
+
+TEST_CASE_METHOD(UnloadedPreview, "Applying settings to a texture that was never loaded makes its preview again", "[editor][assets]")
+{
+    REQUIRE(Assets.PatchSettings<TextureImporter>(Id, [](TextureImporter& settings) { settings.FlipY = true; }));
+    Thumbnails.Sync();
+
+    const TextureHandle after = Thumbnails.Get(Id);
+    REQUIRE(after);
+    CHECK(after.GetRaw() != Before.GetRaw());
+    CHECK(Gpu.LiveTextures == 1);
+    CHECK_FALSE(Assets.Find(Id));
+}
+
+TEST_CASE_METHOD(UnloadedPreview, "A texture changed on disk makes its preview again after Refresh, though it isn't loaded", "[editor][assets]")
+{
+    // Green instead of blue
+    std::string repainted = MakeImage();
+    repainted[54] = 0;
+    repainted[55] = static_cast<char>(255);
+    Rewrite(repainted);
+
+    std::ignore = Assets.Refresh();
+    Thumbnails.Sync();
+
+    const TextureHandle after = Thumbnails.Get(Id);
+    REQUIRE(after);
+    CHECK(after.GetRaw() != Before.GetRaw());
+    CHECK(Gpu.LiveTextures == 1);
+}
+
+TEST_CASE_METHOD(UnloadedPreview, "A texture whose file no longer imports keeps its last preview", "[editor][assets]")
+{
+    Rewrite("not an image");
+
+    const crimson::tests::LogCounter errors(LogLevel::Error, "Failed to load image.bmp");
+    std::ignore = Assets.Refresh();
+    Thumbnails.Sync();
+
+    CHECK(errors.Count() == 1);
+    CHECK(Thumbnails.Get(Id).GetRaw() == Before.GetRaw());
+    CHECK_FALSE(Thumbnails.Failed(Id));
+}
+
+TEST_CASE_METHOD(UnloadedPreview, "Refresh finding a texture's file gone retires its preview", "[editor][assets]")
+{
+    std::filesystem::remove(File);
+
+    std::ignore = Assets.Refresh();
+    Thumbnails.Sync();
+
+    CHECK(Gpu.LiveTextures == 0);
 }
 
 TEST_CASE("An editor icon is made between frames, and a missing one is reported once", "[editor][assets]")

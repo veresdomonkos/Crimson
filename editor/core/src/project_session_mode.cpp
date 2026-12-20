@@ -66,10 +66,6 @@ namespace crimson::editor
                      {
                          // The camera may be in the scene that goes
                          m_sceneView.StopLookingThrough();
-
-                         for (const AssetID id : removed)
-                             m_assetThumbnails->Forget(id);
-
                          m_session.ForgetAssets(removed);
                      },
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },

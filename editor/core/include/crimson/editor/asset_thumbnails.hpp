@@ -1,6 +1,4 @@
 #pragma once
-#include <unordered_map>
-
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/renderer/gpu_cache.hpp>
@@ -16,8 +14,8 @@ namespace crimson::editor
     };
 
     // A separate copy of a texture for showing as it is stored, as UI that isn't sRGB encoded would show an sRGB texture
-    // too dark, for a GpuCache of previews. It is made for the textures that are asked for, and follows the changes of the
-    // texture assets.
+    // too dark, for a GpuCache of previews. It is made for the textures that are asked for, and follows what the texture
+    // assets import as, loaded or not (ReadImports).
     struct TexturePreviewTraits
     {
         using Key = TextureID;
@@ -28,7 +26,7 @@ namespace crimson::editor
         static constexpr bool kOnRequest = true;
 
         // Nothing if the texture can't be loaded. An image that a model made has no file, so it is shown once it is loaded,
-        // which is a change to its asset, and it isn't an error before.
+        // which imports its model again, and it isn't an error before.
         static std::optional<Resource> Upload(const Context& context, const Key& id);
         static void Destroy(GpuResourceManager& gpu, const Resource& texture);
     };
@@ -46,7 +44,7 @@ namespace crimson::editor
 
         // The preview, which is the invalid handle until the Sync after it was asked for, and if the texture can't be loaded.
         // A preview is made again when its texture is imported again, with the settings it has now, which is also what an
-        // undone Apply of the settings is.
+        // undone Apply of the settings is, and goes when the texture is removed.
         [[nodiscard]] TextureHandle Get(TextureID id);
 
         // Whether the preview couldn't be made at the last Sync, as opposed to not being made yet
@@ -55,12 +53,7 @@ namespace crimson::editor
         // Makes the previews that were asked for, follows the changes of the textures and destroys the ones that are gone.
         // It has to run between frames.
         void Sync();
-
-        // Drops the preview of an asset that was deleted, which a texture that was never loaded tells nothing about. The
-        // asset is gone, so it can't be told to be a texture, and the ones that were asked for are what it is looked up in.
-        void Forget(AssetID id);
     private:
         GpuCache<TexturePreviewTraits> m_previews;
-        std::unordered_map<AssetID, TextureID> m_asked;
     };
 }
