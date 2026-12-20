@@ -48,7 +48,6 @@ namespace crimson::editor
         [[nodiscard]] AssetManager& GetAssets() { return m_runtime.Assets(); }
         [[nodiscard]] TypeRegistry& GetTypes() { return m_runtime.Types(); }
         [[nodiscard]] const TypeRegistry& GetTypes() const { return m_runtime.Types(); }
-        [[nodiscard]] AssetEdits& GetAssetEdits() { return m_assetEdits; }
 
         // The open scene, or an empty one if there is none. It is always the same object, which another scene is opened into.
         [[nodiscard]] Scene& GetScene() { return m_scene; }

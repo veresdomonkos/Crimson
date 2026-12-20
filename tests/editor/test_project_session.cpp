@@ -382,9 +382,9 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
 
     const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
 
-    Material data = *Session().GetAssetEdits().Get(id);
+    Material data = *Assets().Find(id);
     data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
-    Session().GetAssetEdits().Set(id, data);
+    Assets().Patch(id, [&](Material& asset) { asset = data; });
     Session().Update(0.0f);
 
     Session().RequestClose([&] { ++closed; });
@@ -621,7 +621,7 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
     Material data = original;
     data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
     data.Textures["ColorMap"] = Assets().Database().Find<Texture>("textures/picture.bmp");
-    Session().GetAssetEdits().Set(id, data);
+    Assets().Patch(id, [&](Material& asset) { asset = data; });
 
     CHECK(Assets().Get(id) == data);
     CHECK(Assets().IsUnsaved(id));
@@ -661,9 +661,9 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
     Session().SelectAsset(id);
     Session().Update(0.0f);
 
-    Material again = *Session().GetAssetEdits().Get(id);
+    Material again = *Assets().Find(id);
     again.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
-    Session().GetAssetEdits().Set(id, again);
+    Assets().Patch(id, [&](Material& asset) { asset = again; });
     Session().Undo();
 
     CHECK(Session().GetSelectedAsset() == AssetID(id));
@@ -701,14 +701,14 @@ TEST_CASE_METHOD(Fixture, "Undo and redo back to where something was saved mark 
     {
         const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
 
-        Material data = *Session().GetAssetEdits().Get(id);
+        Material data = *Assets().Find(id);
         data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
-        Session().GetAssetEdits().Set(id, data);
+        Assets().Patch(id, [&](Material& asset) { asset = data; });
         Session().Update(0.0f);
         REQUIRE(Session().Save(id));
 
         data.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
-        Session().GetAssetEdits().Set(id, data);
+        Assets().Patch(id, [&](Material& asset) { asset = data; });
         Session().Update(0.0f);
         REQUIRE(Assets().IsUnsaved(id));
 
@@ -728,9 +728,9 @@ TEST_CASE_METHOD(Fixture, "A step of an asset leaves the scene saved, and each i
     REQUIRE_FALSE(Session().IsSceneChanged());
 
     // Only the material changes, in steps after the scene was saved
-    Material data = *Session().GetAssetEdits().Get(material);
+    Material data = *Assets().Find(material);
     data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
-    Session().GetAssetEdits().Set(material, data);
+    Assets().Patch(material, [&](Material& asset) { asset = data; });
     Session().MarkEdited();
     Session().Update(0.0f);
 
@@ -750,7 +750,7 @@ TEST_CASE_METHOD(Fixture, "A step of an asset leaves the scene saved, and each i
     CHECK_FALSE(Session().IsUnsaved(material));
 
     data.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
-    Session().GetAssetEdits().Set(material, data);
+    Assets().Patch(material, [&](Material& asset) { asset = data; });
     Session().MarkEdited();
     Session().Update(0.0f);
     CHECK(Session().IsUnsaved(material));
@@ -806,9 +806,9 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
     {
         const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
 
-        Material data = *Session().GetAssetEdits().Get(id);
+        Material data = *Assets().Find(id);
         data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
-        Session().GetAssetEdits().Set(id, data);
+        Assets().Patch(id, [&](Material& asset) { asset = data; });
         Session().SelectAsset(id);
         REQUIRE(Assets().IsUnsaved(id));
 
@@ -1240,6 +1240,14 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
         CHECK_FALSE(Assets().IsUnsaved(id));
         CHECK(*Assets().FindSettings<TextureImporter>(id) == edited);
         CHECK_FALSE(Assets().Get(id).Srgb);
+
+        // One step with a name of its own, and undoing it applies the settings it replaced
+        Session().Update(0.0f);
+        CHECK(Session().GetHistory().UndoLabel() == "Apply Import Settings");
+        CHECK_FALSE(Session().GetHistory().IsUnsaved(id));
+
+        REQUIRE(Session().GetHistory().Undo());
+        CHECK(*Assets().FindSettings<TextureImporter>(id) == TextureImporter{});
     }
 
     SECTION("Importing it again, which lets go of its thumbnail first")

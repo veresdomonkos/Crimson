@@ -848,6 +848,9 @@ namespace crimson
         if (!CanPatch(id))
             return false;
 
+        if (m_observer)
+            m_observer->BeforePatch(id);
+
         const AssetInfo& info = *m_database.GetInfo(id);
         StoreFor(*m_types.Listed(info.Type))->Patch(id, change);
         m_records[id].Unsaved = true;
@@ -858,6 +861,9 @@ namespace crimson
     {
         if (!CanPatchSettings(source))
             return false;
+
+        if (m_observer)
+            m_observer->BeforePatchSettings(source);
 
         const AssetInfo& info = *m_database.GetInfo(source);
         const ValueHooks& value = *info.Importer->Value;

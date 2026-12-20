@@ -170,7 +170,7 @@ TEST_CASE_METHOD(Rig, "A texture's view has its preview, its details and its imp
     CHECK_FALSE(Session.GetAssets().IsUnsaved(picture));
 
     const TextureImporter changed{ .FlipY = true };
-    Session.GetAssetEdits().Set(picture, &changed);
+    Session.GetAssets().PatchSettings<TextureImporter>(picture, [&](TextureImporter& settings) { settings = changed; });
     CHECK(Session.GetAssets().FindSettings<TextureImporter>(picture)->FlipY);
     CHECK_FALSE(Session.GetAssets().IsUnsaved(picture));
 }

@@ -83,13 +83,16 @@ namespace crimson::editor
 
     void InspectorView::ApplyChanges(AssetID asset, ConstAnyPtr object)
     {
-        m_editor.Session.GetAssetEdits().Set(asset, object);
+        AssetManager& assets = m_editor.Session.GetAssets();
+
+        assets.Patch(asset, [&](MutAnyPtr stored) { object.Type()->Value->Assign(stored, object); });
+        m_editor.Session.GetHistory().Label("Edit " + std::string(object.Type()->Name));
 
         // A drop or a choice from a list is a step right away, a drag only when it is let go
         m_editor.Session.MarkEdited();
 
         // What it refers to now is to be there
-        m_editor.Session.GetAssets().Load(asset);
+        assets.Load(asset);
     }
 
     std::vector<const FieldInfo*> InspectorView::DrawFields(InspectorDraw& draw)

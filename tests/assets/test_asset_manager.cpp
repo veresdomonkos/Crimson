@@ -18,6 +18,7 @@
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/asset_manager.hpp>
+#include <crimson/assets/asset_observer.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/meta_file.hpp>
@@ -1949,6 +1950,86 @@ TEST_CASE_METHOD(UsedFiles, "What a value refers to is walked once, for loading 
     CHECK(other.Find(other.Database().Find<Mesh>("used.obj")));
     CHECK(other.Find(other.Database().Find<Texture>("image.bmp")));
     CHECK_FALSE(other.Find(other.Database().Find<Mesh>("unused.obj")));
+}
+
+namespace
+{
+    // Writes down what it is told, with what the asset was at the time
+    struct RecordingObserver final : AssetObserver
+    {
+        explicit RecordingObserver(const AssetManager& assets) : Assets(assets) {}
+
+        void BeforePatch(AssetID asset) override
+        {
+            Patched.push_back(asset);
+            Cull = Assets.Find(Assets.As<Material>(asset))->Settings.Cull;
+        }
+
+        void BeforePatchSettings(AssetID source) override
+        {
+            Applied.push_back(source);
+            FlipY = Assets.FindSettings<TextureImporter>(source)->FlipY;
+        }
+
+        const AssetManager& Assets;
+        std::vector<AssetID> Patched;
+        std::vector<AssetID> Applied;
+        CullMode Cull = CullMode::None;
+        bool FlipY = false;
+    };
+}
+
+TEST_CASE_METHOD(UsedFiles, "The observer is told of each patch before it runs, and of nothing else", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    LoadAll(assets);
+
+    const MaterialID material = assets.Database().Find<Material>("used.mat");
+    const AssetID image = assets.Database().FindId("image.bmp");
+    const AssetID engine = engine_materials::Default(assets.Database());
+
+    RecordingObserver observer(assets);
+    assets.SetObserver(&observer);
+
+    SECTION("A patch is told once, and the observer sees the value from before")
+    {
+        bool sawOld = false;
+        REQUIRE(assets.Patch(material, [&](Material& asset) { sawOld = observer.Cull == CullMode::Back && asset.Settings.Cull == CullMode::Back; asset.Settings.Cull = CullMode::None; }));
+
+        CHECK(sawOld);
+        CHECK(observer.Patched == std::vector<AssetID>{ material });
+        CHECK(observer.Applied.empty());
+    }
+
+    SECTION("Applying settings is told once, with the settings from before")
+    {
+        REQUIRE(assets.PatchSettings<TextureImporter>(image, [](TextureImporter& settings) { settings.FlipY = true; }));
+
+        CHECK_FALSE(observer.FlipY);
+        CHECK(observer.Applied == std::vector<AssetID>{ image });
+        CHECK(observer.Patched.empty());
+    }
+
+    SECTION("A refused patch, an import, a reimport, a revert and a save tell no one")
+    {
+        CHECK_FALSE(assets.Patch(AssetID(engine), [](MutAnyPtr) {}));
+        CHECK_FALSE(assets.Patch(image, [](MutAnyPtr) {}));
+        CHECK_FALSE(assets.PatchSettings(AssetID(material), [](MutAnyPtr) {}));
+
+        CHECK(assets.Reimport(material));
+        CHECK(assets.Revert(image));
+        CHECK(assets.Save(material));
+        CHECK(assets.Save(material, [](Material& saved) { saved.Settings.Cull = CullMode::Front; }));
+
+        const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
+        CHECK(assets.Save(level, [](SceneAsset&) {}));
+
+        CHECK(observer.Patched.empty());
+        CHECK(observer.Applied.empty());
+    }
+
+    assets.SetObserver(nullptr);
 }
 
 TEST_CASE_METHOD(UsedFiles, "A mesh that is new to the project has its sub-assets known when it is found", "[assets]")

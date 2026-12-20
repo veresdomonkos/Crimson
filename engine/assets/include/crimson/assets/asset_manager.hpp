@@ -18,6 +18,7 @@
 #include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_fields.hpp"
+#include "crimson/assets/asset_observer.hpp"
 #include "crimson/assets/asset_references.hpp"
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/assets/import_cache.hpp"
@@ -155,6 +156,10 @@ namespace crimson
         }
 
         bool PatchSettings(AssetID source, const std::function<void(MutAnyPtr settings)>& change);
+
+        // Tells the observer of each Patch and PatchSettings that is allowed, which a null one ends. It is not owned, and has to
+        // be gone from the manager before it is destroyed.
+        void SetObserver(AssetObserver* observer) { m_observer = observer; }
 
         // A reader of the changes of the assets of the type, for whoever keeps something made from them. Each reader takes
         // what happened since it last did, and its first Take gives every asset there is as added. The manager has to outlive it.
@@ -343,6 +348,8 @@ namespace crimson
         mutable std::unordered_map<const TypeInfo*, std::unique_ptr<AssetStore>> m_stores;
 
         std::unordered_map<AssetID, AssetRecord> m_records;
+
+        AssetObserver* m_observer = nullptr;
     };
 
     template <typename T>

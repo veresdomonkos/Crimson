@@ -73,7 +73,8 @@ namespace crimson::editor
                     return;
 
                 Thumbnails.Release(id);
-                Session.GetAssetEdits().Set(id, settings.View());
+                Session.GetAssets().PatchSettings(id, [&](MutAnyPtr applied) { settings.View().Type()->Value->Assign(applied, settings.View()); });
+                Session.GetHistory().Label("Apply Import Settings");
                 Session.MarkEdited();
             });
         }

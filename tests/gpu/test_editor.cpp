@@ -577,9 +577,9 @@ TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene dra
     const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
     const MaterialHandle before = Resources().Get(id);
 
-    Material data = *Context().Session.GetAssetEdits().Get(id);
+    Material data = *Assets().Find(id);
     data.Shader = Assets().Database().Find<Shader>("shaders/own.hlsl");
-    Context().Session.GetAssetEdits().Set(id, data);
+    Assets().Patch(id, [&](Material& asset) { asset = data; });
     Context().Session.MarkEdited();
     RunFrames(App);
 

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include <crimson/assets/texture.hpp>
 
 #include <crimson/scene/entity.hpp>
+#include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/gpu/gpu_assets.hpp>
 #include <crimson/editor/asset_edits.hpp>
 #include <crimson/editor/edit_history.hpp>
@@ -79,7 +81,7 @@ namespace
 
         Material MakeChanged()
         {
-            Material data = *Edits.Get(Id);
+            Material data = *Assets.Find(Id);
             data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
             return data;
         }
@@ -115,7 +117,7 @@ namespace
 
 TEST_CASE_METHOD(Fixture, "Looking at a material doesn't change anything", "[asset edits]")
 {
-    REQUIRE(Edits.Get(Id));
+    REQUIRE(Assets.Find(Id));
 
     CHECK_FALSE(Assets.IsUnsaved(Id));
     CHECK_FALSE(Assets.HasUnsaved());
@@ -127,11 +129,11 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
     const Material changed = MakeChanged();
     const std::string before = ReadFile(File);
 
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
 
     CHECK(Assets.IsUnsaved(Id));
     CHECK(Assets.HasUnsaved());
-    CHECK(*Edits.Get(Id) == changed);
+    CHECK(*Assets.Find(Id) == changed);
     CHECK(ReadFile(File) == before);
 
     SECTION("Saving writes the file and clears it")
@@ -158,7 +160,7 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
         DiscardAll();
 
         CHECK_FALSE(Assets.HasUnsaved());
-        CHECK(Edits.Get(Id)->Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+        CHECK(Assets.Find(Id)->Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
         CHECK(ReadFile(File) == before);
     }
 
@@ -166,7 +168,7 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
     {
         Material original = changed;
         original.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
-        Edits.Set(Id, original);
+        Assets.Patch(Id, [&](Material& asset) { asset = original; });
 
         // Which edits are as saved again is the history's to say, by where it was saved
         CHECK(Assets.IsUnsaved(Id));
@@ -189,7 +191,7 @@ TEST_CASE_METHOD(Fixture, "Edits reach the GPU when the assets are synced", "[as
 
     Material changed = MakeChanged();
     changed.Settings.Cull = CullMode::None;
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
 
     // Panels make the edit in the middle of a frame, when the GPU's copy has to stay as it is
     CHECK(GpuCull(handle) == CullMode::Back);
@@ -219,9 +221,9 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     const MaterialHandle before = Resources.Get(Id);
 
-    Material changed = *Edits.Get(Id);
+    Material changed = *Assets.Find(Id);
     changed.Shader = Assets.Database().Find<Shader>("own.hlsl");
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
 
     Resources.Sync();
     CHECK(Resources.Get(Id) != before);
@@ -239,14 +241,14 @@ TEST_CASE_METHOD(Fixture, "An edit that can't be shown draws as the missing mate
     LoadAll(Assets);
     Resources.Sync();
 
-    Material changed = *Edits.Get(Id);
+    Material changed = *Assets.Find(Id);
     changed.Shader = Assets.Database().Find<Shader>("broken.hlsl");
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
 
     Resources.Sync();
 
     CHECK(Resources.Get(Id) == MissingHandle(*this));
-    CHECK(Edits.Get(Id)->Shader == Assets.Database().Find<Shader>("broken.hlsl"));
+    CHECK(Assets.Find(Id)->Shader == Assets.Database().Find<Shader>("broken.hlsl"));
     CHECK(Assets.IsUnsaved(Id));
     CHECK(History.Commit());
 
@@ -260,12 +262,12 @@ TEST_CASE_METHOD(Fixture, "Engine materials can't be edited", "[asset edits]")
 {
     const MaterialID engine = engine_materials::Default(Assets.Database());
 
-    Material changed = *Edits.Get(engine);
+    Material changed = *Assets.Find(engine);
     changed.Settings.Cull = CullMode::None;
-    Edits.Set(engine, changed);
+    Assets.Patch(engine, [&](Material& asset) { asset = changed; });
 
     CHECK_FALSE(Assets.IsUnsaved(engine));
-    CHECK(Edits.Get(engine)->Settings.Cull == CullMode::Back);
+    CHECK(Assets.Find(engine)->Settings.Cull == CullMode::Back);
     CHECK_FALSE(History.Commit());
 }
 
@@ -273,16 +275,16 @@ TEST_CASE_METHOD(Fixture, "A material property change is undone and redone", "[a
 {
     Resources.Sync();
     const MaterialHandle handle = Resources.Get(Id);
-    const Material original = *Edits.Get(Id);
+    const Material original = *Assets.Find(Id);
 
     Material changed = MakeChanged();
     changed.Settings.Cull = CullMode::None;
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
     REQUIRE(History.Commit());
     Resources.Sync();
 
     REQUIRE(History.Undo());
-    CHECK(*Edits.Get(Id) == original);
+    CHECK(*Assets.Find(Id) == original);
 
     // Undoing shows on the GPU when synced, like an edit
     CHECK(GpuCull(handle) == CullMode::None);
@@ -291,54 +293,54 @@ TEST_CASE_METHOD(Fixture, "A material property change is undone and redone", "[a
 
     REQUIRE(History.Redo());
     Resources.Sync();
-    CHECK(*Edits.Get(Id) == changed);
+    CHECK(*Assets.Find(Id) == changed);
     CHECK(Assets.IsUnsaved(Id));
     CHECK(GpuCull(handle) == CullMode::None);
 }
 
 TEST_CASE_METHOD(Fixture, "A setting and a texture are undone", "[asset edits]")
 {
-    const Material original = *Edits.Get(Id);
+    const Material original = *Assets.Find(Id);
 
     Material changed = original;
     changed.Settings.Cull = CullMode::None;
     changed.Textures["ColorMap"] = Assets.Database().Find<Texture>("picture.bmp");
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(Edits.Get(Id)->Settings.Cull == original.Settings.Cull);
-    CHECK_FALSE(Edits.Get(Id)->Textures.contains("ColorMap"));
+    CHECK(Assets.Find(Id)->Settings.Cull == original.Settings.Cull);
+    CHECK_FALSE(Assets.Find(Id)->Textures.contains("ColorMap"));
 
     REQUIRE(History.Redo());
-    CHECK(*Edits.Get(Id) == changed);
+    CHECK(*Assets.Find(Id) == changed);
 }
 
 TEST_CASE_METHOD(Fixture, "Many sets before a commit are one step", "[asset edits]")
 {
-    const Material original = *Edits.Get(Id);
+    const Material original = *Assets.Find(Id);
 
     // Like a slider being dragged
     for (const float green : { 0.2f, 0.5f, 0.8f })
     {
         Material data = original;
         data.Properties["Color"] = { 0.0f, green, 0.0f, 1.0f };
-        Edits.Set(Id, data);
+        Assets.Patch(Id, [&](Material& asset) { asset = data; });
     }
 
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(*Edits.Get(Id) == original);
+    CHECK(*Assets.Find(Id) == original);
     CHECK_FALSE(History.CanUndo());
 }
 
 TEST_CASE_METHOD(Fixture, "Setting it back before the step ends is no step", "[asset edits]")
 {
-    const Material original = *Edits.Get(Id);
+    const Material original = *Assets.Find(Id);
 
-    Edits.Set(Id, MakeChanged());
-    Edits.Set(Id, original);
+    Assets.Patch(Id, [&](Material& asset) { asset = MakeChanged(); });
+    Assets.Patch(Id, [&](Material& asset) { asset = original; });
 
     CHECK_FALSE(History.Commit());
     CHECK_FALSE(History.CanUndo());
@@ -346,7 +348,7 @@ TEST_CASE_METHOD(Fixture, "Setting it back before the step ends is no step", "[a
 
 TEST_CASE_METHOD(Fixture, "Saving clears the mark, and undoing past a save sets it again", "[asset edits]")
 {
-    Edits.Set(Id, MakeChanged());
+    Assets.Patch(Id, [&](Material& asset) { asset = MakeChanged(); });
     REQUIRE(History.Commit());
     REQUIRE(Assets.Save(Id));
     CHECK_FALSE(Assets.IsUnsaved(Id));
@@ -369,9 +371,9 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     Resources.Sync();
     const MaterialHandle before = Resources.Get(Id);
 
-    Material changed = *Edits.Get(Id);
+    Material changed = *Assets.Find(Id);
     changed.Shader = Assets.Database().Find<Shader>("own.hlsl");
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
     REQUIRE(History.Commit());
     Resources.Sync();
     CHECK(Resources.Get(Id) != before);
@@ -384,7 +386,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
 TEST_CASE_METHOD(Fixture, "A step for a forgotten material is skipped", "[asset edits]")
 {
-    Edits.Set(Id, MakeChanged());
+    Assets.Patch(Id, [&](Material& asset) { asset = MakeChanged(); });
     REQUIRE(History.Commit());
 
     REQUIRE(Assets.Delete(Id));
@@ -398,7 +400,7 @@ TEST_CASE_METHOD(Fixture, "A step for a forgotten material is skipped", "[asset 
 
 TEST_CASE_METHOD(Fixture, "Clearing the history keeps unsaved edits", "[asset edits]")
 {
-    Edits.Set(Id, MakeChanged());
+    Assets.Patch(Id, [&](Material& asset) { asset = MakeChanged(); });
 
     SECTION("Of a step")
     {
@@ -426,7 +428,7 @@ TEST_CASE_METHOD(SceneFixture, "Scene and material edits undo in the order they 
     // The lamp is what the steps change, not one of them
     History.Clear();
 
-    const Material original = *Edits.Get(Id);
+    const Material original = *Assets.Find(Id);
     const Material changed = MakeChanged();
 
     const auto move = [&](float to)
@@ -437,34 +439,34 @@ TEST_CASE_METHOD(SceneFixture, "Scene and material edits undo in the order they 
 
     move(1.0f);
 
-    Edits.Set(Id, changed);
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
     REQUIRE(History.Commit());
 
     move(2.0f);
 
     REQUIRE(History.Undo());
     CHECK(x() == 1.0f);
-    CHECK(*Edits.Get(Id) == changed);
+    CHECK(*Assets.Find(Id) == changed);
 
     REQUIRE(History.Undo());
     CHECK(x() == 1.0f);
-    CHECK(*Edits.Get(Id) == original);
+    CHECK(*Assets.Find(Id) == original);
 
     REQUIRE(History.Undo());
     CHECK(x() == 0.0f);
-    CHECK(*Edits.Get(Id) == original);
+    CHECK(*Assets.Find(Id) == original);
 
     REQUIRE(History.Redo());
     CHECK(x() == 1.0f);
-    CHECK(*Edits.Get(Id) == original);
+    CHECK(*Assets.Find(Id) == original);
 
     REQUIRE(History.Redo());
     CHECK(x() == 1.0f);
-    CHECK(*Edits.Get(Id) == changed);
+    CHECK(*Assets.Find(Id) == changed);
 
     REQUIRE(History.Redo());
     CHECK(x() == 2.0f);
-    CHECK(*Edits.Get(Id) == changed);
+    CHECK(*Assets.Find(Id) == changed);
 }
 
 TEST_CASE_METHOD(Fixture, "Applying a texture's import settings is a step that undo applies back", "[asset edits]")
@@ -475,7 +477,7 @@ TEST_CASE_METHOD(Fixture, "Applying a texture's import settings is a step that u
     changed.Srgb = !original.Srgb;
     changed.GenerateMips = !original.GenerateMips;
 
-    Edits.Set(AssetID(Image), &changed);
+    REQUIRE(Assets.PatchSettings<TextureImporter>(Image, [&](TextureImporter& settings) { settings = changed; }));
     REQUIRE(History.Commit());
 
     // Applied, so nothing is left to save, and no document is unsaved by the step
@@ -490,29 +492,78 @@ TEST_CASE_METHOD(Fixture, "Applying a texture's import settings is a step that u
     CHECK(*Assets.FindSettings<TextureImporter>(Image) == changed);
 }
 
-TEST_CASE_METHOD(Fixture, "A document equal to the asset's is no step", "[asset edits]")
+TEST_CASE_METHOD(Fixture, "A patch that leaves the value as it was is no step", "[asset edits]")
 {
-    Edits.Set(AssetID(Image), Assets.FindSettings<TextureImporter>(Image));
+    REQUIRE(Assets.PatchSettings<TextureImporter>(Image, [](TextureImporter&) {}));
 
     CHECK_FALSE(Assets.IsUnsaved(Image));
     CHECK_FALSE(History.Commit());
 
-    Material same = *Edits.Get(Id);
-    Edits.Set(Id, same);
+    Material same = *Assets.Find(Id);
+    Assets.Patch(Id, [&](Material& asset) { asset = same; });
 
-    CHECK_FALSE(Assets.IsUnsaved(Id));
+    // The manager's mark is only a mark, and the history compares
+    CHECK_FALSE(History.Commit());
+    CHECK_FALSE(History.IsUnsaved(Id));
+}
+
+TEST_CASE_METHOD(Fixture, "An asset that can't be patched is no step", "[asset edits]")
+{
+    // An imported texture is made again from its file, so only its settings are patched, and a material isn't a source
+    CHECK_FALSE(Assets.Patch(AssetID(Image), [](MutAnyPtr) {}));
+    CHECK_FALSE(Assets.PatchSettings(AssetID(Id), [](MutAnyPtr) {}));
+
+    CHECK_FALSE(Assets.IsUnsaved(Image));
     CHECK_FALSE(History.Commit());
 }
 
-TEST_CASE_METHOD(Fixture, "A value of another type than the asset's is no edit", "[asset edits]")
+TEST_CASE_METHOD(Fixture, "Undoing and redoing records nothing", "[asset edits]")
 {
-    const LogCounter errors(LogLevel::Error, "was given for an asset of type");
+    const Material changed = MakeChanged();
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
+    REQUIRE(History.Commit());
 
-    // A texture's settings aren't a material, nor is the texture
-    const Material material = *Edits.Get(Id);
-    Edits.Set(AssetID(Image), &material);
+    REQUIRE(History.Undo());
+    CHECK_FALSE(History.Commit());
 
-    CHECK(errors.Count() == 1);
-    CHECK_FALSE(Assets.IsUnsaved(Image));
+    REQUIRE(History.Redo());
+    CHECK_FALSE(History.Commit());
+}
+
+TEST_CASE_METHOD(Fixture, "Saving through the scene's path records no step", "[asset edits]")
+{
+    // The save is not an edit, so the manager tells no one, and nothing is left for the history
+    const std::optional<SceneAsset> created = scene_files::New(Assets);
+    REQUIRE(created);
+
+    const SceneID level = Assets.Create<SceneAsset>("level.scene", *created);
+    REQUIRE(level);
+
+    REQUIRE(Assets.Save(level, [](SceneAsset& saved) { saved.Entities.Create("Saved", EntityID::Generate(), Entity{}); }));
+    CHECK_FALSE(Assets.IsUnsaved(level));
+    CHECK_FALSE(History.Commit());
+}
+
+TEST_CASE_METHOD(Fixture, "Many patches of one asset in a step are one change from where it started", "[asset edits]")
+{
+    const Material original = *Assets.Find(Id);
+
+    for (const float green : { 0.2f, 0.5f, 0.8f })
+        Assets.Patch(Id, [&](Material& asset) { asset.Properties["Color"] = { 0.0f, green, 0.0f, 1.0f }; });
+
+    REQUIRE(History.Commit());
+    REQUIRE(History.Undo());
+    CHECK(*Assets.Find(Id) == original);
+    CHECK_FALSE(History.Undo());
+}
+
+TEST_CASE_METHOD(Fixture, "A patch that is changed back in the same step is no step", "[asset edits]")
+{
+    const Material original = *Assets.Find(Id);
+    const Material changed = MakeChanged();
+
+    Assets.Patch(Id, [&](Material& asset) { asset = changed; });
+    Assets.Patch(Id, [&](Material& asset) { asset = original; });
+
     CHECK_FALSE(History.Commit());
 }
