@@ -54,7 +54,9 @@ namespace crimson
 
     bool SceneEntities::SetParent(Entity entity, Entity parent)
     {
-        if (CheckParent(entity, parent) == Reparent::Moves)
+        const Reparent check = CheckParent(entity, parent);
+
+        if (check == Reparent::Moves)
         {
             NotifyPlaceWrite(entity.GetRaw());
 
@@ -62,12 +64,14 @@ namespace crimson
             NotifyComponentWrite(entity.GetRaw(), TypeOf<TransformComponent>());
         }
 
-        return DoSetParent(entity, parent);
+        return ApplyReparent(entity, parent, check);
     }
 
     bool SceneEntities::Move(Entity entity, Entity parent, size_t index)
     {
-        switch (CheckParent(entity, parent))
+        const Reparent check = CheckParent(entity, parent);
+
+        switch (check)
         {
         case Reparent::Refused:
             return false;
@@ -83,7 +87,9 @@ namespace crimson
             break;
         }
 
-        return DoMove(entity, parent, index);
+        ApplyReparent(entity, parent, check);
+        DoSetSiblingIndex(entity, index);
+        return true;
     }
 
     void SceneEntities::SetSiblingIndex(Entity entity, size_t index)
@@ -156,13 +162,19 @@ namespace crimson
 
     void SceneEntities::Remove(entt::entity handle, const TypeInfo& component)
     {
-        NotifyComponentWrite(handle, component);
+        // Nothing is written when it isn't there
+        if (Has(handle, component))
+            NotifyComponentWrite(handle, component);
+
         DoRemove(handle, component);
     }
 
     void SceneEntities::CopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target)
     {
-        NotifyComponentWrite(target, component);
+        // Nothing is written when the source has none
+        if (from.Has(source, component))
+            NotifyComponentWrite(target, component);
+
         DoCopyComponent(component, from, source, target);
     }
 
@@ -231,7 +243,11 @@ namespace crimson
 
     bool SceneEntities::DoSetParent(Entity entity, Entity parent)
     {
-        const Reparent check = CheckParent(entity, parent);
+        return ApplyReparent(entity, parent, CheckParent(entity, parent));
+    }
+
+    bool SceneEntities::ApplyReparent(Entity entity, Entity parent, Reparent check)
+    {
         if (check != Reparent::Moves)
             return check == Reparent::Unchanged;
 

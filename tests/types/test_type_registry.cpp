@@ -684,6 +684,17 @@ TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[
     other.Patch<LightComponent>([&](LightComponent& c) { c.Intensity = 1.0f; });
     CHECK_FALSE(light.Equal(Raw(), Thing.GetRaw(), Raw(), other.GetRaw()));
 
+    SECTION("The name is copied, and the id of the entity it goes to stays")
+    {
+        const auto otherId = other.Get<IdComponent>().Id;
+
+        CopyComponent(Type("entityName"), Thing, other);
+
+        CHECK(other.Get<NameComponent>().Name == "Thing");
+        CHECK(other.Get<IdComponent>().Id == otherId);
+        CHECK(otherId != Thing.Get<IdComponent>().Id);
+    }
+
     SECTION("Not when the first one doesn't have it")
     {
         CopyComponent(Type("meshRenderer"), Thing, other);

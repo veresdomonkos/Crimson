@@ -20,10 +20,7 @@ namespace crimson
                 to.CopyComponent(type, from, source, target);
             }
         };
-    }
 
-    namespace
-    {
         struct DerivedWrites
         {
             static Entity Create(SceneEntities& to, EntityID id, Entity parent) { return SceneInternal::Create(to, id, parent); }

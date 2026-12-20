@@ -138,7 +138,10 @@ namespace crimson
         template <AuthoredComponent T>
         void Remove(entt::entity handle)
         {
-            NotifyComponentWrite(handle, TypeOf<T>());
+            // Nothing is written when it isn't there
+            if (Has<T>(handle))
+                NotifyComponentWrite(handle, TypeOf<T>());
+
             m_registry.remove<T>(handle);
         }
 
@@ -170,6 +173,9 @@ namespace crimson
         // Whether a SetParent would refuse, change nothing because the parent is already it, or move the entity
         enum class Reparent { Refused, Unchanged, Moves };
         [[nodiscard]] Reparent CheckParent(Entity entity, Entity parent) const;
+
+        // The part of DoSetParent that follows from the check
+        bool ApplyReparent(Entity entity, Entity parent, Reparent check);
 
         // Whether SetSiblingIndex would put the entity at another place
         [[nodiscard]] bool MovesWithin(Entity entity, size_t index) const;
