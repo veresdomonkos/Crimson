@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
+#include <list>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -26,22 +26,19 @@ namespace crimson
         template <typename Free>
         void ReleaseBefore(std::uint64_t frame, Free&& release)
         {
-            std::deque<Entry> kept;
-
-            for (Entry& entry : m_entries)
+            for (auto entry = m_entries.begin(); entry != m_entries.end();)
             {
-                if (entry.Frame >= frame)
+                if (entry->Frame >= frame)
                 {
-                    kept.push_back(std::move(entry));
+                    ++entry;
                     continue;
                 }
 
                 // Dropped at the end of this turn, before the next entry is freed
-                std::variant<Ts...> object = std::move(entry.Object);
+                std::variant<Ts...> object = std::move(entry->Object);
+                entry = m_entries.erase(entry);
                 std::visit(release, object);
             }
-
-            m_entries = std::move(kept);
         }
 
         template <typename Free>
@@ -65,7 +62,8 @@ namespace crimson
             std::variant<Ts...> Object;
         };
 
-        std::deque<Entry> m_entries;
+        // Nodes, as an entry is taken out from anywhere without moving the others, and a frame that frees nothing allocates nothing
+        std::list<Entry> m_entries;
     };
 
     // The queue for the types of two tuples put together: what every backend has, and what only one backend has

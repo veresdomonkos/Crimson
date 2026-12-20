@@ -22,7 +22,7 @@ namespace crimson
         { source.Take().Removed } -> std::convertible_to<const std::vector<Key>&>;
     };
 
-    namespace gpu_cache_detail
+    namespace detail
     {
         template <typename Traits>
         concept SourceFits = !requires { typename Traits::ChangeSource; } || GpuChangeSource<typename Traits::ChangeSource, typename Traits::Key>;
@@ -103,7 +103,7 @@ namespace crimson
     {
         { Traits::Upload(context, key) } -> std::same_as<std::optional<typename Traits::Resource>>;
         Traits::Destroy(gpu, resource);
-    } && gpu_cache_detail::SourceFits<Traits>;
+    } && detail::SourceFits<Traits>;
 
     // The GPU copies of things that are made from something else, found by their key. It is what keeps them in step with
     // what they are made from: a change to a key makes its copy again, or updates it in place if the traits can, and a
@@ -118,22 +118,22 @@ namespace crimson
     template <GpuCacheTraits Traits>
     class GpuCache
     {
-        static_assert(!requires { &Traits::Update; } || gpu_cache_detail::HasUpdate<Traits>,
+        static_assert(!requires { &Traits::Update; } || detail::HasUpdate<Traits>,
                       "Update has to be static bool Update(const Context&, Resource&, const Key&)");
-        static_assert(!requires { typename Traits::Dependency; } || gpu_cache_detail::HasDependencies<Traits>,
+        static_assert(!requires { typename Traits::Dependency; } || detail::HasDependencies<Traits>,
                       "a Dependency needs static void ForEachDependency(const Context&, const Key&, F&& each)");
-        static_assert(!requires { &Traits::DependencyReplaced; } || gpu_cache_detail::HasDependencyReplaced<Traits>,
+        static_assert(!requires { &Traits::DependencyReplaced; } || detail::HasDependencyReplaced<Traits>,
                       "DependencyReplaced has to be static bool DependencyReplaced(const Context&, Resource&, const Key&, const Dependency&), with a Dependency");
-        static_assert(!requires { &Traits::Dropped; } || gpu_cache_detail::HasDropped<Traits>,
+        static_assert(!requires { &Traits::Dropped; } || detail::HasDropped<Traits>,
                       "Dropped has to be static void Dropped(const Context&, const Key&)");
     public:
         using Key = typename Traits::Key;
         using Resource = typename Traits::Resource;
         using Context = typename Traits::Context;
-        using Dependency = typename gpu_cache_detail::DependencyOf<Traits>::Type;
-        using ChangeSource = typename gpu_cache_detail::SourceOf<Traits>::Type;
+        using Dependency = typename detail::DependencyOf<Traits>::Type;
+        using ChangeSource = typename detail::SourceOf<Traits>::Type;
 
-        static constexpr bool kOnRequest = gpu_cache_detail::OnRequest<Traits>();
+        static constexpr bool kOnRequest = detail::OnRequest<Traits>();
 
         GpuCache(GpuResourceManager& gpu, Context context, ChangeSource source = {})
             : m_gpu(gpu), m_context(std::move(context)), m_source(std::move(source))
@@ -252,7 +252,7 @@ namespace crimson
             m_requested.erase(key);
             m_replaced.push_back(key);
 
-            if constexpr (gpu_cache_detail::HasDropped<Traits>)
+            if constexpr (detail::HasDropped<Traits>)
                 Traits::Dropped(m_context, key);
         }
 
@@ -294,7 +294,7 @@ namespace crimson
                     return;
             }
 
-            if constexpr (gpu_cache_detail::HasUpdate<Traits>)
+            if constexpr (detail::HasUpdate<Traits>)
             {
                 if (const auto found = m_entries.find(key); found != m_entries.end() && Traits::Update(m_context, found->second, key))
                     return;
@@ -306,7 +306,7 @@ namespace crimson
         // The copies made from what was replaced follow it, in place if they can
         void ReplaceDependents(std::span<const Dependency> replacedDependencies, std::unordered_set<Key>& remade)
         {
-            if constexpr (gpu_cache_detail::HasDependencies<Traits>)
+            if constexpr (detail::HasDependencies<Traits>)
             {
                 if (replacedDependencies.empty())
                     return;
@@ -341,7 +341,7 @@ namespace crimson
                     const auto found = m_entries.find(key);
                     bool followed = found != m_entries.end();
 
-                    if constexpr (gpu_cache_detail::HasDependencyReplaced<Traits>)
+                    if constexpr (detail::HasDependencyReplaced<Traits>)
                     {
                         if (followed)
                         {
