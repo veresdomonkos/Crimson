@@ -271,6 +271,7 @@ namespace crimson::editor
     void ProjectSession::ShowScene(const SceneAsset& content, SceneID id, bool matchesFile)
     {
         m_selected = {};
+        m_reloadPending = false;
 
         // What was done to the last scene can't be undone in this one, nor to the open one when what is in it is replaced.
         // What is unsaved still is, but no step brings it back to saved.
@@ -306,6 +307,7 @@ namespace crimson::editor
     void ProjectSession::LoadScene(SceneID id)
     {
         m_sceneAsset = {};
+        m_reloadPending = false;
         m_recoveryAt.reset();
         m_offeredRecovery.reset();
 
@@ -494,7 +496,11 @@ namespace crimson::editor
         m_history.MarkSaved(id);
 
         if (isScene)
+        {
+            // The file is what the scene is, so there is nothing left to choose between
+            m_reloadPending = false;
             ForgetRecovery();
+        }
 
         return true;
     }
@@ -519,27 +525,31 @@ namespace crimson::editor
     {
         const bool sceneReimported = m_sceneAsset && std::ranges::find(ids, m_sceneAsset) != ids.end();
 
-        // The edits of the open scene are kept when its file changed under them, and the next save overwrites the file
-        const bool keepEdits = sceneReimported && IsSceneChanged();
+        // The edits of the open scene aren't replaced by its file until they are answered, and another change of the file
+        // meanwhile is the same question
+        const bool askFirst = sceneReimported && IsSceneChanged();
 
         // What they are now is what their files say, which no step of the history knows
         for (const AssetID id : ids)
         {
-            if (!keepEdits || id != m_sceneAsset)
+            if (!askFirst || id != m_sceneAsset)
                 m_history.MarkSaved(id);
         }
 
-        if (!sceneReimported)
+        if (askFirst)
+            m_reloadPending = true;
+        else if (sceneReimported)
+            ReloadScene();
+    }
+
+    void ProjectSession::KeepSceneEdits()
+    {
+        if (!m_reloadPending)
             return;
 
-        if (keepEdits)
-        {
-            m_history.MarkUnsaved(m_sceneAsset);
-            LOG_WARN("[Editor] {} changed on disk, and the scene has unsaved changes, which are kept", m_runtime.Assets().Database().GetInfo(m_sceneAsset)->Path);
-            return;
-        }
-
-        ReloadScene();
+        // Undoing back to where it was saved isn't the file any more
+        m_history.MarkUnsaved(m_sceneAsset);
+        m_reloadPending = false;
     }
 
     void ProjectSession::RequestClose(std::function<void()> proceed)

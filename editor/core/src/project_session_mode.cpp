@@ -269,6 +269,28 @@ namespace crimson::editor
             m_session.DiscardRecovery();
     }
 
+    void ProjectSessionMode::DrawReloadDialog()
+    {
+        const ui::Modal modal("Scene Changed on Disk", "SceneChangedOnDisk", [this] { return m_session.IsReloadPending(); });
+        if (!modal)
+            return;
+
+        const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset());
+
+        ui::Text(std::format("{} was changed outside the editor, and the scene has changes that aren't saved.", info ? info->Path : "The scene"));
+        ui::Text("Keeping your changes replaces what the file says the next time you save.");
+        ui::Spacing();
+
+        const ui::Row row;
+
+        if (ui::PrimaryButton("Keep My Changes"))
+            m_session.KeepSceneEdits();
+
+        // The scene is drawn from, so it is replaced between frames
+        if (ui::Button("Reload"))
+            m_context.Deferred.emplace_back([this] { m_session.ReloadScene(); });
+    }
+
     void ProjectSessionMode::Record(FrameRecorder& frame)
     {
         Scene& scene = m_session.GetScene();
@@ -302,6 +324,7 @@ namespace crimson::editor
         m_context.Picker.Draw(m_session.GetAssets().Database(), [this](const AssetInfo& info) { return m_plugins.Thumbnail(info, m_context); });
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
+        DrawReloadDialog();
     }
 
     void ProjectSessionMode::Update(float deltaTime)

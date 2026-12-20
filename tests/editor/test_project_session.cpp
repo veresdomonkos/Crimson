@@ -1589,32 +1589,90 @@ TEST_CASE_METHOD(Fixture, "What a step makes the scene refer to is loaded, thoug
     }
 }
 
-TEST_CASE_METHOD(Fixture, "A scene file that changes under unsaved changes keeps them, and saving overwrites the file", "[project session]")
+namespace
+{
+    // A scene with a change of its own that its file is changed under, which was seen
+    struct ChangedUnder : Fixture
+    {
+        SceneID Id = MainScene();
+
+        ChangedUnder()
+        {
+            AddEntity("Mine");
+            ChangeFile(R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000f1", "name": "Theirs" } ] })");
+        }
+
+        // Each change is later than the one before, as what was read is told apart by its time
+        void ChangeFile(std::string_view text, int seconds = 2)
+        {
+            Temp.Write("Game/assets/scenes/main.scene", text);
+            fs::last_write_time(MainFile(), fs::last_write_time(MainFile()) + std::chrono::seconds(seconds));
+
+            const std::vector<AssetID> reimported = Assets().ReimportChanged();
+            REQUIRE(std::ranges::find(reimported, AssetID(Id)) != reimported.end());
+            Session().AssetsReimported(reimported);
+        }
+    };
+}
+
+TEST_CASE_METHOD(ChangedUnder, "A scene file that changes under unsaved changes asks, and shows nothing of the file until answered", "[project session]")
+{
+    CHECK(Session().IsReloadPending());
+    CHECK(HasEntityNamed(World(), "Mine"));
+    CHECK_FALSE(HasEntityNamed(World(), "Theirs"));
+    CHECK(Session().IsSceneChanged());
+
+    // Another change of the file is the same question
+    ChangeFile(R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000f2", "name": "Others" } ] })", 4);
+
+    CHECK(Session().IsReloadPending());
+    CHECK(HasEntityNamed(World(), "Mine"));
+    CHECK_FALSE(HasEntityNamed(World(), "Others"));
+    CHECK(Session().IsSceneChanged());
+}
+
+TEST_CASE_METHOD(ChangedUnder, "Reloading drops the changes, and the scene is as the file says", "[project session]")
+{
+    Session().ReloadScene();
+
+    CHECK_FALSE(Session().IsReloadPending());
+    CHECK_FALSE(HasEntityNamed(World(), "Mine"));
+    CHECK(HasEntityNamed(World(), "Theirs"));
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+    CHECK(WrittenScene(Assets(), World()) == Assets().WriteAsset<SceneAsset>(Assets().Get(Id)));
+}
+
+TEST_CASE_METHOD(ChangedUnder, "Keeping the changes keeps the scene changed, and saving writes over the file", "[project session]")
+{
+    Session().KeepSceneEdits();
+
+    CHECK_FALSE(Session().IsReloadPending());
+    CHECK(HasEntityNamed(World(), "Mine"));
+
+    // Where it was saved isn't what the file says now
+    Session().Undo();
+    CHECK_FALSE(HasEntityNamed(World(), "Mine"));
+    CHECK(Session().IsSceneChanged());
+
+    Session().Redo();
+    REQUIRE(Session().SaveAll());
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK(ReadBytes(MainFile()).find("Mine") != std::string::npos);
+    CHECK(ReadBytes(MainFile()).find("Theirs") == std::string::npos);
+}
+
+TEST_CASE_METHOD(Fixture, "A scene file that changes under a scene without changes is shown at once", "[project session]")
 {
     const SceneID id = MainScene();
-    const fs::path file = MainFile();
-
-    AddEntity("Mine");
-
     Temp.Write("Game/assets/scenes/main.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000f1", "name": "Theirs" } ] })");
-    fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(2));
+    fs::last_write_time(MainFile(), fs::last_write_time(MainFile()) + std::chrono::seconds(2));
 
-    const LogCounter warnings(LogLevel::Warn, "which are kept");
     const std::vector<AssetID> reimported = Assets().ReimportChanged();
     REQUIRE(std::ranges::find(reimported, AssetID(id)) != reimported.end());
     Session().AssetsReimported(reimported);
 
-    CHECK(warnings.Count() == 1);
-    CHECK(HasEntityNamed(World(), "Mine"));
-    CHECK_FALSE(HasEntityNamed(World(), "Theirs"));
-
-    // It isn't what the file says any more, whatever undo goes back to
-    REQUIRE(Session().IsSceneChanged());
-    Session().Undo();
-    CHECK(Session().IsSceneChanged());
-
-    REQUIRE(Session().SaveAll());
+    CHECK_FALSE(Session().IsReloadPending());
+    CHECK(HasEntityNamed(World(), "Theirs"));
     CHECK_FALSE(Session().IsSceneChanged());
-    CHECK_FALSE(HasEntityNamed(World(), "Theirs"));
-    CHECK(ReadBytes(file).find("Theirs") == std::string::npos);
 }

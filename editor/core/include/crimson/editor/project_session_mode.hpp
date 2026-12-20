@@ -55,6 +55,7 @@ namespace crimson::editor
         void UpdateFrameStats();
         void DrawUnsavedChangesDialog();
         void DrawRecoveryDialog();
+        void DrawReloadDialog();
 
         // Whether any ran
         bool RunDeferred();

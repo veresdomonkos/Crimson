@@ -106,8 +106,18 @@ namespace crimson::editor
         // Call after assets are gone, so nothing keeps using them
         void ForgetAssets(std::span<const AssetID> removed);
 
-        // Call after assets were imported again from their files, so the scene is shown as the file says if it is one
+        // Call after assets were imported again from their files, so the scene is shown as the file says if it is one.
+        // With unsaved changes in it, it is left as it is until they are answered with the two below.
         void AssetsReimported(std::span<const AssetID> ids);
+
+        // Whether the open scene's file changed under its unsaved changes, and whether to keep them isn't answered
+        [[nodiscard]] bool IsReloadPending() const { return m_reloadPending; }
+
+        // Opens the scene again from its asset, which loses what was changed in it, and is its new saved state
+        void ReloadScene();
+
+        // Keeps the changes, which the next save writes over the file. The scene stays changed, whatever undo goes back to.
+        void KeepSceneEdits();
 
         // Runs proceed at once if nothing is unsaved. Otherwise the close is pending until one of the three below answers it.
         void RequestClose(std::function<void()> proceed);
@@ -141,9 +151,6 @@ namespace crimson::editor
         // counted, it is opened with its instances expanded, and the edits and the history start over. matchesFile says
         // whether the content is as the file is, which a restored copy isn't.
         void ShowScene(const SceneAsset& content, SceneID id, bool matchesFile);
-
-        // Opens the scene again from its asset, which loses what was changed in it, and is its new saved state
-        void ReloadScene();
 
         // Loads what the entities refer to, for those that were changed to refer to more than what was loaded for them
         void LoadReferences(const SceneEntities& entities);
@@ -200,6 +207,7 @@ namespace crimson::editor
 
         std::optional<SceneID> m_sceneToLoad;
         bool m_restoreRecovery = false;
+        bool m_reloadPending = false;
 
         bool m_wasEditing = false;
         bool m_editEnded = false; // editing stopped on the frame before
