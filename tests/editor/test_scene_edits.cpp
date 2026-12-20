@@ -300,6 +300,105 @@ TEST_CASE_METHOD(Fixture, "An entity patched and then deleted in a step comes ba
     CHECK(Child(restored, 0).Get<LightComponent>().Intensity == 4.0f);
 }
 
+TEST_CASE_METHOD(Fixture, "An entity moved under one that is deleted in the same step comes back where it was", "[scene edits]")
+{
+    const Entity home = World.CreateEntity("Home");
+    const Entity moved = World.CreateEntity("Moved", home);
+    moved.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 0.0f, 0.0f); });
+    const Entity kid = World.CreateEntity("Kid", moved);
+    World.CreateEntity("Sibling", home);
+    const Entity doomed = World.CreateEntity("Doomed");
+    doomed.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(5.0f, 0.0f, 0.0f); });
+    Settle();
+
+    const std::string before = Capture();
+    const EntityID movedId = IdOf(moved);
+
+    REQUIRE(World.SetParent(moved, doomed));
+
+    SECTION("Deleted along with it")
+    {
+        World.DestroyEntity(doomed);
+        REQUIRE(History.Commit());
+        const std::string after = Capture();
+
+        REQUIRE(History.Undo());
+        CHECK(Capture() == before);
+
+        const Entity restored = World.FindEntity(movedId);
+        REQUIRE(restored);
+        CHECK(home.Get<RelationshipComponent>().Children.front() == restored.GetRaw());
+        CHECK(restored.Get<TransformComponent>().Position == glm::vec3(1.0f, 0.0f, 0.0f));
+
+        REQUIRE(History.Redo());
+        CHECK(Capture() == after);
+        CHECK_FALSE(World.FindEntity(movedId));
+    }
+
+    SECTION("Its old parent deleted in between")
+    {
+        World.DestroyEntity(home);
+        World.DestroyEntity(doomed);
+        REQUIRE(History.Commit());
+        REQUIRE(World.GetRoots().empty());
+
+        REQUIRE(History.Undo());
+        CHECK(Capture() == before);
+
+        REQUIRE(History.Redo());
+        CHECK(World.GetRoots().empty());
+    }
+
+    SECTION("A child of it moved out before")
+    {
+        REQUIRE(World.SetParent(kid, {}));
+        World.DestroyEntity(doomed);
+        REQUIRE(History.Commit());
+        const std::string after = Capture();
+
+        REQUIRE(History.Undo());
+        CHECK(Capture() == before);
+
+        REQUIRE(History.Redo());
+        CHECK(Capture() == after);
+        CHECK(World.GetRoots().size() == 2);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "An entity moved under one made in the same step and deleted with it comes back where it was", "[scene edits]")
+{
+    const Entity home = World.CreateEntity("Home");
+    World.CreateEntity("First", home);
+    const Entity moved = World.CreateEntity("Moved", home);
+    moved.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 0.0f, 0.0f); });
+    World.CreateEntity("Kid", moved);
+    Settle();
+
+    const std::string before = Capture();
+    const EntityID movedId = IdOf(moved);
+
+    // Under two made in the step, so neither the one deleted nor its parent is from before it
+    const Entity made = World.CreateEntity("Made");
+    made.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(5.0f, 0.0f, 0.0f); });
+    const Entity inner = World.CreateEntity("Inner", made);
+    REQUIRE(World.SetParent(moved, inner));
+    World.DestroyEntity(made);
+    REQUIRE(History.Commit());
+    const std::string after = Capture();
+
+    REQUIRE(History.Undo());
+    CHECK(Capture() == before);
+
+    const Entity restored = World.FindEntity(movedId);
+    REQUIRE(restored);
+    CHECK(Child(home, 1) == restored);
+    CHECK(Child(restored, 0).Get<NameComponent>().Name == "Kid");
+
+    REQUIRE(History.Redo());
+    CHECK(Capture() == after);
+    CHECK_FALSE(World.FindEntity(movedId));
+}
+
 TEST_CASE_METHOD(Fixture, "A reparented entity goes back where it was", "[scene edits]")
 {
     const Entity first = World.CreateEntity("First");

@@ -104,9 +104,10 @@ namespace crimson::editor
         class Change;
         class Applying;
 
-        enum class Kind { Changed, Created, Destroyed };
+        enum class Kind { Changed, Created, Recorded };
 
-        // What is known of an entity since the step began
+        // What is known of an entity since the step began. One that is deleted has what it did until then recorded at its
+        // place in the step, and its deletion after it, so undo walks back through the same order the writes came in.
         struct Pending
         {
             EntityID Id;
@@ -114,12 +115,19 @@ namespace crimson::editor
 
             std::vector<ComponentValue> Components;  // changed: each component touched, as it was before the first write
             std::optional<EntityPlace> Place;        // changed: where it was before the first move
-            std::optional<EntityState> Before;       // destroyed: it and what was under it, as it was when the step began
+            EntityChange Recorded;                   // recorded: what it did, which is done
         };
 
         [[nodiscard]] EntityState Capture(Entity entity, bool withChildren);
         [[nodiscard]] EntityPlace PlaceOf(Entity entity);
         [[nodiscard]] Pending* FindPending(EntityID id);
+        [[nodiscard]] bool IsCreated(EntityID id);
+
+        // What a changed entity is now against what it was, which is nothing if it is as it was
+        [[nodiscard]] std::optional<EntityChange> Finish(Pending& pending, Entity entity);
+
+        // Records the deletion of the entity and what is under it, as it is now
+        void RecordDestroy(Entity entity);
 
         // The first thing the step knows about the entity, which is a change unless it was made in the step
         [[nodiscard]] Pending* Touch(Entity entity);

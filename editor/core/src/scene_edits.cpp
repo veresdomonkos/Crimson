@@ -13,17 +13,6 @@
 
 namespace crimson::editor
 {
-    // Every entity of a snapshot, which is the one it is of and what is under it
-    static std::vector<EntityID> IdsOf(EntityState& state)
-    {
-        std::vector<EntityID> ids;
-
-        for (const auto [handle, identity] : state.Snapshot.View<IdComponent>().each())
-            ids.push_back(identity.Id);
-
-        return ids;
-    }
-
     // Gives the entity the value, which is no component for an empty one
     static void PutComponent(Entity entity, const ComponentValue& value)
     {
@@ -202,21 +191,61 @@ namespace crimson::editor
 
         assert(!entity.Has<InstancedComponent>());
         Begin();
+        RecordDestroy(entity);
+    }
 
-        // What comes back is what was there, with what is under it. The ones that changed in this step as they were before.
-        EntityState state = Capture(entity, true);
-        const EntityID id = state.Root().Get<IdComponent>().Id;
-        const std::vector<EntityID> ids = IdsOf(state);
+    bool SceneEdits::IsCreated(EntityID id)
+    {
+        const Pending* pending = FindPending(id);
+        return pending && pending->What == Kind::Created;
+    }
 
-        const auto isUnder = [&](const Pending& pending) { return std::ranges::find(ids, pending.Id) != ids.end(); };
+    void SceneEdits::RecordDestroy(Entity entity)
+    {
+        const EntityID id = entity.Get<IdComponent>().Id;
 
-        // Made in this step and gone in it, so there is nothing to undo
-        const Pending* own = FindPending(id);
-        if (own && own->What == Kind::Created)
+        // What goes with it. One from before the step under one made in it doesn't come back with that, so its deletion
+        // is recorded on its own, first.
+        std::vector<EntityID> under{ id };
+        std::vector<Entity> open{ entity };
+
+        while (!open.empty())
+        {
+            const Entity parent = open.back();
+            open.pop_back();
+
+            const bool parentCreated = IsCreated(parent.Get<IdComponent>().Id);
+
+            for (const entt::entity handle : parent.Get<RelationshipComponent>().Children)
+            {
+                const Entity child = m_scene->GetEntity(handle);
+                if (child.Has<InstancedComponent>())
+                    continue;
+
+                const EntityID childId = child.Get<IdComponent>().Id;
+
+                if (parentCreated && !IsCreated(childId))
+                {
+                    RecordDestroy(child);
+                    continue;
+                }
+
+                under.push_back(childId);
+                open.push_back(child);
+            }
+        }
+
+        const auto isUnder = [&](const Pending& pending) { return pending.What != Kind::Recorded && std::ranges::find(under, pending.Id) != under.end(); };
+
+        // Made in this step and gone in it, as is all that is left under it, so there is nothing to undo
+        if (IsCreated(id))
         {
             std::erase_if(m_pending, isUnder);
             return;
         }
+
+        // What comes back is what is there now, and what the ones in it did before is undone after, in the order it was done
+        EntityState state = Capture(entity, true);
 
         for (Pending& pending : m_pending)
         {
@@ -232,31 +261,15 @@ namespace crimson::editor
                 continue;
             }
 
-            // Not there if it was under something made in this step
-            const Entity before = state.Snapshot.FindEntity(pending.Id);
-            if (!before)
-                continue;
-
-            if (pending.Place)
+            if (std::optional<EntityChange> change = Finish(pending, m_scene->FindEntity(pending.Id)))
             {
-                if (pending.Id == id)
-                {
-                    state.Parent = pending.Place->Parent;
-                    state.Index = pending.Place->Index;
-                }
-                else if (const Entity parent = state.Snapshot.FindEntity(pending.Place->Parent))
-                {
-                    // Only inside what is destroyed it can be put back. A parent outside of it is not in the copy.
-                    state.Snapshot.SetParent(before, parent);
-                    state.Snapshot.SetSiblingIndex(before, pending.Place->Index);
-                }
+                pending.What = Kind::Recorded;
+                pending.Recorded = std::move(*change);
             }
-
-            PutComponents(before, pending.Components);
         }
 
         std::erase_if(m_pending, isUnder);
-        m_pending.push_back({ .Id = id, .What = Kind::Destroyed, .Before = std::move(state) });
+        m_pending.push_back({ .Id = id, .What = Kind::Recorded, .Recorded = { .Id = id, .Before = std::move(state) } });
     }
 
     void SceneEdits::BeforeSettingsWrite()
@@ -323,15 +336,47 @@ namespace crimson::editor
         EntityID m_selected; // the entity that was selected before the edit, for undo to select again
     };
 
+    std::optional<EntityChange> SceneEdits::Finish(Pending& pending, Entity entity)
+    {
+        // Only what is different from before counts, so what was changed back is no edit
+        EntityChange change{ .Id = pending.Id };
+
+        for (ComponentValue& before : pending.Components)
+        {
+            const ConstAnyPtr current = entity.Find(*before.Type);
+            AnyValue after = current ? before.Type->Value->Copy(current) : AnyValue{};
+
+            const bool same = before.Value && after ? before.Type->Value->Equal(before.Value.View(), after.View()) : !before.Value && !after;
+            if (same)
+                continue;
+
+            change.AfterComponents.push_back({ before.Type, std::move(after) });
+            change.BeforeComponents.push_back(std::move(before));
+        }
+
+        if (pending.Place)
+        {
+            const EntityPlace now = PlaceOf(entity);
+
+            if (*pending.Place != now)
+                change.Place = std::pair(*pending.Place, now);
+        }
+
+        if (change.BeforeComponents.empty() && !change.Place)
+            return std::nullopt;
+
+        return change;
+    }
+
     void SceneEdits::Collect(std::vector<std::unique_ptr<EditChange>>& changes)
     {
         std::vector<EntityChange> entities;
 
         for (Pending& pending : m_pending)
         {
-            if (pending.What == Kind::Destroyed)
+            if (pending.What == Kind::Recorded)
             {
-                entities.push_back({ .Id = pending.Id, .Before = std::move(pending.Before) });
+                entities.push_back(std::move(pending.Recorded));
                 continue;
             }
 
@@ -345,32 +390,8 @@ namespace crimson::editor
                 continue;
             }
 
-            // Only what is different from before counts, so what was changed back is no edit
-            EntityChange change{ .Id = pending.Id };
-
-            for (ComponentValue& before : pending.Components)
-            {
-                const ConstAnyPtr current = entity.Find(*before.Type);
-                AnyValue after = current ? before.Type->Value->Copy(current) : AnyValue{};
-
-                const bool same = before.Value && after ? before.Type->Value->Equal(before.Value.View(), after.View()) : !before.Value && !after;
-                if (same)
-                    continue;
-
-                change.AfterComponents.push_back({ before.Type, std::move(after) });
-                change.BeforeComponents.push_back(std::move(before));
-            }
-
-            if (pending.Place)
-            {
-                const EntityPlace now = PlaceOf(entity);
-
-                if (*pending.Place != now)
-                    change.Place = std::pair(*pending.Place, now);
-            }
-
-            if (!change.BeforeComponents.empty() || change.Place)
-                entities.push_back(std::move(change));
+            if (std::optional<EntityChange> change = Finish(pending, entity))
+                entities.push_back(std::move(*change));
         }
 
         std::optional<std::pair<SceneSettings, SceneSettings>> settings;
