@@ -17,6 +17,7 @@ namespace
     {
         explicit Counted(int id) : Id(id) { ++Alive; }
         Counted(Counted&& other) noexcept : Id(other.Id) { ++Alive; }
+        Counted& operator=(Counted&& other) noexcept = default;
         Counted(const Counted&) = delete;
         ~Counted() { --Alive; }
 
@@ -95,6 +96,48 @@ TEST_CASE("A retired object lives until it is released", "[retire]")
     }
 
     CHECK(Counted::Alive == 0);
+}
+
+TEST_CASE("A release that retires another object leaves it queued", "[retire]")
+{
+    std::vector<std::string> freed;
+    Queue queue;
+
+    queue.Push(1, Named{ "first" });
+    queue.Push(5, Named{ "kept" });
+
+    // What a backend whose free retires something else would do
+    const auto release = [&](const auto& object)
+    {
+        Recorder{ &freed }(object);
+        queue.Push(9, Named{ "late" });
+    };
+
+    queue.ReleaseBefore(2, release);
+    CHECK(freed == std::vector<std::string>{ "first" });
+    REQUIRE(queue.Size() == 2);
+
+    queue.ReleaseAll(Recorder{ &freed });
+    CHECK(freed == std::vector<std::string>{ "first", "kept", "late" });
+}
+
+TEST_CASE("Releasing nothing keeps the queue as it was", "[retire]")
+{
+    std::vector<std::string> freed;
+    Queue queue;
+
+    queue.Push(4, Named{ "a" });
+    queue.Push(2, Named{ "b" });
+    queue.Push(3, Named{ "c" });
+
+    queue.ReleaseBefore(2, Recorder{ &freed });
+    CHECK(freed.empty());
+    CHECK(queue.Size() == 3);
+
+    // The order they were pushed in is kept for a later release
+    queue.ReleaseBefore(5, Recorder{ &freed });
+    CHECK(freed == std::vector<std::string>{ "a", "b", "c" });
+    CHECK(queue.Empty());
 }
 
 TEST_CASE("RetireQueueFor puts two type lists in one queue", "[retire]")
