@@ -53,7 +53,7 @@ namespace crimson::editor::ui
         return changes;
     }
 
-    std::optional<ImGuiTexture> ImGuiTextureTraits::Upload(const Context& context, const Key& texture)
+    std::optional<ImTextureID> ImGuiTextureTraits::Upload(const Context& context, const Key& texture)
     {
         assert(texture->Format == ImTextureFormat_RGBA32 && "The renderer only makes 4 byte textures");
 
@@ -70,7 +70,7 @@ namespace crimson::editor::ui
         const ImTextureID id = Textures().PutManaged(handle);
         texture->SetTexID(id);
         texture->SetStatus(ImTextureStatus_OK);
-        return ImGuiTexture{ handle, id };
+        return id;
     }
 
     bool ImGuiTextureTraits::Update(const Context& context, Resource& resource, const Key& texture)
@@ -84,7 +84,7 @@ namespace crimson::editor::ui
             for (int row = 0; row < rect.h; ++row)
                 std::memcpy(context.Rows.data() + row * rowBytes, texture->GetPixelsAt(rect.x, rect.y + row), rowBytes);
 
-            context.Gpu.UpdateTexture(resource.Handle, { .X = rect.x, .Y = rect.y, .Width = rect.w, .Height = rect.h }, context.Rows.data());
+            context.Gpu.UpdateTexture(FromImTextureID(resource), { .X = rect.x, .Y = rect.y, .Width = rect.w, .Height = rect.h }, context.Rows.data());
         }
 
         texture->SetStatus(ImTextureStatus_OK);
@@ -93,8 +93,10 @@ namespace crimson::editor::ui
 
     void ImGuiTextureTraits::Destroy(GpuResourceManager& gpu, const Resource& resource)
     {
-        gpu.DestroyTexture(resource.Handle);
-        Textures().Remove(resource.Id);
+        // Read before the id is forgotten, as the table is what gives it
+        const TextureHandle handle = FromImTextureID(resource);
+        Textures().Remove(resource);
+        gpu.DestroyTexture(handle);
     }
 
     void ImGuiTextureTraits::Dropped(const Context&, const Key& texture)

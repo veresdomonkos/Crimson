@@ -13,13 +13,6 @@
 
 namespace crimson::editor::ui
 {
-    // An ImGui texture and the id it was given, which goes with it
-    struct ImGuiTexture
-    {
-        TextureHandle Handle;
-        ImTextureID Id = 0;
-    };
-
     struct ImGuiTextureContext
     {
         GpuResourceManager& Gpu;
@@ -46,7 +39,7 @@ namespace crimson::editor::ui
     struct ImGuiTextureTraits
     {
         using Key = ImTextureData*;
-        using Resource = ImGuiTexture;
+        using Resource = ImTextureID; // the texture table's, which gives its handle
         using Context = ImGuiTextureContext;
         using ChangeSource = ImGuiTextureSource;
 
