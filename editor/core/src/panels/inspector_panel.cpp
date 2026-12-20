@@ -156,9 +156,7 @@ namespace crimson::editor
 
         ui::Text(label, ui::TextStyle::Muted);
 
-        const AssetInfo* source = m_context.Session.GetAssets().Database().GetInfo(instance->Scene);
-
-        if (source && IsOwnAsset(*source))
+        if (m_context.Session.GetAssets().CanSave(instance->Scene))
         {
             if (ui::Button("Open Source", ui::ButtonSize::Fill))
                 m_context.Session.OpenScene(instance->Scene);

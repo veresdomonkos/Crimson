@@ -63,17 +63,18 @@ namespace crimson::editor
             });
         }
 
-        // Saves what the asset is imported with, which is an edit of it, and imports it again with that. Runs after the
-        // frame as Reimport does.
-        void ApplyImportSettings(AssetID id)
+        // Applies the settings to the source, which is an edit of it that imports it again with them. Runs after the frame
+        // as Reimport does.
+        void ApplyImportSettings(AssetID id, AnyValue settings)
         {
-            Deferred.emplace_back([this, id]
+            Deferred.emplace_back([this, id, settings = std::move(settings)]
             {
                 if (!Session.GetAssets().Database().GetInfo(id))
                     return;
 
                 Thumbnails.Release(id);
-                Session.Save(id);
+                Session.GetAssetEdits().Set(id, settings.View());
+                Session.MarkEdited();
             });
         }
     };

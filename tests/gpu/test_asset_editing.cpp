@@ -134,7 +134,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset 
     {
         data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
 
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
         CHECK(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
     }
 
@@ -159,11 +159,11 @@ TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset 
         const glm::ivec4 noCulling = drawAway();
 
         data.Settings.Cull = CullMode::Back;
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
         const glm::ivec4 backCulling = drawAway();
 
         data.Settings.Cull = CullMode::Front;
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
         const glm::ivec4 frontCulling = drawAway();
 
         CHECK(IsNear(noCulling, glm::ivec3(255, 0, 0), kLitTolerance));
@@ -184,14 +184,14 @@ float4 PSMain() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
         data.Shader = assets.Database().Find<Shader>("green.hlsl");
         data.Properties.clear();
 
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
         CHECK(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
     }
 
     SECTION("Reverting to the file brings it back")
     {
         data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
         REQUIRE(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
 
         REQUIRE(assets.Revert(id));
@@ -211,14 +211,14 @@ TEST_CASE_METHOD(Fixture, "A material's color map multiplies its color", "[asset
 
     Material data = assets.Get(id);
     data.Textures["ColorMap"] = assets.Database().Find<Texture>("blue.bmp");
-    assets.Edit(id) = data;
+    assets.Patch(id, [&](Material& asset) { asset = data; });
 
     CHECK(IsNear(Draw(assets, Target, "white.mat").AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255), kLitTolerance));
 
     SECTION("Clearing it goes back to white")
     {
         data.Textures.clear();
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
 
         CHECK(IsNear(Draw(assets, Target, "white.mat").AtClip(0.0f, 0.0f), glm::ivec3(255, 255, 255), kLitTolerance));
     }
@@ -273,7 +273,7 @@ TEST_CASE("Mipmaps keep a shrunken texture from flickering", "[asset editing]")
         return highest - lowest;
     };
 
-    TextureImporter settings = assets.SavedImportSettings<TextureImporter>(texture);
+    TextureImporter settings = (*assets.FindSettings<TextureImporter>(texture));
 
     settings.GenerateMips = false;
     REQUIRE(SaveImportSettings(assets, texture, settings));
@@ -296,7 +296,7 @@ TEST_CASE_METHOD(Fixture, "Flip Y turns the picture upside down", "[asset editin
     ProjectAssets assets(Project.Path());
     const TextureID texture = assets.Database().Find<Texture>("rows.bmp");
 
-    TextureImporter settings = assets.SavedImportSettings<TextureImporter>(texture);
+    TextureImporter settings = (*assets.FindSettings<TextureImporter>(texture));
     settings.GenerateMips = false;
 
     settings.FlipY = false;

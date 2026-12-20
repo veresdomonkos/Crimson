@@ -66,10 +66,8 @@ namespace crimson
             m_fileTypes.clear();
             m_fileTypesVersion = m_types.Version();
 
-            const DocumentContext context{ *this, m_types };
-
             // The first to claim an extension has it, and a later one is refused
-            const auto claim = [&](const TypeInfo& type, const std::vector<std::string>& extensions, const TypeInfo* main, const TypeInfo* importer, const nlohmann::json& defaults)
+            const auto claim = [&](const TypeInfo& type, const std::vector<std::string>& extensions, const TypeInfo* main, const TypeInfo* importer)
             {
                 for (const std::string& claimed : extensions)
                 {
@@ -79,15 +77,14 @@ namespace crimson
                         continue;
                     }
 
-                    m_fileTypes[claimed] = FileType{ .Type = main, .Importer = importer, .DefaultSettings = defaults };
+                    m_fileTypes[claimed] = FileType{ .Type = main, .Importer = importer };
                 }
             };
 
-            // What a new file has in its meta is its importer's defaults, and nothing for a file that is the asset
             for (const TypeInfo& type : AssetTypes(m_types))
             {
                 if (AssetOf(type)->IsData())
-                    claim(type, AssetOf(type)->Extensions, &type, nullptr, nlohmann::json::object());
+                    claim(type, AssetOf(type)->Extensions, &type, nullptr);
             }
 
             for (const TypeInfo& type : Importers(m_types))
@@ -100,8 +97,7 @@ namespace crimson
                     continue;
                 }
 
-                const AnyValue settings = type.Value->Construct();
-                claim(type, importer.Extensions, importer.Main, &type, documents::WriteFields(type.Fields, settings.View(), context));
+                claim(type, importer.Extensions, importer.Main, &type);
             }
         }
 
@@ -159,6 +155,8 @@ namespace crimson
                 sync.Added.push_back(id);
         }
 
+        ReadSettings();
+
         if (!sync.Added.empty() || !sync.Dropped.empty())
             ++m_version;
 
@@ -181,7 +179,7 @@ namespace crimson
             info.Id = EngineResourceId(info.Path);
             info.Type = fileType->Type;
             info.Importer = fileType->Importer;
-            info.Settings = fileType->DefaultSettings;
+            info.Settings = DefaultSettings(*fileType);
             info.ReadOnly = true;
 
             const AssetID id = info.Id;
@@ -219,6 +217,7 @@ namespace crimson
 
         std::unordered_set<AssetID> seen;
         ScanFolder(seen, scan.Added);
+        ReadSettings();
 
         for (const auto& [id, record] : m_assets)
             if (!record.Info.ReadOnly && !record.Info.IsSubAsset() && !seen.contains(id))
@@ -296,10 +295,10 @@ namespace crimson
         }
 
         const fs::path metaPath = meta::PathFor(file);
-        std::optional<AssetInfo> existing = meta::Read(metaPath, *fileType->Type, m_types);
+        std::optional<meta::MetaFile> existing = meta::Read(metaPath, *fileType->Type, m_types);
 
         // Already known from an earlier scan. If only its meta is gone, it keeps the id it has.
-        if (const AssetID known = FindId(path); known && (!existing || existing->Id == known))
+        if (const AssetID known = FindId(path); known && (!existing || existing->Info.Id == known))
         {
             if (!existing)
                 WriteMeta(m_assets.at(known).Info);
@@ -312,7 +311,7 @@ namespace crimson
 
         if (existing)
         {
-            if (const auto other = m_assets.find(existing->Id); other != m_assets.end())
+            if (const auto other = m_assets.find(existing->Info.Id); other != m_assets.end())
             {
                 std::error_code error;
                 const bool originalStillThere = !other->second.Info.ReadOnly && fs::exists(m_root / fs::path(other->second.Info.Path), error);
@@ -323,8 +322,8 @@ namespace crimson
                     m_idsByPath.erase(other->second.Info.Path);
                     other->second.Info.Path = path;
                     RebuildOutputs(other->second.Info, other->second.Info.Outputs);
-                    m_idsByPath[path] = existing->Id;
-                    seen.insert(existing->Id);
+                    m_idsByPath[path] = existing->Info.Id;
+                    seen.insert(existing->Info.Id);
                     return {};
                 }
 
@@ -336,15 +335,19 @@ namespace crimson
         AssetInfo info;
 
         if (duplicate)
-            LOG_WARN("[Assets] {} has the same id as {}, giving it a new one", path, m_assets.at(existing->Id).Info.Path);
+            LOG_WARN("[Assets] {} has the same id as {}, giving it a new one", path, m_assets.at(existing->Info.Id).Info.Path);
+
+        // The settings of a meta are read once the scan is done, and until then are what the meta says
+        nlohmann::json settings = nlohmann::json::object();
 
         if (existing)
         {
-            info = std::move(*existing);
+            info = std::move(existing->Info);
+            settings = std::move(existing->Settings);
         }
         else
         {
-            info.Settings = fileType->DefaultSettings;
+            info.Settings = DefaultSettings(*fileType);
         }
 
         info.Type = fileType->Type;
@@ -359,23 +362,79 @@ namespace crimson
             // A copy imports outputs of its own, not the original's
             info.Outputs.clear();
 
-            WriteMeta(info);
+            if (existing)
+                WriteMeta(info, settings);
+            else
+                WriteMeta(info);
         }
 
         LOG_INFO("[Assets] {} [{}] id={}", info.Path, info.Type->Name, info.Id.ToString());
 
         m_idsByPath[info.Path] = info.Id;
         const AssetID id = info.Id;
+        const bool read = static_cast<bool>(existing);
         const auto added = m_assets.emplace(id, Record{ .Info = std::move(info) });
         RebuildOutputs(added.first->second.Info, {});
         seen.insert(id);
+
+        if (read && added.first->second.Info.Importer)
+            m_unreadSettings.emplace_back(id, std::move(settings));
+
         return isNew ? id : AssetID{};
+    }
+
+    AnyValue AssetDatabase::DefaultSettings(const FileType& fileType) const
+    {
+        return fileType.Importer ? fileType.Importer->Value->Construct() : AnyValue();
     }
 
     void AssetDatabase::WriteMeta(const AssetInfo& info) const
     {
-        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info))
+        // Settings that couldn't be read are what the meta still says, which writing the defaults over would lose
+        if (info.Importer && !info.Settings)
+            return;
+
+        const nlohmann::json settings = info.Importer ? nlohmann::json(documents::WriteFields(info.Importer->Fields, info.Settings.View(), DocumentContext{ *this, m_types })) : nlohmann::json::object();
+        WriteMeta(info, settings);
+    }
+
+    void AssetDatabase::WriteMeta(const AssetInfo& info, const nlohmann::json& settings) const
+    {
+        if (!meta::Write(meta::PathFor(m_root / fs::path(info.Path)), info, settings))
             LOG_ERROR("[Assets] Failed to write the meta file of {}", info.Path);
+    }
+
+    void AssetDatabase::ReadSettings()
+    {
+        const DocumentContext context{ *this, m_types };
+
+        for (auto& [id, written] : std::exchange(m_unreadSettings, {}))
+        {
+            const auto found = m_assets.find(id);
+            const TypeInfo* importer = found != m_assets.end() ? m_types.Listed(found->second.Info.Importer) : nullptr;
+            if (!importer)
+                continue;
+
+            AssetInfo& info = found->second.Info;
+            nlohmann::ordered_json file(written);
+
+            // What it lacks to stay the same across imports is written into it
+            if (asset_references::FillMissing(importer->Fields, file, context, info.Path))
+            {
+                written = nlohmann::json(file);
+                WriteMeta(info, written);
+                LOG_INFO("[Assets] Wrote the missing ids into the meta of {}", info.Path);
+            }
+
+            AnyValue settings = importer->Value->Construct();
+
+            bool read = false;
+            settings.Patch([&](MutAnyPtr target) { read = documents::ReadFields(importer->Fields, file, target, context, info.Path); });
+
+            // Left empty for an import to fail on, as it can't go on with settings it can't read
+            if (read)
+                info.Settings = std::move(settings);
+        }
     }
 
     void AssetDatabase::Remove(std::span<const AssetID> ids)
@@ -534,6 +593,7 @@ namespace crimson
 
         std::unordered_set<AssetID> seen;
         RegisterFile(file, seen);
+        ReadSettings();
         ++m_version;
         return FindId(path);
     }
@@ -643,7 +703,7 @@ namespace crimson
         return true;
     }
 
-    bool AssetDatabase::SetSettings(AssetID id, nlohmann::json settings)
+    bool AssetDatabase::SetSettings(AssetID id, AnyValue settings)
     {
         const auto it = m_assets.find(id);
         if (it != m_assets.end() && RefuseSubAsset(it->second.Info, "given settings"))
@@ -656,6 +716,12 @@ namespace crimson
         }
 
         AssetInfo& info = it->second.Info;
+        if (!info.Importer || settings.Type() != info.Importer)
+        {
+            LOG_ERROR("[Assets] The settings given for {} aren't its importer's", info.Path);
+            return false;
+        }
+
         info.Settings = std::move(settings);
 
         // What the outputs hand out is in the settings, so what Output answers can change
@@ -747,7 +813,7 @@ namespace crimson
         const AssetInfo* info = GetInfo(source);
         const TypeInfo* importerType = info ? m_types.Listed(info->Importer) : nullptr;
         const ImporterFacet* importer = importerType ? ImporterOf(*importerType) : nullptr;
-        if (!importer)
+        if (!importer || !info->Settings)
             return std::nullopt;
 
         for (const SubAssetKind& kind : importer->SubAssets)
@@ -755,7 +821,7 @@ namespace crimson
             if (!kind.Remapped)
                 continue;
 
-            for (const auto& [output, asset] : kind.Remapped(info->Settings))
+            for (const auto& [output, asset] : kind.Remapped(info->Settings.View()))
             {
                 if (output == name)
                     return asset;

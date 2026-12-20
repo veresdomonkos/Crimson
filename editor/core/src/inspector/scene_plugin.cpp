@@ -29,7 +29,7 @@ namespace crimson::editor
 
             // The editor opens the project's scenes, as the files they are. The engine's can only be used, and so can one that a
             // model's import makes, which is made again from the model's file, so nothing done to it would be kept.
-            bool CanOpen(const AssetInfo& asset, EditorContext&) const override { return IsOwnAsset(asset); }
+            bool CanOpen(const AssetInfo& asset, EditorContext& editor) const override { return editor.Session.GetAssets().CanSave(asset.Id); }
 
             void Open(const AssetInfo& asset, EditorContext& editor) const override
             {

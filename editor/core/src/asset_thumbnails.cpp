@@ -43,8 +43,8 @@ namespace crimson::editor
             file = *contents;
         }
 
-        // As it is stored, which can differ from what it was imported as until its settings are applied
-        std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(file)), assets.SavedImportSettings<TextureImporter>(id).FlipY);
+        const TextureImporter* settings = assets.FindSettings<TextureImporter>(id);
+        std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(file)), (settings ? *settings : TextureImporter{}).FlipY);
         if (!texture)
             return TextureHandle::Invalid();
 

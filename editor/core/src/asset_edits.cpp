@@ -1,77 +1,79 @@
 #include "crimson/editor/asset_edits.hpp"
 
+#include <algorithm>
+
 #include <crimson/core/log.hpp>
 
 namespace crimson::editor
 {
     void AssetEdits::AssetChange::Restore(const AnyValue& state)
     {
-        m_assets.PatchStored(m_id, [&](MutAnyPtr stored)
-        {
-            if (stored.Type() == &m_type)
-                m_type.Value->Assign(stored, state.View());
-        });
+        const auto assign = [&](MutAnyPtr target) { m_type.Value->Assign(target, state.View()); };
+
+        if (m_part == Part::Settings)
+            m_assets.PatchSettings(m_id, assign);
+        else
+            m_assets.Patch(m_id, assign);
     }
 
     void AssetEdits::Set(AssetID id, ConstAnyPtr object)
     {
-        const ConstAnyPtr current = m_assets.FindStored(id);
         const AssetInfo* info = m_assets.Database().GetInfo(id);
-
-        // Only what can be copied and compared whole can be edited
-        if (!current || !current.Type()->Value || !info || !CanEdit(*info))
+        if (!info || !object)
             return;
 
-        // What is set is of the asset's own type, or it would be an edit of nothing
-        if (object.Type() != current.Type())
+        // What is set is of the asset's own type or its importer's, or it would be an edit of nothing
+        const bool settings = object.Type() == info->Importer;
+        const Part part = settings ? Part::Settings : Part::Asset;
+
+        if (!settings && object.Type() != info->Type)
         {
-            LOG_ERROR("[AssetEdits] A {} was given for an asset of type {}", object.Type() ? object.Type()->Name : "value of no type", current.Type()->Name);
+            LOG_ERROR("[AssetEdits] A {} was given for an asset of type {}", object.Type() ? object.Type()->Name : "value of no type", info->Type->Name);
             return;
         }
+
+        // Only what can be copied and compared whole can be edited
+        const ConstAnyPtr current = settings ? m_assets.FindSettings(id) : m_assets.Find(id);
+        if (!current || !(settings ? m_assets.CanPatchSettings(id) : m_assets.CanPatch(id)))
+            return;
 
         const ValueHooks& value = *current.Type()->Value;
         if (value.Equal(current, object))
             return;
 
         // Only the first state in a step counts, so a drag keeps what it started from
-        if (const auto pending = m_pendingByAsset.find(id); pending != m_pendingByAsset.end())
+        const auto pending = std::ranges::find_if(m_pending, [&](const std::unique_ptr<AssetChange>& change) { return change->Id() == id && change->PartOf() == part; });
+
+        if (pending != m_pending.end())
         {
-            auto& change = static_cast<AssetChange&>(*m_pending[pending->second]);
-            change.After = value.Copy(object);
+            (*pending)->After = value.Copy(object);
 
             // Set back before the step ends, which is no step
-            if (value.Equal(change.Before.View(), change.After.View()))
-            {
-                m_pending[pending->second].reset();
-                m_pendingByAsset.erase(pending);
-            }
+            if (value.Equal((*pending)->Before.View(), (*pending)->After.View()))
+                m_pending.erase(pending);
         }
         else
         {
-            m_pending.push_back(std::make_unique<AssetChange>(m_assets, id, *current.Type(), value.Copy(current), value.Copy(object)));
-            m_pendingByAsset.emplace(id, m_pending.size() - 1);
+            m_pending.push_back(std::make_unique<AssetChange>(m_assets, id, part, *current.Type(), value.Copy(current), value.Copy(object)));
         }
 
-        m_assets.PatchStored(id, [&](MutAnyPtr edited) { value.Assign(edited, object); });
+        const auto assign = [&](MutAnyPtr edited) { value.Assign(edited, object); };
+
+        if (settings)
+            m_assets.PatchSettings(id, assign);
+        else
+            m_assets.Patch(id, assign);
     }
 
     void AssetEdits::Forget(AssetID id)
     {
-        const auto pending = m_pendingByAsset.find(id);
-        if (pending == m_pendingByAsset.end())
-            return;
-
-        m_pending[pending->second].reset();
-        m_pendingByAsset.erase(pending);
+        std::erase_if(m_pending, [id](const std::unique_ptr<AssetChange>& change) { return change->Id() == id; });
     }
 
     void AssetEdits::Collect(std::vector<std::unique_ptr<EditChange>>& changes)
     {
-        for (std::unique_ptr<EditChange>& change : m_pending)
-        {
-            if (change)
-                changes.push_back(std::move(change));
-        }
+        for (std::unique_ptr<AssetChange>& change : m_pending)
+            changes.push_back(std::move(change));
 
         Discard();
     }
@@ -79,6 +81,5 @@ namespace crimson::editor
     void AssetEdits::Discard()
     {
         m_pending.clear();
-        m_pendingByAsset.clear();
     }
 }

@@ -460,7 +460,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
 
         Material edited = assets.Get(material);
         edited.Properties["Roughness"] = 0.2f;
-        assets.Edit(material) = edited;
+        assets.Patch(material, [&](Material& asset) { asset = edited; });
 
         REQUIRE(assets.Rename(assets.Database().Find<Texture>("old.bmp"), "new.bmp"));
 
@@ -881,10 +881,30 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from what its live copy writes into 
         const auto write = [](SceneAsset& scene) { scene.Entities.Create("New", EntityID::Generate(), Entity{}); };
         REQUIRE(assets.Save(id, write));
 
-        CHECK(assets.Get(id).Entities.GetRoots().size() == 2);
+        // What it writes is the whole asset
+        CHECK(assets.Get(id).Entities.GetRoots().size() == 1);
         CHECK(ReadFile(Temp.Path() / "level.scene").find("New") != std::string::npos);
+        CHECK(ReadFile(Temp.Path() / "level.scene").find("Old") == std::string::npos);
         CHECK_FALSE(assets.IsUnsaved(id));
         CHECK(reader.Take().Changed.size() == 1);
+    }
+
+    SECTION("A file that can't be written leaves the asset as it was, and tells no one")
+    {
+        AssetChangeReader<SceneAsset> reader = assets.ReadChanges<SceneAsset>();
+        (void)reader.Take();
+
+        // A folder where the file is first written to
+        fs::create_directory(Temp.Path() / "level.scene.saving");
+
+        const LogCounter errors(LogLevel::Error, "Can't write");
+        const auto write = [](SceneAsset& scene) { scene.Entities.Create("New", EntityID::Generate(), Entity{}); };
+        CHECK_FALSE(assets.Save(id, write));
+
+        CHECK(errors.Count() == 1);
+        CHECK(assets.Get(id).Entities.GetRoots().size() == 1);
+        CHECK(reader.Take().Changed.empty());
+        CHECK(ReadFile(Temp.Path() / "level.scene").find("Old") != std::string::npos);
     }
 
     SECTION("What isn't a file of the project's own is refused, without running the write")
@@ -938,7 +958,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     SECTION("A scene")
     {
         const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
-        CHECK_FALSE(SaveAsset(assets, id, SceneAsset{}));
+        CHECK_FALSE(assets.Save(id, [](SceneAsset&) {}));
         CHECK(errors.Count() == atStart + 1);
         CHECK(ReadFile(Temp.Path() / "level.scene") == sceneBefore);
     }
@@ -946,7 +966,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     SECTION("An edit that can't be saved stays unsaved")
     {
         const MaterialID id = assets.Database().Find<Material>("mine.mat");
-        assets.Edit(id).Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        assets.Patch(id, [&](Material& asset) { asset.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f }; });
 
         CHECK_FALSE(assets.Save(id));
         CHECK(assets.IsUnsaved(id));
@@ -1069,7 +1089,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         data.Textures["ColorMap"] = assets.Database().Find<Texture>("image.bmp");
 
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
 
         CHECK(assets.Get(id) == data);
         CHECK(assets.Get(id).Settings.Cull == CullMode::None);
@@ -1080,7 +1100,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
     SECTION("The file still says what was saved")
     {
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
 
         CHECK(assets.SavedAsset(id).Properties.at("Color") != data.Properties.at("Color"));
     }
@@ -1088,7 +1108,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
     SECTION("Saving is what a new manager sees")
     {
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
         REQUIRE(assets.Save(id));
 
         ProjectRuntime reopenedRuntime(GetEngineResources(), Temp.Path());
@@ -1100,7 +1120,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
     SECTION("Importing it again gets back what was saved")
     {
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
-        assets.Edit(id) = data;
+        assets.Patch(id, [&](Material& asset) { asset = data; });
 
         REQUIRE(assets.Revert(id));
         CHECK(assets.Get(id) == assets.SavedAsset(id));
@@ -1122,8 +1142,8 @@ TEST_CASE_METHOD(Fixture, "Importing a texture again takes the settings from its
     {
         REQUIRE(SaveImportSettings(assets, id, TextureImporter{ .FlipY = true }));
 
-        CHECK(assets.Database().GetInfo(id)->Settings.at("flipY") == true);
-        CHECK(ProjectRuntime(GetEngineResources(), Temp.Path()).Assets().Database().GetInfo(id)->Settings.at("flipY") == true);
+        CHECK(assets.FindSettings<TextureImporter>(id)->FlipY);
+        CHECK(ProjectRuntime(GetEngineResources(), Temp.Path()).Assets().FindSettings<TextureImporter>(id)->FlipY);
     }
 
     SECTION("A file that can no longer be read keeps the old one")

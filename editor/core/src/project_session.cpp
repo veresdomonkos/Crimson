@@ -19,12 +19,12 @@ namespace crimson::editor
         return id.ToString() + ".scene";
     }
 
-    // The references in a scene's entities to assets that aren't there, not counting what's inside its instances
-    static size_t CountMissing(const SceneEntities& entities, const AssetManager& assets)
+    // The references in a scene to assets that aren't there, not counting what's inside its instances
+    static size_t CountMissing(const SceneAsset& content, const AssetManager& assets)
     {
         size_t missing = 0;
 
-        FieldTraits<SceneEntities>::ForEachReference(entities, assets.Context(), [&](AssetID id) { missing += assets.Database().IsMissing(id); });
+        assets.ForEachReference(ConstAnyPtr(&content), [&](AssetID id) { missing += assets.Database().IsMissing(id); });
         return missing;
     }
 
@@ -90,16 +90,6 @@ namespace crimson::editor
         m_sceneEdits.RecordSelection(entity ? entity.Get<IdComponent>().Id : EntityID{});
     }
 
-    void ProjectSession::SyncUnsaved()
-    {
-        // The manager also marks what changed outside of any step, like the settings an extracted asset gets
-        for (const AssetID id : m_runtime.Assets().Unsaved())
-        {
-            if (!m_history.Knows(id))
-                m_history.MarkUnsaved(id);
-        }
-    }
-
     void ProjectSession::SelectAsset(AssetID asset)
     {
         m_selected = {};
@@ -115,11 +105,9 @@ namespace crimson::editor
     {
         const bool committed = m_history.Commit();
 
-        SyncUnsaved();
-
         // What the step made the scene refer to
         if (committed)
-            LoadReferences(m_scene.Entities());
+            LoadSceneReferences();
 
         return committed;
     }
@@ -131,7 +119,7 @@ namespace crimson::editor
             ReadProjectSettings();
 
             // What came back, like an asset the scene used that was missing
-            LoadReferences(m_scene.Entities());
+            LoadSceneReferences();
         }
 
         // Between frames, as loading a scene and restoring a copy change what is drawn
@@ -229,7 +217,7 @@ namespace crimson::editor
         const AssetDatabase& database = m_runtime.Assets().Database();
 
         // Only a scene that is a file of its own is opened, so not the last scene's id when it has become a model's
-        if (const AssetInfo* info = database.GetInfo(preferred); info && IsOwnAsset(*info))
+        if (m_runtime.Assets().CanSave(preferred))
         {
             if (const std::optional<SceneID> scene = database.TryAs<SceneAsset>(preferred))
                 return *scene;
@@ -237,7 +225,7 @@ namespace crimson::editor
 
         // Not the engine's template, which is listed too, nor the scene of a model
         const std::vector<const AssetInfo*> scenes = database.List(TypeOf<SceneAsset>());
-        const auto first = std::ranges::find_if(scenes, [](const AssetInfo* scene) { return IsOwnAsset(*scene); });
+        const auto first = std::ranges::find_if(scenes, [this](const AssetInfo* scene) { return m_runtime.Assets().CanSave(scene->Id); });
 
         if (first != scenes.end())
             return m_runtime.Assets().Database().As<SceneAsset>((*first)->Id);
@@ -249,23 +237,20 @@ namespace crimson::editor
     void ProjectSession::OpenScene(SceneID id)
     {
         // What is imported is made again from its file, so a scene of a model can be used but not opened
-        const AssetInfo* info = m_runtime.Assets().Database().GetInfo(id);
-        if (id == m_sceneAsset || (info && !IsOwnAsset(*info)))
+        const AssetManager& assets = m_runtime.Assets();
+        if (id == m_sceneAsset || (assets.Database().GetInfo(id) && !assets.CanSave(id)))
             return;
 
         RequestClose([this, id] { m_sceneToLoad = id; });
     }
 
-    void ProjectSession::LoadReferences(const SceneEntities& entities)
+    void ProjectSession::LoadSceneReferences()
     {
-        AssetManager& assets = m_runtime.Assets();
+        // Written as what its file holds, which is what the manager knows how to walk
+        SceneAsset content;
+        m_scene.WriteTo(content, m_runtime.Types());
 
-        // Once each, as many entities use the same asset
-        std::unordered_set<AssetID> referred;
-        FieldTraits<SceneEntities>::ForEachReference(entities, assets.Context(), [&](AssetID id) { referred.insert(id); });
-
-        for (const AssetID id : referred)
-            assets.Load(id);
+        m_runtime.Assets().LoadReferences(ConstAnyPtr(&content));
     }
 
     void ProjectSession::ShowScene(const SceneAsset& content, SceneID id, bool matchesFile)
@@ -282,15 +267,13 @@ namespace crimson::editor
         else
             m_history.MarkUnsaved(id);
 
-        SyncUnsaved();
-
         // What its instances use has to be loaded to expand them, and shows as it is now, which can have changed since the
         // scene was last open. A restored copy can refer to what the file doesn't.
-        LoadReferences(content.Entities);
+        m_runtime.Assets().LoadReferences(ConstAnyPtr(&content));
 
         m_scene.Open(content, m_runtime.Assets(), id);
         m_sceneEdits.SetScene(m_scene, id);
-        m_missingAssets = CountMissing(content.Entities, m_runtime.Assets());
+        m_missingAssets = CountMissing(content, m_runtime.Assets());
     }
 
     void ProjectSession::ReloadScene()
@@ -472,7 +455,7 @@ namespace crimson::editor
         }
 
         // What an undone or redone step refers to
-        LoadReferences(m_scene.Entities());
+        LoadSceneReferences();
 
         // An entity that was destroyed has no id to give, and is not selected any more
         m_sceneEdits.RecordSelection(m_selected ? m_selected.Get<IdComponent>().Id : EntityID{});

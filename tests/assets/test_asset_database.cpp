@@ -64,7 +64,7 @@ TEST_CASE("A scan registers the files of the registered types, each with a meta"
     REQUIRE(material);
     REQUIRE(texture);
     CHECK(database.GetInfo(material)->Path == "a.mat");
-    CHECK(database.GetInfo(texture)->Settings.value("srgb", false));
+    CHECK(database.GetInfo(texture)->Settings.TryAs<TextureImporter>()->Srgb);
     CHECK(fs::exists(temp.Path() / "a.mat.meta"));
     CHECK(fs::exists(temp.Path() / "textures/b.PNG.meta"));
     CHECK_FALSE(database.FindId("notes.txt"));
@@ -207,7 +207,7 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
     CHECK_FALSE(database.WriteFile(id, kMaterial));
     CHECK_FALSE(database.Rename(id, "renamed.mat"));
     CHECK_FALSE(database.DeleteFile(id));
-    CHECK_FALSE(database.SetSettings(id, nlohmann::json::object()));
+    CHECK_FALSE(database.SetSettings(id, TypeOf<TextureImporter>().Value->Construct()));
     CHECK(errors.Count() == 4);
 
     // A scan leaves them alone, and they are never gone
@@ -340,12 +340,14 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
         CHECK(database.WriteFile(id, "changed"));
         CHECK(ReadFile(temp.Path() / "a.png") == "changed");
 
-        CHECK(database.SetSettings(id, nlohmann::json{ { "srgb", false } }));
-        CHECK_FALSE(database.GetInfo(id)->Settings.value("srgb", true));
+        AnyValue settings = TypeOf<TextureImporter>().Value->Construct();
+        settings.TryAs<TextureImporter>()->Srgb = false;
+        CHECK(database.SetSettings(id, std::move(settings)));
+        CHECK_FALSE(database.GetInfo(id)->Settings.TryAs<TextureImporter>()->Srgb);
 
-        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), TypeOf<Texture>(), Types());
+        const std::optional<meta::MetaFile> meta = meta::Read(meta::PathFor(temp.Path() / "a.png"), TypeOf<Texture>(), Types());
         REQUIRE(meta);
-        CHECK(meta->Id == id);
+        CHECK(meta->Info.Id == id);
         CHECK_FALSE(meta->Settings.value("srgb", true));
     }
 }
@@ -447,4 +449,53 @@ TEST_CASE("A scan reports the assets it gave a new id", "[assets]")
         CHECK(reopened.Scan().Added.empty());
         CHECK(reopened.FindId("a.mat") == database.FindId("a.mat"));
     }
+}
+
+TEST_CASE("A meta's settings are read as their importer's type once every file is known", "[assets]")
+{
+    const TempFolder temp;
+
+    // The row names a file that is found after the one that has it
+    temp.Write("a.obj", "o\n");
+    temp.Write("a.obj.meta", R"({ "guid": "00000000-0000-0000-0000-0000000000a1", "type": "Mesh", "importerVersion": 1, "settings": { "flipV": false, "materials": { "plain": "z.mat", "none": null } } })");
+    temp.Write("z.mat", kMaterial);
+
+    AssetDatabase database(Types(), temp.Path());
+    database.Scan();
+
+    const AssetInfo* mesh = database.GetInfo(database.FindId("a.obj"));
+    REQUIRE(mesh);
+    REQUIRE(mesh->Settings.TryAs<ObjImporter>());
+
+    const ObjImporter& settings = *mesh->Settings.TryAs<ObjImporter>();
+    const MaterialID z = database.Find<Material>("z.mat");
+    REQUIRE(z);
+
+    CHECK_FALSE(settings.FlipV);
+    CHECK(settings.Materials.Assets.at("plain") == z);
+    CHECK_FALSE(settings.Materials.Assets.at("none"));
+
+    // What the outputs hand out in place of their own
+    CHECK(database.Replacement(mesh->Id, "plain") == AssetID(z));
+    CHECK(database.Replacement(mesh->Id, "none") == AssetID{});
+    CHECK_FALSE(database.Replacement(mesh->Id, "other"));
+}
+
+TEST_CASE("Settings that can't be read are left empty, and the meta keeps what it says", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("a.obj", "o\n");
+    const std::string written = R"({ "guid": "00000000-0000-0000-0000-0000000000a1", "type": "Mesh", "importerVersion": 1, "settings": { "flipV": "sideways" } })";
+    const fs::path meta = temp.Write("a.obj.meta", written);
+
+    AssetDatabase database(Types(), temp.Path());
+
+    const LogCounter errors(LogLevel::Error, "");
+    database.Scan();
+
+    const AssetInfo* mesh = database.GetInfo(database.FindId("a.obj"));
+    REQUIRE(mesh);
+    CHECK_FALSE(mesh->Settings);
+    CHECK(errors.Count() > 0);
+    CHECK(ReadFile(meta) == written);
 }

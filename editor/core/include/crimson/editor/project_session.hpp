@@ -152,8 +152,8 @@ namespace crimson::editor
         // whether the content is as the file is, which a restored copy isn't.
         void ShowScene(const SceneAsset& content, SceneID id, bool matchesFile);
 
-        // Loads what the entities refer to, for those that were changed to refer to more than what was loaded for them
-        void LoadReferences(const SceneEntities& entities);
+        // Loads what the open scene refers to, for what was changed to refer to more than what was loaded for it
+        void LoadSceneReferences();
 
         // Reads the settings from the project file, and writes them back if what they point to changed
         void ReadProjectSettings();
@@ -169,9 +169,6 @@ namespace crimson::editor
         // Ends the step that was being recorded, which is kept if anything changed, and loads what the scene refers to
         // that it didn't before
         bool Commit();
-
-        // Gives the history what the manager marks as unsaved that no step changed
-        void SyncUnsaved();
 
         // After a step was undone or redone
         void FinishUndoRedo(bool applied);

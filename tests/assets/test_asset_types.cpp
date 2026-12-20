@@ -224,7 +224,7 @@ TEST_CASE("A data asset of the project's own types is imported, edited, saved an
     REQUIRE(id);
     CHECK(assets.Get(id).Text == "hello");
 
-    assets.Edit(id).Text = "changed";
+    assets.Patch(id, [&](Note& asset) { asset.Text = "changed"; });
     CHECK(assets.IsUnsaved(id));
     REQUIRE(assets.Save(id));
     CHECK(ReadFile(file).find("changed") != std::string::npos);
@@ -250,35 +250,34 @@ TEST_CASE("An importer of the project's own reads its files with settings kept i
     const TypedAssetID<Memo> id = assets.Load<Memo>("a.txtnote");
     REQUIRE(id);
     CHECK(assets.Get(id).Text == "hello");
-    REQUIRE(assets.ImportSettings<MemoImporter>(source));
-    CHECK_FALSE(assets.ImportSettings<MemoImporter>(source)->Upper);
+    REQUIRE(assets.FindSettings<MemoImporter>(source));
+    CHECK_FALSE(assets.FindSettings<MemoImporter>(source)->Upper);
 
-    SECTION("What is edited is the settings, which importing again applies")
+    SECTION("What is patched is the settings, which are applied by importing again")
     {
-        const ConstAnyPtr stored = assets.FindStored(source);
-        REQUIRE(stored);
-        CHECK(stored.Type() == &TypeOf<MemoImporter>());
-        REQUIRE(assets.PatchStored(source, [](MutAnyPtr settings) { settings.As<MemoImporter>().Upper = true; }));
+        const ConstAnyPtr settings = assets.FindSettings(source);
+        REQUIRE(settings);
+        CHECK(settings.Type() == &TypeOf<MemoImporter>());
 
-        // Nothing changes before it is saved
-        CHECK(assets.Get(id).Text == "hello");
-        CHECK(assets.IsUnsaved(source));
+        // The asset itself isn't patched, as it is made from its source
+        CHECK_FALSE(assets.CanPatch(source));
+        CHECK(assets.CanPatchSettings(source));
 
-        REQUIRE(assets.Save(source));
+        REQUIRE(assets.PatchSettings(source, [](MutAnyPtr applied) { applied.As<MemoImporter>().Upper = true; }));
         CHECK(assets.Get(id).Text == "HELLO");
         CHECK_FALSE(assets.IsUnsaved(source));
 
-        const std::optional<AssetInfo> meta = meta::Read(meta::PathFor(temp.Path() / "a.txtnote"), TypeOf<Memo>(), runtime.Types());
+        const std::optional<meta::MetaFile> meta = meta::Read(meta::PathFor(temp.Path() / "a.txtnote"), TypeOf<Memo>(), runtime.Types());
         REQUIRE(meta);
         CHECK(meta->Settings.at("upper") == true);
-        CHECK(meta->Importer == nullptr);
+        CHECK(meta->Info.Importer == nullptr);
     }
 
     SECTION("Changing the settings by their type")
     {
-        REQUIRE(assets.ChangeImportSettings<MemoImporter>(source, [](MemoImporter& settings) { settings.Upper = true; }));
+        REQUIRE(assets.PatchSettings<MemoImporter>(source, [](MemoImporter& settings) { settings.Upper = true; }));
         CHECK(assets.Get(id).Text == "HELLO");
-        CHECK(assets.SavedImportSettings<MemoImporter>(source).Upper);
+        CHECK((*assets.FindSettings<MemoImporter>(source)).Upper);
     }
 }
 
@@ -371,8 +370,8 @@ TEST_CASE("Each type has a store of its own, and an id of another type finds not
     CHECK_FALSE(assets.TryAs<Material>(note));
     CHECK_FALSE(assets.TryAs<Note>(material));
 
-    CHECK(assets.FindStored(note).Type() == &TypeOf<Note>());
-    CHECK(assets.FindStored(material).Type() == &TypeOf<Material>());
+    CHECK(assets.Find(note).Type() == &TypeOf<Note>());
+    CHECK(assets.Find(material).Type() == &TypeOf<Material>());
 }
 
 TEST_CASE("A texture's settings are the importer's, and the texture carries what it was imported as", "[asset types]")
@@ -392,11 +391,11 @@ TEST_CASE("A texture's settings are the importer's, and the texture carries what
     const AssetID id = assets.Database().FindId("a.bmp");
     REQUIRE(assets.Load(id));
 
-    REQUIRE(assets.ImportSettings<TextureImporter>(id));
-    CHECK(*assets.ImportSettings<TextureImporter>(id) == TextureImporter{});
+    REQUIRE(assets.FindSettings<TextureImporter>(id));
+    CHECK(*assets.FindSettings<TextureImporter>(id) == TextureImporter{});
     CHECK(assets.Get(assets.As<Texture>(id)).Srgb);
 
-    REQUIRE(assets.ChangeImportSettings<TextureImporter>(id, [](TextureImporter& settings) { settings.Srgb = false; settings.GenerateMips = false; }));
+    REQUIRE(assets.PatchSettings<TextureImporter>(id, [](TextureImporter& settings) { settings.Srgb = false; settings.GenerateMips = false; }));
     CHECK_FALSE(assets.Get(assets.As<Texture>(id)).Srgb);
     CHECK_FALSE(assets.Get(assets.As<Texture>(id)).Mips);
 }
@@ -465,7 +464,7 @@ TEST_CASE("A type that is taken back drops what it made, and its files wait for 
     const AssetID id = assets.Database().FindId("a.txtnote");
     REQUIRE(id);
     REQUIRE(assets.Load(id));
-    REQUIRE(assets.ImportSettings<MemoImporter>(id));
+    REQUIRE(assets.FindSettings<MemoImporter>(id));
 
     // Its store stays while the type is gone, so whoever follows its changes is told what went and what came back
     const TypedAssetID<Memo> asMemo = assets.As<Memo>(id);
@@ -479,7 +478,7 @@ TEST_CASE("A type that is taken back drops what it made, and its files wait for 
 
     CHECK(changes.Take().Removed == std::vector{ asMemo });
     CHECK_FALSE(assets.Database().GetInfo(id));
-    CHECK_FALSE(assets.FindStored(id));
+    CHECK_FALSE(assets.Find(id));
     CHECK(fs::exists(temp.Path() / "a.txtnote"));
     CHECK(fs::exists(temp.Path() / "a.txtnote.meta"));
 
@@ -511,7 +510,11 @@ TEST_CASE("An importer's sub-asset kind knows its settings field", "[asset types
     CHECK(kind->Field == "extras");
 
     // Only the rows that replace sub-assets are left out, as they don't change what the import makes
-    const nlohmann::json settings = { { "mode", true }, { "extras", { { "extra", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } } } };
-    CHECK(importer.CachedSettings(settings) == nlohmann::json{ { "mode", true } });
-    CHECK(importer.CachedSettings(nlohmann::json()).is_null());
+    SplitImporter settings;
+    settings.Mode = true;
+    settings.Extras.Assets["extra"] = {};
+
+    const TempFolder temp;
+    const AssetDatabase database(types, temp.Path());
+    CHECK(importer.CachedSettings(ConstAnyPtr(&settings), DocumentContext{ database, types }) == nlohmann::json{ { "mode", true } });
 }

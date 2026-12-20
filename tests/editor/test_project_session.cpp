@@ -1226,27 +1226,20 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
             deferred();
     };
 
-    SECTION("Settings are an edit, and applying them saves and imports the texture again")
+    SECTION("Applying settings changes them and imports the texture again, after the frame")
     {
         const TextureImporter edited{ .Srgb = false, .FlipY = true };
-        Session().GetAssetEdits().Set(AssetID(id), &edited);
-
-        CHECK(Assets().IsUnsaved(id));
-        CHECK(Assets().ImportSettings<TextureImporter>(id)->Srgb == false);
-        CHECK(Assets().SavedImportSettings<TextureImporter>(id) == TextureImporter{});
-
-        context.ApplyImportSettings(id);
+        context.ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Copy(ConstAnyPtr(&edited)));
 
         // Not in the middle of a frame, when the asset's GPU copy is in use
         REQUIRE(context.Deferred.size() == 1);
-        CHECK(Assets().SavedImportSettings<TextureImporter>(id) == TextureImporter{});
+        CHECK((*Assets().FindSettings<TextureImporter>(id)) == TextureImporter{});
 
         runDeferred();
 
         CHECK_FALSE(Assets().IsUnsaved(id));
-        CHECK(*Assets().ImportSettings<TextureImporter>(id) == edited);
+        CHECK(*Assets().FindSettings<TextureImporter>(id) == edited);
         CHECK_FALSE(Assets().Get(id).Srgb);
-        CHECK(Assets().SavedImportSettings<TextureImporter>(id) == edited);
     }
 
     SECTION("Importing it again, which lets go of its thumbnail first")
@@ -1262,22 +1255,9 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
         CHECK(gpu.LiveTextures == liveTextures - 1);
     }
 
-    SECTION("Reverting goes back to what the file says")
-    {
-        const TextureImporter flipped{ .FlipY = true };
-        Session().GetAssetEdits().Set(AssetID(id), &flipped);
-        REQUIRE(Assets().IsUnsaved(id));
-
-        context.Reimport(id);
-        runDeferred();
-
-        CHECK_FALSE(Assets().IsUnsaved(id));
-        CHECK(*Assets().ImportSettings<TextureImporter>(id) == TextureImporter{});
-    }
-
     SECTION("An asset that is gone in the meantime is left alone")
     {
-        context.ApplyImportSettings(id);
+        context.ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Construct());
         REQUIRE(Assets().Delete(id));
 
         runDeferred();

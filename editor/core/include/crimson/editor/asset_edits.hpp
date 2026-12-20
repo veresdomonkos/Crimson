@@ -1,6 +1,5 @@
 #pragma once
 #include <memory>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -14,10 +13,11 @@ namespace crimson::editor
     // the scene when the assets that are drawn are synced, but only reaches the file on Save, and the asset is unsaved
     // until then. What can be edited needs only an Inspector that calls Set.
     //
-    // What an edit holds is what the asset manager stores for the asset (AssetManager::FindStored): a material itself, or
-    // the settings a texture is imported with, so a step doesn't copy what is imported from it, like a texture's pixels. The
-    // object is made, copied and compared by its type's value hooks. What it was before a step is recorded by Set itself, and
-    // the history's Commit takes it as a change. Undoing and redoing a change is an edit like any other.
+    // What an edit holds is a data asset itself, like a material, or the settings a source is imported with, like a
+    // texture's, so a step doesn't copy what is imported from it, like the pixels. The object is made, copied and compared
+    // by its type's value hooks. Setting settings applies them, which writes the meta and imports the source again, so
+    // nothing is left unsaved by it. What it was before a step is recorded by Set itself, and the history's Commit takes it
+    // as a change. Undoing and redoing a change is an edit like any other.
     class AssetEdits final : public EditSource
     {
     public:
@@ -27,11 +27,11 @@ namespace crimson::editor
         template <typename T>
         [[nodiscard]] const T* Get(TypedAssetID<T> id) const { return m_assets.Find(id); }
 
-        // Makes what is stored for the asset what it is given, which is of the type FindStored says, or does nothing if it
-        // is that already, or the asset can't be changed
+        // Makes the asset what it is given, which is a data asset of its own type (AssetManager::Patch), or the settings of
+        // its importer (PatchSettings). Does nothing if it is that already, or the asset can't be changed that way.
         void Set(AssetID id, ConstAnyPtr object);
 
-        // The same for a data asset, which is what it stores
+        // The same for a data asset
         template <typename T>
         void Set(TypedAssetID<T> id, const T& asset) { Set(AssetID(id), ConstAnyPtr(&asset)); }
 
@@ -41,18 +41,29 @@ namespace crimson::editor
         void Collect(std::vector<std::unique_ptr<EditChange>>& changes) override;
         void Discard() override;
     private:
-        // One asset's stored object as a step found it and left it
+        // What of an asset a change is of
+        enum class Part
+        {
+            Asset,
+            Settings
+        };
+
+        // One asset's object as a step found it and left it
         class AssetChange final : public EditChange
         {
         public:
-            AssetChange(AssetManager& assets, AssetID id, const TypeInfo& type, AnyValue before, AnyValue after)
-                : Before(std::move(before)), After(std::move(after)), m_assets(assets), m_id(id), m_type(type) {}
+            AssetChange(AssetManager& assets, AssetID id, Part part, const TypeInfo& type, AnyValue before, AnyValue after)
+                : Before(std::move(before)), After(std::move(after)), m_assets(assets), m_id(id), m_part(part), m_type(type) {}
 
             // An asset that is gone is skipped
             void Undo() override { Restore(Before); }
             void Redo() override { Restore(After); }
 
-            AssetID Document() const override { return m_id; }
+            // Applying settings leaves nothing unsaved, so there is no document to be saved or not
+            AssetID Document() const override { return m_part == Part::Asset ? m_id : AssetID{}; }
+
+            [[nodiscard]] AssetID Id() const { return m_id; }
+            [[nodiscard]] Part PartOf() const { return m_part; }
 
             AnyValue Before;
             AnyValue After;
@@ -61,13 +72,13 @@ namespace crimson::editor
 
             AssetManager& m_assets;
             AssetID m_id;
+            Part m_part;
             const TypeInfo& m_type;
         };
 
         AssetManager& m_assets;
 
-        // The changes of the step being recorded, one for each asset, and null once one is set back. Where each is is by asset.
-        std::vector<std::unique_ptr<EditChange>> m_pending;
-        std::unordered_map<AssetID, size_t> m_pendingByAsset;
+        // The changes of the step being recorded, one for each asset and part
+        std::vector<std::unique_ptr<AssetChange>> m_pending;
     };
 }

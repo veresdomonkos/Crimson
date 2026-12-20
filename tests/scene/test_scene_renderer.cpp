@@ -635,7 +635,7 @@ TEST_CASE("A material made again draws with its new handle", "[scene renderer]")
     const MaterialHandle before = fixture.DrawnMaterials().front();
     CHECK(before == fixture.Handle(fixture.Mine));
 
-    fixture.Assets.Edit(fixture.Mine).Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
+    fixture.Assets.Patch(fixture.Mine, [&](Material& asset) { asset.Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl"); });
 
     const std::vector<MaterialHandle> after = fixture.DrawnMaterials();
     REQUIRE(after.size() == 1);
@@ -693,7 +693,7 @@ TEST_CASE("The tone map and outline draws follow a new material handle", "[scene
 
     for (const MaterialID id : { fixture.ToneMap, fixture.Outline })
     {
-        fixture.Assets.Edit(id).Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
+        fixture.Assets.Patch(id, [&](Material& asset) { asset.Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl"); });
     }
 
     fixture.Resources.Sync();
@@ -726,7 +726,7 @@ TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")
     const VertexBufferHandle before = drawnBuffer();
     CHECK(before == fixture.Resources.Get(fixture.Triangle).VertexBuffer);
 
-    ObjImporter settings = fixture.Assets.SavedImportSettings<ObjImporter>(fixture.Triangle);
+    ObjImporter settings = (*fixture.Assets.FindSettings<ObjImporter>(fixture.Triangle));
     settings.FlipV = !settings.FlipV;
     REQUIRE(SaveImportSettings(fixture.Assets, fixture.Triangle, settings));
 

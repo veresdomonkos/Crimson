@@ -467,10 +467,9 @@ TEST_CASE_METHOD(SceneFixture, "Scene and material edits undo in the order they 
     CHECK(*Edits.Get(Id) == changed);
 }
 
-TEST_CASE_METHOD(Fixture, "A texture's import settings are an edit of what is stored for it, which copies no pixels", "[asset edits]")
+TEST_CASE_METHOD(Fixture, "Applying a texture's import settings is a step that undo applies back", "[asset edits]")
 {
-    const std::byte* pixels = Assets.Get(Image).Pixels.data();
-    const TextureImporter original = *Assets.ImportSettings<TextureImporter>(Image);
+    const TextureImporter original = *Assets.FindSettings<TextureImporter>(Image);
 
     TextureImporter changed = original;
     changed.Srgb = !original.Srgb;
@@ -479,22 +478,21 @@ TEST_CASE_METHOD(Fixture, "A texture's import settings are an edit of what is st
     Edits.Set(AssetID(Image), &changed);
     REQUIRE(History.Commit());
 
-    CHECK(*Assets.ImportSettings<TextureImporter>(Image) == changed);
-    CHECK(Assets.IsUnsaved(Image));
-    CHECK(Assets.Get(Image).Pixels.data() == pixels);
+    // Applied, so nothing is left to save, and no document is unsaved by the step
+    CHECK(*Assets.FindSettings<TextureImporter>(Image) == changed);
+    CHECK_FALSE(Assets.IsUnsaved(Image));
+    CHECK_FALSE(History.IsUnsaved(Image));
 
     REQUIRE(History.Undo());
-    CHECK(*Assets.ImportSettings<TextureImporter>(Image) == original);
-    CHECK(Assets.Get(Image).Pixels.data() == pixels);
+    CHECK(*Assets.FindSettings<TextureImporter>(Image) == original);
 
     REQUIRE(History.Redo());
-    CHECK(*Assets.ImportSettings<TextureImporter>(Image) == changed);
-    CHECK(Assets.Get(Image).Pixels.data() == pixels);
+    CHECK(*Assets.FindSettings<TextureImporter>(Image) == changed);
 }
 
 TEST_CASE_METHOD(Fixture, "A document equal to the asset's is no step", "[asset edits]")
 {
-    Edits.Set(AssetID(Image), Assets.ImportSettings<TextureImporter>(Image));
+    Edits.Set(AssetID(Image), Assets.FindSettings<TextureImporter>(Image));
 
     CHECK_FALSE(Assets.IsUnsaved(Image));
     CHECK_FALSE(History.Commit());
@@ -510,7 +508,7 @@ TEST_CASE_METHOD(Fixture, "A value of another type than the asset's is no edit",
 {
     const LogCounter errors(LogLevel::Error, "was given for an asset of type");
 
-    // A texture's settings aren't a material
+    // A texture's settings aren't a material, nor is the texture
     const Material material = *Edits.Get(Id);
     Edits.Set(AssetID(Image), &material);
 

@@ -341,14 +341,14 @@ TEST_CASE_METHOD(Fixture, "A material starts from what its shader declares", "[g
     {
         Material data = Assets.Get(Bumped);
         data.Textures["Bumps"] = Image;
-        Assets.Edit(Bumped) = data;
+        Assets.Patch(Bumped, [&](Material& asset) { asset = data; });
         Resources.Sync();
 
         CHECK(Resources.Get(Bumped) == handle);
         CHECK(Record(Bumped).Texture("Bumps") == Resources.Get(Image));
 
         data.Textures.clear();
-        Assets.Edit(Bumped) = data;
+        Assets.Patch(Bumped, [&](Material& asset) { asset = data; });
         Resources.Sync();
 
         CHECK_FALSE(Record(Bumped).Texture("Bumps"));
@@ -358,7 +358,7 @@ TEST_CASE_METHOD(Fixture, "A material starts from what its shader declares", "[g
     {
         Material data = Assets.Get(Bumped);
         data.Properties.erase("Other");
-        Assets.Edit(Bumped) = data;
+        Assets.Patch(Bumped, [&](Material& asset) { asset = data; });
         Resources.Sync();
 
         CHECK(FloatProperty(Gpu, handle, "Other") == 0.75f);
@@ -403,7 +403,7 @@ TEST_CASE_METHOD(Fixture, "A value is converted to the type of its property, wha
 
         for (int i = 0; i < 3; ++i)
         {
-            Assets.Edit(shortOne).Properties["Count"] = static_cast<float>(i);
+            Assets.Patch(shortOne, [&](Material& asset) { asset.Properties["Count"] = static_cast<float>(i); });
             Resources.Sync();
         }
 
@@ -426,7 +426,7 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
         data.Settings.Cull = CullMode::None;
         data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
-        Assets.Edit(Plain) = data;
+        Assets.Patch(Plain, [&](Material& asset) { asset = data; });
 
         // Panels edit in the middle of a frame, when the GPU's copy has to stay as it is
         CHECK(Record(Plain).Settings.Cull == CullMode::Back);
@@ -445,7 +445,7 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
     {
         for (int i = 0; i < 10; ++i)
         {
-            Assets.Edit(Plain).Properties["Color"] = { 0.1f * static_cast<float>(i), 0.0f, 0.0f, 1.0f };
+            Assets.Patch(Plain, [&](Material& asset) { asset.Properties["Color"] = { 0.1f * static_cast<float>(i), 0.0f, 0.0f, 1.0f }; });
             Resources.Sync();
         }
 
@@ -456,11 +456,11 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
 
     SECTION("Textures can be set and cleared")
     {
-        Assets.Edit(Plain).Textures["ColorMap"] = Image;
+        Assets.Patch(Plain, [&](Material& asset) { asset.Textures["ColorMap"] = Image; });
         Resources.Sync();
         CHECK(Record(Plain).Texture("ColorMap") == Resources.Get(Image));
 
-        Assets.Edit(Plain).Textures.clear();
+        Assets.Patch(Plain, [&](Material& asset) { asset.Textures.clear(); });
         Resources.Sync();
         CHECK_FALSE(Record(Plain).Texture("ColorMap"));
     }
@@ -472,7 +472,7 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
         LoadAll(Assets);
         Resources.Sync();
 
-        Assets.Edit(Plain).Shader = Assets.Database().Find<Shader>("own.hlsl");
+        Assets.Patch(Plain, [&](Material& asset) { asset.Shader = Assets.Database().Find<Shader>("own.hlsl"); });
         Resources.Sync();
 
         CHECK(Resources.Get(Plain) != handle);
@@ -488,12 +488,12 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
         Resources.Sync();
 
         const ShaderID before = Assets.Get(Plain).Shader;
-        Assets.Edit(Plain).Shader = Assets.Database().Find<Shader>("broken.hlsl");
+        Assets.Patch(Plain, [&](Material& asset) { asset.Shader = Assets.Database().Find<Shader>("broken.hlsl"); });
         Resources.Sync();
 
         CHECK(Resources.Get(Plain) == Resources.Get(engine_materials::Missing(Assets.Database())));
 
-        Assets.Edit(Plain).Shader = before;
+        Assets.Patch(Plain, [&](Material& asset) { asset.Shader = before; });
         Resources.Sync();
         CHECK(Resources.Get(Plain) != Resources.Get(engine_materials::Missing(Assets.Database())));
     }
@@ -594,7 +594,7 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
 
     SECTION("Unsaved edits of a material survive it")
     {
-        Assets.Edit(Bumped).Properties["Amount"] = 0.125f;
+        Assets.Patch(Bumped, [&](Material& asset) { asset.Properties["Amount"] = 0.125f; });
 
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// edited\n");
         Touch(shaderFile);
@@ -760,18 +760,18 @@ TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a
 
     SECTION("As an opaque one it doesn't cut, and as a cutout again it does")
     {
-        Assets.Edit(leaves).Settings.RenderMode = MaterialRenderMode::Opaque;
+        Assets.Patch(leaves, [&](Material& asset) { asset.Settings.RenderMode = MaterialRenderMode::Opaque; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.0f);
 
-        Assets.Edit(leaves).Settings.RenderMode = MaterialRenderMode::Cutout;
+        Assets.Patch(leaves, [&](Material& asset) { asset.Settings.RenderMode = MaterialRenderMode::Cutout; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.3f);
     }
 
     SECTION("A dragged slider reaches the shader")
     {
-        Assets.Edit(leaves).Properties["AlphaCutoff"] = 0.7f;
+        Assets.Patch(leaves, [&](Material& asset) { asset.Properties["AlphaCutoff"] = 0.7f; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.7f);
     }

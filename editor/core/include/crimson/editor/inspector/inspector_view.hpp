@@ -18,8 +18,9 @@ namespace crimson::editor
     // drawn anywhere, like beside a material slot.
     //
     // An asset's Inspector is the same as a component's: a section of fields, the sections its plugins add, and for an imported
-    // one its "Import Settings" with Apply and Revert, which are enabled while the settings were changed. A data asset is
-    // edited in place and saved with the rest, and what can't be changed, like an engine asset or a sub-asset, is drawn disabled.
+    // one its "Import Settings" with Apply and Revert, which are enabled while the settings differ from the applied ones: they are
+    // edited as a draft, which Apply makes the settings and Revert drops. A data asset is edited in place and saved with the
+    // rest, and what can't be changed, like an engine asset, an imported asset or a sub-asset, is drawn disabled.
     class InspectorView
     {
     public:
@@ -58,7 +59,7 @@ namespace crimson::editor
         std::vector<const FieldInfo*> DrawFields(InspectorDraw& draw);
 
         void DrawSections(const SectionList& sections, const InspectorDraw& draw);
-        void DrawImportSettings(const AssetInfo& info, ConstAnyPtr stored, bool readOnly);
+        void DrawImportSettings(const AssetInfo& info, ConstAnyPtr applied);
 
         // Makes what changed an edit of the asset, and loads what it refers to now
         void ApplyChanges(AssetID asset, ConstAnyPtr object);
@@ -67,6 +68,10 @@ namespace crimson::editor
         AssetID m_asset;
         const TypeInfo* m_type = nullptr; // of the component
         Entity m_entity;
+
+        // The import settings as they are being edited, and as they were applied when it began, which it is dropped on a change of
+        AnyValue m_settingsDraft;
+        AnyValue m_settingsBase;
 
         std::vector<std::unique_ptr<InspectorAddon>> m_addons;
         std::vector<std::string> m_titles;

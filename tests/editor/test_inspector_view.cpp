@@ -166,12 +166,13 @@ TEST_CASE_METHOD(Rig, "A texture's view has its preview, its details and its imp
     const AssetID picture = Id("picture.bmp");
     CHECK(Titles(picture) == std::vector<std::string>{ "Details", "Import Settings" });
 
-    // Drawing is looking, so nothing is unsaved until a setting is changed
+    // Drawing is looking, and applying settings writes them to the meta, so nothing is ever unsaved
     CHECK_FALSE(Session.GetAssets().IsUnsaved(picture));
 
     const TextureImporter changed{ .FlipY = true };
     Session.GetAssetEdits().Set(picture, &changed);
-    CHECK(Session.GetAssets().IsUnsaved(picture));
+    CHECK(Session.GetAssets().FindSettings<TextureImporter>(picture)->FlipY);
+    CHECK_FALSE(Session.GetAssets().IsUnsaved(picture));
 }
 
 TEST_CASE_METHOD(Rig, "A mesh's materials are only in its import settings", "[inspector view]")
@@ -346,7 +347,7 @@ TEST_CASE_METHOD(Rig, "Leaving an asset whose type was taken back doesn't need i
     {
         // The settings it is imported with are still there, and what it is imported as isn't
         REQUIRE(Session.GetTypes().Retire(TypeOf<Mesh>()));
-        REQUIRE(Session.GetAssets().FindStored(mesh));
+        REQUIRE(Session.GetAssets().FindSettings(mesh));
 
         view.Leave();
         CHECK(left == 0);

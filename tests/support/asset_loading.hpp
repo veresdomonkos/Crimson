@@ -23,18 +23,16 @@ namespace crimson::tests
     template <typename T>
     bool SaveAsset(AssetManager& assets, TypedAssetID<T> id, T asset)
     {
-        assets.Edit(id) = std::move(asset);
+        // An asset that can't be patched can't be saved either, which Save says
+        assets.Patch(id, [&](T& stored) { stored = std::move(asset); });
         return assets.Save(id);
     }
 
-    // Makes the settings the source's, saves them to its meta, and imports it again with them, as applying an asset's import
+    // Makes the settings the source's, writes them to its meta, and imports it again with them, as applying an asset's import
     // settings does
     template <typename I>
     bool SaveImportSettings(AssetManager& assets, AssetID id, I settings)
     {
-        if (!assets.PatchStored(id, [&](MutAnyPtr stored) { stored.As<I>() = std::move(settings); }))
-            return false;
-
-        return assets.Save(id);
+        return assets.PatchSettings<I>(id, [&](I& stored) { stored = std::move(settings); });
     }
 }

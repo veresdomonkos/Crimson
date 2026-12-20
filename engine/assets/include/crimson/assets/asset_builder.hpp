@@ -66,9 +66,8 @@ namespace crimson
         // The key of the settings field the rows are in
         std::string Field;
 
-        // The outputs the settings, as the meta has them, hand out something else for, by the ids written there, which are
-        // empty for none. Nothing is looked up, as the database reads them before it knows the assets.
-        std::function<std::vector<std::pair<std::string, AssetID>>(const nlohmann::json& settings)> Remapped;
+        // The outputs the settings hand out something else for, by the ids in the rows, which are empty for none
+        std::function<std::vector<std::pair<std::string, AssetID>>(ConstAnyPtr settings)> Remapped;
 
         // Sets the output of that name to hand out the asset, in the settings
         std::function<void(MutAnyPtr settings, const std::string& name, AssetID asset, const AssetDatabase& assets)> Remap;
@@ -93,14 +92,11 @@ namespace crimson
         // The text of a new source file, for an importer whose files can be created
         std::function<std::optional<std::string>()> NewFile;
 
-        // Keeps the settings of each source it imported
-        std::function<std::unique_ptr<AssetStore>()> MakeStore;
-
-        // The settings without the rows of sub-assets. What an importer caches doesn't depend on them, as they only say what
-        // the model hands out, so a cache of it can be found without them.
-        [[nodiscard]] nlohmann::json CachedSettings(const nlohmann::json& settings) const
+        // The settings written as their fields, without the rows of sub-assets. What an importer caches doesn't depend on them,
+        // as they only say what the model hands out, so a cache of it can be found without them.
+        [[nodiscard]] nlohmann::json CachedSettings(ConstAnyPtr settings, const DocumentContext& context) const
         {
-            nlohmann::json kept = settings;
+            nlohmann::json kept = documents::WriteFields(settings.Type()->Fields, settings, context);
 
             if (kept.is_object())
             {
@@ -129,6 +125,13 @@ namespace crimson
     // What a type is as an asset or an importer, or null if it isn't
     [[nodiscard]] inline const AssetFacet* AssetOf(const TypeInfo& type) { return type.Facets.Find<AssetFacet>(); }
     [[nodiscard]] inline const ImporterFacet* ImporterOf(const TypeInfo& type) { return type.Facets.Find<ImporterFacet>(); }
+
+    // Whether the type is an asset that is saved whole in a file of its own
+    [[nodiscard]] inline bool IsDataAsset(const TypeInfo& type)
+    {
+        const AssetFacet* asset = AssetOf(type);
+        return asset && asset->IsData();
+    }
 
     // The registered types of assets and of importers, in the order they were registered
     [[nodiscard]] inline auto AssetTypes(const TypeRegistry& types) { return types.With<AssetFacet>(); }
@@ -208,7 +211,6 @@ namespace crimson
             ImporterFacet& facet = type.Facets.Add<ImporterFacet>();
             facet = ImporterFacet{};
             facet.Extensions = std::move(extensions);
-            facet.MakeStore = [] { return std::make_unique<TypedAssetStore<T>>(); };
 
             facet.Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs)
             {
@@ -234,22 +236,17 @@ namespace crimson
             this->m_type.Facets.template Add<ImporterFacet>().SubAssets.push_back(SubAssetKind{
                 .Type = &TypeOf<A>(),
                 .Field = id,
-                .Remapped = [id](const nlohmann::json& settings)
+                .Remapped = [member](ConstAnyPtr settings)
                 {
                     std::vector<std::pair<std::string, AssetID>> remapped;
 
-                    const auto found = settings.is_object() ? settings.find(id) : settings.end();
-                    if (found == settings.end() || !found->is_object())
+                    const T* object = static_cast<const T*>(detail::ErasedAccess::Data(settings, TypeOf<T>()));
+                    if (!object)
                         return remapped;
 
-                    for (const auto& [output, ref] : found->items())
-                    {
-                        // None is a row of its own, as no row at all is the sub-asset
-                        if (ref.is_null())
-                            remapped.emplace_back(output, AssetID{});
-                        else if (const AssetID asset = asset_references::WrittenId(nlohmann::ordered_json(ref)))
-                            remapped.emplace_back(output, asset);
-                    }
+                    // A row with no asset is none, as no row at all is the sub-asset
+                    for (const auto& [output, asset] : (object->*member).Assets)
+                        remapped.emplace_back(output, AssetID(asset));
 
                     return remapped;
                 },

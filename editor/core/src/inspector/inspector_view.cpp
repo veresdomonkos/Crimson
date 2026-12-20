@@ -49,7 +49,7 @@ namespace crimson::editor
         // What it can still do to the asset, as the plugins' last words
         const AssetManager& assets = m_editor.Session.GetAssets();
         const AssetInfo* info = m_asset ? assets.Database().GetInfo(m_asset) : nullptr;
-        const ConstAnyPtr stored = info ? assets.FindStored(m_asset) : ConstAnyPtr();
+        const ConstAnyPtr stored = info ? assets.Find(m_asset) : ConstAnyPtr();
 
         if (!info || !stored)
             return;
@@ -59,10 +59,10 @@ namespace crimson::editor
         if (!type)
             return;
 
-        const bool ownObject = stored.Type() == type && type->Value;
+        const bool ownObject = !info->Importer && type->Value;
 
         AnyValue working = ownObject ? type->Value->Copy(stored) : AnyValue();
-        InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = !CanEdit(*info) };
+        InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = !assets.CanPatch(m_asset) };
 
         const auto leave = [&](MutAnyPtr target)
         {
@@ -279,7 +279,7 @@ namespace crimson::editor
         if (!info || !type)
             return;
 
-        const ConstAnyPtr stored = assets.FindStored(m_asset);
+        const ConstAnyPtr stored = assets.Find(m_asset);
 
         if (!stored)
         {
@@ -290,10 +290,11 @@ namespace crimson::editor
             return;
         }
 
-        const bool readOnly = !CanEdit(*info);
+        const bool readOnly = !assets.CanPatch(m_asset);
 
-        // The asset's own object is edited as a copy, which is handed back whole
-        const bool ownObject = stored.Type() == type && type->Value;
+        // The asset's own object is edited as a copy, which is handed back whole. An imported one has none to edit, as it is
+        // made from its source.
+        const bool ownObject = !info->Importer && type->Value;
         AnyValue working = ownObject ? type->Value->Copy(stored) : AnyValue();
 
         InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = readOnly };
@@ -330,14 +331,14 @@ namespace crimson::editor
         else
             drawObject({});
 
-        if (ImporterOf(*stored.Type()))
-            DrawImportSettings(*info, stored, readOnly);
+        if (const ConstAnyPtr applied = assets.FindSettings(m_asset))
+            DrawImportSettings(*info, applied);
 
         if (draw.Changed && ownObject && !readOnly)
             ApplyChanges(m_asset, working.View());
     }
 
-    void InspectorView::DrawImportSettings(const AssetInfo& info, ConstAnyPtr stored, bool readOnly)
+    void InspectorView::DrawImportSettings(const AssetInfo& info, ConstAnyPtr applied)
     {
         const ui::Section section("Import Settings");
         if (!section)
@@ -345,8 +346,14 @@ namespace crimson::editor
 
         m_titles.push_back("Import Settings");
 
-        const TypeInfo& importer = *stored.Type();
-        AnyValue settings = importer.Value->Copy(stored);
+        const TypeInfo& importer = *applied.Type();
+        const bool readOnly = !m_editor.Session.GetAssets().CanPatchSettings(m_asset);
+
+        // A draft is of the settings it began from, so it goes when they are applied or replaced
+        if (m_settingsDraft && !importer.Value->Equal(m_settingsBase.View(), applied))
+            m_settingsDraft = {};
+
+        AnyValue settings = importer.Value->Copy(m_settingsDraft ? m_settingsDraft.View() : applied);
 
         {
             const ui::Disabled disabled(readOnly);
@@ -365,23 +372,25 @@ namespace crimson::editor
 
             if (draw.Changed)
             {
-                m_editor.Session.GetAssetEdits().Set(m_asset, settings.View());
-                m_editor.Session.MarkEdited();
+                m_settingsBase = importer.Value->Copy(applied);
+                m_settingsDraft = std::move(settings);
             }
         }
 
-        // The settings are what the asset is edited to, so it is unsaved until they are applied
-        const ui::Disabled disabled(readOnly || !m_editor.Session.IsUnsaved(m_asset));
+        // Apply and Revert are for settings that were changed and aren't applied
+        const bool changed = m_settingsDraft && !importer.Value->Equal(m_settingsDraft.View(), applied);
+
+        const ui::Disabled disabled(readOnly || !changed);
         const ui::Row row;
 
         if (ui::PrimaryButton("Apply"))
-            m_editor.ApplyImportSettings(m_asset);
+            m_editor.ApplyImportSettings(m_asset, m_settingsDraft);
 
         if (readOnly)
             ui::Tooltip("Built into the editor");
 
         if (ui::Button("Revert"))
-            m_editor.Reimport(m_asset);
+            m_settingsDraft = {};
 
         if (readOnly)
             ui::Tooltip("Built into the editor");

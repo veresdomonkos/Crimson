@@ -597,11 +597,10 @@ TEST_CASE_METHOD(AssetFixture, "Reimporting a texture a panel is showing", "[edi
     RunFrames(App);
 
     const TextureImporter flipped{ .FlipY = true };
-    Context().Session.GetAssetEdits().Set(AssetID(id), &flipped);
-    Context().ApplyImportSettings(id);
+    Context().ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Copy(ConstAnyPtr(&flipped)));
     RunFrames(App);
 
-    CHECK(Assets().Database().GetInfo(id)->Settings.at("flipY") == true);
+    CHECK(Assets().FindSettings<TextureImporter>(id)->FlipY);
 }
 
 TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws keeps it drawing", "[editor]")

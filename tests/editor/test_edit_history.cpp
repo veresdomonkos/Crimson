@@ -364,7 +364,6 @@ TEST_CASE_METHOD(Documents, "A document marked unsaved stays so until it is save
     CHECK_FALSE(History.IsUnsaved(Doc(9)));
     History.MarkUnsaved(Doc(9));
     CHECK(History.IsUnsaved(Doc(9)));
-    CHECK(History.Knows(Doc(9)));
 }
 
 TEST_CASE_METHOD(Documents, "A document saved among the steps that are cut off is saved at the fork if none of them up to it touched it", "[edit history]")
@@ -442,7 +441,6 @@ TEST_CASE_METHOD(Documents, "Clearing keeps what is unsaved as unsaved and drops
 
     CHECK(History.IsUnsaved(A));
     CHECK_FALSE(History.IsUnsaved(B));
-    CHECK_FALSE(History.Knows(B));
 
     // No step can return it to saved
     Edit(Scene);
@@ -457,7 +455,6 @@ TEST_CASE_METHOD(Documents, "Forgetting a document drops it", "[edit history]")
 
     History.Forget(A);
     CHECK_FALSE(History.IsUnsaved(A));
-    CHECK_FALSE(History.Knows(A));
 }
 
 TEST_CASE_METHOD(Documents, "A step is named by the last label before it is committed", "[edit history]")

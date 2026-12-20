@@ -27,12 +27,12 @@ namespace crimson
     // What an import ran with: its importer, the importer's version and tools, and all the settings, including the rows
     // that replace sub-assets, as the meta has to follow those even though the cache doesn't. A different one makes the
     // stamp stale.
-    static uint64_t ImportInputs(const AssetInfo& info, const TypeInfo& importer)
+    static uint64_t ImportInputs(const AssetInfo& info, const TypeInfo& importer, const DocumentContext& context)
     {
         const ImporterFacet& facet = *ImporterOf(importer);
         uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&facet.Version), sizeof(facet.Version)));
         const std::string_view tools = facet.Tools ? facet.Tools() : std::string_view();
-        const std::string settings = info.Settings.dump();
+        const std::string settings = info.Settings ? documents::WriteFields(importer.Fields, info.Settings.View(), context).dump() : std::string();
 
         for (const std::string_view part : { std::string_view(importer.Id), tools, std::string_view(settings) })
         {
@@ -71,12 +71,8 @@ namespace crimson
             return found->second.get();
 
         // Made by the type's own facet the first time it is needed, as a type can be registered after the manager
-
         if (const AssetFacet* asset = AssetOf(type))
             return m_stores.emplace(&type, asset->MakeStore()).first->second.get();
-
-        if (const ImporterFacet* importer = ImporterOf(type))
-            return m_stores.emplace(&type, importer->MakeStore()).first->second.get();
 
         return nullptr;
     }
@@ -85,7 +81,7 @@ namespace crimson
     {
         AssetDatabase::TypeSync sync = m_database.SyncTypes();
 
-        // What a type or importer that was retired made goes, with the settings it kept. Its files wait for it to be back.
+        // What a type or importer that was retired made goes. Its files wait for it to be back.
         for (const AssetInfo& info : sync.Dropped)
         {
             const auto erase = [this](const TypeInfo* type, AssetID id)
@@ -98,9 +94,6 @@ namespace crimson
 
             for (const ImportedOutput& output : info.Outputs)
                 erase(output.Type, AssetID::FromName(info.Id, output.Name));
-
-            if (info.Importer)
-                erase(info.Importer, info.Id);
 
             m_records.erase(info.Id);
         }
@@ -180,10 +173,6 @@ namespace crimson
         if (!info)
             return std::nullopt;
 
-        // The settings of an imported file are in its meta, and a data asset's are its file
-        if (info->Importer)
-            return info->Settings.is_object() ? nlohmann::ordered_json(info->Settings) : nlohmann::ordered_json::object();
-
         const EmbeddedFile* embedded = m_database.GetEmbedded(id);
         const std::optional<std::string> text = embedded ? std::optional(std::string(embedded->Text())) : ReadText(m_database.GetFilePath(id));
 
@@ -192,12 +181,6 @@ namespace crimson
 
     bool AssetManager::WriteStored(AssetID id, const nlohmann::ordered_json& stored)
     {
-        const AssetInfo* info = m_database.GetInfo(id);
-        if (info && info->Importer)
-        {
-            return m_database.SetSettings(id, nlohmann::json(stored));
-        }
-
         return m_database.WriteFile(id, documents::Dump(stored));
     }
 
@@ -237,16 +220,16 @@ namespace crimson
             record.Files.emplace_back(file, TimeOf(file));
 
         ImportOutputs outputs;
-        AnyValue settings;
         bool imported = false;
         std::optional<ImportStamp> stamp;
 
-        if (std::optional<nlohmann::ordered_json> stored = ReadStored(id))
-        {
-            const TypeInfo& saved = importer ? *importer : *type;
+        // What a source is read with is its settings, and what a data asset is, is its file
+        std::optional<nlohmann::ordered_json> stored = importer ? std::nullopt : ReadStored(id);
 
-            // What it lacks to stay the same across imports is written into it, and an engine's never is
-            if (!info.ReadOnly && asset_references::FillMissing(saved.Fields, *stored, Context(), info.Path))
+        if (importer ? static_cast<bool>(info.Settings) : stored.has_value())
+        {
+            // What a data asset lacks to stay the same across imports is written into it, and an engine's never is
+            if (stored && !info.ReadOnly && asset_references::FillMissing(type->Fields, *stored, Context(), info.Path))
             {
                 if (WriteStored(id, *stored))
                     LOG_INFO("[Assets] Wrote the missing ids into {}", info.Path);
@@ -255,25 +238,14 @@ namespace crimson
                 AcknowledgeFile(id);
             }
 
-            // With the settings as they are now, which FillMissing can have written
             const AssetInfo& current = *m_database.GetInfo(id);
             const std::optional<ImportStamp> previous = CacheFor(info).FindStamp(id);
             ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? ImporterOf(*importer) : nullptr, previous ? &*previous : nullptr);
 
             if (importer)
-            {
-                settings = importer->Value->Construct();
-
-                bool read = false;
-                settings.Patch([&](MutAnyPtr target) { read = documents::ReadFields(importer->Fields, *stored, target, Context(), info.Path); });
-
-                if (read)
-                    imported = ImporterOf(*importer)->Import(settings.View(), source, outputs);
-            }
+                imported = ImporterOf(*importer)->Import(current.Settings.View(), source, outputs);
             else
-            {
                 imported = AssetOf(*type)->Load(*stored, Context(), source, outputs);
-            }
 
             for (fs::path& other : source.OtherFiles())
             {
@@ -282,7 +254,7 @@ namespace crimson
             }
 
             if (importer)
-                stamp = source.Stamp(ImportInputs(*m_database.GetInfo(id), *importer));
+                stamp = source.Stamp(ImportInputs(*m_database.GetInfo(id), *importer, Context()));
         }
 
         std::optional<SubOutput>& main = outputs.GetMain();
@@ -341,9 +313,6 @@ namespace crimson
 
         store->Insert(id, std::move(main->Value));
         ForgetEdit(id);
-
-        if (importer)
-            StoreFor(*info.Importer)->Insert(id, std::move(settings));
 
         // Each output is the sub-asset its name gives an id to
         std::vector<AssetID> kept;
@@ -416,7 +385,7 @@ namespace crimson
             // Stale when it ran with something else, or a file it read is not what it was
             const auto stale = [&]
             {
-                if (!stamp || stamp->Inputs != ImportInputs(*info, *importer))
+                if (!stamp || stamp->Inputs != ImportInputs(*info, *importer, Context()))
                     return true;
 
                 const auto source = ReadFile(file);
@@ -483,19 +452,32 @@ namespace crimson
         if (!asset)
             return false;
 
-        // Whatever it says it refers to, as the one place that knows is its type's fields
-        if (const TypeInfo* type = m_types.Listed(info->Type))
-        {
-            const DocumentContext context = Context();
-
-            for (const FieldInfo& field : type->Fields)
-            {
-                if (const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>(); facet && facet->ForEachReference)
-                    facet->ForEachReference(asset, &context, [&](AssetID reference) { LoadWithReferences(reference, visited); });
-            }
-        }
-
+        ForEachReference(asset, [&](AssetID reference) { LoadWithReferences(reference, visited); });
         return true;
+    }
+
+    void AssetManager::ForEachReference(ConstAnyPtr value, const std::function<void(AssetID)>& visit) const
+    {
+        // Whatever it says it refers to, as the one place that knows is its type's fields
+        const TypeInfo* type = value ? m_types.Listed(value.Type()) : nullptr;
+        if (!type)
+            return;
+
+        const DocumentContext context = Context();
+
+        for (const FieldInfo& field : type->Fields)
+        {
+            if (const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>(); facet && facet->ForEachReference)
+                facet->ForEachReference(value, &context, visit);
+        }
+    }
+
+    void AssetManager::LoadReferences(ConstAnyPtr value)
+    {
+        SyncTypes();
+
+        std::unordered_set<AssetID> visited;
+        ForEachReference(value, [&](AssetID reference) { LoadWithReferences(reference, visited); });
     }
 
     void AssetManager::RemoveAssets(std::span<const AssetID> ids)
@@ -515,9 +497,6 @@ namespace crimson
 
                 for (const ImportedOutput& output : info->Outputs)
                     erase(output.Type, AssetID::FromName(id, output.Name));
-
-                if (info->Importer)
-                    erase(info->Importer, id);
             }
 
             m_records.erase(id);
@@ -549,7 +528,7 @@ namespace crimson
 
         for (const AssetInfo* info : m_database.ListAll())
         {
-            if (!IsOwnAsset(*info))
+            if (info->ReadOnly || info->Importer || info->IsSubAsset())
                 continue;
 
             // Only a type whose file is the asset names assets in it
@@ -686,7 +665,7 @@ namespace crimson
             const TypeInfo* importer = m_types.Listed(source->Importer);
             const SubAssetKind* kind = importer && ImporterOf(*importer) ? ImporterOf(*importer)->SubAssetOf(*info->Type) : nullptr;
 
-            if (source->ReadOnly || !type || !AssetOf(*type) || !AssetOf(*type)->IsData() || !kind || !kind->Remap || !importer->Value)
+            if (source->ReadOnly || !type || !IsDataAsset(*type) || !kind || !kind->Remap || !importer->Value)
             {
                 LOG_ERROR("[Assets] {} can't be extracted: only what is saved whole, from the project's own files, whose importer declares it", info->Path);
                 continue;
@@ -720,14 +699,6 @@ namespace crimson
                 return false;
             });
 
-            // An edit of the settings that isn't saved yet gets the files too, for saving it later not to take the rows back
-            AnyValue edited;
-            if (IsUnsaved(group.Source))
-            {
-                if (const ConstAnyPtr stored = FindStored(group.Source); stored && stored.Type() == group.Importer)
-                    edited = group.Importer->Value->Copy(stored);
-            }
-
             // Every file before any row that points at one
             std::vector<const Item*> extracted;
 
@@ -742,14 +713,8 @@ namespace crimson
                 continue;
 
             // The files are what the source's import settings hand out for the outputs from now on. The sub-assets stay.
-            const std::optional<nlohmann::ordered_json> stored = ReadStored(group.Source);
-            AnyValue settings = group.Importer->Value->Construct();
-
-            bool read = false;
-            if (stored)
-                settings.Patch([&](MutAnyPtr target) { read = documents::ReadFields(group.Importer->Fields, *stored, target, Context(), group.SourcePath); });
-
-            if (!read)
+            AnyValue settings = m_database.GetInfo(group.Source)->Settings;
+            if (!settings)
                 continue;
 
             settings.Patch([&](MutAnyPtr target)
@@ -758,20 +723,8 @@ namespace crimson
                     item->Kind->Remap(target, item->Name, made[item->Index], m_database);
             });
 
-            if (WriteStored(group.Source, documents::WriteFields(group.Importer->Fields, settings.View(), Context())))
+            if (m_database.SetSettings(group.Source, std::move(settings)))
                 ImportOne(group.Source);
-
-            if (edited)
-            {
-                edited.Patch([&](MutAnyPtr target)
-                {
-                    for (const Item* item : extracted)
-                        item->Kind->Remap(target, item->Name, made[item->Index], m_database);
-                });
-
-                StoreFor(*group.Importer)->Insert(group.Source, std::move(edited));
-                m_records[group.Source].Unsaved = true;
-            }
         }
 
         return made;
@@ -802,8 +755,7 @@ namespace crimson
 
     bool AssetManager::Reimport(AssetID id)
     {
-        const AssetInfo* info = m_database.GetInfo(id);
-        if (!info || !CanEdit(*info))
+        if (!Writable(id))
         {
             LOG_ERROR("[Assets] This asset can't be reimported");
             return false;
@@ -847,63 +799,104 @@ namespace crimson
         return reimported;
     }
 
-    ConstAnyPtr AssetManager::FindStored(AssetID id) const
+    ConstAnyPtr AssetManager::Find(AssetID id) const
     {
         const AssetInfo* info = m_database.GetInfo(id);
-        if (!info)
-            return {};
-
-        // A source's settings are kept by its importer, and an asset that is its own file is its own
-        const TypeInfo* type = m_types.Listed(info->Importer ? info->Importer : info->Type);
+        const TypeInfo* type = info ? m_types.Listed(info->Type) : nullptr;
         const AssetStore* store = type ? StoreFor(*type) : nullptr;
 
         return store ? store->Find(id) : ConstAnyPtr();
     }
 
-    bool AssetManager::PatchStored(AssetID id, const std::function<void(MutAnyPtr stored)>& change)
+    ConstAnyPtr AssetManager::FindSettings(AssetID id) const
     {
         const AssetInfo* info = m_database.GetInfo(id);
-        if (!info || !CanEdit(*info))
+        return info ? info->Settings.View() : ConstAnyPtr();
+    }
+
+    bool AssetManager::Writable(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        return info && !info->ReadOnly && !info->IsSubAsset();
+    }
+
+    bool AssetManager::CanPatch(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        const TypeInfo* type = info ? m_types.Listed(info->Type) : nullptr;
+
+        // Only what is copied and compared whole is patched, as undo keeps the value from before
+        return Writable(id) && !info->Importer && type && type->Value && Find(id);
+    }
+
+    bool AssetManager::CanSave(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        return Writable(id) && !info->Importer;
+    }
+
+    bool AssetManager::CanPatchSettings(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        const TypeInfo* importer = info ? m_types.Listed(info->Importer) : nullptr;
+
+        return Writable(id) && importer && importer->Value && info->Settings;
+    }
+
+    bool AssetManager::Patch(AssetID id, const std::function<void(MutAnyPtr asset)>& change)
+    {
+        if (!CanPatch(id))
             return false;
 
-        const TypeInfo* type = m_types.Listed(info->Importer ? info->Importer : info->Type);
-        AssetStore* store = type ? StoreFor(*type) : nullptr;
-
-        if (!store || !store->Contains(id))
-            return false;
-
+        const AssetInfo& info = *m_database.GetInfo(id);
+        StoreFor(*m_types.Listed(info.Type))->Patch(id, change);
         m_records[id].Unsaved = true;
+        return true;
+    }
 
-        // Settings are in their importer's store, which no one follows, so they change nothing until they are applied
-        store->Patch(id, change);
+    bool AssetManager::PatchSettings(AssetID source, const std::function<void(MutAnyPtr settings)>& change)
+    {
+        if (!CanPatchSettings(source))
+            return false;
+
+        const AssetInfo& info = *m_database.GetInfo(source);
+        const ValueHooks& value = *info.Importer->Value;
+
+        AnyValue settings = info.Settings;
+        settings.Patch(change);
+
+        if (value.Equal(settings.View(), info.Settings.View()))
+            return true;
+
+        if (!m_database.SetSettings(source, std::move(settings)))
+            return false;
+
+        // What it imported as depends on its settings, and so can what it makes besides
+        return ImportOne(source, IsKept(source));
+    }
+
+    bool AssetManager::WriteSaved(AssetID id, ConstAnyPtr asset)
+    {
+        if (!WriteStored(id, documents::WriteFields(asset.Type()->Fields, asset, Context())))
+            return false;
+
+        ForgetEdit(id);
+        AcknowledgeFile(id);
         return true;
     }
 
     bool AssetManager::SaveOne(AssetID id)
     {
         const AssetInfo* info = m_database.GetInfo(id);
-        const ConstAnyPtr stored = FindStored(id);
+        const ConstAnyPtr asset = Find(id);
 
-        if (!info || !CanEdit(*info) || !stored)
+        if (!CanSave(id) || !asset)
         {
             LOG_ERROR("[Assets] {} can't be saved", info ? info->Path : "This asset");
             return false;
         }
 
-        // Kept, as saving a source's settings imports it again
-        const bool imported = static_cast<bool>(info->Importer);
-
-        if (!WriteStored(id, documents::WriteFields(stored.Type()->Fields, stored, Context())))
-            return false;
-
-        ForgetEdit(id);
-        AcknowledgeFile(id);
-
-        // What it imported as depends on its settings, which are in the meta, so they are applied by importing it again
-        if (imported)
-            ImportOne(id);
-
-        return true;
+        return WriteSaved(id, asset);
     }
 
     bool AssetManager::Save(AssetID id)

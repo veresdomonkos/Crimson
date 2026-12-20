@@ -29,6 +29,7 @@
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
+#include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -699,7 +700,7 @@ TEST_CASE("A texture imports as pixels with its settings", "[assets]")
     // What it was imported as, which its settings are the importer's
     CHECK(texture.Srgb);
     CHECK(texture.Mips);
-    CHECK(*assets.ImportSettings<TextureImporter>(assets.Database().FindId("image.bmp")) == TextureImporter{});
+    CHECK(*assets.FindSettings<TextureImporter>(assets.Database().FindId("image.bmp")) == TextureImporter{});
 }
 
 TEST_CASE("Images decode from memory", "[assets]")
@@ -745,7 +746,7 @@ TEST_CASE("Meshes import their geometry, bounds and material slots", "[assets]")
         CHECK(mesh.SubMeshes[0].IndexCount == 3);
         CHECK(mesh.Bounds.Min == glm::vec3(0.0f));
         CHECK(mesh.Bounds.Max == glm::vec3(1.0f, 2.0f, 0.0f));
-        CHECK(assets.ImportSettings<ObjImporter>(assets.Database().FindId("tri.obj"))->FlipV);
+        CHECK(assets.FindSettings<ObjImporter>(assets.Database().FindId("tri.obj"))->FlipV);
     }
 
     SECTION("With a material file next to it")
@@ -783,7 +784,7 @@ TEST_CASE("Meshes import their geometry, bounds and material slots", "[assets]")
 
         REQUIRE(SaveImportSettings(assets, id, ObjImporter{ .FlipV = false }));
         CHECK(assets.Get(id).Vertices[0].UV.y == 0.25f);
-        CHECK_FALSE(assets.ImportSettings<ObjImporter>(id)->FlipV);
+        CHECK_FALSE(assets.FindSettings<ObjImporter>(id)->FlipV);
     }
 }
 
@@ -1113,13 +1114,14 @@ TEST_CASE("Every kind's files are known to the database, with the settings a new
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
-    const auto settingsOf = [&](std::string_view path) { return assets.Database().GetInfo(assets.Database().FindId(path))->Settings; };
+    const auto infoOf = [&](std::string_view path) -> const AssetInfo& { return *assets.Database().GetInfo(assets.Database().FindId(path)); };
 
-    CHECK(settingsOf("a.png") == nlohmann::json{ { "srgb", true }, { "generateMips", true }, { "flipY", false } });
-    CHECK(settingsOf("a.obj") == nlohmann::json{ { "flipV", true } });
-    CHECK(settingsOf("a.hlsl") == nlohmann::json::object());
-    CHECK(settingsOf("a.mat") == nlohmann::json::object());
-    CHECK(settingsOf("a.scene") == nlohmann::json::object());
+    // An imported file's settings are its importer's, as they are by default, and a file that is the asset has none
+    CHECK(*infoOf("a.png").Settings.TryAs<TextureImporter>() == TextureImporter{});
+    CHECK(*infoOf("a.obj").Settings.TryAs<ObjImporter>() == ObjImporter{});
+    CHECK(infoOf("a.hlsl").Settings.Type() == infoOf("a.hlsl").Importer);
+    CHECK_FALSE(infoOf("a.mat").Settings);
+    CHECK_FALSE(infoOf("a.scene").Settings);
 
     // The name goes into files and comes out as itself
     std::ifstream meta(meta::PathFor(temp.Path() / "a.obj"));
@@ -1151,7 +1153,7 @@ TEST_CASE("The version changes when assets come, go or move", "[assets]")
         REQUIRE(assets.Find(material));
         CHECK_FALSE(changed());
 
-        assets.Edit(material).Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        assets.Patch(material, [&](Material& asset) { asset.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f }; });
         CHECK_FALSE(changed());
     }
 
@@ -1384,7 +1386,7 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
     CHECK_FALSE(assets.IsUnsaved(material));
     CHECK_FALSE(assets.HasUnsaved());
 
-    assets.Edit(material).Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    assets.Patch(material, [&](Material& asset) { asset.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f }; });
 
     CHECK(assets.IsUnsaved(material));
     CHECK(assets.HasUnsaved());
@@ -1513,7 +1515,7 @@ TEST_CASE("A texture's settings are stored in its meta, and imported again with 
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
     REQUIRE(id);
 
-    CHECK(assets.SavedImportSettings<TextureImporter>(id) == TextureImporter{});
+    CHECK((*assets.FindSettings<TextureImporter>(id)) == TextureImporter{});
     AssetChangeReader<Texture> textureChanges = assets.ReadChanges<Texture>();
     std::ignore = textureChanges.Take();
 
@@ -1525,19 +1527,19 @@ TEST_CASE("A texture's settings are stored in its meta, and imported again with 
     CHECK(written["settings"]["flipY"] == true);
     CHECK(written["settings"]["generateMips"] == false);
 
-    const TextureImporter stored = assets.SavedImportSettings<TextureImporter>(id);
+    const TextureImporter stored = (*assets.FindSettings<TextureImporter>(id));
     CHECK_FALSE(stored.Srgb);
     CHECK(stored.FlipY);
     CHECK_FALSE(stored.GenerateMips);
 
-    CHECK(*assets.ImportSettings<TextureImporter>(id) == stored);
+    CHECK(*assets.FindSettings<TextureImporter>(id) == stored);
     CHECK(Contains(textureChanges.Take().Changed, id));
 
     // And it sticks
     ProjectRuntime reopenedRuntime(GetEngineResources(), temp.Path());
     AssetManager& reopened = reopenedRuntime.Assets();
     LoadAll(reopened);
-    CHECK(*reopened.ImportSettings<TextureImporter>(reopened.Database().FindId("image.bmp")) == stored);
+    CHECK(*reopened.FindSettings<TextureImporter>(reopened.Database().FindId("image.bmp")) == stored);
 }
 
 TEST_CASE("A key a document doesn't have takes the default", "[assets]")
@@ -1551,8 +1553,8 @@ TEST_CASE("A key a document doesn't have takes the default", "[assets]")
     LoadAll(assets);
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
-    CHECK(assets.SavedImportSettings<TextureImporter>(id) == TextureImporter{ .Srgb = false });
-    CHECK(*assets.ImportSettings<TextureImporter>(id) == TextureImporter{ .Srgb = false });
+    CHECK((*assets.FindSettings<TextureImporter>(id)) == TextureImporter{ .Srgb = false });
+    CHECK(*assets.FindSettings<TextureImporter>(id) == TextureImporter{ .Srgb = false });
     CHECK_FALSE(assets.Get(id).Srgb);
 }
 
@@ -1636,7 +1638,7 @@ TEST_CASE_METHOD(UsedFiles, "Opening a project imports nothing of what it has", 
     AssetManager& assets = assetsRuntime.Assets();
 
     for (const AssetInfo* info : assets.Database().ListAll())
-        CHECK_FALSE(assets.FindStored(info->Id));
+        CHECK_FALSE(assets.Find(info->Id));
 
     CHECK(assets.ReadChanges<Texture>().Take().Added.empty());
     CHECK(assets.ReadChanges<Mesh>().Take().Added.empty());
@@ -1671,13 +1673,15 @@ TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing els
         const TextureID other = database.Find<Texture>("other.bmp");
         CHECK_FALSE(assets.Find(other));
 
-        REQUIRE(assets.Save(level, [&](SceneAsset& scene)
+        // The scene is opened, changed and saved, as the editor does
+        Scene live;
+        live.Open(assets.Get(level), assets, level);
+        live.GetEntity(live.Entities().GetRoots()[0]).Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
         {
-            scene.Entities.GetEntity(scene.Entities.GetRoots()[0]).Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
-            {
-                renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
-            });
-        }));
+            renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
+        });
+
+        REQUIRE(tests::SaveScene(assets, level, live));
 
         CHECK(assets.Load(level));
         CHECK(assets.Find(database.Find<Material>("unused.mat")));
@@ -1747,7 +1751,7 @@ TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or impor
     CHECK_FALSE(assets.IsUnsaved(id));
     CHECK_FALSE(assets.HasUnsaved());
 
-    assets.Edit(id).Settings.Cull = CullMode::None;
+    assets.Patch(id, [&](Material& asset) { asset.Settings.Cull = CullMode::None; });
 
     CHECK(assets.IsUnsaved(id));
     CHECK(assets.HasUnsaved());
@@ -1755,7 +1759,7 @@ TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or impor
 
     SECTION("Editing it back leaves the mark, as it is only a mark")
     {
-        assets.Edit(id).Settings.Cull = CullMode::Back;
+        assets.Patch(id, [&](Material& asset) { asset.Settings.Cull = CullMode::Back; });
         CHECK(assets.IsUnsaved(id));
     }
 
@@ -1792,28 +1796,159 @@ TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or impor
     }
 }
 
-TEST_CASE_METHOD(UsedFiles, "Saving a texture whose settings were edited imports it again with them", "[assets]")
+TEST_CASE_METHOD(UsedFiles, "Patching a texture's settings applies them to its meta and imports it again", "[assets]")
 {
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
     REQUIRE(assets.Load(id));
-    REQUIRE(assets.ImportSettings<TextureImporter>(id)->FlipY == false);
+    REQUIRE(assets.FindSettings<TextureImporter>(id)->FlipY == false);
 
     AssetChangeReader<Texture> textureChanges = assets.ReadChanges<Texture>();
     std::ignore = textureChanges.Take();
-    REQUIRE(assets.PatchStored(id, [](MutAnyPtr stored) { stored.As<TextureImporter>().FlipY = true; }));
 
-    // Only the settings are what is edited, so the pixels are as they were imported until it is saved
-    CHECK(assets.SavedImportSettings<TextureImporter>(id).FlipY == false);
+    REQUIRE(assets.PatchSettings<TextureImporter>(id, [](TextureImporter& settings) { settings.FlipY = true; }));
+    CHECK(assets.FindSettings<TextureImporter>(id)->FlipY == true);
 
-    REQUIRE(assets.Save(id));
-    CHECK(assets.SavedImportSettings<TextureImporter>(id).FlipY == true);
-    CHECK(assets.ImportSettings<TextureImporter>(id)->FlipY == true);
+    // Applied, so the meta says so and nothing is left to save
+    CHECK(assets.Database().GetInfo(id)->Settings.View().As<TextureImporter>().FlipY == true);
     CHECK_FALSE(assets.IsUnsaved(id));
 
     // The reimport is a change for whoever draws it
     CHECK(Contains(textureChanges.Take().Changed, id));
+}
+
+TEST_CASE_METHOD(UsedFiles, "Who may patch, patch the settings of and save an asset", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const AssetDatabase& database = assets.Database();
+    LoadAll(assets);
+
+    const AssetID material = database.FindId("used.mat");
+    const AssetID image = database.FindId("image.bmp");
+    const AssetID scene = database.FindId("level.scene");
+    const AssetID engine = database.FindId("engine/shaders/S_Lit.hlsl");
+
+    // A data asset of the project is patched and saved, an imported one has its settings changed, and a scene can't be copied
+    CHECK(assets.CanPatch(material));
+    CHECK_FALSE(assets.CanPatchSettings(material));
+    CHECK(assets.CanSave(material));
+
+    CHECK_FALSE(assets.CanPatch(image));
+    CHECK(assets.CanPatchSettings(image));
+    CHECK_FALSE(assets.CanSave(image));
+
+    CHECK_FALSE(assets.CanPatch(scene));
+    CHECK_FALSE(assets.CanPatchSettings(scene));
+    CHECK(assets.CanSave(scene));
+
+    // The engine's and what isn't there can't be changed or saved (a sub-asset is checked with its source's)
+    for (const AssetID refused : { engine, AssetID::Generate(), AssetID{} })
+    {
+        CHECK_FALSE(assets.CanPatch(refused));
+        CHECK_FALSE(assets.CanPatchSettings(refused));
+        CHECK_FALSE(assets.CanSave(refused));
+    }
+
+    SECTION("A refused change doesn't run")
+    {
+        int ran = 0;
+
+        CHECK_FALSE(assets.Patch(image, [&](MutAnyPtr) { ++ran; }));
+        CHECK_FALSE(assets.Patch(engine, [&](MutAnyPtr) { ++ran; }));
+        CHECK_FALSE(assets.PatchSettings(material, [&](MutAnyPtr) { ++ran; }));
+        CHECK_FALSE(assets.PatchSettings<TextureImporter>(engine, [&](TextureImporter&) { ++ran; }));
+        CHECK(ran == 0);
+        CHECK_FALSE(assets.HasUnsaved());
+    }
+
+    SECTION("What the asset is, and what it is imported with, are found by the same id")
+    {
+        CHECK(assets.Find(material).Type() == &TypeOf<Material>());
+        CHECK(assets.Find(image).Type() == &TypeOf<Texture>());
+        CHECK_FALSE(assets.FindSettings(material));
+        CHECK(assets.FindSettings(image).Type() == &TypeOf<TextureImporter>());
+    }
+
+    SECTION("A scene is saved, and can't be patched")
+    {
+        // It can't be copied for undo to keep what it was, so it doesn't compile
+        constexpr auto patchable = []<typename T>(T*) { return requires(AssetManager& manager, TypedAssetID<T> id) { manager.Patch(id, [](T&) {}); }; };
+        static_assert(patchable(static_cast<Material*>(nullptr)));
+        static_assert(!patchable(static_cast<SceneAsset*>(nullptr)));
+    }
+}
+
+TEST_CASE_METHOD(UsedFiles, "Settings that stay the same import nothing, and a source that isn't loaded has them", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const AssetID image = assets.Database().FindId("image.bmp");
+
+    // Not loaded, and still has them, as they are the database's
+    REQUIRE_FALSE(assets.Find(image));
+    REQUIRE(assets.FindSettings<TextureImporter>(image));
+    CHECK(*assets.FindSettings<TextureImporter>(image) == TextureImporter{});
+
+    REQUIRE(assets.Load(image));
+    AssetChangeReader<Texture> changes = assets.ReadChanges<Texture>();
+    std::ignore = changes.Take();
+
+    // The same settings are no change, and no import
+    REQUIRE(assets.PatchSettings<TextureImporter>(image, [](TextureImporter& settings) { settings.FlipY = false; }));
+    CHECK(changes.Take().Changed.empty());
+
+    REQUIRE(assets.PatchSettings<TextureImporter>(image, [](TextureImporter& settings) { settings.FlipY = true; }));
+    CHECK(Contains(changes.Take().Changed, assets.As<Texture>(image)));
+    CHECK_FALSE(assets.IsUnsaved(image));
+}
+
+TEST_CASE_METHOD(UsedFiles, "Saving to a file that can't be written leaves the asset as it was", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const MaterialID id = assets.Database().Find<Material>("used.mat");
+    REQUIRE(assets.Load(id));
+
+    AssetChangeReader<Material> changes = assets.ReadChanges<Material>();
+    std::ignore = changes.Take();
+
+    // A folder where the file is written first
+    fs::create_directory(Temp.Path() / "used.mat.saving");
+
+    const LogCounter errors(LogLevel::Error, "Can't write");
+    CHECK_FALSE(assets.Save(id, [](Material& material) { material.Settings.Cull = CullMode::None; }));
+
+    CHECK(errors.Count() == 1);
+    CHECK(assets.Get(id).Settings.Cull == CullMode::Back);
+    CHECK(changes.Take().Changed.empty());
+}
+
+TEST_CASE_METHOD(UsedFiles, "What a value refers to is walked once, for loading and for counting", "[assets]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    const AssetDatabase& database = assets.Database();
+
+    const SceneID level = database.Find<SceneAsset>("level.scene");
+    REQUIRE(assets.Load(level));
+
+    // Not loaded as a part of the scene's, so the value is what it was written as
+    std::vector<AssetID> referred;
+    assets.ForEachReference(ConstAnyPtr(&assets.Get(level)), [&](AssetID id) { referred.push_back(id); });
+    CHECK(Contains(referred, AssetID(database.Find<Mesh>("used.obj"))));
+    CHECK(Contains(referred, AssetID(database.Find<Material>("used.mat"))));
+    CHECK_FALSE(Contains(referred, AssetID(database.Find<Material>("unused.mat"))));
+
+    ProjectRuntime otherRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& other = otherRuntime.Assets();
+
+    // Loading what a value refers to is loading each, and what they refer to
+    other.LoadReferences(ConstAnyPtr(&assets.Get(level)));
+    CHECK(other.Find(other.Database().Find<Mesh>("used.obj")));
+    CHECK(other.Find(other.Database().Find<Texture>("image.bmp")));
+    CHECK_FALSE(other.Find(other.Database().Find<Mesh>("unused.obj")));
 }
 
 TEST_CASE_METHOD(UsedFiles, "A mesh that is new to the project has its sub-assets known when it is found", "[assets]")

@@ -156,8 +156,9 @@ namespace crimson
 
         bool WriteFile(AssetID id, std::string_view contents);
 
-        // Stores the settings in the asset's meta file, and with them what its outputs hand out
-        bool SetSettings(AssetID id, nlohmann::json settings);
+        // Makes the settings what the asset's meta file holds, and with them what its outputs hand out. They are of the type of
+        // the asset's importer.
+        bool SetSettings(AssetID id, AnyValue settings);
 
         // What the source's import made besides its asset, by name, which its meta keeps. Each output is a sub-asset, part of
         // the source, known by an id that comes from the source's and its name, so it is the same for every import. The
@@ -196,15 +197,25 @@ namespace crimson
         {
             const TypeInfo* Type = nullptr;     // what a file of it is
             const TypeInfo* Importer = nullptr; // what reads it, null for a file that is the asset
-            nlohmann::json DefaultSettings;
         };
+
+        // What a new file of the type has as settings: its importer's defaults, and nothing for a file that is the asset
+        [[nodiscard]] AnyValue DefaultSettings(const FileType& fileType) const;
 
         // The type of the files with the extension (lowercase, with its dot), by what is registered now
         [[nodiscard]] const FileType* FileTypeOf(const std::string& extension) const;
 
         void ScanFolder(std::unordered_set<AssetID>& seen, std::vector<AssetID>& added);
         AssetID RegisterFile(const std::filesystem::path& file, std::unordered_set<AssetID>& seen); // the new id it gave, if any
+
+        // Writes the meta of an asset, with its settings as they are, or with the ones given for an asset whose settings
+        // are not read yet
         void WriteMeta(const AssetInfo& info) const;
+        void WriteMeta(const AssetInfo& info, const nlohmann::json& settings) const;
+
+        // Reads the settings that the scan took from the metas as their importer's type, which needs every asset to be known
+        // for the ids they hold. What they lack to stay the same is written into the meta.
+        void ReadSettings();
 
         // The records of the source's sub-assets, made again from its outputs, after the ones of the outputs it had before
         // are taken away
@@ -226,6 +237,9 @@ namespace crimson
         std::unordered_map<std::string, AssetID> m_renamedPaths; // an engine asset's old path to its id
         std::unordered_map<AssetID, AssetID> m_renamedIds; // the id made from an engine asset's old path to its id
         mutable std::unordered_map<AssetID, MissingAsset> m_missing;
+
+        // The settings of the assets the scan found, as written in their metas, until ReadSettings
+        std::vector<std::pair<AssetID, nlohmann::json>> m_unreadSettings;
 
         uint64_t m_version = 0;
     };

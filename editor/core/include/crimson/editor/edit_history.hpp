@@ -82,9 +82,6 @@ namespace crimson::editor
         // The document is unsaved until MarkSaved, whatever is undone or redone. For what was changed outside of the steps.
         void MarkUnsaved(AssetID document);
 
-        // Whether the document was ever marked or changed, as a document that wasn't is saved
-        [[nodiscard]] bool Knows(AssetID document) const { return m_saved.contains(document); }
-
         [[nodiscard]] bool IsUnsaved(AssetID document) const;
         [[nodiscard]] std::vector<AssetID> Unsaved() const;
         [[nodiscard]] bool HasUnsaved() const;
