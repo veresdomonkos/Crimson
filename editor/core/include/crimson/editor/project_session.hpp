@@ -5,7 +5,6 @@
 #include <functional>
 #include <optional>
 #include <span>
-#include <unordered_map>
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/scene_asset.hpp>
@@ -25,9 +24,9 @@ namespace crimson::editor
     // The open project's document: its assets and their edits, the scene and its edits, undo, what is selected, and what
     // to do about the scene file and its recovery copy. It has no window, renderer or UI, which draw it and ask it what to do.
     //
-    // The open scene is the asset manager's, changed in place. What is unsaved is a mark the manager keeps for each asset,
-    // which an edit sets and saving or importing again clears, and undoing back to the step it was saved at clears too: the
-    // session remembers the history's position of each asset's last save.
+    // The open scene is the asset manager's, changed in place. What is unsaved the history says: it knows which assets each
+    // step changed and where each was saved, so an asset is unsaved only if a step between the two did change it. The
+    // manager's own mark, which code without an editor uses, is cleared whenever the history says an asset is saved.
     class ProjectSession
     {
     public:
@@ -70,7 +69,10 @@ namespace crimson::editor
         [[nodiscard]] SceneID GetSceneAsset() const { return m_sceneAsset; }
 
         // Whether the scene was changed since it was saved, as the manager's mark says
-        [[nodiscard]] bool IsSceneChanged() const { return m_sceneAsset && m_runtime.Assets().IsUnsaved(m_sceneAsset); }
+        [[nodiscard]] bool IsSceneChanged() const { return m_sceneAsset && m_history.IsUnsaved(m_sceneAsset); }
+
+        // Whether the asset was changed since it was saved, as the history says
+        [[nodiscard]] bool IsUnsaved(AssetID id) const { return m_history.IsUnsaved(id); }
 
         // One thing is selected at a time: an entity or an asset, and selecting one clears the other. An asset that is
         // selected is loaded, to be shown.
@@ -155,6 +157,9 @@ namespace crimson::editor
         // that it didn't before
         bool Commit();
 
+        // Gives the history what the manager marks as unsaved that no step changed
+        void SyncUnsaved();
+
         // After a step was undone or redone
         void FinishUndoRedo(bool applied);
     private:
@@ -179,10 +184,6 @@ namespace crimson::editor
         AssetID m_selectedAsset;
 
         SceneID m_sceneAsset;
-
-        // The history's position each asset was last as its file says, for it to be as saved again when undo or redo comes
-        // back to it. An asset that is unsaved and has none gets the position it is at, as it was saved then.
-        std::unordered_map<AssetID, uint64_t> m_savedAt;
 
         // The position of the history the open scene's copy was written at, if this session wrote or restored it
         std::optional<uint64_t> m_recoveryAt;

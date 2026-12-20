@@ -54,7 +54,7 @@ namespace crimson::editor
 
             row.Gap(ui::InnerSpacing().x * 2.0f);
             const ui::BoldScope bold;
-            ui::Text(assets.IsUnsaved(info.Id) ? name + " *" : name);
+            ui::Text(m_context.Session.IsUnsaved(info.Id) ? name + " *" : name);
         }
 
         // What it is and where, in a smaller muted line

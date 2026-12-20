@@ -9,12 +9,13 @@
 namespace crimson::editor::entity_commands
 {
     // The scene tells the history of the entities it made
-    static void Adopt(ProjectSession& session, std::span<const Entity> created)
+    static void Adopt(ProjectSession& session, std::span<const Entity> created, const char* label)
     {
         if (created.empty())
             return;
 
         session.SelectEntity(created.front());
+        session.GetHistory().Label(label);
         session.MarkEdited();
     }
 
@@ -44,7 +45,7 @@ namespace crimson::editor::entity_commands
             return;
 
         const std::vector<Entity> selected{ session.GetSelected() };
-        Adopt(session, scene_fragments::Duplicate(session.GetScene(), selected, session.GetAssets(), session.GetSceneAsset()));
+        Adopt(session, scene_fragments::Duplicate(session.GetScene(), selected, session.GetAssets(), session.GetSceneAsset()), "Duplicate");
     }
 
     std::string Copy(ProjectSession& session)
@@ -82,7 +83,7 @@ namespace crimson::editor::entity_commands
             }
         }
 
-        Adopt(session, scene_fragments::Paste(text, scene, parent, index, session.GetAssets(), session.GetSceneAsset()));
+        Adopt(session, scene_fragments::Paste(text, scene, parent, index, session.GetAssets(), session.GetSceneAsset()), "Paste");
     }
 
     bool Reorder(ProjectSession& session, Entity moved, Entity target, ui::drag_drop::RowZone zone, bool targetOpen)
@@ -122,7 +123,10 @@ namespace crimson::editor::entity_commands
         }
 
         if (done)
+        {
+            session.GetHistory().Label(zone == RowZone::Into ? "Reparent" : "Reorder");
             session.MarkEdited();
+        }
 
         return done;
     }

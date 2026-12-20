@@ -3,6 +3,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "imgui_platform.hpp"
 #include "crimson/editor/ui/workspace.hpp"
@@ -77,6 +78,31 @@ namespace
             KeyReleaseEvent release(key, KeyModifiers::None);
             Platform.OnEvent(release);
             Run();
+        }
+
+        // A frame's text, a line for each row of what is drawn, which a menu that is open is part of
+        std::string RunLogged()
+        {
+            Platform.NewFrame(1.0f / 60.0f);
+            ImGui::NewFrame();
+            ImGui::LogToBuffer();
+            Workspace.Draw();
+            std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::EndFrame();
+            return text;
+        }
+
+        // Opens the first menu of the bar, which is where its items are drawn
+        void OpenFirstMenu()
+        {
+            Run(2);
+            ImGui::GetIO().AddMousePosEvent(12.0f, 8.0f);
+            Run();
+            ImGui::GetIO().AddMouseButtonEvent(0, true);
+            Run();
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+            Run(2);
         }
 
         ImGuiContextGuard Context;
@@ -180,4 +206,49 @@ TEST_CASE("A closed panel isn't drawn, its commands neither show nor fire, and S
     frames.Run(2);
 
     CHECK(panel.Drawn == drawn);
+}
+
+TEST_CASE("A command's text is what its menu item reads, under the id of its path", "[editor][workspace]")
+{
+    Frames frames;
+
+    std::string text = "Undo";
+    int ran = 0;
+
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/Undo", .Text = [&] { return text; }, .Run = [&] { ++ran; } });
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/Plain", .Priority = 1, .Run = [] {} });
+
+    frames.OpenFirstMenu();
+    std::string shown = frames.RunLogged();
+
+    CHECK(shown.find("Undo") != std::string::npos);
+
+    // The same item with other text, which is still clickable where it was
+    text = "Undo Rename";
+    shown = frames.RunLogged();
+
+    CHECK(shown.find("Undo Rename") != std::string::npos);
+    CHECK(shown.find("###") == std::string::npos);
+
+    // Without text, the last part of the path
+    CHECK(shown.find("Plain") != std::string::npos);
+
+    // The item's row, whose middle is clicked
+    frames.Run();
+
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE_FALSE(context.OpenPopupStack.empty());
+
+    const ImGuiWindow* popup = context.OpenPopupStack.back().Window;
+    REQUIRE(popup);
+
+    const ImVec2 inside(popup->Pos.x + 20.0f, popup->Pos.y + ImGui::GetFrameHeight() * 0.5f + popup->WindowPadding.y);
+    ImGui::GetIO().AddMousePosEvent(inside.x, inside.y);
+    frames.Run();
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frames.Run();
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frames.Run();
+
+    CHECK(ran == 1);
 }

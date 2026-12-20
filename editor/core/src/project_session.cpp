@@ -1,7 +1,6 @@
 #include "crimson/editor/project_session.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -12,9 +11,6 @@
 
 namespace crimson::editor
 {
-    // The position of an asset that is unsaved with nothing of the history to say when it was as saved, which no position is
-    constexpr uint64_t kUnknownPosition = std::numeric_limits<uint64_t>::max();
-
     // The only part of the recovery files that knows they are scenes
     static std::string RecoveryName(SceneID id)
     {
@@ -99,6 +95,16 @@ namespace crimson::editor
         m_sceneEdits.RecordSelection(entity ? entity.Get<IdComponent>().Id : EntityID{});
     }
 
+    void ProjectSession::SyncUnsaved()
+    {
+        // The manager also marks what changed outside of any step, like the settings an extracted asset gets
+        for (const AssetID id : m_runtime.Assets().Unsaved())
+        {
+            if (!m_history.Knows(id))
+                m_history.MarkUnsaved(id);
+        }
+    }
+
     void ProjectSession::SelectAsset(AssetID asset)
     {
         m_selected = {};
@@ -112,11 +118,9 @@ namespace crimson::editor
 
     bool ProjectSession::Commit()
     {
-        // What is unsaved and has no position yet was as saved where it is now, before the edit that this step holds
-        for (const AssetID id : m_runtime.Assets().Unsaved())
-            m_savedAt.try_emplace(id, m_history.Position());
-
         const bool committed = m_history.Commit();
+
+        SyncUnsaved();
 
         // What the step made the scene refer to
         if (committed)
@@ -195,7 +199,7 @@ namespace crimson::editor
         for (const AssetID id : removed)
         {
             m_assetEdits.Forget(id);
-            m_savedAt.erase(id);
+            m_history.Forget(id);
 
             if (m_selectedAsset == id)
                 SelectAsset({});
@@ -261,13 +265,16 @@ namespace crimson::editor
     {
         m_selected = {};
 
-        // What was done to the last scene can't be undone in this one, nor to the open one when what is in it is replaced
+        // What was done to the last scene can't be undone in this one, nor to the open one when what is in it is replaced.
+        // What is unsaved still is, but no step brings it back to saved.
         m_history.Clear();
-        m_savedAt.clear();
 
-        // What is unsaved still is, but when it was as saved is gone with the steps
-        for (const AssetID unsaved : m_runtime.Assets().Unsaved())
-            m_savedAt[unsaved] = kUnknownPosition;
+        if (matchesFile)
+            m_history.MarkSaved(id);
+        else
+            m_history.MarkUnsaved(id);
+
+        SyncUnsaved();
 
         // What the instances use is loaded with the scene. They show it as it is now, which can have changed since the
         // scene was expanded.
@@ -285,7 +292,6 @@ namespace crimson::editor
 
         m_scene = &scene;
         m_sceneEdits.SetScene(scene, id);
-        m_savedAt[id] = matchesFile ? m_history.Position() : kUnknownPosition;
         m_missingAssets = CountMissing(scene, m_runtime.Assets());
     }
 
@@ -304,7 +310,6 @@ namespace crimson::editor
             m_scene = &m_emptyScene;
             m_sceneEdits.SetScene(m_emptyScene, {});
             m_history.Clear();
-            m_savedAt.clear();
             return;
         }
 
@@ -460,9 +465,9 @@ namespace crimson::editor
         }
 
         // Back at the step something was saved at, it is as its file says again
-        for (const auto& [id, position] : m_savedAt)
+        for (const AssetID id : m_runtime.Assets().Unsaved())
         {
-            if (position == m_history.Position())
+            if (!m_history.IsUnsaved(id))
                 m_runtime.Assets().MarkSaved(id);
         }
 
@@ -480,7 +485,7 @@ namespace crimson::editor
         if (!m_runtime.Assets().Save(id))
             return false;
 
-        m_savedAt[id] = m_history.Position();
+        m_history.MarkSaved(id);
 
         if (id == m_sceneAsset)
             ForgetRecovery();
@@ -498,7 +503,7 @@ namespace crimson::editor
 
         bool saved = true;
 
-        for (const AssetID id : m_runtime.Assets().Unsaved())
+        for (const AssetID id : m_history.Unsaved())
             saved = Save(id) && saved;
 
         return saved;
@@ -508,7 +513,7 @@ namespace crimson::editor
     {
         // What they are now is what their files say, which no step of the history knows
         for (const AssetID id : ids)
-            m_savedAt.erase(id);
+            m_history.MarkSaved(id);
 
         if (!m_sceneAsset || std::ranges::find(ids, m_sceneAsset) == ids.end())
             return;
@@ -530,7 +535,7 @@ namespace crimson::editor
         // What was just edited counts
         Commit();
 
-        if (!m_runtime.Assets().HasUnsaved())
+        if (!m_history.HasUnsaved())
         {
             proceed();
             return;
@@ -552,7 +557,7 @@ namespace crimson::editor
 
     void ProjectSession::DiscardAllAndClose()
     {
-        const std::vector<AssetID> unsaved = m_runtime.Assets().Unsaved();
+        const std::vector<AssetID> unsaved = m_history.Unsaved();
 
         for (const AssetID id : unsaved)
             m_runtime.Assets().Revert(id);

@@ -52,6 +52,8 @@ namespace crimson::editor
             void Undo() override { Restore(Before); }
             void Redo() override { Restore(After); }
 
+            AssetID Document() const override { return m_id; }
+
             AnyValue Before;
             AnyValue After;
         private:

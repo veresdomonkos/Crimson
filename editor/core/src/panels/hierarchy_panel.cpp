@@ -152,6 +152,7 @@ namespace crimson::editor
             {
                 const Entity moved = m_context.Session.GetScene().GetEntity(dropped);
                 m_context.Session.GetScene().SetParent(moved, {});
+                m_context.Session.GetHistory().Label("Reparent");
             });
         }
 
@@ -183,6 +184,7 @@ namespace crimson::editor
         m_deferred.emplace_back([this, entity]
         {
             m_context.Session.GetScene().DestroyEntity(entity);
+            m_context.Session.GetHistory().Label("Delete");
         });
     }
 
@@ -382,6 +384,8 @@ namespace crimson::editor
                 {
                     entity.Emplace<NameComponent>(name);
                 }
+
+                m_context.Session.GetHistory().Label("Rename");
             });
     }
 
@@ -431,6 +435,7 @@ namespace crimson::editor
             }
 
             m_context.Session.SelectEntity(created);
+            m_context.Session.GetHistory().Label("Create " + std::string(DisplayName(created)));
         });
     }
 

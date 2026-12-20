@@ -72,6 +72,7 @@ namespace crimson::editor
                          m_context.Deferred.emplace_back([this, selected]
                          {
                              m_context.Session.GetScene().DestroyEntity(selected);
+                             m_context.Session.GetHistory().Label("Delete");
                          });
                      } });
 
@@ -221,6 +222,7 @@ namespace crimson::editor
         AssignAsset(spawn, entity, asset, m_context.Session.GetAssets());
 
         m_context.Session.SelectEntity(entity);
+        m_context.Session.GetHistory().Label("Create " + std::filesystem::path(info->Path).stem().string());
     }
 
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
@@ -231,7 +233,8 @@ namespace crimson::editor
 
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
         {
-            AssignAsset(*target, entity, asset, m_context.Session.GetAssets());
+            if (AssignAsset(*target, entity, asset, m_context.Session.GetAssets()))
+                m_context.Session.GetHistory().Label("Assign " + target->Label);
         }
     }
 
@@ -322,10 +325,13 @@ namespace crimson::editor
             const Entity parent = scene.GetEntity(entity.Get<RelationshipComponent>().Parent);
 
             // The gizmo moved the matrix, which is a write only if it ended up somewhere else
-            PatchIfChanged(entity, TypeOf<TransformComponent>(), [&](MutAnyPtr component)
+            const bool moved = PatchIfChanged(entity, TypeOf<TransformComponent>(), [&](MutAnyPtr component)
             {
                 component.As<TransformComponent>().SetFromMatrix(glm::inverse(scene.ComputeWorldMatrix(parent)) * world);
             });
+
+            if (moved)
+                m_context.Session.GetHistory().Label(m_tool == ui::GizmoTool::Move ? "Move" : m_tool == ui::GizmoTool::Rotate ? "Rotate" : "Scale");
         }
     }
 }

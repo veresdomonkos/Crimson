@@ -69,6 +69,7 @@ namespace crimson::editor
                 else
                     entity.Emplace(*toggle);
 
+                m_context.Session.GetHistory().Label(active ? "Enable" : "Disable");
                 m_context.Session.MarkEdited();
             }
         }
@@ -192,6 +193,7 @@ namespace crimson::editor
                             return;
 
                         entity.Emplace(type);
+                        m_context.Session.GetHistory().Label("Add " + type.Name);
                     });
                 }
             }

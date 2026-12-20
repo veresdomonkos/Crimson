@@ -54,6 +54,7 @@ namespace crimson::editor
                 entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = position; });
 
                 editor.Session.SelectEntity(entity);
+                editor.Session.GetHistory().Label("Create " + std::string(DisplayName(entity)));
             }
         };
     }

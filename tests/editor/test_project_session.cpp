@@ -715,6 +715,86 @@ TEST_CASE_METHOD(Fixture, "Undo and redo back to where something was saved mark 
     }
 }
 
+TEST_CASE_METHOD(Fixture, "A step of an asset leaves the scene saved, and each is unsaved by its own saved position", "[project session]")
+{
+    const MaterialID material = Assets().Database().Find<Material>("materials/floor.mat");
+    AddEntity("Saved");
+    REQUIRE(Session().SaveAll());
+    REQUIRE_FALSE(Session().IsSceneChanged());
+
+    // Only the material changes, in steps after the scene was saved
+    Material data = *Session().GetAssetEdits().Get(material);
+    data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+    Session().GetAssetEdits().Set(material, data);
+    Session().MarkEdited();
+    Session().Update(0.0f);
+
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK(Session().IsUnsaved(material));
+    CHECK(Assets().IsUnsaved(material));
+
+    // Undoing it is back at where the material was as its file is, and the scene never moved from saved
+    Session().Undo();
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Session().IsUnsaved(material));
+    CHECK_FALSE(Assets().IsUnsaved(material));
+
+    // Saved, edited and undone, an asset is as saved again, and the manager agrees
+    Session().Redo();
+    REQUIRE(Session().Save(material));
+    CHECK_FALSE(Session().IsUnsaved(material));
+
+    data.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    Session().GetAssetEdits().Set(material, data);
+    Session().MarkEdited();
+    Session().Update(0.0f);
+    CHECK(Session().IsUnsaved(material));
+    CHECK(Assets().IsUnsaved(material));
+
+    Session().Undo();
+    CHECK_FALSE(Session().IsUnsaved(material));
+    CHECK_FALSE(Assets().IsUnsaved(material));
+    CHECK_FALSE(Session().IsSceneChanged());
+}
+
+TEST_CASE_METHOD(Fixture, "Selecting, drawing and what changes nothing leave the scene saved", "[project session]")
+{
+    REQUIRE_FALSE(Session().IsSceneChanged());
+
+    Session().SelectEntity(Root(0));
+    Session().Update(0.0f);
+
+    // What a panel does in a frame that changes nothing
+    Session().GetScene().PatchSettings([](SceneSettings&) {});
+    Root(0).Patch<TransformComponent>([](TransformComponent&) {});
+    Session().MarkEdited();
+    Session().Update(0.0f);
+
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+
+    // Deleting an unrelated asset
+    const MaterialID material = Assets().Database().Find<Material>("materials/floor.mat");
+    const std::array removed = { AssetID(material) };
+    Session().ForgetAssets(removed);
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Session().IsUnsaved(material));
+}
+
+TEST_CASE_METHOD(Fixture, "A change is unsaved until it is saved, and Save All saves it", "[project session]")
+{
+    AddEntity("Changed");
+    CHECK(Session().IsSceneChanged());
+    CHECK(Session().IsUnsaved(Session().GetSceneAsset()));
+
+    // The manager says the same, which is for what has no editor
+    CHECK(Assets().IsUnsaved(Session().GetSceneAsset()));
+
+    REQUIRE(Session().SaveAll());
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Assets().IsUnsaved(Session().GetSceneAsset()));
+}
+
 TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
 {
     SECTION("The selected material")

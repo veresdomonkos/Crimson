@@ -442,7 +442,7 @@ namespace crimson::editor
         if (hasSubAssets)
             painter.Icon(arrow, m_unfolded.contains(item.Id) ? ui::icons::kChevronDown : ui::icons::kChevronRight, ui::theme::Text);
 
-        const bool dirty = m_context.Session.GetAssets().IsUnsaved(item.Id);
+        const bool dirty = m_context.Session.IsUnsaved(item.Id);
         const std::string name = dirty ? "* " + item.Name : item.Name;
         painter.ClippedText(tile.LabelPosition, tile.LabelWidth, name, ui::theme::Text, tile.LabelSize);
 

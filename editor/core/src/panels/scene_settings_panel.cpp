@@ -27,6 +27,7 @@ namespace crimson::editor
         if (settings != m_context.Session.GetSettings())
         {
             m_context.Session.GetScene().PatchSettings([&](SceneSettings& scene) { scene = settings; });
+            m_context.Session.GetHistory().Label("Edit Scene Settings");
             m_context.Session.MarkEdited();
         }
     }

@@ -612,6 +612,7 @@ TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity
 
     // Which is one step, that takes the name back
     REQUIRE(Session.GetHistory().Commit());
+    CHECK(Session.GetHistory().UndoLabel() == "Edit " + TypeOf<NameComponent>().Name);
     REQUIRE(Session.GetHistory().Undo());
     CHECK(entity.Get<NameComponent>().Name == "Guard");
     CHECK_FALSE(Session.GetHistory().CanUndo());
@@ -674,4 +675,7 @@ TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy g
 
     REQUIRE(entity.Has<NameComponent>());
     CHECK(entity.Get<NameComponent>().Name == "Scout");
+
+    REQUIRE(Session.GetHistory().Commit());
+    CHECK(Session.GetHistory().UndoLabel() == "Rename");
 }

@@ -144,6 +144,12 @@ namespace crimson::editor
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context);
     }
 
+    // "Undo", or "Undo Rename" for a step with a label
+    static std::string WithLabel(std::string_view action, std::string_view label)
+    {
+        return label.empty() ? std::string(action) : std::string(action) + " " + std::string(label);
+    }
+
     void ProjectSessionMode::SetupCommands()
     {
         // Undoing and redoing can create entities, which load GPU resources, so they wait until after the frame
@@ -155,11 +161,13 @@ namespace crimson::editor
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Undo", .Priority = 100, .Shortcuts = { { Key::Z, KeyModifiers::Control } }, .Repeats = true,
                                  .Enabled = [this] { return m_session.GetHistory().CanUndo(); },
+                                 .Text = [this] { return WithLabel("Undo", m_session.GetHistory().UndoLabel()); },
                                  .Run = [this] { m_context.Deferred.emplace_back([this] { m_session.Undo(); }); } });
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Redo", .Priority = 101,
                                  .Shortcuts = { { Key::Y, KeyModifiers::Control }, { Key::Z, KeyModifiers::Control | KeyModifiers::Shift } }, .Repeats = true,
                                  .Enabled = [this] { return m_session.GetHistory().CanRedo(); },
+                                 .Text = [this] { return WithLabel("Redo", m_session.GetHistory().RedoLabel()); },
                                  .Run = [this] { m_context.Deferred.emplace_back([this] { m_session.Redo(); }); } });
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Preferences...", .Priority = 150,

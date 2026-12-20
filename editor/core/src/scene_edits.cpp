@@ -274,10 +274,12 @@ namespace crimson::editor
     class SceneEdits::Change final : public EditChange
     {
     public:
-        Change(SceneEdits& edits, std::vector<EntityChange> entities, std::optional<std::pair<SceneSettings, SceneSettings>> settings, EntityID selected)
-            : m_edits(edits), m_entities(std::move(entities)), m_settings(std::move(settings)), m_selected(selected)
+        Change(SceneEdits& edits, SceneID scene, std::vector<EntityChange> entities, std::optional<std::pair<SceneSettings, SceneSettings>> settings, EntityID selected)
+            : m_edits(edits), m_scene(scene), m_entities(std::move(entities)), m_settings(std::move(settings)), m_selected(selected)
         {
         }
+
+        AssetID Document() const override { return m_scene; }
 
         void Undo() override
         {
@@ -315,6 +317,7 @@ namespace crimson::editor
 
     private:
         SceneEdits& m_edits;
+        SceneID m_scene; // the document it changes, which is none for a scene with no asset
         std::vector<EntityChange> m_entities; // in the order they were recorded
         std::optional<std::pair<SceneSettings, SceneSettings>> m_settings;
         EntityID m_selected; // the entity that was selected before the edit, for undo to select again
@@ -382,7 +385,7 @@ namespace crimson::editor
 
         if (!entities.empty() || settings)
         {
-            changes.push_back(std::make_unique<Change>(*this, std::move(entities), std::move(settings), selected));
+            changes.push_back(std::make_unique<Change>(*this, m_sceneId, std::move(entities), std::move(settings), selected));
             MarkScene();
         }
     }

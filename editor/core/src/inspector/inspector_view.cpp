@@ -195,13 +195,17 @@ namespace crimson::editor
                 });
 
                 if (wrote)
+                {
+                    m_editor.Session.GetHistory().Label("Edit " + type.Name);
                     m_editor.Session.MarkEdited();
+                }
             }
         }
 
         if (removed)
         {
             m_entity.Remove(type);
+            m_editor.Session.GetHistory().Label("Remove " + type.Name);
             m_editor.Session.MarkEdited();
         }
     }
@@ -224,7 +228,10 @@ namespace crimson::editor
         });
 
         if (wrote)
+        {
+            m_editor.Session.GetHistory().Label("Edit " + type.Name);
             m_editor.Session.MarkEdited();
+        }
     }
 
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The
@@ -251,6 +258,7 @@ namespace crimson::editor
             editor.Deferred.emplace_back([&editor, entity, text]
             {
                 component_values::Paste(text, entity, editor.Session.GetScene(), editor.Session.GetAssets());
+                editor.Session.GetHistory().Label("Paste Values");
                 editor.Session.MarkEdited();
             });
         };
@@ -363,7 +371,7 @@ namespace crimson::editor
         }
 
         // The settings are what the asset is edited to, so it is unsaved until they are applied
-        const ui::Disabled disabled(readOnly || !m_editor.Session.GetAssets().IsUnsaved(m_asset));
+        const ui::Disabled disabled(readOnly || !m_editor.Session.IsUnsaved(m_asset));
         const ui::Row row;
 
         if (ui::PrimaryButton("Apply"))
