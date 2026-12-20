@@ -96,12 +96,14 @@ namespace crimson::editor
     {
         m_selected = entity;
         m_selectedAsset = {};
+        m_sceneEdits.RecordSelection(entity ? entity.Get<IdComponent>().Id : EntityID{});
     }
 
     void ProjectSession::SelectAsset(AssetID asset)
     {
         m_selected = {};
         m_selectedAsset = asset;
+        m_sceneEdits.RecordSelection({});
 
         // To be shown, which is what selecting it is for
         if (asset)
@@ -174,10 +176,6 @@ namespace crimson::editor
             m_sinceRecovery = 0.0f;
             WriteRecovery();
         }
-
-        // The next edit's state from before it, once nothing is being edited
-        if (settled)
-            RecordWatched();
     }
 
     void ProjectSession::ForgetAssets(std::span<const AssetID> removed)
@@ -293,6 +291,9 @@ namespace crimson::editor
 
     void ProjectSession::LoadScene(SceneID id)
     {
+        // While the scene that is shown is known to be there, as the next one is shown from the manager's too
+        m_sceneEdits.Detach();
+
         m_sceneAsset = {};
         m_recoveryAt.reset();
         m_offeredRecovery.reset();
@@ -426,15 +427,6 @@ namespace crimson::editor
         return std::exchange(m_missingAssets, 0);
     }
 
-    void ProjectSession::RecordWatched()
-    {
-        // The Inspector and the gizmo change the selection directly, and Scene Settings the scene's settings
-        m_sceneEdits.Record(m_selected);
-        m_sceneEdits.RecordSettings();
-
-        m_sceneEdits.RecordSelection(m_selected ? m_selected.Get<IdComponent>().Id : EntityID{});
-    }
-
     void ProjectSession::Undo()
     {
         if (m_isEditing())
@@ -477,7 +469,8 @@ namespace crimson::editor
         // What an undone or redone step refers to
         m_runtime.Assets().Load(m_sceneAsset);
 
-        RecordWatched();
+        // An entity that was destroyed has no id to give, and is not selected any more
+        m_sceneEdits.RecordSelection(m_selected ? m_selected.Get<IdComponent>().Id : EntityID{});
     }
 
     bool ProjectSession::Save(AssetID id)

@@ -55,7 +55,8 @@ namespace crimson::editor
         [[nodiscard]] Scene& GetScene() { return *m_scene; }
         [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene->GetSettings(); }
 
-        // For undo of the scene: record an entity before changing it, or after creating it. The selected one is recorded already.
+        // The scene tells it of every write, so undo of the scene needs nothing more than writing to the scene. The
+        // selection is what the session tells it.
         [[nodiscard]] SceneEdits& GetSceneEdits() { return m_sceneEdits; }
         [[nodiscard]] EditHistory& GetHistory() { return m_history; }
 
@@ -149,9 +150,6 @@ namespace crimson::editor
         void OfferRecovery(SceneID id);
         // Deletes the open scene's copy if this session wrote or restored it
         void ForgetRecovery();
-
-        // Records what the Inspector, the gizmo and Scene Settings may change, while nothing is
-        void RecordWatched();
 
         // Ends the step that was being recorded, which is kept if anything changed, and loads what the scene refers to
         // that it didn't before

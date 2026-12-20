@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <string>
 #include <optional>
 #include <string_view>
 #include <type_traits>
@@ -16,6 +17,10 @@
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity.hpp>
+#include <crimson/scene/entity_copy.hpp>
+#include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_instances.hpp>
+#include <crimson/scene/scene_observer.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "scene_internal.hpp"
@@ -692,4 +697,336 @@ TEST_CASE("The world transforms are worked out without being a write the editor 
 
     CHECK(s_updates == 0);
     CHECK(entity.Get<TransformComponent>().World[3].x == 1.0f);
+}
+
+namespace
+{
+    // Writes down what the scene tells, in order, with what it could read of the entity at the call
+    class RecordingObserver final : public SceneObserver
+    {
+    public:
+        std::vector<std::string> Events;
+
+        // What the entity's light said at the last call about it, to know the write wasn't made yet
+        std::optional<float> LightAtCall;
+
+        // Whether the entity was alive, and how many entities were under it, at the last destroy
+        bool AliveAtDestroy = false;
+        size_t ChildrenAtDestroy = 0;
+
+        void BeforeComponentWrite(Entity entity, const TypeInfo& component) override
+        {
+            Events.push_back("component " + component.Id + " " + std::string(DisplayName(entity)));
+
+            if (const auto* light = entity.TryGet<LightComponent>())
+                LightAtCall = light->Intensity;
+        }
+
+        void BeforePlaceWrite(Entity entity) override { Events.push_back("place " + std::string(DisplayName(entity))); }
+        void AfterCreate(Entity entity) override { Events.push_back("create " + std::string(DisplayName(entity))); }
+
+        void BeforeDestroy(Entity entity) override
+        {
+            Events.push_back("destroy " + std::string(DisplayName(entity)));
+            AliveAtDestroy = static_cast<bool>(entity);
+            ChildrenAtDestroy = entity.Get<RelationshipComponent>().Children.size();
+        }
+
+        void BeforeSettingsWrite() override { Events.push_back("settings"); }
+
+        // What was told since the last call
+        std::vector<std::string> Take() { return std::exchange(Events, {}); }
+    };
+
+    using Told = std::vector<std::string>;
+
+    std::string Component(const TypeInfo& type, std::string_view name)
+    {
+        return "component " + type.Id + " " + std::string(name);
+    }
+}
+
+TEST_CASE("Each write to a component is told once, before it is made", "[scene observer]")
+{
+    Scene scene;
+    const Entity lamp = scene.CreateEntity("Lamp");
+    lamp.Emplace<LightComponent>(LightComponent{ .Intensity = 2.0f });
+
+    RecordingObserver observer;
+    scene.SetObserver(&observer);
+
+    SECTION("Typed")
+    {
+        lamp.Patch<LightComponent>([&](LightComponent& c) { c.Intensity = 5.0f; });
+        CHECK(observer.Take() == Told{ Component(TypeOf<LightComponent>(), "Lamp") });
+        CHECK(observer.LightAtCall == 2.0f);
+
+        lamp.Emplace<CameraComponent>();
+        CHECK(observer.Take() == Told{ Component(TypeOf<CameraComponent>(), "Lamp") });
+
+        lamp.Remove<CameraComponent>();
+        CHECK(observer.Take() == Told{ Component(TypeOf<CameraComponent>(), "Lamp") });
+    }
+
+    SECTION("The name and the tag are components like the others")
+    {
+        lamp.Patch<NameComponent>([&](NameComponent& c) { c.Name = "Bulb"; });
+        CHECK(observer.Take() == Told{ Component(TypeOf<NameComponent>(), "Lamp") });
+
+        lamp.Emplace<InactiveComponent>();
+        CHECK(observer.Take() == Told{ Component(TypeOf<InactiveComponent>(), "Bulb") });
+
+        lamp.Remove<InactiveComponent>();
+        CHECK(observer.Take() == Told{ Component(TypeOf<InactiveComponent>(), "Bulb") });
+    }
+
+    SECTION("By the type's TypeInfo")
+    {
+        const TypeInfo& camera = TypeOf<CameraComponent>();
+
+        lamp.Emplace(camera);
+        CHECK(observer.Take() == Told{ Component(camera, "Lamp") });
+
+        lamp.Patch(camera, [](MutAnyPtr component) { component.As<CameraComponent>().NearClip = 0.5f; });
+        CHECK(observer.Take() == Told{ Component(camera, "Lamp") });
+
+        lamp.Remove(camera);
+        CHECK(observer.Take() == Told{ Component(camera, "Lamp") });
+    }
+
+    SECTION("A copy tells of the entity it is copied onto")
+    {
+        const Entity other = scene.CreateEntity("Other");
+        observer.Take();
+
+        scene.Entities().CopyComponent(TypeOf<LightComponent>(), scene.Entities(), lamp.GetRaw(), other.GetRaw());
+        CHECK(observer.Take() == Told{ Component(TypeOf<LightComponent>(), "Other") });
+    }
+
+    SECTION("A runtime component")
+    {
+        BoxFixture fixture;
+        const TypeInfo* health = RegisterRuntimeComponent(fixture.Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+        REQUIRE(health);
+
+        lamp.Emplace(*health);
+        CHECK(observer.Take() == Told{ Component(*health, "Lamp") });
+
+        lamp.Patch(*health, [](MutAnyPtr) {});
+        CHECK(observer.Take() == Told{ Component(*health, "Lamp") });
+
+        lamp.Remove(*health);
+        CHECK(observer.Take() == Told{ Component(*health, "Lamp") });
+    }
+}
+
+TEST_CASE("Creating and destroying are told, the destroy while the entity lives", "[scene observer]")
+{
+    Scene scene;
+
+    RecordingObserver observer;
+    scene.SetObserver(&observer);
+
+    const Entity parent = scene.CreateEntity("Parent");
+    CHECK(observer.Take() == Told{ "create Parent" });
+
+    const Entity child = scene.CreateEntity("Child", parent);
+    scene.Entities().Create(EntityID::Generate(), Entity{});
+    CHECK(observer.Take() == Told{ "create Child", "create Unnamed" });
+
+    SECTION("Destroying is told once, for the root of what goes")
+    {
+        scene.DestroyEntity(parent);
+
+        CHECK(observer.Take() == Told{ "destroy Parent" });
+        CHECK(observer.AliveAtDestroy);
+        CHECK(observer.ChildrenAtDestroy == 1);
+        CHECK_FALSE(child);
+    }
+
+    SECTION("Clearing is told for each root")
+    {
+        scene.Clear();
+        CHECK(observer.Take() == Told{ "destroy Parent", "destroy Unnamed" });
+    }
+
+    SECTION("An entity that isn't there is nothing to tell")
+    {
+        scene.DestroyEntity(Entity{});
+        CHECK(observer.Take().empty());
+    }
+}
+
+TEST_CASE("Changing where an entity is is told only when it changes", "[scene observer]")
+{
+    Scene scene;
+    const Entity first = scene.CreateEntity("First");
+    const Entity second = scene.CreateEntity("Second");
+    const Entity inner = scene.CreateEntity("Inner", first);
+    const Entity other = scene.CreateEntity("Other", first);
+
+    RecordingObserver observer;
+    scene.SetObserver(&observer);
+
+    const std::string transform = Component(TypeOf<TransformComponent>(), "Second");
+
+    SECTION("A new parent is a place, and the transform that keeps it where it is")
+    {
+        REQUIRE(scene.SetParent(second, first));
+        CHECK(observer.Take() == Told{ "place Second", transform });
+
+        REQUIRE(scene.SetParent(second, {}));
+        CHECK(observer.Take() == Told{ "place Second", transform });
+    }
+
+    SECTION("The same parent, and one that is refused, are nothing")
+    {
+        REQUIRE(scene.SetParent(second, {}));
+        CHECK_FALSE(scene.SetParent(first, inner));
+        CHECK_FALSE(scene.SetParent(first, first));
+        CHECK_FALSE(scene.SetParent(Entity{}, first));
+        CHECK(observer.Take().empty());
+    }
+
+    SECTION("Another index is a place")
+    {
+        scene.SetSiblingIndex(second, 0);
+        CHECK(observer.Take() == Told{ "place Second" });
+
+        // Where it is already isn't a move, and past the end is the last place
+        scene.SetSiblingIndex(second, 0);
+        CHECK(observer.Take().empty());
+
+        scene.SetSiblingIndex(second, 10);
+        CHECK(observer.Take() == Told{ "place Second" });
+
+        scene.SetSiblingIndex(second, 10);
+        CHECK(observer.Take().empty());
+    }
+
+    SECTION("A move tells of its place once, and of the transform when the parent is another")
+    {
+        REQUIRE(scene.Move(second, first, 1));
+        CHECK(observer.Take() == Told{ "place Second", transform });
+
+        // Among its siblings only
+        REQUIRE(scene.Move(second, first, 0));
+        CHECK(observer.Take() == Told{ "place Second" });
+
+        REQUIRE(scene.Move(second, first, 0));
+        CHECK(observer.Take().empty());
+
+        CHECK_FALSE(scene.Move(first, other, 0));
+        CHECK(observer.Take().empty());
+    }
+}
+
+TEST_CASE("The settings are told before they change", "[scene observer]")
+{
+    Scene scene;
+
+    RecordingObserver observer;
+    scene.SetObserver(&observer);
+
+    scene.PatchSettings([](SceneSettings& settings)
+    {
+        settings.PostProcessing.Exposure = 3.0f;
+    });
+
+    CHECK(observer.Take() == Told{ "settings" });
+    CHECK(scene.GetSettings().PostProcessing.Exposure == 3.0f);
+}
+
+TEST_CASE("Reads, what the engine works out, and a scene with no observer tell nothing", "[scene observer]")
+{
+    TempFolder temp;
+    temp.Write("crate.scene", R"({ "version": 1, "entities": [ { "name": "Lid", "children": [ { "name": "Knob" } ] } ] })");
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    AssetManager& assets = runtime.Assets();
+
+    const SceneID crate = assets.Load<Scene>("crate.scene");
+    REQUIRE(crate);
+
+    Scene scene;
+    const Entity lamp = scene.CreateEntity("Lamp");
+    lamp.Emplace<LightComponent>();
+
+    RecordingObserver observer;
+    scene.SetObserver(&observer);
+
+    SECTION("Reading")
+    {
+        CHECK(lamp.Get<LightComponent>().Intensity > 0.0f);
+        CHECK(lamp.Has<TransformComponent>());
+        CHECK(lamp.Find(TypeOf<LightComponent>()));
+        CHECK(scene.FindEntity(lamp.Get<IdComponent>().Id));
+        CHECK(scene.ComputeWorldMatrix(lamp) == glm::mat4(1.0f));
+
+        for (const auto [handle, light] : scene.View<LightComponent>().each())
+            CHECK(light.Intensity > 0.0f);
+
+        CHECK(observer.Take().empty());
+    }
+
+    SECTION("The world transforms")
+    {
+        scene.UpdateWorldTransforms();
+        CHECK(observer.Take().empty());
+    }
+
+    SECTION("An instance's content, made, emptied and made again, and a copy for it")
+    {
+        // Authored, so told
+        const Entity instance = CreateSceneInstance(crate, scene, {}, assets.Types(), assets, {});
+        REQUIRE(instance);
+        CHECK(observer.Take() == Told{ "create crate" });
+        CHECK(instance.Get<RelationshipComponent>().Children.size() == 1);
+
+        EmptySceneInstance(instance, scene);
+        CHECK(instance.Get<RelationshipComponent>().Children.empty());
+        ExpandSceneInstances(scene, assets, {});
+        CHECK(instance.Get<RelationshipComponent>().Children.size() == 1);
+
+        const Entity derived = SceneInternal::CopyEntityDerived(scene.Entities(), lamp.GetRaw(), scene.Entities(), {}, assets.Types(), true);
+        CHECK(derived.Has<LightComponent>());
+
+        CHECK(observer.Take().empty());
+    }
+
+    SECTION("An authored copy is told, which a derived one isn't")
+    {
+        const Entity copy = CopyEntity(lamp, scene.Entities(), {}, assets.Types(), false);
+        CHECK(copy.Has<LightComponent>());
+        CHECK_FALSE(observer.Take().empty());
+    }
+
+    SECTION("A scene whose observer was taken away")
+    {
+        scene.SetObserver(nullptr);
+
+        lamp.Patch<LightComponent>([](LightComponent& c) { c.Intensity = 9.0f; });
+        scene.CreateEntity("Other");
+        scene.PatchSettings([](SceneSettings& settings) { settings.PostProcessing.Exposure = 3.0f; });
+        scene.DestroyEntity(lamp);
+
+        CHECK(observer.Take().empty());
+    }
+}
+
+TEST_CASE("Moving entities into the ones an observer is of keeps the observer", "[scene observer]")
+{
+    Scene scene;
+    RecordingObserver observer;
+    scene.SetObserver(&observer);
+
+    // What a scene that is imported again does to the one that is open
+    Scene replacement;
+    replacement.CreateEntity("Fresh");
+    scene = std::move(replacement);
+
+    CHECK(scene.GetRoots().size() == 1);
+    CHECK(observer.Take().empty());
+
+    scene.CreateEntity("After");
+    CHECK(observer.Take() == Told{ "create After" });
 }

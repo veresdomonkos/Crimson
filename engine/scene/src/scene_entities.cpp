@@ -7,43 +7,141 @@
 
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/entity.hpp"
+#include "crimson/scene/scene_observer.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
+    SceneEntities::SceneEntities(SceneEntities&& other) noexcept
+        : m_registry(std::move(other.m_registry)), m_roots(std::move(other.m_roots))
+    {
+    }
+
+    SceneEntities& SceneEntities::operator=(SceneEntities&& other) noexcept
+    {
+        m_registry = std::move(other.m_registry);
+        m_roots = std::move(other.m_roots);
+        return *this;
+    }
+
     Entity SceneEntities::Create(EntityID id, Entity parent)
     {
-        return DoCreate(id, parent);
+        const Entity entity = DoCreate(id, parent);
+
+        if (m_observer)
+            m_observer->AfterCreate(entity);
+
+        return entity;
     }
 
     Entity SceneEntities::Create(std::string name, EntityID id, Entity parent)
     {
-        return DoCreate(std::move(name), id, parent);
+        // With its name, which is part of what is made
+        const Entity entity = DoCreate(std::move(name), id, parent);
+
+        if (m_observer)
+            m_observer->AfterCreate(entity);
+
+        return entity;
     }
 
     void SceneEntities::Destroy(Entity entity)
     {
+        if (m_observer && entity)
+            m_observer->BeforeDestroy(entity);
+
         DoDestroy(entity);
     }
 
     void SceneEntities::Clear()
     {
+        if (m_observer)
+        {
+            for (const entt::entity root : m_roots)
+                m_observer->BeforeDestroy({ root, this });
+        }
+
         DoClear();
     }
 
     bool SceneEntities::SetParent(Entity entity, Entity parent)
     {
+        if (CheckParent(entity, parent) == Reparent::Moves)
+        {
+            NotifyPlaceWrite(entity.GetRaw());
+
+            // It is kept where it is in the world, which writes its local transform
+            NotifyComponentWrite(entity.GetRaw(), TypeOf<TransformComponent>());
+        }
+
         return DoSetParent(entity, parent);
     }
 
     bool SceneEntities::Move(Entity entity, Entity parent, size_t index)
     {
+        switch (CheckParent(entity, parent))
+        {
+        case Reparent::Refused:
+            return false;
+
+        case Reparent::Moves:
+            NotifyPlaceWrite(entity.GetRaw());
+            NotifyComponentWrite(entity.GetRaw(), TypeOf<TransformComponent>());
+            break;
+
+        case Reparent::Unchanged:
+            if (MovesWithin(entity, index))
+                NotifyPlaceWrite(entity.GetRaw());
+            break;
+        }
+
         return DoMove(entity, parent, index);
     }
 
     void SceneEntities::SetSiblingIndex(Entity entity, size_t index)
     {
+        if (MovesWithin(entity, index))
+            NotifyPlaceWrite(entity.GetRaw());
+
         DoSetSiblingIndex(entity, index);
+    }
+
+    void SceneEntities::NotifyComponentWrite(entt::entity handle, const TypeInfo& component)
+    {
+        if (m_observer)
+            m_observer->BeforeComponentWrite({ handle, this }, component);
+    }
+
+    void SceneEntities::NotifyPlaceWrite(entt::entity handle)
+    {
+        if (m_observer)
+            m_observer->BeforePlaceWrite({ handle, this });
+    }
+
+    SceneEntities::Reparent SceneEntities::CheckParent(Entity entity, Entity parent) const
+    {
+        // A stale handle must not reach the registry, where it would act on whatever entity now holds its slot
+        if (!entity || (parent.GetRaw() != entt::null && !parent))
+            return Reparent::Refused;
+
+        const entt::entity newParent = parent ? parent.GetRaw() : entt::null;
+
+        for (entt::entity ancestor = newParent; ancestor != entt::null; ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
+        {
+            if (ancestor == entity.GetRaw())
+                return Reparent::Refused;
+        }
+
+        return m_registry.get<RelationshipComponent>(entity.GetRaw()).Parent == newParent ? Reparent::Unchanged : Reparent::Moves;
+    }
+
+    bool SceneEntities::MovesWithin(Entity entity, size_t index) const
+    {
+        const std::vector<entt::entity>& siblings = SiblingsOf(entity.GetRaw());
+        const size_t now = static_cast<size_t>(std::ranges::find(siblings, entity.GetRaw()) - siblings.begin());
+
+        // Taken out and put back, so the last place is the one before the end
+        return std::min(index, siblings.size() - 1) != now;
     }
 
     bool SceneEntities::Has(entt::entity handle, const TypeInfo& component) const
@@ -58,21 +156,25 @@ namespace crimson
 
     void SceneEntities::Patch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change)
     {
+        NotifyComponentWrite(handle, component);
         DoPatch(handle, component, change);
     }
 
     void SceneEntities::Emplace(entt::entity handle, const TypeInfo& component)
     {
+        NotifyComponentWrite(handle, component);
         DoEmplace(handle, component);
     }
 
     void SceneEntities::Remove(entt::entity handle, const TypeInfo& component)
     {
+        NotifyComponentWrite(handle, component);
         DoRemove(handle, component);
     }
 
     void SceneEntities::CopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target)
     {
+        NotifyComponentWrite(target, component);
         DoCopyComponent(component, from, source, target);
     }
 
@@ -141,20 +243,11 @@ namespace crimson
 
     bool SceneEntities::DoSetParent(Entity entity, Entity parent)
     {
-        // A stale handle must not reach the registry, where it would act on whatever entity now holds its slot
-        if (!entity || (parent.GetRaw() != entt::null && !parent))
-            return false;
+        const Reparent check = CheckParent(entity, parent);
+        if (check != Reparent::Moves)
+            return check == Reparent::Unchanged;
 
         const entt::entity newParent = parent ? parent.GetRaw() : entt::null;
-
-        for (entt::entity ancestor = newParent; ancestor != entt::null; ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
-        {
-            if (ancestor == entity.GetRaw())
-                return false;
-        }
-
-        if (Get<RelationshipComponent>(entity.GetRaw()).Parent == newParent)
-            return true;
 
         const glm::mat4 world = ComputeWorldMatrix(entity);
         const glm::mat4 parentWorld = ComputeWorldMatrix(parent);
@@ -218,6 +311,12 @@ namespace crimson
     {
         const std::vector<entt::entity>& siblings = SiblingsOf(entity.GetRaw());
         return static_cast<size_t>(std::ranges::find(siblings, entity.GetRaw()) - siblings.begin());
+    }
+
+    const std::vector<entt::entity>& SceneEntities::SiblingsOf(entt::entity handle) const
+    {
+        const entt::entity parent = m_registry.get<RelationshipComponent>(handle).Parent;
+        return parent == entt::null ? m_roots : m_registry.get<RelationshipComponent>(parent).Children;
     }
 
     std::vector<entt::entity>& SceneEntities::SiblingsOf(entt::entity handle)

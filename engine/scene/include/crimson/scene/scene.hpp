@@ -21,6 +21,7 @@ namespace crimson
 {
     class AssetManager;
     class Entity;
+    class SceneObserver;
     class TypeRegistry;
 
     // Post-processing of what the scene's cameras see
@@ -109,12 +110,16 @@ namespace crimson
 
         [[nodiscard]] const SceneSettings& GetSettings() const { return m_settings; }
 
-        // Changes the settings. Call it only for a real change.
+        // Changes the settings, which the observer is told of first. Call it only for a real change.
         template <std::invocable<SceneSettings&> F>
         void PatchSettings(F&& change)
         {
+            NotifySettingsWrite();
             std::forward<F>(change)(m_settings);
         }
+
+        // The observer is told of each write to the settings and the entities from now on, with none for null
+        void SetObserver(SceneObserver* observer) { m_entities.SetObserver(observer); }
 
         // Every write to the entities is public, so they can be handed out. Undo and the fragments copy into it.
         [[nodiscard]] SceneEntities& Entities() { return m_entities; }
@@ -123,6 +128,7 @@ namespace crimson
         friend struct TypeDescription<Scene>;
 
         void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
+        void NotifySettingsWrite();
     private:
         SceneSettings m_settings;
         SceneEntities m_entities;

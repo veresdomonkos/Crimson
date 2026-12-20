@@ -532,6 +532,9 @@ TEST_CASE_METHOD(PanelRig, "Drawing an entity's components for many frames write
     entity.Emplace<MeshRendererComponent>();
     Session.SelectEntity(entity);
 
+    // What was made isn't what is drawn
+    Session.GetHistory().Clear();
+
     // Every write to any of the entity's components is announced by the registry
     int updates = 0;
     entt::registry& registry = SceneInternal::Registry(Session.GetScene().Entities());
@@ -550,6 +553,7 @@ TEST_CASE_METHOD(PanelRig, "Drawing an entity's components for many frames write
     }
 
     CHECK(updates == 0);
+    CHECK_FALSE(Session.GetHistory().Commit());
     CHECK(entity.Get<NameComponent>().Name == "Guard");
     CHECK(entity.Get<LightComponent>() == LightComponent{});
     CHECK(entity.Get<CameraComponent>() == CameraComponent{});
@@ -559,6 +563,7 @@ TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a
 {
     const Entity entity = Session.GetScene().CreateEntity("Guard");
     Session.SelectEntity(entity);
+    Session.GetHistory().Clear();
 
     DrawInspector();
     DrawInspector();
@@ -568,8 +573,15 @@ TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a
     Click(ToggleCentre(), draw);
     CHECK(entity.Has<InactiveComponent>());
 
+    // Each is a step of the tag, and undone as one
+    REQUIRE(Session.GetHistory().Commit());
+
     Click(ToggleCentre(), draw);
     CHECK_FALSE(entity.Has<InactiveComponent>());
+    REQUIRE(Session.GetHistory().Commit());
+
+    REQUIRE(Session.GetHistory().Undo());
+    CHECK(entity.Has<InactiveComponent>());
 
     // The toggle is all that was clicked
     CHECK(entity.Get<NameComponent>().Name == "Guard");
@@ -579,6 +591,7 @@ TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity
 {
     const Entity entity = Session.GetScene().CreateEntity("Guard");
     Session.SelectEntity(entity);
+    Session.GetHistory().Clear();
 
     DrawInspector();
     DrawInspector();
@@ -596,6 +609,12 @@ TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity
     CHECK(updates == 1);
     CHECK(entity.Get<NameComponent>().Name == "Captain");
     CHECK_FALSE(entity.Has<InactiveComponent>());
+
+    // Which is one step, that takes the name back
+    REQUIRE(Session.GetHistory().Commit());
+    REQUIRE(Session.GetHistory().Undo());
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
+    CHECK_FALSE(Session.GetHistory().CanUndo());
 }
 
 TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off switch, and Add Component doesn't offer them", "[inspector view]")

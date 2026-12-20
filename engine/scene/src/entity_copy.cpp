@@ -7,44 +7,84 @@
 
 namespace crimson
 {
-    // The components the registry knows are copied, those it doesn't and an instance's scene as they are. The source is
-    // only read, which, unlike asking an entity, makes no pools in it.
-    static void CopyComponents(const SceneEntities& from, entt::entity source, Entity to, const TypeRegistry& types)
+    namespace
     {
-        for (const TypeInfo& type : Components(types))
-            to.GetEntities()->CopyComponent(type, from, source, to.GetRaw());
+        // How the copies are written, which is through the public API for an edit and through SceneInternal for what the
+        // engine derives, so the observer of the entities that are copied into is told only of the first
+        struct AuthoredWrites
+        {
+            static Entity Create(SceneEntities& to, EntityID id, Entity parent) { return to.Create(id, parent); }
 
-        // What the scene keeps for itself isn't an authored component, so it is written the way the engine writes it
-        entt::registry& registry = SceneInternal::Registry(*to.GetEntities());
+            static void CopyComponent(SceneEntities& to, const TypeInfo& type, const SceneEntities& from, entt::entity source, entt::entity target)
+            {
+                to.CopyComponent(type, from, source, target);
+            }
+        };
+    }
 
-        if (const auto* instance = from.TryGet<SceneInstanceComponent>(source))
-            registry.emplace_or_replace<SceneInstanceComponent>(to.GetRaw(), *instance);
+    namespace
+    {
+        struct DerivedWrites
+        {
+            static Entity Create(SceneEntities& to, EntityID id, Entity parent) { return SceneInternal::Create(to, id, parent); }
 
-        if (const auto* unknown = from.TryGet<UnknownComponents>(source))
-            registry.emplace_or_replace<UnknownComponents>(to.GetRaw(), *unknown);
+            static void CopyComponent(SceneEntities& to, const TypeInfo& type, const SceneEntities& from, entt::entity source, entt::entity target)
+            {
+                SceneInternal::CopyComponent(to, type, from, source, target);
+            }
+        };
+
+        // The components the registry knows are copied, those it doesn't and an instance's scene as they are. The source is
+        // only read, which, unlike asking an entity, makes no pools in it.
+        template <typename Writes>
+        void CopyComponents(const SceneEntities& from, entt::entity source, Entity to, const TypeRegistry& types)
+        {
+            for (const TypeInfo& type : Components(types))
+                Writes::CopyComponent(*to.GetEntities(), type, from, source, to.GetRaw());
+
+            // What the scene keeps for itself isn't an authored component, so it is written the way the engine writes it
+            entt::registry& registry = SceneInternal::Registry(*to.GetEntities());
+
+            if (const auto* instance = from.TryGet<SceneInstanceComponent>(source))
+                registry.emplace_or_replace<SceneInstanceComponent>(to.GetRaw(), *instance);
+
+            if (const auto* unknown = from.TryGet<UnknownComponents>(source))
+                registry.emplace_or_replace<UnknownComponents>(to.GetRaw(), *unknown);
+        }
+
+        template <typename Writes>
+        Entity CopyEntityWith(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
+        {
+            // The name and whether it is off are components like the others
+            const Entity entity = Writes::Create(to, from.Get<IdComponent>(source).Id, parent);
+
+            CopyComponents<Writes>(from, source, entity, types);
+
+            // What is under an instance comes from its scene
+            if (withChildren && !from.Has<SceneInstanceComponent>(source))
+            {
+                // The source can be the entities that are copied into, which is a list that grows meanwhile
+                const std::vector<entt::entity> children = from.Get<RelationshipComponent>(source).Children;
+
+                for (const entt::entity child : children)
+                {
+                    if (!from.Has<InstancedComponent>(child))
+                        CopyEntityWith<Writes>(from, child, to, entity, types, true);
+                }
+            }
+
+            return entity;
+        }
     }
 
     Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
     {
-        // The name and whether it is off are components like the others
-        const Entity entity = to.Create(from.Get<IdComponent>(source).Id, parent);
+        return CopyEntityWith<AuthoredWrites>(from, source, to, parent, types, withChildren);
+    }
 
-        CopyComponents(from, source, entity, types);
-
-        // What is under an instance comes from its scene
-        if (withChildren && !from.Has<SceneInstanceComponent>(source))
-        {
-            // The source can be the entities that are copied into, which is a list that grows meanwhile
-            const std::vector<entt::entity> children = from.Get<RelationshipComponent>(source).Children;
-
-            for (const entt::entity child : children)
-            {
-                if (!from.Has<InstancedComponent>(child))
-                    CopyEntity(from, child, to, entity, types, true);
-            }
-        }
-
-        return entity;
+    Entity SceneInternal::CopyEntityDerived(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
+    {
+        return CopyEntityWith<DerivedWrites>(from, source, to, parent, types, withChildren);
     }
 
     Entity CopyEntity(Entity from, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
@@ -65,22 +105,6 @@ namespace crimson
         }
 
         return renamed;
-    }
-
-    void OverwriteEntity(Entity from, Entity to, const TypeRegistry& types)
-    {
-        // A component every entity has is never missing on the source, so only one the target has beyond it is removed
-        for (const TypeInfo& type : Components(types))
-        {
-            if (to.Has(type) && !from.Has(type))
-                to.Remove(type);
-        }
-
-        entt::registry& registry = SceneInternal::Registry(*to.GetEntities());
-        registry.remove<SceneInstanceComponent>(to.GetRaw());
-        registry.remove<UnknownComponents>(to.GetRaw());
-
-        CopyComponents(*from.GetEntities(), from.GetRaw(), to, types);
     }
 
     bool SameEntity(Entity a, Entity b, const TypeRegistry& types)

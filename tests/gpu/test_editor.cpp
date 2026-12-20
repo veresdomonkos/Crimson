@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -492,6 +493,10 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     entities.push_back(instance);
     entities.push_back(scene.GetEntity(instance.Get<RelationshipComponent>().Children[0]));
 
+    // What was made is a step by now, and drawing every kind of entity is no more
+    Context().Session.GetHistory().Commit();
+    const uint64_t position = Context().Session.GetHistory().Position();
+
     for (const Entity entity : entities)
     {
         CAPTURE(DisplayName(entity));
@@ -499,6 +504,8 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
         RunFrames(App, 2);
     }
 
+    CHECK(Context().Session.GetHistory().Position() == position);
+    CHECK_FALSE(Context().Session.GetHistory().Commit());
     CHECK(guard.Has(*health));
 }
 
@@ -511,11 +518,18 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
     camera.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 6.0f); });
     Context().Session.SelectEntity(camera);
 
+    Context().Session.GetHistory().Commit();
+    const uint64_t position = Context().Session.GetHistory().Position();
+
     auto& view = Session().GetSceneView();
     view.LookThrough(camera);
     REQUIRE(view.IsLookingThrough());
     RunFrames(App);
     CHECK(view.IsLookingThrough());
+
+    // Rendering with the entity selected and moving the view write nothing to the scene
+    CHECK(Context().Session.GetHistory().Position() == position);
+    CHECK_FALSE(Context().Session.GetHistory().Commit());
 
     camera.Patch<CameraComponent>([&](CameraComponent& c) { c.Projection = CameraProjection::Orthographic; });
     RunFrames(App);
@@ -677,8 +691,7 @@ TEST_CASE("A scene that wasn't closed normally is offered again", "[editor]")
         id = session.GetSceneAsset();
         REQUIRE(id);
 
-        const Entity unsaved = session.GetScene().CreateEntity("Unsaved");
-        session.GetSceneEdits().RecordCreated(unsaved);
+        session.GetScene().CreateEntity("Unsaved");
         session.MarkEdited();
         session.Update(0.0f);
         session.WriteRecovery();

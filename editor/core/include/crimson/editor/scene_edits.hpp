@@ -8,6 +8,8 @@
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene_entities.hpp>
+#include <crimson/scene/scene_observer.hpp>
+#include <crimson/types/any_value.hpp>
 
 #include "crimson/editor/edit_history.hpp"
 
@@ -30,42 +32,61 @@ namespace crimson::editor
         [[nodiscard]] Entity Root() { return Entity(Snapshot.GetRoots().front(), &Snapshot); }
     };
 
-    // No Before for an entity the edit created, no After for one it deleted
+    // A component's value, which is empty where the entity didn't have the component
+    struct ComponentValue
+    {
+        const TypeInfo* Type = nullptr;
+        AnyValue Value;
+    };
+
+    // Where an entity is: the parent it has and its place among its siblings
+    struct EntityPlace
+    {
+        EntityID Parent; // invalid for a root
+        size_t Index = 0;
+
+        bool operator==(const EntityPlace&) const = default;
+    };
+
+    // What an edit did to one entity: made it (no Before), deleted it (no After), or, with neither, changed its place or the
+    // components it touched. Only what really changed is in the last.
     struct EntityChange
     {
         EntityID Id;
         std::optional<EntityState> Before;
         std::optional<EntityState> After;
+
+        std::vector<ComponentValue> BeforeComponents;
+        std::vector<ComponentValue> AfterComponents; // of the same types in the same order
+        std::optional<std::pair<EntityPlace, EntityPlace>> Place; // before and after
     };
 
-    // The scene's part of the edit history, by the entities each edit changed, as Unity's Undo.RecordObject does it. Code
-    // that changes the scene records what it is about to change, and the history's Commit takes what did change once the
-    // edit is done. A step keeps the entities' states rather than what was done to them, so an edit that wasn't recorded
-    // only means that one can't be undone. A step that changes anything marks the scene as edited, and so does undoing and
-    // redoing it.
-    class SceneEdits final : public EditSource
+    // The scene's part of the edit history, by the writes the scene tells of, as Unity's Undo.RecordObject does it. The
+    // scene says what it is about to change before it does, and the history's Commit takes what did change once the edit is
+    // done. A step keeps the values of what was touched rather than what was done to them, so an edit that changes
+    // something back isn't a step. A step that changes anything marks the scene as edited, and so does undoing and redoing it.
+    //
+    // Undo and redo write to the scene through the same public writes, which it ignores while it applies a step.
+    class SceneEdits final : public EditSource, public SceneObserver
     {
     public:
         explicit SceneEdits(AssetManager& assets);
+        ~SceneEdits() override;
 
-        // The scene the edits are of, which is an asset the manager has, so it is where it is while the edits are
-        // about. Anything recorded and not taken before is forgotten. An empty id is a scene with no asset, which nothing marks.
+        SceneEdits(const SceneEdits&) = delete;
+        SceneEdits& operator=(const SceneEdits&) = delete;
+
+        // The scene the edits are of, which is told to report to it. It is an asset the manager has, so it is where it is
+        // while the edits are about. Anything recorded and not taken before is forgotten. An empty id is a scene with no
+        // asset, which nothing marks.
+        //
+        // The scene it was of before is only forgotten, as it can be gone already. Detach it first while it is known to be alive.
         void SetScene(Scene& scene, SceneID id);
 
-        // Before changing an entity. Only its first state in a step counts, so recording it again is cheap.
-        // Entities inside instances are left out, as they can't be changed.
-        void Record(Entity entity);
+        // Stops listening to the scene, for before it is let go of
+        void Detach();
 
-        // After creating an entity
-        void RecordCreated(Entity entity);
-
-        // Before destroying an entity, which comes back with what is under it
-        void RecordDestroy(Entity entity);
-
-        // Before changing the settings
-        void RecordSettings();
-
-        // The entity that is selected before the edit, for undo to select again
+        // Which entity is selected, as it changes. The step takes what it was before its first write, for undo to select it again.
         void RecordSelection(EntityID selected) { m_selected = selected; }
 
         // The entity that was selected before the step that was undone or redone last, once
@@ -73,19 +94,41 @@ namespace crimson::editor
 
         void Collect(std::vector<std::unique_ptr<EditChange>>& changes) override;
         void Discard() override;
+
+        void BeforeComponentWrite(Entity entity, const TypeInfo& component) override;
+        void BeforePlaceWrite(Entity entity) override;
+        void AfterCreate(Entity entity) override;
+        void BeforeDestroy(Entity entity) override;
+        void BeforeSettingsWrite() override;
     private:
         class Change;
+        class Applying;
 
+        enum class Kind { Changed, Created, Destroyed };
+
+        // What is known of an entity since the step began
         struct Pending
         {
             EntityID Id;
-            std::optional<EntityState> Before;
-            bool Destroyed = false;
+            Kind What = Kind::Changed;
+
+            std::vector<ComponentValue> Components;  // changed: each component touched, as it was before the first write
+            std::optional<EntityPlace> Place;        // changed: where it was before the first move
+            std::optional<EntityState> Before;       // destroyed: it and what was under it, as it was when the step began
         };
 
         [[nodiscard]] EntityState Capture(Entity entity, bool withChildren);
+        [[nodiscard]] EntityPlace PlaceOf(Entity entity);
         [[nodiscard]] Pending* FindPending(EntityID id);
+
+        // The first thing the step knows about the entity, which is a change unless it was made in the step
+        [[nodiscard]] Pending* Touch(Entity entity);
+
+        // Marks the step as begun, with the selection it began with
+        void Begin();
+
         void Apply(EntityID id, std::optional<EntityState>& state);
+        void ApplyChange(EntityChange& change, bool forward);
 
         // Marks the scene as edited, as the manager keeps it
         void MarkScene();
@@ -96,7 +139,10 @@ namespace crimson::editor
 
         std::vector<Pending> m_pending;
         std::optional<SceneSettings> m_settingsBefore;
-        EntityID m_selected;
+        bool m_begun = false;
+        bool m_applying = false;
+        EntityID m_selected;       // as it is now
+        EntityID m_selectedBefore; // as it was when the step began
         EntityID m_restoredSelection;
     };
 }

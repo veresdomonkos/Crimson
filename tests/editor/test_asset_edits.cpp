@@ -423,12 +423,14 @@ TEST_CASE_METHOD(SceneFixture, "Scene and material edits undo in the order they 
     const Entity lamp = World.CreateEntity("Lamp");
     const auto x = [&] { return lamp.Get<TransformComponent>().Position.x; };
 
+    // The lamp is what the steps change, not one of them
+    History.Clear();
+
     const Material original = *Edits.Get(Id);
     const Material changed = MakeChanged();
 
     const auto move = [&](float to)
     {
-        SceneUndo.Record(lamp);
         lamp.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(to, 0.0f, 0.0f); });
         REQUIRE(History.Commit());
     };

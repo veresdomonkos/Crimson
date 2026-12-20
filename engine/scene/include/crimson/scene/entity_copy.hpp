@@ -22,10 +22,6 @@ namespace crimson
     // only place ids are renamed, for a copy of entities and for a scene that is made from another.
     [[nodiscard]] std::unordered_map<EntityID, EntityID> RenewEntityIds(SceneEntities& entities);
 
-    // Makes the second entity what the first is, apart from its id, its children and where it is: its name and components,
-    // including removing those the first doesn't have
-    void OverwriteEntity(Entity from, Entity to, const TypeRegistry& types);
-
     // Whether the entities are the same, by the registry's types' fields, its id, name and whether it is active, without
     // their children. What is worked out from them (the world transform) isn't a field, so it never counts.
     [[nodiscard]] bool SameEntity(Entity a, Entity b, const TypeRegistry& types);

@@ -161,7 +161,6 @@ namespace
         Entity AddEntity(std::string_view name)
         {
             const Entity entity = World().CreateEntity(std::string(name));
-            Session().GetSceneEdits().RecordCreated(entity);
             Session().MarkEdited();
             Session().Update(0.0f);
             return entity;
@@ -255,7 +254,7 @@ TEST_CASE_METHOD(Fixture, "A broken scene isn't saved over", "[project session]"
     CHECK_FALSE(Session().GetSceneAsset());
     CHECK(errors.Count() > 0);
 
-    Session().GetSceneEdits().RecordCreated(World().CreateEntity("Would be lost"));
+    World().CreateEntity("Would be lost");
     Session().MarkEdited();
     Session().Update(0.0f);
     CHECK_FALSE(Session().IsSceneChanged());
@@ -316,7 +315,6 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         REQUIRE(Session().SaveAll());
         REQUIRE_FALSE(Session().IsSceneChanged());
 
-        Session().GetSceneEdits().RecordSettings();
         Session().GetScene().PatchSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
         Session().MarkEdited();
         Session().Update(0.0f);
@@ -334,7 +332,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         Session().SaveAll();
         REQUIRE_FALSE(Session().IsSceneChanged());
 
-        Session().GetSceneEdits().RecordCreated(World().CreateEntity("Later"));
+        World().CreateEntity("Later");
 
         Session().Update(ProjectSession::kCommitSeconds / 2.0f);
         CHECK_FALSE(Session().IsSceneChanged());
@@ -358,7 +356,6 @@ TEST_CASE_METHOD(Fixture, "A new order of the entities is saved, and comes back 
 
     REQUIRE(names() == std::vector<std::string>{ "Floor", "Pyramid", "Sun" });
 
-    Session().GetSceneEdits().Record(Root(2));
     REQUIRE(World().Move(Root(2), Entity{}, 0));
     Session().MarkEdited();
     Session().Update(0.0f);
@@ -465,7 +462,6 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
     SECTION("A deleted entity comes back where it was, with its id, and the scene is as saved again")
     {
-        Session().GetSceneEdits().RecordDestroy(Root(0));
         scene.DestroyEntity(Root(0));
         Session().GetHistory().Commit();
         REQUIRE(Session().GetHistory().CanUndo());
@@ -487,7 +483,6 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
         Session().SelectEntity(Root(0));
         Session().Update(0.0f);
 
-        Session().GetSceneEdits().RecordDestroy(Root(0));
         scene.DestroyEntity(Root(0));
         Session().MarkEdited();
         Session().Update(0.0f);
@@ -506,7 +501,7 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
         CHECK_FALSE(Session().GetSelected());
     }
 
-    SECTION("The selected entity is recorded, so what the Inspector or the gizmo does to it is one step")
+    SECTION("What the Inspector or the gizmo writes to the selected entity over a few updates is one step")
     {
         const Entity selected = Root(1);
         Session().SelectEntity(selected);
@@ -582,7 +577,6 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
     SECTION("Opening another scene forgets the steps")
     {
-        Session().GetSceneEdits().RecordDestroy(Root(0));
         scene.DestroyEntity(Root(0));
         Session().GetHistory().Commit();
         REQUIRE(Session().SaveAll());
@@ -600,7 +594,6 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
     SECTION("Undoing a settings change puts the settings back")
     {
-        Session().GetSceneEdits().RecordSettings();
         Session().GetScene().PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 2.0f; });
         Session().MarkEdited();
         Session().Update(0.0f);
@@ -655,7 +648,6 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
     Session().SelectEntity(entity);
     Session().Update(0.0f);
 
-    Session().GetSceneEdits().Record(entity);
     entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position.x += 1.0f; });
     REQUIRE(Session().GetHistory().Commit());
     Session().Undo();

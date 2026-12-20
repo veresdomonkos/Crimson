@@ -250,7 +250,6 @@ namespace crimson::editor
         {
             editor.Deferred.emplace_back([&editor, entity, text]
             {
-                editor.Session.GetSceneEdits().Record(entity);
                 component_values::Paste(text, entity, editor.Session.GetScene(), editor.Session.GetAssets());
                 editor.Session.MarkEdited();
             });

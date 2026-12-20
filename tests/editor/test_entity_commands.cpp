@@ -87,10 +87,6 @@ namespace
             World().CreateEntity("Second", parent);
             World().CreateEntity("Grandchild", first);
 
-            Session.GetSceneEdits().RecordCreated(parent);
-            Session.GetSceneEdits().RecordCreated(first);
-            Session.GetSceneEdits().RecordCreated(Child(parent, 1));
-            Session.GetSceneEdits().RecordCreated(Child(first, 0));
             Session.MarkEdited();
             Settle();
             return parent;
@@ -106,7 +102,6 @@ namespace
             const Entity instance = CreateSceneInstance(crate, World(), {}, assets.Types(), assets, Session.GetSceneAsset());
             REQUIRE(instance);
 
-            Session.GetSceneEdits().RecordCreated(instance);
             Session.MarkEdited();
             Settle();
             return instance;
@@ -280,8 +275,6 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
     {
         World().CreateEntity("Inner", pyramid);
         World().CreateEntity("Other", pyramid);
-        Session.GetSceneEdits().RecordCreated(Child(pyramid, 0));
-        Session.GetSceneEdits().RecordCreated(Child(pyramid, 1));
         Session.MarkEdited();
         Settle();
 

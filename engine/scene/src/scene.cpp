@@ -11,6 +11,7 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/scene/entity.hpp"
+#include "crimson/scene/scene_observer.hpp"
 #include "scene_internal.hpp"
 
 namespace crimson
@@ -48,6 +49,12 @@ namespace crimson
         constexpr float kSameRotation = 0.9999999f;
         if (std::abs(glm::dot(current, rotation)) < kSameRotation)
             RotationDegrees = glm::degrees(glm::eulerAngles(rotation));
+    }
+
+    void Scene::NotifySettingsWrite()
+    {
+        if (SceneObserver* observer = SceneInternal::Observer(m_entities))
+            observer->BeforeSettingsWrite();
     }
 
     Entity Scene::CreateEntity(std::string name, Entity parent)

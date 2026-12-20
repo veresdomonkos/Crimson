@@ -151,36 +151,6 @@ TEST_CASE_METHOD(Fixture, "Renewing ids gives every entity one of its own, and s
     CHECK(renamed.at(lampId) != renamed.at(bulbId));
 }
 
-TEST_CASE_METHOD(Fixture, "Overwriting an entity removes the components the source lacks", "[entity copy]")
-{
-    const Entity other = Target.CreateEntity("Other");
-    other.Emplace<CameraComponent>();
-    other.Emplace<LightComponent>(LightComponent{ .Intensity = 9.0f });
-    other.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(8.0f); });
-
-    const EntityID id = other.Get<IdComponent>().Id;
-
-    OverwriteEntity(Lamp, other, Components);
-
-    CHECK(other.Get<NameComponent>().Name == "Lamp");
-    CHECK(other.Get<IdComponent>().Id == id);
-    CHECK(other.Get<LightComponent>().Intensity == 3.0f);
-    CHECK(other.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK_FALSE(other.Has<CameraComponent>());
-}
-
-TEST_CASE_METHOD(Fixture, "Overwriting with an entity that has no name or tag leaves the target without them", "[entity copy]")
-{
-    const Entity bare = Source.Entities().Create(EntityID::Generate(), Entity{});
-    const Entity other = Target.CreateEntity("Other");
-    other.Emplace<InactiveComponent>();
-
-    OverwriteEntity(bare, other, Components);
-
-    CHECK_FALSE(other.Has<NameComponent>());
-    CHECK_FALSE(other.Has<InactiveComponent>());
-}
-
 TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by what is worked out from them", "[entity copy]")
 {
     const Entity copy = CopyEntity(Lamp, Target.Entities(), {}, Components, false);

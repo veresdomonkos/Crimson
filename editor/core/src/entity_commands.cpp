@@ -8,28 +8,11 @@
 
 namespace crimson::editor::entity_commands
 {
-    // The entities of the scene, which the edit history only sees if each is recorded. The ones from an instance aren't
-    // as they are its scene's, and come back by themselves when it is expanded.
-    static void RecordCreatedTree(SceneEdits& edits, Scene& scene, Entity entity)
-    {
-        if (entity.Has<InstancedComponent>())
-            return;
-
-        edits.RecordCreated(entity);
-
-        const std::vector<entt::entity> children = entity.Get<RelationshipComponent>().Children;
-
-        for (const entt::entity child : children)
-            RecordCreatedTree(edits, scene, scene.GetEntity(child));
-    }
-
+    // The scene tells the history of the entities it made
     static void Adopt(ProjectSession& session, std::span<const Entity> created)
     {
         if (created.empty())
             return;
-
-        for (const Entity entity : created)
-            RecordCreatedTree(session.GetSceneEdits(), session.GetScene(), entity);
 
         session.SelectEntity(created.front());
         session.MarkEdited();
@@ -114,8 +97,6 @@ namespace crimson::editor::entity_commands
             return false;
 
         Scene& scene = session.GetScene();
-        SceneEdits& edits = session.GetSceneEdits();
-        edits.Record(moved);
 
         bool done = false;
 

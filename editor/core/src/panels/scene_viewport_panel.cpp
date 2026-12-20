@@ -71,7 +71,6 @@ namespace crimson::editor
                          const Entity selected = m_context.Session.GetSelected();
                          m_context.Deferred.emplace_back([this, selected]
                          {
-                             m_context.Session.GetSceneEdits().RecordDestroy(selected);
                              m_context.Session.GetScene().DestroyEntity(selected);
                          });
                      } });
@@ -221,7 +220,6 @@ namespace crimson::editor
         entity.Emplace(*spawn.Owner);
         AssignAsset(spawn, entity, asset, m_context.Session.GetAssets());
 
-        m_context.Session.GetSceneEdits().RecordCreated(entity);
         m_context.Session.SelectEntity(entity);
     }
 
@@ -233,7 +231,6 @@ namespace crimson::editor
 
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
         {
-            m_context.Session.GetSceneEdits().Record(entity);
             AssignAsset(*target, entity, asset, m_context.Session.GetAssets());
         }
     }

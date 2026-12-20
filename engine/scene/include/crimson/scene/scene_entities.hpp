@@ -13,11 +13,12 @@
 
 #include "crimson/scene/entity_id.hpp"
 #include "crimson/types/any_ptr.hpp"
+#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
     class Entity;
-    struct TypeInfo;
+    class SceneObserver;
 
     // A component that is written through the public API, which is every one that is described. What the scene keeps for
     // itself isn't: the id (written when the entity is made), the hierarchy and the links of instances.
@@ -32,9 +33,19 @@ namespace crimson
     // SetParent, SetSiblingIndex and Move. The registry is private, so no write goes around them. Call Patch only for a real
     // change, as it announces one every time. What the engine works out itself (instance content, world transforms) is
     // written through SceneInternal, which only the scene library can include.
+    //
+    // An observer, if there is one, is told of each public write before it is made (SceneObserver). Moving entities in
+    // keeps the observer of the ones they replace, as it is of the object and not of what it holds.
     class SceneEntities
     {
     public:
+        SceneEntities() = default;
+        SceneEntities(SceneEntities&& other) noexcept;
+        SceneEntities& operator=(SceneEntities&& other) noexcept;
+
+        // The observer is told of each write from now on. Not owned, and null for none.
+        void SetObserver(SceneObserver* observer) { m_observer = observer; }
+
         // Every entity has an id, a transform and a relationship, and is active. It has no name, like one a runtime spawns. An
         // invalid parent makes it a root.
         Entity Create(EntityID id, Entity parent);
@@ -114,6 +125,7 @@ namespace crimson
         void Patch(entt::entity handle, F&& change)
         {
             assert(Has<T>(handle));
+            NotifyComponentWrite(handle, TypeOf<T>());
             m_registry.patch<T>(handle, std::forward<F>(change));
         }
 
@@ -122,12 +134,14 @@ namespace crimson
         void Emplace(entt::entity handle, Args&&... args)
         {
             assert(!Has<T>(handle));
+            NotifyComponentWrite(handle, TypeOf<T>());
             m_registry.emplace<T>(handle, std::forward<Args>(args)...);
         }
 
         template <AuthoredComponent T>
         void Remove(entt::entity handle)
         {
+            NotifyComponentWrite(handle, TypeOf<T>());
             m_registry.remove<T>(handle);
         }
 
@@ -156,11 +170,23 @@ namespace crimson
         void DoRemove(entt::entity handle, const TypeInfo& component);
         void DoCopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target);
 
+        // Whether a SetParent would refuse, change nothing because the parent is already it, or move the entity
+        enum class Reparent { Refused, Unchanged, Moves };
+        [[nodiscard]] Reparent CheckParent(Entity entity, Entity parent) const;
+
+        // Whether SetSiblingIndex would put the entity at another place
+        [[nodiscard]] bool MovesWithin(Entity entity, size_t index) const;
+
+        void NotifyComponentWrite(entt::entity handle, const TypeInfo& component);
+        void NotifyPlaceWrite(entt::entity handle);
+
         std::vector<entt::entity>& SiblingsOf(entt::entity handle);
+        const std::vector<entt::entity>& SiblingsOf(entt::entity handle) const;
         void Detach(entt::entity handle);
         void Attach(entt::entity handle, entt::entity parent);
     private:
         entt::registry m_registry;
         std::vector<entt::entity> m_roots;
+        SceneObserver* m_observer = nullptr;
     };
 }

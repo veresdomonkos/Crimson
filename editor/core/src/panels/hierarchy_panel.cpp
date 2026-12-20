@@ -151,7 +151,6 @@ namespace crimson::editor
             m_deferred.emplace_back([this, dropped = *dropped]
             {
                 const Entity moved = m_context.Session.GetScene().GetEntity(dropped);
-                m_context.Session.GetSceneEdits().Record(moved);
                 m_context.Session.GetScene().SetParent(moved, {});
             });
         }
@@ -183,7 +182,6 @@ namespace crimson::editor
     {
         m_deferred.emplace_back([this, entity]
         {
-            m_context.Session.GetSceneEdits().RecordDestroy(entity);
             m_context.Session.GetScene().DestroyEntity(entity);
         });
     }
@@ -374,8 +372,6 @@ namespace crimson::editor
         if (!name.empty())
             m_deferred.emplace_back([this, entity, name = std::move(name)]
             {
-                m_context.Session.GetSceneEdits().Record(entity);
-
                 // An entity without a name gets one, and the same name is no edit
                 if (const NameComponent* component = entity.TryGet<NameComponent>())
                 {
@@ -434,7 +430,6 @@ namespace crimson::editor
                 LoadComponentAssets(m_context.Session.GetAssets(), created);
             }
 
-            m_context.Session.GetSceneEdits().RecordCreated(created);
             m_context.Session.SelectEntity(created);
         });
     }
