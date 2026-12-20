@@ -13,33 +13,48 @@
 
 namespace crimson
 {
-    // What a GpuCache needs of its traits, which say how one kind of thing is made on the GPU:
-    //   Key, Resource, Context      what it is found by, what the GPU copy is, and what making it needs to know
-    //   Upload(context, key)        makes the copy, or nothing if it can't be, which the traits log
-    //   Destroy(gpu, resource)      frees it
-    // and, each of them optional:
-    //   kOnRequest                  true makes the cache upload only the keys that were asked for with Request
-    //   ChangeSource                what tells which keys were added, changed and removed: its Take() gives an object with
-    //                               Added, Changed and Removed, each a vector of keys. Without one, only Request uploads.
-    //   Update(context, resource, key) -> bool
-    //                               brings the copy up to what the key is now in place, or says false for it to be made again
-    //   Dependency, ForEachDependency(context, key, fn(dependency))
-    //                               what the copy is made from besides the key, such as a material's shader, which are what
-    //                               Sync is told were replaced
-    //   DependencyReplaced(context, resource, key, dependency) -> bool
-    //                               brings the copy up to the dependency's new copy in place, or says false for it to be made
-    //                               again. Without it, any replaced dependency makes it again.
-    //   Dropped(context, key)       a key that is gone, for what the traits keep about it, such as what it warned about
-    template <typename Traits>
-    concept GpuCacheTraits = requires(const typename Traits::Context& context, const typename Traits::Key& key, GpuResourceManager& gpu,
-                                      const typename Traits::Resource& resource)
+    // What tells a GpuCache which keys were added, changed and removed since it last asked
+    template <typename Source, typename Key>
+    concept GpuChangeSource = requires(Source& source)
     {
-        { Traits::Upload(context, key) } -> std::same_as<std::optional<typename Traits::Resource>>;
-        Traits::Destroy(gpu, resource);
+        { source.Take().Added } -> std::convertible_to<const std::vector<Key>&>;
+        { source.Take().Changed } -> std::convertible_to<const std::vector<Key>&>;
+        { source.Take().Removed } -> std::convertible_to<const std::vector<Key>&>;
     };
 
     namespace gpu_cache_detail
     {
+        template <typename Traits>
+        concept SourceFits = !requires { typename Traits::ChangeSource; } || GpuChangeSource<typename Traits::ChangeSource, typename Traits::Key>;
+
+        // The optional hooks, each as GpuCache calls it
+        template <typename Traits>
+        concept HasUpdate = requires(typename Traits::Context& context, typename Traits::Resource& resource, const typename Traits::Key& key)
+        {
+            { Traits::Update(context, resource, key) } -> std::same_as<bool>;
+        };
+
+        template <typename Traits>
+        concept HasDependencies = requires(typename Traits::Context& context, const typename Traits::Key& key)
+        {
+            typename Traits::Dependency;
+            Traits::ForEachDependency(context, key, [](const typename Traits::Dependency&) {});
+        };
+
+        template <typename Traits>
+        concept HasDependencyReplaced = HasDependencies<Traits> &&
+            requires(typename Traits::Context& context, typename Traits::Resource& resource, const typename Traits::Key& key,
+                     const typename Traits::Dependency& dependency)
+        {
+            { Traits::DependencyReplaced(context, resource, key, dependency) } -> std::same_as<bool>;
+        };
+
+        template <typename Traits>
+        concept HasDropped = requires(typename Traits::Context& context, const typename Traits::Key& key)
+        {
+            Traits::Dropped(context, key);
+        };
+
         template <typename Traits>
         struct DependencyOf { using Type = std::monostate; };
 
@@ -64,6 +79,32 @@ namespace crimson
         }
     }
 
+    // What a GpuCache needs of its traits, which say how one kind of thing is made on the GPU:
+    //   Key, Resource, Context      what it is found by, what the GPU copy is, and what making it needs to know
+    //   Upload(context, key)        makes the copy, or nothing if it can't be, which the traits log
+    //   Destroy(gpu, resource)      frees it
+    // and, each of them optional:
+    //   kOnRequest                  true makes the cache upload only the keys that were asked for with Request
+    //   ChangeSource                what tells which keys were added, changed and removed (see GpuChangeSource). Without
+    //                               one, only Request uploads.
+    //   Update(context, resource, key) -> bool
+    //                               brings the copy up to what the key is now in place, or says false for it to be made again
+    //   Dependency, ForEachDependency(context, key, fn(dependency))
+    //                               what the copy is made from besides the key, such as a material's shader, which are what
+    //                               Sync is told were replaced
+    //   DependencyReplaced(context, resource, key, dependency) -> bool
+    //                               brings the copy up to the dependency's new copy in place, or says false for it to be made
+    //                               again. Without it, any replaced dependency makes it again.
+    //   Dropped(context, key)       a key that is gone, for what the traits keep about it, such as what it warned about
+    // A hook that is declared but can't be called as above fails to compile in GpuCache, rather than being skipped.
+    template <typename Traits>
+    concept GpuCacheTraits = requires(const typename Traits::Context& context, const typename Traits::Key& key, GpuResourceManager& gpu,
+                                      const typename Traits::Resource& resource)
+    {
+        { Traits::Upload(context, key) } -> std::same_as<std::optional<typename Traits::Resource>>;
+        Traits::Destroy(gpu, resource);
+    } && gpu_cache_detail::SourceFits<Traits>;
+
     // The GPU copies of things that are made from something else, found by their key. It is what keeps them in step with
     // what they are made from: a change to a key makes its copy again, or updates it in place if the traits can, and a
     // key that is gone has its copy retired. Only Sync makes or retires anything, so it is the one place that has to run
@@ -77,6 +118,14 @@ namespace crimson
     template <GpuCacheTraits Traits>
     class GpuCache
     {
+        static_assert(!requires { &Traits::Update; } || gpu_cache_detail::HasUpdate<Traits>,
+                      "Update has to be static bool Update(const Context&, Resource&, const Key&)");
+        static_assert(!requires { typename Traits::Dependency; } || gpu_cache_detail::HasDependencies<Traits>,
+                      "a Dependency needs static void ForEachDependency(const Context&, const Key&, F&& each)");
+        static_assert(!requires { &Traits::DependencyReplaced; } || gpu_cache_detail::HasDependencyReplaced<Traits>,
+                      "DependencyReplaced has to be static bool DependencyReplaced(const Context&, Resource&, const Key&, const Dependency&), with a Dependency");
+        static_assert(!requires { &Traits::Dropped; } || gpu_cache_detail::HasDropped<Traits>,
+                      "Dropped has to be static void Dropped(const Context&, const Key&)");
     public:
         using Key = typename Traits::Key;
         using Resource = typename Traits::Resource;
@@ -200,7 +249,7 @@ namespace crimson
             m_requested.erase(key);
             m_replaced.push_back(key);
 
-            if constexpr (requires { Traits::Dropped(m_context, key); })
+            if constexpr (gpu_cache_detail::HasDropped<Traits>)
                 Traits::Dropped(m_context, key);
         }
 
@@ -242,7 +291,7 @@ namespace crimson
                     return;
             }
 
-            if constexpr (requires(Resource& resource) { Traits::Update(m_context, resource, key); })
+            if constexpr (gpu_cache_detail::HasUpdate<Traits>)
             {
                 if (const auto found = m_entries.find(key); found != m_entries.end() && Traits::Update(m_context, found->second, key))
                     return;
@@ -254,7 +303,7 @@ namespace crimson
         // The copies made from what was replaced follow it, in place if they can
         void ReplaceDependents(std::span<const Dependency> replacedDependencies, std::unordered_set<Key>& remade)
         {
-            if constexpr (requires { Traits::ForEachDependency(m_context, std::declval<const Key&>(), [](const Dependency&) {}); })
+            if constexpr (gpu_cache_detail::HasDependencies<Traits>)
             {
                 if (replacedDependencies.empty())
                     return;
@@ -289,7 +338,7 @@ namespace crimson
                     const auto found = m_entries.find(key);
                     bool followed = found != m_entries.end();
 
-                    if constexpr (requires(Resource& resource, const Dependency& dependency) { Traits::DependencyReplaced(m_context, resource, key, dependency); })
+                    if constexpr (gpu_cache_detail::HasDependencyReplaced<Traits>)
                     {
                         if (followed)
                         {

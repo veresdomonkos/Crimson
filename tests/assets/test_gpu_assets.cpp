@@ -505,6 +505,7 @@ TEST_CASE_METHOD(Fixture, "A texture imported again is pointed at by what uses i
 
     const TextureHandle before = Resources.Get(Image);
     REQUIRE(Record(Mine).Texture("ColorMap") == before);
+    const MaterialHandle material = Resources.Get(Mine);
 
     const size_t destroyedBefore = Gpu.DestroyOrder.size();
 
@@ -520,6 +521,9 @@ TEST_CASE_METHOD(Fixture, "A texture imported again is pointed at by what uses i
     CHECK(Record(Mine).Texture("ColorMap") == after);
     CHECK(Gpu.TexturesFreedWhileUsed == 0);
     CHECK(IndexOf(Gpu.DestroyOrder, "texture", destroyedBefore) < Gpu.DestroyOrder.size());
+
+    // The material followed the texture in place, rather than being made again
+    CHECK(Resources.Get(Mine) == material);
 }
 
 TEST_CASE_METHOD(Fixture, "A texture that goes leaves the slot empty, and one that comes back fills it", "[gpu assets]")
