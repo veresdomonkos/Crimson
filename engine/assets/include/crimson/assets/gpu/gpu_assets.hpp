@@ -41,7 +41,6 @@ namespace crimson
         [[nodiscard]] bool IsMissing(MaterialHandle handle) const;
     private:
         AssetManager& m_assets;
-        GpuResourceManager& m_gpu;
 
         MaterialWarnings m_materialWarnings;
         MaterialID m_missingMaterial; // what Get gives for a material that isn't there

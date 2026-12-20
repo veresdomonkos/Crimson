@@ -241,11 +241,6 @@ namespace crimson
         m_roots.clear();
     }
 
-    bool SceneEntities::DoSetParent(Entity entity, Entity parent)
-    {
-        return ApplyReparent(entity, parent, CheckParent(entity, parent));
-    }
-
     bool SceneEntities::ApplyReparent(Entity entity, Entity parent, Reparent check)
     {
         if (check != Reparent::Moves)

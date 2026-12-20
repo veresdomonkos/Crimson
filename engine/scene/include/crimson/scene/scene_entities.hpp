@@ -162,7 +162,6 @@ namespace crimson
         Entity DoCreate(std::string name, EntityID id, Entity parent);
         void DoDestroy(Entity entity);
         void DoClear();
-        bool DoSetParent(Entity entity, Entity parent);
         void DoSetSiblingIndex(Entity entity, size_t index);
         void DoPatch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change);
         void DoEmplace(entt::entity handle, const TypeInfo& component);
@@ -173,7 +172,7 @@ namespace crimson
         enum class Reparent { Refused, Unchanged, Moves };
         [[nodiscard]] Reparent CheckParent(Entity entity, Entity parent) const;
 
-        // The part of DoSetParent that follows from the check
+        // What a SetParent does once the check has said it moves
         bool ApplyReparent(Entity entity, Entity parent, Reparent check);
 
         // Whether SetSiblingIndex would put the entity at another place

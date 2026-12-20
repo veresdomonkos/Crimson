@@ -5,7 +5,7 @@
 namespace crimson
 {
     GpuAssets::GpuAssets(AssetManager& assets, GpuResourceManager& gpu)
-        : m_assets(assets), m_gpu(gpu), m_missingMaterial(engine_materials::Missing(assets.Database())),
+        : m_assets(assets), m_missingMaterial(engine_materials::Missing(assets.Database())),
           m_shaders(gpu, GpuAssetContext{ gpu, assets, *this, m_materialWarnings }, assets.ReadChanges<Shader>()),
           m_textures(gpu, GpuAssetContext{ gpu, assets, *this, m_materialWarnings }, assets.ReadChanges<Texture>()),
           m_meshes(gpu, GpuAssetContext{ gpu, assets, *this, m_materialWarnings }, assets.ReadChanges<Mesh>()),
