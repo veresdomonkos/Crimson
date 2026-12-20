@@ -82,6 +82,15 @@ C++23, in the style the code already has:
   - Inspector fields go through `crimson/editor/ui/property_fields.hpp`.
 - **Errors** are logged with `LOG_ERROR`. That puts them in the Console and in the corner of the window, and makes a test fail unless it expected them.
 
+### Design
+
+- **Complex is fine, convoluted is not.** A hard problem may need a big system, but each operation should read straight from the call to its effect. Convoluted means: indirection that decides nothing, flags or modes that change what a function means, special cases where a general rule would do, functions doing several jobs, template tricks where plain code or a concept reads better, state kept in sync by hand in two places, behaviour hidden in constructors, moves or destructors, names that need a comment.
+- **Close gaps, don't work around them.** When a type, hook or API is missing, add it instead of building a detour around it.
+- **Boundaries the build enforces** beat naming conventions: a header private to a library's `src/`, access control, a distinct type. `detail::` is only for template helpers that must live in a public header.
+- **Ready for known future work** (a render thread, scripting, play mode, editing several scenes) even when that costs more now, but no machinery for a future nobody has planned.
+- **Copy conventions, question mechanisms.** Follow the code's conventions (naming, layout, error handling, tests). Before copying a mechanism (how state is stored, who may change it, how changes travel, lifetimes), ask whether it was chosen or just happened, whether a later decision changed the ground under it, whether it works around a gap, and whether we'd build it that way today. Never start a second mechanism beside an existing one.
+- **When these conflict:** correctness first, then enforced boundaries, then closing gaps, then consistency.
+
 ### Engine assets
 
 The engine's own assets get a prefix for their kind: `S_` for shaders, `M_` for materials, `SM_` for meshes, `T_` for textures, `SC_` for scenes, then a `PascalCase` name, such as `S_Lit.hlsl`. Shader include files (`crimson/*.hlsli`) don't, as shaders include them by path. Before the first release, renaming one needs nothing else. After it, a rename gets a line at the end of `kRenamedEngineAssets` in `engine/assets/src/engine_renames.hpp`, so nothing saved with the old name breaks.

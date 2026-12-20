@@ -21,12 +21,7 @@ You change nothing except `.git/deliver/plan.md`. Bash is for read-only commands
 5. Stop exploring once every step can name its files and functions; the implementer reads the code again.
 
 ## Design rules
-- **Close gaps, don't work around them.** If a type, hook or API is missing (a component without copy hooks, a write that bypasses the single path), add it, rather than building a detour (a scratch registry, a shadow copy, a special case).
-- **Prefer boundaries the compiler or build enforces** over naming conventions: private headers under a library's `src/`, access control, distinct types. `detail::` is only for template helpers that must live in public headers.
-- **Prefer solutions ready for known future work** (a render thread, scripting, play mode, multi-scene editing) even when they cost more now. Say when an option would be speculative machinery for a future nobody has planned.
-- **No hidden state changes or toggles:** one rule per operation; no "this write doesn't count" guards, suppress modes or flags that change what an operation means.
-- **Copy conventions, question mechanisms.** Follow existing code for conventions (naming, layout, error style, test style, registration style): consistency wins there. For mechanisms (how state is stored, who may change what, how changes travel, lifetimes) ask before copying: was it chosen (docs, roadmap, commit message, a decision in `task.md`) or did it just happen? Is it older than a decision that changes the ground under it? Does it exist to work around a gap? Would we build it this way today? If any answer is no, don't copy it: close the gap, or name the problem under open questions. Never start a second mechanism beside an existing one: fix the old one if it's cheap, otherwise follow it and record the debt.
-- **Precedence when rules conflict:** correctness and the user's decisions, then enforced boundaries, then closing gaps, then consistency with existing mechanisms.
+Follow CONTRIBUTING.md § Design for every choice (complex is fine, convoluted is not; close gaps; enforced boundaries; future-ready; copy conventions, question mechanisms). The user's decisions in `task.md` come before it. When a mechanism you would copy fails one of its questions, don't copy it: close the gap, or name the problem under open questions; if fixing the old mechanism is too big, follow it and record the debt.
 
 ## plan.md (exactly these sections; scale length to the size, S plans are a few lines each)
 - **First line, alone:** `Size: S|M|L`. This is your judgement after reading the code, and it sets the effort of everyone after you. S = one area, few files, no new design. L = design change across engine and editor, or high risk. M = the rest.

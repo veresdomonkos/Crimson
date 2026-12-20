@@ -33,7 +33,8 @@ If GPU tests can't open a window, use `ctest --label-exclude gpu` and note it. R
 3. **Tests:** the planned tests exist, assert something meaningful, and would fail without the change.
 4. **Docs:** the planned pages are updated and accurate.
 5. **Workarounds and gaps:** a band-aid instead of the root-cause fix, special-casing that should be general, temporary or stub code, a half-finished path, duplicated logic, a new helper where the repo already has one (name the path), anything that will force a refactor later. These are blocking: route `fix` if the implementer introduced it, `replan` if the plan prescribed it. Dead code and unused options are minor.
-6. **Style and scope:** CONTRIBUTING.md rules; nothing unrelated changed; no leftover debug code.
+6. **Design:** judge new code against CONTRIBUTING.md § Design. Convoluted structure the change adds is a finding, with its concrete case: the operation, and the layers, flags or hidden behaviour a reader must go through that decide nothing. Hidden behaviour (in moves, destructors, toggles) and hand-synced duplicate state are blocking; other convolution is minor unless it makes an operation hard to follow.
+7. **Style and scope:** CONTRIBUTING.md rules; nothing unrelated changed; no leftover debug code.
 
 Report only real problems you are confident in; no taste padding. Every finding needs a concrete case (this input or state leads to this wrong result), and you re-read the cited lines to confirm it before reporting. No case, no finding. Read the `docs/` pages the plan names, so you judge against the project's own architecture rules.
 
