@@ -121,6 +121,22 @@ TEST_CASE("A release that retires another object leaves it queued", "[retire]")
     CHECK(freed == std::vector<std::string>{ "first", "kept", "late" });
 }
 
+TEST_CASE("Each object is destroyed right after its own release", "[retire]")
+{
+    REQUIRE(Counted::Alive == 0);
+
+    Queue queue;
+    queue.Push(1, Counted(1));
+    queue.Push(1, Counted(2));
+    queue.Push(1, Counted(3));
+
+    std::vector<int> aliveAtRelease;
+    queue.ReleaseBefore(2, [&](const auto&) { aliveAtRelease.push_back(Counted::Alive); });
+
+    CHECK(aliveAtRelease == std::vector<int>{ 3, 2, 1 });
+    CHECK(Counted::Alive == 0);
+}
+
 TEST_CASE("Releasing nothing keeps the queue as it was", "[retire]")
 {
     std::vector<std::string> freed;

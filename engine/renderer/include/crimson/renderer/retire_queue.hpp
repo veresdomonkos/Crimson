@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -66,12 +67,15 @@ namespace crimson
             std::variant<Ts...> Object;
         };
 
-        // Frees what was taken out of the queue, in order, and drops it
+        // Frees what was taken out of the queue, in order, and drops each object right after its own release
         template <typename Free>
         void ReleaseTaken(Free& release)
         {
-            for (std::variant<Ts...>& object : m_releasing)
-                std::visit(release, object);
+            for (std::optional<std::variant<Ts...>>& object : m_releasing)
+            {
+                std::visit(release, *object);
+                object.reset();
+            }
 
             m_releasing.clear();
         }
@@ -81,7 +85,7 @@ namespace crimson
         std::vector<Entry> m_entries;
 
         // What is being released, kept for its memory
-        std::vector<std::variant<Ts...>> m_releasing;
+        std::vector<std::optional<std::variant<Ts...>>> m_releasing;
     };
 
     // The queue for the types of two tuples put together: what every backend has, and what only one backend has
