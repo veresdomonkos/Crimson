@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cassert>
+#include <concepts>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -138,6 +139,15 @@ namespace crimson
         // Writes what is stored (FindStored) to its file, or to its meta for an imported one, which is imported again, as
         // what it imported as depends on its settings. Engine assets and sub-assets can't be saved.
         bool Save(AssetID id);
+
+        // Saves a data asset that is written to by whoever has the live copy of it, which is what a scene is while it is open:
+        // runs write on the stored asset, and then saves it. Its readers see it as changed (ReadChanges), so what uses the
+        // asset, like another scene's instances, follows it. It is a save and not an edit, so the asset is not marked unsaved,
+        // and it is the only change an open scene's asset gets. Refused, without running write, for an asset that is imported,
+        // the engine's or not imported.
+        template <typename T, std::invocable<T&> F>
+        bool Save(TypedAssetID<T> id, F&& write);
+
         bool SaveAll();
 
         // Whether it was edited since it was saved or imported. It is a mark and nothing is compared, so an edit that is
@@ -340,6 +350,28 @@ namespace crimson
 
         Load(AssetID(*id));
         return *id;
+    }
+
+    template <typename T, std::invocable<T&> F>
+    bool AssetManager::Save(TypedAssetID<T> id, F&& write)
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+
+        // The file has to be the asset itself, as what is saved is what write made of it
+        if (!info || !IsOwnAsset(*info))
+        {
+            LOG_ERROR("[Assets] {} can't be saved", info ? info->Path : "This asset");
+            return false;
+        }
+
+        const bool found = StoreOf<T>().Patch(id, std::forward<F>(write));
+        if (!found)
+        {
+            LOG_ERROR("[Assets] {} isn't imported, so it can't be saved", info->Path);
+            return false;
+        }
+
+        return SaveOne(id);
     }
 
     template <typename I>

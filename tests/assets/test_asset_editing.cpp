@@ -20,6 +20,8 @@
 #include <crimson/assets/meta_file.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
@@ -27,6 +29,7 @@
 
 
 #include "support/asset_loading.hpp"
+#include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
@@ -851,12 +854,53 @@ TEST_CASE_METHOD(Fixture, "Only some types can be made as a document", "[asset e
     LoadAll(assets);
 
     // The extension has to be one of the type
-    const Scene scene;
-    CHECK_FALSE(assets.Create<Scene>("x.mat", scene));
+    const SceneAsset scene;
+    CHECK_FALSE(assets.Create<SceneAsset>("x.mat", scene));
     CHECK_FALSE(fs::exists(Temp.Path() / "x.mat"));
 
     CHECK_FALSE(assets.Create<Material>("x.scene", materials::New(assets.Database())));
     CHECK_FALSE(fs::exists(Temp.Path() / "x.scene"));
+}
+
+TEST_CASE_METHOD(Fixture, "A scene is saved from what its live copy writes into it, which is a save and no edit", "[asset editing]")
+{
+    Temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "Old" } ] })");
+    Temp.Write("model.glb", crimson::tests::gltf::Glb(crimson::tests::gltf::Triangle()));
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+    LoadAll(assets);
+
+    const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
+    REQUIRE(id);
+
+    SECTION("It runs the write, tells the readers, writes the file and leaves the asset saved")
+    {
+        AssetChangeReader<SceneAsset> reader = assets.ReadChanges<SceneAsset>();
+        (void)reader.Take();
+
+        const auto write = [](SceneAsset& scene) { scene.Entities.Create("New", EntityID::Generate(), Entity{}); };
+        REQUIRE(assets.Save(id, write));
+
+        CHECK(assets.Get(id).Entities.GetRoots().size() == 2);
+        CHECK(ReadFile(Temp.Path() / "level.scene").find("New") != std::string::npos);
+        CHECK_FALSE(assets.IsUnsaved(id));
+        CHECK(reader.Take().Changed.size() == 1);
+    }
+
+    SECTION("What isn't a file of the project's own is refused, without running the write")
+    {
+        int ran = 0;
+        const auto write = [&ran](SceneAsset&) { ++ran; };
+
+        const LogCounter errors(LogLevel::Error, "can't be saved");
+
+        // The engine's, one that is imported by an importer, and an unknown id
+        CHECK_FALSE(assets.Save(assets.Database().Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene"), write));
+        CHECK_FALSE(assets.Save(assets.Database().Find<SceneAsset>("model.glb"), write));
+        CHECK_FALSE(assets.Save(SceneID{}, write));
+        CHECK(errors.Count() == 3);
+        CHECK(ran == 0);
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset editing]")
@@ -893,8 +937,8 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
 
     SECTION("A scene")
     {
-        const SceneID id = assets.Database().Find<Scene>("level.scene");
-        CHECK_FALSE(SaveAsset(assets, id, Scene{}));
+        const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
+        CHECK_FALSE(SaveAsset(assets, id, SceneAsset{}));
         CHECK(errors.Count() == atStart + 1);
         CHECK(ReadFile(Temp.Path() / "level.scene") == sceneBefore);
     }

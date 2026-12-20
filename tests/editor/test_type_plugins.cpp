@@ -89,7 +89,7 @@ TEST_CASE("The editor has a plugin for each type that needs custom code, and non
 
     const TypePlugins plugins = MakeTypePlugins();
 
-    for (const TypeInfo* type : { &TypeOf<Material>(), &TypeOf<Texture>(), &TypeOf<Mesh>(), &TypeOf<Shader>(), &TypeOf<Scene>() })
+    for (const TypeInfo* type : { &TypeOf<Material>(), &TypeOf<Texture>(), &TypeOf<Mesh>(), &TypeOf<Shader>(), &TypeOf<SceneAsset>() })
         CHECK(plugins.For(*type));
 
     CHECK_FALSE(plugins.For(TypeOf<Plain>()));
@@ -106,7 +106,7 @@ TEST_CASE("A plugin is for the one type it compares with, and not for another th
 
     CHECK(material->Handles(TypeOf<Material>()));
     CHECK_FALSE(material->Handles(TypeOf<Texture>()));
-    CHECK_FALSE(material->Handles(TypeOf<Scene>()));
+    CHECK_FALSE(material->Handles(TypeOf<SceneAsset>()));
 
     // Not the plugin of another type either
     CHECK(plugins.For(TypeOf<Texture>()) != material);
@@ -152,7 +152,7 @@ TEST_CASE("The editor's plugins say which assets can be opened and which are dro
 
     const TypePlugins plugins = MakeTypePlugins();
 
-    CHECK(plugins.DropsInViewport(TypeOf<Scene>(), types));
+    CHECK(plugins.DropsInViewport(TypeOf<SceneAsset>(), types));
     CHECK_FALSE(plugins.DropsInViewport(TypeOf<Material>(), types));
 
     CHECK(plugins.HasOpen(AssetInfo{ .Type = &TypeOf<Mesh>() }, types));

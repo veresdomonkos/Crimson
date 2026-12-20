@@ -30,14 +30,14 @@ namespace crimson
                     return;
                 }
 
-                const Scene* scene = Assets.Find(source);
-                if (!scene)
+                const SceneAsset* asset = Assets.Find(source);
+                if (!asset)
                     return;
 
                 Chain.push_back(source);
 
-                for (const entt::entity root : scene->Entities().GetRoots())
-                    CopyInstanced(scene->Entities(), root, instance);
+                for (const entt::entity root : asset->Entities.GetRoots())
+                    CopyInstanced(asset->Entities, root, instance);
 
                 Chain.pop_back();
             }
@@ -62,9 +62,9 @@ namespace crimson
             }
         };
 
-        void CollectInstances(const Scene& scene, std::vector<SceneID>& instances)
+        void CollectInstances(const SceneEntities& entities, std::vector<SceneID>& instances)
         {
-            for (const auto [handle, instance] : scene.View<SceneInstanceComponent>().each())
+            for (const auto [handle, instance] : entities.View<SceneInstanceComponent>().each())
                 instances.push_back(instance.Scene);
         }
     }
@@ -92,7 +92,7 @@ namespace crimson
     Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const TypeRegistry&, const AssetManager& assets, SceneID owner)
     {
         const AssetInfo* info = assets.Database().GetInfo(source);
-        if (!info || info->Type != &TypeOf<Scene>())
+        if (!info || info->Type != &TypeOf<SceneAsset>())
             return {};
 
         if (owner && SceneUses(source, owner, assets))
@@ -131,8 +131,8 @@ namespace crimson
 
             visited.push_back(current);
 
-            if (const Scene* loaded = assets.Find(current))
-                CollectInstances(*loaded, pending);
+            if (const SceneAsset* loaded = assets.Find(current))
+                CollectInstances(loaded->Entities, pending);
         }
 
         return false;

@@ -28,6 +28,7 @@
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
+#include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -41,6 +42,7 @@ using crimson::editor::TypePlugins;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
+using crimson::tests::WrittenScene;
 
 namespace fs = std::filesystem;
 
@@ -100,9 +102,9 @@ namespace
     }
 
     // The name of the scene's last root
-    std::string LastRootName(const Scene& scene)
+    std::string LastRootName(const SceneAsset& scene)
     {
-        return scene.Entities().Get<NameComponent>(scene.GetRoots().back()).Name;
+        return scene.Entities.Get<NameComponent>(scene.Entities.GetRoots().back()).Name;
     }
 
     // Apart from the fixture, so the files are there before the asset manager looks
@@ -147,11 +149,11 @@ namespace
         // A scene made the way the editor makes one
         SceneID NewScene(std::string_view path)
         {
-            const std::optional<Scene> scene = scene_files::New(Assets());
-            return scene ? Assets().Create<Scene>(path, *scene) : SceneID{};
+            const std::optional<SceneAsset> scene = scene_files::New(Assets());
+            return scene ? Assets().Create<SceneAsset>(path, *scene) : SceneID{};
         }
 
-        SceneID MainScene() { return Assets().Database().Find<Scene>("scenes/main.scene"); }
+        SceneID MainScene() { return Assets().Database().Find<SceneAsset>("scenes/main.scene"); }
         fs::path MainFile() const { return Created.AssetsDir() / "scenes/main.scene"; }
         fs::path CopyOf(SceneID id) const { return Created.DataDir() / "recovery" / (id.ToString() + ".scene"); }
 
@@ -195,7 +197,7 @@ TEST_CASE_METHOD(Fixture, "The scene of a model is never opened, as it is made a
     Reopen();
 
     const SceneID main = MainScene();
-    const SceneID model = Assets().Database().Find<Scene>("models/a.glb");
+    const SceneID model = Assets().Database().Find<SceneAsset>("models/a.glb");
     REQUIRE(main);
     REQUIRE(model);
 
@@ -306,6 +308,9 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
 
         CHECK_FALSE(Session().IsSceneChanged());
         CHECK(LastRootName(Assets().SavedAsset(id)) == "New");
+
+        // The asset is what the live scene is now, which is how the file says it
+        CHECK(Assets().WriteAsset<SceneAsset>(Assets().Get(id)) == WrittenScene(Assets(), World()));
     }
 
     SECTION("The main camera is part of the scene")
@@ -324,7 +329,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         CHECK_FALSE(Session().IsSceneChanged());
 
         // What a reopened scene is made from
-        CHECK(Assets().SavedAsset(id).GetSettings().MainCamera == IdOf(camera));
+        CHECK(Assets().SavedAsset(id).Settings.MainCamera == IdOf(camera));
     }
 
     SECTION("A step ends on the timer, which is when what was recorded shows as a change")
@@ -787,8 +792,8 @@ TEST_CASE_METHOD(Fixture, "A change is unsaved until it is saved, and Save All s
     CHECK(Session().IsSceneChanged());
     CHECK(Session().IsUnsaved(Session().GetSceneAsset()));
 
-    // The manager says the same, which is for what has no editor
-    CHECK(Assets().IsUnsaved(Session().GetSceneAsset()));
+    // The scene's asset is only changed by saving, so the manager has nothing to mark
+    CHECK_FALSE(Assets().IsUnsaved(Session().GetSceneAsset()));
 
     REQUIRE(Session().SaveAll());
     CHECK_FALSE(Session().IsSceneChanged());
@@ -863,7 +868,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
         Temp.Write("Game/assets/scenes/crate.scene", R"({ "version": 1, "entities": [ { "name": "Crate", "meshRenderer": { "mesh": "meshes/floor.obj" } } ] })");
         Assets().Refresh();
 
-        const SceneID source = Assets().Database().Find<Scene>("scenes/crate.scene");
+        const SceneID source = Assets().Database().Find<SceneAsset>("scenes/crate.scene");
         REQUIRE(source);
 
         // It shows what is in it, so it is imported
@@ -1143,7 +1148,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK(Assets().Database().IsMissing(other));
-        CHECK(AssetFieldText(Assets().Database(), other, TypeOf<Scene>()) == "Missing: scenes/other.scene");
+        CHECK(AssetFieldText(Assets().Database(), other, TypeOf<SceneAsset>()) == "Missing: scenes/other.scene");
         CHECK(MainScenePath(Created.Root()) == "scenes/other.scene");
         CHECK(Project::Load(Created.Root())->GetSettings().at("mainScene").at("guid") == AssetID(other).ToString());
         CHECK(warnings.Count() == 0);
@@ -1186,7 +1191,7 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
     const SceneID missing = Session().GetProjectSettings().MainScene;
     CHECK(AssetID(missing) == guid);
     CHECK(Assets().Database().IsMissing(missing));
-    CHECK(AssetFieldText(Assets().Database(), missing, TypeOf<Scene>()) == "Missing: scenes/gone.scene");
+    CHECK(AssetFieldText(Assets().Database(), missing, TypeOf<SceneAsset>()) == "Missing: scenes/gone.scene");
     CHECK(warnings.Count() == 1);
     CHECK(errors.Count() == 0);
     CHECK(ReadBytes(Created.Root() / Project::kFileName) == before);
@@ -1287,8 +1292,8 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
             { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Crate", "instance": "scenes/crate.scene" } ] })");
     Reopen();
 
-    const SceneID level = Assets().Database().Find<Scene>("scenes/level.scene");
-    const SceneID crate = Assets().Database().Find<Scene>("scenes/crate.scene");
+    const SceneID level = Assets().Database().Find<SceneAsset>("scenes/level.scene");
+    const SceneID crate = Assets().Database().Find<SceneAsset>("scenes/crate.scene");
     REQUIRE(level);
 
     SECTION("Nothing but what is used is imported")
@@ -1350,7 +1355,7 @@ TEST_CASE_METHOD(Fixture, "The open scene changed on disk shows the file, with a
             { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Crate", "instance": "scenes/crate.scene" } ] })");
     Reopen();
 
-    const SceneID level = Assets().Database().Find<Scene>("scenes/level.scene");
+    const SceneID level = Assets().Database().Find<SceneAsset>("scenes/level.scene");
     REQUIRE(level);
     Session().OpenScene(level);
     Session().Update(0.0f);
@@ -1410,7 +1415,7 @@ namespace
                 { "id": "00000000-0000-4000-8000-0000000000e1", "name": "Crate", "meshRenderer": { "materials": [ "model/model.obj#plain" ] } } ] })");
             Reopen();
 
-            Model = Assets().Database().Find<Scene>("scenes/model.scene");
+            Model = Assets().Database().Find<SceneAsset>("scenes/model.scene");
             Plain = Assets().Database().FindId("model/model.obj#plain");
             Session().OpenScene(Model);
             Session().Update(0.0f);
@@ -1501,7 +1506,7 @@ TEST_CASE_METHOD(ModelScene, "What an instance shows stays the sub-asset once it
         { "id": "00000000-0000-4000-8000-0000000000e3", "name": "Prop", "instance": "scenes/prop.scene" } ] })");
     Assets().Refresh();
 
-    Session().OpenScene(Assets().Database().Find<Scene>("scenes/holder.scene"));
+    Session().OpenScene(Assets().Database().Find<SceneAsset>("scenes/holder.scene"));
     Session().Update(0.0f);
 
     // The entities of the instance, which the scene doesn't own
@@ -1526,4 +1531,90 @@ TEST_CASE_METHOD(ModelScene, "What an instance shows stays the sub-asset once it
 
     CHECK(shown() == std::vector{ Plain });
     CHECK_FALSE(Session().IsSceneChanged());
+}
+
+TEST_CASE_METHOD(Fixture, "Discarding the changes on closing opens the scene again from its asset", "[project session]")
+{
+    AddEntity("Unsaved");
+    Session().SelectEntity(Root(0));
+
+    int closed = 0;
+    Session().RequestClose([&] { ++closed; });
+    REQUIRE(Session().IsClosePending());
+
+    Session().DiscardAllAndClose();
+
+    CHECK(closed == 1);
+    CHECK_FALSE(HasEntityNamed(World(), "Unsaved"));
+    CHECK_FALSE(Session().GetSelected());
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+}
+
+TEST_CASE_METHOD(Fixture, "What a step makes the scene refer to is loaded, though the scene's asset doesn't refer to it", "[project session]")
+{
+    Temp.Write("Game/assets/meshes/triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n");
+    Reopen();
+
+    const MeshID mesh = Assets().Database().Find<Mesh>("meshes/triangle.obj");
+    REQUIRE(mesh);
+    CHECK_FALSE(Assets().Find(mesh));
+
+    SECTION("An edit")
+    {
+        const Entity thing = AddEntity("Thing");
+        thing.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = mesh });
+        Session().MarkEdited();
+        Session().Update(0.0f);
+
+        CHECK(Assets().Find(mesh));
+    }
+
+    SECTION("A recovered copy")
+    {
+        const Entity thing = AddEntity("Thing");
+        thing.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = mesh });
+        Session().MarkEdited();
+        Session().Update(0.0f);
+        Session().WriteRecovery();
+
+        Reopen();
+        REQUIRE(Session().GetOfferedRecovery());
+        CHECK_FALSE(Assets().Find(mesh));
+
+        Session().RestoreRecovery();
+        Session().Update(0.0f);
+
+        CHECK(Assets().Find(mesh));
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A scene file that changes under unsaved changes keeps them, and saving overwrites the file", "[project session]")
+{
+    const SceneID id = MainScene();
+    const fs::path file = MainFile();
+
+    AddEntity("Mine");
+
+    Temp.Write("Game/assets/scenes/main.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000f1", "name": "Theirs" } ] })");
+    fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(2));
+
+    const LogCounter warnings(LogLevel::Warn, "which are kept");
+    const std::vector<AssetID> reimported = Assets().ReimportChanged();
+    REQUIRE(std::ranges::find(reimported, AssetID(id)) != reimported.end());
+    Session().AssetsReimported(reimported);
+
+    CHECK(warnings.Count() == 1);
+    CHECK(HasEntityNamed(World(), "Mine"));
+    CHECK_FALSE(HasEntityNamed(World(), "Theirs"));
+
+    // It isn't what the file says any more, whatever undo goes back to
+    REQUIRE(Session().IsSceneChanged());
+    Session().Undo();
+    CHECK(Session().IsSceneChanged());
+
+    REQUIRE(Session().SaveAll());
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(HasEntityNamed(World(), "Theirs"));
+    CHECK(ReadBytes(file).find("Theirs") == std::string::npos);
 }

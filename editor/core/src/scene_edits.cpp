@@ -78,11 +78,6 @@ namespace crimson::editor
         Discard();
     }
 
-    void SceneEdits::MarkScene()
-    {
-        if (m_sceneId)
-            m_assets.Edit(m_sceneId);
-    }
 
     // Writes made by undo and redo, which are not edits
     class SceneEdits::Applying
@@ -298,34 +293,26 @@ namespace crimson::editor
         {
             m_edits.m_restoredSelection = m_selected;
 
-            {
-                const Applying applying(m_edits);
+            const Applying applying(m_edits);
 
-                for (EntityChange& change : std::views::reverse(m_entities))
-                    m_edits.ApplyChange(change, false);
+            for (EntityChange& change : std::views::reverse(m_entities))
+                m_edits.ApplyChange(change, false);
 
-                if (m_settings)
-                    m_edits.m_scene->PatchSettings([&](SceneSettings& settings) { settings = m_settings->first; });
-            }
-
-            m_edits.MarkScene();
+            if (m_settings)
+                m_edits.m_scene->PatchSettings([&](SceneSettings& settings) { settings = m_settings->first; });
         }
 
         void Redo() override
         {
             m_edits.m_restoredSelection = m_selected;
 
-            {
-                const Applying applying(m_edits);
+            const Applying applying(m_edits);
 
-                for (EntityChange& change : m_entities)
-                    m_edits.ApplyChange(change, true);
+            for (EntityChange& change : m_entities)
+                m_edits.ApplyChange(change, true);
 
-                if (m_settings)
-                    m_edits.m_scene->PatchSettings([&](SceneSettings& settings) { settings = m_settings->second; });
-            }
-
-            m_edits.MarkScene();
+            if (m_settings)
+                m_edits.m_scene->PatchSettings([&](SceneSettings& settings) { settings = m_settings->second; });
         }
 
     private:
@@ -407,7 +394,6 @@ namespace crimson::editor
         if (!entities.empty() || settings)
         {
             changes.push_back(std::make_unique<Change>(*this, m_sceneId, std::move(entities), std::move(settings), selected));
-            MarkScene();
         }
     }
 

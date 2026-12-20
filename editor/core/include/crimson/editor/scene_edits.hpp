@@ -64,7 +64,7 @@ namespace crimson::editor
     // The scene's part of the edit history, by the writes the scene tells of, as Unity's Undo.RecordObject does it. The
     // scene says what it is about to change before it does, and the history's Commit takes what did change once the edit is
     // done. A step keeps the values of what was touched rather than what was done to them, so an edit that changes
-    // something back isn't a step. A step that changes anything marks the scene as edited, and so does undoing and redoing it.
+    // something back isn't a step. The steps say which scene they are of, and the history knows from that whether it is saved.
     //
     // Undo and redo write to the scene through the same public writes, which it ignores while it applies a step.
     class SceneEdits final : public EditSource, public SceneObserver
@@ -76,15 +76,10 @@ namespace crimson::editor
         SceneEdits(const SceneEdits&) = delete;
         SceneEdits& operator=(const SceneEdits&) = delete;
 
-        // The scene the edits are of, which is told to report to it. It is an asset the manager has, so it is where it is
-        // while the edits are about. Anything recorded and not taken before is forgotten. An empty id is a scene with no
-        // asset, which nothing marks.
-        //
-        // The scene it was of before is only forgotten, as it can be gone already. Detach it first while it is known to be alive.
+        // The scene the edits are of, which is told to report to it, and the asset it is open from. The scene has to be where
+        // it is while the edits are about, and outlive them, which let go of it when they are destroyed. Anything recorded and
+        // not taken before is forgotten. An empty id is a scene with no asset. The scene it was of before is only forgotten.
         void SetScene(Scene& scene, SceneID id);
-
-        // Stops listening to the scene, for before it is let go of
-        void Detach();
 
         // Which entity is selected, as it changes. The step takes what it was before its first write, for undo to select it again.
         void RecordSelection(EntityID selected) { m_selected = selected; }
@@ -138,8 +133,8 @@ namespace crimson::editor
         void Apply(EntityID id, std::optional<EntityState>& state);
         void ApplyChange(EntityChange& change, bool forward);
 
-        // Marks the scene as edited, as the manager keeps it
-        void MarkScene();
+        // Stops listening to the scene, for before the edits are gone
+        void Detach();
 
         AssetManager& m_assets;
         Scene* m_scene = nullptr;

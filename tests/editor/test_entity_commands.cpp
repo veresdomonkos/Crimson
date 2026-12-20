@@ -64,7 +64,7 @@ namespace
         {
             Recents.Add(Created);
 
-            Session.OpenScene(Session.GetAssets().Database().Find<Scene>("scenes/main.scene"));
+            Session.OpenScene(Session.GetAssets().Database().Find<SceneAsset>("scenes/main.scene"));
             Settle();
         }
 
@@ -95,7 +95,7 @@ namespace
         Entity AddInstance()
         {
             AssetManager& assets = Session.GetAssets();
-            const SceneID crate = assets.Database().Find<Scene>("scenes/crate.scene");
+            const SceneID crate = assets.Database().Find<SceneAsset>("scenes/crate.scene");
             REQUIRE(crate);
             assets.Load(crate);
 

@@ -84,9 +84,9 @@ static std::string MaterialWith(std::string_view shader, std::string_view color)
 }
 
 // The id of a scene's first root entity
-static EntityID FirstRootId(const Scene& scene)
+static EntityID FirstRootId(const SceneAsset& scene)
 {
-    return scene.Entities().Get<IdComponent>(scene.GetRoots().front()).Id;
+    return scene.Entities.Get<IdComponent>(scene.Entities.GetRoots().front()).Id;
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -861,15 +861,15 @@ TEST_CASE("Engine assets saved under their old names still import", "[assets]")
         const std::string text = R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000b2", "meshRenderer": { "mesh": { "guid": ")" + EngineIdOf("engine/meshes/cube.obj")
             + R"(", "path": "engine/meshes/cube.obj" }, "materials": [ "engine/materials/default.mat" ] } } ] })";
 
-        auto data = assets.ParseAsset<Scene>(text, "test");
+        auto data = assets.ParseAsset<SceneAsset>(text, "test");
         REQUIRE(data);
-        REQUIRE(data->GetRoots().size() == 1);
+        REQUIRE(data->Entities.GetRoots().size() == 1);
 
-        const auto& renderer = data->GetEntity(data->GetRoots()[0]).Get<MeshRendererComponent>();
+        const auto& renderer = data->Entities.GetEntity(data->Entities.GetRoots()[0]).Get<MeshRendererComponent>();
         CHECK(AssetID(renderer.MeshAsset) == cube);
         CHECK(renderer.MaterialAssets.at(0) == engine_materials::Default(assets.Database()));
 
-        const std::string written = assets.WriteAsset<Scene>(*data);
+        const std::string written = assets.WriteAsset<SceneAsset>(*data);
         CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/meshes/SM_Cube.obj"));
         CHECK_THAT(written, Catch::Matchers::ContainsSubstring("engine/materials/M_Default.mat"));
     }
@@ -892,10 +892,10 @@ TEST_CASE("A scene file's entities get ids that stay", "[assets]")
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
-    const SceneID id = assets.Database().Find<Scene>("level.scene");
+    const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(id);
 
-    const Scene* first = assets.Find(id);
+    const SceneAsset* first = assets.Find(id);
     REQUIRE(first);
     CHECK(FirstRootId(*first));
     CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring(FirstRootId(*first).ToString()));
@@ -906,9 +906,9 @@ TEST_CASE("A scene file's entities get ids that stay", "[assets]")
         AssetManager& other = otherRuntime.Assets();
         LoadAll(other);
 
-        const Scene* again = other.Find(other.Database().Find<Scene>("level.scene"));
+        const SceneAsset* again = other.Find(other.Database().Find<SceneAsset>("level.scene"));
         REQUIRE(again);
-        CHECK(other.WriteAsset<Scene>(*again) == assets.WriteAsset<Scene>(*first));
+        CHECK(other.WriteAsset<SceneAsset>(*again) == assets.WriteAsset<SceneAsset>(*first));
     }
 
     SECTION("A file edited back to no ids after the manager was built gets them again, and keeps them")
@@ -917,10 +917,10 @@ TEST_CASE("A scene file's entities get ids that stay", "[assets]")
         Touch(file);
 
         REQUIRE(assets.Reimport(id));
-        const std::string third = assets.WriteAsset<Scene>(*assets.Find(id));
+        const std::string third = assets.WriteAsset<SceneAsset>(*assets.Find(id));
 
         REQUIRE(assets.Reimport(id));
-        CHECK(assets.WriteAsset<Scene>(*assets.Find(id)) == third);
+        CHECK(assets.WriteAsset<SceneAsset>(*assets.Find(id)) == third);
     }
 }
 
@@ -937,7 +937,7 @@ TEST_CASE("A scene file that can't be given ids is said so", "[assets]")
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
-    REQUIRE(assets.Database().Find<Scene>("level.scene"));
+    REQUIRE(assets.Database().Find<SceneAsset>("level.scene"));
     CHECK(errors.Count() >= 1);
 }
 
@@ -952,8 +952,8 @@ TEST_CASE("A scene saved by a newer version doesn't import", "[assets]")
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
-    CHECK_FALSE(assets.Find(assets.Database().Find<Scene>("newer.scene")));
-    CHECK_FALSE(assets.Find(assets.Database().Find<Scene>("older.scene")));
+    CHECK_FALSE(assets.Find(assets.Database().Find<SceneAsset>("newer.scene")));
+    CHECK_FALSE(assets.Find(assets.Database().Find<SceneAsset>("older.scene")));
     CHECK(errors.Count() == 2);
 
     // Left alone, for the editor that wrote it to read
@@ -976,7 +976,7 @@ TEST_CASE("Every engine scene imports", "[assets]")
         ++scenes;
         DYNAMIC_SECTION(file.Path)
         {
-            CHECK(assets.Find(assets.Database().Find<Scene>("engine/" + std::string(file.Path))));
+            CHECK(assets.Find(assets.Database().Find<SceneAsset>("engine/" + std::string(file.Path))));
         }
     }
 
@@ -990,9 +990,9 @@ TEST_CASE("New scenes share no ids with each other or the template", "[assets]")
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
-    const std::optional<Scene> first = scene_files::New(assets);
-    const std::optional<Scene> second = scene_files::New(assets);
-    const Scene* base = assets.Find(assets.Database().Find<Scene>("engine/scenes/internal/SC_NewScene.scene"));
+    const std::optional<SceneAsset> first = scene_files::New(assets);
+    const std::optional<SceneAsset> second = scene_files::New(assets);
+    const SceneAsset* base = assets.Find(assets.Database().Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene"));
     REQUIRE(first);
     REQUIRE(second);
     REQUIRE(base);
@@ -1003,11 +1003,11 @@ TEST_CASE("New scenes share no ids with each other or the template", "[assets]")
 
     SECTION("And made as files they keep to that")
     {
-        const SceneID a = assets.Create<Scene>("a.scene", *first);
-        const SceneID b = assets.Create<Scene>("b.scene", *second);
+        const SceneID a = assets.Create<SceneAsset>("a.scene", *first);
+        const SceneID b = assets.Create<SceneAsset>("b.scene", *second);
         REQUIRE(a);
         REQUIRE(b);
-        CHECK(assets.WriteAsset<Scene>(*assets.Find(a)) == assets.WriteAsset<Scene>(*first));
+        CHECK(assets.WriteAsset<SceneAsset>(*assets.Find(a)) == assets.WriteAsset<SceneAsset>(*first));
         CHECK(FirstRootId(*assets.Find(a)) != FirstRootId(*assets.Find(b)));
     }
 }
@@ -1093,9 +1093,9 @@ TEST_CASE("Asset types are known by their C++ types and named by their TypeInfo"
     CHECK(TypeOf<Mesh>().Name == "Mesh");
     CHECK(TypeOf<Shader>().Name == "Shader");
     CHECK(TypeOf<Material>().Name == "Material");
-    CHECK(TypeOf<Scene>().Name == "Scene");
+    CHECK(TypeOf<SceneAsset>().Name == "Scene");
 
-    CHECK(&TypeOf<Material>() != &TypeOf<Scene>());
+    CHECK(&TypeOf<Material>() != &TypeOf<SceneAsset>());
     CHECK(types.Find("Material") == &TypeOf<Material>());
     CHECK_FALSE(types.Find("Unknown"));
 }
@@ -1193,8 +1193,8 @@ TEST_CASE("A scene file's references found by path get their guids", "[assets]")
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
-    const SceneID level = assets.Database().Find<Scene>("level.scene");
-    const SceneID crate = assets.Database().Find<Scene>("crate.scene");
+    const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
+    const SceneID crate = assets.Database().Find<SceneAsset>("crate.scene");
     REQUIRE(level);
     REQUIRE(crate);
 
@@ -1642,7 +1642,7 @@ TEST_CASE_METHOD(UsedFiles, "Opening a project imports nothing of what it has", 
     CHECK(assets.ReadChanges<Mesh>().Take().Added.empty());
     CHECK(assets.ReadChanges<Shader>().Take().Added.empty());
     CHECK(assets.ReadChanges<Material>().Take().Added.empty());
-    CHECK(assets.ReadChanges<Scene>().Take().Added.empty());
+    CHECK(assets.ReadChanges<SceneAsset>().Take().Added.empty());
 }
 
 TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing else", "[assets]")
@@ -1651,7 +1651,7 @@ TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing els
     AssetManager& assets = assetsRuntime.Assets();
     const AssetDatabase& database = assets.Database();
 
-    const SceneID level = assets.Load<Scene>("level.scene");
+    const SceneID level = assets.Load<SceneAsset>("level.scene");
     REQUIRE(level);
 
     CHECK(assets.Find(level));
@@ -1659,7 +1659,7 @@ TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing els
     CHECK(assets.Find(database.Find<Material>("used.mat")));
     CHECK(assets.Find(database.Find<Texture>("image.bmp")));
     CHECK(assets.Find(database.Find<Shader>("engine/shaders/S_Lit.hlsl")));
-    CHECK(assets.Find(database.Find<Scene>("inner.scene")));
+    CHECK(assets.Find(database.Find<SceneAsset>("inner.scene")));
 
     CHECK_FALSE(assets.Find(database.Find<Mesh>("unused.obj")));
     CHECK_FALSE(assets.Find(database.Find<Material>("unused.mat")));
@@ -1671,11 +1671,13 @@ TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing els
         const TextureID other = database.Find<Texture>("other.bmp");
         CHECK_FALSE(assets.Find(other));
 
-        Scene& scene = assets.Edit(level);
-        scene.GetEntity(scene.GetRoots()[0]).Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        REQUIRE(assets.Save(level, [&](SceneAsset& scene)
         {
-            renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
-        });
+            scene.Entities.GetEntity(scene.Entities.GetRoots()[0]).Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+            {
+                renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
+            });
+        }));
 
         CHECK(assets.Load(level));
         CHECK(assets.Find(database.Find<Material>("unused.mat")));

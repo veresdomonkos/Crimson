@@ -104,7 +104,7 @@ map_Kd textures/gone.bmp
     {
         std::vector<AssetID> materials;
 
-        for (const auto [handle, component] : assets.Get(scene).View<MeshRendererComponent>().each())
+        for (const auto [handle, component] : assets.Get(scene).Entities.View<MeshRendererComponent>().each())
         {
             for (const MaterialID material : component.MaterialAssets)
                 materials.push_back(material);
@@ -404,7 +404,7 @@ TEST_CASE_METHOD(Fixture, "A reference to a sub-asset stays on it when it is ext
 
     const std::string text = ReadFile(scene);
 
-    const SceneID level = assets.Database().Find<Scene>("level.scene");
+    const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(assets.Load(level));
 
     const AssetID extracted = assets.Extract(plain, "model/plain.mat");
@@ -615,7 +615,7 @@ TEST_CASE_METHOD(Fixture, "Loading a scene that refers to a sub-asset imports it
 
     // Not imported, and loading the scene that uses the material imports the mesh it is a part of
     CHECK_FALSE(assets.Find(textured));
-    REQUIRE(assets.Load(assets.Database().Find<Scene>("level.scene")));
+    REQUIRE(assets.Load(assets.Database().Find<SceneAsset>("level.scene")));
     CHECK(assets.Find(textured));
     CHECK(assets.Find(mesh));
     CHECK(assets.Find(assets.As<Texture>(assets.Database().FindId("model/textures/color.bmp"))));
@@ -634,7 +634,7 @@ TEST_CASE_METHOD(Fixture, "Removing the source removes its sub-assets, and the f
     Temp.Write("level.scene", SceneUsing({ { plain, "plain" } }));
     assets.Refresh();
 
-    const SceneID level = assets.Database().Find<Scene>("level.scene");
+    const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(assets.Load(level));
 
     const AssetID extracted = assets.Extract(plain, "model/plain.mat");
@@ -1031,7 +1031,7 @@ TEST_CASE_METHOD(Fixture, "Extracting rewrites nothing that names the sub-assets
     const fs::path other = Temp.Write("other.scene", text);
     assets.Refresh();
 
-    const SceneID open = assets.Database().Find<Scene>("level.scene");
+    const SceneID open = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(assets.Load(open));
 
     const LogCounter updated(LogLevel::Info, "Updated the references in");
@@ -1069,7 +1069,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output rewrites nothing that
 
     const std::string text = ReadFile(level);
 
-    const SceneID open = assets.Database().Find<Scene>("level.scene");
+    const SceneID open = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(assets.Load(open));
 
     REQUIRE(assets.ChangeImportSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials.Assets["plain"] = own; }));

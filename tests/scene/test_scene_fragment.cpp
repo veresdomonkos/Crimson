@@ -93,15 +93,14 @@ namespace
             return true;
         }
 
-        // A scene file loaded and expanded, as the editor opens one
+        // A scene file loaded and opened into Level, with its instances expanded, as the editor opens one
         Scene& Open(std::string_view path)
         {
-            const SceneID id = Assets.Load<Scene>(path);
+            const SceneID id = Assets.Load<SceneAsset>(path);
             REQUIRE(id);
 
-            Scene& scene = Assets.Edit(id);
-            ExpandSceneInstances(scene, Assets, id);
-            return scene;
+            Level.Open(Assets.Get(id), Assets, id);
+            return Level;
         }
     };
 }
@@ -171,7 +170,7 @@ TEST_CASE_METHOD(Fixture, "Duplicating an instance root gives another instance, 
     REQUIRE(ChildrenOf(root).size() == 2);
 
     const std::vector<Entity> selected{ root };
-    const std::vector<Entity> made = scene_fragments::Duplicate(scene, selected, Assets, Assets.Database().Find<Scene>("level.scene"));
+    const std::vector<Entity> made = scene_fragments::Duplicate(scene, selected, Assets, Assets.Database().Find<SceneAsset>("level.scene"));
 
     REQUIRE(made.size() == 1);
     const Entity copy = made[0];
@@ -309,8 +308,8 @@ TEST_CASE_METHOD(Fixture, "A fragment with an instance of the scene it is pasted
     Temp.Write("uses_host.scene", SceneWith(InstanceOf("Host", "host.scene")));
     Assets.Refresh();
 
-    const SceneID host = Assets.Load<Scene>("host.scene");
-    const SceneID usesHost = Assets.Load<Scene>("uses_host.scene");
+    const SceneID host = Assets.Load<SceneAsset>("host.scene");
+    const SceneID usesHost = Assets.Load<SceneAsset>("uses_host.scene");
     REQUIRE(host);
     REQUIRE(usesHost);
 

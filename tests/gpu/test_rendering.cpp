@@ -380,7 +380,7 @@ TEST_CASE_METHOD(Fixture, "The images a .glb holds are sampled as the colors or 
     // Imported once for the project to know what it made, as a material names an image of a model by the path it is known by
     {
         ProjectAssets imported(Project.Path());
-        REQUIRE(imported.Load(imported.Database().Find<Scene>("model.glb")));
+        REQUIRE(imported.Load(imported.Database().Find<SceneAsset>("model.glb")));
     }
 
     Project.Write("color.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "model.glb#Gray" } })");

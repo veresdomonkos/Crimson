@@ -29,6 +29,7 @@
 #include "support/asset_loading.hpp"
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
+#include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -36,6 +37,7 @@ using namespace crimson::tests::gltf;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
 using crimson::tests::SaveImportSettings;
+using crimson::tests::SaveScene;
 using crimson::tests::TempFolder;
 
 namespace fs = std::filesystem;
@@ -79,13 +81,13 @@ namespace
         }
     }
 
-    const NameComponent& NameOf(const Scene& scene, entt::entity entity) { return scene.Entities().Get<NameComponent>(entity); }
+    const NameComponent& NameOf(const SceneAsset& scene, entt::entity entity) { return scene.Entities.Get<NameComponent>(entity); }
 
     bool Exists(entt::entity entity) { return entity != entt::null; }
 
-    entt::entity Named(const Scene& scene, std::string_view name)
+    entt::entity Named(const SceneAsset& scene, std::string_view name)
     {
-        for (const auto [entity, component] : scene.View<NameComponent>().each())
+        for (const auto [entity, component] : scene.Entities.View<NameComponent>().each())
         {
             if (component.Name == name)
                 return entity;
@@ -95,25 +97,25 @@ namespace
     }
 
     template <typename T>
-    const T& Of(const Scene& scene, std::string_view name)
+    const T& Of(const SceneAsset& scene, std::string_view name)
     {
         const entt::entity entity = Named(scene, name);
         REQUIRE(Exists(entity));
-        return scene.Entities().Get<T>(entity);
+        return scene.Entities.Get<T>(entity);
     }
 
     // The id of every entity, by name
-    std::map<std::string, EntityID> IdsOf(const Scene& scene)
+    std::map<std::string, EntityID> IdsOf(const SceneAsset& scene)
     {
         std::map<std::string, EntityID> ids;
 
-        for (const auto [entity, component, identity] : scene.View<NameComponent, IdComponent>().each())
+        for (const auto [entity, component, identity] : scene.Entities.View<NameComponent, IdComponent>().each())
             ids[component.Name] = identity.Id;
 
         return ids;
     }
 
-    size_t EntitiesIn(const Scene& scene) { return std::ranges::distance(scene.View<IdComponent>()); }
+    size_t EntitiesIn(const SceneAsset& scene) { return std::ranges::distance(scene.Entities.View<IdComponent>()); }
 
     // What a model's import made, for a test that doesn't care how it is found
     struct Project
@@ -122,14 +124,14 @@ namespace
         AssetManager& Assets = Runtime.Assets();
         SceneID Source;
 
-        explicit Project(const fs::path& root, std::string_view path = "model.glb") : Runtime(GetEngineResources(), root), Source(Assets.Database().Find<Scene>(path)) {}
+        explicit Project(const fs::path& root, std::string_view path = "model.glb") : Runtime(GetEngineResources(), root), Source(Assets.Database().Find<SceneAsset>(path)) {}
 
-        [[nodiscard]] const Scene& Imported() const
+        [[nodiscard]] const SceneAsset& Imported() const
         {
             REQUIRE(Source);
             REQUIRE(Assets.Load(Source));
 
-            const Scene* scene = Assets.Find(Source);
+            const SceneAsset* scene = Assets.Find(Source);
             REQUIRE(scene);
             return *scene;
         }
@@ -174,23 +176,23 @@ TEST_CASE("A .glb imports as a scene of its nodes, with a sub-asset for each mes
     temp.Write("model.glb", Glb(model));
 
     Project project(temp.Path());
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     CHECK(project.Assets.Database().GetInfo(project.Source)->Importer == &TypeOf<GltfImporter>());
 
     SECTION("The nodes are entities with their local transforms")
     {
         REQUIRE(EntitiesIn(scene) == 2);
-        REQUIRE(scene.GetRoots().size() == 1);
-        CHECK(NameOf(scene, scene.GetRoots()[0]).Name == "Root");
+        REQUIRE(scene.Entities.GetRoots().size() == 1);
+        CHECK(NameOf(scene, scene.Entities.GetRoots()[0]).Name == "Root");
 
         const entt::entity child = Named(scene, "Child");
         REQUIRE(Exists(child));
-        CHECK(scene.Entities().Get<RelationshipComponent>(child).Parent == scene.GetRoots()[0]);
+        CHECK(scene.Entities.Get<RelationshipComponent>(child).Parent == scene.Entities.GetRoots()[0]);
 
         CHECK(Of<TransformComponent>(scene, "Root").Position == glm::vec3(1.0f, 2.0f, 3.0f));
         CHECK(Of<TransformComponent>(scene, "Child").Position == glm::vec3(0.0f, 5.0f, 0.0f));
-        CHECK_FALSE(scene.Entities().Has<MeshRendererComponent>(scene.GetRoots()[0]));
+        CHECK_FALSE(scene.Entities.Has<MeshRendererComponent>(scene.Entities.GetRoots()[0]));
     }
 
     SECTION("The sub-assets are the meshes, then the materials, then the textures")
@@ -238,7 +240,7 @@ TEST_CASE("A mesh that two nodes use is one mesh, in its own space", "[gltf]")
     temp.Write("model.glb", Glb(model));
 
     Project project(temp.Path());
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     REQUIRE(project.Assets.Database().SubAssetsOf(project.Source).size() == 1);
 
@@ -261,7 +263,7 @@ TEST_CASE("A mesh's material slots are the materials its primitives use, in the 
     temp.Write("model.glb", Glb(model));
 
     Project project(temp.Path());
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     const Mesh& mesh = project.Assets.Get(project.Output<Mesh>("tri"));
     CHECK(mesh.MaterialSlots == std::vector<std::string>{ "B", "A", "default" });
@@ -322,7 +324,7 @@ TEST_CASE("The entities of an imported scene keep their ids through every import
         temp.Write("model.glb", Glb(model));
 
         Project project(temp.Path());
-        const Scene& scene = project.Imported();
+        const SceneAsset& scene = project.Imported();
         CHECK(IdsOf(scene) == before);
     }
 
@@ -347,10 +349,10 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
     temp.Write("model.glb", Glb(model));
 
     Project project(temp.Path());
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     std::vector<EntityID> ids;
-    for (const auto [entity, identity] : scene.View<IdComponent>().each())
+    for (const auto [entity, identity] : scene.Entities.View<IdComponent>().each())
         ids.push_back(identity.Id);
 
     REQUIRE(ids.size() == 7);
@@ -365,7 +367,7 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
     SECTION("Same-named siblings keep theirs in the order of the file")
     {
         std::vector<EntityID> doors;
-        for (const auto [entity, component, identity] : scene.View<NameComponent, IdComponent>().each())
+        for (const auto [entity, component, identity] : scene.Entities.View<NameComponent, IdComponent>().each())
         {
             if (component.Name == "Door")
                 doors.push_back(identity.Id);
@@ -374,7 +376,7 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
         // Another import has the same ones in the same places
         Project again(temp.Path());
         std::vector<EntityID> doorsAgain;
-        for (const auto [entity, component, identity] : again.Imported().View<NameComponent, IdComponent>().each())
+        for (const auto [entity, component, identity] : again.Imported().Entities.View<NameComponent, IdComponent>().each())
         {
             if (component.Name == "Door")
                 doorsAgain.push_back(identity.Id);
@@ -393,7 +395,7 @@ TEST_CASE("A mirrored node keeps its mirror in its scale, and its mesh is as it 
     temp.Write("model.glb", Glb(model));
 
     Project project(temp.Path());
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     CHECK(Of<TransformComponent>(scene, "Mirror").Scale.x == Catch::Approx(-1.0f));
     CHECK(Of<TransformComponent>(scene, "Mirror").Scale.y == Catch::Approx(1.0f));
@@ -420,15 +422,15 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
     ProjectRuntime runtime(GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
-    const SceneID level = assets.Load<Scene>("level.scene");
+    const SceneID level = assets.Load<SceneAsset>("level.scene");
     REQUIRE(level);
 
-    Scene& scene = assets.Edit(level);
-    ExpandSceneInstances(scene, assets, level);
+    Scene scene;
+    scene.Open(assets.Get(level), assets, level);
 
     REQUIRE(scene.GetRoots().size() == 1);
     const Entity here = scene.GetEntity(scene.GetRoots()[0]);
-    CHECK(here.Get<SceneInstanceComponent>().Scene == assets.Database().Find<Scene>("model.glb"));
+    CHECK(here.Get<SceneInstanceComponent>().Scene == assets.Database().Find<SceneAsset>("model.glb"));
 
     SECTION("Its entities are the model's, with the model's ids, and can't be changed")
     {
@@ -451,7 +453,7 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
 
     SECTION("It is saved as the reference, without the entities")
     {
-        REQUIRE(assets.Save(level));
+        REQUIRE(SaveScene(assets, level, scene));
 
         const nlohmann::json saved = nlohmann::json::parse(ReadFile(temp.Path() / "level.scene"));
         REQUIRE(saved["entities"].size() == 1);
@@ -520,7 +522,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
-        const Scene& renamed = *project.Assets.Find(project.Source);
+        const SceneAsset& renamed = *project.Assets.Find(project.Source);
 
         CHECK(Of<MeshRendererComponent>(renamed, "Child").MaterialAssets == std::vector{ own });
         CHECK(project.Assets.Find(own));
@@ -537,7 +539,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
-        const Scene& renamed = *project.Assets.Find(project.Source);
+        const SceneAsset& renamed = *project.Assets.Find(project.Source);
 
         CHECK(Of<MeshRendererComponent>(renamed, "Child").MaterialAssets == std::vector{ MaterialID{} });
         CHECK_FALSE(project.Output<Material>("Paint"));
@@ -575,7 +577,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
-        const Scene& renamed = *project.Assets.Find(project.Source);
+        const SceneAsset& renamed = *project.Assets.Find(project.Source);
 
         CHECK(Of<MeshRendererComponent>(renamed, "Child").MeshAsset == ownMesh);
         CHECK(project.Assets.Find(ownMesh));
@@ -588,7 +590,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
-        const Scene& renamed = *project.Assets.Find(project.Source);
+        const SceneAsset& renamed = *project.Assets.Find(project.Source);
 
         CHECK_FALSE(Of<MeshRendererComponent>(renamed, "Child").MeshAsset);
         CHECK(project.Assets.Database().SubAssetsOf(project.Source).size() == 3);
@@ -781,7 +783,7 @@ TEST_CASE("Every output of a model has a name of its own", "[gltf]")
     temp.Write("model.glb", Glb(model));
 
     Project project(temp.Path());
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     CHECK(SubPaths(project) == std::vector<std::string>{ "model.glb#A", "model.glb#A (2)", "model.glb#A (3)", "model.glb#material2", "model.glb#default (2)", "model.glb#A (4)" });
 
@@ -825,7 +827,7 @@ TEST_CASE_METHOD(ExternalFiles, "A .gltf with its data and images in files of th
     const LogCounter warnings(LogLevel::Warn, "[GltfImporter] 'model.gltf'");
     const LogCounter srgb(LogLevel::Warn, "sRGB");
 
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     CHECK(SubPaths(project) == std::vector<std::string>{ "model.gltf#tri", "model.gltf#Paint" });
 
@@ -872,7 +874,7 @@ TEST_CASE("A .gltf with its data in the file", "[gltf]")
     temp.Write("model.gltf", Gltf(RootAndChild()));
 
     Project project(temp.Path(), "model.gltf");
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     CHECK(EntitiesIn(scene) == 2);
     CHECK(project.Assets.Get(project.Output<Mesh>("tri")).Indices.size() == 3);
@@ -909,7 +911,7 @@ TEST_CASE_METHOD(CachedFixture, "A model's geometry and images are kept, and a r
     ProjectRuntime runtime(GetEngineResources(), Root, Cache);
     AssetManager& assets = runtime.Assets();
 
-    const SceneID model = assets.Database().Find<Scene>("model.glb");
+    const SceneID model = assets.Database().Find<SceneAsset>("model.glb");
     REQUIRE(assets.Load(model));
 
     CHECK(Entries("gltf") == 1);
@@ -1021,13 +1023,13 @@ TEST_CASE("A mesh with nothing to draw is left out, and so are the renderers tha
     const LogCounter leftOut(LogLevel::Warn, "has no triangles, so it is left out");
 
     Project project(temp.Path());
-    const Scene& scene = project.Imported();
+    const SceneAsset& scene = project.Imported();
 
     CHECK(primitive.Count() >= 1);
     CHECK(leftOut.Count() >= 1);
     CHECK(project.Assets.Database().SubAssetsOf(project.Source).empty());
     CHECK(EntitiesIn(scene) == 2);
-    CHECK_FALSE(scene.Entities().Has<MeshRendererComponent>(Named(scene, "Child")));
+    CHECK_FALSE(scene.Entities.Has<MeshRendererComponent>(Named(scene, "Child")));
 }
 
 TEST_CASE("A model with no nodes is an empty scene", "[gltf]")

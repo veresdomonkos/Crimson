@@ -24,9 +24,10 @@ namespace crimson::editor
     // The open project's document: its assets and their edits, the scene and its edits, undo, what is selected, and what
     // to do about the scene file and its recovery copy. It has no window, renderer or UI, which draw it and ask it what to do.
     //
-    // The open scene is the asset manager's, changed in place. What is unsaved the history says: it knows which assets each
-    // step changed and where each was saved, so an asset is unsaved only if a step between the two did change it. The
-    // manager's own mark, which code without an editor uses, is cleared whenever the history says an asset is saved.
+    // The open scene is a live copy of its scene asset, which only saving changes. What is unsaved the history says: it
+    // knows which documents each step changed and where each was saved, so one is unsaved only if a step between the two did
+    // change it. The manager's own mark of an asset, which code without an editor uses, is cleared whenever the history says
+    // the asset is saved.
     class ProjectSession
     {
     public:
@@ -49,10 +50,9 @@ namespace crimson::editor
         [[nodiscard]] const TypeRegistry& GetTypes() const { return m_runtime.Types(); }
         [[nodiscard]] AssetEdits& GetAssetEdits() { return m_assetEdits; }
 
-        // The open scene, or an empty one if there is none. The scene is an asset of the manager and so is where it is,
-        // but another one is shown when a scene is opened.
-        [[nodiscard]] Scene& GetScene() { return *m_scene; }
-        [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene->GetSettings(); }
+        // The open scene, or an empty one if there is none. It is always the same object, which another scene is opened into.
+        [[nodiscard]] Scene& GetScene() { return m_scene; }
+        [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene.GetSettings(); }
 
         // The scene tells it of every write, so undo of the scene needs nothing more than writing to the scene. The
         // selection is what the session tells it.
@@ -68,7 +68,7 @@ namespace crimson::editor
         // The file of the scene. Invalid if the scene couldn't be loaded, and then there is nothing to save to.
         [[nodiscard]] SceneID GetSceneAsset() const { return m_sceneAsset; }
 
-        // Whether the scene was changed since it was saved, as the manager's mark says
+        // Whether the scene was changed since it was saved, as the history says
         [[nodiscard]] bool IsSceneChanged() const { return m_sceneAsset && m_history.IsUnsaved(m_sceneAsset); }
 
         // Whether the asset was changed since it was saved, as the history says
@@ -137,10 +137,16 @@ namespace crimson::editor
         void LoadScene(SceneID id);
         void DoRestoreRecovery();
 
-        // What opening a scene and putting another content in the open one both need once it is in the asset: its
-        // instances are expanded, the edits and the history start over, and what it refers to is counted and loaded.
-        // matchesFile says whether it is as its file is, which a restored copy isn't.
-        void ShowScene(Scene& scene, SceneID id, bool matchesFile);
+        // What opening a scene and putting another content in the open one both need: what it refers to is loaded and
+        // counted, it is opened with its instances expanded, and the edits and the history start over. matchesFile says
+        // whether the content is as the file is, which a restored copy isn't.
+        void ShowScene(const SceneAsset& content, SceneID id, bool matchesFile);
+
+        // Opens the scene again from its asset, which loses what was changed in it, and is its new saved state
+        void ReloadScene();
+
+        // Loads what the entities refer to, for those that were changed to refer to more than what was loaded for them
+        void LoadReferences(const SceneEntities& entities);
 
         // Reads the settings from the project file, and writes them back if what they point to changed
         void ReadProjectSettings();
@@ -172,9 +178,9 @@ namespace crimson::editor
         ProjectRuntime m_runtime;
         AssetEdits m_assetEdits;
 
-        // What is shown while no scene is open, and the open scene, which the manager has
-        Scene m_emptyScene;
-        Scene* m_scene = &m_emptyScene;
+        // The open scene, which is empty while there is none. Before its edits, which are told of its writes and let go of
+        // it when they are destroyed.
+        Scene m_scene;
         SceneEdits m_sceneEdits;
 
         // After everything it takes changes from, as it and its changes refer to them

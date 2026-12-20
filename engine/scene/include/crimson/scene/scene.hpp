@@ -10,6 +10,7 @@
 #include <entt/entity/registry.hpp>
 #include <glm/glm.hpp>
 
+#include "crimson/assets/asset_id.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/renderer/mesh.hpp"
 #include "crimson/scene/entity_id.hpp"
@@ -23,6 +24,10 @@ namespace crimson
     class Entity;
     class SceneObserver;
     class TypeRegistry;
+    struct SceneAsset;
+
+    // A scene's id, as scenes contain scene instances
+    using SceneID = TypedAssetID<SceneAsset>;
 
     // Post-processing of what the scene's cameras see
     struct PostProcessSettings
@@ -43,19 +48,21 @@ namespace crimson
         bool operator==(const SceneSettings&) const = default;
     };
 
-    namespace scene_files
-    {
-        // The newest file version this reads
-        inline constexpr int32_t kVersion = 1;
-    }
-
-    // What a .scene file says, and the asset a scene is: its settings and its entities, with their hierarchy and components.
-    // It has no GPU resources, systems or physics, which are for whatever runs it. It can't be copied, and entities point
-    // to it, so it stays where it is while any is in use.
+    // A scene that is open: its settings and entities, with the content of its instances expanded under them. It is made
+    // from a SceneAsset, which is what the scene's file holds (Open), and is written back to one (WriteTo). It has no GPU
+    // resources, systems or physics, which are for whatever runs it. It can't be copied, and entities point to it, so it
+    // stays where it is while any is in use.
     class Scene
     {
     public:
-        int32_t Version = scene_files::kVersion; // of the file it was read from
+        // Becomes a copy of the asset, with what its instances hold expanded under them, and what it had is gone. This is
+        // how the engine puts content in a scene, so no observer is told of any of it. The asset is only read. The scenes
+        // its instances use have to be loaded (ExpandSceneInstances), and owner is the asset's own id.
+        void Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner);
+
+        // Makes the asset what the scene is: its settings, and the entities it has itself, which leaves out what its
+        // instances brought. What else the asset has, its version, stays.
+        void WriteTo(SceneAsset& asset, const TypeRegistry& types) const;
 
         Entity CreateEntity(std::string name, Entity parent);
         Entity CreateEntity(std::string name);
@@ -125,21 +132,10 @@ namespace crimson
         [[nodiscard]] SceneEntities& Entities() { return m_entities; }
         [[nodiscard]] const SceneEntities& Entities() const { return m_entities; }
     private:
-        friend struct TypeDescription<Scene>;
-
         void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
         void NotifySettingsWrite();
     private:
         SceneSettings m_settings;
         SceneEntities m_entities;
-    };
-
-    template <>
-    struct TypeDescription<Scene>
-    {
-        static constexpr std::string_view kId = "Scene";
-        static constexpr std::string_view kName = "Scene";
-
-        static void Describe(TypeBuilder<Scene>& type);
     };
 }

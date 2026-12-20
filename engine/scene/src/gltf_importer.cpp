@@ -493,9 +493,9 @@ namespace crimson
             {
             }
 
-            Scene Build()
+            SceneAsset Build()
             {
-                Scene scene;
+                SceneAsset scene;
                 m_scene = &scene;
 
                 // The model's default scene, else its first, else all there is
@@ -544,7 +544,7 @@ namespace crimson
 
                     // The id is the same for the same path, whatever order the file lists its nodes in
                     const EntityID id{ AssetID::FromName(m_source, "node:" + path) };
-                    const Entity entity = m_scene->Entities().Create(name, id, parent);
+                    const Entity entity = m_scene->Entities.Create(name, id, parent);
 
                     glm::mat4 local;
                     cgltf_node_transform_local(node, glm::value_ptr(local));
@@ -579,7 +579,7 @@ namespace crimson
             const std::vector<std::string>& m_meshNames;
             const std::vector<MeshInfo>& m_meshes;
             std::vector<bool> m_visited;
-            Scene* m_scene = nullptr;
+            SceneAsset* m_scene = nullptr;
         };
     }
 
@@ -797,7 +797,7 @@ namespace crimson
     void TypeDescription<GltfImporter>::Describe(TypeBuilder<GltfImporter>& type)
     {
         type.Facet<ImporterBuilder<GltfImporter>>(std::vector<std::string>{ ".gltf", ".glb" })
-            .Produces<Scene>()
+            .Produces<SceneAsset>()
             .SubAssets<Mesh>("meshes", "Meshes", &GltfImporter::Meshes)
             .SubAssets<Material>("materials", "Materials", &GltfImporter::Materials)
             .SubAssets<Texture>("textures", "Textures", &GltfImporter::Textures);

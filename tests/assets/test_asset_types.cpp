@@ -331,17 +331,17 @@ TEST_CASE("Only what says what a new file starts as can be made new", "[asset ty
     ProjectRuntime runtime(GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
-    CHECK(assets.CreatableTypes() == std::vector{ &TypeOf<Shader>(), &TypeOf<Material>(), &TypeOf<Scene>() });
+    CHECK(assets.CreatableTypes() == std::vector{ &TypeOf<Shader>(), &TypeOf<Material>(), &TypeOf<SceneAsset>() });
 
     const AssetID material = assets.CreateNew(TypeOf<Material>(), "new.mat");
-    const AssetID scene = assets.CreateNew(TypeOf<Scene>(), "new.scene");
+    const AssetID scene = assets.CreateNew(TypeOf<SceneAsset>(), "new.scene");
     const AssetID shader = assets.CreateNew(TypeOf<Shader>(), "new.hlsl");
 
     REQUIRE(material);
     REQUIRE(scene);
     REQUIRE(shader);
     CHECK(assets.TryAs<Material>(material));
-    CHECK(assets.TryAs<Scene>(scene));
+    CHECK(assets.TryAs<SceneAsset>(scene));
     CHECK(assets.TryAs<Shader>(shader));
     CHECK(fs::exists(temp.Path() / "new.hlsl"));
 

@@ -22,7 +22,7 @@ namespace crimson::editor
         class ScenePlugin final : public TypePlugin
         {
         public:
-            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Scene>(); }
+            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<SceneAsset>(); }
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<SceneAddon>(); }
 
             bool HasOpen() const override { return true; }
@@ -33,7 +33,7 @@ namespace crimson::editor
 
             void Open(const AssetInfo& asset, EditorContext& editor) const override
             {
-                editor.Session.OpenScene(editor.Session.GetAssets().Database().As<Scene>(asset.Id));
+                editor.Session.OpenScene(editor.Session.GetAssets().Database().As<SceneAsset>(asset.Id));
             }
 
             bool DropsInViewport() const override { return true; }
@@ -42,7 +42,7 @@ namespace crimson::editor
             void DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const override
             {
                 AssetManager& assets = editor.Session.GetAssets();
-                const SceneID scene = assets.Database().As<Scene>(asset.Id);
+                const SceneID scene = assets.Database().As<SceneAsset>(asset.Id);
 
                 // What it shows is the scene's own entities, so it has to be imported to copy them
                 assets.Load(scene);

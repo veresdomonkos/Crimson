@@ -944,7 +944,7 @@ TEST_CASE("Reads, what the engine works out, and a scene with no observer tell n
     ProjectRuntime runtime(GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
-    const SceneID crate = assets.Load<Scene>("crate.scene");
+    const SceneID crate = assets.Load<SceneAsset>("crate.scene");
     REQUIRE(crate);
 
     Scene scene;

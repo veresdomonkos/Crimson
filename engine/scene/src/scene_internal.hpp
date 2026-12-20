@@ -23,6 +23,7 @@ namespace crimson
         // The writes of SceneEntities that don't tell the observer, for what the engine derives, like what an instance made
         static Entity Create(SceneEntities& entities, EntityID id, Entity parent) { return entities.DoCreate(id, parent); }
         static void Destroy(SceneEntities& entities, Entity entity) { entities.DoDestroy(entity); }
+        static void Clear(SceneEntities& entities) { entities.DoClear(); }
 
         static void CopyComponent(SceneEntities& entities, const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target)
         {

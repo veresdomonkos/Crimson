@@ -75,14 +75,14 @@ TEST_CASE("The preview of an image a model holds is made from what was imported,
     // Imported once, for the next run to know what it made, as it knows the images of a model it hasn't loaded yet
     {
         ProjectRuntime first(GetEngineResources(), temp.Path());
-        REQUIRE(first.Assets().Load(first.Assets().Database().Find<Scene>("model.glb")));
+        REQUIRE(first.Assets().Load(first.Assets().Database().Find<SceneAsset>("model.glb")));
     }
 
     FakeGpuResourceManager gpu;
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    const SceneID scene = assets.Database().Find<Scene>("model.glb");
+    const SceneID scene = assets.Database().Find<SceneAsset>("model.glb");
     const TextureID albedo = assets.Database().As<Texture>(assets.Database().Output(scene, "Albedo"));
     REQUIRE(albedo);
     REQUIRE(assets.Database().GetInfo(albedo)->IsSubAsset());

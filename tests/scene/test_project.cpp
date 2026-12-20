@@ -352,7 +352,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    const SceneID level = assets.Database().Find<Scene>("scenes/level.scene");
+    const SceneID level = assets.Database().Find<SceneAsset>("scenes/level.scene");
     REQUIRE(level);
 
     const auto section = [](const AssetID id, std::string_view path)
@@ -424,7 +424,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         CHECK(settings.MainScene != level);
         CHECK(assets.Database().IsMissing(settings.MainScene));
         REQUIRE(assets.Database().GetMissing(settings.MainScene));
-        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == &TypeOf<Scene>());
+        CHECK(assets.Database().GetMissing(settings.MainScene)->Type == &TypeOf<SceneAsset>());
         CHECK(warnings.Count() == 1);
 
         // Said once, not each time the assets change

@@ -233,7 +233,7 @@ namespace crimson
             }
 
             if (const auto instance = node.find("instance"); instance != node.end())
-                visited = visit(*instance, TypeOf<Scene>(), std::string_view()) || visited;
+                visited = visit(*instance, TypeOf<SceneAsset>(), std::string_view()) || visited;
 
             if (const auto children = node.find("children"); children != node.end())
                 visited = FieldTraits<SceneEntities>::WalkReferences(*children, context, visit, std::string_view()) || visited;

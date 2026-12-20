@@ -25,6 +25,7 @@
 #include "scene_internal.hpp"
 #include "support/asset_loading.hpp"
 #include "support/runtime_components.hpp"
+#include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -32,6 +33,7 @@ using crimson::editor::EditHistory;
 using crimson::editor::SceneEdits;
 using crimson::tests::LoadAll;
 using crimson::tests::TempFolder;
+using crimson::tests::WrittenScene;
 
 namespace
 {
@@ -64,7 +66,7 @@ namespace
         }
 
         // What the scene would save as
-        std::string Capture() { return Assets.WriteAsset<Scene>(World); }
+        std::string Capture() { return WrittenScene(Assets, World); }
 
         Entity Child(Entity parent, size_t index) { return World.GetEntity(parent.Get<RelationshipComponent>().Children.at(index)); }
 
@@ -585,7 +587,7 @@ TEST_CASE_METHOD(Fixture, "Where an entity is among its siblings is undone", "[s
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<Scene>("crate.scene"), World, {}, Assets.Types(), Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets.Types(), Assets, {});
     REQUIRE(instance);
     Settle();
 
@@ -603,7 +605,7 @@ TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entiti
 
 TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an undo shows of it comes from the expansion", "[scene edits]")
 {
-    const SceneID crate = Assets.Database().Find<Scene>("crate.scene");
+    const SceneID crate = Assets.Database().Find<SceneAsset>("crate.scene");
     const Entity instance = CreateSceneInstance(crate, World, {}, Assets.Types(), Assets, {});
     REQUIRE(instance);
     Settle();
@@ -811,47 +813,47 @@ TEST_CASE_METHOD(Fixture, "A deleted main camera comes back as the main camera",
     CHECK(restored.Has<CameraComponent>());
 }
 
-TEST_CASE_METHOD(Fixture, "A step marks the scene as edited, and so does undoing and redoing it", "[scene edits]")
+TEST_CASE_METHOD(Fixture, "A step is a change of the scene's document, which is unsaved until undo goes back to where it was saved", "[scene edits]")
 {
-    const std::optional<Scene> fresh = scene_files::New(Assets);
+    const std::optional<SceneAsset> fresh = scene_files::New(Assets);
     REQUIRE(fresh);
 
-    const SceneID id = Assets.Create<Scene>("level.scene", *fresh);
+    const SceneID id = Assets.Create<SceneAsset>("level.scene", *fresh);
     REQUIRE(id);
 
-    Scene& scene = Assets.Edit(id);
-    Assets.MarkSaved(id);
-    Edits.SetScene(scene, id);
+    World.Open(Assets.Get(id), Assets, id);
+    Edits.SetScene(World, id);
+    History.MarkSaved(id);
 
-    const Entity lamp = scene.GetEntity(scene.GetRoots()[0]);
+    const Entity lamp = World.GetEntity(World.GetRoots()[0]);
 
     SECTION("Nothing changed leaves it as it is")
     {
         lamp.Patch<TransformComponent>([](TransformComponent&) {});
         CHECK_FALSE(History.Commit());
-        CHECK_FALSE(Assets.IsUnsaved(id));
+        CHECK_FALSE(History.IsUnsaved(id));
     }
 
-    SECTION("A change marks it")
+    SECTION("A change makes it unsaved, and undo and redo follow where it was saved")
     {
         lamp.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(4.0f, 0.0f, 0.0f); });
         REQUIRE(History.Commit());
-        CHECK(Assets.IsUnsaved(id));
+        CHECK(History.IsUnsaved(id));
 
-        // Whether it is as saved again is for whoever knows where it was saved
-        Assets.MarkSaved(id);
         REQUIRE(History.Undo());
-        CHECK(Assets.IsUnsaved(id));
+        CHECK_FALSE(History.IsUnsaved(id));
 
-        Assets.MarkSaved(id);
         REQUIRE(History.Redo());
-        CHECK(Assets.IsUnsaved(id));
+        CHECK(History.IsUnsaved(id));
     }
 
-    SECTION("A change to the settings marks it too")
+    SECTION("A change to the settings does too")
     {
-        scene.PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 7.0f; });
+        World.PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 7.0f; });
         REQUIRE(History.Commit());
-        CHECK(Assets.IsUnsaved(id));
+        CHECK(History.IsUnsaved(id));
     }
+
+    // What the scene is open from is as its file says until it is saved
+    CHECK_FALSE(Assets.IsUnsaved(id));
 }

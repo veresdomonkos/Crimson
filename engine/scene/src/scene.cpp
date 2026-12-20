@@ -10,7 +10,10 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "crimson/assets/asset_manager.hpp"
+#include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity.hpp"
+#include "crimson/scene/scene_asset.hpp"
+#include "crimson/scene/scene_instances.hpp"
 #include "crimson/scene/scene_observer.hpp"
 #include "scene_internal.hpp"
 
@@ -49,6 +52,28 @@ namespace crimson
         constexpr float kSameRotation = 0.9999999f;
         if (std::abs(glm::dot(current, rotation)) < kSameRotation)
             RotationDegrees = glm::degrees(glm::eulerAngles(rotation));
+    }
+
+    void Scene::Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner)
+    {
+        // The content comes from the asset and is not an edit, so the observer is told of none of it
+        SceneInternal::Clear(m_entities);
+        m_settings = asset.Settings;
+
+        for (const entt::entity root : asset.Entities.GetRoots())
+            SceneInternal::CopyEntityDerived(asset.Entities, root, m_entities, Entity{}, assets.Types(), true);
+
+        ExpandSceneInstances(*this, assets, owner);
+    }
+
+    void Scene::WriteTo(SceneAsset& asset, const TypeRegistry& types) const
+    {
+        asset.Settings = m_settings;
+        asset.Entities.Clear();
+
+        // What an instance brought is its scene's to say, so a copy leaves it out
+        for (const entt::entity root : m_entities.GetRoots())
+            CopyEntity(m_entities, root, asset.Entities, Entity{}, types, true);
     }
 
     void Scene::NotifySettingsWrite()

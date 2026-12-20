@@ -303,7 +303,7 @@ TEST_CASE("What can be made, copied and compared whole has value hooks, and what
     // Material is edited as a whole, a scene can't be copied
     CHECK(TypeOf<Material>().Value);
     CHECK(TypeOf<TextureImporter>().Value);
-    CHECK_FALSE(TypeOf<Scene>().Value);
+    CHECK_FALSE(TypeOf<SceneAsset>().Value);
     CHECK_FALSE(TypeOf<Opaque>().Value);
 
     // And so is a type that has no operator== of its own
