@@ -481,6 +481,22 @@ TEST_CASE("A meta's settings are read as their importer's type once every file i
     CHECK_FALSE(database.Replacement(mesh->Id, "other"));
 }
 
+TEST_CASE("A setting that the importer doesn't have is warned about with the name of the meta", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("models/a.obj", "o\n");
+    temp.Write("models/a.obj.meta", R"({ "guid": "00000000-0000-0000-0000-0000000000a1", "type": "Mesh", "importerVersion": 1, "settings": { "flipV": false, "flipU": true } })");
+
+    AssetDatabase database(Types(), temp.Path());
+
+    const LogCounter unknown(LogLevel::Warn, "isn't known, and is lost when the file is saved");
+    const LogCounter named(LogLevel::Warn, "'models/a.obj.meta': 'flipU' isn't known");
+    database.Scan();
+
+    CHECK(named.Count() == 1);
+    CHECK(unknown.Count() == 1);
+}
+
 TEST_CASE("Settings that can't be read are left empty, and the meta keeps what it says", "[assets]")
 {
     const TempFolder temp;

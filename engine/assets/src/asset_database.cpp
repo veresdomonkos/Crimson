@@ -426,8 +426,9 @@ namespace crimson
 
             AnyValue settings = AnyValue::New(*importer);
 
+            const std::string name = meta::PathFor(info.Path).generic_string();
             bool read = false;
-            settings.Patch([&](MutAnyPtr target) { read = documents::Read(file, target, *this, info.Path); });
+            settings.Patch([&](MutAnyPtr target) { read = documents::Read(file, target, *this, name); });
 
             // Left empty for an import to fail on, as it can't go on with settings it can't read
             if (read)
