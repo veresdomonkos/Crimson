@@ -415,9 +415,10 @@ namespace crimson
 
             AssetInfo& info = found->second.Info;
             nlohmann::ordered_json file(written);
+            const std::string name = meta::PathFor(info.Path).generic_string();
 
             // What it lacks to stay the same across imports is written into it
-            if (asset_references::FillMissing(*importer, file, *this, info.Path))
+            if (asset_references::FillMissing(*importer, file, *this, name))
             {
                 written = nlohmann::json(file);
                 WriteMeta(info, written);
@@ -425,8 +426,6 @@ namespace crimson
             }
 
             AnyValue settings = AnyValue::New(*importer);
-
-            const std::string name = meta::PathFor(info.Path).generic_string();
             bool read = false;
             settings.Patch([&](MutAnyPtr target) { read = documents::Read(file, target, *this, name); });
 

@@ -497,6 +497,21 @@ TEST_CASE("A setting that the importer doesn't have is warned about with the nam
     CHECK(unknown.Count() == 1);
 }
 
+TEST_CASE("A guid in a meta's settings that is written from its path is warned about with the name of the meta", "[assets]")
+{
+    const TempFolder temp;
+    temp.Write("models/a.obj", "o\n");
+    temp.Write("models/a.obj.meta", R"({ "guid": "00000000-0000-0000-0000-0000000000a1", "type": "Mesh", "importerVersion": 1, "settings": { "materials": { "plain": { "guid": "00000000-0000-0000-0000-0000000000b2", "path": "z.mat" } } } })");
+    temp.Write("z.mat", kMaterial);
+
+    AssetDatabase database(Types(), temp.Path());
+
+    const LogCounter named(LogLevel::Warn, "models/a.obj.meta plain: stale guid, written from path 'z.mat'");
+    database.Scan();
+
+    CHECK(named.Count() == 1);
+}
+
 TEST_CASE("Settings that can't be read are left empty, and the meta keeps what it says", "[assets]")
 {
     const TempFolder temp;
