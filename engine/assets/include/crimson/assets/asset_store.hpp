@@ -246,12 +246,12 @@ namespace crimson
         // and is back is changed, and one added and then removed is only removed.
         [[nodiscard]] AssetChanges<T> Take()
         {
-            std::unordered_set<AssetID> added;
+            // Empty after the first Take
+            const std::vector<AssetID> existing = std::exchange(m_existing, {});
+
+            std::unordered_set<AssetID> added(existing.begin(), existing.end());
             std::unordered_set<AssetID> changed;
             std::unordered_set<AssetID> removed;
-
-            // Empty after the first Take
-            added.insert_range(std::exchange(m_existing, {}));
 
             for (const AssetChangeEntry& change : m_log->Advance(*m_cursor))
             {
