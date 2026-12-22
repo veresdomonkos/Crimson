@@ -1080,7 +1080,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     Touch(helper);
 
     const ImportCacheStats beforeChange = ImportCache::Stats();
-    CHECK_FALSE(assets.ReimportChanged().empty());
+    CHECK_FALSE(assets.ReimportChanged().Imported.empty());
     CHECK(ImportCache::Stats().Stores - beforeChange.Stores == 1);
 }
 
@@ -1263,14 +1263,14 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     std::ignore = meshChanges.Take();
     AssetChangeReader<Texture> textureChanges = assets.ReadChanges<Texture>();
     std::ignore = textureChanges.Take();
-    CHECK(assets.ReimportChanged().empty());
+    CHECK(assets.ReimportChanged().Imported.empty());
 
     SECTION("An included file imports the shader again")
     {
         temp.Write("helper.hlsli", "#define HELPER_VALUE 2.0\n");
         Touch(includeFile);
 
-        const std::vector<AssetID> reimported = assets.ReimportChanged();
+        const std::vector<AssetID> reimported = assets.ReimportChanged().Imported;
         CHECK(reimported == std::vector<AssetID>{ shader });
         CHECK(Contains(shaderChanges.Take().Changed, shader));
     }
@@ -1291,7 +1291,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
         temp.Write("later.hlsli", "#define LATER_VALUE 1.0\n");
 
-        CHECK(Contains(assets.ReimportChanged(), AssetID(broken)));
+        CHECK(Contains(assets.ReimportChanged().Imported, AssetID(broken)));
         CHECK(assets.Find(broken));
     }
 
@@ -1304,7 +1304,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         temp.Write("slots.obj", "mtllib slots.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nusemtl Wood\nf 1 2 3\nusemtl Paint\nf 1 3 2\n");
         Touch(temp.Path() / "slots.obj");
 
-        REQUIRE(Contains(assets.ReimportChanged(), AssetID(mesh)));
+        REQUIRE(Contains(assets.ReimportChanged().Imported, AssetID(mesh)));
         CHECK(assets.Get(mesh).MaterialSlots == std::vector<std::string>{ "Wood", "Paint" });
     }
 
@@ -1313,7 +1313,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         temp.Write("slots.mtl", "newmtl Paint\nKd 0 1 0\nnewmtl Wood\nKd 0 1 0\n");
         Touch(slotsFile);
 
-        CHECK(Contains(assets.ReimportChanged(), AssetID(mesh)));
+        CHECK(Contains(assets.ReimportChanged().Imported, AssetID(mesh)));
         CHECK(assets.Get(mesh).MaterialSlots.size() == 2);
     }
 
@@ -1322,14 +1322,14 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         temp.Write("image.bmp", MakeImage());
         Touch(imageFile);
 
-        CHECK(assets.ReimportChanged() == std::vector<AssetID>{ texture });
+        CHECK(assets.ReimportChanged().Imported == std::vector<AssetID>{ texture });
     }
 
     SECTION("What was imported again is left alone the next time")
     {
         Touch(includeFile);
-        CHECK(assets.ReimportChanged().size() == 1);
-        CHECK(assets.ReimportChanged().empty());
+        CHECK(assets.ReimportChanged().Imported.size() == 1);
+        CHECK(assets.ReimportChanged().Imported.empty());
     }
 }
 
@@ -1354,11 +1354,11 @@ TEST_CASE("A file that doesn't import any more keeps the last version", "[assets
     temp.Write("mine.hlsl", kBrokenShader);
     Touch(file);
 
-    CHECK(assets.ReimportChanged().empty());
+    CHECK(assets.ReimportChanged().Imported.empty());
     CHECK(errors.Count() == 1);
 
     // Not tried again until it changes
-    CHECK(assets.ReimportChanged().empty());
+    CHECK(assets.ReimportChanged().Imported.empty());
     CHECK(errors.Count() == 1);
 
     REQUIRE(assets.Find(shader));
@@ -1367,7 +1367,7 @@ TEST_CASE("A file that doesn't import any more keeps the last version", "[assets
 
     temp.Write("mine.hlsl", kShader);
     Touch(file, std::chrono::seconds(4));
-    CHECK(assets.ReimportChanged() == std::vector<AssetID>{ shader });
+    CHECK(assets.ReimportChanged().Imported == std::vector<AssetID>{ shader });
 }
 
 TEST_CASE("An edit marks the asset changed, and its file stays as it was until it is saved", "[assets]")
@@ -1403,7 +1403,7 @@ TEST_CASE("An edit marks the asset changed, and its file stays as it was until i
         CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring("[0.0, 0.0, 1.0, 1.0]"));
 
         // Not what the watcher imports again
-        CHECK(assets.ReimportChanged().empty());
+        CHECK(assets.ReimportChanged().Imported.empty());
     }
 
     SECTION("Importing it again gives up the edit")
@@ -1422,8 +1422,12 @@ TEST_CASE("An edit marks the asset changed, and its file stays as it was until i
         Touch(file);
 
         const std::array keep = { AssetID(material) };
-        CHECK(assets.ReimportChanged(keep).empty());
-        CHECK(assets.ReimportChanged(keep).empty());
+        const ChangedAssets changed = assets.ReimportChanged(keep);
+        CHECK(changed.Imported.empty());
+        CHECK(changed.Ignored == std::vector<AssetID>{ material });
+
+        // Said and told once
+        CHECK(assets.ReimportChanged(keep).Ignored.empty());
         CHECK(warnings.Count() == 1);
         CHECK(assets.Get(material).Vectors.at("Color") == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
     }
@@ -1724,7 +1728,7 @@ TEST_CASE_METHOD(UsedFiles, "A failed import isn't tried again by Load until a f
     Temp.Write("broken.mat", kValidMaterial);
     Touch(file);
 
-    CHECK(Contains(assets.ReimportChanged(), AssetID(id)));
+    CHECK(Contains(assets.ReimportChanged().Imported, AssetID(id)));
     CHECK(assets.Find(id));
 }
 
@@ -2047,7 +2051,7 @@ TEST_CASE_METHOD(UsedFiles, "Importing again only goes for what was imported", "
     Temp.Write("unused.mat", R"({ "shader": "engine/shaders/S_Unlit.hlsl" })");
     Touch(Temp.Path() / "unused.mat");
 
-    const std::vector<AssetID> changed = assets.ReimportChanged();
+    const std::vector<AssetID> changed = assets.ReimportChanged().Imported;
 
     CHECK(Contains(changed, AssetID(used)));
     CHECK_FALSE(Contains(changed, AssetID(unused)));

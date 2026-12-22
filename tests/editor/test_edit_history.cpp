@@ -22,6 +22,7 @@ namespace
         std::string Name;
         AssetID Document;
         int Value = 0;
+        bool Gone = false;
     };
 
     // One number from a value to another, which logs what is done with it
@@ -30,8 +31,8 @@ namespace
     public:
         NumberChange(Log& log, Number& number, int before, int after) : m_log(log), m_number(number), m_before(before), m_after(after) {}
 
-        void Undo() override { Apply("undo ", m_before); }
-        void Redo() override { Apply("redo ", m_after); }
+        bool Undo() override { return Apply("undo ", m_before); }
+        bool Redo() override { return Apply("redo ", m_after); }
 
         bool Merge(EditChange& later) override
         {
@@ -47,10 +48,14 @@ namespace
         bool IsNoOp() const override { return m_before == m_after; }
         AssetID Document() const override { return m_number.Document; }
     private:
-        void Apply(const char* verb, int value)
+        bool Apply(const char* verb, int value)
         {
+            if (m_number.Gone)
+                return false;
+
             m_log.push_back(verb + m_number.Name);
             m_number.Value = value;
+            return true;
         }
 
         Log& m_log;
@@ -63,8 +68,8 @@ namespace
     class OrderedChange final : public EditChange
     {
     public:
-        void Undo() override {}
-        void Redo() override {}
+        bool Undo() override { return true; }
+        bool Redo() override { return true; }
         bool Merge(EditChange&) override { return false; }
         bool SetsValue() const override { return false; }
         bool IsNoOp() const override { return false; }
@@ -514,6 +519,46 @@ TEST_CASE_METHOD(Documents, "Forgetting a document drops it", "[edit history]")
 
     History.Forget(A);
     CHECK_FALSE(History.IsUnsaved(A));
+}
+
+TEST_CASE_METHOD(Documents, "No step from before a document's file was read leads to what the file says", "[edit history]")
+{
+    Edit(Asset);
+    History.MarkSaved(B);
+
+    History.MarkRead(B);
+    CHECK_FALSE(History.IsUnsaved(B));
+
+    REQUIRE(History.Undo());
+    CHECK(History.IsUnsaved(B));
+    REQUIRE(History.Redo());
+    CHECK(History.IsUnsaved(B));
+
+    // A step of another document has nothing to do with it
+    History.MarkRead(B);
+    Edit(Scene);
+    REQUIRE(History.Undo());
+    CHECK_FALSE(History.IsUnsaved(B));
+
+    // One from after it does lead back
+    Edit(Asset);
+    CHECK(History.IsUnsaved(B));
+    REQUIRE(History.Undo());
+    CHECK_FALSE(History.IsUnsaved(B));
+}
+
+TEST_CASE_METHOD(Documents, "A step of a document that is gone leaves nothing unsaved, and does again once it is back", "[edit history]")
+{
+    Edit(Asset);
+    Asset.Gone = true;
+    History.Forget(B);
+
+    REQUIRE(History.Undo());
+    CHECK_FALSE(History.HasUnsaved());
+
+    Asset.Gone = false;
+    REQUIRE(History.Redo());
+    CHECK(History.IsUnsaved(B));
 }
 
 TEST_CASE_METHOD(Documents, "What is being recorded makes its document unsaved, unless it ends where it started", "[edit history]")

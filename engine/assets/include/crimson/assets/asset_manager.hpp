@@ -57,6 +57,13 @@ namespace crimson
         std::string Path;
     };
 
+    // What ReimportChanged did with the assets whose files changed. One that doesn't import is in neither.
+    struct ChangedAssets
+    {
+        std::vector<AssetID> Imported;
+        std::vector<AssetID> Ignored; // not imported, as they were to be kept
+    };
+
     class AssetManager
     {
     public:
@@ -254,8 +261,8 @@ namespace crimson
 
         // Imports again the assets that are imported and a file they read changed since, appeared or vanished: their own, or
         // one they include. In path order. The ones to keep, which is what has edits its file doesn't, are left as they are, with
-        // a warning. Returns what was imported again.
-        std::vector<AssetID> ReimportChanged(std::span<const AssetID> keep = {});
+        // a warning, and their change is not looked at again.
+        ChangedAssets ReimportChanged(std::span<const AssetID> keep = {});
 
         bool Rename(AssetID id, std::string_view newPath);
         bool Delete(AssetID id);

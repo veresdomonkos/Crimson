@@ -28,8 +28,8 @@ namespace crimson::editor
             AssetChange(AssetManager& assets, AssetID id, Part part, AnyValue before, AnyValue after)
                 : m_assets(assets), m_id(id), m_part(part), m_before(std::move(before)), m_after(std::move(after)) {}
 
-            void Undo() override { Apply(m_before); }
-            void Redo() override { Apply(m_after); }
+            bool Undo() override { return Apply(m_before); }
+            bool Redo() override { return Apply(m_after); }
 
             // Applying settings leaves nothing unsaved, so there is no document to be saved or not
             AssetID Document() const override { return m_part == Part::Asset ? m_id : AssetID{}; }
@@ -49,12 +49,12 @@ namespace crimson::editor
             // An asset that went has nothing to go back to
             bool IsNoOp() const override { return !Current(m_assets, m_id, m_part) || Equal(m_before.View(), m_after.View()); }
         private:
-            void Apply(const AnyValue& state)
+            bool Apply(const AnyValue& state)
             {
                 // A source whose meta was given to another file can have another importer now, which these settings are not for
                 const ConstAnyPtr current = Current(m_assets, m_id, m_part);
                 if (!current || current.Type() != state.Type())
-                    return;
+                    return false;
 
                 const auto assign = [&](MutAnyPtr target) { state.Type()->Object.Assign(target, state.View()); };
 
@@ -62,6 +62,8 @@ namespace crimson::editor
                     m_assets.PatchSettings(m_id, assign);
                 else
                     m_assets.Patch(m_id, assign);
+
+                return true;
             }
 
             AssetManager& m_assets;

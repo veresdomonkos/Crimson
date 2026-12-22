@@ -20,8 +20,9 @@ namespace crimson::editor
     public:
         virtual ~EditChange() = default;
 
-        virtual void Undo() = 0;
-        virtual void Redo() = 0;
+        // Return false if they did nothing, as what the change is of is gone
+        virtual bool Undo() = 0;
+        virtual bool Redo() = 0;
 
         // Takes in a change that was made after it, if both are of the same thing, by ending where that one ends. Returns
         // whether it did, and then the other isn't needed.
@@ -41,9 +42,14 @@ namespace crimson::editor
     // Undo and redo for whatever records its changes here (SceneEditor, AssetEditor). One step is what was recorded between
     // two commits, and undoing it undoes its changes in reverse.
     //
-    // It also knows which documents each step touched and where each was saved, which tells exactly whether a document
-    // is unsaved: it is not when no step between its saved position and the current one touched it, nor what is recorded and
-    // not a step yet.
+    // It also knows what is unsaved. Each content a document has had is a state with an id, and the history keeps which one it
+    // is in and which one its file says. It is unsaved when the two differ, or when something of it is recorded and not a
+    // step yet. This is all that changes them:
+    // - Each change of a step gives its document a new state. Undoing it leads back to the state before it, redoing it to
+    //   the one after, so what was saved is as saved again when its state comes back.
+    // - Saving makes the state it is in the one its file says (MarkSaved).
+    // - Reading the file makes a new state, which the file says (MarkRead). No older step knows it, so none leads to it.
+    // - A file that changed and wasn't read says none of the states (MarkUnsaved).
     //
     // What a change refers to has to be there while the change is in the history.
     class EditHistory
@@ -67,24 +73,27 @@ namespace crimson::editor
 
         // Which state everything is in, as the id of the last step that is done, or of what came before the first one. A
         // position is never given twice, so a step that was cut off with the rest of what could be redone never matches.
-        // What was saved at a position is as saved again when undo or redo comes back to it.
         [[nodiscard]] uint64_t Position() const { return m_done > 0 ? m_steps[m_done - 1].Id : m_baseId; }
 
         // Forgets every step and what is being recorded, like when another scene is opened. What is unsaved stays
-        // unsaved, but no step can return it to saved, and the rest is as saved.
+        // unsaved, but no step can return it to saved.
         void Clear();
 
-        // The document is as its file says at the current position
+        // The document's file was written, and says what the document is
         void MarkSaved(AssetID document);
 
-        // The document is unsaved until MarkSaved, whatever is undone or redone. For what was changed outside of the steps.
+        // The document was replaced by what its file says
+        void MarkRead(AssetID document);
+
+        // The document's file says something it never was, so it is unsaved until MarkSaved, whatever is undone or redone
         void MarkUnsaved(AssetID document);
 
         [[nodiscard]] bool IsUnsaved(AssetID document) const;
         [[nodiscard]] std::vector<AssetID> Unsaved() const;
         [[nodiscard]] bool HasUnsaved() const;
 
-        // Drops what is known of the document and what is being recorded of it, for one that was removed
+        // Drops what is being recorded of the document, for one that was removed. Nothing of it is unsaved, and if it comes
+        // back, it is as its file says then.
         void Forget(AssetID document);
 
         // The names of the step undo would undo and the step redo would redo, empty without one
@@ -98,19 +107,28 @@ namespace crimson::editor
             std::string Label;
         };
 
+        // A change of a step, and the states of its document that it leads between, which are 0 without one
+        struct StepChange
+        {
+            std::unique_ptr<EditChange> Change;
+            uint64_t Before = 0;
+            uint64_t After = 0;
+        };
+
         struct Step
         {
             uint64_t Id = 0;
-            std::vector<std::unique_ptr<EditChange>> Changes;
-            std::vector<AssetID> Documents; // the distinct ones the changes write
+            std::vector<StepChange> Changes;
             std::string Label;
         };
 
-        // How many steps are done at the position, or none if it is not in the history
-        [[nodiscard]] std::optional<size_t> DoneAt(uint64_t position) const;
+        struct DocumentState
+        {
+            uint64_t Current = 0;
+            std::optional<uint64_t> Saved = 0; // none if the file says none of its states
 
-        // Whether a step in the range [first, last) of the steps touched the document
-        [[nodiscard]] bool Touched(AssetID document, size_t first, size_t last) const;
+            [[nodiscard]] bool IsSaved() const { return Saved == Current; }
+        };
 
         // Whether what is being recorded touches the document
         [[nodiscard]] bool IsRecording(AssetID document) const;
@@ -118,10 +136,10 @@ namespace crimson::editor
         std::vector<Recorded> m_recording;
         std::deque<Step> m_steps;
         size_t m_done = 0; // the steps before this are done, the rest can be redone
-        uint64_t m_nextId = 1;
+        uint64_t m_nextId = 1; // of steps, positions and states
         uint64_t m_baseId = 0; // the position before the first step, which is the one that came before it if the oldest was dropped
 
-        // Where each document was saved, or none for one that is unsaved until it is
-        std::unordered_map<AssetID, std::optional<uint64_t>> m_saved;
+        // One that isn't here is as its file says
+        std::unordered_map<AssetID, DocumentState> m_documents;
     };
 }

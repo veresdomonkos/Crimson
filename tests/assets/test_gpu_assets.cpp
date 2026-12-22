@@ -598,7 +598,7 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// edited\n");
         Touch(shaderFile);
 
-        REQUIRE(Assets.ReimportChanged() == std::vector<AssetID>{ shader });
+        REQUIRE(Assets.ReimportChanged().Imported == std::vector<AssetID>{ shader });
         Resources.Sync();
 
         const ShaderHandle shaderAfter = Resources.Get(shader);
@@ -622,7 +622,7 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
 
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// edited\n");
         Touch(shaderFile);
-        REQUIRE_FALSE(Assets.ReimportChanged().empty());
+        REQUIRE_FALSE(Assets.ReimportChanged().Imported.empty());
         Resources.Sync();
 
         CHECK(FloatProperty(Gpu, Resources.Get(Bumped), "Amount") == 0.125f);
@@ -633,14 +633,14 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
         Temp.Write("annotated.hlsl", "this does not compile");
         Touch(shaderFile);
 
-        CHECK(Assets.ReimportChanged().empty());
+        CHECK(Assets.ReimportChanged().Imported.empty());
         Resources.Sync();
         CHECK(Resources.Get(shader) == shaderBefore);
         CHECK(Resources.Get(Bumped) == before);
 
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// fixed\n");
         Touch(shaderFile, std::chrono::seconds(4));
-        CHECK(Assets.ReimportChanged() == std::vector<AssetID>{ shader });
+        CHECK(Assets.ReimportChanged().Imported == std::vector<AssetID>{ shader });
         Resources.Sync();
 
         CHECK(Resources.Get(Bumped) != before);
@@ -672,7 +672,7 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
 
     Temp.Write("fixable.hlsl", kOwnShader);
     Touch(Temp.Path() / "fixable.hlsl");
-    REQUIRE_FALSE(Assets.ReimportChanged().empty());
+    REQUIRE_FALSE(Assets.ReimportChanged().Imported.empty());
     Resources.Sync();
 
     CHECK(Resources.Get(material) != missing);
@@ -707,7 +707,7 @@ TEST_CASE_METHOD(Fixture, "A material that waits for its shader is made once the
 
     Temp.Write("later.hlsl", kOwnShader);
     Touch(Temp.Path() / "later.hlsl");
-    REQUIRE_FALSE(Assets.ReimportChanged().empty());
+    REQUIRE_FALSE(Assets.ReimportChanged().Imported.empty());
     Resources.Sync();
 
     CHECK(Resources.Get(waiting) != missing);

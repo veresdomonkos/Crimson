@@ -27,9 +27,8 @@ namespace crimson::editor
     // to do about the scene file and its recovery copy. It has no window, renderer or UI, which draw it and ask it what to do.
     // What it gives of the scene and the assets can only be read, as every change goes through an editor, for it to be undone.
     //
-    // The open scene is a live copy of its scene asset, which only saving changes. What is unsaved the history says: it
-    // knows which documents each step changed and where each was saved, so one is unsaved only if a step between the two did
-    // change it.
+    // The open scene is a live copy of its scene asset, which only saving changes. What is unsaved only the history knows
+    // (EditHistory), which the session tells what was saved, and what was done with a file that changed.
     class ProjectSession
     {
     public:

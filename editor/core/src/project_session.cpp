@@ -213,7 +213,7 @@ namespace crimson::editor
         m_history.Clear();
 
         if (matchesFile)
-            m_history.MarkSaved(id);
+            m_history.MarkRead(id);
         else
             m_history.MarkUnsaved(id);
 
@@ -446,8 +446,13 @@ namespace crimson::editor
 
     void ProjectSession::ReimportChanged()
     {
-        // The open scene isn't among them, as its changes are asked about
-        AssetsReimported(m_runtime.Assets().ReimportChanged(UnsavedAssets()));
+        // The open scene isn't among the ones to keep, as its changes are asked about
+        const ChangedAssets changed = m_runtime.Assets().ReimportChanged(UnsavedAssets());
+
+        for (const AssetID id : changed.Ignored)
+            m_history.MarkUnsaved(id);
+
+        AssetsReimported(changed.Imported);
     }
 
     void ProjectSession::AssetsReimported(std::span<const AssetID> ids)
@@ -458,11 +463,12 @@ namespace crimson::editor
         // meanwhile is the same question
         const bool askFirst = sceneReimported && IsSceneChanged();
 
-        // What they are now is what their files say, which no step of the history knows
         for (const AssetID id : ids)
         {
-            if (!askFirst || id != m_sceneAsset)
-                m_history.MarkSaved(id);
+            if (askFirst && id == m_sceneAsset)
+                m_history.MarkUnsaved(id);
+            else
+                m_history.MarkRead(id);
         }
 
         if (askFirst)
@@ -473,11 +479,7 @@ namespace crimson::editor
 
     void ProjectSession::KeepSceneEdits()
     {
-        if (!m_reloadPending)
-            return;
-
-        // Undoing back to where it was saved isn't the file any more
-        m_history.MarkUnsaved(m_sceneAsset);
+        // They are unsaved already, since the file changed
         m_reloadPending = false;
     }
 
@@ -518,12 +520,11 @@ namespace crimson::editor
         const bool sceneChanged = IsSceneChanged();
 
         // The scene's asset is as its file says, as only saving changes it, so it is the live scene that is replaced
-        const std::vector<AssetID> unsaved = UnsavedAssets();
+        std::vector<AssetID> reverted = UnsavedAssets();
 
-        for (const AssetID id : unsaved)
-            m_runtime.Assets().Revert(id);
-
-        AssetsReimported(unsaved);
+        // One whose file can't be read keeps its edits, so it is still unsaved
+        std::erase_if(reverted, [this](AssetID id) { return !m_runtime.Assets().Revert(id); });
+        AssetsReimported(reverted);
 
         if (sceneChanged)
             ReloadScene();

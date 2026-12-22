@@ -782,7 +782,7 @@ TEST_CASE_METHOD(CachedFixture, "The mesh cache is hit on a reimport, and missed
         Touch(Root / "model/model.mtl");
         assets.Refresh();
 
-        const std::vector<AssetID> changed = assets.ReimportChanged();
+        const std::vector<AssetID> changed = assets.ReimportChanged().Imported;
         REQUIRE(std::ranges::find(changed, AssetID(mesh)) != changed.end());
 
         // The .mtl is part of its key, so it is a new entry, and the old one stays until nothing uses it for a month
@@ -819,7 +819,7 @@ TEST_CASE_METHOD(CachedFixture, "A texture the .mtl names that is added later re
         for (const fs::path& file : rewritten)
             Touch(file);
 
-        const std::vector<AssetID> changed = assets.ReimportChanged();
+        const std::vector<AssetID> changed = assets.ReimportChanged().Imported;
         return std::ranges::find(changed, id) != changed.end();
     };
 

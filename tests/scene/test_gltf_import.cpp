@@ -819,7 +819,7 @@ TEST_CASE_METHOD(ExternalFiles, "A .gltf with its data and images in files of th
         Touch(Temp.Path() / "model.bin");
 
         project.Assets.Refresh();
-        const std::vector<AssetID> reimported = project.Assets.ReimportChanged();
+        const std::vector<AssetID> reimported = project.Assets.ReimportChanged().Imported;
         CHECK(std::ranges::find(reimported, AssetID(project.Source)) != reimported.end());
 
         CHECK(project.Assets.Get(project.Output<Mesh>("tri")).Vertices[0].Position.x != 0.0f);

@@ -85,7 +85,7 @@ namespace
             {
                 Reimported.assign(ids.begin(), ids.end());
                 for (const AssetID id : ids)
-                    History.MarkSaved(id);
+                    History.MarkRead(id);
             } };
         MaterialID Id = Assets.Database().Find<Material>("mine.mat");
         TextureID Image = Assets.Database().Find<Texture>("picture.bmp");
@@ -101,7 +101,7 @@ namespace
             for (const AssetID id : History.Unsaved())
             {
                 Assets.Revert(id);
-                History.MarkSaved(id);
+                History.MarkRead(id);
             }
         }
 

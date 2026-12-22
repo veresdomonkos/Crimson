@@ -682,7 +682,7 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
         CHECK(assets.Find(movedId));
         Temp.Write("elsewhere/moved.obj", "v 0 0 0\nv 3 0 0\nv 0 2 0\nf 1 2 3\n");
         Touch(Temp.Path() / "elsewhere/moved.obj");
-        CHECK(assets.ReimportChanged() == std::vector<AssetID>{ movedId });
+        CHECK(assets.ReimportChanged().Imported == std::vector<AssetID>{ movedId });
         CHECK(assets.Get(movedId).Bounds.Max.x == 3.0f);
     }
 
@@ -1174,7 +1174,7 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
     Temp.Write("mine.hlsl", std::string(kShaderHeader) + std::string(kShaderFooter));
     Touch(shaderFile);
 
-    CHECK(Contains(assets.ReimportChanged(), AssetID(shader)));
+    CHECK(Contains(assets.ReimportChanged().Imported, AssetID(shader)));
 
     const Shader* fixed = assets.Find(shader);
     REQUIRE(fixed);

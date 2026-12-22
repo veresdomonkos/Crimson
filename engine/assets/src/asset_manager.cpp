@@ -775,7 +775,7 @@ namespace crimson
         return ImportOne(id);
     }
 
-    std::vector<AssetID> AssetManager::ReimportChanged(std::span<const AssetID> keep)
+    ChangedAssets AssetManager::ReimportChanged(std::span<const AssetID> keep)
     {
         SyncTypes();
 
@@ -791,7 +791,7 @@ namespace crimson
         // The same order every time, whatever order the records are in
         std::ranges::sort(changed, {}, [&](AssetID id) -> const std::string& { return m_database.GetInfo(id)->Path; });
 
-        std::vector<AssetID> reimported;
+        ChangedAssets result;
 
         for (const AssetID id : changed)
         {
@@ -800,14 +800,15 @@ namespace crimson
                 // Said once, as the change is taken in, and what was edited here is kept
                 LOG_WARN("[Assets] {} changed, but it has unsaved changes, so it isn't imported again", m_database.GetInfo(id)->Path);
                 AcknowledgeFile(id);
+                result.Ignored.push_back(id);
                 continue;
             }
 
             if (ImportOne(id))
-                reimported.push_back(id);
+                result.Imported.push_back(id);
         }
 
-        return reimported;
+        return result;
     }
 
     ConstAnyPtr AssetManager::Find(AssetID id) const

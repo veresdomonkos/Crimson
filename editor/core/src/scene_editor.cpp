@@ -66,8 +66,8 @@ namespace crimson::editor
             ComponentChange(Scene& scene, SceneID document, EntityID entity, const TypeInfo& type, AnyValue before, AnyValue after)
                 : SceneChange(scene, document), m_entity(entity), m_type(type), m_before(std::move(before)), m_after(std::move(after)) {}
 
-            void Undo() override { Apply(m_before); }
-            void Redo() override { Apply(m_after); }
+            bool Undo() override { return Apply(m_before); }
+            bool Redo() override { return Apply(m_after); }
 
             bool Merge(EditChange& later) override
             {
@@ -82,10 +82,14 @@ namespace crimson::editor
             bool SetsValue() const override { return true; }
             bool IsNoOp() const override { return m_before && m_after ? Equal(m_before.View(), m_after.View()) : !m_before && !m_after; }
         private:
-            void Apply(const AnyValue& value)
+            bool Apply(const AnyValue& value)
             {
-                if (const Entity entity = m_scene.FindEntity(m_entity))
-                    PutComponent(entity, m_type, value);
+                const Entity entity = m_scene.FindEntity(m_entity);
+                if (!entity)
+                    return false;
+
+                PutComponent(entity, m_type, value);
+                return true;
             }
 
             EntityID m_entity;
@@ -107,8 +111,8 @@ namespace crimson::editor
             PlaceChange(Scene& scene, SceneID document, EntityID entity, Placement before, Placement after)
                 : SceneChange(scene, document), m_entity(entity), m_before(std::move(before)), m_after(std::move(after)) {}
 
-            void Undo() override { Apply(m_before); }
-            void Redo() override { Apply(m_after); }
+            bool Undo() override { return Apply(m_before); }
+            bool Redo() override { return Apply(m_after); }
 
             bool Merge(EditChange& later) override
             {
@@ -123,14 +127,15 @@ namespace crimson::editor
             bool SetsValue() const override { return false; }
             bool IsNoOp() const override { return m_before.Place == m_after.Place && Equal(ConstAnyPtr(&m_before.Transform), ConstAnyPtr(&m_after.Transform)); }
         private:
-            void Apply(const Placement& placement)
+            bool Apply(const Placement& placement)
             {
                 const Entity entity = m_scene.FindEntity(m_entity);
                 if (!entity)
-                    return;
+                    return false;
 
                 m_scene.Move(entity, m_scene.FindEntity(placement.Place.Parent), placement.Place.Index);
                 entity.Patch<TransformComponent>([&](TransformComponent& transform) { transform = placement.Transform; });
+                return true;
             }
 
             EntityID m_entity;
@@ -153,14 +158,14 @@ namespace crimson::editor
                     m_selected = selected.Get<IdComponent>().Id;
             }
 
-            void Undo() override { Apply(m_kind == Kind::Destroyed); }
-            void Redo() override { Apply(m_kind == Kind::Created); }
+            bool Undo() override { return Apply(m_kind == Kind::Destroyed); }
+            bool Redo() override { return Apply(m_kind == Kind::Created); }
 
             bool Merge(EditChange&) override { return false; }
             bool SetsValue() const override { return false; }
             bool IsNoOp() const override { return false; }
         private:
-            void Apply(bool exists)
+            bool Apply(bool exists)
             {
                 if (exists)
                     Restore();
@@ -168,11 +173,13 @@ namespace crimson::editor
                     m_scene.DestroyEntity(m_scene.FindEntity(m_snapshot.Get<IdComponent>(m_snapshot.GetRoots().front()).Id));
 
                 // An entity that comes back is a new one, so what was selected is found again by its id
-                if (!m_selection.IsEmpty())
-                    return;
+                if (m_selection.IsEmpty())
+                {
+                    if (const ConstEntity selected = m_scene.FindEntity(m_selected))
+                        m_selection.Select(selected);
+                }
 
-                if (const ConstEntity selected = m_scene.FindEntity(m_selected))
-                    m_selection.Select(selected);
+                return true;
             }
 
             void Restore()
@@ -199,8 +206,8 @@ namespace crimson::editor
             SettingsChange(Scene& scene, SceneID document, const SceneSettings& before, const SceneSettings& after)
                 : SceneChange(scene, document), m_before(before), m_after(after) {}
 
-            void Undo() override { m_scene.SetSettings(m_before); }
-            void Redo() override { m_scene.SetSettings(m_after); }
+            bool Undo() override { return Apply(m_before); }
+            bool Redo() override { return Apply(m_after); }
 
             bool Merge(EditChange& later) override
             {
@@ -215,6 +222,12 @@ namespace crimson::editor
             bool SetsValue() const override { return true; }
             bool IsNoOp() const override { return m_before == m_after; }
         private:
+            bool Apply(const SceneSettings& settings)
+            {
+                m_scene.SetSettings(settings);
+                return true;
+            }
+
             SceneSettings m_before;
             SceneSettings m_after;
         };

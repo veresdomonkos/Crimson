@@ -1724,6 +1724,243 @@ TEST_CASE_METHOD(Fixture, "A file that changes under an edit doesn't replace it,
     CHECK(Session().IsUnsaved(id));
 }
 
+namespace
+{
+    // The floor's material, which is changed here and in another program
+    struct MaterialFile : Fixture
+    {
+        static constexpr glm::vec4 kGreen{ 0.0f, 1.0f, 0.0f, 1.0f };
+        static constexpr glm::vec4 kBlue{ 0.0f, 0.0f, 1.0f, 1.0f };
+
+        MaterialID Id = Assets().Database().Find<Material>("materials/floor.mat");
+        fs::path File = Created.AssetsDir() / "materials/floor.mat";
+
+        // A step that gives it the color
+        void Paint(const glm::vec4& color)
+        {
+            REQUIRE(AssetEdits().Edit(Id, [&](Material& asset) { asset.Vectors["Color"] = color; }));
+            Session().Update(0.0f);
+        }
+
+        // Each change is later than the one before, as what was read is told apart by its time
+        void ChangeFile(std::string_view text)
+        {
+            const fs::file_time_type before = fs::last_write_time(File);
+            Temp.Write("Game/assets/materials/floor.mat", text);
+            fs::last_write_time(File, before + std::chrono::seconds(2));
+
+            Session().ReimportChanged();
+        }
+
+        // What another program makes of it, which has no color
+        void ChangeRoughness(float roughness)
+        {
+            ChangeFile(R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": )" + std::to_string(roughness) + " } }");
+        }
+
+        bool IsPainted(const glm::vec4& color)
+        {
+            const auto& vectors = Assets().Get(Id).Vectors;
+            const auto found = vectors.find("Color");
+            return found != vectors.end() && found->second == color;
+        }
+
+        bool HasRoughness(float roughness)
+        {
+            const auto& floats = Assets().Get(Id).Floats;
+            const auto found = floats.find("Roughness");
+            return found != floats.end() && found->second == roughness;
+        }
+
+        // The file changes once more, which must leave an unsaved asset as it is
+        void CheckKept(const glm::vec4& color)
+        {
+            CHECK(Session().IsUnsaved(Id));
+            CHECK(Session().GetHistory().HasUnsaved());
+
+            const LogCounter warnings(LogLevel::Warn, "materials/floor.mat");
+            ChangeRoughness(0.75f);
+            CHECK(warnings.Count() == 1);
+            CHECK(IsPainted(color));
+        }
+    };
+}
+
+TEST_CASE_METHOD(MaterialFile, "A step from before a file was read again leaves its asset unsaved", "[project session]")
+{
+    Paint(kGreen);
+    REQUIRE(Session().SaveAll());
+
+    ChangeRoughness(0.25f);
+    REQUIRE(HasRoughness(0.25f));
+    REQUIRE_FALSE(Session().IsUnsaved(Id));
+
+    SECTION("Undone and redone, it is the old edit and not what the file says")
+    {
+        Session().Undo();
+        CHECK(Session().IsUnsaved(Id));
+
+        Session().Redo();
+        REQUIRE(IsPainted(kGreen));
+        CheckKept(kGreen);
+    }
+
+    SECTION("Saved with nothing done since, too")
+    {
+        REQUIRE(Session().Save(Id));
+
+        Session().Undo();
+        Session().Redo();
+        REQUIRE(IsPainted(kGreen));
+        CheckKept(kGreen);
+    }
+
+    SECTION("A step from after it leads back to what the file says")
+    {
+        Paint(kBlue);
+        CHECK(Session().IsUnsaved(Id));
+
+        Session().Undo();
+        CHECK(HasRoughness(0.25f));
+        CHECK_FALSE(Session().IsUnsaved(Id));
+
+        // Through the older one and back, the newer one still does
+        Session().Undo();
+        CHECK(Session().IsUnsaved(Id));
+        Session().Redo();
+        CHECK(Session().IsUnsaved(Id));
+        Session().Redo();
+        Session().Undo();
+        CHECK(HasRoughness(0.25f));
+        CHECK_FALSE(Session().IsUnsaved(Id));
+    }
+
+    SECTION("Saved after the undo, it is as saved there")
+    {
+        Session().Undo();
+        REQUIRE(Session().SaveAll());
+        CHECK_FALSE(Session().IsUnsaved(Id));
+
+        Session().Redo();
+        CHECK(Session().IsUnsaved(Id));
+        Session().Undo();
+        CHECK_FALSE(Session().IsUnsaved(Id));
+    }
+}
+
+TEST_CASE_METHOD(MaterialFile, "An asset whose file changed under its edit is unsaved until it is saved, whatever is undone", "[project session]")
+{
+    SECTION("An edit that is undone")
+    {
+        Paint(kGreen);
+        ChangeRoughness(0.25f);
+        REQUIRE(IsPainted(kGreen));
+
+        Session().Undo();
+        CHECK_FALSE(IsPainted(kGreen));
+    }
+
+    SECTION("An edit that is put back before it is let go, which is no step")
+    {
+        const Material original = Assets().Get(Id);
+
+        Editing = true;
+        AssetEdits().Edit(Id, [](Material& asset) { asset.Vectors["Color"] = kGreen; });
+        ChangeRoughness(0.25f);
+        AssetEdits().Edit(Id, [&](Material& asset) { asset = original; });
+
+        Editing = false;
+        Session().Update(0.0f);
+        REQUIRE_FALSE(Session().GetHistory().CanUndo());
+    }
+
+    REQUIRE_FALSE(HasRoughness(0.25f));
+    CHECK(Session().IsUnsaved(Id));
+
+    REQUIRE(Session().SaveAll());
+    CHECK_FALSE(Session().IsUnsaved(Id));
+}
+
+TEST_CASE_METHOD(MaterialFile, "A step from before a file went and came back leaves its asset unsaved", "[project session]")
+{
+    Paint(kGreen);
+    REQUIRE(Session().SaveAll());
+
+    const fs::path meta = File.string() + ".meta";
+    const fs::path away = Temp.Path() / "away.mat";
+    const fs::path awayMeta = Temp.Path() / "away.mat.meta";
+
+    const auto takeAway = [&]
+    {
+        fs::rename(File, away);
+        fs::rename(meta, awayMeta);
+        AssetEdits().Refresh();
+        Session().Update(0.0f);
+        REQUIRE_FALSE(Assets().Find(Id));
+    };
+
+    const auto putBack = [&]
+    {
+        fs::rename(away, File);
+        fs::rename(awayMeta, meta);
+        AssetEdits().Refresh();
+        Session().Update(0.0f);
+        REQUIRE(IsPainted(kGreen));
+        REQUIRE_FALSE(Session().IsUnsaved(Id));
+    };
+
+    SECTION("Undone once it is back")
+    {
+        takeAway();
+        putBack();
+
+        Session().Undo();
+        CHECK_FALSE(IsPainted(kGreen));
+        CHECK(Session().IsUnsaved(Id));
+
+        Session().Redo();
+        CheckKept(kGreen);
+    }
+
+    SECTION("Undone while it is gone, which changes nothing, so there is nothing to save")
+    {
+        takeAway();
+
+        Session().Undo();
+        CHECK_FALSE(Session().GetHistory().HasUnsaved());
+        CHECK(Session().SaveAll());
+
+        putBack();
+    }
+}
+
+TEST_CASE_METHOD(MaterialFile, "Discarding an edit whose file can't be read leaves it unsaved", "[project session]")
+{
+    const LogCounter errors(LogLevel::Error, "materials/floor.mat");
+    const SceneID other = NewScene("scenes/other.scene");
+    Paint(kGreen);
+    ChangeFile("{ not json");
+
+    Session().OpenScene(other);
+    REQUIRE(Session().IsClosePending());
+    Session().DiscardAllAndClose();
+    Session().Update(0.0f);
+
+    REQUIRE(Session().GetSceneAsset() == other);
+    REQUIRE(errors.Count() > 0);
+    REQUIRE(IsPainted(kGreen));
+    CHECK(Session().IsUnsaved(Id));
+}
+
+TEST_CASE_METHOD(ChangedUnder, "Undoing the changes of a scene whose file changed leaves it unsaved before that is answered", "[project session]")
+{
+    Session().Undo();
+
+    CHECK_FALSE(HasEntityNamed(World(), "Mine"));
+    CHECK(Session().IsReloadPending());
+    CHECK(Session().IsSceneChanged());
+}
+
 TEST_CASE("The session gives what it has only to be read", "[project session]")
 {
     STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetScene()), const Scene&>);
