@@ -758,12 +758,20 @@ namespace
     };
 }
 
-TEST_CASE_METHOD(PanelRig, "An edited property of a material is kept in one place, with zeros for the numbers it hasn't", "[inspector view]")
+namespace
 {
-    AssetManager& assets = Session.GetAssets();
+    // The view of a material whose shader has only a float2 Tiling, which starts at 1 1, so its row is the last one
+    struct TilingRig : PanelRig
+    {
+        AssetManager& Assets = Session.GetAssets();
+        MaterialID Tiled;
+        std::optional<InspectorView> View;
+        std::function<void()> Draw = [this] { View->Draw(); };
 
-    // It has nothing else, so its row is the last one
-    Temp.Write("Game/assets/tiled.hlsl", R"(
+        // Gives the text of the view
+        std::string Open(std::string_view material)
+        {
+            Temp.Write("Game/assets/tiled.hlsl", R"(
 #include "crimson/bindings.hlsli"
 cbuffer MaterialBlock : register(b0, space1)
 {
@@ -772,31 +780,50 @@ cbuffer MaterialBlock : register(b0, space1)
 float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
 float4 PSMain() : SV_Target { return float4(Tiling, 0.0, 1.0); }
 )");
-    Temp.Write("Game/assets/tiled.mat", R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 }, "vectors": { "Tiling": [0.5, 0.25, 7, 7] } })");
-    assets.Refresh();
+            Temp.Write("Game/assets/tiled.mat", material);
+            Assets.Refresh();
 
-    const MaterialID tiled = assets.Database().Find<Material>("tiled.mat");
-    REQUIRE(assets.Load(assets.Database().Find<Shader>("tiled.hlsl")));
-    REQUIRE(assets.Load(tiled));
+            Tiled = Assets.Database().Find<Material>("tiled.mat");
+            REQUIRE(Assets.Load(Tiled));
 
-    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
-    Size = ImVec2(380.0f, 880.0f);
+            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+            Size = ImVec2(380.0f, 880.0f);
+            View.emplace(Context, Tiled);
 
-    InspectorView view(Context, tiled);
-    const auto draw = [&] { view.Draw(); };
+            // Once to lay the table out, and again for where it is
+            Frame(Draw);
+            return Frame(Draw);
+        }
 
-    // Once to lay the table out, and again for where it is
-    Frame(draw);
-    Frame(draw);
+        // With Ctrl held, a click types into the number that is there
+        void TypeAt(const ImVec2& at, const char* text)
+        {
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+            Click(at, Draw);
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+            Type(text, Draw);
+        }
+    };
+}
 
-    // With Ctrl held, a click types into the first of its two numbers
-    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
-    Click(LastFieldValue(), draw);
-    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
-    Type("2", draw);
+TEST_CASE_METHOD(TilingRig, "An edited property of a material is kept in one place, with zeros for the numbers it hasn't", "[inspector view]")
+{
+    Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 }, "vectors": { "Tiling": [0.5, 0.25, 7, 7] } })");
+    TypeAt(LastFieldValue(), "2");
 
-    CHECK(assets.Get(tiled).Vectors == std::map<std::string, glm::vec4>{ { "Tiling", glm::vec4(2.0f, 0.25f, 0.0f, 0.0f) } });
-    CHECK(assets.Get(tiled).Floats.empty());
+    CHECK(Assets.Get(Tiled).Vectors == std::map<std::string, glm::vec4>{ { "Tiling", glm::vec4(2.0f, 0.25f, 0.0f, 0.0f) } });
+    CHECK(Assets.Get(Tiled).Floats.empty());
+}
+
+TEST_CASE_METHOD(TilingRig, "A property that a material only has among the wrong values is shown as it is drawn", "[inspector view]")
+{
+    CHECK(Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 } })").contains("3.000"));
+
+    // The second number, which leaves the first as it was shown
+    TypeAt(ImVec2(Size.x * 0.85f, LastFieldValue().y), "2");
+
+    CHECK(Assets.Get(Tiled).Vectors == std::map<std::string, glm::vec4>{ { "Tiling", glm::vec4(3.0f, 2.0f, 0.0f, 0.0f) } });
+    CHECK(Assets.Get(Tiled).Floats.empty());
 }
 
 TEST_CASE_METHOD(SettingsRig, "Import settings changed in the Inspector change nothing until applied, and Revert drops them", "[inspector view]")

@@ -129,15 +129,14 @@ namespace crimson::editor
 
                     // Only as many numbers as the property has, so the unused ones stay 0
                     std::array<float, 4> values = defaults;
-                    if (isFloat)
-                    {
-                        if (const auto it = data.Floats.find(name); it != data.Floats.end())
-                            values[0] = it->second;
-                    }
-                    else if (const auto it = data.Vectors.find(name); it != data.Vectors.end())
-                    {
-                        std::copy_n(&it->second.x, count, values.begin());
-                    }
+                    const auto number = data.Floats.find(name);
+                    const auto vector = data.Vectors.find(name);
+
+                    // One that is only in the wrong map is shown as it is drawn, which is by the numbers it has
+                    if (vector != data.Vectors.end() && (!isFloat || number == data.Floats.end()))
+                        std::copy_n(&vector->second.x, count, values.begin());
+                    else if (number != data.Floats.end())
+                        values[0] = number->second;
 
                     const bool isColor = name.find("Color") != std::string::npos;
                     const int channels = static_cast<int>(count);
