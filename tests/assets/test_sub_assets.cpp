@@ -348,8 +348,8 @@ TEST_CASE_METHOD(Fixture, "Extracting copies the sub-asset to a file, which the 
         CHECK(assets.Database().SubAssetsOf(mesh).size() == 3);
 
         // It is the Materials row of the import settings, which the meta has
-        CHECK(assets.FindSettings<ObjImporter>(mesh)->Materials.Assets.at("plain") == assets.As<Material>(extracted));
-        CHECK((*assets.FindSettings<ObjImporter>(mesh)).Materials.Assets.at("plain") == assets.As<Material>(extracted));
+        CHECK(assets.FindSettings<ObjImporter>(mesh)->Materials.at("plain") == assets.As<Material>(extracted));
+        CHECK((*assets.FindSettings<ObjImporter>(mesh)).Materials.at("plain") == assets.As<Material>(extracted));
     }
 
     SECTION("What is edited in the file stays through an import")
@@ -380,7 +380,7 @@ TEST_CASE_METHOD(Fixture, "Extracting copies the sub-asset to a file, which the 
         const std::string meta = ReadFile(meta::PathFor(Temp.Path() / "model/model.obj"));
         REQUIRE(nlohmann::json::parse(meta)["settings"]["materials"].contains("plain"));
 
-        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.Assets.clear(); }));
+        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.clear(); }));
 
         const nlohmann::json written = nlohmann::json::parse(ReadFile(meta::PathFor(Temp.Path() / "model/model.obj")));
         CHECK_FALSE(written["settings"].contains("materials"));
@@ -466,7 +466,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output is what the model han
     const MaterialID plain = Sub(assets, mesh, "plain");
     REQUIRE(plain);
 
-    REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials.Assets["plain"] = own; }));
+    REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials["plain"] = own; }));
 
     CHECK(assets.Database().GetInfo(plain));
     CHECK(assets.Find(plain));
@@ -475,7 +475,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output is what the model han
 
     SECTION("Removed, the model hands out the sub-asset again")
     {
-        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.Assets.clear(); }));
+        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.clear(); }));
 
         CHECK(assets.Database().GetInfo(plain));
         CHECK(assets.Find(plain));
@@ -485,7 +485,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output is what the model han
 
     SECTION("None hands out nothing, and the sub-asset still exists")
     {
-        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.Assets["plain"] = {}; }));
+        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials["plain"] = {}; }));
 
         CHECK(assets.Database().Replacement(mesh, "plain") == AssetID{});
         CHECK_FALSE(assets.Database().Output(mesh, "plain"));
@@ -543,7 +543,7 @@ TEST_CASE_METHOD(Fixture, "Extracting after the settings were changed keeps the 
 
     const ObjImporter saved = (*assets.FindSettings<ObjImporter>(mesh));
     CHECK_FALSE(saved.FlipV);
-    CHECK(saved.Materials.Assets.at("plain") == assets.As<Material>(extracted));
+    CHECK(saved.Materials.at("plain") == assets.As<Material>(extracted));
     CHECK(assets.Database().Output(mesh, "plain") == extracted);
 }
 
@@ -763,7 +763,7 @@ TEST_CASE_METHOD(CachedFixture, "The mesh cache is hit on a reimport, and missed
     SECTION("A material picked for an output is no reason to read the .obj again")
     {
         const MaterialID own = assets.Database().Find<Material>("own.mat");
-        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials.Assets["plain"] = own; }));
+        REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials["plain"] = own; }));
 
         CHECK(ImportCache::Stats().Hits > before.Hits);
         CHECK(ImportCache::Stats().Stores == before.Stores);
@@ -902,8 +902,8 @@ TEST_CASE_METHOD(Fixture, "Extracting every material at once", "[sub-assets]")
 
         // The three are rows of one settings write
         const ObjImporter saved = (*assets.FindSettings<ObjImporter>(mesh));
-        CHECK(saved.Materials.Assets.size() == 3);
-        CHECK(saved.Materials.Assets.at("plain") == assets.As<Material>(made[2]));
+        CHECK(saved.Materials.size() == 3);
+        CHECK(saved.Materials.at("plain") == assets.As<Material>(made[2]));
 
         const nlohmann::json meta = nlohmann::json::parse(ReadFile(meta::PathFor(Temp.Path() / "model/model.obj")));
         CHECK(meta["settings"]["materials"].size() == 3);
@@ -954,9 +954,9 @@ TEST_CASE_METHOD(Fixture, "Extracting many after the settings were changed keeps
 
     const ObjImporter saved = (*assets.FindSettings<ObjImporter>(mesh));
     CHECK_FALSE(saved.FlipV);
-    CHECK(saved.Materials.Assets.size() == 2);
-    CHECK(saved.Materials.Assets.at("plain") == assets.As<Material>(made[0]));
-    CHECK(saved.Materials.Assets.at("glass") == assets.As<Material>(made[1]));
+    CHECK(saved.Materials.size() == 2);
+    CHECK(saved.Materials.at("plain") == assets.As<Material>(made[0]));
+    CHECK(saved.Materials.at("glass") == assets.As<Material>(made[1]));
 }
 
 TEST_CASE_METHOD(Fixture, "Extracting rewrites nothing that names the sub-assets", "[sub-assets]")
@@ -1015,14 +1015,14 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output rewrites nothing that
     const SceneID open = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(assets.Load(open));
 
-    REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials.Assets["plain"] = own; }));
+    REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials["plain"] = own; }));
 
     CHECK(ReadFile(level) == text);
     CHECK(MaterialsOf(assets, open) == std::vector{ plain });
     CHECK_FALSE(assets.IsUnsaved(open));
 
     // Removing the row changes nothing that names it either
-    REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.Assets.clear(); }));
+    REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.clear(); }));
     CHECK(ReadFile(level) == text);
     CHECK(MaterialsOf(assets, open) == std::vector{ plain });
 }

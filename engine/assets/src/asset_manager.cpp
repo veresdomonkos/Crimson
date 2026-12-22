@@ -27,12 +27,12 @@ namespace crimson
     // What an import ran with: its importer, the importer's version and tools, and all the settings, including the rows
     // that replace sub-assets, as the meta has to follow those even though the cache doesn't. A different one makes the
     // stamp stale.
-    static uint64_t ImportInputs(const AssetInfo& info, const TypeInfo& importer, const DocumentContext& context)
+    static uint64_t ImportInputs(const AssetInfo& info, const TypeInfo& importer, const AssetDatabase& assets)
     {
         const ImporterFacet& facet = *ImporterOf(importer);
         uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&facet.Version), sizeof(facet.Version)));
         const std::string_view tools = facet.Tools ? facet.Tools() : std::string_view();
-        const std::string settings = info.Settings ? documents::WriteFields(importer.Fields, info.Settings.View(), context).dump() : std::string();
+        const std::string settings = info.Settings ? documents::Write(info.Settings.View(), assets).dump() : std::string();
 
         for (const std::string_view part : { std::string_view(importer.Id), tools, std::string_view(settings) })
         {
@@ -229,7 +229,7 @@ namespace crimson
         if (importer ? static_cast<bool>(info.Settings) : stored.has_value())
         {
             // What a data asset lacks to stay the same across imports is written into it, and an engine's never is
-            if (stored && !info.ReadOnly && asset_references::FillMissing(type->Fields, *stored, Context(), info.Path))
+            if (stored && !info.ReadOnly && asset_references::FillMissing(*type, *stored, m_database, info.Path))
             {
                 if (WriteStored(id, *stored))
                     LOG_INFO("[Assets] Wrote the missing ids into {}", info.Path);
@@ -245,7 +245,7 @@ namespace crimson
             if (importer)
                 imported = ImporterOf(*importer)->Import(current.Settings.View(), source, outputs);
             else
-                imported = AssetOf(*type)->Load(*stored, Context(), source, outputs);
+                imported = AssetOf(*type)->Load(*stored, source, outputs);
 
             for (fs::path& other : source.OtherFiles())
             {
@@ -254,7 +254,7 @@ namespace crimson
             }
 
             if (importer)
-                stamp = source.Stamp(ImportInputs(*m_database.GetInfo(id), *importer, Context()));
+                stamp = source.Stamp(ImportInputs(*m_database.GetInfo(id), *importer, m_database));
         }
 
         std::optional<SubOutput>& main = outputs.GetMain();
@@ -398,7 +398,7 @@ namespace crimson
             // Stale when it ran with something else, or a file it read is not what it was
             const auto stale = [&]
             {
-                if (!stamp || stamp->Inputs != ImportInputs(*info, *importer, Context()))
+                if (!stamp || stamp->Inputs != ImportInputs(*info, *importer, m_database))
                     return true;
 
                 const auto source = ReadFile(file);
@@ -471,12 +471,8 @@ namespace crimson
 
     void AssetManager::ForEachReference(ConstAnyPtr value, const std::function<void(AssetID)>& visit) const
     {
-        // Whatever it says it refers to, as the one place that knows is its type's fields
-        const TypeInfo* type = value ? m_types.Listed(value.Type()) : nullptr;
-        if (!type)
-            return;
-
-        documents::ForEachReference(type->Fields, value, Context(), visit);
+        if (value && m_types.Contains(*value.Type()))
+            crimson::ForEachReference(value, m_types, visit);
     }
 
     void AssetManager::LoadReferences(ConstAnyPtr value)
@@ -563,7 +559,7 @@ namespace crimson
             const AssetID id = info->Id;
             const fs::path file = m_database.GetFilePath(id);
             const std::optional<std::string> text = ReadText(file);
-            const std::optional<std::string> updated = text ? asset_references::UpdateMoved(type->Fields, *text, moved, Context()) : std::nullopt;
+            const std::optional<std::string> updated = text ? asset_references::UpdateMoved(*type, *text, moved, m_database) : std::nullopt;
             if (!updated)
                 continue;
 
@@ -595,10 +591,12 @@ namespace crimson
         std::optional<std::string> text;
         bool creatable = false;
 
-        if (asset && asset->NewFile)
+        if (asset && asset->New)
         {
             creatable = true;
-            text = asset->NewFile(*this);
+
+            if (const AnyValue made = asset->New(*this))
+                text = documents::Dump(documents::Write(made.View(), m_database));
         }
         else
         {
@@ -629,7 +627,7 @@ namespace crimson
 
         for (const TypeInfo& type : AssetTypes(m_types))
         {
-            bool creatable = static_cast<bool>(AssetOf(type)->NewFile);
+            bool creatable = static_cast<bool>(AssetOf(type)->New);
 
             for (const TypeInfo& importer : Importers(m_types))
                 creatable = creatable || (ImporterOf(importer)->Main == &type && ImporterOf(importer)->NewFile);
@@ -658,7 +656,6 @@ namespace crimson
             const TypeInfo* Type;
             std::string Name;
             std::string Path;
-            const TypeInfo* Registration;
             const SubAssetKind* Kind;
             std::string Text;
         };
@@ -699,7 +696,7 @@ namespace crimson
             if (group == groups.end())
                 group = groups.insert(groups.end(), Group{ info->Source, source->Path, importer, {} });
 
-            group->Items.push_back(Item{ index, info->Id, info->Type, info->SubName, extractions[index].Path, type, kind, {} });
+            group->Items.push_back(Item{ index, info->Id, info->Type, info->SubName, extractions[index].Path, kind, {} });
         }
 
         for (Group& group : groups)
@@ -719,7 +716,7 @@ namespace crimson
                     return true;
                 }
 
-                item.Text = documents::Dump(documents::WriteFields(item.Registration->Fields, object, Context()));
+                item.Text = documents::Dump(documents::Write(object, m_database));
                 return false;
             });
 
@@ -744,7 +741,11 @@ namespace crimson
             settings.Patch([&](MutAnyPtr target)
             {
                 for (const Item* item : extracted)
-                    SetSubAssetRow(group.Importer->FindField(item->Kind->Field)->In(target), item->Name, made[item->Index], m_database);
+                {
+                    const MutAnyPtr rows = group.Importer->FindField(item->Kind->Field)->In(target);
+                    const MutAnyPtr row = rows.Type()->Map.Insert(rows, item->Name);
+                    row.Type()->AssetId.Set(row, made[item->Index], m_database);
+                }
             });
 
             if (m_database.SetSettings(group.Source, std::move(settings)))
@@ -890,12 +891,11 @@ namespace crimson
             m_observer->BeforePatchSettings(source);
 
         const AssetInfo& info = *m_database.GetInfo(source);
-        const ValueHooks& value = *info.Importer->Value;
 
         AnyValue settings = info.Settings;
         settings.Patch(change);
 
-        if (value.Equal(settings.View(), info.Settings.View()))
+        if (Equal(settings.View(), info.Settings.View()))
             return true;
 
         if (!m_database.SetSettings(source, std::move(settings)))
@@ -907,7 +907,7 @@ namespace crimson
 
     bool AssetManager::WriteSaved(AssetID id, ConstAnyPtr asset)
     {
-        if (!WriteStored(id, documents::WriteFields(asset.Type()->Fields, asset, Context())))
+        if (!WriteStored(id, documents::Write(asset, m_database)))
             return false;
 
         ForgetEdit(id);

@@ -338,7 +338,7 @@ namespace crimson::editor
             const ConstAnyPtr current = entity.Find(*before.Type);
             AnyValue after = current ? before.Type->Value->Copy(current) : AnyValue{};
 
-            const bool same = before.Value && after ? before.Type->Value->Equal(before.Value.View(), after.View()) : !before.Value && !after;
+            const bool same = before.Value && after ? Equal(before.Value.View(), after.View()) : !before.Value && !after;
             if (same)
                 continue;
 

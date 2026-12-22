@@ -486,7 +486,7 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
 
     ObjImporter settings;
     settings.FlipV = true;
-    settings.Materials.Assets["plain"] = {};
+    settings.Materials["plain"] = {};
 
     // Whether what an import made with the settings is found by one made with the changed ones
     const auto found = [&](const ObjImporter& changed, const ImporterFacet* facet, const ImporterFacet* stored)
@@ -499,11 +499,11 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     };
 
     ObjImporter otherRows = settings;
-    otherRows.Materials.Assets.clear();
-    otherRows.Materials.Assets["glass"] = {};
+    otherRows.Materials.clear();
+    otherRows.Materials["glass"] = {};
 
     ObjImporter noRows = settings;
-    noRows.Materials.Assets.clear();
+    noRows.Materials.clear();
 
     ObjImporter flipped = settings;
     flipped.FlipV = false;

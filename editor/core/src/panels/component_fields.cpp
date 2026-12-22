@@ -91,12 +91,36 @@ namespace crimson::editor
         return true;
     }
 
-    static bool DrawVec3(const std::string& label, glm::vec3& value, const Vec3Hints& hints, const glm::vec3& reset)
+    // The least and the most a number can be, which are the same without a range
+    static std::pair<float, float> RangeOf(const FieldHints& hints)
+    {
+        return hints.Range.value_or(std::pair{ 0.0f, 0.0f });
+    }
+
+    static bool DrawInt(int32_t& value, const DrawRow& row)
+    {
+        const auto [min, max] = RangeOf(row.Hints);
+        return ui::props::Int(row.Label.c_str(), value, row.Hints.Speed, static_cast<int>(min), static_cast<int>(max), &row.Reset.As<int32_t>());
+    }
+
+    static bool DrawFloat(float& value, const DrawRow& row)
+    {
+        const auto [min, max] = RangeOf(row.Hints);
+        return ui::props::Float(row.Label.c_str(), value, row.Hints.Speed, min, max, &row.Reset.As<float>());
+    }
+
+    static bool DrawVec4(glm::vec4& value, const DrawRow& row)
+    {
+        const auto [min, max] = RangeOf(row.Hints);
+        return ui::props::Floats(row.Label.c_str(), &value.x, 4, row.Hints.Speed, min, max, &row.Reset.As<glm::vec4>().x);
+    }
+
+    static bool DrawVec3(glm::vec3& value, const DrawRow& row)
     {
         const glm::vec3 previous = value;
 
-        const bool changed = ui::props::Vec3(label.c_str(), value, hints.Speed, &reset);
-        if (!hints.Uniform)
+        const bool changed = ui::props::Vec3(row.Label.c_str(), value, row.Hints.Speed, &row.Reset.As<glm::vec3>());
+        if (!row.Hints.Uniform)
             return changed;
 
         // Kept by the window, as it belongs to the editor rather than the component
@@ -117,29 +141,39 @@ namespace crimson::editor
                 ui::stored::SetFloat(kShapeIds[axis], value[axis]);
         }
 
-        ui::props::Checkbox(("Uniform " + label).c_str(), uniform);
+        ui::props::Checkbox(("Uniform " + row.Label).c_str(), uniform);
         ui::stored::SetBool("##Uniform", uniform);
         return changed;
     }
 
-    static bool DrawChoice(const std::string& label, const EnumFacet& choice, MutAnyPtr value, ConstAnyPtr reset)
+    static bool DrawText(std::string& value, const DrawRow& row)
     {
+        if (!row.Unlabeled)
+            return ui::props::String(row.Label.c_str(), value, &row.Reset.As<std::string>());
+
+        ui::NextItemFills();
+        return ui::InputText("##" + row.Label, value);
+    }
+
+    static bool DrawEnum(MutAnyPtr value, const DrawRow& row)
+    {
+        const EnumAccess& access = value.Type()->Enum;
         std::vector<std::string> labels;
         std::vector<const char*> items;
 
-        for (const EnumName& name : choice.Names)
+        for (const EnumName& name : access.Names)
             labels.emplace_back(name.Label);
 
         for (const std::string& text : labels)
             items.push_back(text.c_str());
 
-        int current = static_cast<int>(choice.Get(value));
-        const int resetTo = static_cast<int>(choice.Get(reset));
+        int current = static_cast<int>(access.Get(value));
+        const int resetTo = static_cast<int>(access.Get(row.Reset));
 
-        if (!ui::props::Combo(label.c_str(), current, items.data(), static_cast<int>(items.size()), &resetTo))
+        if (!ui::props::Combo(row.Label.c_str(), current, items.data(), static_cast<int>(items.size()), &resetTo))
             return false;
 
-        choice.Set(value, static_cast<size_t>(current));
+        access.Set(value, static_cast<size_t>(current));
         return true;
     }
 
@@ -160,66 +194,29 @@ namespace crimson::editor
         return changed;
     }
 
-    // One row per output of the remap's type that the owner's last import made, which shows the sub-asset itself while the
-    // row has no entry
-    static bool DrawSubAssetRows(EditorContext& context, const std::string& label, MutAnyPtr value, AssetID owner)
+    static bool DrawAsset(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
-        const MapFacet& map = *value.Type()->Facets.Find<MapFacet>();
-        const AssetRefFacet& reference = *map.Element->Facets.Find<AssetRefFacet>();
-        const AssetDatabase& database = context.Session.GetAssets().Database();
+        const AssetIdAccess& access = value.Type()->AssetId;
+        AssetID id = access.Get(value);
 
-        std::vector<std::string> names;
-        if (owner)
-        {
-            for (const ImportedOutput& output : database.OutputsOf(owner))
-            {
-                if (output.Type == reference.Asset)
-                    names.push_back(output.Name);
-            }
-        }
+        return DrawAssetRow(context, row.Label, *access.Refers, id, { .Resettable = row.Hints.Resettable })
+            && access.Set(value, id, context.Session.GetAssets().Database());
+    }
 
-        if (names.empty() || !ui::props::BeginList(label.c_str(), names.size()))
-            return false;
-
-        bool changed = false;
-
-        for (size_t index = 0; index < names.size(); ++index)
-        {
-            const ui::IdScope scope(static_cast<int>(index));
-            const std::string& name = names[index];
-            const AssetID own = AssetID::FromName(owner, name);
-
-            const ConstAnyPtr entry = map.Find(value, name);
-            AssetID picked = entry ? reference.Get(entry) : own;
-
-            // An empty row is none, and a reset goes back to the sub-asset
-            if (!DrawAssetRow(context, name, *reference.Asset, picked, { .Reset = own, .Within = owner }))
-                continue;
-
-            if (picked == own)
-            {
-                map.Erase(value, name);
-                changed = true;
-            }
-            else
-            {
-                changed = SetSubAssetRow(value, name, picked, database) || changed;
-            }
-        }
-
-        ui::props::EndList();
+    static bool DrawEntity(EditorContext& context, EntityID& value, const DrawRow& row)
+    {
+        ui::props::BeginRow(row.Label.c_str());
+        const bool changed = EntityField("##Value", context, value, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](Entity) { return true; });
+        ui::props::EndRow(false);
         return changed;
     }
 
-    static bool DrawValue(EditorContext& context, const FieldInfo& field, const std::string& label, MutAnyPtr value, ConstAnyPtr reset,
-                          const FieldDrawOptions& options);
-
-    // One row per element, as a list is usually short and each has a meaning of its own
-    static bool DrawList(EditorContext& context, const FieldInfo& field, const std::string& label, const ListFacet& list, MutAnyPtr value,
-                         const FieldDrawOptions& options)
+    static bool DrawList(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
+        const ListAccess& list = value.Type()->List;
         const size_t count = list.Size(value);
-        if (!ui::props::BeginList(label.c_str(), count))
+
+        if (!ui::props::BeginList(row.Label.c_str(), count))
             return false;
 
         const AnyValue reset = list.Element->Value->Construct();
@@ -229,107 +226,69 @@ namespace crimson::editor
         {
             // The elements' widgets don't share an id
             const ui::IdScope scope(static_cast<int>(index));
-            changed = DrawValue(context, field, std::format("{} {}", label, index), list.MutableAt(value, index), reset.View(), options) || changed;
+            const DrawRow element{ std::format("{} {}", row.Label, index), reset.View(), row.Hints };
+            changed = DrawValue(context, list.MutableAt(value, index), element) || changed;
         }
 
         ui::props::EndList();
         return changed;
     }
 
-    // The widget of a value, by its type
-    static bool DrawValue(EditorContext& context, const FieldInfo& field, const std::string& label, MutAnyPtr value, ConstAnyPtr reset,
-                          const FieldDrawOptions& options)
+    static bool DrawMap(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
-        if (bool* flag = value.TryAs<bool>())
+        const MapAccess& map = value.Type()->Map;
+        const std::vector<std::string> keys = map.Keys(value);
+
+        if (!ui::props::BeginList(row.Label.c_str(), keys.size()))
+            return false;
+
+        const AnyValue reset = map.Element->Value->Construct();
+        bool changed = false;
+
+        for (const std::string& key : keys)
         {
-            const bool resetTo = reset.As<bool>();
-            return ui::props::Checkbox(label.c_str(), *flag, &resetTo);
+            const ui::IdScope scope(key);
+            changed = DrawValue(context, map.Insert(value, key), { key, reset.View(), row.Hints }) || changed;
         }
 
-        if (int32_t* number = value.TryAs<int32_t>())
+        ui::props::EndList();
+        return changed;
+    }
+
+    bool DrawValue(EditorContext& context, MutAnyPtr value, const DrawRow& row)
+    {
+        switch (value.Type()->Kind)
         {
-            const NumberHints& hints = field.Facets.GetOrDefault<NumberHints>();
-            const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
-            const int32_t resetTo = reset.As<int32_t>();
-            return ui::props::Int(label.c_str(), *number, hints.Speed, static_cast<int>(min), static_cast<int>(max), &resetTo);
+            case ValueKind::Bool:   return ui::props::Checkbox(row.Label.c_str(), value.As<bool>(), &row.Reset.As<bool>());
+            case ValueKind::Int:    return DrawInt(value.As<int32_t>(), row);
+            case ValueKind::Float:  return DrawFloat(value.As<float>(), row);
+            case ValueKind::Vec3:   return DrawVec3(value.As<glm::vec3>(), row);
+            case ValueKind::Vec4:   return DrawVec4(value.As<glm::vec4>(), row);
+            case ValueKind::Color:  return ui::props::Color(row.Label.c_str(), &value.As<Color>().Rgb.x, 3, &row.Reset.As<Color>().Rgb.x);
+            case ValueKind::String: return DrawText(value.As<std::string>(), row);
+            case ValueKind::Enum:   return DrawEnum(value, row);
+            case ValueKind::Asset:  return DrawAsset(context, value, row);
+            case ValueKind::Entity: return DrawEntity(context, value.As<EntityID>(), row);
+            case ValueKind::List:   return DrawList(context, value, row);
+            case ValueKind::Map:    return DrawMap(context, value, row);
+            case ValueKind::Struct: return false; // no field that is shown is one
         }
 
-        if (float* number = value.TryAs<float>())
-        {
-            const NumberHints& hints = field.Facets.GetOrDefault<NumberHints>();
-            const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
-            const float resetTo = reset.As<float>();
-            return ui::props::Float(label.c_str(), *number, hints.Speed, min, max, &resetTo);
-        }
-
-        if (glm::vec3* vector = value.TryAs<glm::vec3>())
-            return DrawVec3(label, *vector, field.Facets.GetOrDefault<Vec3Hints>(), reset.As<glm::vec3>());
-
-        if (glm::vec4* vector = value.TryAs<glm::vec4>())
-        {
-            const NumberHints& hints = field.Facets.GetOrDefault<NumberHints>();
-            const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
-            return ui::props::Floats(label.c_str(), &vector->x, 4, hints.Speed, min, max, &reset.As<glm::vec4>().x);
-        }
-
-        if (Color* color = value.TryAs<Color>())
-            return ui::props::Color(label.c_str(), &color->Rgb.x, 3, &reset.As<Color>().Rgb.x);
-
-        if (std::string* text = value.TryAs<std::string>())
-        {
-            if (options.Unlabeled)
-            {
-                ui::NextItemFills();
-                return ui::InputText("##" + label, *text);
-            }
-
-            return ui::props::String(label.c_str(), *text, &reset.As<std::string>());
-        }
-
-        if (EntityID* id = value.TryAs<EntityID>())
-        {
-            ui::props::BeginRow(label.c_str());
-            const bool changed = EntityField("##Value", context, *id, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](Entity) { return true; });
-            ui::props::EndRow(false);
-            return changed;
-        }
-
-        const TypeInfo& type = *value.Type();
-
-        if (const EnumFacet* choice = type.Facets.Find<EnumFacet>())
-            return DrawChoice(label, *choice, value, reset);
-
-        if (const AssetRefFacet* reference = type.Facets.Find<AssetRefFacet>())
-        {
-            AssetID id = reference->Get(value);
-            if (!DrawAssetRow(context, label, *reference->Asset, id, { .Resettable = EditorHintsOf(field).Resettable, .Within = options.ImportOwner }))
-                return false;
-
-            return reference->Set(value, id, context.Session.GetAssets().Database());
-        }
-
-        if (type.Facets.Find<SubAssetRowsFacet>())
-            return DrawSubAssetRows(context, label, value, options.ImportOwner);
-
-        if (const ListFacet* list = type.Facets.Find<ListFacet>())
-            return DrawList(context, field, label, *list, value, options);
-
-        // What a document's own values mean, like a material's properties, is for what knows them
         return false;
     }
 
-    bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr target, ConstAnyPtr defaults, const FieldDrawOptions& options)
+    bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr owner, ConstAnyPtr defaults, bool unlabeled)
     {
-        const FieldEditorHints& hints = EditorHintsOf(field);
-        if (hints.VisibleIf && !hints.VisibleIf(target))
+        const FieldHints& hints = EditorHintsOf(field);
+        if (hints.Hidden || (hints.VisibleIf && !hints.VisibleIf(owner)))
             return false;
 
-        const MutAnyPtr value = field.In(target);
+        const MutAnyPtr value = field.In(owner);
         const ConstAnyPtr reset = field.In(defaults);
         if (!value || !reset)
             return false;
 
-        const bool changed = DrawValue(context, field, hints.Label, value, reset, options);
+        const bool changed = DrawValue(context, value, { hints.Label, reset, hints, unlabeled });
 
         if (!hints.Tooltip.empty())
             ui::Tooltip(hints.Tooltip);
@@ -337,7 +296,7 @@ namespace crimson::editor
         return changed;
     }
 
-    std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults, const FieldDrawOptions& options)
+    std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults)
     {
         const TypeInfo& type = *owner.Type();
 
@@ -348,7 +307,7 @@ namespace crimson::editor
 
         for (const FieldInfo& field : type.Fields)
         {
-            if (DrawField(context, field, owner, defaults, options))
+            if (DrawField(context, field, owner, defaults))
                 changed.push_back(&field);
         }
 

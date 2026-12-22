@@ -1,43 +1,86 @@
 #pragma once
 #include <atomic>
 #include <concepts>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include <nlohmann/json.hpp>
-
+#include "crimson/core/enum_names.hpp"
 #include "crimson/types/any_value.hpp"
+#include "crimson/types/asset_id.hpp"
 #include "crimson/types/facet_table.hpp"
 
 namespace crimson
 {
-    // What reading one value needs besides the JSON: the document it is part of, which is whatever its kind of file needs
-    // (the assets and types its references and entities name, for the engine's), and the file and the place in it that
-    // warnings report (the key a value is under, or a map's slot)
-    struct FieldReadContext
+    class AssetDatabase;
+
+    // What a value is. Everything that is done with one (read, written, compared, searched, drawn) is a switch over these.
+    enum class ValueKind : uint8_t
     {
-        ConstAnyPtr Document;
-        std::string_view File;
-        std::string_view Place;
+        Bool,
+        Int,
+        Float,
+        Vec3,
+        Vec4,
+        Color,
+        String,
+        Enum,
+        Asset,  // the id of an asset of one type
+        Entity, // the id of an entity
+        List,
+        Map,
+        Struct
     };
 
-    // How a value of the type is read and written, which its TypeDescription says. It takes a value of this type only.
-    struct JsonHooks
+    // How the values are reached that no one C++ type stands for, each for the kind of its name
+
+    // An enum, whose value is its index among the names
+    struct EnumAccess
     {
-        bool (*Read)(const nlohmann::ordered_json& json, MutAnyPtr value, const FieldReadContext& context) = nullptr;
-        std::optional<nlohmann::ordered_json> (*Write)(ConstAnyPtr value, ConstAnyPtr document) = nullptr;
+        std::span<const EnumName> Names;
+        size_t (*Get)(ConstAnyPtr value) = nullptr;
+        void (*Set)(MutAnyPtr value, size_t index) = nullptr;
     };
 
-    // What a value of the type can do as a whole, which a type that can be copied and compared has. Fields are compared,
-    // and the edit history and the import settings are kept, this way.
+    struct AssetIdAccess
+    {
+        const TypeInfo* Refers = nullptr; // the type of asset it holds the id of
+        AssetID (*Get)(ConstAnyPtr value) = nullptr;
+
+        // An empty id empties it. False, and nothing set, for an asset of another type.
+        bool (*Set)(MutAnyPtr value, AssetID asset, const AssetDatabase& assets) = nullptr;
+    };
+
+    struct ListAccess
+    {
+        const TypeInfo* Element = nullptr;
+        size_t (*Size)(ConstAnyPtr list) = nullptr;
+        ConstAnyPtr (*At)(ConstAnyPtr list, size_t index) = nullptr;
+        MutAnyPtr (*MutableAt)(MutAnyPtr list, size_t index) = nullptr;
+        void (*Resize)(MutAnyPtr list, size_t size) = nullptr;
+    };
+
+    // Values by name
+    struct MapAccess
+    {
+        const TypeInfo* Element = nullptr;
+        std::vector<std::string> (*Keys)(ConstAnyPtr map) = nullptr;                // sorted, for a file to be written the same every time
+        ConstAnyPtr (*Find)(ConstAnyPtr map, const std::string& key) = nullptr;     // empty for a key that isn't there
+        MutAnyPtr (*Insert)(MutAnyPtr map, const std::string& key) = nullptr;       // the element there is, or a new one
+        void (*Erase)(MutAnyPtr map, const std::string& key) = nullptr;
+    };
+
+    // What can be done with an object of the type as a whole, which a type that can be made and copied has. The edit history
+    // and the import settings are kept this way.
     struct ValueHooks
     {
         std::function<AnyValue()> Construct; // with its fields' defaults
         std::function<AnyValue(ConstAnyPtr target)> Copy;
-        std::function<bool(ConstAnyPtr a, ConstAnyPtr b)> Equal;
         std::function<void(MutAnyPtr target, ConstAnyPtr from)> Assign;
     };
 
@@ -61,17 +104,6 @@ namespace crimson
         [[nodiscard]] MutAnyPtr In(MutAnyPtr target) const;
         [[nodiscard]] ConstAnyPtr In(ConstAnyPtr target) const;
 
-        // Reads the value into the target. Throws on a value of the wrong JSON type. Returns false for one to leave out,
-        // which keeps what the value was, and for a target that isn't of the owner's type.
-        bool Read(const nlohmann::ordered_json& json, MutAnyPtr target, const FieldReadContext& context) const;
-
-        // Nothing for a value that is left out of a file: an unset entity id, and a map with nothing in it
-        [[nodiscard]] std::optional<nlohmann::ordered_json> Write(ConstAnyPtr target, ConstAnyPtr document) const;
-
-        // Whether the field is the same in two targets. A value that can't be compared counts as different, never as equal,
-        // so a change is never missed.
-        [[nodiscard]] bool Equal(ConstAnyPtr a, ConstAnyPtr b) const;
-
         FacetTable Facets;
     private:
         Locate m_locate;
@@ -84,6 +116,14 @@ namespace crimson
     {
         std::string Id;   // in files, never to change once something was saved with it
         std::string Name; // in the editor, and in logs
+        ValueKind Kind = ValueKind::Struct;
+
+        std::vector<FieldInfo> Fields; // of a struct
+        EnumAccess Enum;               // and each of these for its kind only
+        AssetIdAccess AssetId;
+        ListAccess List;
+        MapAccess Map;
+        std::optional<ValueHooks> Value;
 
         // Its fields are written in the object of the node that has it in a file, which no type's id can then be the key of
         bool InlineInFile = false;
@@ -98,25 +138,24 @@ namespace crimson
 
         std::optional<NodeFlag> Flag;
 
-        std::vector<FieldInfo> Fields;
-        std::optional<JsonHooks> Json; // for a type that can be a field's value
-        std::optional<ValueHooks> Value;
         FacetTable Facets;
 
         // The field with that key, or null
         [[nodiscard]] const FieldInfo* FindField(std::string_view key) const;
-
-        // Whether two objects of the type are equal by each field, for a type that has no operator== of its own
-        [[nodiscard]] bool FieldsEqual(ConstAnyPtr a, ConstAnyPtr b) const;
     };
 
-    // A type that reads and writes JSON of its own, which is what can be a field's value. One that can be copied needs an
-    // operator==, or a change to it would be missed.
+    // Whether two values are of the same type and equal, a struct by each of its fields. Nothing equals an empty pointer.
+    [[nodiscard]] bool Equal(ConstAnyPtr a, ConstAnyPtr b);
+
+    // Visits each value that isn't a struct, a list or a map: the ones that are in the value, however deep, or itself
+    void ForEachSingle(ConstAnyPtr value, const std::function<void(ConstAnyPtr single)>& visit);
+    void ForEachSingle(MutAnyPtr value, const std::function<void(MutAnyPtr single)>& visit); // to change them
+
+    // A type that says which kind of value it is, which is what a field can be of. A component or an asset doesn't.
     template <typename T>
-    concept FieldValue = Described<T> && (std::regular<T> || !std::copyable<T>) && requires
+    concept FieldValue = Described<T> && std::semiregular<T> && requires
     {
-        &TypeDescription<T>::Read;
-        &TypeDescription<T>::Write;
+        { TypeDescription<T>::kKind } -> std::convertible_to<ValueKind>;
     };
 
     namespace detail

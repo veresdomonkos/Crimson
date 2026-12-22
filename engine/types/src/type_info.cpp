@@ -4,7 +4,11 @@
 #include <cstdlib>
 #include <mutex>
 
+#include <glm/glm.hpp>
+
+#include "crimson/core/color.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {
@@ -20,37 +24,133 @@ namespace crimson
         return object ? ErasedAccess::Make(*Type, m_locate(object)) : ConstAnyPtr();
     }
 
-    bool FieldInfo::Read(const nlohmann::ordered_json& json, MutAnyPtr target, const FieldReadContext& context) const
-    {
-        const MutAnyPtr value = In(target);
-        return value && Type->Json->Read(json, value, context);
-    }
-
-    std::optional<nlohmann::ordered_json> FieldInfo::Write(ConstAnyPtr target, ConstAnyPtr document) const
-    {
-        const ConstAnyPtr value = In(target);
-        if (!value)
-            return std::nullopt;
-
-        return Type->Json->Write(value, document);
-    }
-
-    bool FieldInfo::Equal(ConstAnyPtr a, ConstAnyPtr b) const
-    {
-        const ConstAnyPtr x = In(a);
-        const ConstAnyPtr y = In(b);
-        return x && y && Type->Value && Type->Value->Equal(x, y);
-    }
-
     const FieldInfo* TypeInfo::FindField(std::string_view key) const
     {
         const auto found = std::ranges::find(Fields, key, &FieldInfo::Key);
         return found != Fields.end() ? &*found : nullptr;
     }
 
-    bool TypeInfo::FieldsEqual(ConstAnyPtr a, ConstAnyPtr b) const
+    bool Equal(ConstAnyPtr a, ConstAnyPtr b)
     {
-        return std::ranges::all_of(Fields, [&](const FieldInfo& field) { return field.Equal(a, b); });
+        if (!a || !b)
+            return false;
+
+        const TypeInfo& type = *a.Type();
+        if (b.Type() != &type)
+        {
+            detail::LogTypeMismatch(b.Type(), type);
+            return false;
+        }
+
+        switch (type.Kind)
+        {
+            case ValueKind::Bool:   return a.As<bool>() == b.As<bool>();
+            case ValueKind::Int:    return a.As<int32_t>() == b.As<int32_t>();
+            case ValueKind::Float:  return a.As<float>() == b.As<float>();
+            case ValueKind::Vec3:   return a.As<glm::vec3>() == b.As<glm::vec3>();
+            case ValueKind::Vec4:   return a.As<glm::vec4>() == b.As<glm::vec4>();
+            case ValueKind::Color:  return a.As<Color>() == b.As<Color>();
+            case ValueKind::String: return a.As<std::string>() == b.As<std::string>();
+            case ValueKind::Enum:   return type.Enum.Get(a) == type.Enum.Get(b);
+            case ValueKind::Asset:  return type.AssetId.Get(a) == type.AssetId.Get(b);
+            case ValueKind::Entity: return a.As<EntityID>() == b.As<EntityID>();
+            case ValueKind::Struct:
+                return std::ranges::all_of(type.Fields, [&](const FieldInfo& field) { return Equal(field.In(a), field.In(b)); });
+            case ValueKind::List:
+            {
+                const size_t size = type.List.Size(a);
+                if (type.List.Size(b) != size)
+                    return false;
+
+                for (size_t index = 0; index < size; ++index)
+                {
+                    if (!Equal(type.List.At(a, index), type.List.At(b, index)))
+                        return false;
+                }
+
+                return true;
+            }
+            case ValueKind::Map:
+            {
+                const std::vector<std::string> keys = type.Map.Keys(a);
+                return keys == type.Map.Keys(b)
+                    && std::ranges::all_of(keys, [&](const std::string& key) { return Equal(type.Map.Find(a, key), type.Map.Find(b, key)); });
+            }
+        }
+
+        return false;
+    }
+
+    void ForEachSingle(ConstAnyPtr value, const std::function<void(ConstAnyPtr)>& visit)
+    {
+        if (!value)
+            return;
+
+        const TypeInfo& type = *value.Type();
+
+        switch (type.Kind)
+        {
+            case ValueKind::Bool:
+            case ValueKind::Int:
+            case ValueKind::Float:
+            case ValueKind::Vec3:
+            case ValueKind::Vec4:
+            case ValueKind::Color:
+            case ValueKind::String:
+            case ValueKind::Enum:
+            case ValueKind::Asset:
+            case ValueKind::Entity:
+                visit(value);
+                break;
+            case ValueKind::Struct:
+                for (const FieldInfo& field : type.Fields)
+                    ForEachSingle(field.In(value), visit);
+                break;
+            case ValueKind::List:
+                for (size_t index = 0; index < type.List.Size(value); ++index)
+                    ForEachSingle(type.List.At(value, index), visit);
+                break;
+            case ValueKind::Map:
+                for (const std::string& key : type.Map.Keys(value))
+                    ForEachSingle(type.Map.Find(value, key), visit);
+                break;
+        }
+    }
+
+    void ForEachSingle(MutAnyPtr value, const std::function<void(MutAnyPtr)>& visit)
+    {
+        if (!value)
+            return;
+
+        const TypeInfo& type = *value.Type();
+
+        switch (type.Kind)
+        {
+            case ValueKind::Bool:
+            case ValueKind::Int:
+            case ValueKind::Float:
+            case ValueKind::Vec3:
+            case ValueKind::Vec4:
+            case ValueKind::Color:
+            case ValueKind::String:
+            case ValueKind::Enum:
+            case ValueKind::Asset:
+            case ValueKind::Entity:
+                visit(value);
+                break;
+            case ValueKind::Struct:
+                for (const FieldInfo& field : type.Fields)
+                    ForEachSingle(field.In(value), visit);
+                break;
+            case ValueKind::List:
+                for (size_t index = 0; index < type.List.Size(value); ++index)
+                    ForEachSingle(type.List.MutableAt(value, index), visit);
+                break;
+            case ValueKind::Map:
+                for (const std::string& key : type.Map.Keys(value))
+                    ForEachSingle(type.Map.Insert(value, key), visit);
+                break;
+        }
     }
 
     namespace detail

@@ -57,7 +57,6 @@ namespace crimson
                 const auto* component = static_cast<const RuntimeComponent*>(ErasedAccess::Data(target, *type));
                 return component ? ErasedAccess::MakeValue(*type, RuntimeComponent(*component)) : AnyValue();
             },
-            .Equal = [type](ConstAnyPtr a, ConstAnyPtr b) { return type->FieldsEqual(a, b); },
             .Assign = [type](MutAnyPtr target, ConstAnyPtr from)
             {
                 auto* to = static_cast<RuntimeComponent*>(ErasedAccess::Data(target, *type));

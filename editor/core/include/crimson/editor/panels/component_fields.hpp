@@ -8,7 +8,7 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
-#include <crimson/scene/entity_fields.hpp>
+#include <crimson/types/editor_hints.hpp>
 #include <crimson/types/type_registry.hpp>
 
 #include "crimson/editor/editor_context.hpp"
@@ -18,21 +18,25 @@ namespace crimson::editor
     // The icon a type registered, which can depend on the target's values, or its own where there is no target. Null for a type with none.
     [[nodiscard]] const char* TypeIcon(const TypeInfo& type, ConstAnyPtr target = {});
 
-    // How the fields of one object are drawn
-    struct FieldDrawOptions
+    // The row of a value in a props table
+    struct DrawRow
     {
-        AssetID ImportOwner;    // the asset whose import settings are drawn, if they are, whose sub-assets its fields name
-        bool Unlabeled = false; // for a row that isn't a table
+        std::string Label;
+        ConstAnyPtr Reset;       // a value of the same type, which a reset goes back to
+        const FieldHints& Hints; // of the field the value is in
+        bool Unlabeled = false;  // for a text in a row that isn't a table
     };
 
-    // A field's row in a props table, by what its value's type is, with its default to reset to, then its tooltip. Nothing for
-    // a field that means nothing with the target's other values. Returns true when the value changed. The target is the struct
-    // the field is of, and the defaults are one made with its default values.
-    bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr target, ConstAnyPtr defaults, const FieldDrawOptions& options = {});
+    // A value's row, by its kind, and one for each element of a list or a map. Returns whether the value changed.
+    bool DrawValue(EditorContext& context, MutAnyPtr value, const DrawRow& row);
+
+    // A field's row and its tooltip. Nothing for a field that is hidden, or means nothing with the owner's other values.
+    // Returns whether the value changed. The defaults are an object of the owner's type with its default values.
+    bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr owner, ConstAnyPtr defaults, bool unlabeled = false);
 
     // The fields of an object that are visible, each a row, or what the plugin of its type draws for them. Returns the ones that
     // changed.
-    [[nodiscard]] std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults, const FieldDrawOptions& options = {});
+    [[nodiscard]] std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults);
 
     struct AssetRowOptions
     {

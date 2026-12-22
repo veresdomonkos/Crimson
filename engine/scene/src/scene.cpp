@@ -85,7 +85,7 @@ namespace crimson
         assets.ForEachReference(ConstAnyPtr(&settings), visit);
 
         // Leaves out what instances brought, like WriteTo
-        TypeDescription<SceneEntities>::ForEachReference(m_entities, assets.Context(), visit);
+        scene_entities::VisitValues(m_entities, assets.Types(), [&](ConstAnyPtr value) { crimson::ForEachReference(value, assets.Types(), visit); });
     }
 
     void Scene::NotifySettingsWrite()

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -34,7 +35,7 @@ namespace crimson
 
         // What is used for a material of the model in place of the one its import makes, by the name of the material: one
         // that was extracted, or picked from other files
-        SubAssetRemap<Material> Materials;
+        std::map<std::string, MaterialID> Materials;
 
         bool Import(ImportSource& source, ImportOutputs& outputs) const;
 

@@ -6,6 +6,7 @@
 
 #include <crimson/types/type_builder.hpp>
 #include <crimson/types/type_registry.hpp>
+#include <crimson/types/value_types.hpp>
 
 #include "support/log_counter.hpp"
 
@@ -37,6 +38,8 @@ namespace crimson
     {
         static constexpr std::string_view kId = "test.ledger";
         static constexpr std::string_view kName = "Ledger";
+
+        static void Describe(TypeBuilder<Ledger>& type) { type.Field("entries", "Entries", &Ledger::Entries); }
     };
 
     template <>
@@ -137,7 +140,7 @@ TEST_CASE("A value that can't be copied logs, and its copy is empty", "[any valu
     CHECK(errors.Count() == 1);
 }
 
-TEST_CASE("A type's value hooks make, copy, compare and assign its values", "[any value]")
+TEST_CASE("A type's value hooks make, copy and assign its values", "[any value]")
 {
     TypeRegistry types;
     types.Register<Ledger>();
@@ -149,13 +152,13 @@ TEST_CASE("A type's value hooks make, copy, compare and assign its values", "[an
     made.TryAs<Ledger>()->Entries = { 3 };
 
     AnyValue copy = hooks.Copy(made.View());
-    CHECK(hooks.Equal(made.View(), copy.View()));
+    CHECK(Equal(made.View(), copy.View()));
 
     copy.TryAs<Ledger>()->Entries.push_back(4);
-    CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
+    CHECK_FALSE(Equal(made.View(), copy.View()));
 
     copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });
-    CHECK(hooks.Equal(made.View(), copy.View()));
+    CHECK(Equal(made.View(), copy.View()));
 
     // A type that can't be copied has none
     CHECK_FALSE(TypeOf<Vault>().Value);

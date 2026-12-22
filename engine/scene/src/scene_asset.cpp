@@ -38,7 +38,13 @@ namespace crimson
             .Field("environment.exposure", "Exposure", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Exposure; })
             .Field("environment.toneMapper", "Tone Mapper", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Mapper; })
             .Field("mainCamera", "Main Camera", [](const SceneAsset& scene) -> const auto& { return scene.Settings.MainCamera; })
-            .Field("entities", "Entities", &SceneAsset::Entities)
+            .Body({
+                .Key = "entities",
+                .Read = [](const Json& body, MutAnyPtr asset, const ReadPlace& at) { scene_entities::Read(body, asset.As<SceneAsset>().Entities, at); },
+                .Write = [](ConstAnyPtr asset, const AssetDatabase& assets) { return scene_entities::Write(asset.As<SceneAsset>().Entities, assets); },
+                .VisitValues = [](ConstAnyPtr asset, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit) { scene_entities::VisitValues(asset.As<SceneAsset>().Entities, types, visit); },
+                .VisitJson = scene_entities::VisitJson,
+                .FillIds = scene_entities::FillIds })
             .Check(CheckScene)
             .Creatable(scene_files::New);
     }
@@ -56,7 +62,9 @@ namespace crimson
                 return found != renamed.end() ? found->second : id;
             };
 
-            RetargetEntities(TypeOf<SceneAsset>().Fields, &scene, types, follow);
+            // The main camera, which is a field, and then what the entities name
+            RetargetEntities(MutAnyPtr(&scene), follow);
+            scene_entities::RetargetEntities(scene.Entities, types, follow);
         }
 
         std::optional<SceneAsset> New(const AssetManager& assets)

@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <string>
 
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/mesh.hpp"
@@ -40,9 +42,9 @@ namespace crimson
     {
         // What is used for an output of the model in place of the one its import makes, by the name of the output: one that
         // was extracted, or picked from other files
-        SubAssetRemap<Mesh> Meshes;
-        SubAssetRemap<Material> Materials;
-        SubAssetRemap<Texture> Textures;
+        std::map<std::string, MeshID> Meshes;
+        std::map<std::string, MaterialID> Materials;
+        std::map<std::string, TextureID> Textures;
 
         bool Import(ImportSource& source, ImportOutputs& outputs) const;
 

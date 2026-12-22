@@ -20,6 +20,51 @@
 
 namespace crimson::editor
 {
+    // One row for each of the import's outputs of the type the map has ids of, which shows the sub-asset itself while the map
+    // has no row for it
+    static bool DrawSubAssetRows(EditorContext& context, const std::string& label, MutAnyPtr value, AssetID source)
+    {
+        const MapAccess& map = value.Type()->Map;
+        const AssetIdAccess& asset = map.Element->AssetId;
+        const AssetDatabase& database = context.Session.GetAssets().Database();
+
+        std::vector<std::string> names;
+        for (const ImportedOutput& output : database.OutputsOf(source))
+        {
+            if (output.Type == asset.Refers)
+                names.push_back(output.Name);
+        }
+
+        if (names.empty() || !ui::props::BeginList(label.c_str(), names.size()))
+            return false;
+
+        bool changed = false;
+
+        for (size_t index = 0; index < names.size(); ++index)
+        {
+            const ui::IdScope scope(static_cast<int>(index));
+            const std::string& name = names[index];
+            const AssetID own = AssetID::FromName(source, name);
+
+            const ConstAnyPtr row = map.Find(value, name);
+            AssetID picked = row ? asset.Get(row) : own;
+
+            // An empty row is none, and a reset goes back to the sub-asset
+            if (!DrawAssetRow(context, name, *asset.Refers, picked, { .Reset = own, .Within = source }))
+                continue;
+
+            if (picked == own)
+                map.Erase(value, name);
+            else
+                asset.Set(map.Insert(value, name), picked, database);
+
+            changed = true;
+        }
+
+        ui::props::EndList();
+        return changed;
+    }
+
     InspectorView::InspectorView(EditorContext& editor, AssetID asset)
         : m_editor(editor), m_asset(asset)
     {
@@ -103,11 +148,20 @@ namespace crimson::editor
         if (!ui::props::BeginTable(type.Id.c_str()))
             return {};
 
-        // An importer's fields can be about what its import made, like the materials that replace a mesh's
-        const FieldDrawOptions options{ .ImportOwner = draw.Asset && ImporterOf(type) ? draw.Asset->Id : AssetID{} };
         const AnyValue defaults = type.Value->Construct();
+        std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View());
 
-        const std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View(), options);
+        // What a model hands out for what its import made, under its other settings
+        if (const ImporterFacet* importer = ImporterOf(type))
+        {
+            for (const SubAssetKind& kind : importer->SubAssets)
+            {
+                const FieldInfo& field = *type.FindField(kind.Field);
+                if (DrawSubAssetRows(m_editor, EditorHintsOf(field).Label, field.In(draw.Target), draw.Asset->Id))
+                    changed.push_back(&field);
+            }
+        }
+
         ui::props::EndTable();
 
         for (const FieldInfo* field : changed)
@@ -213,8 +267,11 @@ namespace crimson::editor
 
         const bool wrote = PatchIfChanged(m_entity, type, [&](MutAnyPtr component)
         {
-            for (const FieldInfo* field : editor::DrawFields(m_editor, component, defaults.View(), { .Unlabeled = true }))
-                FinishAssign(m_editor.Plugins, *field, component, m_editor.Session.GetAssets());
+            for (const FieldInfo& field : type.Fields)
+            {
+                if (DrawField(m_editor, field, component, defaults.View(), true))
+                    FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssets());
+            }
         });
 
         if (wrote)
@@ -231,7 +288,7 @@ namespace crimson::editor
         EditorContext& editor = m_editor;
 
         if (ui::MenuItem("Copy Values"))
-            ui::input::SetClipboard(component_values::Write(type, m_entity, editor.Session.GetAssets().Context()));
+            ui::input::SetClipboard(component_values::Write(type, m_entity, editor.Session.GetAssets().Database()));
 
         const std::string text = ui::input::GetClipboard();
         const TypeInfo* held = component_values::TypeOfText(text, editor.Session.GetTypes());
@@ -340,7 +397,7 @@ namespace crimson::editor
         const bool readOnly = !m_editor.Session.GetAssets().CanPatchSettings(m_asset);
 
         // A draft is of the settings it began from, so it goes when they are applied or replaced
-        if (m_settingsDraft && !importer.Value->Equal(m_settingsBase.View(), applied))
+        if (m_settingsDraft && !Equal(m_settingsBase.View(), applied))
             m_settingsDraft = {};
 
         AnyValue settings = importer.Value->Copy(m_settingsDraft ? m_settingsDraft.View() : applied);
@@ -368,7 +425,7 @@ namespace crimson::editor
         }
 
         // Apply and Revert are for settings that were changed and aren't applied
-        const bool changed = m_settingsDraft && !importer.Value->Equal(m_settingsDraft.View(), applied);
+        const bool changed = m_settingsDraft && !Equal(m_settingsDraft.View(), applied);
 
         const ui::Disabled disabled(readOnly || !changed);
         const ui::Row row;

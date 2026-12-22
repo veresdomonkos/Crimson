@@ -77,7 +77,7 @@ namespace crimson
             const TypeRegistry& types = assets.Types();
             const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(staging);
 
-            TypeDescription<SceneEntities>::RetargetEntities(staging, types, [&](EntityID id)
+            scene_entities::RetargetEntities(staging, types, [&](EntityID id)
             {
                 if (const auto found = renamed.find(id); found != renamed.end())
                     return found->second;
@@ -86,7 +86,7 @@ namespace crimson
             });
 
             // The scenes of instances have to be there to look into them, and to copy what is in them
-            TypeDescription<SceneEntities>::ForEachReference(staging, assets.Context(), [&assets](AssetID id) { assets.Load(id); });
+            scene_entities::VisitValues(staging, types, [&assets](ConstAnyPtr value) { LoadReferences(assets, value); });
 
             if (owner)
             {
@@ -196,8 +196,7 @@ namespace crimson
 
             nlohmann::ordered_json file;
             file["crimson"] = "entities";
-            const DocumentContext context = assets.Context();
-            file["entities"] = TypeDescription<SceneEntities>::Write(staging, &context).value_or(nlohmann::ordered_json::array());
+            file["entities"] = scene_entities::Write(staging, assets.Database());
 
             return documents::Dump(file);
         }
@@ -216,8 +215,7 @@ namespace crimson
                 if (entities == file->end())
                     throw std::runtime_error("it has no entities");
 
-                const DocumentContext context = assets.Context();
-                TypeDescription<SceneEntities>::Read(*entities, staging, FieldReadContext{ &context, "the clipboard", "entities" });
+                scene_entities::Read(*entities, staging, { assets.Database(), "the clipboard", "entities" });
             }
             catch (const std::exception& error)
             {
@@ -246,7 +244,7 @@ namespace crimson
 
     namespace component_values
     {
-        std::string Write(const TypeInfo& type, Entity entity, const DocumentContext& context)
+        std::string Write(const TypeInfo& type, Entity entity, const AssetDatabase& assets)
         {
             const ConstAnyPtr component = entity.Find(type);
             if (!component)
@@ -255,7 +253,7 @@ namespace crimson
             nlohmann::ordered_json file;
             file["crimson"] = "component";
             file["type"] = type.Id;
-            file["values"] = documents::WriteFields(type.Fields, component, context);
+            file["values"] = *WriteValue(component, assets);
 
             return documents::Dump(file);
         }
@@ -281,12 +279,11 @@ namespace crimson
             if (!staged.Has(*type))
                 staged.Emplace(*type);
 
-            const DocumentContext context = assets.Context();
             bool read = false;
 
             staged.Patch(*type, [&](MutAnyPtr component)
             {
-                read = documents::ReadFields(type->Fields, values, component, context, "the clipboard");
+                read = documents::Read(values, component, assets.Database(), "the clipboard");
                 if (!read)
                     return;
 
@@ -294,7 +291,7 @@ namespace crimson
                     facet.Constrain(component);
 
                 // An entity that this scene doesn't have means nothing in it
-                RetargetEntities(type->Fields, component, assets.Types(), [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
+                RetargetEntities(component, [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
             });
 
             if (!read)
@@ -303,7 +300,7 @@ namespace crimson
             // The same values are no write, as for any edit
             const ConstAnyPtr current = entity.Find(*type);
 
-            if (!current || !type->Value->Equal(current, staged.Find(*type)))
+            if (!current || !Equal(current, staged.Find(*type)))
                 entity.GetEntities()->CopyComponent(*type, holder, staged.GetRaw(), entity.GetRaw());
 
             LoadComponentAssets(assets, entity);

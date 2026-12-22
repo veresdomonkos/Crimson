@@ -17,7 +17,7 @@ namespace crimson
         : m_info(info), m_file(std::move(file)), m_embedded(embedded), m_cache(cache), m_database(database), m_previous(previous),
           m_importerVersion(importer ? importer->Version : 1),
           m_tools(importer && importer->Tools ? std::string(importer->Tools()) : std::string()),
-          m_keySettings(importer && info.Settings ? importer->CachedSettings(info.Settings.View(), DocumentContext{ database, database.Types() }).dump() : std::string())
+          m_keySettings(importer && info.Settings ? importer->CachedSettings(info.Settings.View(), database).dump() : std::string())
     {
     }
 

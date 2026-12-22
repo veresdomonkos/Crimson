@@ -28,7 +28,7 @@ namespace crimson::editor
         if (kept)
             return;
 
-        // Only what can be copied and compared whole is patched, so it has the hooks
+        // Only what can be copied whole is patched, so it has the hooks
         const ConstAnyPtr current = Current(id, part);
         m_pending.push_back(Pending{ id, part, current.Type()->Value->Copy(current) });
     }
@@ -67,7 +67,7 @@ namespace crimson::editor
             const ValueHooks& value = *current.Type()->Value;
 
             // Written back to what it was, which is no change
-            if (!value.Equal(pending.Before.View(), current))
+            if (!Equal(pending.Before.View(), current))
                 changes.push_back(std::make_unique<AssetChange>(*this, pending.Id, pending.Of, std::move(pending.Before), value.Copy(current)));
         }
 

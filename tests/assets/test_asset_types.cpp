@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -95,7 +96,7 @@ namespace
     // Replaces some of the notes it makes with others, by name, which its settings say
     struct SplitImporter
     {
-        SubAssetRemap<Note> Extras;
+        std::map<std::string, TypedAssetID<Note>> Extras;
         bool Mode = false;
 
         bool Import(ImportSource& source, ImportOutputs& outputs) const
@@ -512,9 +513,9 @@ TEST_CASE("An importer's sub-asset kind knows its settings field", "[asset types
     // Only the rows that replace sub-assets are left out, as they don't change what the import makes
     SplitImporter settings;
     settings.Mode = true;
-    settings.Extras.Assets["extra"] = {};
+    settings.Extras["extra"] = {};
 
     const TempFolder temp;
     const AssetDatabase database(types, temp.Path());
-    CHECK(importer.CachedSettings(ConstAnyPtr(&settings), DocumentContext{ database, types }) == nlohmann::json{ { "mode", true } });
+    CHECK(importer.CachedSettings(ConstAnyPtr(&settings), database) == nlohmann::json{ { "mode", true } });
 }

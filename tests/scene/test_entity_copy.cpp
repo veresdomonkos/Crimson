@@ -1,9 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <iterator>
-#include <optional>
-
-#include <nlohmann/json.hpp>
 
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
@@ -16,9 +13,12 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "scene_internal.hpp"
+#include "support/runtime_fields.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
+using crimson::tests::RuntimeField;
+using crimson::tests::SetRuntimeField;
 using crimson::tests::TempFolder;
 
 namespace
@@ -42,23 +42,9 @@ namespace
             return lamp;
         }
 
-        // The health component's max of an entity, as the file would have it
-        int32_t Max(const TypeInfo& health, Entity entity) const
-        {
-            const DocumentContext context = Assets.Context();
-            const std::optional<nlohmann::ordered_json> written = health.FindField("max")->Write(entity.Find(health), &context);
-            REQUIRE(written);
-            return written->get<int32_t>();
-        }
-
-        void SetMax(const TypeInfo& health, Entity entity, int32_t value) const
-        {
-            const DocumentContext context = Assets.Context();
-            entity.Patch(health, [&](MutAnyPtr component)
-            {
-                health.FindField("max")->Read(value, component, FieldReadContext{ &context, "test", "max" });
-            });
-        }
+        // The health component's max of an entity
+        static int32_t Max(const TypeInfo& health, Entity entity) { return RuntimeField<int32_t>(entity, health, "max"); }
+        static void SetMax(const TypeInfo& health, Entity entity, int32_t value) { SetRuntimeField<int32_t>(entity, health, "max", value); }
 
         Entity Child(Scene& scene, Entity parent, size_t index) { return scene.GetEntity(parent.Get<RelationshipComponent>().Children.at(index)); }
     };

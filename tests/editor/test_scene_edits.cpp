@@ -174,16 +174,16 @@ TEST_CASE_METHOD(Fixture, "A component of a runtime type, or one that can't be c
     guard.Emplace(TypeOf<MeshRendererComponent>());
     Settle();
 
-    SetRuntimeField(guard, *health, "max", 10);
+    SetRuntimeField<int32_t>(guard, *health, "max", 10);
     guard.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MaterialAssets.resize(2); });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(RuntimeField(guard, *health, "max") == 3);
+    CHECK(RuntimeField<int32_t>(guard, *health, "max") == 3);
     CHECK(guard.Get<MeshRendererComponent>().MaterialAssets.empty());
 
     REQUIRE(History.Redo());
-    CHECK(RuntimeField(guard, *health, "max") == 10);
+    CHECK(RuntimeField<int32_t>(guard, *health, "max") == 10);
     CHECK(guard.Get<MeshRendererComponent>().MaterialAssets.size() == 2);
 }
 
@@ -198,7 +198,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     light.Emplace<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 3.0f });
     const Entity guard = World.CreateEntity("Guard", parent);
     guard.Emplace(*health);
-    SetRuntimeField(guard, *health, "max", 10);
+    SetRuntimeField<int32_t>(guard, *health, "max", 10);
     World.CreateEntity("Last");
     Settle();
 
@@ -217,7 +217,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     CHECK(IdOf(restored) == parentId);
     CHECK(Child(restored, 0).Get<LightComponent>().Type == LightType::Spot);
     CHECK(IdOf(Child(restored, 1)) == guardId);
-    CHECK(RuntimeField(Child(restored, 1), *health, "max") == 10);
+    CHECK(RuntimeField<int32_t>(Child(restored, 1), *health, "max") == 10);
 
     REQUIRE(History.Redo());
     CHECK_FALSE(World.FindEntity(parentId));
@@ -729,7 +729,7 @@ TEST_CASE_METHOD(Fixture, "Pasting a component's values is one step, and the sam
     target.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(3.0f, 0.0f, 0.0f); });
     Settle();
 
-    const std::string text = component_values::Write(TypeOf<LightComponent>(), source, Assets.Context());
+    const std::string text = component_values::Write(TypeOf<LightComponent>(), source, Assets.Database());
 
     REQUIRE(component_values::Paste(text, target, World, Assets));
     REQUIRE(History.Commit());

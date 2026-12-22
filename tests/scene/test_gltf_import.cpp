@@ -476,7 +476,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
     SECTION("A material")
     {
         GltfImporter settings;
-        settings.Materials.Assets["Paint"] = own;
+        settings.Materials["Paint"] = own;
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
@@ -493,7 +493,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
     SECTION("A material that is none leaves the slot empty")
     {
         GltfImporter settings;
-        settings.Materials.Assets["Paint"] = {};
+        settings.Materials["Paint"] = {};
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
@@ -508,7 +508,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
     SECTION("A texture")
     {
         GltfImporter settings;
-        settings.Textures.Assets["Albedo"] = ownTexture;
+        settings.Textures["Albedo"] = ownTexture;
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
@@ -519,7 +519,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
     SECTION("A texture that is none leaves its slot out")
     {
         GltfImporter settings;
-        settings.Textures.Assets["Albedo"] = {};
+        settings.Textures["Albedo"] = {};
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
@@ -531,7 +531,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
     SECTION("A mesh")
     {
         GltfImporter settings;
-        settings.Meshes.Assets["tri"] = ownMesh;
+        settings.Meshes["tri"] = ownMesh;
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));
@@ -544,7 +544,7 @@ TEST_CASE("What a row hands out for an output of a model is what the scene uses 
     SECTION("A mesh that is none gives a renderer with no mesh")
     {
         GltfImporter settings;
-        settings.Meshes.Assets["tri"] = {};
+        settings.Meshes["tri"] = {};
         REQUIRE(SaveImportSettings(project.Assets, project.Source, settings));
 
         REQUIRE(project.Assets.Load(project.Source));

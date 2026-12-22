@@ -71,9 +71,9 @@ namespace crimson
         }
 
         // A field, whose value is a member or is reached by a function that takes a const T& and returns a const reference.
-        // The value's type picks everything about it, and its hints are the ones that type takes.
+        // The value's type picks everything about it, besides what the hints say.
         template <FieldAccess<T> Access>
-        Self& Field(std::string_view key, std::string_view label, Access access, HintsOf<detail::FieldValueOf<T, Access>> hints = {})
+        Self& Field(std::string_view key, std::string_view label, Access access, FieldHints hints = {})
         {
             using V = detail::FieldValueOf<T, Access>;
 
@@ -82,11 +82,8 @@ namespace crimson
                 return &std::invoke(access, *static_cast<const T*>(object));
             });
 
-            field.Facets.template Add<FieldEditorHints>().Label = label;
-
-            if constexpr (!std::is_same_v<HintsOf<V>, NoHints>)
-                field.Facets.template Add<HintsOf<V>>() = hints;
-
+            hints.Label = label;
+            field.Facets.template Add<FieldHints>() = std::move(hints);
             return Derived();
         }
 
@@ -94,7 +91,7 @@ namespace crimson
         Self& VisibleIf(std::function<bool(const T&)> visible)
         {
             const TypeInfo* owner = &m_type;
-            FieldHints().VisibleIf = [owner, visible = std::move(visible)](ConstAnyPtr target)
+            LastHints().VisibleIf = [owner, visible = std::move(visible)](ConstAnyPtr target)
             {
                 const T* object = static_cast<const T*>(ErasedAccess::Data(target, *owner));
                 return object && visible(*object);
@@ -105,14 +102,21 @@ namespace crimson
         // Shown after the field's row in the Inspector
         Self& Tooltip(std::string_view tooltip)
         {
-            FieldHints().Tooltip = tooltip;
+            LastHints().Tooltip = tooltip;
             return Derived();
         }
 
         // The field doesn't offer to reset
         Self& NotResettable()
         {
-            FieldHints().Resettable = false;
+            LastHints().Resettable = false;
+            return Derived();
+        }
+
+        // The field has no row of its own in the Inspector, as something else draws it
+        Self& Hidden()
+        {
+            LastHints().Hidden = true;
             return Derived();
         }
     protected:
@@ -129,7 +133,7 @@ namespace crimson
     private:
         Self& Derived() { return static_cast<Self&>(*this); }
 
-        FieldEditorHints& FieldHints() { return LastField().Facets.template Add<FieldEditorHints>(); }
+        FieldHints& LastHints() { return LastField().Facets.template Add<FieldHints>(); }
     };
 
     // What a described type is given to say what it is
@@ -147,11 +151,28 @@ namespace crimson
             return B(this->m_type, std::forward<Args>(args)...);
         }
 
-        // A facet that is only data, like a list's
-        template <typename F>
-        TypeBuilder& With(F facet)
+        // How a value of the type's kind is reached
+        TypeBuilder& With(EnumAccess access)
         {
-            this->m_type.Facets.template Add<F>() = std::move(facet);
+            this->m_type.Enum = access;
+            return *this;
+        }
+
+        TypeBuilder& With(AssetIdAccess access)
+        {
+            this->m_type.AssetId = access;
+            return *this;
+        }
+
+        TypeBuilder& With(ListAccess access)
+        {
+            this->m_type.List = access;
+            return *this;
+        }
+
+        TypeBuilder& With(MapAccess access)
+        {
+            this->m_type.Map = access;
             return *this;
         }
     };
@@ -167,14 +188,9 @@ namespace crimson
             constexpr bool kDescribes = requires(TypeBuilder<T>& builder) { TypeDescription<T>::Describe(builder); };
 
             if constexpr (FieldValue<T>)
-            {
-                info.Json = JsonHooks{
-                    .Read = [](const nlohmann::ordered_json& json, MutAnyPtr value, const FieldReadContext& context) { return TypeDescription<T>::Read(json, value.As<T>(), context); },
-                    .Write = [](ConstAnyPtr value, ConstAnyPtr document) -> std::optional<nlohmann::ordered_json> { return TypeDescription<T>::Write(value.As<T>(), document); } };
-            }
+                info.Kind = TypeDescription<T>::kKind;
 
-            // Whatever can be made and copied as a whole can be edited and undone as one. It is compared by the type's own ==, or
-            // else by each field, which is read when it is compared, as the fields are added after this.
+            // Whatever can be made and copied as a whole can be edited and undone as one
             if constexpr (std::semiregular<T>)
             {
                 info.Value = ValueHooks{
@@ -189,21 +205,6 @@ namespace crimson
                         }
 
                         return AnyValue::Of(T(*object));
-                    },
-                    .Equal = [](ConstAnyPtr a, ConstAnyPtr b)
-                    {
-                        const T* x = a.TryAs<T>();
-                        const T* y = b.TryAs<T>();
-                        if (!x || !y)
-                        {
-                            LogTypeMismatch(x ? b.Type() : a.Type(), TypeOf<T>());
-                            return false;
-                        }
-
-                        if constexpr (std::equality_comparable<T>)
-                            return *x == *y;
-                        else
-                            return a.Type()->FieldsEqual(a, b); // which is this type, as TryAs found it
                     },
                     .Assign = [](MutAnyPtr target, ConstAnyPtr from)
                     {

@@ -9,8 +9,8 @@
 
 namespace crimson
 {
+    class AssetDatabase;
     class TypeRegistry;
-    struct DocumentContext;
     struct TypeInfo;
 
     // Entities that are made again from other entities, with ids of their own. What is under an entity comes with it, and a
@@ -40,7 +40,7 @@ namespace crimson
     namespace component_values
     {
         // Empty if the entity doesn't have the component
-        [[nodiscard]] std::string Write(const TypeInfo& type, Entity entity, const DocumentContext& context);
+        [[nodiscard]] std::string Write(const TypeInfo& type, Entity entity, const AssetDatabase& assets);
 
         // The registered component the text holds the values of, or null for text that isn't any, which the clipboard may hold
         [[nodiscard]] const TypeInfo* TypeOfText(std::string_view text, const TypeRegistry& types);

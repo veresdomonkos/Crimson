@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -703,8 +704,7 @@ TEST_CASE_METHOD(PanelRig, "Confirming the rename of an entity without a name as
 
 namespace
 {
-    // The middle of the value of the last row of the table drawn last, which is where the last field's checkbox is
-    ImVec2 LastFieldValue()
+    const ImGuiTable* LastTable()
     {
         ImGuiContext& g = *ImGui::GetCurrentContext();
         const ImGuiTable* last = nullptr;
@@ -717,13 +717,19 @@ namespace
         }
 
         REQUIRE(last);
+        return last;
+    }
+
+    // The middle of the value of the last row of the table drawn last, which is where the last field's checkbox is
+    ImVec2 LastFieldValue()
+    {
+        const ImGuiTable* last = LastTable();
         return ImVec2(last->Columns[1].WorkMinX + ImGui::GetFontSize() * 0.5f, (last->RowPosY1 + last->RowPosY2) * 0.5f);
     }
 
-    // A texture's view, drawn in a window tall enough for its import settings and their buttons
-    struct SettingsRig : PanelRig
+    // An asset's view, drawn in a window tall enough for its import settings and their buttons
+    struct ImportRig : PanelRig
     {
-        TextureID Picture = Session.GetAssets().Database().Find<Texture>("picture.bmp");
         std::optional<InspectorView> View;
 
         // Of the last item the view draws, which is Revert, with Apply before it
@@ -735,26 +741,33 @@ namespace
             Revert = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         };
 
-        SettingsRig()
+        void Open(AssetID asset)
         {
             ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
             Size = ImVec2(380.0f, 880.0f);
 
-            REQUIRE(Session.GetAssets().Load(Picture));
-            View.emplace(Context, Picture);
+            REQUIRE(Session.GetAssets().Load(asset));
+            View.emplace(Context, asset);
 
             // Once to lay the table out, and again for where it is
             Frame(Draw);
             Frame(Draw);
         }
 
+        void ClickApply() { Click(ImVec2(Revert.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Revert.GetCenter().y), Draw); }
+        void ClickRevert() { Click(Revert.GetCenter(), Draw); }
+    };
+
+    struct SettingsRig : ImportRig
+    {
+        TextureID Picture = Session.GetAssets().Database().Find<Texture>("picture.bmp");
+
+        SettingsRig() { Open(Picture); }
+
         TextureImporter Applied() { return *Session.GetAssets().FindSettings<TextureImporter>(Picture); }
 
         // Flip Y is the last field of a texture's settings
         void ClickFlipY() { Click(LastFieldValue(), Draw); }
-
-        void ClickApply() { Click(ImVec2(Revert.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Revert.GetCenter().y), Draw); }
-        void ClickRevert() { Click(Revert.GetCenter(), Draw); }
     };
 }
 
@@ -907,6 +920,39 @@ namespace
     }
 }
 
+TEST_CASE_METHOD(ImportRig, "A model's settings have a row for each material its import made, which is the material until another is picked", "[inspector view]")
+{
+    const AssetDatabase& database = Session.GetAssets().Database();
+    const MeshID mesh = database.Find<Mesh>("model/model.obj");
+    const MaterialID other = database.Find<Material>("engine/materials/M_Default.mat");
+    const AssetID stone = AssetID::FromName(mesh, "stone");
+    REQUIRE(other);
+
+    Open(mesh);
+    CHECK(Frame(Draw).contains("stone"));
+
+    const auto pick = [&](AssetID asset, AssetID shown)
+    {
+        // The last row, whose list has its space under it
+        const ImGuiTable* table = LastTable();
+        const float half = ImGui::GetFrameHeight() * 0.5f;
+        Click(ImVec2(table->Columns[1].WorkMaxX - half, table->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f - half), Draw);
+        REQUIRE(Context.Picker.IsOpen());
+        CHECK(Context.Picker.Selected() == shown);
+
+        Context.Picker.Choose(asset);
+        Frame(Draw);
+        Frame(Draw);
+        ClickApply();
+        return Session.GetAssets().FindSettings<ObjImporter>(mesh)->Materials;
+    };
+
+    // Another material is a row, none is an empty one, and the sub-asset itself is none at all
+    CHECK(pick(other, stone) == std::map<std::string, MaterialID>{ { "stone", other } });
+    CHECK(pick({}, other) == std::map<std::string, MaterialID>{ { "stone", {} } });
+    CHECK(pick(stone, {}).empty());
+}
+
 TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer fills its materials, and the scene gets one write", "[inspector view]")
 {
     const AssetDatabase& database = Session.GetAssets().Database();
@@ -967,7 +1013,7 @@ TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyV
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
     Type("7", draw);
 
-    CHECK(crimson::tests::RuntimeField(entity, *health, "max") == 7);
+    CHECK(crimson::tests::RuntimeField<int32_t>(entity, *health, "max") == 7);
     CHECK(counter.Writes(*health) == 1);
     CHECK(counter.Writes() == 1);
 
@@ -978,5 +1024,5 @@ TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyV
 
     REQUIRE(Session.GetHistory().Commit());
     REQUIRE(Session.GetHistory().Undo());
-    CHECK(crimson::tests::RuntimeField(entity, *health, "max") == 3);
+    CHECK(crimson::tests::RuntimeField<int32_t>(entity, *health, "max") == 3);
 }

@@ -4,6 +4,7 @@
 #include <format>
 #include <stdexcept>
 
+#include "crimson/assets/asset_references.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/component_types.hpp"
 #include "crimson/scene/scene_asset.hpp"
@@ -21,33 +22,28 @@ namespace crimson
             return type && ComponentOf(*type) && !type->InlineInFile ? type : nullptr;
         }
 
-        // From the object that has the type's fields: the component's, or the node's for an inline type. A value of the
-        // wrong type throws, which fails the file.
-        void ReadFieldsFrom(const TypeInfo& type, const nlohmann::ordered_json& j, Entity entity, const FieldReadContext& context)
+        // The fields of the component, from the object that has them: its own, or the node's for an inline type
+        void ReadComponent(const TypeInfo& type, const Json& json, Entity entity, const ReadPlace& at)
         {
             const ComponentFacet& facet = *ComponentOf(type);
 
             entity.Patch(type, [&](MutAnyPtr component)
             {
-                for (const FieldInfo& field : type.Fields)
-                {
-                    if (const nlohmann::ordered_json* value = documents::FindKey(j, field.Key))
-                        field.Read(*value, component, FieldReadContext{ context.Document, context.File, field.Key });
-                }
+                ReadValue(json, component, at);
 
                 if (facet.Constrain)
                     facet.Constrain(component);
             });
         }
 
-        void AddUnknown(Entity entity, const std::string& type, const nlohmann::ordered_json& value)
+        void AddUnknown(Entity entity, const std::string& type, const Json& value)
         {
             SceneInternal::Registry(*entity.GetEntities()).get_or_emplace<UnknownComponents>(entity.GetRaw()).Components.push_back({ type, value.dump() });
         }
 
-        void ReadNode(const nlohmann::ordered_json& j, SceneEntities& entities, Entity parent, const FieldReadContext& context)
+        void ReadNode(const Json& j, SceneEntities& entities, Entity parent, const ReadPlace& at)
         {
-            const TypeRegistry& types = DocumentOf(context.Document)->Types;
+            const TypeRegistry& types = at.Assets.Types();
 
             const std::string name = j.value("name", std::string{});
 
@@ -90,7 +86,7 @@ namespace crimson
                     entity.Emplace(type);
                 }
 
-                ReadFieldsFrom(type, j, entity, context);
+                ReadComponent(type, j, entity, at);
             }
 
             // Everything else is a component, by its type's id
@@ -106,20 +102,18 @@ namespace crimson
                     continue;
                 }
 
-                if (!value.is_object())
-                    throw std::runtime_error(std::format("'{}' isn't an object", key));
-
                 if (!entity.Has(*type))
                     entity.Emplace(*type);
 
-                ReadFieldsFrom(*type, value, entity, context);
+                ReadComponent(*type, value, entity, { at.Assets, at.File, key });
             }
 
             if (const auto instance = j.find("instance"); instance != j.end())
             {
                 SceneID source;
+                ReadValue(*instance, &source, { at.Assets, at.File, "instance" });
 
-                if (TypeDescription<SceneID>::Read(*instance, source, FieldReadContext{ context.Document, context.File, "instance" }))
+                if (source)
                     SceneInternal::Registry(entities).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
             }
 
@@ -128,39 +122,31 @@ namespace crimson
                 if (!children->is_array())
                     throw std::runtime_error("'children' isn't a list");
 
-                for (const nlohmann::ordered_json& child : *children)
-                    ReadNode(child, entities, entity, context);
+                for (const Json& child : *children)
+                    ReadNode(child, entities, entity, at);
             }
         }
 
-        // Adds the object's fields to the node, each under its key, which for an inline type is the node's own
-        void WriteFieldsTo(const TypeInfo& type, ConstAnyPtr component, const DocumentContext& context, nlohmann::ordered_json& j)
+        Json WriteNode(const SceneEntities& entities, entt::entity handle, const AssetDatabase& assets)
         {
-            for (const FieldInfo& field : type.Fields)
-            {
-                if (std::optional<nlohmann::ordered_json> written = field.Write(component, &context))
-                    documents::SetKey(j, field.Key, std::move(*written));
-            }
-        }
+            const TypeRegistry& types = assets.Types();
 
-        nlohmann::ordered_json WriteNode(const SceneEntities& entities, entt::entity handle, const DocumentContext& context)
-        {
             // An instance only has what can differ between instances, the rest comes from its scene
             const auto* instance = entities.TryGet<SceneInstanceComponent>(handle);
 
-            nlohmann::ordered_json j;
+            Json j;
 
             j["id"] = entities.Get<IdComponent>(handle).Id.ToString();
 
             // In the order the types were registered
-            for (const TypeInfo& type : Components(context.Types))
+            for (const TypeInfo& type : Components(types))
             {
                 if (!type.InlineInFile)
                     continue;
 
                 if (const ConstAnyPtr component = entities.Find(handle, type))
                 {
-                    WriteFieldsTo(type, component, context, j);
+                    WriteFields(j, component, assets);
 
                     if (type.Flag)
                         j[type.Flag->Key] = type.Flag->WhenPresent;
@@ -169,40 +155,36 @@ namespace crimson
 
             if (!instance)
             {
-                for (const TypeInfo& type : Components(context.Types))
+                for (const TypeInfo& type : Components(types))
                 {
                     if (type.InlineInFile)
                         continue;
 
                     if (const ConstAnyPtr component = entities.Find(handle, type))
-                    {
-                        nlohmann::ordered_json object = nlohmann::ordered_json::object();
-                        WriteFieldsTo(type, component, context, object);
-                        j[type.Id] = std::move(object);
-                    }
+                        j[type.Id] = *WriteValue(component, assets);
                 }
 
                 if (const auto* unknown = entities.TryGet<UnknownComponents>(handle))
                 {
                     for (const UnknownComponent& component : unknown->Components)
-                        j[component.TypeId] = nlohmann::ordered_json::parse(component.Json);
+                        j[component.TypeId] = Json::parse(component.Json);
                 }
             }
             else
             {
-                j["instance"] = asset_references::Write(context.Assets, instance->Scene);
+                j["instance"] = *WriteValue(&instance->Scene, assets);
             }
 
             const auto& children = entities.Get<RelationshipComponent>(handle).Children;
 
             if (!instance && !children.empty())
             {
-                nlohmann::ordered_json list = nlohmann::ordered_json::array();
+                Json list = Json::array();
 
                 for (const entt::entity child : children)
                 {
                     if (!entities.Has<InstancedComponent>(child))
-                        list.push_back(WriteNode(entities, child, context));
+                        list.push_back(WriteNode(entities, child, assets));
                 }
 
                 j["children"] = std::move(list);
@@ -211,38 +193,33 @@ namespace crimson
             return j;
         }
 
-        bool WalkNodeReferences(nlohmann::ordered_json& node, const DocumentContext& context, const RefVisitor& visit)
+        void VisitNode(Json& node, const TypeRegistry& types, const std::function<void(const TypeInfo&, Json&)>& visit)
         {
             if (!node.is_object())
-                return false;
+                return;
 
-            bool visited = false;
-
-            // The asset fields of the components that are registered. Those of the others can't be told from other values.
-            for (const TypeInfo& type : Components(context.Types))
+            // The fields of an inline component are among the node's own
+            for (const TypeInfo& type : Components(types))
             {
                 if (type.InlineInFile)
-                    visited = documents::WalkReferences(node, type.Fields, context, visit) || visited;
+                    visit(type, node);
             }
 
             for (auto& [key, component] : node.items())
             {
-                const TypeInfo* type = context.Types.IsNodeKey(key) ? nullptr : FindComponentType(context.Types, key);
-                if (type && component.is_object())
-                    visited = documents::WalkReferences(component, type->Fields, context, visit) || visited;
+                if (const TypeInfo* type = types.IsNodeKey(key) ? nullptr : FindComponentType(types, key))
+                    visit(*type, component);
             }
 
             if (const auto instance = node.find("instance"); instance != node.end())
-                visited = visit(*instance, TypeOf<SceneAsset>(), std::string_view()) || visited;
+                visit(TypeOf<SceneID>(), *instance);
 
             if (const auto children = node.find("children"); children != node.end())
-                visited = TypeDescription<SceneEntities>::WalkReferences(*children, context, visit) || visited;
-
-            return visited;
+                scene_entities::VisitJson(*children, types, visit);
         }
 
         // Gives the node and the ones under it that have no id one, first among their keys as WriteNode has it
-        bool AddNodeIds(nlohmann::ordered_json& node)
+        bool AddNodeIds(Json& node)
         {
             if (!node.is_object())
                 return false;
@@ -251,7 +228,7 @@ namespace crimson
 
             if (!node.contains("id"))
             {
-                nlohmann::ordered_json withId = nlohmann::ordered_json::object();
+                Json withId = Json::object();
                 withId["id"] = EntityID::Generate().ToString();
 
                 for (auto& [key, value] : node.items())
@@ -262,114 +239,96 @@ namespace crimson
             }
 
             if (const auto children = node.find("children"); children != node.end())
-                added = TypeDescription<SceneEntities>::FillIds(*children) || added;
+                added = scene_entities::FillIds(*children) || added;
 
             return added;
         }
     }
 
-    bool TypeDescription<SceneEntities>::Read(const nlohmann::ordered_json& j, SceneEntities& entities, const FieldReadContext& context)
+    namespace scene_entities
     {
-        if (!DocumentOf(context.Document))
-            return false;
-
-        if (!j.is_array())
-            throw std::runtime_error("'entities' isn't a list");
-
-        entities.Clear();
-
-        for (const nlohmann::ordered_json& entity : j)
-            ReadNode(entity, entities, Entity{}, context);
-
-        return true;
-    }
-
-    std::optional<nlohmann::ordered_json> TypeDescription<SceneEntities>::Write(const SceneEntities& entities, ConstAnyPtr document)
-    {
-        const DocumentContext* context = DocumentOf(document);
-        if (!context)
-            return std::nullopt;
-
-        nlohmann::ordered_json list = nlohmann::ordered_json::array();
-
-        for (const entt::entity root : entities.GetRoots())
+        void Read(const Json& json, SceneEntities& entities, const ReadPlace& at)
         {
-            if (!entities.Has<InstancedComponent>(root))
-                list.push_back(WriteNode(entities, root, *context));
+            if (!json.is_array())
+                throw std::runtime_error("'entities' isn't a list");
+
+            entities.Clear();
+
+            for (const Json& entity : json)
+                ReadNode(entity, entities, Entity{}, at);
         }
 
-        return list;
-    }
-
-    bool TypeDescription<SceneEntities>::WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit)
-    {
-        if (!j.is_array())
-            return false;
-
-        bool visited = false;
-
-        for (nlohmann::ordered_json& entity : j)
-            visited = WalkNodeReferences(entity, context, visit) || visited;
-
-        return visited;
-    }
-
-    bool TypeDescription<SceneEntities>::FillIds(nlohmann::ordered_json& j)
-    {
-        if (!j.is_array())
-            return false;
-
-        bool added = false;
-
-        for (nlohmann::ordered_json& entity : j)
-            added = AddNodeIds(entity) || added;
-
-        return added;
-    }
-
-    void TypeDescription<SceneEntities>::ForEachReference(const SceneEntities& entities, const DocumentContext& context, const std::function<void(AssetID)>& visit)
-    {
-        for (const entt::entity handle : entities.View<IdComponent>(entt::exclude<InstancedComponent>))
+        Json Write(const SceneEntities& entities, const AssetDatabase& assets)
         {
-            for (const TypeInfo& type : Components(context.Types))
+            Json list = Json::array();
+
+            for (const entt::entity root : entities.GetRoots())
             {
-                if (const ConstAnyPtr component = entities.Find(handle, type))
-                {
-                    documents::ForEachReference(type.Fields, component, context, visit);
-                }
+                if (!entities.Has<InstancedComponent>(root))
+                    list.push_back(WriteNode(entities, root, assets));
             }
 
-            if (const auto* instance = entities.TryGet<SceneInstanceComponent>(handle); instance && instance->Scene)
-                visit(instance->Scene);
-        }
-    }
-
-    void TypeDescription<SceneEntities>::RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
-    {
-        // The types that have a field that refers to an entity, which are the only ones that can change
-        std::vector<const TypeInfo*> referring;
-
-        for (const TypeInfo& type : Components(types))
-        {
-            const auto refers = [](const FieldInfo& field) { return &LeafOf(*field.Type) == &TypeOf<EntityID>(); };
-
-            if (std::ranges::any_of(type.Fields, refers))
-                referring.push_back(&type);
+            return list;
         }
 
-        // Collected first, as a write can't happen while the entities are walked
-        const auto view = entities.View<IdComponent>(entt::exclude<InstancedComponent>);
-        const std::vector<entt::entity> handles(view.begin(), view.end());
-
-        for (const entt::entity handle : handles)
+        void VisitValues(const SceneEntities& entities, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit)
         {
-            const Entity entity = entities.GetEntity(handle);
-
-            // Written without comparing, as these are entities that are still being built
-            for (const TypeInfo* type : referring)
+            for (const entt::entity handle : entities.View<IdComponent>(entt::exclude<InstancedComponent>))
             {
-                if (entity.Has(*type))
-                    entity.Patch(*type, [&](MutAnyPtr component) { crimson::RetargetEntities(type->Fields, component, types, retarget); });
+                for (const TypeInfo& type : Components(types))
+                {
+                    if (const ConstAnyPtr component = entities.Find(handle, type))
+                        visit(component);
+                }
+
+                if (const auto* instance = entities.TryGet<SceneInstanceComponent>(handle))
+                    visit(&instance->Scene);
+            }
+        }
+
+        void VisitJson(Json& json, const TypeRegistry& types, const std::function<void(const TypeInfo&, Json&)>& visit)
+        {
+            if (!json.is_array())
+                return;
+
+            for (Json& entity : json)
+                VisitNode(entity, types, visit);
+        }
+
+        bool FillIds(Json& json)
+        {
+            if (!json.is_array())
+                return false;
+
+            bool added = false;
+
+            for (Json& entity : json)
+                added = AddNodeIds(entity) || added;
+
+            return added;
+        }
+
+        void RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
+        {
+            // Collected first, as a write can't happen while the entities are walked
+            const auto view = entities.View<IdComponent>(entt::exclude<InstancedComponent>);
+            const std::vector<entt::entity> handles(view.begin(), view.end());
+
+            for (const entt::entity handle : handles)
+            {
+                for (const TypeInfo& type : Components(types))
+                {
+                    bool refers = false;
+
+                    ForEachSingle(entities.Find(handle, type), [&](ConstAnyPtr single)
+                    {
+                        const EntityID* id = single.TryAs<EntityID>();
+                        refers = refers || (id && *id);
+                    });
+
+                    if (refers)
+                        entities.Patch(handle, type, [&](MutAnyPtr component) { crimson::RetargetEntities(component, retarget); });
+                }
             }
         }
     }

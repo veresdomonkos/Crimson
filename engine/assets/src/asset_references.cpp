@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-#include "crimson/assets/asset_fields.hpp"
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
 
@@ -233,42 +233,32 @@ namespace crimson
             return {};
         }
 
-        std::optional<std::string> UpdateMoved(std::span<const FieldInfo> fields, std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const DocumentContext& context)
+        std::optional<std::string> UpdateMoved(const TypeInfo& type, std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const AssetDatabase& assets)
         {
             return EditJsonObject(text, [&](nlohmann::ordered_json& file)
             {
-                return documents::WalkReferences(file, fields, context, [&](nlohmann::ordered_json& ref, const TypeInfo&, std::string_view) { return UpdateAssetRef(ref, moved, context.Assets); });
+                return documents::WalkReferences(type, file, assets.Types(), [&](nlohmann::ordered_json& ref, const TypeInfo&, std::string_view) { return UpdateAssetRef(ref, moved, assets); });
             });
         }
 
-        bool FillMissing(std::span<const FieldInfo> fields, nlohmann::ordered_json& file, const DocumentContext& context, std::string_view name)
+        bool FillMissing(const TypeInfo& type, nlohmann::ordered_json& file, const AssetDatabase& assets, std::string_view name)
         {
             // The ids first, as they can change where the references are
-            bool filled = false;
-            for (const FieldInfo& field : fields)
-            {
-                nlohmann::ordered_json* value = documents::FindKey(file, field.Key);
-                if (!value)
-                    continue;
+            const AssetBody* body = BodyOf(type);
+            nlohmann::ordered_json* json = body ? documents::FindKey(file, body->Key) : nullptr;
+            const bool filled = json && body->FillIds(*json);
 
-                ForEachJsonLeaf(*field.Type, *value, [&](const TypeInfo& leaf, nlohmann::ordered_json& json, std::string_view)
-                {
-                    if (const ReferenceFacet* own = leaf.Facets.Find<ReferenceFacet>())
-                        filled = own->FillIds(json) || filled;
-                });
-            }
-
-            const bool written = documents::WalkReferences(file, fields, context, [&](nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view place)
+            const bool written = documents::WalkReferences(type, file, assets.Types(), [&](nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view place)
             {
-                return AddMissingGuid(ref, context.Assets, expected, PlaceOf(name, place));
+                return AddMissingGuid(ref, assets, expected, PlaceOf(name, place));
             });
 
             return filled || written;
         }
 
-        std::optional<std::string> FillMissing(std::span<const FieldInfo> fields, std::string_view text, const DocumentContext& context, std::string_view name)
+        std::optional<std::string> FillMissing(const TypeInfo& type, std::string_view text, const AssetDatabase& assets, std::string_view name)
         {
-            return EditJsonObject(text, [&](nlohmann::ordered_json& file) { return FillMissing(fields, file, context, name); });
+            return EditJsonObject(text, [&](nlohmann::ordered_json& file) { return FillMissing(type, file, assets, name); });
         }
     }
 
@@ -351,15 +341,15 @@ namespace crimson
             (*current)[std::string(key)] = std::move(value);
         }
 
-        bool ReadFields(std::span<const FieldInfo> fields, const nlohmann::ordered_json& file, MutAnyPtr target, const DocumentContext& context, std::string_view name)
+        bool Read(const nlohmann::ordered_json& file, MutAnyPtr object, const AssetDatabase& assets, std::string_view name)
         {
             try
             {
-                for (const FieldInfo& field : fields)
-                {
-                    if (const nlohmann::ordered_json* value = FindKey(file, field.Key))
-                        field.Read(*value, target, FieldReadContext{ &context, name, field.Key });
-                }
+                ReadFields(file, object, { assets, name, {} });
+
+                const AssetBody* body = BodyOf(*object.Type());
+                if (const nlohmann::ordered_json* json = body ? FindKey(file, body->Key) : nullptr)
+                    body->Read(*json, object, { assets, name, body->Key });
 
                 return true;
             }
@@ -370,58 +360,31 @@ namespace crimson
             }
         }
 
-        bool WalkReferences(nlohmann::ordered_json& object, std::span<const FieldInfo> fields, const DocumentContext& context, const RefVisitor& visit)
-        {
-            bool visited = false;
-
-            for (const FieldInfo& field : fields)
-            {
-                nlohmann::ordered_json* value = FindKey(object, field.Key);
-                if (!value)
-                    continue;
-
-                ForEachJsonLeaf(*field.Type, *value, [&](const TypeInfo& leaf, nlohmann::ordered_json& json, std::string_view place)
-                {
-                    if (const AssetRefFacet* reference = leaf.Facets.Find<AssetRefFacet>())
-                        visited = visit(json, *reference->Asset, place) || visited;
-                    else if (const ReferenceFacet* own = leaf.Facets.Find<ReferenceFacet>())
-                        visited = own->WalkReferences(json, context, visit) || visited;
-                });
-            }
-
-            return visited;
-        }
-
-        void ForEachReference(std::span<const FieldInfo> fields, ConstAnyPtr target, const DocumentContext& context, const std::function<void(AssetID)>& visit)
-        {
-            for (const FieldInfo& field : fields)
-            {
-                ForEachLeaf(field.In(target), [&](ConstAnyPtr leaf, std::string_view)
-                {
-                    if (const AssetRefFacet* reference = leaf.Type()->Facets.Find<AssetRefFacet>())
-                    {
-                        if (const AssetID id = reference->Get(leaf))
-                            visit(id);
-                    }
-                    else if (const ReferenceFacet* own = leaf.Type()->Facets.Find<ReferenceFacet>())
-                    {
-                        own->ForEachReference(leaf, context, visit);
-                    }
-                });
-            }
-        }
-
-        nlohmann::ordered_json WriteFields(std::span<const FieldInfo> fields, ConstAnyPtr target, const DocumentContext& context)
+        nlohmann::ordered_json Write(ConstAnyPtr object, const AssetDatabase& assets)
         {
             nlohmann::ordered_json file = nlohmann::ordered_json::object();
+            WriteFields(file, object, assets);
 
-            for (const FieldInfo& field : fields)
-            {
-                if (std::optional<nlohmann::ordered_json> written = field.Write(target, &context))
-                    SetKey(file, field.Key, std::move(*written));
-            }
+            if (const AssetBody* body = BodyOf(*object.Type()))
+                file[body->Key] = body->Write(object, assets);
 
             return file;
+        }
+
+        bool WalkReferences(const TypeInfo& type, nlohmann::ordered_json& file, const TypeRegistry& types, const RefVisitor& visit)
+        {
+            bool changed = crimson::WalkReferences(type, file, visit);
+
+            const AssetBody* body = BodyOf(type);
+            if (nlohmann::ordered_json* json = body ? FindKey(file, body->Key) : nullptr)
+            {
+                body->VisitJson(*json, types, [&](const TypeInfo& part, nlohmann::ordered_json& value)
+                {
+                    changed = crimson::WalkReferences(part, value, visit) || changed;
+                });
+            }
+
+            return changed;
         }
     }
 }

@@ -16,8 +16,7 @@ namespace crimson::editor
     // Whether an asset of the type can be dropped on the field
     static bool Takes(const FieldInfo& field, const TypeInfo& asset)
     {
-        const AssetRefFacet* reference = DropReferenceOf(*field.Type);
-        return reference && reference->Asset == &asset;
+        return DroppedAssetOf(*field.Type) == &asset;
     }
 
     const FieldInfo* FindSpawnField(const TypeRegistry& registry, const TypeInfo& asset)
@@ -81,10 +80,9 @@ namespace crimson::editor
     {
         const TypeInfo& type = *field.Owner;
         const AssetInfo* info = assets.Database().GetInfo(asset);
-        const AssetRefFacet* reference = DropReferenceOf(*field.Type);
 
         // Told before anything is changed, as a refused drop on an empty list would leave an element behind
-        if (!ComponentOf(type) || !entity.Has(type) || !info || !reference || info->Type != reference->Asset)
+        if (!ComponentOf(type) || !entity.Has(type) || !info || !Takes(field, *info->Type))
             return false;
 
         assets.Load(asset);
@@ -93,15 +91,16 @@ namespace crimson::editor
         {
             MutAnyPtr value = field.In(component);
 
-            if (const ListFacet* list = field.Type->Facets.Find<ListFacet>())
+            if (field.Type->Kind == ValueKind::List)
             {
-                if (list->Size(value) == 0)
-                    list->Resize(value, 1);
+                const ListAccess& list = field.Type->List;
+                if (list.Size(value) == 0)
+                    list.Resize(value, 1);
 
-                value = list->MutableAt(value, 0);
+                value = list.MutableAt(value, 0);
             }
 
-            reference->Set(value, asset, assets.Database());
+            value.Type()->AssetId.Set(value, asset, assets.Database());
             FinishAssign(plugins, field, component, assets);
         });
     }

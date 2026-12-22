@@ -25,6 +25,7 @@ add_executable(crimson_tests
     types/test_value_types.cpp
     types/test_type_registry.cpp
     types/test_types.cpp
+    types/test_values.cpp
 
     assets/test_asset_database.cpp
     assets/test_asset_documents.cpp

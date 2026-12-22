@@ -32,9 +32,10 @@ namespace crimson
             .Field("shader", "Shader", &Material::Shader).NotResettable()
             .Field("renderMode", "Render Mode", [](const Material& material) -> const auto& { return material.Settings.RenderMode; })
             .Field("cull", "Cull", [](const Material& material) -> const auto& { return material.Settings.Cull; })
-            .Field("floats", "Floats", &Material::Floats)
-            .Field("vectors", "Vectors", &Material::Vectors)
-            .Field("textures", "Textures", &Material::Textures)
+            // The material's plugin draws these, as its shader says which there are
+            .Field("floats", "Floats", &Material::Floats).Hidden()
+            .Field("vectors", "Vectors", &Material::Vectors).Hidden()
+            .Field("textures", "Textures", &Material::Textures).Hidden()
             .Check(CheckMaterial)
             .Creatable([](const AssetManager& assets) -> std::optional<Material> { return materials::New(assets.Database()); });
     }

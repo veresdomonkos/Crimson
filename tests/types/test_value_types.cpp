@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <map>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -15,6 +15,7 @@
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/texture.hpp>
+#include <crimson/assets/value_json.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/renderer/light.hpp>
 #include <crimson/scene/component_builder.hpp>
@@ -66,20 +67,8 @@ namespace
         float Loose = 0.0f;
     };
 
-    struct Remapping
-    {
-        SubAssetRemap<Material> Remap;
-        std::map<std::string, MaterialID> Plain;
-    };
-
     // Nothing that a field can be of is described by it, so it can be told from the types that are
     struct Stranger {};
-
-    // Has JSON, and no operator== to tell a change by
-    struct Uncompared
-    {
-        int32_t Level = 0;
-    };
 }
 
 namespace crimson
@@ -143,33 +132,10 @@ namespace crimson
     };
 
     template <>
-    struct TypeDescription<Remapping>
-    {
-        static constexpr std::string_view kId = "test.remapping";
-        static constexpr std::string_view kName = "Remapping";
-
-        static void Describe(TypeBuilder<Remapping>& type)
-        {
-            type.Field("replaced", "Remap", &Remapping::Remap)
-                .Field("plain", "Plain", &Remapping::Plain);
-        }
-    };
-
-    template <>
     struct TypeDescription<Stranger>
     {
         static constexpr std::string_view kId = "test.stranger";
         static constexpr std::string_view kName = "Stranger";
-    };
-
-    template <>
-    struct TypeDescription<Uncompared>
-    {
-        static constexpr std::string_view kId = "test.uncompared";
-        static constexpr std::string_view kName = "Uncompared";
-
-        static bool Read(const nlohmann::ordered_json& j, Uncompared& value, const FieldReadContext&);
-        static std::optional<nlohmann::ordered_json> Write(const Uncompared& value, ConstAnyPtr);
     };
 }
 
@@ -198,12 +164,12 @@ namespace
 
         [[nodiscard]] nlohmann::ordered_json Write(const Sample& sample) const
         {
-            return documents::WriteFields(Fields, &sample, Assets.Context());
+            return documents::Write(&sample, Assets.Database());
         }
 
         bool Read(const nlohmann::ordered_json& json, Sample& sample) const
         {
-            return documents::ReadFields(Fields, json, &sample, Assets.Context(), "test");
+            return documents::Read(json, &sample, Assets.Database(), "test");
         }
     };
 
@@ -211,16 +177,15 @@ namespace
     concept RuntimeField = requires(RuntimeComponentBuilder& builder, V initial) { builder.Field("a", "A", initial); };
 }
 
-// A field is reached by a reference to a value of a type that has JSON and can be compared
+// A field is reached by a reference to a value of a type that says its kind
 static_assert(FieldAccess<int32_t Sample::*, Sample>);
 static_assert(!FieldAccess<decltype([](const Sample& sample) { return sample.Count; }), Sample>);
 static_assert(!FieldAccess<Links LinksWrapper::*, LinksWrapper>);
-static_assert(!FieldValue<Uncompared>);
+static_assert(!FieldValue<LightComponent> && !FieldValue<Material>);
 
 // And a list or a map of such values
 static_assert(FieldValue<std::vector<int32_t>> && FieldValue<std::map<std::string, bool>>);
 static_assert(!FieldValue<std::vector<Links>> && !FieldValue<std::map<std::string, Links>>);
-static_assert(!FieldValue<std::vector<Uncompared>> && !FieldValue<std::map<std::string, Uncompared>>);
 static_assert(!FieldValue<std::vector<bool>>);
 
 // A component with no C++ type only has fields of what a RuntimeValue holds
@@ -357,7 +322,7 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
 
     std::vector<std::pair<std::string, std::string>> visits;
 
-    CHECK_FALSE(documents::WalkReferences(file, Fields, Assets.Context(), [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
+    CHECK_FALSE(WalkReferences(TypeOf<Sample>(), file, [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
     {
         visits.emplace_back(type.Name, std::string(place));
         return false;
@@ -366,7 +331,7 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
     CHECK(visits == std::vector<std::pair<std::string, std::string>>{
         { "Texture", "" }, { "Material", "" }, { "Material", "" }, { "Texture", "ColorMap" }, { "Texture", "NormalMap" } });
 
-    CHECK(documents::WalkReferences(file, Fields, Assets.Context(), [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return true; }));
+    CHECK(WalkReferences(TypeOf<Sample>(), file, [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return true; }));
 }
 
 TEST_CASE("The walk goes into the fields of a member struct, and its keys can be nested", "[value types]")
@@ -375,24 +340,22 @@ TEST_CASE("The walk goes into the fields of a member struct, and its keys can be
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    const std::vector<FieldInfo>& fields = TypeOf<Wrapper>().Fields;
-
     Wrapper wrapper;
     wrapper.Inner.Count = 3;
     wrapper.Loose = 2.0f;
 
-    const nlohmann::ordered_json written = documents::WriteFields(fields, &wrapper, assets.Context());
+    const nlohmann::ordered_json written = documents::Write(&wrapper, assets.Database());
     CHECK(written.at("settings").at("count") == 3);
     CHECK(written.at("loose") == 2.0);
 
     Wrapper read;
-    REQUIRE(documents::ReadFields(fields, written, &read, assets.Context(), "test"));
+    REQUIRE(documents::Read(written, &read, assets.Database(), "test"));
     CHECK(read.Inner.Count == 3);
     CHECK(read.Loose == 2.0f);
 
     nlohmann::ordered_json file = { { "settings", { { "image", "x.bmp" } } } };
     int visited = 0;
-    documents::WalkReferences(file, fields, assets.Context(), [&](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { ++visited; return false; });
+    WalkReferences(TypeOf<Wrapper>(), file, [&](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { ++visited; return false; });
     CHECK(visited == 1);
 }
 
@@ -402,8 +365,6 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
     const EntityID second = EntityID::Generate();
     const EntityID other = EntityID::Generate();
 
-    const std::vector<FieldInfo>& fields = TypeOf<LinksWrapper>().Fields;
-
     LinksWrapper wrapper;
     wrapper.Inner.Target = first;
     wrapper.Inner.Targets = { first, EntityID{}, other };
@@ -411,7 +372,7 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
 
     const EntityRetarget swap = [&](EntityID id) { return id == first ? second : id; };
 
-    RetargetEntities(fields, &wrapper, Assets.Types(), swap);
+    RetargetEntities(&wrapper, swap);
     CHECK(wrapper.Inner.Target == second);
     CHECK(wrapper.Inner.Targets == std::vector<EntityID>{ second, EntityID{}, other });
     CHECK(wrapper.Inner.Named.at("a") == second);
@@ -422,13 +383,13 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
         int asked = 0;
         const EntityRetarget count = [&](EntityID id) { ++asked; return id; };
 
-        RetargetEntities(fields, &wrapper, Assets.Types(), count);
+        RetargetEntities(&wrapper, count);
         CHECK(asked == 5);
     }
 
     SECTION("An unset id given back clears the reference")
     {
-        RetargetEntities(fields, &wrapper, Assets.Types(), [](EntityID) { return EntityID{}; });
+        RetargetEntities(&wrapper, [](EntityID) { return EntityID{}; });
 
         CHECK_FALSE(wrapper.Inner.Target);
         CHECK(wrapper.Inner.Targets == std::vector<EntityID>(3));
@@ -442,9 +403,9 @@ TEST_CASE_METHOD(Fixture, "Only a field of entity ids retargets", "[value types]
     const EntityID after = EntityID::Generate();
 
     for (const FieldInfo& field : Fields)
-        CHECK((&LeafOf(*field.Type) == &TypeOf<EntityID>()) == (field.Key == "owner"));
+        CHECK((field.Type->Kind == ValueKind::Entity) == (field.Key == "owner"));
 
-    RetargetEntities(Fields, &sample, Assets.Types(), [&](EntityID) { return after; });
+    RetargetEntities(&sample, [&](EntityID) { return after; });
     CHECK(sample.Owner == after);
 }
 
@@ -473,24 +434,13 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a componen
 
     entity.Patch(*follower, [&](MutAnyPtr component)
     {
-        RetargetEntities(follower->Fields, component, Assets.Types(), [&](EntityID) { return after; });
+        RetargetEntities(component, [&](EntityID) { return after; });
     });
 
     CHECK(Find(follower->Fields, "target").In(entity.Find(*follower)).As<EntityID>() == after);
 }
 
-TEST_CASE_METHOD(Fixture, "Every field compares by its member", "[value types]")
-{
-    Sample a;
-    Sample b;
-    b.Count = 3;
-
-    CHECK(Find(Fields, "count").Equal(&a, &a));
-    CHECK_FALSE(Find(Fields, "count").Equal(&a, &b));
-    CHECK(Find(Fields, "title").Equal(&a, &b));
-}
-
-TEST_CASE_METHOD(Fixture, "A field gives its value in the target, and the values it holds in lists and maps", "[value types]")
+TEST_CASE_METHOD(Fixture, "A field gives its value in the target, and each single value in it is visited", "[value types]")
 {
     const TextureID image = Assets.Database().Find<Texture>("image.bmp");
 
@@ -501,47 +451,61 @@ TEST_CASE_METHOD(Fixture, "A field gives its value in the target, and the values
     CHECK(sample.Count == 9);
     CHECK(&Find(Fields, "title").In(ConstAnyPtr(&sample)).As<std::string>() == &sample.Title);
 
-    std::vector<std::pair<std::string, bool>> leaves;
-    ForEachLeaf(Find(Fields, "textures").In(ConstAnyPtr(&sample)), [&](ConstAnyPtr leaf, std::string_view place)
-    {
-        leaves.emplace_back(place, static_cast<bool>(leaf.As<TextureID>()));
-    });
-    CHECK(leaves == std::vector<std::pair<std::string, bool>>{ { "ColorMap", true }, { "NormalMap", false } });
-
-    // A value that is neither is its own only one
-    int visited = 0;
-    ForEachLeaf(Find(Fields, "count").In(MutAnyPtr(&sample)), [&](MutAnyPtr leaf, std::string_view) { visited += leaf.As<int32_t>(); });
-    CHECK(visited == 9);
-
-    CHECK(&LeafOf(*Find(Fields, "materials").Type) == &TypeOf<MaterialID>());
+    std::vector<TextureID> singles;
+    ForEachSingle(Find(Fields, "textures").In(ConstAnyPtr(&sample)), [&](ConstAnyPtr single) { singles.push_back(single.As<TextureID>()); });
+    CHECK(singles == std::vector<TextureID>{ image, {} });
 }
 
 TEST_CASE_METHOD(Fixture, "An asset is dropped on a value that holds one, or on a list's first", "[value types]")
 {
-    const auto dropped = [&](std::string_view key) { return DropReferenceOf(*Find(Fields, key).Type); };
+    const auto dropped = [&](std::string_view key) { return DroppedAssetOf(*Find(Fields, key).Type); };
 
-    REQUIRE(dropped("image"));
-    CHECK(dropped("image")->Asset == &TypeOf<Texture>());
-    REQUIRE(dropped("materials"));
-    CHECK(dropped("materials")->Asset == &TypeOf<Material>());
+    CHECK(dropped("image") == &TypeOf<Texture>());
+    CHECK(dropped("materials") == &TypeOf<Material>());
     CHECK_FALSE(dropped("amount"));
 
     // A map of assets has references, but no first one to set
     CHECK_FALSE(dropped("textures"));
 }
 
-TEST_CASE("A list of a type with JSON of its own is written as its elements are", "[value types]")
+TEST_CASE_METHOD(Fixture, "A list of vectors is written as its elements are", "[value types]")
 {
     const std::vector<glm::vec4> values{ glm::vec4(1.0f), glm::vec4(0.5f, 2.0f, 0.0f, 0.0f) };
-    const JsonHooks& json = *TypeOf<std::vector<glm::vec4>>().Json;
 
-    const std::optional<nlohmann::ordered_json> written = json.Write(&values, {});
+    const std::optional<nlohmann::ordered_json> written = WriteValue(&values, Assets.Database());
     REQUIRE(written);
     CHECK(*written == nlohmann::ordered_json::array({ { 1.0, 1.0, 1.0, 1.0 }, { 0.5, 2.0, 0.0, 0.0 } }));
 
     std::vector<glm::vec4> read;
-    CHECK(json.Read(*written, &read, FieldReadContext{}));
+    CHECK(ReadValue(*written, &read, { Assets.Database(), "test", "values" }));
     CHECK(read == values);
+}
+
+TEST_CASE_METHOD(Fixture, "An unset entity in a list or a map keeps its place as null", "[value types]")
+{
+    const EntityID owner = EntityID::Generate();
+    const std::vector<EntityID> list = { {}, owner, {} };
+
+    const std::optional<nlohmann::ordered_json> written = WriteValue(&list, Assets.Database());
+    REQUIRE(written);
+    CHECK(*written == nlohmann::ordered_json::array({ nullptr, owner.ToString(), nullptr }));
+
+    std::vector<EntityID> read;
+    REQUIRE(ReadValue(*written, &read, { Assets.Database(), "test", "list" }));
+    CHECK(read == list);
+}
+
+TEST_CASE_METHOD(Fixture, "A map without an order is written by its keys' order, the same as one with", "[value types]")
+{
+    const std::unordered_map<std::string, float> prices = { { "pear", 1.0f }, { "apple", 2.0f }, { "fig", 3.0f } };
+
+    const std::optional<nlohmann::ordered_json> written = WriteValue(&prices, Assets.Database());
+    REQUIRE(written);
+    CHECK(written->dump() == R"({"apple":2.0,"fig":3.0,"pear":1.0})");
+
+    std::unordered_map<std::string, float> read;
+    REQUIRE(ReadValue(*written, &read, { Assets.Database(), "test", "prices" }));
+    CHECK(read == prices);
 }
 
 TEST_CASE_METHOD(Fixture, "A field only works on the type that owns it, and logs for another", "[value types]")
@@ -552,17 +516,13 @@ TEST_CASE_METHOD(Fixture, "A field only works on the type that owns it, and logs
     const LogCounter errors(LogLevel::Error, "is needed");
 
     Stranger stranger;
-    Sample sample;
-    const DocumentContext context = Assets.Context();
-
-    CHECK_FALSE(count.Write(&stranger, &context));
-    CHECK_FALSE(count.Read(nlohmann::ordered_json(5), &stranger, FieldReadContext{ &context, "test", "count" }));
-    CHECK_FALSE(count.Equal(&sample, &stranger));
-    CHECK(errors.Count() == 3);
+    CHECK_FALSE(count.In(ConstAnyPtr(&stranger)));
+    CHECK_FALSE(count.In(MutAnyPtr(&stranger)));
+    CHECK(errors.Count() == 2);
 
     // A pointer of no type is no sample either
-    CHECK_FALSE(count.Write(ConstAnyPtr(), &context));
-    CHECK(errors.Count() == 4);
+    CHECK_FALSE(count.In(ConstAnyPtr()));
+    CHECK(errors.Count() == 3);
 }
 
 TEST_CASE("Fields reached by a function are the type's that declares them, and reach through it", "[value types]")
@@ -579,62 +539,47 @@ TEST_CASE("Fields reached by a function are the type's that declares them, and r
     CHECK(type.Fields[1].In(MutAnyPtr(&wrapper)).TryAs<int32_t>() == &wrapper.Inner.Count);
 
     Wrapper other;
-    CHECK_FALSE(type.Fields[1].Equal(&wrapper, &other));
-    CHECK(type.Fields[0].Equal(&wrapper, &other));
+    CHECK_FALSE(Equal(type.Fields[1].In(ConstAnyPtr(&wrapper)), type.Fields[1].In(ConstAnyPtr(&other))));
+    CHECK(Equal(type.Fields[0].In(ConstAnyPtr(&wrapper)), type.Fields[0].In(ConstAnyPtr(&other))));
 }
 
-TEST_CASE_METHOD(Fixture, "A remap of outputs is written as a map of references, with null for none, and visits them", "[value types]")
+TEST_CASE_METHOD(Fixture, "A map of assets is written as references, with null for none, and visits them", "[value types]")
 {
-    const std::vector<FieldInfo>& fields = TypeOf<Remapping>().Fields;
-
     const MaterialID material = Assets.Database().Find<Material>("engine/materials/M_Default.mat");
+    const std::map<std::string, MaterialID> rows = { { "stone", material }, { "wood", {} } };
 
-    Remapping remapping;
-    remapping.Remap.Assets = { { "stone", material } };
-    remapping.Plain = remapping.Remap.Assets;
+    const std::optional<nlohmann::ordered_json> written = WriteValue(&rows, Assets.Database());
+    REQUIRE(written);
+    CHECK(written->at("stone") == asset_references::Write(Assets.Database(), material));
+    REQUIRE(written->contains("wood"));
+    CHECK(written->at("wood").is_null());
 
-    const nlohmann::ordered_json written = documents::WriteFields(fields, &remapping, Assets.Context());
-    CHECK(written.at("replaced") == written.at("plain"));
+    std::map<std::string, MaterialID> read = { { "glass", material } };
+    REQUIRE(ReadValue(*written, &read, { Assets.Database(), "test", "rows" }));
+    CHECK(read == rows);
 
-    Remapping read;
-    REQUIRE(documents::ReadFields(fields, written, &read, Assets.Context(), "test"));
-    CHECK(read.Remap == remapping.Remap);
-
-    std::vector<AssetID> visited;
     std::vector<std::string> places;
-    nlohmann::ordered_json rows = written;
-    documents::WalkReferences(rows, fields, Assets.Context(), [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
+    nlohmann::ordered_json walked = *written;
+    WalkReferences(TypeOf<std::map<std::string, MaterialID>>(), walked, [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
     {
         CHECK(&type == &TypeOf<Material>());
         places.emplace_back(place);
         return false;
     });
-    CHECK(places == std::vector<std::string>{ "stone", "stone" });
+    CHECK(places == std::vector<std::string>{ "stone", "wood" });
 
-    const std::span<const FieldInfo> replaced(&Find(fields, "replaced"), 1);
-    const auto collect = [&](AssetID id) { visited.push_back(id); };
-
-    documents::ForEachReference(replaced, &remapping, Assets.Context(), collect);
+    // An empty one refers to nothing
+    std::vector<AssetID> visited;
+    ForEachReference(&rows, Assets.Types(), [&](AssetID id) { visited.push_back(id); });
     CHECK(visited == std::vector{ AssetID(material) });
 
-    SECTION("None is an entry that is null, and no entry stays missing")
+    SECTION("What can't be used is dropped, and not left as an empty one")
     {
-        remapping.Remap.Assets = { { "stone", material }, { "wood", {} } };
+        const LogCounter warnings(LogLevel::Warn, "test stone': no asset for");
 
-        const nlohmann::ordered_json both = documents::WriteFields(fields, &remapping, Assets.Context());
-        REQUIRE(both.at("replaced").contains("wood"));
-        CHECK(both.at("replaced").at("wood").is_null());
-        CHECK_FALSE(both.at("replaced").contains("glass"));
-
-        Remapping again;
-        REQUIRE(documents::ReadFields(fields, both, &again, Assets.Context(), "test"));
-        CHECK(again.Remap == remapping.Remap);
-        CHECK(again.Remap.Assets.contains("wood"));
-        CHECK_FALSE(again.Remap.Assets.at("wood"));
-        CHECK_FALSE(again.Remap.Assets.contains("glass"));
-
-        visited.clear();
-        documents::ForEachReference(replaced, &remapping, Assets.Context(), collect);
-        CHECK(visited == std::vector{ AssetID(material) });
+        const nlohmann::ordered_json wrong = { { "stone", asset_references::Write(Assets.Database(), Assets.Database().Find<Texture>("image.bmp")) } };
+        REQUIRE(ReadValue(wrong, &read, { Assets.Database(), "test", "rows" }));
+        CHECK(read.empty());
+        CHECK(warnings.Count() == 1);
     }
 }

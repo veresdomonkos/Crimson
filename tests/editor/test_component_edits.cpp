@@ -170,7 +170,7 @@ TEST_CASE_METHOD(Fixture, "The plugin of a type is told of a field the editor as
 
     const auto read = [&](int32_t count)
     {
-        Thing.Patch(*hooked, [&](MutAnyPtr component) { Field(*hooked, "count").Read(count, component, FieldReadContext{}); });
+        Thing.Patch(*hooked, [&](MutAnyPtr component) { Field(*hooked, "count").In(component).As<int32_t>() = count; });
     };
 
     SECTION("Reading a file doesn't tell it")
@@ -379,7 +379,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[component edits]"
     SECTION("A row of the import settings that is none leaves its slot empty")
     {
         const MeshID two = Assets.Database().Find<Mesh>("two.obj");
-        REQUIRE(Assets.PatchSettings<ObjImporter>(two, [](ObjImporter& settings) { settings.Materials.Assets["stone"] = {}; }));
+        REQUIRE(Assets.PatchSettings<ObjImporter>(two, [](ObjImporter& settings) { settings.Materials["stone"] = {}; }));
 
         Thing.Emplace(renderer);
         REQUIRE(AssignAsset(Plugins, spawn, Thing, two, Assets));
@@ -396,7 +396,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[component edits]"
         Thing.Emplace(renderer);
         REQUIRE(AssignAsset(Plugins, spawn, Thing, two, Assets));
 
-        REQUIRE(Assets.PatchSettings<ObjImporter>(two, [&](ObjImporter& settings) { settings.Materials.Assets["stone"] = own; }));
+        REQUIRE(Assets.PatchSettings<ObjImporter>(two, [&](ObjImporter& settings) { settings.Materials["stone"] = own; }));
 
         const Entity after = World.CreateEntity("After");
         after.Emplace(renderer);

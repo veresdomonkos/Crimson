@@ -66,7 +66,7 @@ namespace
 
         const AssetDatabase database(types, ".");
 
-        return asset_references::FillMissing(TypeOf<SceneAsset>().Fields, text, DocumentContext{ database, types }, "test").value_or(text);
+        return asset_references::FillMissing(TypeOf<SceneAsset>(), text, database, "test").value_or(text);
     }
 
     std::string InstanceOf(std::string_view name, std::string_view path)
@@ -385,7 +385,7 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
     CHECK_FALSE(assets.ParseAsset<SceneAsset>(SceneWith(R"({ "id": "not hex" })"), "test"));
     CHECK_FALSE(assets.ParseAsset<SceneAsset>(SceneWith(R"({ "name": "A" })"), "test"));
 
-    const auto filled = asset_references::FillMissing(TypeOf<SceneAsset>().Fields, SceneWith(R"({ "name": "A", "children": [ { "name": "B" } ] }, { "id": "00000000-0000-4000-8000-0000000000ff", "name": "C" })"), assets.Context(), "test");
+    const auto filled = asset_references::FillMissing(TypeOf<SceneAsset>(), SceneWith(R"({ "name": "A", "children": [ { "name": "B" } ] }, { "id": "00000000-0000-4000-8000-0000000000ff", "name": "C" })"), assets.Database(), "test");
     REQUIRE(filled);
 
     const nlohmann::ordered_json j = nlohmann::ordered_json::parse(*filled);
@@ -402,13 +402,13 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
 
     SECTION("Nothing is left to give")
     {
-        CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>().Fields, *filled, assets.Context(), "test"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), *filled, assets.Database(), "test"));
     }
 
     SECTION("Text that isn't a scene is left alone")
     {
-        CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>().Fields, "{ not json", assets.Context(), "test"));
-        CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>().Fields, R"({ "version": 1, "entities": [ { "id": "not hex" } ] })", assets.Context(), "test"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), "{ not json", assets.Database(), "test"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), R"({ "version": 1, "entities": [ { "id": "not hex" } ] })", assets.Database(), "test"));
     }
 }
 
@@ -886,7 +886,7 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
     // Only the guids are of interest here, so the entities get their ids first
     const auto fillGuids = [&](std::string text)
     {
-        return asset_references::FillMissing(TypeOf<SceneAsset>().Fields, WithIds(std::move(text)), assets.Context(), "test");
+        return asset_references::FillMissing(TypeOf<SceneAsset>(), WithIds(std::move(text)), assets.Database(), "test");
     };
 
     SECTION("A path alone gets its guid, in an instance and in an asset field")
@@ -923,7 +923,7 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
     {
         const std::string text = WithIds(SceneWith(R"({ "meshRenderer": { "mesh": "meshes/thing.obj", "materials": [ "materials/thing.mat" ] }, "children": [ )" + InstanceOf("Crate", "crate.scene") + " ] }"));
 
-        const auto filled = asset_references::FillMissing(TypeOf<SceneAsset>().Fields, text, assets.Context(), "test");
+        const auto filled = asset_references::FillMissing(TypeOf<SceneAsset>(), text, assets.Database(), "test");
         REQUIRE(filled);
 
         const nlohmann::ordered_json file = nlohmann::ordered_json::parse(*filled);

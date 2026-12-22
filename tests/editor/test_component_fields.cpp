@@ -84,7 +84,7 @@ TEST_CASE("Icons are found by their Lucide name", "[component fields]")
 
 namespace
 {
-    // One member of every value type that has a widget, and two that have none
+    // One member of every value type, and one that something else is to draw
     struct Settings
     {
         bool Flag = true;
@@ -99,6 +99,7 @@ namespace
         EntityID Owner;
         std::map<std::string, TextureID> Textures;
         std::map<std::string, glm::vec4> Values;
+        int32_t Secret = 0;
     };
 }
 
@@ -124,7 +125,8 @@ namespace crimson
                 .Field("materials", "Materials", &Settings::Materials)
                 .Field("owner", "Owner", &Settings::Owner)
                 .Field("textures", "Textures", &Settings::Textures)
-                .Field("values", "Values", &Settings::Values);
+                .Field("values", "Values", &Settings::Values)
+                .Field("secret", "Secret", &Settings::Secret).Hidden();
         }
     };
 }
@@ -173,14 +175,14 @@ namespace
         float ValueRight = 0.0f;
 
         // One frame with the fields of the object drawn, which gives the text that was drawn
-        std::string Draw(std::span<const FieldInfo> fields, MutAnyPtr target, const FieldDrawOptions& options = {})
+        std::string Draw(std::span<const FieldInfo> fields, MutAnyPtr target)
         {
             const AnyValue defaults = target.Type()->Value->Construct();
 
             return Frame([&]
             {
                 for (const FieldInfo& field : fields)
-                    Changed.push_back(DrawField(*Context, field, target, defaults.View(), options));
+                    Changed.push_back(DrawField(*Context, field, target, defaults.View()));
             });
         }
 
@@ -272,10 +274,12 @@ namespace
     }
 }
 
-TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and a map with none", "[component fields]")
+TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and a map with a row for each of its entries", "[component fields]")
 {
     Open();
     Target.Materials.resize(2);
+    Target.Textures = { { "ColorMap", {} } };
+    Target.Values = { { "Edge", glm::vec4(7.0f) }, { "Glow", glm::vec4(0.0f) } };
     Draw(TypeOf<Settings>().Fields, &Target);
     const std::string text = Draw(TypeOf<Settings>().Fields, &Target);
 
@@ -284,15 +288,15 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
     // In the order they are declared in, each label with what its widget shows
     size_t at = 0;
     for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Title", "hello", "Tint",
-                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner", "None" })
+                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner", "None",
+                                         "Textures", "ColorMap", "Values", "Edge", "7", "Glow" })
     {
         INFO(part << " in:\n" << text);
         at = text.find(part, at);
         REQUIRE(at != std::string::npos);
     }
 
-    CHECK(text.find("Textures") == std::string::npos);
-    CHECK(text.find("Values") == std::string::npos);
+    CHECK(text.find("Secret") == std::string::npos);
 }
 
 TEST_CASE_METHOD(DrawRig, "A field that means nothing with the other values isn't drawn", "[component fields]")
@@ -394,41 +398,6 @@ TEST_CASE_METHOD(DrawRig, "A mesh renderer has a row for each slot of its mesh, 
         CHECK(PickInLastEntry(AssetID{}, draw, 1));
         CHECK(renderer.MaterialAssets == std::vector<MaterialID>(2));
     }
-}
-
-TEST_CASE_METHOD(DrawRig, "A remap draws a row for each output of its type that the owner's import made", "[component fields]")
-{
-    Open();
-    const AssetID mesh = Session->GetAssets().Database().FindId("model.obj");
-    const MaterialID material = Session->GetAssets().Database().Find<Material>("engine/materials/M_Default.mat");
-    const AssetID wood = AssetID::FromName(mesh, "wood");
-
-    const std::span<const FieldInfo> materials = Only(TypeOf<ObjImporter>(), "materials");
-    const FieldDrawOptions options{ .ImportOwner = mesh };
-    ObjImporter settings;
-
-    // Without an owner, there is nothing to make rows of
-    CHECK(Draw(materials, &settings).find("Materials") == std::string::npos);
-
-    Draw(materials, &settings, options);
-    const std::string text = Draw(materials, &settings, options);
-    CHECK(text.find("stone") != std::string::npos);
-    CHECK(text.find("wood") != std::string::npos);
-    CHECK(settings.Materials.Assets.empty());
-
-    const auto draw = [&] { Draw(materials, &settings, options); };
-
-    // Another material sets the row
-    CHECK(PickInLastEntry(material, draw));
-    CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "wood", material } });
-
-    // None stores an empty entry
-    CHECK(PickInLastEntry(AssetID{}, draw));
-    CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "wood", {} } });
-
-    // And the output's own sub-asset erases it
-    CHECK(PickInLastEntry(wood, draw));
-    CHECK(settings.Materials.Assets.empty());
 }
 
 TEST_CASE_METHOD(DrawRig, "A uniform scale draws its toggle, and leaves the scale alone until it is edited", "[component fields]")

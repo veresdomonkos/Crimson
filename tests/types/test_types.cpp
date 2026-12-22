@@ -49,7 +49,7 @@ namespace
         int Cache = 0;
     };
 
-    // An operator== that ignores a field the type has, which is the one that counts
+    // An operator== that ignores a field the type has, which doesn't count: the fields do
     struct Lenient
     {
         int Seen = 0;
@@ -227,20 +227,20 @@ TEST_CASE("A field refers to its asset type by its TypeInfo, so the order of reg
     REQUIRE(pinboard);
     REQUIRE(pinboard->Fields.size() == 1);
 
-    const AssetRefFacet* reference = LeafOf(*pinboard->Fields[0].Type).Facets.Find<AssetRefFacet>();
-    REQUIRE(reference);
-    CHECK(reference->Asset == &TypeOf<Note>());
+    const TypeInfo* note = pinboard->Fields[0].Type->AssetId.Refers;
+    REQUIRE(note);
+    CHECK(note == &TypeOf<Note>());
 
     // Not registered yet, so it isn't listed
-    CHECK_FALSE(types.Listed(reference->Asset));
+    CHECK_FALSE(types.Listed(note));
 
     types.Register<Note>();
 
-    CHECK(types.Listed(reference->Asset) == reference->Asset);
-    CHECK(types.Find("Note") == reference->Asset);
+    CHECK(types.Listed(note) == note);
+    CHECK(types.Find("Note") == note);
 }
 
-TEST_CASE("What can be made, copied and compared whole has value hooks, and what can't has none", "[types]")
+TEST_CASE("What can be made and copied whole has value hooks, and what can't has none", "[types]")
 {
     TypeRegistry types;
     RegisterNativeTypes(types);
@@ -255,7 +255,7 @@ TEST_CASE("What can be made, copied and compared whole has value hooks, and what
     // And so is a type that has no operator== of its own
     CHECK(TypeOf<Rating>().Value);
 
-    SECTION("The hooks make, copy, compare and assign")
+    SECTION("The hooks make, copy and assign")
     {
         const ValueHooks& hooks = *TypeOf<Material>().Value;
 
@@ -265,13 +265,13 @@ TEST_CASE("What can be made, copied and compared whole has value hooks, and what
         material.Floats["Amount"] = 0.5f;
 
         AnyValue copy = hooks.Copy(made.View());
-        CHECK(hooks.Equal(made.View(), copy.View()));
+        CHECK(Equal(made.View(), copy.View()));
 
         copy.TryAs<Material>()->Floats["Amount"] = 0.25f;
-        CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
+        CHECK_FALSE(Equal(made.View(), copy.View()));
 
         copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });
-        CHECK(hooks.Equal(made.View(), copy.View()));
+        CHECK(Equal(made.View(), copy.View()));
     }
 
     SECTION("A pointer of another type is logged and doesn't take part")
@@ -280,48 +280,46 @@ TEST_CASE("What can be made, copied and compared whole has value hooks, and what
         const Opaque opaque;
         const Material material;
 
-        CHECK_FALSE(TypeOf<Material>().Value->Equal(&material, &opaque));
+        CHECK_FALSE(Equal(&material, &opaque));
         CHECK(errors.Count() == 1);
     }
 }
 
-TEST_CASE("A type without an operator== is compared by its described fields", "[types]")
+TEST_CASE("A type is compared by its described fields", "[types]")
 {
     const ValueHooks& hooks = *TypeOf<Rating>().Value;
 
     AnyValue first = hooks.Construct();
     AnyValue second = hooks.Copy(first.View());
-    CHECK(hooks.Equal(first.View(), second.View()));
+    CHECK(Equal(first.View(), second.View()));
 
     SECTION("Any one field that differs makes them different")
     {
         second.TryAs<Rating>()->Stars = 3;
-        CHECK_FALSE(hooks.Equal(first.View(), second.View()));
+        CHECK_FALSE(Equal(first.View(), second.View()));
 
         second.TryAs<Rating>()->Stars = 0;
         second.TryAs<Rating>()->Label = "good";
-        CHECK_FALSE(hooks.Equal(first.View(), second.View()));
+        CHECK_FALSE(Equal(first.View(), second.View()));
     }
 
     SECTION("What isn't a field doesn't count")
     {
         second.TryAs<Rating>()->Cache = 9;
-        CHECK(hooks.Equal(first.View(), second.View()));
+        CHECK(Equal(first.View(), second.View()));
     }
 }
 
-TEST_CASE("A type with an operator== is compared by it, whatever its fields say", "[types]")
+TEST_CASE("A type with an operator== is still compared by its fields, whatever that says", "[types]")
 {
-    const ValueHooks& hooks = *TypeOf<Lenient>().Value;
+    const Lenient first;
+    Lenient second{ .Ignored = 5 };
 
-    AnyValue first = hooks.Construct();
-    AnyValue second = hooks.Copy(first.View());
+    REQUIRE(first == second);
+    CHECK_FALSE(Equal(&first, &second));
 
-    second.TryAs<Lenient>()->Ignored = 5;
-    CHECK(hooks.Equal(first.View(), second.View()));
-
-    second.TryAs<Lenient>()->Seen = 1;
-    CHECK_FALSE(hooks.Equal(first.View(), second.View()));
+    second.Ignored = 0;
+    CHECK(Equal(&first, &second));
 }
 
 TEST_CASE("A type that is taken back is not found, and is listed again as the same one", "[types]")

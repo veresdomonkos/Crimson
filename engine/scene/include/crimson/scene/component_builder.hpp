@@ -18,7 +18,6 @@
 #include "crimson/assets/asset_fields.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/scene/entity_fields.hpp"
 #include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_registry.hpp"
 
@@ -194,16 +193,16 @@ namespace crimson
         // A dropped asset of the field's type makes an entity with this component
         ComponentBuilder& SpawnsFrom()
         {
-            assert(DropReferenceOf(*this->LastField().Type) && "Only a field with an asset is spawned from");
-            FieldHints().SpawnsFrom = true;
+            assert(DroppedAssetOf(*this->LastField().Type) && "Only a field with an asset is spawned from");
+            DropHints().SpawnsFrom = true;
             return *this;
         }
 
         // A dropped asset of the field's type is set on it
         ComponentBuilder& DropTarget()
         {
-            assert(DropReferenceOf(*this->LastField().Type) && "Only a field with an asset is a drop's target");
-            FieldHints().DropTarget = true;
+            assert(DroppedAssetOf(*this->LastField().Type) && "Only a field with an asset is a drop's target");
+            DropHints().DropTarget = true;
             return *this;
         }
 
@@ -262,7 +261,7 @@ namespace crimson
     private:
         ComponentEditorHints& Hints() { return this->m_type.Facets.template Add<ComponentEditorHints>(); }
 
-        ComponentFieldHints& FieldHints() { return this->LastField().Facets.template Add<ComponentFieldHints>(); }
+        ComponentFieldHints& DropHints() { return this->LastField().Facets.template Add<ComponentFieldHints>(); }
     };
 
     // Describes a component that only exists as data, a call for each field, with the value it starts as. The value's type
@@ -273,7 +272,7 @@ namespace crimson
     {
     public:
         template <RuntimeFieldValue V>
-        RuntimeComponentBuilder& Field(std::string key, std::string label, V initial, HintsOf<V> hints = {})
+        RuntimeComponentBuilder& Field(std::string key, std::string label, V initial, FieldHints hints = {})
         {
             if (!m_type)
                 return *this;
@@ -284,7 +283,7 @@ namespace crimson
             TypeBuilder<RuntimeComponent>(*m_type).Field(key, label, [index](const RuntimeComponent& component) -> const V&
             {
                 return std::get<V>(component.Values[index]);
-            }, hints);
+            }, std::move(hints));
 
             return *this;
         }

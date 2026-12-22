@@ -3,7 +3,7 @@
 #include <cassert>
 
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/assets/asset_references.hpp"
+#include "crimson/assets/value_json.hpp"
 #include "crimson/types/type_registry.hpp"
 
 namespace crimson
@@ -16,12 +16,12 @@ namespace crimson
     bool PatchIfChanged(Entity entity, const TypeInfo& component, const std::function<void(MutAnyPtr)>& edit)
     {
         const ConstAnyPtr current = entity.Find(component);
-        assert(current && component.Value && "Only a component the entity has, which can be copied and compared, is edited as a copy");
+        assert(current && component.Value && "Only a component the entity has, which can be copied, is edited as a copy");
 
         AnyValue copy = component.Value->Copy(current);
         copy.Patch(edit);
 
-        if (component.Value->Equal(current, copy.View()))
+        if (Equal(current, copy.View()))
             return false;
 
         entity.Patch(component, [&](MutAnyPtr target) { component.Value->Assign(target, copy.View()); });
@@ -30,10 +30,7 @@ namespace crimson
 
     void LoadReferences(AssetManager& assets, ConstAnyPtr component)
     {
-        if (!component)
-            return;
-
-        documents::ForEachReference(component.Type()->Fields, component, assets.Context(), [&assets](AssetID id) { assets.Load(id); });
+        ForEachReference(component, assets.Types(), [&assets](AssetID id) { assets.Load(id); });
     }
 
     void LoadComponentAssets(AssetManager& assets, Entity entity)

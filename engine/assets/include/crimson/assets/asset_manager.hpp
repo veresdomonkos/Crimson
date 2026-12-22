@@ -79,8 +79,6 @@ namespace crimson
 
         [[nodiscard]] const TypeRegistry& Types() const { return m_types; }
 
-        [[nodiscard]] DocumentContext Context() const { return { m_database, m_types }; }
-
         // The id with its type, as the database has them (AssetDatabase::TryAs and As)
         template <typename T>
         [[nodiscard]] std::optional<TypedAssetID<T>> TryAs(AssetID id) const { return m_database.TryAs<T>(id); }
@@ -224,7 +222,7 @@ namespace crimson
         template <typename T>
         [[nodiscard]] T SavedAsset(TypedAssetID<T> id) const;
 
-        // Calls visit with each asset the value refers to, as the fields of its type say, so one place knows what refers to what
+        // Calls visit with each asset the value refers to, unless its type isn't listed
         void ForEachReference(ConstAnyPtr value, const std::function<void(AssetID)>& visit) const;
 
         // Loads what the value refers to and what those refer to, like Load for an asset, but for a value that isn't one: the
@@ -434,13 +432,12 @@ namespace crimson
     T AssetManager::SavedAsset(TypedAssetID<T> id) const
     {
         assert(m_types.Contains(TypeOf<T>()) && IsDataAsset(TypeOf<T>()) && "The type isn't saved whole");
-        const TypeInfo& type = TypeOf<T>();
 
         const AssetInfo* info = m_database.GetInfo(id);
         const std::optional<nlohmann::ordered_json> stored = info ? ReadStored(id) : std::nullopt;
 
         T asset{};
-        if (stored && documents::ReadFields(type.Fields, *stored, &asset, Context(), info->Path))
+        if (stored && documents::Read(*stored, &asset, m_database, info->Path))
             return asset;
 
         return T{};
@@ -450,7 +447,7 @@ namespace crimson
     std::string AssetManager::WriteAsset(const T& asset) const
     {
         assert(m_types.Contains(TypeOf<T>()) && IsDataAsset(TypeOf<T>()) && "The type isn't saved whole");
-        return documents::Dump(documents::WriteFields(TypeOf<T>().Fields, &asset, Context()));
+        return documents::Dump(documents::Write(&asset, m_database));
     }
 
     template <typename T>
@@ -463,7 +460,7 @@ namespace crimson
         assert(m_types.Contains(TypeOf<T>()) && IsDataAsset(TypeOf<T>()) && "The type isn't saved whole");
 
         T asset{};
-        if (!documents::ReadFields(TypeOf<T>().Fields, *file, &asset, Context(), name))
+        if (!documents::Read(*file, &asset, m_database, name))
             return std::nullopt;
 
         return std::optional<T>(std::move(asset));

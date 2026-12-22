@@ -357,7 +357,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
 
     SECTION("Onto a component of the same type")
     {
-        const std::string text = component_values::Write(*light, source, Assets.Context());
+        const std::string text = component_values::Write(*light, source, Assets.Database());
         REQUIRE(component_values::TypeOfText(text, Assets.Types()) == light);
 
         REQUIRE(component_values::Paste(text, target, Level, Assets));
@@ -368,7 +368,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
     {
         REQUIRE_FALSE(Assets.Find(mesh));
 
-        const std::string text = component_values::Write(*renderer, source, Assets.Context());
+        const std::string text = component_values::Write(*renderer, source, Assets.Database());
         REQUIRE(component_values::Paste(text, target, Level, Assets));
 
         REQUIRE(target.Has<MeshRendererComponent>());
@@ -379,7 +379,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
     SECTION("As a new component when the entity has none")
     {
         const Entity bare = Level.CreateEntity("Bare");
-        const std::string text = component_values::Write(*light, source, Assets.Context());
+        const std::string text = component_values::Write(*light, source, Assets.Database());
 
         REQUIRE(component_values::Paste(text, bare, Level, Assets));
         CHECK(bare.Get<LightComponent>() == source.Get<LightComponent>());
@@ -392,7 +392,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
 
         const TypeInfo* transform = &TypeOf<TransformComponent>();
         REQUIRE(transform);
-        REQUIRE(component_values::Paste(component_values::Write(*transform, source, Assets.Context()), target, Level, Assets));
+        REQUIRE(component_values::Paste(component_values::Write(*transform, source, Assets.Database()), target, Level, Assets));
 
         CHECK(target.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
         CHECK(target.Get<TransformComponent>().Scale == glm::vec3(2.0f));
@@ -415,7 +415,7 @@ TEST_CASE_METHOD(Fixture, "Pasted values keep an entity reference only where tha
     values[0] = 4.5f;
     values[1] = IdOf(leader);
 
-    const std::string text = component_values::Write(*follower, source, Assets.Context());
+    const std::string text = component_values::Write(*follower, source, Assets.Database());
 
     const auto pasted = [&](Scene& scene) -> const std::vector<RuntimeValue>&
     {
@@ -443,7 +443,7 @@ TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from
     const Entity entity = Level.CreateEntity("Entity");
     entity.Emplace<LightComponent>();
 
-    const std::string text = component_values::Write(*light, entity, Assets.Context());
+    const std::string text = component_values::Write(*light, entity, Assets.Database());
 
     CHECK(component_values::TypeOfText(text, Assets.Types()) == light);
     CHECK(component_values::TypeOfText(text, Assets.Types()) != camera);
@@ -457,6 +457,6 @@ TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from
     CHECK_FALSE(component_values::Paste("some text", entity, Level, Assets));
 
     // An entity without that component has nothing to write
-    CHECK(component_values::Write(*camera, entity, Assets.Context()).empty());
+    CHECK(component_values::Write(*camera, entity, Assets.Database()).empty());
     CHECK(errors.Count() == 0);
 }

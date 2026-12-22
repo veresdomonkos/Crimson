@@ -114,7 +114,7 @@ namespace crimson
             if (a.Has(type) != b.Has(type))
                 return false;
 
-            if (a.Has(type) && !type.Value->Equal(a.Find(type), b.Find(type)))
+            if (a.Has(type) && !Equal(a.Find(type), b.Find(type)))
                 return false;
         }
 

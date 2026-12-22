@@ -23,15 +23,10 @@ namespace crimson
     //       static void Describe(TypeBuilder<Note>& type);
     //   };
     //
-    // A type that can be a field's value reads and writes JSON of its own besides, and has an operator== if it can be
-    // copied. The value types of value_types.hpp are described this way:
+    // A type that can be a field's value says which kind it is besides, and what of it only its kind has is given to the
+    // builder's With. The value types of value_types.hpp are described this way, and a struct is one with a line more:
     //
-    //       // Into the value, which is made with its default. Throws on a wrong JSON type, which fails the file, and returns
-    //       // false for one to leave out, like an unknown enum key.
-    //       static bool Read(const nlohmann::ordered_json& json, Note& value, const FieldReadContext& context);
-    //
-    //       // Nothing for a value that is left out of a file. The document is what the kind of file needs, as in FieldReadContext.
-    //       static std::optional<nlohmann::ordered_json> Write(const Note& value, ConstAnyPtr document);
+    //       static constexpr ValueKind kKind = ValueKind::Struct;
     //
     // A type with no specialization isn't described, and has no TypeInfo.
     template <typename T>

@@ -10,6 +10,7 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
+#include <crimson/assets/value_json.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
@@ -168,8 +169,7 @@ namespace
         // What a field writes for a component
         [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, ConstAnyPtr component) const
         {
-            const DocumentContext context = Assets.Context();
-            const std::optional<nlohmann::ordered_json> written = Field(type, key).Write(component, &context);
+            const std::optional<nlohmann::ordered_json> written = WriteValue(Field(type, key).In(component), Assets.Database());
             REQUIRE(written);
             return *written;
         }
@@ -177,8 +177,7 @@ namespace
         // Reads a value into a component as a file would
         void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, MutAnyPtr component) const
         {
-            const DocumentContext context = Assets.Context();
-            Field(type, key).Read(value, component, FieldReadContext{ &context, "test", key });
+            ReadValue(value, Field(type, key).In(component), { Assets.Database(), "test", key });
         }
 
         // The same, for a component an entity has
@@ -288,7 +287,7 @@ TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its facet 
     // Copied as a value too, which an edit's before and after are
     const AnyValue value = inactive.Value->Copy(Found(inactive, first));
     REQUIRE(value);
-    CHECK(inactive.Value->Equal(value.View(), Found(inactive, second)));
+    CHECK(Equal(value.View(), Found(inactive, second)));
 
     SECTION("Patching a present tag announces it once and leaves it there")
     {
@@ -355,9 +354,9 @@ TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", 
         const LightComponent b{ .Intensity = 2.0f };
 
         const FieldInfo& intensity = Field(light, "intensity");
-        CHECK(intensity.Equal(&a, &a));
-        CHECK_FALSE(intensity.Equal(&a, &b));
-        CHECK(Field(light, "range").Equal(&a, &b));
+        CHECK(Equal(intensity.In(ConstAnyPtr(&a)), intensity.In(ConstAnyPtr(&a))));
+        CHECK_FALSE(Equal(intensity.In(ConstAnyPtr(&a)), intensity.In(ConstAnyPtr(&b))));
+        CHECK(Equal(Field(light, "range").In(ConstAnyPtr(&a)), Field(light, "range").In(ConstAnyPtr(&b))));
     }
 }
 
@@ -369,8 +368,8 @@ TEST_CASE_METHOD(Fixture, "Asset fields keep their asset's type", "[components]"
     REQUIRE(mesh);
     REQUIRE(material);
 
-    CHECK(LeafOf(*Field(renderer, "mesh").Type).Facets.Find<AssetRefFacet>()->Asset == &TypeOf<Mesh>());
-    CHECK(LeafOf(*Field(renderer, "materials").Type).Facets.Find<AssetRefFacet>()->Asset == &TypeOf<Material>());
+    CHECK(Field(renderer, "mesh").Type->AssetId.Refers == &TypeOf<Mesh>());
+    CHECK(Field(renderer, "materials").Type->List.Element->AssetId.Refers == &TypeOf<Material>());
 
     MeshRendererComponent component;
 
@@ -455,7 +454,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
 
     SECTION("A modifier is about the field before it, and sees the component's values")
     {
-        const FieldEditorHints& regen = EditorHintsOf(Field(*health, "regen"));
+        const FieldHints& regen = EditorHintsOf(Field(*health, "regen"));
         CHECK(regen.Tooltip == "Per second");
         CHECK_FALSE(EditorHintsOf(Field(*health, "max")).VisibleIf);
 
@@ -523,14 +522,14 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         AnyValue copy = hooks.Copy(Found(*health, entity));
         REQUIRE(copy);
         CHECK(copy.Type() == health);
-        CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
+        CHECK_FALSE(Equal(made.View(), copy.View()));
 
         // Assigned back, they are the same, and a changed field is seen
         copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });
-        CHECK(hooks.Equal(made.View(), copy.View()));
+        CHECK(Equal(made.View(), copy.View()));
 
-        copy.Patch([&](MutAnyPtr target) { Field(*health, "tag").Read("changed", target, FieldReadContext{}); });
-        CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
+        copy.Patch([&](MutAnyPtr target) { Field(*health, "tag").In(target).As<std::string>() = "changed"; });
+        CHECK_FALSE(Equal(made.View(), copy.View()));
     }
 
     SECTION("The scene's writes find, add, patch, copy and remove it by its type")
@@ -560,11 +559,11 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         CopyComponent(*health, Thing, other);
         REQUIRE(other.Has(*health));
         CHECK(Written(*health, "max", other) == 12);
-        CHECK(health->Value->Equal(Found(*health, Thing), Found(*health, other)));
+        CHECK(Equal(Found(*health, Thing), Found(*health, other)));
 
         // Copying over one that is there replaces it
         Read(*health, "max", 1, other);
-        CHECK_FALSE(health->Value->Equal(Found(*health, Thing), Found(*health, other)));
+        CHECK_FALSE(Equal(Found(*health, Thing), Found(*health, other)));
         CopyComponent(*health, Thing, other);
         CHECK(Written(*health, "max", other) == 12);
     }
@@ -613,10 +612,10 @@ TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[
 
     REQUIRE(other.Has<LightComponent>());
     CHECK(other.Get<LightComponent>() == Thing.Get<LightComponent>());
-    CHECK(light.Value->Equal(Found(light, Thing), Found(light, other)));
+    CHECK(Equal(Found(light, Thing), Found(light, other)));
 
     other.Patch<LightComponent>([&](LightComponent& c) { c.Intensity = 1.0f; });
-    CHECK_FALSE(light.Value->Equal(Found(light, Thing), Found(light, other)));
+    CHECK_FALSE(Equal(Found(light, Thing), Found(light, other)));
 
     SECTION("The name is copied, and the id of the entity it goes to stays")
     {
@@ -664,9 +663,9 @@ TEST_CASE_METHOD(Fixture, "A builder's field takes its kind from the member", "[
 
     SECTION("Every field compares by its member")
     {
-        CHECK_FALSE(Field(probe, "count").Equal(&defaults, &changed));
-        CHECK_FALSE(Field(probe, "tint").Equal(&defaults, &changed));
-        CHECK(Field(probe, "title").Equal(&defaults, &changed));
+        CHECK_FALSE(Equal(Field(probe, "count").In(ConstAnyPtr(&defaults)), Field(probe, "count").In(ConstAnyPtr(&changed))));
+        CHECK_FALSE(Equal(Field(probe, "tint").In(ConstAnyPtr(&defaults)), Field(probe, "tint").In(ConstAnyPtr(&changed))));
+        CHECK(Equal(Field(probe, "title").In(ConstAnyPtr(&defaults)), Field(probe, "title").In(ConstAnyPtr(&changed))));
     }
 
     SECTION("A modifier says what a drop does with the field before it")

@@ -167,9 +167,9 @@ namespace crimson
         // The id the model hands out for an output: what its row has, which is empty for none, or the sub-asset it is called
         // otherwise
         template <typename A>
-        TypedAssetID<A> OutputId(const SubAssetRemap<A>& remap, const AssetDatabase& database, AssetID source, const std::string& name)
+        TypedAssetID<A> OutputId(const std::map<std::string, TypedAssetID<A>>& remap, const AssetDatabase& database, AssetID source, const std::string& name)
         {
-            if (const auto found = remap.Assets.find(name); found != remap.Assets.end())
+            if (const auto found = remap.find(name); found != remap.end())
                 return found->second;
 
             return database.PlannedOutput<A>(source, name);
@@ -719,7 +719,7 @@ namespace crimson
                 const std::string& output = slot.Color ? embedded.ColorName : embedded.DataName;
 
                 // A row is there whatever the image does
-                if (const auto row = Textures.Assets.find(output); row != Textures.Assets.end())
+                if (const auto row = Textures.find(output); row != Textures.end())
                     return row->second;
 
                 return embedded.Decoded ? OutputId(Textures, database, id, output) : TextureID{};

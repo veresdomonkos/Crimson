@@ -472,8 +472,8 @@ TEST_CASE("A meta's settings are read as their importer's type once every file i
     REQUIRE(z);
 
     CHECK_FALSE(settings.FlipV);
-    CHECK(settings.Materials.Assets.at("plain") == z);
-    CHECK_FALSE(settings.Materials.Assets.at("none"));
+    CHECK(settings.Materials.at("plain") == z);
+    CHECK_FALSE(settings.Materials.at("none"));
 
     // What the outputs hand out in place of their own
     CHECK(database.Replacement(mesh->Id, "plain") == AssetID(z));

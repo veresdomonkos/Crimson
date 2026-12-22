@@ -394,7 +394,7 @@ namespace crimson
         if (info.Importer && !info.Settings)
             return;
 
-        const nlohmann::json settings = info.Importer ? nlohmann::json(documents::WriteFields(info.Importer->Fields, info.Settings.View(), DocumentContext{ *this, m_types })) : nlohmann::json::object();
+        const nlohmann::json settings = info.Importer ? nlohmann::json(documents::Write(info.Settings.View(), *this)) : nlohmann::json::object();
         WriteMeta(info, settings);
     }
 
@@ -406,8 +406,6 @@ namespace crimson
 
     void AssetDatabase::ReadSettings()
     {
-        const DocumentContext context{ *this, m_types };
-
         for (auto& [id, written] : std::exchange(m_unreadSettings, {}))
         {
             const auto found = m_assets.find(id);
@@ -419,7 +417,7 @@ namespace crimson
             nlohmann::ordered_json file(written);
 
             // What it lacks to stay the same across imports is written into it
-            if (asset_references::FillMissing(importer->Fields, file, context, info.Path))
+            if (asset_references::FillMissing(*importer, file, *this, info.Path))
             {
                 written = nlohmann::json(file);
                 WriteMeta(info, written);
@@ -429,7 +427,7 @@ namespace crimson
             AnyValue settings = importer->Value->Construct();
 
             bool read = false;
-            settings.Patch([&](MutAnyPtr target) { read = documents::ReadFields(importer->Fields, file, target, context, info.Path); });
+            settings.Patch([&](MutAnyPtr target) { read = documents::Read(file, target, *this, info.Path); });
 
             // Left empty for an import to fail on, as it can't go on with settings it can't read
             if (read)
@@ -819,11 +817,10 @@ namespace crimson
         for (const SubAssetKind& kind : importer->SubAssets)
         {
             const ConstAnyPtr remap = importerType->FindField(kind.Field)->In(info->Settings.View());
-            const MapFacet& rows = *remap.Type()->Facets.Find<MapFacet>();
 
             // A row with no asset is none, as no row at all is the sub-asset
-            if (const ConstAnyPtr row = rows.Find(remap, std::string(name)))
-                return rows.Element->Facets.Find<AssetRefFacet>()->Get(row);
+            if (const ConstAnyPtr row = remap.Type()->Map.Find(remap, std::string(name)))
+                return row.Type()->AssetId.Get(row);
         }
 
         return std::nullopt;

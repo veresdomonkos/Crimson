@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <glm/glm.hpp>
 
@@ -10,9 +11,15 @@
 
 namespace crimson
 {
-    // What the editor shows of a field besides its value
-    struct FieldEditorHints
+    // How the editor shows a field and its value. What a list or a map holds is shown by the hints of its field.
+    struct FieldHints
     {
+        // For a number, or each of a vector's: what it can be, and how fast it changes when dragged
+        std::optional<std::pair<float, float>> Range;
+        float Speed = 0.01f;
+
+        bool Uniform = false; // offers to change a vector along all axes together, like a scale
+
         std::string Label;   // like "Inner Cone"
         std::string Tooltip; // shown after its row in the Inspector, if there is one
 
@@ -20,8 +27,8 @@ namespace crimson
         // not set.
         std::function<bool(ConstAnyPtr target)> VisibleIf;
 
-        // Whether it offers to reset to its default. Off for one that is no good empty, like a material's shader.
-        bool Resettable = true;
+        bool Resettable = true; // offers to reset to its default. Off for one that is no good empty, like a material's shader.
+        bool Hidden = false;    // has no row of its own, as something else draws it, like a material's plugin its values
     };
 
     // What the editor shows of a type
@@ -33,6 +40,6 @@ namespace crimson
     };
 
     // The hints of a field or a type, which are the defaults for one that was given none
-    [[nodiscard]] inline const FieldEditorHints& EditorHintsOf(const FieldInfo& field) { return field.Facets.GetOrDefault<FieldEditorHints>(); }
+    [[nodiscard]] inline const FieldHints& EditorHintsOf(const FieldInfo& field) { return field.Facets.GetOrDefault<FieldHints>(); }
     [[nodiscard]] inline const TypeEditorHints& EditorHintsOf(const TypeInfo& type) { return type.Facets.GetOrDefault<TypeEditorHints>(); }
 }

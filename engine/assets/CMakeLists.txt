@@ -28,6 +28,7 @@ set(ASSETS_HEADERS
     include/crimson/assets/meta_file.hpp
     include/crimson/assets/shader.hpp
     include/crimson/assets/texture.hpp
+    include/crimson/assets/value_json.hpp
 )
 
 set(ASSETS_SOURCES
@@ -57,6 +58,7 @@ set(ASSETS_SOURCES
     src/shader_cache_format.hpp
     src/texture.cpp
     src/texture_decoding.cpp
+    src/value_json.cpp
 )
 
 add_library(crimson_assets STATIC ${ASSETS_HEADERS} ${ASSETS_SOURCES})

@@ -1,5 +1,5 @@
-# The type system: what a type is described as, its fields and how they are read and written, and the checked pointers to
-# what is of a type. It depends on core only: the libraries above it attach what they need to a type as facets.
+# The type system: what a type is described as, its fields and the kinds of their values, and the checked pointers to what is
+# of a type. It depends on core only: the libraries above it attach what they need to a type as facets, and read and write files.
 set(TYPES_HEADERS
     include/crimson/types/any_ptr.hpp
     include/crimson/types/any_value.hpp
@@ -17,7 +17,6 @@ set(TYPES_SOURCES
     src/asset_id.cpp
     src/type_info.cpp
     src/type_registry.cpp
-    src/value_types.cpp
 )
 
 add_library(crimson_types STATIC ${TYPES_HEADERS} ${TYPES_SOURCES})
@@ -28,8 +27,7 @@ target_include_directories(crimson_types PUBLIC include PRIVATE src)
 target_link_libraries(crimson_types
     PUBLIC
         crimson::core
-        nlohmann_json::nlohmann_json
         EnTT::EnTT
 )
 
-crimson_precompile_headers(crimson_types ${CRIMSON_PRECOMPILED_ENGINE_DEPS})
+crimson_precompile_headers(crimson_types ${CRIMSON_PRECOMPILED_CORE_DEPS} <entt/entity/registry.hpp>)
