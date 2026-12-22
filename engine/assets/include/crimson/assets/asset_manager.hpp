@@ -136,8 +136,8 @@ namespace crimson
         // Whether the asset is a source of the project, whose settings PatchSettings changes
         [[nodiscard]] bool CanPatchSettings(AssetID id) const;
 
-        // The one way to change an asset. Runs change on it, which marks it as changed, and unsaved until it is saved or
-        // imported again. Returns false, without running it, if the asset can't be patched (CanPatch).
+        // The one way to change an asset. Runs change on it, which its readers see as changed (ReadChanges). Its file stays as
+        // it is until Save. Returns false, without running it, if the asset can't be patched (CanPatch).
         template <typename T, std::invocable<T&> F>
         bool Patch(TypedAssetID<T> id, F&& change)
         {
@@ -261,9 +261,8 @@ namespace crimson
         bool Delete(AssetID id);
     private:
         // What the manager knows of an asset besides what it is: the files it was imported from, as they were then, to tell
-        // when it needs to be again, and whether it was edited. A file that wasn't there has no time. The first is its own,
-        // if it has a file. An asset that has files has been tried, and isn't again until one of them changes, whether it
-        // imported or not.
+        // when it needs to be again. A file that wasn't there has no time. The first is its own, if it has a file. An asset
+        // that has files has been tried, and isn't again until one of them changes, whether it imported or not.
         struct AssetRecord
         {
             std::vector<std::pair<std::filesystem::path, std::optional<std::filesystem::file_time_type>>> Files;
