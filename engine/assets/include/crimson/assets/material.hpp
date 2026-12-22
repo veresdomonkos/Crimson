@@ -1,63 +1,31 @@
 #pragma once
-#include <array>
-#include <initializer_list>
 #include <map>
-#include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include <glm/glm.hpp>
 
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/shader.hpp"
-#include "crimson/types/value_types.hpp"
 #include "crimson/assets/texture.hpp"
 #include "crimson/renderer/material_settings.hpp"
-#include "crimson/types/any_ptr.hpp"
+#include "crimson/renderer/shader_interface.hpp"
+#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
     class AssetDatabase;
-
-    // The value of one of a material's properties: 1 to 16 numbers, as many as a 4x4 matrix has, which is listed row by row.
-    // What the shader's property is decides what they become, and a different count is converted, with a warning.
-    struct MaterialPropertyValue
-    {
-        std::vector<float> Numbers;
-
-        MaterialPropertyValue() = default;
-
-        // Written as plainly as the value is: 0.5f, glm::vec3(1, 0, 0), or { 0.1f, 0.2f, 0.3f, 1.0f }
-        MaterialPropertyValue(float value) : Numbers{ value } {}
-        MaterialPropertyValue(const glm::vec2& value) : Numbers{ value.x, value.y } {}
-        MaterialPropertyValue(const glm::vec3& value) : Numbers{ value.x, value.y, value.z } {}
-        MaterialPropertyValue(const glm::vec4& value) : Numbers{ value.x, value.y, value.z, value.w } {}
-        MaterialPropertyValue(std::initializer_list<float> values) : Numbers(values) {}
-        explicit MaterialPropertyValue(std::vector<float> values) : Numbers(std::move(values)) {}
-
-        bool operator==(const MaterialPropertyValue&) const = default;
-    };
-
-    // Written as a number for one, and a list of numbers for more. One of another shape is left out, with a warning, the
-    // name of the property being the place.
-    template <>
-    struct TypeDescription<MaterialPropertyValue>
-    {
-        static constexpr std::string_view kId = "material_property";
-        static constexpr std::string_view kName = "Material property";
-
-        static bool Read(const nlohmann::ordered_json& j, MaterialPropertyValue& value, const FieldReadContext& context);
-        static std::optional<nlohmann::ordered_json> Write(const MaterialPropertyValue& value, ConstAnyPtr);
-    };
 
     // What a .mat file says, which is the material, saved whole. The GPU's material made from it is GpuAssets'.
     struct Material
     {
         ShaderID Shader;
         MaterialSettings Settings;
-        std::map<std::string, MaterialPropertyValue> Properties;
+
+        // The values of the shader's properties by name: those of one number, and those of 2 to 4, whose unused ones are 0
+        std::map<std::string, float> Floats;
+        std::map<std::string, glm::vec4> Vectors;
+
         std::map<std::string, TextureID> Textures;
 
         bool operator==(const Material&) const = default;
@@ -70,8 +38,13 @@ namespace crimson
         // On the engine's lit shader, with a white color
         [[nodiscard]] Material New(const AssetDatabase& assets);
 
-        // Drops the properties and textures the shader doesn't have, which a material keeps after its shader changes. Returns
-        // whether it dropped any.
+        // Whether a material has the property's value in its Floats, or in its Vectors. A matrix is in neither, as a material
+        // can't set one.
+        [[nodiscard]] bool IsFloat(const ShaderPropertyInfo& property);
+        [[nodiscard]] bool IsVector(const ShaderPropertyInfo& property);
+
+        // Drops the values and textures the shader doesn't have, or has as another kind, which a material keeps after its shader
+        // changes. Returns whether it dropped any.
         bool PruneToShader(Material& material, const ShaderInterface& shader);
     }
 

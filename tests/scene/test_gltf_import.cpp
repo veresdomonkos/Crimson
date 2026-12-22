@@ -592,15 +592,15 @@ TEST_CASE("A material's shader follows the extras the exporter wrote", "[gltf]")
         CHECK(plain.Shader == shader("engine/shaders/S_Lit.hlsl"));
         CHECK(plain.Textures.size() == 1);
         CHECK(plain.Textures.at("ColorMap") == AssetID(project.Output<Texture>("Base")));
-        CHECK(plain.Properties.at("Color").Numbers == std::vector{ 0.5f, 0.25f, 1.0f, 1.0f });
-        CHECK(plain.Properties.at("Roughness").Numbers == std::vector{ 0.7f });
-        CHECK(plain.Properties.at("EmissiveColor").Numbers == std::vector{ 0.1f, 0.2f, 0.3f });
+        CHECK(plain.Vectors.at("Color") == glm::vec4(0.5f, 0.25f, 1.0f, 1.0f));
+        CHECK(plain.Floats.at("Roughness") == 0.7f);
+        CHECK(plain.Vectors.at("EmissiveColor") == glm::vec4(0.1f, 0.2f, 0.3f, 0.0f));
 
         // glTF has a material metallic when it doesn't say, and the shader starts at not
-        CHECK(plain.Properties.at("Metallic").Numbers == std::vector{ 1.0f });
+        CHECK(plain.Floats.at("Metallic") == 1.0f);
 
         CHECK(plain.Settings.RenderMode == MaterialRenderMode::Cutout);
-        CHECK(plain.Properties.at("AlphaCutoff").Numbers == std::vector{ 0.3f });
+        CHECK(plain.Floats.at("AlphaCutoff") == 0.3f);
         CHECK(plain.Settings.Cull == CullMode::None);
     }
 
@@ -615,10 +615,10 @@ TEST_CASE("A material's shader follows the extras the exporter wrote", "[gltf]")
         CHECK(masked.Textures.at("EmissiveMap") == AssetID(project.Output<Texture>("Emission")));
 
         // The mask map isn't scaled by what the standard slots say, and what is emitted is
-        CHECK_FALSE(masked.Properties.contains("Color"));
-        CHECK_FALSE(masked.Properties.contains("Metallic"));
-        CHECK_FALSE(masked.Properties.contains("Roughness"));
-        CHECK(masked.Properties.at("EmissiveColor").Numbers == std::vector{ 1.0f, 1.0f, 1.0f });
+        CHECK_FALSE(masked.Vectors.contains("Color"));
+        CHECK_FALSE(masked.Floats.contains("Metallic"));
+        CHECK_FALSE(masked.Floats.contains("Roughness"));
+        CHECK(masked.Vectors.at("EmissiveColor") == glm::vec4(1.0f, 1.0f, 1.0f, 0.0f));
         CHECK(masked.Settings.RenderMode == MaterialRenderMode::Opaque);
         CHECK(masked.Settings.Cull == CullMode::Back);
     }
@@ -629,7 +629,7 @@ TEST_CASE("A material's shader follows the extras the exporter wrote", "[gltf]")
         CHECK(parallax.Shader == shader("engine/shaders/S_LitMaskParallax.hlsl"));
         CHECK(parallax.Textures.at("HeightMap") == AssetID(project.Output<Texture>("HeightImage")));
         CHECK_FALSE(parallax.Textures.contains("EmissiveMap"));
-        CHECK_FALSE(parallax.Properties.contains("EmissiveColor"));
+        CHECK_FALSE(parallax.Vectors.contains("EmissiveColor"));
     }
 
     SECTION("Blended is see-through")

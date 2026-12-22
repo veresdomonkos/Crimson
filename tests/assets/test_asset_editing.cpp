@@ -44,7 +44,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
-    constexpr std::string_view kMainMaterial = R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [0.1, 0.2, 0.3, 1.0] } })";
+    constexpr std::string_view kMainMaterial = R"({ "shader": "engine/shaders/S_Lit.hlsl", "vectors": { "Color": [0.1, 0.2, 0.3, 1.0] } })";
     constexpr std::string_view kTriangleObj = "v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n";
 
     std::string MakeImage()
@@ -160,8 +160,8 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
     Material data;
     data.Shader = assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl");
     data.Settings = { .RenderMode = MaterialRenderMode::Transparent, .Cull = CullMode::Front };
-    data.Properties["Single"] = 0.5f;
-    data.Properties["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
+    data.Floats["Single"] = 0.5f;
+    data.Vectors["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
     data.Textures["ColorMap"] = assets.Database().Find<Texture>("image.bmp");
 
     const auto parsed = assets.ParseAsset<Material>(assets.WriteAsset<Material>(data), "test");
@@ -179,21 +179,27 @@ TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset edit
 
     const auto data = assets.ParseAsset<Material>(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
-        "properties": { "Number": 2, "Color": [1, 0, 0, 1], "TooLong": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+        "floats": { "Number": 2 },
+        "vectors": { "Color": [1, 0, 0, 1] },
         "textures": { "ColorMap": "image.bmp", "Gone": "no/such.bmp" }
     })", "test");
 
     REQUIRE(data);
     CHECK(data->Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
     CHECK(data->Settings == MaterialSettings{});
-    CHECK(data->Properties.at("Number").Numbers == std::vector{ 2.0f });
-    CHECK_FALSE(data->Properties.contains("TooLong"));
+    CHECK(data->Floats.at("Number") == 2.0f);
+    CHECK(data->Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
     CHECK(data->Textures.at("ColorMap") == assets.Database().Find<Texture>("image.bmp"));
 
     // A texture that isn't there is kept, and written back as it was
     REQUIRE(data->Textures.contains("Gone"));
     CHECK(assets.Database().IsMissing(data->Textures.at("Gone")));
     CHECK(assets.WriteAsset<Material>(*data).find(R"("Gone": "no/such.bmp")") != std::string::npos);
+
+    // A vector has four numbers, whatever the property it is for has
+    const LogCounter errors(LogLevel::Error, "'Color' isn't a list of 4 numbers");
+    CHECK_FALSE(assets.ParseAsset<Material>(R"({ "shader": "engine/shaders/S_Lit.hlsl", "vectors": { "Color": [1, 0, 0] } })", "test"));
+    CHECK(errors.Count() == 1);
 }
 
 TEST_CASE_METHOD(Fixture, "A material keeps its references to missing files", "[asset editing]")
@@ -429,7 +435,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
     {
         const fs::path file = Temp.Write("mine.mat", R"({
             "shader": "engine/shaders/S_Lit.hlsl",
-            "properties": { "Roughness": 0.8 },
+            "floats": { "Roughness": 0.8 },
             "textures": { "ColorMap": "old.bmp", "NormalMap": "other.bmp", "Gone": "no/such.bmp" }
         })");
         ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
@@ -450,7 +456,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
 
     SECTION("Unsaved changes stay unsaved")
     {
-        Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 0.8 }, "textures": { "ColorMap": "old.bmp" } })");
+        Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": 0.8 }, "textures": { "ColorMap": "old.bmp" } })");
         ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
@@ -459,7 +465,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
         REQUIRE(assets.Find(material));
 
         Material edited = assets.Get(material);
-        edited.Properties["Roughness"] = 0.2f;
+        edited.Floats["Roughness"] = 0.2f;
         assets.Patch(material, [&](Material& asset) { asset = edited; });
 
         REQUIRE(assets.Rename(assets.Database().Find<Texture>("old.bmp"), "new.bmp"));
@@ -468,7 +474,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
 
         const auto read = FromFile(assets, material);
         REQUIRE(read);
-        CHECK(read->Properties.at("Roughness").Numbers == std::vector{ 0.8f });
+        CHECK(read->Floats.at("Roughness") == 0.8f);
     }
 }
 
@@ -796,7 +802,7 @@ TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
         CHECK(assets.Database().GetInfo(id)->Type == &TypeOf<Material>());
         REQUIRE(assets.Find(id));
         CHECK(assets.Get(id).Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
-        CHECK(assets.Get(id).Properties.at("Color").Numbers == std::vector{ 1.0f, 1.0f, 1.0f, 1.0f });
+        CHECK(assets.Get(id).Vectors.at("Color") == glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
         CHECK(assets.Get(id) == assets.SavedAsset(id));
     }
 
@@ -966,7 +972,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     SECTION("An edit that can't be saved stays unsaved")
     {
         const MaterialID id = assets.Database().Find<Material>("mine.mat");
-        assets.Patch(id, [&](Material& asset) { asset.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f }; });
+        assets.Patch(id, [&](Material& asset) { asset.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f }; });
 
         CHECK_FALSE(assets.Save(id));
         CHECK(assets.IsUnsaved(id));
@@ -988,12 +994,12 @@ TEST_CASE_METHOD(Fixture, "Saving leaves no temporary file", "[asset editing]")
     const MaterialID id = assets.Database().Find<Material>("mine.mat");
 
     Material data = assets.Get(id);
-    data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+    data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
     REQUIRE(SaveAsset(assets, id, data));
     CHECK_FALSE(fs::exists(Temp.Path() / "mine.mat.saving"));
-    CHECK(assets.SavedAsset(id).Properties.at("Color") == data.Properties.at("Color"));
-    CHECK(assets.Get(id).Properties.at("Color") == data.Properties.at("Color"));
+    CHECK(assets.SavedAsset(id).Vectors.at("Color") == data.Vectors.at("Color"));
+    CHECK(assets.Get(id).Vectors.at("Color") == data.Vectors.at("Color"));
 }
 
 TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editing]")
@@ -1086,7 +1092,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
     SECTION("Settings, properties and textures")
     {
         data.Settings.Cull = CullMode::None;
-        data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         data.Textures["ColorMap"] = assets.Database().Find<Texture>("image.bmp");
 
         assets.Patch(id, [&](Material& asset) { asset = data; });
@@ -1099,27 +1105,27 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
 
     SECTION("The file still says what was saved")
     {
-        data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         assets.Patch(id, [&](Material& asset) { asset = data; });
 
-        CHECK(assets.SavedAsset(id).Properties.at("Color") != data.Properties.at("Color"));
+        CHECK(assets.SavedAsset(id).Vectors.at("Color") != data.Vectors.at("Color"));
     }
 
     SECTION("Saving is what a new manager sees")
     {
-        data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         assets.Patch(id, [&](Material& asset) { asset = data; });
         REQUIRE(assets.Save(id));
 
         ProjectRuntime reopenedRuntime(GetEngineResources(), Temp.Path());
         AssetManager& reopened = reopenedRuntime.Assets();
         LoadAll(reopened);
-        CHECK(reopened.Get(id).Properties.at("Color") == data.Properties.at("Color"));
+        CHECK(reopened.Get(id).Vectors.at("Color") == data.Vectors.at("Color"));
     }
 
     SECTION("Importing it again gets back what was saved")
     {
-        data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         assets.Patch(id, [&](Material& asset) { asset = data; });
 
         REQUIRE(assets.Revert(id));
@@ -1187,14 +1193,14 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
 
 TEST_CASE_METHOD(Fixture, "A cutout material is written back as a cutout", "[asset editing]")
 {
-    Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "properties": { "AlphaCutoff": 0.3 } })");
+    Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "floats": { "AlphaCutoff": 0.3 } })");
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const MaterialID id = assets.Database().Find<Material>("leaves.mat");
     CHECK(assets.Get(id).Settings.RenderMode == MaterialRenderMode::Cutout);
-    CHECK(assets.Get(id).Properties.at("AlphaCutoff").Numbers == std::vector{ 0.3f });
+    CHECK(assets.Get(id).Floats.at("AlphaCutoff") == 0.3f);
     CHECK(assets.WriteAsset<Material>(assets.Get(id)).find(R"("renderMode": "cutout")") != std::string::npos);
 }
 

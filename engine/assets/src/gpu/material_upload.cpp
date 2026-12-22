@@ -1,6 +1,10 @@
 #include "crimson/assets/gpu/material_upload.hpp"
 
+#include <span>
+#include <string>
+
 #include "crimson/core/log.hpp"
+#include "crimson/renderer/buffer_layout.hpp"
 #include "crimson/renderer/draw_material.hpp"
 
 namespace crimson
@@ -11,7 +15,7 @@ namespace crimson
     {
         MaterialProperties values;
 
-        for (const auto& [propertyName, value] : material.Properties)
+        const auto set = [&](const std::string& propertyName, std::span<const float> numbers, bool isFloat)
         {
             const PropertyId property(propertyName);
             const auto found = shader.Properties.find(property);
@@ -22,20 +26,39 @@ namespace crimson
                 if (warnings.First(id, property))
                     LOG_WARN("[GpuAssets] '{}': the shader has no property '{}'", name, propertyName);
 
-                continue;
+                return;
             }
 
             const ShaderPropertyInfo& info = found->second;
-            const std::size_t count = shader_data::ComponentCount(info.Type);
 
-            if (value.Numbers.size() != count && warnings.First(id, property))
+            if (shader_data::IsMatrix(info.Type))
             {
-                LOG_WARN("[GpuAssets] '{}': '{}' has {} numbers but its shader property has {}, so {}", name, propertyName, value.Numbers.size(), count,
-                         value.Numbers.size() < count ? "the rest come from the shader's default" : "the extra ones are dropped");
+                if (warnings.First(id, property))
+                    LOG_WARN("[GpuAssets] '{}': '{}' is a matrix, which a material can't set", name, propertyName);
+
+                return;
             }
 
-            values.SetBytes(property, info.Type, MaterialValueBytes(info, value.Numbers, info.Default));
-        }
+            if (isFloat != materials::IsFloat(info))
+            {
+                if (warnings.First(id, property))
+                {
+                    LOG_WARN("[GpuAssets] '{}': '{}' is a {} in the shader, so its value belongs in the material's {}", name, propertyName,
+                             shader_data::Name(info.Type), isFloat ? "vectors" : "floats");
+                }
+
+                if (isFloat ? material.Vectors.contains(propertyName) : material.Floats.contains(propertyName))
+                    return;
+            }
+
+            values.SetBytes(property, info.Type, MaterialValueBytes(info, numbers, info.Default));
+        };
+
+        for (const auto& [propertyName, value] : material.Floats)
+            set(propertyName, { &value, 1 }, true);
+
+        for (const auto& [propertyName, value] : material.Vectors)
+            set(propertyName, { &value.x, 4 }, false);
 
         // Only a cutout material cuts, so the shader's AlphaCutoff is 0 for any other, which nothing is under
         if (material.Settings.RenderMode != MaterialRenderMode::Cutout)
@@ -58,7 +81,8 @@ namespace crimson
             const auto assigned = material.Textures.find(info.Name);
             TextureHandle handle;
 
-            if (assigned != material.Textures.end())
+            // An empty id is no texture, like a slot that is left out
+            if (assigned != material.Textures.end() && assigned->second)
             {
                 handle = texture(assigned->second);
 

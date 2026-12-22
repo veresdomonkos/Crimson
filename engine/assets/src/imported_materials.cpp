@@ -1,5 +1,9 @@
 #include "crimson/assets/import/imported_materials.hpp"
 
+#include <algorithm>
+#include <span>
+#include <vector>
+
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/assets/meta_file.hpp"
@@ -19,12 +23,27 @@ namespace crimson
         return defaults;
     }
 
-    void SetProperty(Material& material, const ShaderDefaults& shader, const std::string& name, std::vector<float> values)
+    // Whether the numbers are what the shader starts the property at, which has as many as its default
+    static bool IsDefault(const ShaderDefaults& shader, const std::string& name, std::span<const float> numbers)
     {
-        if (const auto it = shader.Annotations.find(name); it != shader.Annotations.end() && it->second.Default == values)
-            return;
+        const auto found = shader.Annotations.find(name);
+        if (found == shader.Annotations.end())
+            return false;
 
-        material.Properties[name] = MaterialPropertyValue{ std::move(values) };
+        const std::vector<float>& start = found->second.Default;
+        return !start.empty() && start.size() <= numbers.size() && std::ranges::equal(start, numbers.first(start.size()));
+    }
+
+    void SetProperty(Material& material, const ShaderDefaults& shader, const std::string& name, float value)
+    {
+        if (!IsDefault(shader, name, { &value, 1 }))
+            material.Floats[name] = value;
+    }
+
+    void SetProperty(Material& material, const ShaderDefaults& shader, const std::string& name, const glm::vec4& value)
+    {
+        if (!IsDefault(shader, name, { &value.x, 4 }))
+            material.Vectors[name] = value;
     }
 
     FoundTexture FindTexture(const std::string& assetPath, std::string_view owner, ImportSource& source)

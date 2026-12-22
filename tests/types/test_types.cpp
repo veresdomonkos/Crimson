@@ -262,12 +262,12 @@ TEST_CASE("What can be made, copied and compared whole has value hooks, and what
         AnyValue made = hooks.Construct();
         REQUIRE(made.TryAs<Material>());
         Material& material = *made.TryAs<Material>();
-        material.Properties["Color"] = 0.5f;
+        material.Floats["Amount"] = 0.5f;
 
         AnyValue copy = hooks.Copy(made.View());
         CHECK(hooks.Equal(made.View(), copy.View()));
 
-        copy.TryAs<Material>()->Properties["Color"] = 0.25f;
+        copy.TryAs<Material>()->Floats["Amount"] = 0.25f;
         CHECK_FALSE(hooks.Equal(made.View(), copy.View()));
 
         copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });

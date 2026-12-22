@@ -61,10 +61,13 @@ cbuffer MaterialBlock : register(b0, space1)
     float4 Tint; // @default 1 1 1 1
     int Count; // @default 2
     float Amount; // @default 0.25
+    float2 Tiling; // @default 1 1
+    float3 Edge; // @default 1 1 1
+    float3x3 Turn;
 };
 
-float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
-float4 PSMain() : SV_Target { return Tint * Count * Amount; }
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(mul(Turn, position), 1.0); }
+float4 PSMain() : SV_Target { return Tint * Count * Amount * Tiling.x * Edge.x; }
 )";
 
     constexpr std::string_view kOwnShader = R"(
@@ -110,10 +113,10 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         {
             Temp.Write("image.bmp", MakeImage());
             Temp.Write("tri.obj", kTriangleObj);
-            Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [1, 0, 0, 1] }, "textures": { "ColorMap": "image.bmp" } })");
+            Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "vectors": { "Color": [1, 0, 0, 1] }, "textures": { "ColorMap": "image.bmp" } })");
             Temp.Write("plain.mat", kLitMaterial);
             Temp.Write("annotated.hlsl", kAnnotatedShader);
-            Temp.Write("bumped.mat", R"({ "shader": "annotated.hlsl", "properties": { "Other": 0.5 } })");
+            Temp.Write("bumped.mat", R"({ "shader": "annotated.hlsl", "floats": { "Other": 0.5 } })");
         }
     };
 
@@ -357,7 +360,7 @@ TEST_CASE_METHOD(Fixture, "A material starts from what its shader declares", "[g
     SECTION("Removing a property from the material goes back to its default")
     {
         Material data = Assets.Get(Bumped);
-        data.Properties.erase("Other");
+        data.Floats.erase("Other");
         Assets.Patch(Bumped, [&](Material& asset) { asset = data; });
         Resources.Sync();
 
@@ -365,19 +368,23 @@ TEST_CASE_METHOD(Fixture, "A material starts from what its shader declares", "[g
     }
 }
 
-TEST_CASE_METHOD(Fixture, "A value is converted to the type of its property, whatever the number of its numbers", "[gpu assets]")
+TEST_CASE_METHOD(Fixture, "A value is converted to the type of its property", "[gpu assets]")
 {
     Temp.Write("typed.hlsl", kTypedShader);
-    Temp.Write("short.mat", R"({ "shader": "typed.hlsl", "properties": { "Tint": [0.5, 0.25], "Count": 3.6, "Amount": [1, 2, 3] } })");
-    Temp.Write("same.mat", R"({ "shader": "typed.hlsl", "properties": { "Tint": [0.5, 0.25] } })");
+    Temp.Write("right.mat", R"({ "shader": "typed.hlsl", "floats": { "Count": 3.6, "Amount": 0.5 }, "vectors": { "Tint": [1, 2, 3, 4], "Tiling": [0.5, 0.25, 0, 0], "Edge": [3, 2, 1, 0] } })");
+    Temp.Write("wrong.mat", R"({ "shader": "typed.hlsl", "floats": { "Tint": 0.5 }, "vectors": { "Amount": [2, 3, 4, 5], "Turn": [1, 1, 1, 1] } })");
+    Temp.Write("both.mat", R"({ "shader": "typed.hlsl", "floats": { "Tint": 0.5, "Amount": 0.5 }, "vectors": { "Tint": [1, 2, 3, 4], "Amount": [2, 3, 4, 5] } })");
     Assets.Refresh();
     LoadAll(Assets);
 
-    LogCounter warnings(LogLevel::Warn, "shader property has");
+    const LogCounter kinds(LogLevel::Warn, "so its value belongs in the material's");
+    const LogCounter matrices(LogLevel::Warn, "'Turn' is a matrix");
+    const LogCounter rightOnes(LogLevel::Warn, "right.mat");
     Resources.Sync();
 
-    const MaterialID shortOne = Assets.Database().Find<Material>("short.mat");
-    const MaterialID sameOne = Assets.Database().Find<Material>("same.mat");
+    const MaterialID right = Assets.Database().Find<Material>("right.mat");
+    const MaterialID wrong = Assets.Database().Find<Material>("wrong.mat");
+    const MaterialID both = Assets.Database().Find<Material>("both.mat");
 
     const auto floatsOf = [](std::span<const std::byte> bytes)
     {
@@ -386,29 +393,47 @@ TEST_CASE_METHOD(Fixture, "A value is converted to the type of its property, wha
         return values;
     };
 
-    SECTION("Missing numbers come from the default, extra ones are dropped, and an int is rounded")
+    SECTION("It takes the numbers it has, and an int is rounded")
     {
-        CHECK(floatsOf(Record(shortOne).Property("Tint")) == std::vector{ 0.5f, 0.25f, 1.0f, 1.0f });
-        CHECK(floatsOf(Record(shortOne).Property("Amount")) == std::vector{ 1.0f });
+        CHECK(floatsOf(Record(right).Property("Tint")) == std::vector{ 1.0f, 2.0f, 3.0f, 4.0f });
+        CHECK(floatsOf(Record(right).Property("Edge")) == std::vector{ 3.0f, 2.0f, 1.0f });
+        CHECK(floatsOf(Record(right).Property("Tiling")) == std::vector{ 0.5f, 0.25f });
+        CHECK(floatsOf(Record(right).Property("Amount")) == std::vector{ 0.5f });
 
         int32_t count = 0;
-        std::memcpy(&count, Record(shortOne).Property("Count").data(), sizeof(count));
+        std::memcpy(&count, Record(right).Property("Count").data(), sizeof(count));
         CHECK(count == 4);
+
+        CHECK(rightOnes.Count() == 0);
     }
 
-    SECTION("A mismatch warns once for each material and property, however often it is updated")
+    SECTION("One of the other kind is still used, with the default for the missing numbers")
     {
-        // Tint and Amount of one material, Tint of the other
-        CHECK(warnings.Count() == 3);
+        CHECK(floatsOf(Record(wrong).Property("Tint")) == std::vector{ 0.5f, 1.0f, 1.0f, 1.0f });
+        CHECK(floatsOf(Record(wrong).Property("Amount")) == std::vector{ 2.0f });
+    }
+
+    SECTION("Unless the material has the name as the right kind too")
+    {
+        CHECK(floatsOf(Record(both).Property("Tint")) == std::vector{ 1.0f, 2.0f, 3.0f, 4.0f });
+        CHECK(floatsOf(Record(both).Property("Amount")) == std::vector{ 0.5f });
+    }
+
+    SECTION("Each is warned about once for a material, however often it is updated")
+    {
+        // Tint and Amount, of two materials
+        CHECK(kinds.Count() == 4);
+        CHECK(matrices.Count() == 1);
 
         for (int i = 0; i < 3; ++i)
         {
-            Assets.Patch(shortOne, [&](Material& asset) { asset.Properties["Count"] = static_cast<float>(i); });
+            Assets.Patch(wrong, [&](Material& asset) { asset.Floats["Count"] = static_cast<float>(i); });
             Resources.Sync();
         }
 
-        CHECK(warnings.Count() == 3);
-        CHECK(Record(sameOne).Updates == 0);
+        CHECK(kinds.Count() == 4);
+        CHECK(matrices.Count() == 1);
+        CHECK(Record(both).Updates == 0);
     }
 }
 
@@ -424,7 +449,7 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
     {
         Material data = Assets.Get(Plain);
         data.Settings.Cull = CullMode::None;
-        data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
         Assets.Patch(Plain, [&](Material& asset) { asset = data; });
 
@@ -445,7 +470,7 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
     {
         for (int i = 0; i < 10; ++i)
         {
-            Assets.Patch(Plain, [&](Material& asset) { asset.Properties["Color"] = { 0.1f * static_cast<float>(i), 0.0f, 0.0f, 1.0f }; });
+            Assets.Patch(Plain, [&](Material& asset) { asset.Vectors["Color"] = { 0.1f * static_cast<float>(i), 0.0f, 0.0f, 1.0f }; });
             Resources.Sync();
         }
 
@@ -594,7 +619,7 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
 
     SECTION("Unsaved edits of a material survive it")
     {
-        Assets.Patch(Bumped, [&](Material& asset) { asset.Properties["Amount"] = 0.125f; });
+        Assets.Patch(Bumped, [&](Material& asset) { asset.Floats["Amount"] = 0.125f; });
 
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// edited\n");
         Touch(shaderFile);
@@ -742,8 +767,8 @@ TEST_CASE_METHOD(Fixture, "A mesh imported again, or removed, is uploaded again,
 
 TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a cutout one", "[gpu assets]")
 {
-    Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "properties": { "AlphaCutoff": 0.3 } })");
-    Temp.Write("solid.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "AlphaCutoff": 0.9 } })");
+    Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "floats": { "AlphaCutoff": 0.3 } })");
+    Temp.Write("solid.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "AlphaCutoff": 0.9 } })");
     Assets.Refresh();
         LoadAll(Assets);
     Resources.Sync();
@@ -771,7 +796,7 @@ TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a
 
     SECTION("A dragged slider reaches the shader")
     {
-        Assets.Patch(leaves, [&](Material& asset) { asset.Properties["AlphaCutoff"] = 0.7f; });
+        Assets.Patch(leaves, [&](Material& asset) { asset.Floats["AlphaCutoff"] = 0.7f; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.7f);
     }

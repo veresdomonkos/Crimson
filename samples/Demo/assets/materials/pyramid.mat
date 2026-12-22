@@ -1,6 +1,6 @@
 {
   "shader": "engine/shaders/S_Lit.hlsl",
-  "properties": {
+  "vectors": {
     "Color": [0.8, 0.2, 0.2, 1.0]
   }
 }

@@ -133,7 +133,7 @@ float4 PSMain(VertexOutput input) : SV_Target { return Fetch(Albedo, input.UV); 
 
     std::string MakeMaterial(std::string_view color, std::string_view extra = "")
     {
-        return fmt::format(R"({{ "shader": "flat.hlsl", "cull": "none", {} "properties": {{ "Color": {} }} }})", extra, color);
+        return fmt::format(R"({{ "shader": "flat.hlsl", "cull": "none", {} "vectors": {{ "Color": {} }} }})", extra, color);
     }
 
     // A 1x1 blue BMP
@@ -691,7 +691,7 @@ TEST_CASE_METHOD(Fixture, "S_Unlit draws its color and texture, ignoring lights"
 
     const auto writeMaterial = [&](const std::string& name, std::string_view color, std::string_view extra)
     {
-        Project.Write(name, fmt::format(R"({{ "shader": "engine/shaders/S_Unlit.hlsl", {} "properties": {{ "Color": {} }} }})", extra, color));
+        Project.Write(name, fmt::format(R"({{ "shader": "engine/shaders/S_Unlit.hlsl", {} "vectors": {{ "Color": {} }} }})", extra, color));
     };
 
     constexpr std::array kCulls = { "none", "back", "front" };
@@ -772,7 +772,7 @@ TEST_CASE_METHOD(Fixture, "S_DebugUV draws a checkerboard in UV space, scaled by
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     // 20 squares per UV unit times 0.1 leaves 2x2 squares over the quad
-    Project.Write("uv.mat", R"({ "shader": "engine/shaders/S_DebugUV.hlsl", "cull": "none", "properties": { "Tiling": [0.1, 0.1] } })");
+    Project.Write("uv.mat", R"({ "shader": "engine/shaders/S_DebugUV.hlsl", "cull": "none", "vectors": { "Tiling": [0.1, 0.1, 0, 0] } })");
 
     ProjectAssets assets(Project.Path());
     const Image image = RenderMesh(assets, "all.obj", "uv.mat");
@@ -1365,7 +1365,7 @@ TEST_CASE_METHOD(Fixture, "Material properties change one draw, not its material
     Project.Write("right.obj", MakeQuad(0.0f, -1.0f, 1.0f, 1.0f));
     Project.Write("textured.hlsl", kTintedTextureShader);
     Project.Write("image.bmp", MakeImage());
-    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "properties": { "Tint": [1, 1, 1, 1] } })");
+    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "vectors": { "Tint": [1, 1, 1, 1] } })");
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     GpuResourceManager& gpu = *Gpu().GPUResources;
@@ -1458,7 +1458,7 @@ TEST_CASE_METHOD(Fixture, "Material properties change one draw, not its material
     gpu.DestroyTexture(greenTexture);
 }
 
-TEST_CASE_METHOD(Fixture, "A block's matrices, ints and bools are read by the shader where C++ and an asset wrote them", "[rendering]")
+TEST_CASE_METHOD(Fixture, "A block's matrices, ints and bools are read by the shader where C++ and a material wrote them", "[rendering]")
 {
     // Each channel reads one element at a place that a mix-up of rows and columns would miss
     Project.Write("block.hlsl", R"(
@@ -1484,18 +1484,17 @@ float4 PSMain() : SV_Target
 )");
     Project.Write("block.mat", R"({ "shader": "block.hlsl", "cull": "none" })");
 
-    // The numbers of an asset give a matrix row by row, as HLSL reads it, and the int and the bool are rounded numbers
-    Project.Write("numbers.mat", R"({ "shader": "block.hlsl", "cull": "none", "properties": {
-        "Skew": [0, 0, 1,  1, 0, 0],
-        "Full": [0, 0, 0, 0,  0, 0, 0, 0,  0, 0, 0, 1,  0, 0, 0, 0],
-        "Count": 3, "Flag": 1 } })");
+    // A material can't set a matrix, and gives the int and the bool as rounded numbers
+    Project.Write("numbers.mat", R"({ "shader": "block.hlsl", "cull": "none", "floats": { "Count": 3, "Flag": 1 } })");
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     ProjectAssets assets(*Gpu().GPUResources, Project.Path());
     const GpuMesh* mesh = assets.GetMesh("all.obj");
     const MaterialHandle material = assets.GetMaterial("block.mat");
+    const MaterialHandle numbers = assets.GetMaterial("numbers.mat");
     REQUIRE(mesh);
     REQUIRE(material);
+    REQUIRE(numbers);
 
     // glm names the columns first: a mat3x2 is HLSL's float2x3, and Skew[0][2] is its column 2 of row 0
     glm::mat3x2 skew(0.0f);
@@ -1505,29 +1504,32 @@ float4 PSMain() : SV_Target
     glm::mat4 full(0.0f);
     full[3][2] = 1.0f;
 
-    const auto render = [&](uint32_t count, uint32_t flag)
+    const auto render = [&](MaterialHandle drawn, MaterialProperties properties)
     {
+        properties.Set("Skew", skew).Set("Full", full);
+
         RenderOneFrame([&](FrameRecorder& frame)
         {
-            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = material, .Properties = frame.AddProperties(
-                MaterialProperties().Set("Skew", skew).Set("Full", full).Set("Count", count).Set("Flag", flag)) });
+            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = drawn, .Properties = frame.AddProperties(properties) });
         });
 
         return Target.Read().AtClip(0.0f, 0.0f);
     };
 
-    CHECK(IsNear(render(3, 1), glm::ivec3(255, 255, 255)));
-    CHECK(IsNear(render(2, 1), kBlack));
-    CHECK(IsNear(render(3, 0), kBlack));
+    const auto with = [](uint32_t count, uint32_t flag) { return MaterialProperties().Set("Count", count).Set("Flag", flag); };
 
-    CHECK(IsNear(RenderMesh(assets, "all.obj", "numbers.mat").AtClip(0.0f, 0.0f), glm::ivec3(255, 255, 255)));
+    CHECK(IsNear(render(material, with(3, 1)), glm::ivec3(255, 255, 255)));
+    CHECK(IsNear(render(material, with(2, 1)), kBlack));
+    CHECK(IsNear(render(material, with(3, 0)), kBlack));
+
+    CHECK(IsNear(render(numbers, {}), glm::ivec3(255, 255, 255)));
 }
 
 TEST_CASE_METHOD(Fixture, "Many draws with their own properties, frame after frame", "[rendering]")
 {
     Project.Write("textured.hlsl", kTintedTextureShader);
     Project.Write("image.bmp", MakeImage());
-    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "properties": { "Tint": [1, 1, 1, 1] } })");
+    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "vectors": { "Tint": [1, 1, 1, 1] } })");
     Project.Write("cell.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     GpuResourceManager& gpu = *Gpu().GPUResources;

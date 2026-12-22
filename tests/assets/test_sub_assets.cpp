@@ -205,8 +205,8 @@ TEST_CASE_METHOD(Fixture, "Importing an .obj makes a sub-asset for each material
         CHECK(textured->Settings.RenderMode == MaterialRenderMode::Opaque);
         CHECK(textured->Textures.at("ColorMap") == color);
         CHECK(textured->Textures.at("NormalMap") == normal);
-        CHECK_FALSE(textured->Properties.contains("Color"));
-        CHECK(textured->Properties.at("Roughness").Numbers.at(0) == Catch::Approx(1.0f - std::sqrt(7.843137f / 1000.0f)));
+        CHECK_FALSE(textured->Vectors.contains("Color"));
+        CHECK(textured->Floats.at("Roughness") == Catch::Approx(1.0f - std::sqrt(7.843137f / 1000.0f)));
     }
 
     SECTION("Values only")
@@ -214,11 +214,11 @@ TEST_CASE_METHOD(Fixture, "Importing an .obj makes a sub-asset for each material
         const Material* plain = assets.Find(Sub(assets, mesh, "plain"));
         REQUIRE(plain);
         CHECK(plain->Textures.empty());
-        CHECK(plain->Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+        CHECK(plain->Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
 
         // Left out when they are the shader's own defaults
-        CHECK_FALSE(plain->Properties.contains("Metallic"));
-        CHECK_FALSE(plain->Properties.contains("EmissiveColor"));
+        CHECK_FALSE(plain->Floats.contains("Metallic"));
+        CHECK_FALSE(plain->Vectors.contains("EmissiveColor"));
     }
 
     SECTION("See-through, and a texture that isn't there is only left out")
@@ -355,11 +355,11 @@ TEST_CASE_METHOD(Fixture, "Extracting copies the sub-asset to a file, which the 
     SECTION("What is edited in the file stays through an import")
     {
         const MaterialID file = assets.As<Material>(extracted);
-        assets.Patch(file, [&](Material& asset) { asset.Properties["Roughness"] = 0.123f; });
+        assets.Patch(file, [&](Material& asset) { asset.Floats["Roughness"] = 0.123f; });
         REQUIRE(assets.Save(file));
 
         REQUIRE(assets.Reimport(mesh));
-        CHECK(assets.Get(file).Properties.at("Roughness").Numbers == std::vector{ 0.123f });
+        CHECK(assets.Get(file).Floats.at("Roughness") == 0.123f);
         CHECK(fs::exists(Temp.Path() / "model/plain.mat"));
         CHECK(assets.Database().SubAssetsOf(mesh).size() == 3);
         CHECK(assets.Get(plain) == before);

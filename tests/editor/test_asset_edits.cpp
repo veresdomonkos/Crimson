@@ -59,7 +59,7 @@ namespace
     {
         TempFolder Temp;
         FakeGpuResourceManager Gpu;
-        std::filesystem::path File = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [1, 0, 0, 1] } })");
+        std::filesystem::path File = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "vectors": { "Color": [1, 0, 0, 1] } })");
         std::filesystem::path Picture = Temp.Write("picture.bmp", MakeImage());
         ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
@@ -82,7 +82,7 @@ namespace
         Material MakeChanged()
         {
             Material data = *Assets.Find(Id);
-            data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+            data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
             return data;
         }
 
@@ -146,7 +146,7 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
         ProjectRuntime reopenedRuntime(GetEngineResources(), Temp.Path());
         AssetManager& reopened = reopenedRuntime.Assets();
         LoadAll(reopened);
-        CHECK(reopened.Get(Id).Properties.at("Color") == changed.Properties.at("Color"));
+        CHECK(reopened.Get(Id).Vectors.at("Color") == changed.Vectors.at("Color"));
     }
 
     SECTION("Saving everything does the same")
@@ -160,14 +160,14 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset edits]
         DiscardAll();
 
         CHECK_FALSE(Assets.HasUnsaved());
-        CHECK(Assets.Find(Id)->Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+        CHECK(Assets.Find(Id)->Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
         CHECK(ReadFile(File) == before);
     }
 
     SECTION("Changing it back by hand leaves the mark, as it is only a mark")
     {
         Material original = changed;
-        original.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        original.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         Assets.Patch(Id, [&](Material& asset) { asset = original; });
 
         // Which edits are as saved again is the history's to say, by where it was saved
@@ -324,7 +324,7 @@ TEST_CASE_METHOD(Fixture, "Many sets before a commit are one step", "[asset edit
     for (const float green : { 0.2f, 0.5f, 0.8f })
     {
         Material data = original;
-        data.Properties["Color"] = { 0.0f, green, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 0.0f, green, 0.0f, 1.0f };
         Assets.Patch(Id, [&](Material& asset) { asset = data; });
     }
 
@@ -549,7 +549,7 @@ TEST_CASE_METHOD(Fixture, "Many patches of one asset in a step are one change fr
     const Material original = *Assets.Find(Id);
 
     for (const float green : { 0.2f, 0.5f, 0.8f })
-        Assets.Patch(Id, [&](Material& asset) { asset.Properties["Color"] = { 0.0f, green, 0.0f, 1.0f }; });
+        Assets.Patch(Id, [&](Material& asset) { asset.Vectors["Color"] = { 0.0f, green, 0.0f, 1.0f }; });
 
     REQUIRE(History.Commit());
     REQUIRE(History.Undo());

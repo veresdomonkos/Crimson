@@ -44,7 +44,7 @@ namespace
         TextureID Image;
         std::vector<MaterialID> Materials;
         std::map<std::string, TextureID> Textures;
-        std::map<std::string, MaterialPropertyValue> Values;
+        std::map<std::string, glm::vec4> Values;
         EntityID Owner;
     };
 
@@ -243,7 +243,7 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     sample.Image = image;
     sample.Materials = { Assets.Database().Find<Material>("engine/materials/M_Default.mat"), MaterialID{} };
     sample.Textures = { { "ColorMap", image } };
-    sample.Values = { { "Single", 0.5f }, { "Pair", glm::vec2(1.0f, 2.0f) }, { "Triple", glm::vec3(1.0f, 2.0f, 3.0f) }, { "Color", { 0.0f, 1.0f, 0.0f, 1.0f } } };
+    sample.Values = { { "Color", glm::vec4(0.1f, 1.0f, 0.0f, 1.0f) } };
     sample.Owner = EntityID::Generate();
 
     const nlohmann::ordered_json written = Write(sample);
@@ -256,10 +256,7 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     // Short, rather than what the float is exactly
     CHECK(written.at("amount").dump() == "0.1");
 
-    // A property of one number is a number, and more are a list
-    CHECK(written.at("values").at("Single") == 0.5);
-    CHECK(written.at("values").at("Pair").size() == 2);
-    CHECK(written.at("values").at("Color").size() == 4);
+    CHECK(written.at("values").at("Color").dump() == "[0.1,1.0,0.0,1.0]");
 
     Sample read;
     REQUIRE(Read(written, read));
@@ -338,29 +335,15 @@ TEST_CASE_METHOD(Fixture, "A reference to what isn't there keeps its id, and is 
     CHECK(warnings.Count() >= 2);
 }
 
-TEST_CASE_METHOD(Fixture, "A property that isn't one to sixteen numbers is left out, named in the warning", "[value types]")
+TEST_CASE_METHOD(Fixture, "A vector that isn't four numbers fails the document, named in the error", "[value types]")
 {
-    const LogCounter sizes(LogLevel::Warn, "Property 'TooLong': unsupported array size 17");
-    const LogCounter types(LogLevel::Warn, "Property 'Text': unsupported value type");
+    const LogCounter errors(LogLevel::Error, "isn't a list of 4 numbers");
 
     Sample read;
-    REQUIRE(Read({ { "values", { { "Fine", 1 }, { "TooLong", { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 } }, { "Text", "x" }, { "Empty", nlohmann::ordered_json::array() } } } }, read));
-
-    CHECK(read.Values.size() == 1);
-    CHECK(read.Values.at("Fine") == MaterialPropertyValue(1.0f));
-    CHECK(sizes.Count() == 1);
-    CHECK(types.Count() == 1);
-}
-
-TEST_CASE_METHOD(Fixture, "Properties are written plainly, and compare by their numbers", "[value types]")
-{
-    Material material;
-    material.Properties["Color"] = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f);
-    material.Properties["Amount"] = 0.5f;
-
-    CHECK(material.Properties.at("Color").Numbers == std::vector<float>{ 0.0f, 0.0f, 1.0f, 1.0f });
-    CHECK(material.Properties.at("Amount") == MaterialPropertyValue(0.5f));
-    CHECK(material.Properties.at("Amount") != material.Properties.at("Color"));
+    CHECK_FALSE(Read({ { "values", { { "Short", { 1, 2, 3 } } } } }, read));
+    CHECK_FALSE(Read({ { "values", { { "Long", { 1, 2, 3, 4, 5 } } } } }, read));
+    CHECK_FALSE(Read({ { "values", { { "Single", 1 } } } }, read));
+    CHECK(errors.Count() == 3);
 }
 
 TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot as the place", "[value types]")
@@ -549,14 +532,14 @@ TEST_CASE_METHOD(Fixture, "An asset is dropped on a value that holds one, or on 
 
 TEST_CASE("A list of a type with JSON of its own is written as its elements are", "[value types]")
 {
-    const std::vector<MaterialPropertyValue> values{ 1.0f, glm::vec2(0.5f, 2.0f) };
-    const JsonHooks& json = *TypeOf<std::vector<MaterialPropertyValue>>().Json;
+    const std::vector<glm::vec4> values{ glm::vec4(1.0f), glm::vec4(0.5f, 2.0f, 0.0f, 0.0f) };
+    const JsonHooks& json = *TypeOf<std::vector<glm::vec4>>().Json;
 
     const std::optional<nlohmann::ordered_json> written = json.Write(&values, {});
     REQUIRE(written);
-    CHECK(*written == nlohmann::ordered_json::array({ 1.0, { 0.5, 2.0 } }));
+    CHECK(*written == nlohmann::ordered_json::array({ { 1.0, 1.0, 1.0, 1.0 }, { 0.5, 2.0, 0.0, 0.0 } }));
 
-    std::vector<MaterialPropertyValue> read;
+    std::vector<glm::vec4> read;
     CHECK(json.Read(*written, &read, FieldReadContext{}));
     CHECK(read == values);
 }

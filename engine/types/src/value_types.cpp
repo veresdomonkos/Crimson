@@ -2,6 +2,8 @@
 
 #include <array>
 #include <charconv>
+#include <format>
+#include <stdexcept>
 
 namespace crimson
 {
@@ -139,6 +141,20 @@ namespace crimson
     std::optional<nlohmann::ordered_json> TypeDescription<glm::vec3>::Write(const glm::vec3& value, ConstAnyPtr)
     {
         return WriteVec3(value);
+    }
+
+    bool TypeDescription<glm::vec4>::Read(const nlohmann::ordered_json& j, glm::vec4& value, const FieldReadContext& context)
+    {
+        if (!j.is_array() || j.size() != 4)
+            throw std::runtime_error(std::format("'{}' isn't a list of 4 numbers", context.Place));
+
+        value = glm::vec4(j[0].get<float>(), j[1].get<float>(), j[2].get<float>(), j[3].get<float>());
+        return true;
+    }
+
+    std::optional<nlohmann::ordered_json> TypeDescription<glm::vec4>::Write(const glm::vec4& value, ConstAnyPtr)
+    {
+        return nlohmann::ordered_json{ ShortNumber(value.x), ShortNumber(value.y), ShortNumber(value.z), ShortNumber(value.w) };
     }
 
     bool TypeDescription<std::string>::Read(const nlohmann::ordered_json& j, std::string& value, const FieldReadContext&)

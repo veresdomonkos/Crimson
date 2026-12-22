@@ -65,7 +65,7 @@ namespace
         {
             Project.Write("wall.obj", kWall);
             Project.Write("floor.obj", kFloor);
-            Project.Write("white.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [1, 1, 1, 1] } })");
+            Project.Write("white.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "vectors": { "Color": [1, 1, 1, 1] } })");
 
             Assets = std::make_unique<ProjectAssets>(Project.Path());
             Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, Assets->Resources, Assets->Database(), ShadowAtlasSettings{ .AtlasSize = 1024, .TileSize = 256 });
@@ -477,13 +477,13 @@ namespace
     {
         int MaterialCount = 0;
 
-        Entity AddWall(const std::string& properties, const std::string& textures = "{}",
+        Entity AddWall(const std::string& values, const std::string& textures = "{}",
             const std::string& shader = "engine/shaders/S_Lit.hlsl", const char* mesh = "textured_wall.obj")
         {
             Project.Write("textured_wall.obj", kTexturedWall);
 
             const std::string name = "wall" + std::to_string(MaterialCount++) + ".mat";
-            Project.Write(name, R"({ "shader": ")" + shader + R"(", "properties": )" + properties + R"(, "textures": )" + textures + " }");
+            Project.Write(name, R"({ "shader": ")" + shader + R"(", )" + values + R"(, "textures": )" + textures + " }");
             Assets->Refresh();
             LoadAll(*Assets);
             const Entity entity = World.CreateEntity(name);
@@ -509,10 +509,10 @@ namespace
         }
 
         // A wall drawn alone: its center and a point off to the side of it
-        std::array<glm::ivec4, 2> RenderWall(const std::string& properties, const std::string& textures, const std::string& shader,
+        std::array<glm::ivec4, 2> RenderWall(const std::string& values, const std::string& textures, const std::string& shader,
             const char* mesh = "textured_wall.obj")
         {
-            const Entity wall = AddWall(properties, textures, shader, mesh);
+            const Entity wall = AddWall(values, textures, shader, mesh);
             const Image image = Render();
             World.DestroyEntity(wall);
 
@@ -527,14 +527,14 @@ TEST_CASE_METHOD(MaterialFixture, "A metal has no diffuse light", "[pbr]")
     SECTION("A dielectric scatters it towards the camera")
     {
         AddLight({ .Type = LightType::Directional, .Intensity = 3.0f }, glm::vec3(0.0f), glm::vec3(-1.0f, 0.0f, -1.0f));
-        AddWall(R"({ "Metallic": 0, "Roughness": 0.2 })");
+        AddWall(R"("floats": { "Metallic": 0, "Roughness": 0.2 })");
         CHECK(RenderCenter() > 0.3f);
     }
 
     SECTION("A metal doesn't")
     {
         AddLight({ .Type = LightType::Directional, .Intensity = 3.0f }, glm::vec3(0.0f), glm::vec3(-1.0f, 0.0f, -1.0f));
-        AddWall(R"({ "Metallic": 1, "Roughness": 0.2 })");
+        AddWall(R"("floats": { "Metallic": 1, "Roughness": 0.2 })");
         CHECK(RenderCenter() < 0.1f);
     }
 
@@ -542,7 +542,7 @@ TEST_CASE_METHOD(MaterialFixture, "A metal has no diffuse light", "[pbr]")
     {
         Lighting.AmbientColor = glm::vec3(0.5f);
 
-        AddWall(R"({ "Color": [1, 0, 0, 1], "Metallic": 1, "Roughness": 0.5 })");
+        AddWall(R"("floats": { "Metallic": 1, "Roughness": 0.5 }, "vectors": { "Color": [1, 0, 0, 1] })");
         const glm::ivec4 pixel = PixelAt(Render(), glm::vec3(0.0f));
 
         CAPTURE(pixel.r, pixel.g, pixel.b);
@@ -557,11 +557,11 @@ TEST_CASE_METHOD(MaterialFixture, "A smoother surface has a smaller and brighter
 
     const glm::vec3 kOffCenter(0.9f, 0.0f, 0.0f);
 
-    const Entity smooth = AddWall(R"({ "Metallic": 1, "Roughness": 0.2 })");
+    const Entity smooth = AddWall(R"("floats": { "Metallic": 1, "Roughness": 0.2 })");
     const Image smoothImage = Render();
 
     World.DestroyEntity(smooth);
-    AddWall(R"({ "Metallic": 1, "Roughness": 0.6 })");
+    AddWall(R"("floats": { "Metallic": 1, "Roughness": 0.6 })");
     const Image roughImage = Render();
 
     const float smoothCenter = LinearBrightness(PixelAt(smoothImage, glm::vec3(0.0f)));
@@ -576,7 +576,7 @@ TEST_CASE_METHOD(MaterialFixture, "A smoother surface has a smaller and brighter
 
 TEST_CASE_METHOD(MaterialFixture, "Light falls off with the square of the distance", "[pbr]")
 {
-    AddWall(R"({ "Roughness": 1 })");
+    AddWall(R"("floats": { "Roughness": 1 })");
 
     const Entity light = AddLight({ .Type = LightType::Point, .Intensity = 2.0f, .Range = 1000.0f }, glm::vec3(0.0f, 0.0f, 1.0f), glm::vec3(0.0f, 0.0f, -1.0f));
     const float nearLight = RenderCenter();
@@ -591,7 +591,7 @@ TEST_CASE_METHOD(MaterialFixture, "Light falls off with the square of the distan
 
 TEST_CASE_METHOD(MaterialFixture, "A point light stops at its range", "[pbr]")
 {
-    AddWall("{}");
+    AddWall(R"("floats": {})");
     AddLight({ .Type = LightType::Point, .Intensity = 100.0f, .Range = 1.0f }, glm::vec3(0.0f, 0.0f, 2.0f), glm::vec3(0.0f, 0.0f, -1.0f));
 
     CHECK(IsNear(PixelAt(Render(), glm::vec3(0.0f)), glm::ivec3(0, 0, 0)));
@@ -612,14 +612,14 @@ TEST_CASE_METHOD(MaterialFixture, "A normal map bends the light the same way on 
 
     SECTION("Without one, both sides are the same")
     {
-        AddWall(R"({ "Roughness": 1 })");
+        AddWall(R"("floats": { "Roughness": 1 })");
         CHECK(std::abs(render(kFromRight) - render(kFromLeft)) <= kSpecularDifference);
     }
 
     SECTION("Leaning towards +U, it faces a light on that side")
     {
         WriteDataTexture("lean.bmp", Rgb{ 218, 128, 218 });
-        AddWall(R"({ "Roughness": 1 })", R"({ "NormalMap": "lean.bmp" })");
+        AddWall(R"("floats": { "Roughness": 1 })", R"({ "NormalMap": "lean.bmp" })");
 
         const float right = render(kFromRight);
         const float left = render(kFromLeft);
@@ -632,7 +632,7 @@ TEST_CASE_METHOD(MaterialFixture, "A normal map bends the light the same way on 
     {
         // The mesh's V is flipped on import, so the top of the image is at the top of the wall
         WriteDataTexture("lean_up.bmp", Rgb{ 128, 218, 218 });
-        AddWall(R"({ "Roughness": 1 })", R"({ "NormalMap": "lean_up.bmp" })");
+        AddWall(R"("floats": { "Roughness": 1 })", R"({ "NormalMap": "lean_up.bmp" })");
 
         const float above = render(glm::vec3(0.0f, -1.0f, -1.0f));
         const float below = render(glm::vec3(0.0f, 1.0f, -1.0f));
@@ -644,7 +644,7 @@ TEST_CASE_METHOD(MaterialFixture, "A normal map bends the light the same way on 
     SECTION("Without UVs there is nothing to go by, and it stays flat")
     {
         WriteDataTexture("lean.bmp", Rgb{ 218, 128, 218 });
-        Project.Write("nouv.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 1 }, "textures": { "NormalMap": "lean.bmp" } })");
+        Project.Write("nouv.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": 1 }, "textures": { "NormalMap": "lean.bmp" } })");
         Assets->Refresh();
         LoadAll(*Assets);
         AddMesh("wall.obj").Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
@@ -665,14 +665,14 @@ TEST_CASE_METHOD(MaterialFixture, "Maps feed the material's values", "[pbr]")
 {
     SECTION("Emissive shows with no light at all")
     {
-        AddWall(R"({ "EmissiveColor": [1, 0, 0], "EmissiveStrength": 0.5 })");
+        AddWall(R"("floats": { "EmissiveStrength": 0.5 }, "vectors": { "EmissiveColor": [1, 0, 0, 0] })");
         CHECK(IsNear(PixelAt(Render(), glm::vec3(0.0f)), glm::ivec3(188, 0, 0), 4));
     }
 
     SECTION("Emissive can go above 1")
     {
         Subject->SetToneMapping(0.25f, ToneMapper::None);
-        AddWall(R"({ "EmissiveColor": [1, 0, 0], "EmissiveStrength": 2 })");
+        AddWall(R"("floats": { "EmissiveStrength": 2 }, "vectors": { "EmissiveColor": [1, 0, 0, 0] })");
         CHECK(IsNear(PixelAt(Render(), glm::vec3(0.0f)), glm::ivec3(188, 0, 0), 4));
     }
 
@@ -681,11 +681,11 @@ TEST_CASE_METHOD(MaterialFixture, "Maps feed the material's values", "[pbr]")
         Lighting.AmbientColor = glm::vec3(0.5f);
         WriteDataTexture("dark.bmp", Rgb{ 0, 255, 255 });
 
-        const Entity full = AddWall(R"({ "OcclusionStrength": 1 })", R"({ "OcclusionMap": "dark.bmp" })");
+        const Entity full = AddWall(R"("floats": { "OcclusionStrength": 1 })", R"({ "OcclusionMap": "dark.bmp" })");
         CHECK(RenderCenter() < 0.01f);
 
         World.DestroyEntity(full);
-        AddWall(R"({ "OcclusionStrength": 0 })", R"({ "OcclusionMap": "dark.bmp" })");
+        AddWall(R"("floats": { "OcclusionStrength": 0 })", R"({ "OcclusionMap": "dark.bmp" })");
         CHECK(RenderCenter() > 0.45f);
     }
 
@@ -694,7 +694,7 @@ TEST_CASE_METHOD(MaterialFixture, "Maps feed the material's values", "[pbr]")
         AddLight({ .Type = LightType::Directional, .Intensity = 3.0f }, glm::vec3(0.0f), glm::vec3(-1.0f, 0.0f, -1.0f));
         WriteDataTexture("nonmetal.bmp", Rgb{ 255, 255, 0 });
 
-        AddWall(R"({ "Metallic": 1, "Roughness": 0.2 })", R"({ "MetallicRoughnessMap": "nonmetal.bmp" })");
+        AddWall(R"("floats": { "Metallic": 1, "Roughness": 0.2 })", R"({ "MetallicRoughnessMap": "nonmetal.bmp" })");
         CHECK(RenderCenter() > 0.3f);
     }
 
@@ -703,11 +703,11 @@ TEST_CASE_METHOD(MaterialFixture, "Maps feed the material's values", "[pbr]")
         AddLight({ .Type = LightType::Directional }, glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
         WriteDataTexture("smooth.bmp", Rgb{ 255, 64, 255 });
 
-        const Entity rough = AddWall(R"({ "Metallic": 1, "Roughness": 0.8 })");
+        const Entity rough = AddWall(R"("floats": { "Metallic": 1, "Roughness": 0.8 })");
         const float roughCenter = RenderCenter();
 
         World.DestroyEntity(rough);
-        AddWall(R"({ "Metallic": 1, "Roughness": 0.8 })", R"({ "MetallicRoughnessMap": "smooth.bmp" })");
+        AddWall(R"("floats": { "Metallic": 1, "Roughness": 0.8 })", R"({ "MetallicRoughnessMap": "smooth.bmp" })");
         const float smoothCenter = RenderCenter();
 
         CAPTURE(roughCenter, smoothCenter);
@@ -772,12 +772,12 @@ constexpr size_t kLitShaders = 7;
 // Cutout materials whose alpha is all under the cutoff, and all over it
 static std::string CutAway(std::string_view shader)
 {
-    return fmt::format(R"({{ "shader": "engine/shaders/{}.hlsl", "renderMode": "cutout", "properties": {{ "Color": [1, 1, 1, 0] }} }})", shader);
+    return fmt::format(R"({{ "shader": "engine/shaders/{}.hlsl", "renderMode": "cutout", "vectors": {{ "Color": [1, 1, 1, 0] }} }})", shader);
 }
 
 static std::string CutNothing(std::string_view shader)
 {
-    return fmt::format(R"({{ "shader": "engine/shaders/{}.hlsl", "renderMode": "cutout", "properties": {{ "Color": [1, 1, 1, 1] }} }})", shader);
+    return fmt::format(R"({{ "shader": "engine/shaders/{}.hlsl", "renderMode": "cutout", "vectors": {{ "Color": [1, 1, 1, 1] }} }})", shader);
 }
 
 static void UseMaterial(Entity entity, ProjectAssets& assets, std::string_view path)
@@ -929,16 +929,12 @@ namespace
 {
     // What the shaders below are compared with: one light from the side, some ambient, and every value set by hand,
     // as the mask shaders' defaults differ from S_Lit's
-    constexpr std::string_view kSharedValues =
-        R"("Color": [0.8, 0.4, 0.2, 1], "Metallic": 0.5, "Roughness": 0.4, "OcclusionStrength": 0.5, "EmissiveColor": [0.1, 0, 0], "EmissiveStrength": 1)";
+    const std::string kSharedValues =
+        R"("floats": { "Metallic": 0.5, "Roughness": 0.4, "OcclusionStrength": 0.5, "EmissiveStrength": 1 }, )"
+        R"("vectors": { "Color": [0.8, 0.4, 0.2, 1], "EmissiveColor": [0.1, 0, 0, 0] })";
 
     constexpr std::string_view kLit = "engine/shaders/S_Lit.hlsl";
     constexpr std::string_view kLitMask = "engine/shaders/S_LitMask.hlsl";
-
-    std::string Properties(std::string_view extra = "")
-    {
-        return std::string("{ ") + std::string(kSharedValues) + (extra.empty() ? "" : ", ") + std::string(extra) + " }";
-    }
 
     void CheckSamePixels(const std::array<glm::ivec4, 2>& actual, const std::array<glm::ivec4, 2>& expected)
     {
@@ -963,8 +959,8 @@ TEST_CASE_METHOD(SharedFixture, "S_LitMask lights a surface like S_Lit given the
 {
     SECTION("Values only")
     {
-        const auto lit = RenderWall(Properties(), "{}", std::string(kLit));
-        const auto mask = RenderWall(Properties(), "{}", std::string(kLitMask));
+        const auto lit = RenderWall(kSharedValues, "{}", std::string(kLit));
+        const auto mask = RenderWall(kSharedValues, "{}", std::string(kLitMask));
 
         CheckSamePixels(mask, lit);
     }
@@ -977,9 +973,9 @@ TEST_CASE_METHOD(SharedFixture, "S_LitMask lights a surface like S_Lit given the
         WriteDataTexture("lean.bmp", Rgb{ 218, 128, 218 });
         Project.Write("emissive.bmp", MakeBmp(1, 1, { Rgb{ 255, 128, 0 } }));
 
-        const auto lit = RenderWall(Properties(), R"({ "MetallicRoughnessMap": "metallic_roughness.bmp", "OcclusionMap": "occlusion.bmp",
+        const auto lit = RenderWall(kSharedValues, R"({ "MetallicRoughnessMap": "metallic_roughness.bmp", "OcclusionMap": "occlusion.bmp",
             "NormalMap": "lean.bmp", "EmissiveMap": "emissive.bmp" })", std::string(kLit));
-        const auto mask = RenderWall(Properties(), R"({ "MaskMap": "mask.bmp", "NormalMap": "lean.bmp", "EmissiveMap": "emissive.bmp" })",
+        const auto mask = RenderWall(kSharedValues, R"({ "MaskMap": "mask.bmp", "NormalMap": "lean.bmp", "EmissiveMap": "emissive.bmp" })",
             std::string(kLitMask));
 
         CheckSamePixels(mask, lit);
@@ -996,14 +992,14 @@ TEST_CASE_METHOD(SharedFixture, "The mask-map variants light a flat wall like S_
     Project.Write("emissive.bmp", MakeBmp(1, 1, { Rgb{ 255, 128, 0 } }));
 
     const std::string textures = R"("MaskMap": "mask.bmp", "ColorMap": "color.bmp", "EmissiveMap": "emissive.bmp")";
-    const auto expected = RenderWall(Properties(), "{ " + textures + " }", std::string(kLitMask));
+    const auto expected = RenderWall(kSharedValues, "{ " + textures + " }", std::string(kLitMask));
 
     for (const char* shader : { "S_LitMaskParallax", "S_LitMaskTriplanar", "S_LitMaskBiplanar" })
     {
         DYNAMIC_SECTION(shader)
         {
             const std::string extra = std::string(shader) == "S_LitMaskParallax" ? R"(, "HeightMap": "height.bmp")" : "";
-            const auto actual = RenderWall(Properties(), "{ " + textures + extra + " }", fmt::format("engine/shaders/{}.hlsl", shader));
+            const auto actual = RenderWall(kSharedValues, "{ " + textures + extra + " }", fmt::format("engine/shaders/{}.hlsl", shader));
 
             CheckSamePixels(actual, expected);
         }
@@ -1021,7 +1017,7 @@ TEST_CASE_METHOD(MaterialFixture, "Triplanar and biplanar project along the axis
     {
         DYNAMIC_SECTION(shader)
         {
-            const Entity wall = AddWall(R"({ "Metallic": 0, "Roughness": 1, "ProjectionTiling": 0.5 })", R"({ "ColorMap": "halves.bmp" })",
+            const Entity wall = AddWall(R"("floats": { "Metallic": 0, "Roughness": 1, "ProjectionTiling": 0.5 })", R"({ "ColorMap": "halves.bmp" })",
                 fmt::format("engine/shaders/{}.hlsl", shader), "wall.obj");
             const Image image = Render();
 
@@ -1050,8 +1046,8 @@ TEST_CASE_METHOD(MaterialFixture, "A parallax height map shows the surface sunk 
     // The camera sees this point from its left, so a sunken surface shows more of what lies to the right
     const auto redAt = [&](const char* strength)
     {
-        const std::string properties = std::string(R"({ "Metallic": 0, "Roughness": 1, "ParallaxHeightStrength": )") + strength + " }";
-        const Entity wall = AddWall(properties, R"({ "ColorMap": "ramp.bmp", "HeightMap": "deep.bmp" })", "engine/shaders/S_LitMaskParallax.hlsl");
+        const std::string values = std::string(R"("floats": { "Metallic": 0, "Roughness": 1, "ParallaxHeightStrength": )") + strength + " }";
+        const Entity wall = AddWall(values, R"({ "ColorMap": "ramp.bmp", "HeightMap": "deep.bmp" })", "engine/shaders/S_LitMaskParallax.hlsl");
         const int red = PixelAt(Render(), glm::vec3(0.6f, 0.0f, 0.0f)).r;
         World.DestroyEntity(wall);
         return red;
@@ -1068,7 +1064,7 @@ namespace
 {
     // A white dielectric wall, fully rough, lit and seen straight on: N, L, V and H are then all the same.
     // There, GGX's highlight is f0 * D * Vis = 0.04 * 1 / (PI * alpha^2) * 0.25, which a roughness of 1 brings down to 0.01 / PI.
-    constexpr std::string_view kRoughWhite = R"({ "Color": [1, 1, 1, 1], "Metallic": 0, "Roughness": 1 })";
+    constexpr std::string_view kRoughWhite = R"("floats": { "Metallic": 0, "Roughness": 1 }, "vectors": { "Color": [1, 1, 1, 1] })";
     constexpr float kRoughHighlight = 0.01f / std::numbers::pi_v<float>;
     constexpr float kValueTolerance = 0.01f;
 

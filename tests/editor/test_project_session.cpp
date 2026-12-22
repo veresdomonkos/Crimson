@@ -383,7 +383,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
     const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
 
     Material data = *Assets().Find(id);
-    data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+    data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
     Assets().Patch(id, [&](Material& asset) { asset = data; });
     Session().Update(0.0f);
 
@@ -405,7 +405,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
         Session().DiscardAllAndClose();
 
         CHECK(closed == 2);
-        CHECK_FALSE(Assets().SavedAsset(id).Properties.contains("Color"));
+        CHECK_FALSE(Assets().SavedAsset(id).Vectors.contains("Color"));
     }
 
     SECTION("Save writes it and closes")
@@ -413,7 +413,7 @@ TEST_CASE_METHOD(Fixture, "Closing waits for an answer about unsaved changes", "
         CHECK(Session().SaveAllAndClose());
 
         CHECK(closed == 2);
-        CHECK(Assets().SavedAsset(id).Properties.at("Color") == data.Properties.at("Color"));
+        CHECK(Assets().SavedAsset(id).Vectors.at("Color") == data.Vectors.at("Color"));
         CHECK_FALSE(Assets().HasUnsaved());
     }
 }
@@ -619,7 +619,7 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
     Session().SelectAsset(id);
 
     Material data = original;
-    data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+    data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
     data.Textures["ColorMap"] = Assets().Database().Find<Texture>("textures/picture.bmp");
     Assets().Patch(id, [&](Material& asset) { asset = data; });
 
@@ -646,7 +646,7 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
 
     REQUIRE(Session().SaveAll());
     CHECK_FALSE(Assets().IsUnsaved(id));
-    CHECK(Assets().SavedAsset(id).Properties.at("Color") == data.Properties.at("Color"));
+    CHECK(Assets().SavedAsset(id).Vectors.at("Color") == data.Vectors.at("Color"));
 
     // A scene step undone with its entity still selected leaves no selection behind for a later step to undo into
     const Entity entity = Root(0);
@@ -662,7 +662,7 @@ TEST_CASE_METHOD(Fixture, "A material's edits show at once, and undo, redo and s
     Session().Update(0.0f);
 
     Material again = *Assets().Find(id);
-    again.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    again.Vectors["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
     Assets().Patch(id, [&](Material& asset) { asset = again; });
     Session().Undo();
 
@@ -702,12 +702,12 @@ TEST_CASE_METHOD(Fixture, "Undo and redo back to where something was saved mark 
         const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
 
         Material data = *Assets().Find(id);
-        data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
         Assets().Patch(id, [&](Material& asset) { asset = data; });
         Session().Update(0.0f);
         REQUIRE(Session().Save(id));
 
-        data.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
+        data.Vectors["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
         Assets().Patch(id, [&](Material& asset) { asset = data; });
         Session().Update(0.0f);
         REQUIRE(Assets().IsUnsaved(id));
@@ -727,7 +727,7 @@ TEST_CASE_METHOD(Fixture, "An asset patched away and back in one step is saved, 
 
     // Like a field dragged away and back in one drag
     Material changed = original;
-    changed.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+    changed.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
     Assets().Patch(id, [&](Material& asset) { asset = changed; });
     Assets().Patch(id, [&](Material& asset) { asset = original; });
     REQUIRE(Assets().IsUnsaved(id));
@@ -741,12 +741,12 @@ TEST_CASE_METHOD(Fixture, "An asset patched away and back in one step is saved, 
 
     // With no unsaved mark in the way, what another program wrote is read
     const fs::path file = Created.AssetsDir() / "materials/floor.mat";
-    Temp.Write("Game/assets/materials/floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Roughness": 0.25 } })");
+    Temp.Write("Game/assets/materials/floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": 0.25 } })");
     fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(2));
 
     const std::vector<AssetID> reimported = Assets().ReimportChanged();
     CHECK(std::ranges::find(reimported, AssetID(id)) != reimported.end());
-    CHECK(Assets().Get(id).Properties.at("Roughness").Numbers == std::vector{ 0.25f });
+    CHECK(Assets().Get(id).Floats.at("Roughness") == 0.25f);
 }
 
 TEST_CASE_METHOD(Fixture, "A step of an asset leaves the scene saved, and each is unsaved by its own saved position", "[project session]")
@@ -758,7 +758,7 @@ TEST_CASE_METHOD(Fixture, "A step of an asset leaves the scene saved, and each i
 
     // Only the material changes, in steps after the scene was saved
     Material data = *Assets().Find(material);
-    data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+    data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
     Assets().Patch(material, [&](Material& asset) { asset = data; });
     Session().MarkEdited();
     Session().Update(0.0f);
@@ -778,7 +778,7 @@ TEST_CASE_METHOD(Fixture, "A step of an asset leaves the scene saved, and each i
     REQUIRE(Session().Save(material));
     CHECK_FALSE(Session().IsUnsaved(material));
 
-    data.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
+    data.Vectors["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f };
     Assets().Patch(material, [&](Material& asset) { asset = data; });
     Session().MarkEdited();
     Session().Update(0.0f);
@@ -836,7 +836,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
         const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
 
         Material data = *Assets().Find(id);
-        data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
         Assets().Patch(id, [&](Material& asset) { asset = data; });
         Session().SelectAsset(id);
         REQUIRE(Assets().IsUnsaved(id));

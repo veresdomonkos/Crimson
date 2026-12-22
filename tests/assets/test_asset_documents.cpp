@@ -145,7 +145,8 @@ TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture,
 
     nlohmann::ordered_json file = Parsed(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
-        "properties": { "Path": "image.bmp", "Color": [1, 0, 0, 1] },
+        "floats": { "Roughness": 0.5 },
+        "vectors": { "Color": [1, 0, 0, 1] },
         "textures": { "ColorMap": "image.bmp", "NormalMap": { "path": "other.bmp" } }
     })");
 
@@ -291,7 +292,7 @@ TEST_CASE_METHOD(Fixture, "UpdateMoved points only the references to moved paths
     nlohmann::ordered_json material = Parsed(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
         "renderMode": "opaque",
-        "properties": { "Color": [ 1, 0, 0, 1 ] },
+        "vectors": { "Color": [ 1, 0, 0, 1 ] },
         "textures": { "ColorMap": "old.bmp", "NormalMap": "keep.bmp" }
     })");
     const std::string text = material.dump(2) + "\n";
@@ -488,8 +489,8 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         Material data;
         data.Shader = database.Find<Shader>(kLit);
         data.Settings = { .RenderMode = MaterialRenderMode::Cutout, .Cull = CullMode::None };
-        data.Properties["Single"] = 0.5f;
-        data.Properties["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
+        data.Floats["Single"] = 0.5f;
+        data.Vectors["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
         data.Textures["ColorMap"] = database.Find<Texture>("image.bmp");
 
         const std::string text = assets.WriteAsset<Material>(data);
@@ -514,7 +515,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         for (const auto& [key, value] : written.items())
             keys.push_back(key);
 
-        CHECK(keys == std::vector<std::string>{ "shader", "renderMode", "cull", "properties" });
+        CHECK(keys == std::vector<std::string>{ "shader", "renderMode", "cull", "vectors" });
         CHECK(written.at("renderMode") == "opaque");
         CHECK(written.at("cull") == "back");
     }
@@ -609,7 +610,7 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
     {
         const Material material = materials::New(database);
         CHECK(material.Shader == database.Find<Shader>(kLit));
-        CHECK(material.Properties.at("Color").Numbers == std::vector{ 1.0f, 1.0f, 1.0f, 1.0f });
+        CHECK(material.Vectors.at("Color") == glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
         CHECK(material.Textures.empty());
 
         const MaterialID made = assets.Create<Material>("new.mat", material);
@@ -658,7 +659,7 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     CHECK(TypeOf<TextureImporter>().Fields.size() == 3);
     CHECK(TypeOf<ObjImporter>().Fields.size() == 2);
     CHECK(TypeOf<ShaderImporter>().Fields.empty());
-    CHECK(TypeOf<Material>().Fields.size() == 5);
+    CHECK(TypeOf<Material>().Fields.size() == 6);
     CHECK(TypeOf<SceneAsset>().Fields.size() == 6);
 
     // What the Inspector shows for an import setting

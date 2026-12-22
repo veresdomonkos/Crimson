@@ -83,7 +83,7 @@ static bool Contains(const std::vector<TypedAssetID<T>>& ids, TypedAssetID<T> id
 
 static std::string MaterialWith(std::string_view shader, std::string_view color)
 {
-    return std::string(R"({ "shader": ")") + std::string(shader) + R"(", "properties": { "Color": )" + std::string(color) + " } }";
+    return std::string(R"({ "shader": ")") + std::string(shader) + R"(", "vectors": { "Color": )" + std::string(color) + " } }";
 }
 
 // The id of a scene's first root entity
@@ -430,7 +430,7 @@ TEST_CASE("A project's material can use an engine shader, or its own", "[assets]
         "shader": "engine/shaders/S_Lit.hlsl",
         "renderMode": "transparent",
         "cull": "none",
-        "properties": { "Color": [0.1, 0.2, 0.3, 1.0] },
+        "vectors": { "Color": [0.1, 0.2, 0.3, 1.0] },
         "textures": { "Albedo": "image.bmp" }
     })");
     temp.Write("image.bmp", MakeImage());
@@ -451,7 +451,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         CHECK(material.Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
         CHECK(material.Settings.RenderMode == MaterialRenderMode::Transparent);
         CHECK(material.Settings.Cull == CullMode::None);
-        CHECK(material.Properties.at("Color").Numbers == std::vector{ 0.1f, 0.2f, 0.3f, 1.0f });
+        CHECK(material.Vectors.at("Color") == glm::vec4(0.1f, 0.2f, 0.3f, 1.0f));
         CHECK(material.Textures.at("Albedo") == assets.Database().Find<Texture>("image.bmp"));
     }
 
@@ -1155,7 +1155,7 @@ TEST_CASE("The version changes when assets come, go or move", "[assets]")
         REQUIRE(assets.Find(material));
         CHECK_FALSE(changed());
 
-        assets.Patch(material, [&](Material& asset) { asset.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f }; });
+        assets.Patch(material, [&](Material& asset) { asset.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f }; });
         CHECK_FALSE(changed());
     }
 
@@ -1388,7 +1388,7 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
     CHECK_FALSE(assets.IsUnsaved(material));
     CHECK_FALSE(assets.HasUnsaved());
 
-    assets.Patch(material, [&](Material& asset) { asset.Properties["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f }; });
+    assets.Patch(material, [&](Material& asset) { asset.Vectors["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f }; });
 
     CHECK(assets.IsUnsaved(material));
     CHECK(assets.HasUnsaved());
@@ -1400,14 +1400,14 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
     CHECK(materialChanges.Take().Changed.empty());
 
     // The file says what it said
-    CHECK(assets.SavedAsset(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+    CHECK(assets.SavedAsset(material).Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
 
     SECTION("Saving writes the file")
     {
         REQUIRE(assets.Save(material));
 
         CHECK_FALSE(assets.IsUnsaved(material));
-        CHECK(assets.SavedAsset(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 0.0f, 1.0f, 1.0f });
+        CHECK(assets.SavedAsset(material).Vectors.at("Color") == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
         CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring("[0.0, 0.0, 1.0, 1.0]"));
 
         // Not what the watcher imports again
@@ -1418,7 +1418,7 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
     {
         REQUIRE(assets.SaveAll());
         CHECK_FALSE(assets.HasUnsaved());
-        CHECK(assets.SavedAsset(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 0.0f, 1.0f, 1.0f });
+        CHECK(assets.SavedAsset(material).Vectors.at("Color") == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
     }
 
     SECTION("Importing it again gives up the edit")
@@ -1426,7 +1426,7 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
         REQUIRE(assets.Reimport(material));
 
         CHECK_FALSE(assets.IsUnsaved(material));
-        CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+        CHECK(assets.Get(material).Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
         CHECK(Contains(materialChanges.Take().Changed, material));
     }
 
@@ -1440,7 +1440,7 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
         CHECK(assets.ReimportChanged().empty());
         CHECK(assets.ReimportChanged().empty());
         CHECK(warnings.Count() == 1);
-        CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 0.0f, 1.0f, 1.0f });
+        CHECK(assets.Get(material).Vectors.at("Color") == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
     }
 }
 
@@ -1574,13 +1574,13 @@ TEST_CASE("Reimporting a material reads its file again", "[assets]")
     temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[0, 1, 0, 1]"));
 
     // Not by itself, as nothing looked
-    CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 1.0f, 0.0f, 0.0f, 1.0f });
+    CHECK(assets.Get(material).Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
 
     AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
     std::ignore = materialChanges.Take();
     REQUIRE(assets.Reimport(material));
 
-    CHECK(assets.Get(material).Properties.at("Color").Numbers == std::vector{ 0.0f, 1.0f, 0.0f, 1.0f });
+    CHECK(assets.Get(material).Vectors.at("Color") == glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
     CHECK(materialChanges.Take().Changed == std::vector<MaterialID>{ material });
 }
 

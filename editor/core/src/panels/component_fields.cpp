@@ -265,6 +265,13 @@ namespace crimson::editor
         if (glm::vec3* vector = value.TryAs<glm::vec3>())
             return DrawVec3(label, *vector, field.Facets.GetOrDefault<Vec3Hints>(), reset.As<glm::vec3>());
 
+        if (glm::vec4* vector = value.TryAs<glm::vec4>())
+        {
+            const NumberHints& hints = field.Facets.GetOrDefault<NumberHints>();
+            const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
+            return ui::props::Floats(label.c_str(), &vector->x, 4, hints.Speed, min, max, &reset.As<glm::vec4>().x);
+        }
+
         if (Color* color = value.TryAs<Color>())
             return ui::props::Color(label.c_str(), &color->Rgb.x, 3, &reset.As<Color>().Rgb.x);
 

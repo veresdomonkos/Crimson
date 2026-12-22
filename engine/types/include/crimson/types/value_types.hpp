@@ -30,7 +30,7 @@ namespace crimson
     // of a type with nothing to hint takes NoHints, which an empty { } is.
     struct NoHints {};
 
-    // For a number: what it can be, and how fast it changes when dragged
+    // For a number, or each of a vector's: what it can be, and how fast it changes when dragged
     struct NumberHints
     {
         std::optional<std::pair<float, float>> Range;
@@ -191,6 +191,18 @@ namespace crimson
 
         static bool Read(const nlohmann::ordered_json& j, glm::vec3& value, const FieldReadContext&);
         static std::optional<nlohmann::ordered_json> Write(const glm::vec3& value, ConstAnyPtr);
+    };
+
+    // Written as its four numbers, and no other count is read
+    template <>
+    struct TypeDescription<glm::vec4>
+    {
+        static constexpr std::string_view kId = "vec4";
+        static constexpr std::string_view kName = "Vector4";
+        using Hints = NumberHints;
+
+        static bool Read(const nlohmann::ordered_json& j, glm::vec4& value, const FieldReadContext& context);
+        static std::optional<nlohmann::ordered_json> Write(const glm::vec4& value, ConstAnyPtr);
     };
 
     template <>

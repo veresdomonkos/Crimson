@@ -107,7 +107,7 @@ namespace
         ProjectFiles()
         {
             Temp.Write("Game/assets/picture.bmp", kPicture);
-            Temp.Write("Game/assets/mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Glow": 1.0 } })");
+            Temp.Write("Game/assets/mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Glow": 1.0 } })");
             Temp.Write("Game/assets/model/model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
             Temp.Write("Game/assets/model/model.mtl", "newmtl stone\nKd 1 0 0\n");
             Temp.Write("Game/assets/thing.note", R"({ "text": "hello" })");
@@ -223,7 +223,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
     };
 
     Material material = Session.GetAssets().Get(Session.GetAssets().Database().As<Material>(info.Id));
-    REQUIRE(material.Properties.contains("Glow"));
+    REQUIRE(material.Floats.contains("Glow"));
 
     InspectorDraw draw{ .Editor = Context, .Type = type, .Asset = &info, .Target = MutAnyPtr(&material) };
     const FieldInfo& shaderField = *type.FindField("shader");
@@ -237,7 +237,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
         addon->Sections(sections, draw);
 
         CHECK(draw.Changed);
-        CHECK_FALSE(material.Properties.contains("Glow"));
+        CHECK_FALSE(material.Floats.contains("Glow"));
     }
 
     SECTION("Not while it is open")
@@ -250,7 +250,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
         addon->Sections(sections, draw);
 
         CHECK_FALSE(draw.Changed);
-        CHECK(material.Properties.contains("Glow"));
+        CHECK(material.Floats.contains("Glow"));
     }
 
     SECTION("When the view is left with it pending")
@@ -260,7 +260,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
         addon->Leave(draw);
 
         CHECK(draw.Changed);
-        CHECK_FALSE(material.Properties.contains("Glow"));
+        CHECK_FALSE(material.Floats.contains("Glow"));
     }
 }
 
@@ -756,6 +756,47 @@ namespace
         void ClickApply() { Click(ImVec2(Revert.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Revert.GetCenter().y), Draw); }
         void ClickRevert() { Click(Revert.GetCenter(), Draw); }
     };
+}
+
+TEST_CASE_METHOD(PanelRig, "An edited property of a material is kept in one place, with zeros for the numbers it hasn't", "[inspector view]")
+{
+    AssetManager& assets = Session.GetAssets();
+
+    // It has nothing else, so its row is the last one
+    Temp.Write("Game/assets/tiled.hlsl", R"(
+#include "crimson/bindings.hlsli"
+cbuffer MaterialBlock : register(b0, space1)
+{
+    float2 Tiling; // @default 1 1
+};
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
+float4 PSMain() : SV_Target { return float4(Tiling, 0.0, 1.0); }
+)");
+    Temp.Write("Game/assets/tiled.mat", R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 }, "vectors": { "Tiling": [0.5, 0.25, 7, 7] } })");
+    assets.Refresh();
+
+    const MaterialID tiled = assets.Database().Find<Material>("tiled.mat");
+    REQUIRE(assets.Load(assets.Database().Find<Shader>("tiled.hlsl")));
+    REQUIRE(assets.Load(tiled));
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    Size = ImVec2(380.0f, 880.0f);
+
+    InspectorView view(Context, tiled);
+    const auto draw = [&] { view.Draw(); };
+
+    // Once to lay the table out, and again for where it is
+    Frame(draw);
+    Frame(draw);
+
+    // With Ctrl held, a click types into the first of its two numbers
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    Click(LastFieldValue(), draw);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    Type("2", draw);
+
+    CHECK(assets.Get(tiled).Vectors == std::map<std::string, glm::vec4>{ { "Tiling", glm::vec4(2.0f, 0.25f, 0.0f, 0.0f) } });
+    CHECK(assets.Get(tiled).Floats.empty());
 }
 
 TEST_CASE_METHOD(SettingsRig, "Import settings changed in the Inspector change nothing until applied, and Revert drops them", "[inspector view]")

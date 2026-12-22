@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <string_view>
 
+#include <glm/gtc/type_ptr.hpp>
 #include <nlohmann/json.hpp>
 
 #include "crimson/assets/asset_database.hpp"
@@ -179,9 +180,9 @@ namespace crimson
         }
 
         // What is emitted is the same in every shader, as its map has nothing else to scale it
-        SetProperty(data, shader, "EmissiveColor", { material.emissive_factor[0], material.emissive_factor[1], material.emissive_factor[2] });
+        SetProperty(data, shader, "EmissiveColor", glm::vec4(material.emissive_factor[0], material.emissive_factor[1], material.emissive_factor[2], 0.0f));
         if (material.has_emissive_strength)
-            SetProperty(data, shader, "EmissiveStrength", { material.emissive_strength.emissive_strength });
+            SetProperty(data, shader, "EmissiveStrength", material.emissive_strength.emissive_strength);
 
         // The mask shaders' Color, Metallic and Roughness are what the textures are scaled by, which is 1 for the exporter's
         // materials, and not what glTF says, which is for the standard slots
@@ -191,23 +192,20 @@ namespace crimson
             const bool has = material.has_pbr_metallic_roughness;
 
             // What glTF says a material without them is: white, and as metallic and rough as it goes
-            const std::array<float, 4> color = has ? std::array<float, 4>{ pbr.base_color_factor[0], pbr.base_color_factor[1], pbr.base_color_factor[2], pbr.base_color_factor[3] }
-                                                   : std::array<float, 4>{ 1.0f, 1.0f, 1.0f, 1.0f };
-
-            SetProperty(data, shader, "Color", { color[0], color[1], color[2], color[3] });
-            SetProperty(data, shader, "Metallic", { has ? pbr.metallic_factor : 1.0f });
-            SetProperty(data, shader, "Roughness", { has ? pbr.roughness_factor : 1.0f });
+            SetProperty(data, shader, "Color", has ? glm::make_vec4(pbr.base_color_factor) : glm::vec4(1.0f));
+            SetProperty(data, shader, "Metallic", has ? pbr.metallic_factor : 1.0f);
+            SetProperty(data, shader, "Roughness", has ? pbr.roughness_factor : 1.0f);
 
             if (material.normal_texture.texture)
-                SetProperty(data, shader, "NormalStrength", { material.normal_texture.scale });
+                SetProperty(data, shader, "NormalStrength", material.normal_texture.scale);
             if (material.occlusion_texture.texture)
-                SetProperty(data, shader, "OcclusionStrength", { material.occlusion_texture.scale });
+                SetProperty(data, shader, "OcclusionStrength", material.occlusion_texture.scale);
         }
 
         if (material.alpha_mode == cgltf_alpha_mode_mask)
         {
             data.Settings.RenderMode = MaterialRenderMode::Cutout;
-            SetProperty(data, shader, "AlphaCutoff", { material.alpha_cutoff });
+            SetProperty(data, shader, "AlphaCutoff", material.alpha_cutoff);
         }
         else if (material.alpha_mode == cgltf_alpha_mode_blend)
         {

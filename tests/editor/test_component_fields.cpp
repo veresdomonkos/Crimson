@@ -98,7 +98,7 @@ namespace
         std::vector<MaterialID> Materials;
         EntityID Owner;
         std::map<std::string, TextureID> Textures;
-        std::map<std::string, MaterialPropertyValue> Values;
+        std::map<std::string, glm::vec4> Values;
     };
 }
 

@@ -36,7 +36,7 @@ namespace crimson
         Material data;
         data.Shader = lit.Shader;
 
-        const auto set = [&](const std::string& name, std::vector<float> values) { SetProperty(data, lit, name, std::move(values)); };
+        const auto set = [&](const std::string& name, const auto& value) { SetProperty(data, lit, name, value); };
 
         const auto texture = [&](std::string name) -> TextureID
         {
@@ -62,11 +62,11 @@ namespace crimson
             data.Textures["ColorMap"] = color;
 
             if (transparent)
-                set("Color", { 1.0f, 1.0f, 1.0f, mtl.dissolve });
+                set("Color", glm::vec4(1.0f, 1.0f, 1.0f, mtl.dissolve));
         }
         else
         {
-            set("Color", { mtl.diffuse[0], mtl.diffuse[1], mtl.diffuse[2], transparent ? mtl.dissolve : 1.0f });
+            set("Color", glm::vec4(mtl.diffuse[0], mtl.diffuse[1], mtl.diffuse[2], transparent ? mtl.dissolve : 1.0f));
         }
 
         // Normal maps come under any of these names, and the first one given is used
@@ -83,10 +83,10 @@ namespace crimson
 
         // The PBR extension's roughness if it has one, and otherwise from how shiny it is
         const float roughness = mtl.roughness > 0.0f ? mtl.roughness : 1.0f - std::sqrt(std::clamp(mtl.shininess, 0.0f, 1000.0f) / 1000.0f);
-        set("Roughness", { std::clamp(roughness, 0.0f, 1.0f) });
-        set("Metallic", { std::clamp(mtl.metallic, 0.0f, 1.0f) });
+        set("Roughness", std::clamp(roughness, 0.0f, 1.0f));
+        set("Metallic", std::clamp(mtl.metallic, 0.0f, 1.0f));
 
-        set("EmissiveColor", { mtl.emission[0], mtl.emission[1], mtl.emission[2] });
+        set("EmissiveColor", glm::vec4(mtl.emission[0], mtl.emission[1], mtl.emission[2], 0.0f));
         if (const TextureID emissive = texture(mtl.emissive_texname))
             data.Textures["EmissiveMap"] = emissive;
 

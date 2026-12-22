@@ -101,7 +101,7 @@ float4 PSMain(VertexOutput input) : SV_Target
             Lighting.AmbientColor = glm::vec3(1.0f);
 
             Project.Write("quad.obj", kFullQuad);
-            Project.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 0, 0, 1] } })");
+            Project.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "vectors": { "Color": [1, 0, 0, 1] } })");
         }
 
         Image Draw(ProjectAssets& assets, const OffscreenTarget& target, const char* material = "mine.mat")
@@ -132,7 +132,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset 
 
     SECTION("A property")
     {
-        data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
 
         assets.Patch(id, [&](Material& asset) { asset = data; });
         CHECK(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
@@ -182,7 +182,7 @@ float4 PSMain() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
         assets.Refresh();
         LoadAll(assets);
         data.Shader = assets.Database().Find<Shader>("green.hlsl");
-        data.Properties.clear();
+        data.Vectors.clear();
 
         assets.Patch(id, [&](Material& asset) { asset = data; });
         CHECK(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
@@ -190,7 +190,7 @@ float4 PSMain() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
 
     SECTION("Reverting to the file brings it back")
     {
-        data.Properties["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
+        data.Vectors["Color"] = { 0.0f, 1.0f, 0.0f, 1.0f };
         assets.Patch(id, [&](Material& asset) { asset = data; });
         REQUIRE(IsNear(Draw(assets, Target).AtClip(0.0f, 0.0f), glm::ivec3(0, 255, 0), kLitTolerance));
 
@@ -202,7 +202,7 @@ float4 PSMain() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
 TEST_CASE_METHOD(Fixture, "A material's color map multiplies its color", "[asset editing]")
 {
     Project.Write("blue.bmp", MakeBmp(1, 1, { Rgb{ 0, 0, 255 } }));
-    Project.Write("white.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 1, 1, 1] } })");
+    Project.Write("white.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "vectors": { "Color": [1, 1, 1, 1] } })");
 
     ProjectAssets assets(Project.Path());
     const MaterialID id = assets.Database().Find<Material>("white.mat");
@@ -236,7 +236,7 @@ TEST_CASE("Mipmaps keep a shrunken texture from flickering", "[asset editing]")
     TempFolder project;
     project.Write("quad.obj", kFullQuad);
     project.Write("checker.bmp", MakeCheckerboard(256));
-    project.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "checker.bmp" } })");
+    project.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "vectors": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "checker.bmp" } })");
 
     // A size that doesn't divide the texture evenly, so without mips the samples land on different mixes of the two colors
     const OffscreenTarget target(37, 37);
@@ -291,7 +291,7 @@ TEST_CASE("Mipmaps keep a shrunken texture from flickering", "[asset editing]")
 TEST_CASE_METHOD(Fixture, "Flip Y turns the picture upside down", "[asset editing]")
 {
     Project.Write("rows.bmp", MakeBmp(1, 2, { Rgb{ 255, 0, 0 }, Rgb{ 0, 0, 255 } }));
-    Project.Write("rows.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "rows.bmp" } })");
+    Project.Write("rows.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "vectors": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "rows.bmp" } })");
 
     ProjectAssets assets(Project.Path());
     const TextureID texture = assets.Database().Find<Texture>("rows.bmp");
@@ -339,7 +339,7 @@ TEST_CASE_METHOD(Fixture, "An sRGB texture is decoded to linear when sampled", "
 TEST_CASE_METHOD(Fixture, "Importing a texture again with new pixels changes what a quad using it shows", "[asset editing]")
 {
     Project.Write("paint.bmp", MakeBmp(1, 1, { Rgb{ 255, 0, 0 } }));
-    Project.Write("paint.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "properties": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "paint.bmp" } })");
+    Project.Write("paint.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "cull": "none", "vectors": { "Color": [1, 1, 1, 1] }, "textures": { "ColorMap": "paint.bmp" } })");
 
     ProjectAssets assets(Project.Path());
 
