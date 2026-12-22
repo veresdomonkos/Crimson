@@ -208,9 +208,11 @@ ConstEntity sun = shown.FindEntity(light.Get<IdComponent>().Id); // a const scen
 |:----------|:---------|
 | `IdComponent` | the entity's id (`EntityID`), written when it is made and kept through saving and loading. It isn't registered, as it is identity and not something to author. |
 | `NameComponent` | the name. It is optional: the editor gives every entity it makes one, and an entity a runtime spawns may have none (`DisplayName` gives "Unnamed" for it). |
-| `InactiveComponent` | a tag, present only while the entity is off. `TransformComponent::ActiveInHierarchy` is what follows from it for the entity and everything under it. |
+| `InactiveComponent` | a tag, present only while the entity is off. `InactiveInHierarchyComponent` is what follows from it for the entity and everything under it. |
 | `TransformComponent` | position, rotation in degrees and scale, relative to the parent |
 | `RelationshipComponent` | parent and ordered children |
+| `WorldTransformComponent` | the matrix that puts the entity in the world, under its parents. Every entity has one, and only the scene writes it (see [World transforms](#world-transforms)). |
+| `InactiveInHierarchyComponent` | a tag on every entity that is off, itself or because one above it is. Only the scene writes it. |
 | `LightComponent` | type, color, intensity, range, cone angles and whether it casts a shadow. It points along its transform's -Z axis. |
 | `MeshRendererComponent` | mesh and material assets, and whether it casts shadows |
 
@@ -252,8 +254,27 @@ That is all a new component needs: it is saved, copied, undone, searched for ass
 
 - `Get`, `TryGet`, `Has`, `Find` and `View` give a `const` component, and a component is changed only through `Patch` (for one that is there), `Emplace` and `Remove`, on `Entity` and `SceneEntities`. One known only by its `TypeInfo` is changed the same way: `Patch(type, fn)` hands the callback a `MutAnyPtr` for the call. The hierarchy changes only through `SetParent`, `SetSiblingIndex` and `Move`, and the settings through `SetSettings`.
 - **What is const can only be read.** A `const Scene&` gives `ConstEntity`, which has no writes. An `Entity` turns into one by itself, and never the other way, like `MutAnyPtr` and `ConstAnyPtr`. A parameter that only says which entity is meant, such as a parent or the source of a copy, is a `ConstEntity`. The two are plain classes that each forward to `SceneEntities`, with no base in common.
-- **Nothing watches a scene.** A write is only a write, so a game pays nothing for undo. The editor changes the open scene through its `SceneEditor`, which records what it does (see [Undo](#undo)), and its panels only get a `const Scene&`.
-- **What the engine works out for a scene itself**, like what came from an instance and the world transforms, is written through `SceneInternal` (`engine/scene/src/scene_internal.hpp`), whose header is private to `crimson_scene`, so nothing else can make such a write. A preview that shouldn't touch the scene is a live copy of it, as play mode will be.
+- **Nothing outside watches a scene.** A write only notes the entity for its [world transform](#world-transforms), so a game pays nothing for undo. The editor changes the open scene through its `SceneEditor`, which records what it does (see [Undo](#undo)), and its panels only get a `const Scene&`.
+- **What the engine writes for a scene itself**, like which entities came from an instance, is written through `SceneInternal` (`engine/scene/src/scene_internal.hpp`), whose header is private to `crimson_scene`, so nothing else can make such a write. A preview that shouldn't touch the scene is a live copy of it, as play mode will be.
+
+### World transforms
+
+Where an entity is in the world, and whether it is off because of one above it, follow from the transforms, the hierarchy and the inactive tags. They are components of their own (`derived_components.hpp`), read like any other and **always current**: there is no update to call, and drawing a scene only reads it.
+
+```cpp
+lamp.Patch<TransformComponent>([](TransformComponent& value) { value.Position.x = 4.0f; });
+bulb.Get<WorldTransformComponent>().Matrix; // bulb is under lamp, and has moved with it
+
+// The lights that are on
+for (const auto [handle, light, world] : scene.View<LightComponent, WorldTransformComponent>(entt::exclude<InactiveInHierarchyComponent>).each())
+```
+
+- **A change only notes the entity.** The registry announces every write, and `SceneEntities` has an EnTT reactive storage, a set of entities that fills itself, listening for the three things that matter: the transform, the parent and the inactive tag. It is the registry's first pool, as an entity that is destroyed leaves the pools from the last to the first, and losing its inactive tag there notes it once more. The order of children isn't announced, as no transform follows from it.
+- **The first read works them out**, for the entities that were noted and what is under them, each once however often it changed. `Get`, `TryGet`, `Has` and `View` do that when they are asked for one of the two, also on a `const Scene`, and it costs one check when nothing changed.
+- **Make a `View` where it is looped over.** It is current when it is made, and one that is kept while entities change is not. The loop itself may patch components and read world transforms. A `Patch` is announced after its callback, so inside the callback the entity's world transform is still the one before it.
+- **Only the scene writes them.** They have no `Describe`, so `Patch` doesn't compile for them, and scene files, copies, comparing and the Inspector never see them.
+- **`ToLocal(entity, world)`** gives the `TransformComponent` that puts an entity at a world matrix under the parent it has. The caller writes it like any other value, through `Patch` or the editor's `Edit`. The gizmo, `SetParent` and pasting all use it. To place several entities where one is under another, write the parents first.
+- **Threads:** only the thread that made the entities may work them out, which Debug builds check. Others may read a scene that nothing changes meanwhile, once that thread has read a world transform after the last change.
 
 A camera looks along its -Z axis from its entity's position, like a light, and is either perspective (a vertical field of view) or orthographic (a size, which is half the height of the view in world units). `ComputeCameraView` (`scene_camera.hpp`) gives its view, projection and position for an aspect ratio and the entity's world matrix, with the scale left out, using the same clip space as the editor camera. `FindMainCamera` resolves the scene's main camera: the one its settings refer to while it is active and has a camera, otherwise the first active one in hierarchy order, otherwise none.
 
