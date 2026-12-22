@@ -213,7 +213,7 @@ namespace crimson
         // A dropped asset of the field's type makes an entity with this component
         ComponentBuilder& SpawnsFrom()
         {
-            assert(LeafOf(*this->LastField().Type).Facets.template Find<AssetRefFacet>() && "Only a field with an asset is spawned from");
+            assert(DropReferenceOf(*this->LastField().Type) && "Only a field with an asset is spawned from");
             FieldHints().SpawnsFrom = true;
             return *this;
         }
@@ -221,7 +221,7 @@ namespace crimson
         // A dropped asset of the field's type is set on it
         ComponentBuilder& DropTarget()
         {
-            assert(LeafOf(*this->LastField().Type).Facets.template Find<AssetRefFacet>() && "Only a field with an asset is a drop's target");
+            assert(DropReferenceOf(*this->LastField().Type) && "Only a field with an asset is a drop's target");
             FieldHints().DropTarget = true;
             return *this;
         }
@@ -230,13 +230,7 @@ namespace crimson
         ComponentBuilder& Entries(std::function<std::vector<ListEntry>(const T&, const AssetManager&)> entries)
         {
             assert(this->LastField().Type->Facets.template Find<ListFacet>() && "Only a list has entries");
-            const TypeInfo* owner = &this->m_type;
-
-            FieldHints().Entries = [owner, entries = std::move(entries)](ConstAnyPtr component, const AssetManager& assets)
-            {
-                const T* object = static_cast<const T*>(ErasedAccess::Data(component, *owner));
-                return object ? entries(*object, assets) : std::vector<ListEntry>();
-            };
+            FieldHints().Entries = [entries = std::move(entries)](ConstAnyPtr component, const AssetManager& assets) { return entries(component.template As<T>(), assets); };
             return *this;
         }
 
@@ -325,6 +319,24 @@ namespace crimson
             {
                 return std::get<V>(component.Values[index]);
             }, hints);
+
+            return *this;
+        }
+
+        // Whether the field declared before it means anything with the component's other values
+        RuntimeComponentBuilder& VisibleIf(std::function<bool(const RuntimeComponent&)> visible)
+        {
+            if (m_type)
+                TypeBuilder<RuntimeComponent>(*m_type).VisibleIf(std::move(visible));
+
+            return *this;
+        }
+
+        // Shown after the row of the field declared before it
+        RuntimeComponentBuilder& Tooltip(std::string_view tooltip)
+        {
+            if (m_type)
+                TypeBuilder<RuntimeComponent>(*m_type).Tooltip(tooltip);
 
             return *this;
         }

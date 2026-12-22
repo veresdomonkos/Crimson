@@ -27,6 +27,10 @@ namespace crimson
         bool (*Set)(MutAnyPtr value, AssetID asset, const AssetDatabase& assets) = nullptr;
     };
 
+    // What an asset that is dropped on a value of the type is set on: the value, or the first element of a list. Null if
+    // that holds no asset, and for a map, which has no first one.
+    [[nodiscard]] const AssetRefFacet* DropReferenceOf(const TypeInfo& type);
+
     // A value with references of its own, in a shape only it knows, like a scene's entities
     struct ReferenceFacet
     {

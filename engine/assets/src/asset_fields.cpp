@@ -5,6 +5,12 @@
 
 namespace crimson
 {
+    const AssetRefFacet* DropReferenceOf(const TypeInfo& type)
+    {
+        const ListFacet* list = type.Facets.Find<ListFacet>();
+        return (list ? *list->Element : type).Facets.Find<AssetRefFacet>();
+    }
+
     bool SetSubAssetRow(MutAnyPtr remap, const std::string& output, AssetID asset, const AssetDatabase& assets)
     {
         const MapFacet& rows = *remap.Type()->Facets.Find<MapFacet>();

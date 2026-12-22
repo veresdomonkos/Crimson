@@ -441,7 +441,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
 {
     RuntimeComponentBuilder builder = RegisterRuntimeComponent(Registry, "health", "Health");
     builder.Field("max", "Max", int32_t{ 3 })
-           .Field("regen", "Regen", 0.5f)
+           .Field("regen", "Regen", 0.5f).Tooltip("Per second").VisibleIf([](const RuntimeComponent& component) { return std::get<int32_t>(component.Values[0]) > 0; })
            .Field("tag", "Tag", std::string("none"))
            .Field("tint", "Tint", Color{ glm::vec3(0.25f) })
            .Field("owner", "Owner", EntityID{});
@@ -452,6 +452,20 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
     REQUIRE(health->Fields.size() == 5);
 
     const ComponentFacet& facet = *ComponentOf(*health);
+
+    SECTION("A modifier is about the field before it, and sees the component's values")
+    {
+        const FieldEditorHints& regen = EditorHintsOf(Field(*health, "regen"));
+        CHECK(regen.Tooltip == "Per second");
+        CHECK_FALSE(EditorHintsOf(Field(*health, "max")).VisibleIf);
+
+        const entt::entity entity = Bare.create();
+        facet.Add(Bare, entity);
+        CHECK(regen.VisibleIf(Found(*health, entity)));
+
+        Read(*health, "max", 0, entity);
+        CHECK_FALSE(regen.VisibleIf(Found(*health, entity)));
+    }
 
     SECTION("It is added with its initial values, edited and removed")
     {
@@ -564,7 +578,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         CHECK(errors.Count() == 1);
 
         // Fields given to it go nowhere
-        another.Field("max", "Max", int32_t{ 1 });
+        another.Field("max", "Max", int32_t{ 1 }).Tooltip("None").VisibleIf([](const RuntimeComponent&) { return true; });
         CHECK(Registry.Find("health")->Name == "Health");
         CHECK(Registry.Find("health")->Fields.size() == 5);
     }

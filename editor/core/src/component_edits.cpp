@@ -13,11 +13,11 @@ namespace crimson::editor
         entity.Patch(type, [&](MutAnyPtr target) { preset.Apply(target, assets); });
     }
 
-    // The type of asset a field holds, in a list too, or null if it holds none
-    static const TypeInfo* AssetTypeOf(const FieldInfo& field)
+    // Whether an asset of the type can be dropped on the field
+    static bool Takes(const FieldInfo& field, const TypeInfo& asset)
     {
-        const AssetRefFacet* reference = LeafOf(*field.Type).Facets.Find<AssetRefFacet>();
-        return reference ? reference->Asset : nullptr;
+        const AssetRefFacet* reference = DropReferenceOf(*field.Type);
+        return reference && reference->Asset == &asset;
     }
 
     const FieldInfo* FindSpawnField(const TypeRegistry& registry, const TypeInfo& asset)
@@ -26,7 +26,7 @@ namespace crimson::editor
         {
             for (const FieldInfo& field : type.Fields)
             {
-                if (ComponentHintsOf(field).SpawnsFrom && AssetTypeOf(field) == &asset)
+                if (ComponentHintsOf(field).SpawnsFrom && Takes(field, asset))
                     return &field;
             }
         }
@@ -38,7 +38,7 @@ namespace crimson::editor
     {
         for (const FieldInfo& field : component.Fields)
         {
-            if (ComponentHintsOf(field).DropTarget && AssetTypeOf(field) == &asset)
+            if (ComponentHintsOf(field).DropTarget && Takes(field, asset))
                 return &field;
         }
 
@@ -96,14 +96,13 @@ namespace crimson::editor
             value = list->MutableAt(value, 0);
         }
 
-        const AssetRefFacet* reference = value.Type()->Facets.Find<AssetRefFacet>();
-        return reference && reference->Set(value, asset, assets.Database());
+        return DropReferenceOf(*field.Type)->Set(value, asset, assets.Database());
     }
 
     bool AssignAsset(const FieldInfo& field, Entity entity, AssetID asset, AssetManager& assets)
     {
         const TypeInfo& type = *field.Owner;
-        if (!ComponentOf(type) || !entity.Has(type) || !AssetTypeOf(field))
+        if (!ComponentOf(type) || !entity.Has(type) || !DropReferenceOf(*field.Type))
             return false;
 
         assets.Load(asset);

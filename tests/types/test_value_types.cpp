@@ -533,6 +533,20 @@ TEST_CASE_METHOD(Fixture, "A field gives its value in the target, and the values
     CHECK(&LeafOf(*Find(Fields, "materials").Type) == &TypeOf<MaterialID>());
 }
 
+TEST_CASE_METHOD(Fixture, "An asset is dropped on a value that holds one, or on a list's first", "[value types]")
+{
+    const auto dropped = [&](std::string_view key) { return DropReferenceOf(*Find(Fields, key).Type); };
+
+    REQUIRE(dropped("image"));
+    CHECK(dropped("image")->Asset == &TypeOf<Texture>());
+    REQUIRE(dropped("materials"));
+    CHECK(dropped("materials")->Asset == &TypeOf<Material>());
+    CHECK_FALSE(dropped("amount"));
+
+    // A map of assets has references, but no first one to set
+    CHECK_FALSE(dropped("textures"));
+}
+
 TEST_CASE("A list of a type with JSON of its own is written as its elements are", "[value types]")
 {
     const std::vector<MaterialPropertyValue> values{ 1.0f, glm::vec2(0.5f, 2.0f) };
