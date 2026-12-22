@@ -476,13 +476,7 @@ namespace crimson
         if (!type)
             return;
 
-        const DocumentContext context = Context();
-
-        for (const FieldInfo& field : type->Fields)
-        {
-            if (const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>(); facet && facet->ForEachReference)
-                facet->ForEachReference(value, &context, visit);
-        }
+        documents::ForEachReference(type->Fields, value, Context(), visit);
     }
 
     void AssetManager::LoadReferences(ConstAnyPtr value)

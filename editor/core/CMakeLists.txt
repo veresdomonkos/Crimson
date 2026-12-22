@@ -3,6 +3,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/app_mode.hpp
     include/crimson/editor/asset_edits.hpp
     include/crimson/editor/asset_thumbnails.hpp
+    include/crimson/editor/component_edits.hpp
     include/crimson/editor/edit_history.hpp
     include/crimson/editor/editor_application.hpp
     include/crimson/editor/editor_context.hpp
@@ -52,6 +53,7 @@ set(EDITOR_CORE_HEADERS
 set(EDITOR_CORE_SOURCES
     src/asset_edits.cpp
     src/asset_thumbnails.cpp
+    src/component_edits.cpp
     src/edit_history.cpp
     src/editor_application.cpp
     src/editor_icons.cpp

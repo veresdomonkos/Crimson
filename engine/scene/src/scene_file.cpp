@@ -47,7 +47,7 @@ namespace crimson
 
         void ReadNode(const nlohmann::ordered_json& j, SceneEntities& entities, Entity parent, const FieldReadContext& context)
         {
-            const TypeRegistry& types = detail::DocumentOf(context.Document)->Types;
+            const TypeRegistry& types = DocumentOf(context.Document)->Types;
 
             const std::string name = j.value("name", std::string{});
 
@@ -119,7 +119,7 @@ namespace crimson
             {
                 SceneID source;
 
-                if (FieldTraits<SceneID>::Read(*instance, source, FieldReadContext{ context.Document, context.File, "instance" }))
+                if (TypeDescription<SceneID>::Read(*instance, source, FieldReadContext{ context.Document, context.File, "instance" }))
                     SceneInternal::Registry(entities).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
             }
 
@@ -236,7 +236,7 @@ namespace crimson
                 visited = visit(*instance, TypeOf<SceneAsset>(), std::string_view()) || visited;
 
             if (const auto children = node.find("children"); children != node.end())
-                visited = FieldTraits<SceneEntities>::WalkReferences(*children, context, visit, std::string_view()) || visited;
+                visited = TypeDescription<SceneEntities>::WalkReferences(*children, context, visit) || visited;
 
             return visited;
         }
@@ -262,15 +262,15 @@ namespace crimson
             }
 
             if (const auto children = node.find("children"); children != node.end())
-                added = FieldTraits<SceneEntities>::FillIds(*children) || added;
+                added = TypeDescription<SceneEntities>::FillIds(*children) || added;
 
             return added;
         }
     }
 
-    bool FieldTraits<SceneEntities>::Read(const nlohmann::ordered_json& j, SceneEntities& entities, const FieldReadContext& context)
+    bool TypeDescription<SceneEntities>::Read(const nlohmann::ordered_json& j, SceneEntities& entities, const FieldReadContext& context)
     {
-        if (!detail::DocumentOf(context.Document))
+        if (!DocumentOf(context.Document))
             return false;
 
         if (!j.is_array())
@@ -284,9 +284,9 @@ namespace crimson
         return true;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<SceneEntities>::Write(const SceneEntities& entities, ConstAnyPtr document)
+    std::optional<nlohmann::ordered_json> TypeDescription<SceneEntities>::Write(const SceneEntities& entities, ConstAnyPtr document)
     {
-        const DocumentContext* context = detail::DocumentOf(document);
+        const DocumentContext* context = DocumentOf(document);
         if (!context)
             return std::nullopt;
 
@@ -301,7 +301,7 @@ namespace crimson
         return list;
     }
 
-    bool FieldTraits<SceneEntities>::WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit, std::string_view)
+    bool TypeDescription<SceneEntities>::WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit)
     {
         if (!j.is_array())
             return false;
@@ -314,7 +314,7 @@ namespace crimson
         return visited;
     }
 
-    bool FieldTraits<SceneEntities>::FillIds(nlohmann::ordered_json& j)
+    bool TypeDescription<SceneEntities>::FillIds(nlohmann::ordered_json& j)
     {
         if (!j.is_array())
             return false;
@@ -327,7 +327,7 @@ namespace crimson
         return added;
     }
 
-    void FieldTraits<SceneEntities>::ForEachReference(const SceneEntities& entities, const DocumentContext& context, const std::function<void(AssetID)>& visit)
+    void TypeDescription<SceneEntities>::ForEachReference(const SceneEntities& entities, const DocumentContext& context, const std::function<void(AssetID)>& visit)
     {
         for (const entt::entity handle : entities.View<IdComponent>(entt::exclude<InstancedComponent>))
         {
@@ -335,11 +335,7 @@ namespace crimson
             {
                 if (const ConstAnyPtr component = entities.Find(handle, type))
                 {
-                    for (const FieldInfo& field : type.Fields)
-                    {
-                        if (const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>(); facet && facet->ForEachReference)
-                            facet->ForEachReference(component, &context, visit);
-                    }
+                    documents::ForEachReference(type.Fields, component, context, visit);
                 }
             }
 
@@ -348,18 +344,14 @@ namespace crimson
         }
     }
 
-    bool FieldTraits<SceneEntities>::RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
+    bool TypeDescription<SceneEntities>::RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
     {
         // The types that have a field that refers to an entity, which are the only ones that can change
         std::vector<const TypeInfo*> referring;
 
         for (const TypeInfo& type : Components(types))
         {
-            const auto refers = [](const FieldInfo& field)
-            {
-                const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>();
-                return facet && facet->RetargetEntities;
-            };
+            const auto refers = [](const FieldInfo& field) { return &LeafOf(*field.Type) == &TypeOf<EntityID>(); };
 
             if (std::ranges::any_of(type.Fields, refers))
                 referring.push_back(&type);
@@ -375,19 +367,11 @@ namespace crimson
         {
             const Entity entity = entities.GetEntity(handle);
 
+            // Written without comparing, as these are entities that are still being built
             for (const TypeInfo* type : referring)
             {
-                if (!entity.Has(*type))
-                    continue;
-
-                changed = PatchIfChanged(entity, *type, [&](MutAnyPtr component)
-                {
-                    for (const FieldInfo& field : type->Fields)
-                    {
-                        if (const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>(); facet && facet->RetargetEntities)
-                            facet->RetargetEntities(component, types, retarget);
-                    }
-                }) || changed;
+                if (entity.Has(*type))
+                    entity.Patch(*type, [&](MutAnyPtr component) { changed = crimson::RetargetEntities(type->Fields, component, types, retarget) || changed; });
             }
         }
 

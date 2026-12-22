@@ -4,7 +4,6 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/assets/asset_builder.hpp"
-#include "crimson/types/field_builder.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
@@ -35,17 +34,10 @@ namespace crimson
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
             .Field("version", "Version", &SceneAsset::Version)
-            .In(&SceneAsset::Settings, [](FieldBuilder<SceneAsset, SceneSettings>& settings)
-            {
-                settings.Field("environment.ambient", "Ambient", &SceneSettings::Ambient)
-                    .In(&SceneSettings::PostProcessing, [](FieldBuilder<SceneAsset, PostProcessSettings>& postProcessing)
-                    {
-                        postProcessing
-                            .Field("environment.exposure", "Exposure", &PostProcessSettings::Exposure)
-                            .Field("environment.toneMapper", "Tone Mapper", &PostProcessSettings::Mapper);
-                    })
-                    .Field("mainCamera", "Main Camera", &SceneSettings::MainCamera);
-            })
+            .Field("environment.ambient", "Ambient", [](const SceneAsset& scene) -> const auto& { return scene.Settings.Ambient; })
+            .Field("environment.exposure", "Exposure", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Exposure; })
+            .Field("environment.toneMapper", "Tone Mapper", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Mapper; })
+            .Field("mainCamera", "Main Camera", [](const SceneAsset& scene) -> const auto& { return scene.Settings.MainCamera; })
             .Field("entities", "Entities", &SceneAsset::Entities)
             .Check(CheckScene)
             .Creatable(scene_files::New);
@@ -64,11 +56,7 @@ namespace crimson
                 return found != renamed.end() ? found->second : id;
             };
 
-            for (const FieldInfo& field : TypeOf<SceneAsset>().Fields)
-            {
-                if (const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>(); facet && facet->RetargetEntities)
-                    facet->RetargetEntities(&scene, types, follow);
-            }
+            RetargetEntities(TypeOf<SceneAsset>().Fields, &scene, types, follow);
         }
 
         std::optional<SceneAsset> New(const AssetManager& assets)

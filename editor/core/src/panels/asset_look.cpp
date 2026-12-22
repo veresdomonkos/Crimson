@@ -13,8 +13,8 @@ namespace crimson::editor
     {
         const TypeInfo* registration = types.Listed(type);
 
-        if (registration && registration->Color)
-            return { registration->Color->x, registration->Color->y, registration->Color->z, 1.0f };
+        if (const auto color = registration ? EditorHintsOf(*registration).Color : std::nullopt)
+            return { color->x, color->y, color->z, 1.0f };
 
         return ui::theme::AssetOther;
     }
@@ -22,7 +22,8 @@ namespace crimson::editor
     const char* AssetIcon(const TypeRegistry& types, const TypeInfo* type)
     {
         const TypeInfo* registration = types.Listed(type);
-        const char* icon = registration && registration->Icon ? ui::icons::Named(registration->Icon(ConstAnyPtr())) : nullptr;
+        const bool has = registration && EditorHintsOf(*registration).Icon;
+        const char* icon = has ? ui::icons::Named(EditorHintsOf(*registration).Icon(ConstAnyPtr())) : nullptr;
 
         return icon ? icon : ui::icons::kFile;
     }

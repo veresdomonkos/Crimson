@@ -574,6 +574,9 @@ TEST_CASE("Components are read as const and written only through the scene's own
     static_assert(!CanEmplace<InstancedComponent> && !CanRemove<InstancedComponent>);
     static_assert(CanPatchOnEntity<TransformComponent> && !CanPatchOnEntity<IdComponent>);
 
+    // Nor is the value of a field, which is described too
+    static_assert(!CanPatch<float> && !CanEmplace<float> && !CanPatchOnEntity<float>);
+
     // A tag has no value to give or to patch: it is added and removed
     static_assert(CanEmplace<InactiveComponent> && CanRemove<InactiveComponent>);
     static_assert(!CanPatch<InactiveComponent> && !CanPatchOnEntity<InactiveComponent>);

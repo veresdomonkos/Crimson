@@ -55,7 +55,7 @@ namespace crimson
 
         [[nodiscard]] ConstAnyPtr View() const
         {
-            return m_value.has_value() ? detail::ErasedAccess::Make(*m_type, m_value.data()) : ConstAnyPtr();
+            return m_value.has_value() ? ErasedAccess::Make(*m_type, m_value.data()) : ConstAnyPtr();
         }
 
         // Changes the value through a pointer that only lasts for the call
@@ -63,7 +63,7 @@ namespace crimson
         void Patch(Change&& change)
         {
             if (m_value.has_value())
-                std::forward<Change>(change)(detail::ErasedAccess::Make(*m_type, m_value.data()));
+                std::forward<Change>(change)(ErasedAccess::Make(*m_type, m_value.data()));
         }
 
         // The value if it is a T, and null if it is of another type or empty
@@ -79,7 +79,7 @@ namespace crimson
             return m_value.has_value() && m_type == &TypeOf<T>() ? static_cast<const T*>(m_value.data()) : nullptr;
         }
     private:
-        friend struct detail::ErasedAccess;
+        friend struct ErasedAccess;
 
         // A copy of a type that can't be copied is empty, which is also no type
         void CheckCopy(const AnyValue& other)
@@ -96,7 +96,7 @@ namespace crimson
     };
 
     template <typename T>
-    AnyValue detail::ErasedAccess::MakeValue(const TypeInfo& type, T&& value)
+    AnyValue ErasedAccess::MakeValue(const TypeInfo& type, T&& value)
     {
         AnyValue result;
         result.m_type = &type;
@@ -105,4 +105,4 @@ namespace crimson
     }
 }
 
-#include "crimson/types/facet_table.hpp"
+#include "crimson/types/type_info.hpp"

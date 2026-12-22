@@ -10,7 +10,6 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/assets/asset_database.hpp"
-#include "crimson/types/field_info.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson
@@ -31,14 +30,6 @@ namespace crimson
     {
         static constexpr std::string_view kId = "crimson.document_context";
         static constexpr std::string_view kName = "Document context";
-    };
-
-    // The context of the asset widgets and of the lists' entries: what the editor draws the assets of
-    template <>
-    struct TypeDescription<AssetManager>
-    {
-        static constexpr std::string_view kId = "crimson.asset_manager";
-        static constexpr std::string_view kName = "Asset manager";
     };
 
     // Gets one reference of a document, the type it is expected to be, and where in the document it sits (like a texture's
@@ -108,5 +99,8 @@ namespace crimson
 
         // Visits the references in the fields' values, in the target that has them. Returns whether any visit did.
         bool WalkReferences(nlohmann::ordered_json& object, std::span<const FieldInfo> fields, const DocumentContext& context, const RefVisitor& visit);
+
+        // The assets the fields' values in the target refer to
+        void ForEachReference(std::span<const FieldInfo> fields, ConstAnyPtr target, const DocumentContext& context, const std::function<void(AssetID)>& visit);
     }
 }

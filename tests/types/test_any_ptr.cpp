@@ -139,11 +139,11 @@ TEST_CASE("A pointer to a runtime type is never taken as a C++ type", "[any ptr]
 
     // Made only by what registers the type, from what holds its values
     Gem values;
-    const ConstAnyPtr pointer = detail::ErasedAccess::Make(*script, &values);
+    const ConstAnyPtr pointer = ErasedAccess::Make(*script, &values);
 
     CHECK(pointer.Type() == script);
     CHECK_FALSE(pointer.TryAs<Gem>());
-    CHECK(detail::ErasedAccess::Data(pointer, *script) == &values);
+    CHECK(ErasedAccess::Data(pointer, *script) == &values);
 }
 
 TEST_CASE("Data gives nothing and logs for a type that isn't the expected one", "[any ptr]")
@@ -151,9 +151,9 @@ TEST_CASE("Data gives nothing and logs for a type that isn't the expected one", 
     const LogCounter errors(LogLevel::Error, "Gem");
 
     Pearl pearl;
-    CHECK_FALSE(detail::ErasedAccess::Data(ConstAnyPtr(&pearl), TypeOf<Gem>()));
+    CHECK_FALSE(ErasedAccess::Data(ConstAnyPtr(&pearl), TypeOf<Gem>()));
     CHECK(errors.Count() == 1);
 
-    CHECK_FALSE(detail::ErasedAccess::Data(ConstAnyPtr(), TypeOf<Gem>()));
+    CHECK_FALSE(ErasedAccess::Data(ConstAnyPtr(), TypeOf<Gem>()));
     CHECK(errors.Count() == 2);
 }

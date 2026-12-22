@@ -506,7 +506,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output is what the model han
     }
 }
 
-TEST_CASE_METHOD(Fixture, "A row that is null in the meta makes a slot empty when a mesh is assigned", "[sub-assets]")
+TEST_CASE_METHOD(Fixture, "A row that is null in the meta leaves the output without an asset", "[sub-assets]")
 {
     {
         ProjectRuntime first(GetEngineResources(), Temp.Path());
@@ -524,61 +524,6 @@ TEST_CASE_METHOD(Fixture, "A row that is null in the meta makes a slot empty whe
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
     CHECK_FALSE(assets.Database().Output(mesh, "plain"));
     CHECK(assets.Database().Output(mesh, "glass") == AssetID::FromName(mesh, "glass"));
-
-    const FieldInfo* spawn = FindSpawnField(runtime.Types(), TypeOf<Mesh>());
-    REQUIRE(spawn);
-
-    Scene world;
-    const Entity thing = world.CreateEntity("Thing");
-    thing.Emplace(TypeOf<MeshRendererComponent>());
-    REQUIRE(AssignAsset(*spawn, thing, mesh, assets));
-
-    const std::vector<MaterialID>& materials = thing.Get<MeshRendererComponent>().MaterialAssets;
-    REQUIRE(materials.size() == 3);
-
-    const Mesh& imported = assets.Get(mesh);
-    const auto slot = [&](std::string_view name) { return static_cast<size_t>(std::ranges::find(imported.MaterialSlots, name) - imported.MaterialSlots.begin()); };
-    CHECK_FALSE(materials[slot("plain")]);
-    CHECK(materials[slot("glass")] == Sub(assets, mesh, "glass"));
-}
-
-TEST_CASE_METHOD(Fixture, "Changing a row leaves the renderers that were assigned before as they are", "[sub-assets]")
-{
-    Temp.Write("own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
-
-    ProjectRuntime runtime(GetEngineResources(), Temp.Path());
-    AssetManager& assets = runtime.Assets();
-    LoadAll(assets);
-
-    const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
-    const MaterialID own = assets.Database().Find<Material>("own.mat");
-    const MaterialID plain = Sub(assets, mesh, "plain");
-
-    const FieldInfo* spawn = FindSpawnField(runtime.Types(), TypeOf<Mesh>());
-    REQUIRE(spawn);
-
-    Scene world;
-    const Entity before = world.CreateEntity("Before");
-    before.Emplace(TypeOf<MeshRendererComponent>());
-    REQUIRE(AssignAsset(*spawn, before, mesh, assets));
-
-    const auto slotOf = [&](const Entity entity)
-    {
-        const Mesh& imported = assets.Get(mesh);
-        const size_t slot = static_cast<size_t>(std::ranges::find(imported.MaterialSlots, "plain") - imported.MaterialSlots.begin());
-        return entity.Get<MeshRendererComponent>().MaterialAssets.at(slot);
-    };
-
-    CHECK(slotOf(before) == plain);
-
-    REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [&](ObjImporter& settings) { settings.Materials.Assets["plain"] = own; }));
-
-    const Entity after = world.CreateEntity("After");
-    after.Emplace(TypeOf<MeshRendererComponent>());
-    REQUIRE(AssignAsset(*spawn, after, mesh, assets));
-
-    CHECK(slotOf(before) == plain);
-    CHECK(slotOf(after) == own);
 }
 
 TEST_CASE_METHOD(Fixture, "Extracting after the settings were changed keeps the change and adds the row", "[sub-assets]")

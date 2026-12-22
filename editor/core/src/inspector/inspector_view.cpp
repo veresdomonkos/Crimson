@@ -9,6 +9,7 @@
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_fragment.hpp>
 
+#include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
@@ -103,16 +104,14 @@ namespace crimson::editor
             return {};
 
         // An importer's fields can be about what its import made, like the materials that replace a mesh's
-        const FieldWidgets widgets = MakeFieldWidgets(m_editor, draw.Asset && ImporterOf(type) ? draw.Asset->Id : AssetID{});
+        const FieldDrawOptions options{ .ImportOwner = draw.Asset && ImporterOf(type) ? draw.Asset->Id : AssetID{} };
+        const AnyValue defaults = type.Value->Construct();
 
         std::vector<const FieldInfo*> changed;
 
         for (const FieldInfo& field : type.Fields)
         {
-            if (field.Visible && !field.Visible(draw.Target))
-                continue;
-
-            if (!DrawField(field, draw.Target, widgets))
+            if (!DrawField(m_editor, field, draw.Target, defaults.View(), options))
                 continue;
 
             changed.push_back(&field);
@@ -150,7 +149,6 @@ namespace crimson::editor
     void InspectorView::DrawComponent()
     {
         const TypeInfo& type = *m_type;
-        const ComponentFacet& facet = *ComponentOf(type);
         if (!m_entity.Has(type))
             return;
 
@@ -166,7 +164,7 @@ namespace crimson::editor
             {
                 DrawValuesMenu(type);
 
-                if (facet.Addable)
+                if (ComponentHintsOf(type).Addable)
                 {
                     ui::Separator();
 
@@ -194,7 +192,7 @@ namespace crimson::editor
 
                     // The hooks of the fields that changed, on the copy, so the write is one
                     for (const FieldInfo* field : changed)
-                        AssignField(*field, component, m_editor.Session.GetAssets());
+                        FinishAssign(*field, component, m_editor.Session.GetAssets());
                 });
 
                 if (wrote)
@@ -216,17 +214,14 @@ namespace crimson::editor
     void InspectorView::DrawInHeader()
     {
         const TypeInfo& type = *m_type;
-        const FieldWidgets widgets = MakeFieldWidgets(m_editor, {}, true);
+        const AnyValue defaults = type.Value->Construct();
 
         const bool wrote = PatchIfChanged(m_entity, type, [&](MutAnyPtr component)
         {
             for (const FieldInfo& field : type.Fields)
             {
-                if (field.Visible && !field.Visible(component))
-                    continue;
-
-                if (DrawField(field, component, widgets))
-                    AssignField(field, component, m_editor.Session.GetAssets());
+                if (DrawField(m_editor, field, component, defaults.View(), { .Unlabeled = true }))
+                    FinishAssign(field, component, m_editor.Session.GetAssets());
             }
         });
 
@@ -254,7 +249,7 @@ namespace crimson::editor
         const bool instanceRoot = m_entity.Has<SceneInstanceComponent>();
 
         const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.InlineInFile);
-        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
+        const bool canPasteNew = held && ComponentOf(*held) && ComponentHintsOf(*held).Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
 
         const auto paste = [&editor, entity = m_entity, text]
         {

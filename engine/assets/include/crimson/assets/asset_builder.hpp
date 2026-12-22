@@ -50,13 +50,6 @@ namespace crimson
         [[nodiscard]] bool IsData() const { return !Extensions.empty(); }
     };
 
-    template <>
-    struct TypeDescription<AssetFacet>
-    {
-        static constexpr std::string_view kId = "crimson.facet.asset";
-        static constexpr std::string_view kName = "Asset";
-    };
-
     // A type of asset that an import can make besides its main one, and the settings field that names, by output, the asset
     // used in place of one
     struct SubAssetKind
@@ -115,13 +108,6 @@ namespace crimson
         }
     };
 
-    template <>
-    struct TypeDescription<ImporterFacet>
-    {
-        static constexpr std::string_view kId = "crimson.facet.importer";
-        static constexpr std::string_view kName = "Importer";
-    };
-
     // What a type is as an asset or an importer, or null if it isn't
     [[nodiscard]] inline const AssetFacet* AssetOf(const TypeInfo& type) { return type.Facets.Find<AssetFacet>(); }
     [[nodiscard]] inline const ImporterFacet* ImporterOf(const TypeInfo& type) { return type.Facets.Find<ImporterFacet>(); }
@@ -175,7 +161,7 @@ namespace crimson
         {
             this->m_type.Facets.template Add<AssetFacet>().Check = [check = std::move(check)](MutAnyPtr asset, ImportSource& source)
             {
-                T* object = static_cast<T*>(detail::ErasedAccess::Data(asset, TypeOf<T>()));
+                T* object = static_cast<T*>(ErasedAccess::Data(asset, TypeOf<T>()));
                 return object && check(*object, source);
             };
             return *this;
@@ -214,7 +200,7 @@ namespace crimson
 
             facet.Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs)
             {
-                const T* importer = static_cast<const T*>(detail::ErasedAccess::Data(settings, TypeOf<T>()));
+                const T* importer = static_cast<const T*>(ErasedAccess::Data(settings, TypeOf<T>()));
                 return importer && importer->Import(source, outputs);
             };
         }
@@ -240,7 +226,7 @@ namespace crimson
                 {
                     std::vector<std::pair<std::string, AssetID>> remapped;
 
-                    const T* object = static_cast<const T*>(detail::ErasedAccess::Data(settings, TypeOf<T>()));
+                    const T* object = static_cast<const T*>(ErasedAccess::Data(settings, TypeOf<T>()));
                     if (!object)
                         return remapped;
 
@@ -252,7 +238,7 @@ namespace crimson
                 },
                 .Remap = [member](MutAnyPtr settings, const std::string& output, AssetID asset, const AssetDatabase& assets)
                 {
-                    T* object = static_cast<T*>(detail::ErasedAccess::Data(settings, TypeOf<T>()));
+                    T* object = static_cast<T*>(ErasedAccess::Data(settings, TypeOf<T>()));
                     if (!object)
                         return;
 
@@ -260,7 +246,7 @@ namespace crimson
                     (object->*member).Assets[output] = asset ? assets.TryAs<A>(asset).value_or(TypedAssetID<A>{}) : TypedAssetID<A>{};
                 } });
 
-            return this->Field(std::move(id), std::move(name), member);
+            return this->Field(id, name, member);
         }
 
         // Says that what it makes of the same file and settings changed, which imports every source of it again

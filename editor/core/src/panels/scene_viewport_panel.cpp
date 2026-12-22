@@ -9,6 +9,7 @@
 #include <format>
 #include <optional>
 
+#include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/entity_commands.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
@@ -38,14 +39,7 @@ namespace crimson::editor
         if (context.Plugins.DropsInViewport(type, types) || FindSpawnField(types, type))
             return true;
 
-        return std::ranges::any_of(Components(types), [&type](const TypeInfo& component)
-        {
-            return std::ranges::any_of(component.Fields, [&type](const FieldInfo& field)
-            {
-                const AssetDrop* drop = DropOf(field);
-                return drop && drop->DropTarget && drop->Type == &type;
-            });
-        });
+        return std::ranges::any_of(Components(types), [&type](const TypeInfo& component) { return FindDropField(component, type) != nullptr; });
     }
 
     SceneViewportPanel::SceneViewportPanel(TextureHandle texture, float aspect, EditorContext& context, SceneView& view)
@@ -234,7 +228,7 @@ namespace crimson::editor
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
         {
             if (AssignAsset(*target, entity, asset, m_context.Session.GetAssets()))
-                m_context.Session.GetHistory().Label("Assign " + target->Label);
+                m_context.Session.GetHistory().Label("Assign " + EditorHintsOf(*target).Label);
         }
     }
 

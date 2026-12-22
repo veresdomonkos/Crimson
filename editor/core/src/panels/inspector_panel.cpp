@@ -111,7 +111,7 @@ namespace crimson::editor
             // What the header draws has no section
             for (const TypeInfo& type : Components(types))
             {
-                if (ComponentOf(type)->Header == HeaderSlot::None)
+                if (ComponentHintsOf(type).Header == HeaderSlot::None)
                     m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
             }
 
@@ -178,8 +178,7 @@ namespace crimson::editor
         {
             for (const TypeInfo& type : Components(m_context.Session.GetTypes()))
             {
-                const ComponentFacet& facet = *ComponentOf(type);
-                if (!facet.Addable)
+                if (!ComponentHintsOf(type).Addable)
                     continue;
 
                 // Between frames, as adding a component can move the others, which this frame's panels still point to

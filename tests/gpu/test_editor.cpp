@@ -29,6 +29,7 @@
 
 #include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
+#include <crimson/editor/component_edits.hpp>
 #include <crimson/editor/editor_application.hpp>
 #include <crimson/editor/editor_settings.hpp>
 #include <crimson/editor/project_manager_mode.hpp>
@@ -42,6 +43,7 @@
 
 using namespace crimson;
 using namespace crimson::tests;
+using crimson::editor::ApplyPreset;
 using crimson::editor::EditorApplication;
 using crimson::editor::EditorContext;
 using crimson::editor::EditorSettings;
@@ -453,8 +455,8 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     // What the Create menu makes, with the mesh renderer's slots named after the mesh's
     const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
 
-    const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
+    const auto cube = std::ranges::find(ComponentHintsOf(*renderer).Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != ComponentHintsOf(*renderer).Presets.end());
 
     const Entity cubeEntity = scene.CreateEntity("Cube");
     ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
@@ -549,8 +551,8 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
 {
     const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
 
-    const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
+    const auto cube = std::ranges::find(ComponentHintsOf(*renderer).Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != ComponentHintsOf(*renderer).Presets.end());
 
     Entity created;
     Context().Deferred.emplace_back([&]

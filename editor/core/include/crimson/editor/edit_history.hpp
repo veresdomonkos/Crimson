@@ -10,7 +10,7 @@
 #include <vector>
 
 #include <crimson/assets/asset_id.hpp>
-#include <crimson/types/field_info.hpp>
+#include <crimson/types/type_info.hpp>
 
 namespace crimson::editor
 {

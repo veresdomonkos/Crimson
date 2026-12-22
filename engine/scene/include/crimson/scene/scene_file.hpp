@@ -17,9 +17,10 @@ namespace crimson
     //
     // The nesting is version 1 of the format, and the same text as it has always been.
     template <>
-    struct FieldTraits<SceneEntities>
+    struct TypeDescription<SceneEntities>
     {
-        using Hints = NoHints;
+        static constexpr std::string_view kId = "scene_entities";
+        static constexpr std::string_view kName = "Entities";
 
         // A broken one throws, which makes the file fail to read. Every entity needs an id.
         static bool Read(const nlohmann::ordered_json& j, SceneEntities& entities, const FieldReadContext& context);
@@ -30,7 +31,7 @@ namespace crimson
 
         // The asset fields of the components that are registered (those of the others can't be told from other values), and
         // every entity's instance, in the children too
-        static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit, std::string_view place);
+        static bool WalkReferences(nlohmann::ordered_json& j, const DocumentContext& context, const RefVisitor& visit);
 
         // Every entity needs an id, and this gives the ones that lack it, first among their keys as Write has it
         static bool FillIds(nlohmann::ordered_json& j);
@@ -45,41 +46,15 @@ namespace crimson
         static bool RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget);
 
         // What the components' fields refer to, and the ids their entities need, are the registry's types' to say
-        template <typename T>
-        static void Attach(FieldInfo& info, const FieldPath<T, SceneEntities>& path, const NoHints&)
+        static void Describe(TypeBuilder<SceneEntities>& type)
         {
-            AssetFieldFacet& assets = info.Facets.Add<AssetFieldFacet>();
-
-            assets.WalkReferences = [](nlohmann::ordered_json& value, ConstAnyPtr document, const RefVisitor& visit)
-            {
-                const DocumentContext* context = detail::DocumentOf(document);
-                return context && WalkReferences(value, *context, visit, std::string_view());
-            };
-
-            assets.FillIds = [](nlohmann::ordered_json& value) { return FillIds(value); };
-
-            assets.ForEachReference = [path](ConstAnyPtr target, ConstAnyPtr document, const std::function<void(AssetID)>& visit)
-            {
-                const DocumentContext* context = detail::DocumentOf(document);
-                if (!context)
-                    return;
-
-                path.ForEach(target, [&](const SceneEntities& entities, std::string_view) { ForEachReference(entities, *context, visit); });
-            };
-
-            info.Facets.Add<EntityFieldFacet>().RetargetEntities = [path](MutAnyPtr target, const TypeRegistry& types, const EntityRetarget& retarget)
-            {
-                bool changed = false;
-                path.ForEach(target, [&](SceneEntities& entities, std::string_view) { changed = RetargetEntities(entities, types, retarget) || changed; });
-                return changed;
-            };
-        }
-
-        // The Inspector doesn't draw a scene's entities, as the Hierarchy and the Inspector's entity view do
-        template <typename T>
-        static bool Draw(std::string_view, SceneEntities&, const HintsFor<T, SceneEntities>&, const T&, const SceneEntities&, const FieldWidgets&)
-        {
-            return false;
+            type.With(ReferenceFacet{
+                .WalkReferences = &WalkReferences,
+                .ForEachReference = [](ConstAnyPtr value, const DocumentContext& context, const std::function<void(AssetID)>& visit)
+                {
+                    ForEachReference(value.As<SceneEntities>(), context, visit);
+                },
+                .FillIds = &FillIds });
         }
     };
 }

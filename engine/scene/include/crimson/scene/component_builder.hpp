@@ -1,8 +1,6 @@
 #pragma once
-#include <algorithm>
 #include <cassert>
 #include <concepts>
-#include <cstddef>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -17,6 +15,7 @@
 #include <glm/glm.hpp>
 
 #include "crimson/assets/asset_database.hpp"
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/entity_fields.hpp"
@@ -33,13 +32,6 @@ namespace crimson
         std::string Menu; // the submenu, like "Light"
         std::string Name; // the entry, and what the entity is called
         std::function<void(MutAnyPtr component, const AssetDatabase& assets)> Apply;
-    };
-
-    // What runs after the editor gives a field a value (AssignField), to set what follows from it on the component
-    struct AssignedHook
-    {
-        size_t Field = 0; // an index in the type's fields
-        std::function<void(MutAnyPtr component, const AssetManager& assets)> Run;
     };
 
     // What a component with no C++ type can hold in a field
@@ -61,18 +53,11 @@ namespace crimson
         Title   // a component whose fields are drawn without labels and fill the rest of the row
     };
 
-    // What only a component has: how a registry gets, adds and removes one, and how two are compared and copied. These are the
-    // raw primitives on registries. Scene code writes through SceneEntities and Entity, which call them and are what can tell
+    // What only a component has: how a registry gets, adds and removes one, and how two are copied. These are the raw
+    // primitives on registries. Scene code writes through SceneEntities and Entity, which call them and are what can tell
     // an observer, and the editor can't reach a registry to skip that.
     struct ComponentFacet
     {
-        // Through the editor's Add Component and Remove Component, which the components every entity has, like the transform,
-        // and the ones the editor makes by itself, like the name, don't have
-        bool Addable = true;
-
-        HeaderSlot Header = HeaderSlot::None;
-
-        std::function<bool(const entt::registry& registry, entt::entity entity)> Has;
         std::function<void(entt::registry& registry, entt::entity entity)> Add; // with its fields' defaults
         std::function<void(entt::registry& registry, entt::entity entity)> Remove;
 
@@ -88,27 +73,67 @@ namespace crimson
         // first doesn't have it.
         std::function<void(const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)> Copy;
 
-        // Whether the two entities have the same component, by each field. Both not having one is the same.
-        std::function<bool(const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)> Equal;
-
         // Runs after its fields are set, to keep them consistent, like a spot light's inner cone inside its outer one
         std::function<void(MutAnyPtr component)> Constrain;
 
-        // Run by AssignField, after a field of the hook's got a value
-        std::vector<AssignedHook> Assigned;
+        [[nodiscard]] bool Has(const entt::registry& registry, entt::entity entity) const { return static_cast<bool>(Find(registry, entity)); }
+    };
 
+    // What the editor does with a component
+    struct ComponentEditorHints
+    {
+        // Through Add Component and Remove Component, which the components every entity has, like the transform, and the ones
+        // the editor makes by itself, like the name, don't have
+        bool Addable = true;
+
+        HeaderSlot Header = HeaderSlot::None;
         std::vector<ComponentPreset> Presets;
     };
 
-    template <>
-    struct TypeDescription<ComponentFacet>
+    // A row of a list that the component has the entries of
+    struct ListEntry
     {
-        static constexpr std::string_view kId = "crimson.facet.component";
-        static constexpr std::string_view kName = "Component";
+        std::string Label;
+
+        // For a list of assets, what a row with an empty value stands for, like the material that is drawn for an empty slot
+        AssetID Empty;
+    };
+
+    // What the editor does with a component's field besides drawing it
+    struct ComponentFieldHints
+    {
+        // A dropped asset of the field's type makes an entity with its component, like a mesh
+        bool SpawnsFrom = false;
+
+        // A dropped asset of the field's type is set on it, in a list on the first entry
+        bool DropTarget = false;
+
+        // The entries a list has, like one per slot of a mesh. Without this it has one row per element it holds.
+        std::function<std::vector<ListEntry>(ConstAnyPtr component, const AssetManager& assets)> Entries;
+
+        // Runs after the editor gives the field a value (FinishAssign), to set what follows from it on the component: a pick
+        // in the Inspector, an asset dropped on an entity or spawned from. Not when a scene is read or on undo, so the
+        // defaults it sets are set once.
+        std::function<void(MutAnyPtr component, const AssetManager& assets)> WhenAssigned;
     };
 
     // What a type is as a component, or null if it isn't one
     [[nodiscard]] inline const ComponentFacet* ComponentOf(const TypeInfo& type) { return type.Facets.Find<ComponentFacet>(); }
+
+    // The hints of a component or one of its fields, which are the defaults for one that was given none
+    [[nodiscard]] inline const ComponentEditorHints& ComponentHintsOf(const TypeInfo& type)
+    {
+        static const ComponentEditorHints kNone;
+        const ComponentEditorHints* hints = type.Facets.Find<ComponentEditorHints>();
+        return hints ? *hints : kNone;
+    }
+
+    [[nodiscard]] inline const ComponentFieldHints& ComponentHintsOf(const FieldInfo& field)
+    {
+        static const ComponentFieldHints kNone;
+        const ComponentFieldHints* hints = field.Facets.Find<ComponentFieldHints>();
+        return hints ? *hints : kNone;
+    }
 
     // The registered types of components, in the order they were registered, which is the order an entity's are saved and shown in
     [[nodiscard]] inline auto Components(const TypeRegistry& types) { return types.With<ComponentFacet>(); }
@@ -122,7 +147,7 @@ namespace crimson
 
         for (const TypeInfo& type : Components(types))
         {
-            if (ComponentOf(type)->Header != slot)
+            if (ComponentHintsOf(type).Header != slot)
                 continue;
 
             assert(!found && "Two components are in the same slot of the header");
@@ -132,41 +157,24 @@ namespace crimson
         return found;
     }
 
-    namespace detail
-    {
-        // Whether the two entities have equal components, where both not having one is equal, and one having it and the other
-        // not is not
-        [[nodiscard]] inline bool ComponentsEqual(const TypeInfo& type, ConstAnyPtr first, ConstAnyPtr second)
-        {
-            if (!first || !second)
-                return !first && !second;
-
-            return type.Value->Equal(first, second);
-        }
-    }
-
     // A component, which an entity has. Made on a type's builder.
     //
     //   type.Facet<ComponentBuilder<LightComponent>>()
     //       .Icon("sun")
     //       .Field("intensity", "Intensity", &LightComponent::Intensity, { .Range = std::pair(0.0f, 1000.0f) });
-    template <typename T>
+    template <std::semiregular T> // made and copied as a whole, which the editor's edits and undo need
     class ComponentBuilder : public FacetBuilder<T, ComponentBuilder<T>>
     {
     public:
         explicit ComponentBuilder(TypeInfo& type) : FacetBuilder<T, ComponentBuilder<T>>(type)
         {
-            static_assert(std::copyable<T> && std::default_initializable<T>, "A component is made and copied as a whole, which the editor's edits and undo need");
-
             ComponentFacet& facet = type.Facets.Add<ComponentFacet>();
             facet = ComponentFacet{};
-            const TypeInfo* self = &type;
 
-            facet.Has = [](const entt::registry& registry, entt::entity entity) { return registry.all_of<T>(entity); };
             facet.Add = [](entt::registry& registry, entt::entity entity) { registry.emplace<T>(entity); };
             facet.Remove = [](entt::registry& registry, entt::entity entity) { registry.remove<T>(entity); };
 
-            const auto find = [](const entt::registry& registry, entt::entity entity) -> ConstAnyPtr
+            facet.Find = [](const entt::registry& registry, entt::entity entity) -> ConstAnyPtr
             {
                 if constexpr (std::is_empty_v<T>)
                 {
@@ -179,8 +187,6 @@ namespace crimson
                     return ConstAnyPtr(registry.try_get<T>(entity));
                 }
             };
-
-            facet.Find = find;
 
             facet.Patch = [](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
             {
@@ -209,25 +215,42 @@ namespace crimson
                     to.emplace_or_replace<T>(target, *component);
                 }
             };
-
-            facet.Equal = [self, find](const entt::registry& a, entt::entity first, const entt::registry& b, entt::entity second)
-            {
-                return detail::ComponentsEqual(*self, find(a, first), find(b, second));
-            };
         }
 
-        // Runs after the editor gives the field a value (AssignField): a pick in the Inspector, an asset dropped on an entity
-        // or spawned from. Not when a scene is read or on undo, so the defaults it sets are set once. The field is declared
-        // before this.
-        template <typename V>
-        ComponentBuilder& WhenAssigned(V T::* member, std::function<void(T&, const AssetManager&)> run)
+        // A dropped asset of the field's type makes an entity with this component
+        ComponentBuilder& SpawnsFrom()
         {
-            const auto found = std::ranges::find(m_members, OffsetOf(member));
-            assert(found != m_members.end() && "The field has to be declared before it can be given a hook");
+            assert(LeafOf(*this->LastField().Type).Facets.template Find<AssetRefFacet>() && "Only a field with an asset is spawned from");
+            FieldHints().SpawnsFrom = true;
+            return *this;
+        }
 
-            this->m_type.Facets.template Add<ComponentFacet>().Assigned.push_back(AssignedHook{
-                .Field = static_cast<size_t>(found - m_members.begin()),
-                .Run = [run = std::move(run)](MutAnyPtr component, const AssetManager& assets) { run(component.template As<T>(), assets); } });
+        // A dropped asset of the field's type is set on it
+        ComponentBuilder& DropTarget()
+        {
+            assert(LeafOf(*this->LastField().Type).Facets.template Find<AssetRefFacet>() && "Only a field with an asset is a drop's target");
+            FieldHints().DropTarget = true;
+            return *this;
+        }
+
+        // The entries the field's list has, which follow from the component's values
+        ComponentBuilder& Entries(std::function<std::vector<ListEntry>(const T&, const AssetManager&)> entries)
+        {
+            assert(this->LastField().Type->Facets.template Find<ListFacet>() && "Only a list has entries");
+            const TypeInfo* owner = &this->m_type;
+
+            FieldHints().Entries = [owner, entries = std::move(entries)](ConstAnyPtr component, const AssetManager& assets)
+            {
+                const T* object = static_cast<const T*>(ErasedAccess::Data(component, *owner));
+                return object ? entries(*object, assets) : std::vector<ListEntry>();
+            };
+            return *this;
+        }
+
+        // Runs after the editor gives the field a value (FinishAssign)
+        ComponentBuilder& WhenAssigned(std::function<void(T&, const AssetManager&)> run)
+        {
+            FieldHints().WhenAssigned = [run = std::move(run)](MutAnyPtr component, const AssetManager& assets) { run(component.template As<T>(), assets); };
             return *this;
         }
 
@@ -240,10 +263,8 @@ namespace crimson
 
         // A tag, which has no fields: one node key of its own that holds whenPresent while the entity has it, like "active"
         // while it is false. It is inline, as its key is the node's.
-        ComponentBuilder& InlineFlag(std::string key, bool whenPresent)
+        ComponentBuilder& InlineFlag(std::string key, bool whenPresent) requires std::is_empty_v<T>
         {
-            static_assert(std::is_empty_v<T>, "Only a tag, which has no fields, is kept as a flag");
-
             this->m_type.InlineInFile = true;
             this->m_type.Flag = TypeInfo::NodeFlag{ std::move(key), whenPresent };
             return *this;
@@ -253,7 +274,7 @@ namespace crimson
         // gives the entities it makes
         ComponentBuilder& NotAddable()
         {
-            this->m_type.Facets.template Add<ComponentFacet>().Addable = false;
+            Hints().Addable = false;
             return *this;
         }
 
@@ -265,7 +286,7 @@ namespace crimson
         {
             assert((slot != HeaderSlot::Toggle || std::is_empty_v<T>) && "A toggle is a tag, which is there or not");
 
-            this->m_type.Facets.template Add<ComponentFacet>().Header = slot;
+            Hints().Header = slot;
             return *this;
         }
 
@@ -279,32 +300,16 @@ namespace crimson
         // A way to set it up that the editor offers when creating an entity, in the submenu of the same menu name
         ComponentBuilder& Preset(std::string menu, std::string name, std::function<void(T&, const AssetDatabase&)> apply)
         {
-            this->m_type.Facets.template Add<ComponentFacet>().Presets.push_back(ComponentPreset{
+            Hints().Presets.push_back(ComponentPreset{
                 .Menu = std::move(menu),
                 .Name = std::move(name),
                 .Apply = [apply = std::move(apply)](MutAnyPtr component, const AssetDatabase& assets) { apply(component.template As<T>(), assets); } });
             return *this;
         }
     private:
-        friend class FacetBuilder<T, ComponentBuilder<T>>;
+        ComponentEditorHints& Hints() { return this->m_type.Facets.template Add<ComponentEditorHints>(); }
 
-        // Each field is found by its member
-        template <typename V>
-        void FieldAdded(V T::* member)
-        {
-            m_members.push_back(OffsetOf(member));
-        }
-
-        // Where a member is in the component, which names it the same through any pointer to a member
-        template <typename V>
-        std::ptrdiff_t OffsetOf(V T::* member) const
-        {
-            return reinterpret_cast<const std::byte*>(&((*m_defaults).*member)) - reinterpret_cast<const std::byte*>(m_defaults.get());
-        }
-
-        // A component with its defaults and the offset of each field's member in it, to find a field by its member
-        std::shared_ptr<const T> m_defaults = std::make_shared<const T>();
-        std::vector<std::ptrdiff_t> m_members;
+        ComponentFieldHints& FieldHints() { return this->LastField().Facets.template Add<ComponentFieldHints>(); }
     };
 
     // Describes a component that only exists as data, a call for each field, with the value it starts as. The value's type
@@ -314,10 +319,8 @@ namespace crimson
     class RuntimeComponentBuilder
     {
     public:
-        using Options = FieldOptions<RuntimeComponent>;
-
         template <typename V>
-        RuntimeComponentBuilder& Field(std::string key, std::string label, V initial, HintsFor<RuntimeComponent, V> hints = {}, Options options = {})
+        RuntimeComponentBuilder& Field(std::string key, std::string label, V initial, HintsOf<V> hints = {})
         {
             if (!m_type)
                 return *this;
@@ -325,11 +328,10 @@ namespace crimson
             const size_t index = m_defaults->size();
             m_defaults->push_back(std::move(initial));
 
-            m_fields->template FieldAt<V>(
-                std::move(key), std::move(label),
-                [index](auto& component) -> auto& { return std::get<V>(component.Values[index]); },
-                [defaults = m_defaults] { return RuntimeComponent{ *defaults }; },
-                std::move(hints), std::move(options));
+            TypeBuilder<RuntimeComponent>(*m_type).Field(key, label, [index](const RuntimeComponent& component) -> const V&
+            {
+                return std::get<V>(component.Values[index]);
+            }, hints);
 
             return *this;
         }
@@ -341,14 +343,9 @@ namespace crimson
         friend RuntimeComponentBuilder RegisterRuntimeComponent(TypeRegistry& types, std::string id, std::string name);
 
         // Nothing if the id was taken, and then no field is added
-        explicit RuntimeComponentBuilder(TypeInfo* type) : m_type(type)
-        {
-            if (type)
-                m_fields.emplace(*type);
-        }
+        explicit RuntimeComponentBuilder(TypeInfo* type) : m_type(type) {}
 
         TypeInfo* m_type;
-        std::optional<FieldBuilder<RuntimeComponent>> m_fields;
 
         // What each field starts as, which a component added gets, and a reset goes back to
         std::shared_ptr<std::vector<RuntimeValue>> m_defaults = std::make_shared<std::vector<RuntimeValue>>();

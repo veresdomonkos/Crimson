@@ -134,23 +134,12 @@ namespace crimson
         }
     };
 
+    // A badge is one value in a card's fields, written as its level
     template <>
     struct TypeDescription<Badge>
     {
         static constexpr std::string_view kId = "badge";
         static constexpr std::string_view kName = "Badge";
-
-        static void Describe(TypeBuilder<Badge>& type)
-        {
-            type.Facet<ComponentBuilder<Badge>>().Field("level", "Level", &Badge::Level);
-        }
-    };
-
-    // A badge is one value in a card's fields, written as its level
-    template <>
-    struct FieldTraits<Badge>
-    {
-        using Hints = NoHints;
 
         static bool Read(const nlohmann::ordered_json& j, Badge& value, const FieldReadContext&)
         {
@@ -160,8 +149,7 @@ namespace crimson
 
         static std::optional<nlohmann::ordered_json> Write(const Badge& value, ConstAnyPtr) { return value.Level; }
 
-        template <typename T>
-        static bool Draw(std::string_view, Badge&, const HintsFor<T, Badge>&, const T&, const Badge&, const FieldWidgets&) { return false; }
+        static void Describe(TypeBuilder<Badge>& type) { type.Field("level", "Level", &Badge::Level); }
     };
 
     template <>
@@ -281,17 +269,17 @@ TEST_CASE("A field refers to its asset type by its TypeInfo, so the order of reg
     REQUIRE(pinboard);
     REQUIRE(pinboard->Fields.size() == 1);
 
-    const AssetDrop* drop = DropOf(pinboard->Fields[0]);
-    REQUIRE(drop);
-    CHECK(drop->Type == &TypeOf<Note>());
+    const AssetRefFacet* reference = LeafOf(*pinboard->Fields[0].Type).Facets.Find<AssetRefFacet>();
+    REQUIRE(reference);
+    CHECK(reference->Asset == &TypeOf<Note>());
 
     // Not registered yet, so it isn't listed
-    CHECK_FALSE(types.Listed(drop->Type));
+    CHECK_FALSE(types.Listed(reference->Asset));
 
     types.Register<Note>();
 
-    CHECK(types.Listed(drop->Type) == drop->Type);
-    CHECK(types.Find("Note") == drop->Type);
+    CHECK(types.Listed(reference->Asset) == reference->Asset);
+    CHECK(types.Find("Note") == reference->Asset);
 }
 
 TEST_CASE("What can be made, copied and compared whole has value hooks, and what can't has none", "[types]")

@@ -77,7 +77,7 @@ namespace crimson
     {
         type.Facet<ImporterBuilder<TextureImporter>>(std::vector<std::string>{ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
             .Produces<Texture>()
-            .Field("srgb", "sRGB", &TextureImporter::Srgb, {}, { .Tooltip = "On for colors. Off for data, like normal, roughness and occlusion maps." })
+            .Field("srgb", "sRGB", &TextureImporter::Srgb).Tooltip("On for colors. Off for data, like normal, roughness and occlusion maps.")
             .Field("generateMips", "Generate Mips", &TextureImporter::GenerateMips)
             .Field("flipY", "Flip Y", &TextureImporter::FlipY);
     }

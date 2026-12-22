@@ -18,6 +18,7 @@
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
+#include <crimson/editor/component_edits.hpp>
 #include <crimson/editor/edit_history.hpp>
 #include <crimson/editor/scene_edits.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
@@ -28,7 +29,10 @@
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
+using crimson::editor::AssignAsset;
 using crimson::editor::EditHistory;
+using crimson::editor::FindDropField;
+using crimson::editor::FindSpawnField;
 using crimson::editor::SceneEdits;
 using crimson::tests::LoadAll;
 using crimson::tests::RuntimeField;

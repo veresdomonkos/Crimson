@@ -21,7 +21,7 @@ add_executable(crimson_tests
 
     types/test_any_ptr.cpp
     types/test_any_value.cpp
-    types/test_field_traits.cpp
+    types/test_value_types.cpp
     types/test_type_registry.cpp
     types/test_types.cpp
 
@@ -61,6 +61,7 @@ add_executable(crimson_tests
     editor/test_asset_edits.cpp
     editor/test_asset_picker.cpp
     editor/test_asset_thumbnails.cpp
+    editor/test_component_edits.cpp
     editor/test_component_fields.cpp
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp

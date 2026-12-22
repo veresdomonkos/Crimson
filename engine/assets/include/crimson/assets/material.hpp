@@ -12,7 +12,7 @@
 
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/shader.hpp"
-#include "crimson/types/field_traits.hpp"
+#include "crimson/types/value_types.hpp"
 #include "crimson/assets/texture.hpp"
 #include "crimson/renderer/material_settings.hpp"
 #include "crimson/types/any_ptr.hpp"
@@ -43,19 +43,13 @@ namespace crimson
     // Written as a number for one, and a list of numbers for more. One of another shape is left out, with a warning, the
     // name of the property being the place.
     template <>
-    struct FieldTraits<MaterialPropertyValue>
+    struct TypeDescription<MaterialPropertyValue>
     {
-        using Hints = NoHints;
+        static constexpr std::string_view kId = "material_property";
+        static constexpr std::string_view kName = "Material property";
 
         static bool Read(const nlohmann::ordered_json& j, MaterialPropertyValue& value, const FieldReadContext& context);
         static std::optional<nlohmann::ordered_json> Write(const MaterialPropertyValue& value, ConstAnyPtr);
-
-        // The Inspector draws a material's properties from its shader, which knows what each one is
-        template <typename T>
-        static bool Draw(std::string_view, MaterialPropertyValue&, const HintsFor<T, MaterialPropertyValue>&, const T&, const MaterialPropertyValue&, const FieldWidgets&)
-        {
-            return false;
-        }
     };
 
     // What a .mat file says, which is the material, saved whole. The GPU's material made from it is GpuAssets'.

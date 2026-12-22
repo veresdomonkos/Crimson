@@ -6,7 +6,6 @@
 #include <nlohmann/json.hpp>
 
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/field_info.hpp>
 #include <crimson/types/type_info.hpp>
 
 namespace crimson::tests

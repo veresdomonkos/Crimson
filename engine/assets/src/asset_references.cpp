@@ -247,13 +247,15 @@ namespace crimson
             bool filled = false;
             for (const FieldInfo& field : fields)
             {
-                const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>();
+                nlohmann::ordered_json* value = documents::FindKey(file, field.Key);
+                if (!value)
+                    continue;
 
-                if (facet && facet->FillIds)
+                ForEachJsonLeaf(*field.Type, *value, [&](const TypeInfo& leaf, nlohmann::ordered_json& json, std::string_view)
                 {
-                    if (nlohmann::ordered_json* value = documents::FindKey(file, field.Key))
-                        filled = facet->FillIds(*value) || filled;
-                }
+                    if (const ReferenceFacet* own = leaf.Facets.Find<ReferenceFacet>())
+                        filled = own->FillIds(json) || filled;
+                });
             }
 
             const bool written = documents::WalkReferences(file, fields, context, [&](nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view place)
@@ -374,15 +376,39 @@ namespace crimson
 
             for (const FieldInfo& field : fields)
             {
-                const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>();
-                if (!facet || !facet->WalkReferences)
+                nlohmann::ordered_json* value = FindKey(object, field.Key);
+                if (!value)
                     continue;
 
-                if (nlohmann::ordered_json* value = FindKey(object, field.Key))
-                    visited = facet->WalkReferences(*value, &context, visit) || visited;
+                ForEachJsonLeaf(*field.Type, *value, [&](const TypeInfo& leaf, nlohmann::ordered_json& json, std::string_view place)
+                {
+                    if (const AssetRefFacet* reference = leaf.Facets.Find<AssetRefFacet>())
+                        visited = visit(json, *reference->Asset, place) || visited;
+                    else if (const ReferenceFacet* own = leaf.Facets.Find<ReferenceFacet>())
+                        visited = own->WalkReferences(json, context, visit) || visited;
+                });
             }
 
             return visited;
+        }
+
+        void ForEachReference(std::span<const FieldInfo> fields, ConstAnyPtr target, const DocumentContext& context, const std::function<void(AssetID)>& visit)
+        {
+            for (const FieldInfo& field : fields)
+            {
+                ForEachLeaf(field.In(target), [&](ConstAnyPtr leaf, std::string_view)
+                {
+                    if (const AssetRefFacet* reference = leaf.Type()->Facets.Find<AssetRefFacet>())
+                    {
+                        if (const AssetID id = reference->Get(leaf))
+                            visit(id);
+                    }
+                    else if (const ReferenceFacet* own = leaf.Type()->Facets.Find<ReferenceFacet>())
+                    {
+                        own->ForEachReference(leaf, context, visit);
+                    }
+                });
+            }
         }
 
         nlohmann::ordered_json WriteFields(std::span<const FieldInfo> fields, ConstAnyPtr target, const DocumentContext& context)

@@ -664,15 +664,13 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     // What the Inspector shows for an import setting
     const std::vector<FieldInfo>& texture = TypeOf<TextureImporter>().Fields;
     CHECK(texture[0].Key == "srgb");
-    CHECK(texture[0].Label == "sRGB");
-    CHECK_FALSE(texture[0].Tooltip.empty());
+    CHECK(EditorHintsOf(texture[0]).Label == "sRGB");
+    CHECK_FALSE(EditorHintsOf(texture[0]).Tooltip.empty());
 
-    // Each field has what it needs to be read, written and drawn
+    // Each field's type has what it needs to be read, written and compared
     for (const FieldInfo& field : texture)
     {
-        CHECK(field.Read);
-        CHECK(field.Write);
-        CHECK(field.Draw);
-        CHECK(field.Equal);
+        CHECK(field.Type->Json);
+        CHECK(field.Type->Value);
     }
 }

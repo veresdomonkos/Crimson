@@ -477,15 +477,12 @@ TEST_CASE("A mesh of a model that is assigned by hand has its slots filled from 
     const MeshID mesh = project.Output<Mesh>("tri");
     REQUIRE(mesh);
 
-    const FieldInfo* spawn = FindSpawnField(project.Runtime.Types(), TypeOf<Mesh>());
-    REQUIRE(spawn);
+    const FieldInfo* field = TypeOf<MeshRendererComponent>().FindField("mesh");
+    REQUIRE(field);
 
-    Scene world;
-    const Entity thing = world.CreateEntity("Thing");
-    thing.Emplace(TypeOf<MeshRendererComponent>());
-
-    REQUIRE(AssignAsset(*spawn, thing, mesh, project.Assets));
-    CHECK(thing.Get<MeshRendererComponent>().MaterialAssets == std::vector{ project.Output<Material>("B"), project.Output<Material>("A") });
+    MeshRendererComponent renderer{ .MeshAsset = mesh };
+    ComponentHintsOf(*field).WhenAssigned(&renderer, project.Assets);
+    CHECK(renderer.MaterialAssets == std::vector{ project.Output<Material>("B"), project.Output<Material>("A") });
 }
 
 TEST_CASE("What a row hands out for an output of a model is what the scene uses and loads, and none is nothing", "[gltf]")

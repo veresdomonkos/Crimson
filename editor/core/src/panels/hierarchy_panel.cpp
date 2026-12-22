@@ -5,6 +5,7 @@
 #include <string>
 
 #include "crimson/editor/entity_commands.hpp"
+#include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
@@ -399,7 +400,7 @@ namespace crimson::editor
         std::vector<std::string_view> menus;
         for (const TypeInfo& type : Components(types))
         {
-            for (const ComponentPreset& preset : ComponentOf(type)->Presets)
+            for (const ComponentPreset& preset : ComponentHintsOf(type).Presets)
             {
                 if (std::ranges::find(menus, preset.Menu) == menus.end())
                     menus.push_back(preset.Menu);
@@ -410,7 +411,7 @@ namespace crimson::editor
         {
             for (const TypeInfo& type : Components(types))
             {
-                for (const ComponentPreset& preset : ComponentOf(type)->Presets)
+                for (const ComponentPreset& preset : ComponentHintsOf(type).Presets)
                 {
                     if (preset.Menu == menu)
                         options.push_back(CreateOption{ .Menu = std::string(menu), .Name = preset.Name, .Type = &type, .Preset = &preset });

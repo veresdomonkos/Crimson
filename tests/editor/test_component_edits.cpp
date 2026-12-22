@@ -1,0 +1,431 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <string_view>
+#include <vector>
+
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/assets/texture.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/types/type_builder.hpp>
+#include <crimson/types/type_registry.hpp>
+
+#include "crimson/editor/component_edits.hpp"
+
+#include "support/asset_loading.hpp"
+#include "support/scene_write_counter.hpp"
+#include "support/temp_folder.hpp"
+
+using namespace crimson;
+using namespace crimson::editor;
+using crimson::tests::LoadAll;
+using crimson::tests::TempFolder;
+
+namespace
+{
+    // What the hook of a field has run for
+    int HookRuns = 0;
+
+    struct Hooked
+    {
+        int32_t Count = 4;
+        float Amount = 2.5f;
+    };
+
+    // A mesh, and a list of materials that has no entries of its own
+    struct Holder
+    {
+        MeshID Mesh;
+        std::vector<MaterialID> Materials;
+    };
+}
+
+namespace crimson
+{
+    template <>
+    struct TypeDescription<Hooked>
+    {
+        static constexpr std::string_view kId = "test.hooked";
+        static constexpr std::string_view kName = "Hooked";
+
+        static void Describe(TypeBuilder<Hooked>& type)
+        {
+            type.Facet<ComponentBuilder<Hooked>>()
+                .Field("count", "Count", &Hooked::Count).WhenAssigned([](Hooked& hooked, const AssetManager&) { ++HookRuns; hooked.Amount = 9.0f; })
+                .Field("amount", "Amount", &Hooked::Amount);
+        }
+    };
+
+    template <>
+    struct TypeDescription<Holder>
+    {
+        static constexpr std::string_view kId = "test.holder";
+        static constexpr std::string_view kName = "Holder";
+
+        static void Describe(TypeBuilder<Holder>& type)
+        {
+            type.Facet<ComponentBuilder<Holder>>()
+                .Field("mesh", "Mesh", &Holder::Mesh)
+                .Field("materials", "Materials", &Holder::Materials);
+        }
+    };
+}
+
+namespace
+{
+    // Apart from the fixture, so the files are there before the asset manager looks
+    struct ProjectFiles
+    {
+        TempFolder Temp;
+
+        ProjectFiles()
+        {
+            Temp.Write("thing.obj", "v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n");
+            Temp.Write("thing.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+            Temp.Write("two.obj", "mtllib two.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nv 0 0 1\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 4\n");
+            Temp.Write("two.mtl", "newmtl stone\nnewmtl wood\n");
+        }
+    };
+
+    struct Fixture : ProjectFiles
+    {
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
+        TypeRegistry& Registry = Runtime.Types();
+        Scene World;
+        Entity Thing = World.CreateEntity("Thing");
+
+        Fixture() { LoadAll(Assets); }
+
+        const TypeInfo& Type(std::string_view id) const
+        {
+            const TypeInfo* type = Registry.Find(id);
+            REQUIRE(type);
+            return *type;
+        }
+
+        static const FieldInfo& Field(const TypeInfo& type, std::string_view key)
+        {
+            const FieldInfo* field = type.FindField(key);
+            REQUIRE(field);
+            return *field;
+        }
+
+        // What the editor does once it gave a field of the entity's component a value
+        void Finish(const FieldInfo& field)
+        {
+            Thing.Patch(*field.Owner, [&](MutAnyPtr component) { FinishAssign(field, component, Assets); });
+        }
+    };
+}
+
+TEST_CASE_METHOD(Fixture, "Assigning a field keeps the component consistent", "[component edits]")
+{
+    Thing.Emplace<LightComponent>(LightComponent{ .InnerConeDegrees = 50.0f, .OuterConeDegrees = 30.0f });
+
+    Finish(Field(Type("light"), "innerCone"));
+
+    CHECK(Thing.Get<LightComponent>().InnerConeDegrees == 30.0f);
+}
+
+TEST_CASE_METHOD(Fixture, "A field's hook runs when the editor assigns it, and not when it is only read", "[component edits]")
+{
+    HookRuns = 0;
+
+    const TypeInfo* hooked = Registry.Register<Hooked>();
+    REQUIRE(hooked);
+    Thing.Emplace(*hooked);
+
+    const auto read = [&](int32_t count)
+    {
+        Thing.Patch(*hooked, [&](MutAnyPtr component) { Field(*hooked, "count").Read(count, component, FieldReadContext{}); });
+    };
+
+    SECTION("Reading a file doesn't run it")
+    {
+        read(6);
+        CHECK(HookRuns == 0);
+    }
+
+    SECTION("Assigning does, and the hook sets other fields too")
+    {
+        read(9);
+        Finish(Field(*hooked, "count"));
+
+        CHECK(HookRuns == 1);
+        CHECK(Thing.Find(*hooked).As<Hooked>().Amount == 9.0f);
+    }
+
+    SECTION("A field with no hook is only constrained")
+    {
+        Finish(Field(*hooked, "amount"));
+        CHECK(HookRuns == 0);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A camera's far clip stays beyond its near clip", "[component edits]")
+{
+    const TypeInfo& camera = Type("camera");
+
+    // Not an entity's: the editor draws on a copy and runs the hooks on that
+    CameraComponent value{ .NearClip = 20.0f, .FarClip = 5.0f };
+    FinishAssign(Field(camera, "near"), &value, Assets);
+
+    CHECK(value.NearClip == 20.0f);
+    CHECK(value.FarClip > value.NearClip);
+}
+
+TEST_CASE_METHOD(Fixture, "Presets set up a component", "[component edits]")
+{
+    const auto preset = [](const TypeInfo& type, std::string_view name) -> const ComponentPreset&
+    {
+        const std::vector<ComponentPreset>& presets = ComponentHintsOf(type).Presets;
+        const auto found = std::ranges::find(presets, name, &ComponentPreset::Name);
+        REQUIRE(found != presets.end());
+        return *found;
+    };
+
+    SECTION("A light's type")
+    {
+        const TypeInfo& light = Type("light");
+        CHECK(preset(light, "Directional").Menu == "Light");
+
+        ApplyPreset(light, preset(light, "Directional"), Thing, Assets.Database());
+        CHECK(Thing.Get<LightComponent>().Type == LightType::Directional);
+    }
+
+    SECTION("A camera")
+    {
+        const TypeInfo& camera = Type("camera");
+        CHECK(preset(camera, "Camera").Menu == "Camera");
+
+        ApplyPreset(camera, preset(camera, "Camera"), Thing, Assets.Database());
+        CHECK(Thing.Get<CameraComponent>() == CameraComponent{});
+    }
+
+    SECTION("A built-in mesh, which is loaded with what the entity refers to")
+    {
+        const TypeInfo& renderer = Type("meshRenderer");
+        CHECK(preset(renderer, "Cube").Menu == "3D Object");
+
+        ApplyPreset(renderer, preset(renderer, "Cube"), Thing, Assets.Database());
+
+        const auto& component = Thing.Get<MeshRendererComponent>();
+        CHECK(component.MeshAsset == Assets.Database().Find<Mesh>("engine/meshes/SM_Cube.obj"));
+
+        LoadComponentAssets(Assets, Thing);
+        CHECK(Assets.Find(component.MeshAsset));
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A list with no entries of its own takes a drop on the first element it holds", "[component edits]")
+{
+    const TypeInfo* holder = Registry.Register<Holder>();
+    REQUIRE(holder);
+    Thing.Emplace(*holder);
+
+    const MaterialID material = Assets.Database().Find<Material>("thing.mat");
+    const FieldInfo& materials = Field(*holder, "materials");
+
+    CHECK(AssignAsset(Field(*holder, "mesh"), Thing, Assets.Database().Find<Mesh>("thing.obj"), Assets));
+    CHECK(Thing.Find(*holder).As<Holder>().Mesh);
+
+    // Empty, it has nowhere to put it
+    CHECK_FALSE(AssignAsset(materials, Thing, material, Assets));
+    CHECK(Thing.Find(*holder).As<Holder>().Materials.empty());
+
+    Thing.Patch(*holder, [](MutAnyPtr component) { component.As<Holder>().Materials.resize(2); });
+    CHECK(AssignAsset(materials, Thing, material, Assets));
+    CHECK(Thing.Find(*holder).As<Holder>().Materials == std::vector<MaterialID>{ material, {} });
+
+    // An asset of another type is refused
+    CHECK_FALSE(AssignAsset(materials, Thing, Assets.Database().Find<Mesh>("thing.obj"), Assets));
+}
+
+TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[component edits]")
+{
+    const TypeInfo& renderer = Type("meshRenderer");
+
+    const FieldInfo* spawnField = FindSpawnField(Registry, TypeOf<Mesh>());
+    REQUIRE(spawnField);
+    const FieldInfo& spawn = *spawnField;
+    CHECK(spawn.Owner == &renderer);
+    CHECK(spawn.Key == "mesh");
+    CHECK_FALSE(FindSpawnField(Registry, TypeOf<Material>()));
+    CHECK_FALSE(FindSpawnField(Registry, TypeOf<Texture>()));
+
+    SECTION("An entity takes what it has a field for")
+    {
+        CHECK_FALSE(FindDropField(Registry, Thing, TypeOf<Material>()));
+
+        Thing.Emplace(renderer);
+
+        const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
+        REQUIRE(drop);
+        CHECK(drop->Owner == &renderer);
+        CHECK(drop->Key == "materials");
+
+        // The type alone answers it too
+        CHECK(FindDropField(renderer, TypeOf<Material>()) == drop);
+        CHECK_FALSE(FindDropField(Type("light"), TypeOf<Material>()));
+
+        // The mesh makes entities, it isn't set on one
+        CHECK_FALSE(FindDropField(Registry, Thing, TypeOf<Mesh>()));
+    }
+
+    SECTION("Assigning a mesh sets the materials its import made, and pads the list to the slots")
+    {
+        Thing.Emplace(renderer);
+        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
+
+        const auto& component = Thing.Get<MeshRendererComponent>();
+        const MeshID twoMesh = Assets.Database().Find<Mesh>("two.obj");
+        const MaterialID stone = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "stone"));
+        const MaterialID wood = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "wood"));
+        REQUIRE(stone);
+        REQUIRE(wood);
+        CHECK(component.MeshAsset == Assets.Database().Find<Mesh>("two.obj"));
+        CHECK(component.MaterialAssets == std::vector{ stone, wood });
+
+        // Dropping a material sets the first
+        const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
+        const MaterialID material = Assets.Database().Find<Material>("thing.mat");
+        REQUIRE(drop);
+        REQUIRE(AssignAsset(*drop, Thing, material, Assets));
+
+        REQUIRE(component.MaterialAssets.size() == 2);
+        CHECK(component.MaterialAssets[0] == material);
+        CHECK(component.MaterialAssets[1] == wood);
+
+        // Assigning the mesh again replaces what was picked
+        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
+        CHECK(component.MaterialAssets == std::vector{ stone, wood });
+    }
+
+    SECTION("What is assigned is loaded, with what it refers to")
+    {
+        ProjectRuntime freshRuntime(GetEngineResources(), Temp.Path());
+        AssetManager& fresh = freshRuntime.Assets();
+        const MeshID mesh = fresh.Database().Find<Mesh>("two.obj");
+        const MaterialID stone = fresh.Database().As<Material>(fresh.Database().Output(mesh, "stone"));
+        REQUIRE(stone);
+
+        World.Clear();
+        const Entity entity = World.CreateEntity("Loaded");
+        entity.Emplace(renderer);
+
+        CHECK(AssignAsset(spawn, entity, mesh, fresh));
+        CHECK(fresh.Find(mesh));
+        CHECK(fresh.Find(stone));
+        CHECK(fresh.Find(fresh.Get(stone).Shader));
+    }
+
+    SECTION("A material that was extracted and then deleted leaves its slot empty")
+    {
+        const MeshID twoMesh = Assets.Database().Find<Mesh>("two.obj");
+        const MaterialID stone = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "stone"));
+        const MaterialID wood = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "wood"));
+        const AssetID extracted = Assets.Extract(stone, "stone.mat");
+        REQUIRE(extracted);
+        REQUIRE(Assets.Delete(extracted));
+
+        Thing.Emplace(renderer);
+        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
+
+        CHECK(Thing.Get<MeshRendererComponent>().MaterialAssets == std::vector{ MaterialID{}, wood });
+    }
+
+    SECTION("A mesh without materials of its own sizes the list to its slot and leaves it empty")
+    {
+        Thing.Emplace(renderer);
+        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("thing.obj"), Assets));
+
+        CHECK(Thing.Get<MeshRendererComponent>().MaterialAssets == std::vector<MaterialID>(1));
+    }
+
+    SECTION("A row of the import settings that is none leaves its slot empty")
+    {
+        const MeshID two = Assets.Database().Find<Mesh>("two.obj");
+        REQUIRE(Assets.PatchSettings<ObjImporter>(two, [](ObjImporter& settings) { settings.Materials.Assets["stone"] = {}; }));
+
+        Thing.Emplace(renderer);
+        REQUIRE(AssignAsset(spawn, Thing, two, Assets));
+
+        CHECK(Thing.Get<MeshRendererComponent>().MaterialAssets == std::vector{ MaterialID{}, Assets.Database().As<Material>(AssetID::FromName(two, "wood")) });
+    }
+
+    SECTION("Changing a row leaves the renderers that were assigned before as they are")
+    {
+        const MeshID two = Assets.Database().Find<Mesh>("two.obj");
+        const MaterialID own = Assets.Database().Find<Material>("thing.mat");
+        const MaterialID stone = Assets.Database().As<Material>(AssetID::FromName(two, "stone"));
+
+        Thing.Emplace(renderer);
+        REQUIRE(AssignAsset(spawn, Thing, two, Assets));
+
+        REQUIRE(Assets.PatchSettings<ObjImporter>(two, [&](ObjImporter& settings) { settings.Materials.Assets["stone"] = own; }));
+
+        const Entity after = World.CreateEntity("After");
+        after.Emplace(renderer);
+        REQUIRE(AssignAsset(spawn, after, two, Assets));
+
+        CHECK(Thing.Get<MeshRendererComponent>().MaterialAssets.at(0) == stone);
+        CHECK(after.Get<MeshRendererComponent>().MaterialAssets.at(0) == own);
+    }
+
+    SECTION("Clearing the mesh leaves the materials as they were")
+    {
+        Thing.Emplace(renderer);
+        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
+        const std::vector<MaterialID> before = Thing.Get<MeshRendererComponent>().MaterialAssets;
+
+        Thing.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MeshAsset = {}; });
+        Finish(spawn);
+
+        CHECK(Thing.Get<MeshRendererComponent>().MaterialAssets == before);
+    }
+
+    SECTION("A drop is one write, and what the field already holds or a refused drop is none")
+    {
+        Thing.Emplace(renderer);
+        const MeshID two = Assets.Database().Find<Mesh>("two.obj");
+
+        {
+            const crimson::tests::SceneWriteCounter counter(World);
+
+            // The mesh, the materials its import made and the hooks that set them are one patch
+            REQUIRE(AssignAsset(spawn, Thing, two, Assets));
+            CHECK(counter.Writes(renderer) == 1);
+
+            // The same mesh again sets what it already holds
+            CHECK_FALSE(AssignAsset(spawn, Thing, two, Assets));
+            CHECK(counter.Writes(renderer) == 1);
+        }
+
+        // A list that has no slots refuses a material
+        Thing.Patch<MeshRendererComponent>([](MeshRendererComponent& component) { component.MeshAsset = {}; component.MaterialAssets.clear(); });
+        const crimson::tests::SceneWriteCounter counter(World);
+
+        const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
+        REQUIRE(drop);
+        CHECK_FALSE(AssignAsset(*drop, Thing, Assets.Database().Find<Material>("thing.mat"), Assets));
+        CHECK(counter.Writes() == 0);
+    }
+
+    SECTION("A list without slots has nowhere to put it")
+    {
+        Thing.Emplace(renderer);
+
+        const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
+        REQUIRE(drop);
+        CHECK_FALSE(AssignAsset(*drop, Thing, Assets.Database().Find<Material>("thing.mat"), Assets));
+
+        CHECK(Thing.Get<MeshRendererComponent>().MaterialAssets.empty());
+    }
+}

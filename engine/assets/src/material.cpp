@@ -2,7 +2,6 @@
 
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/types/field_builder.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_builder.hpp"
 
@@ -14,7 +13,7 @@ namespace crimson
     constexpr std::string_view kDefaultMaterialPath = "engine/materials/M_Default.mat";
     constexpr std::string_view kMissingMaterialPath = "engine/materials/internal/M_Missing.mat";
 
-    bool FieldTraits<MaterialPropertyValue>::Read(const nlohmann::ordered_json& j, MaterialPropertyValue& value, const FieldReadContext& context)
+    bool TypeDescription<MaterialPropertyValue>::Read(const nlohmann::ordered_json& j, MaterialPropertyValue& value, const FieldReadContext& context)
     {
         const std::string name(context.Place);
 
@@ -50,7 +49,7 @@ namespace crimson
         return false;
     }
 
-    std::optional<nlohmann::ordered_json> FieldTraits<MaterialPropertyValue>::Write(const MaterialPropertyValue& value, ConstAnyPtr)
+    std::optional<nlohmann::ordered_json> TypeDescription<MaterialPropertyValue>::Write(const MaterialPropertyValue& value, ConstAnyPtr)
     {
         if (value.Numbers.size() == 1)
             return ShortNumber(value.Numbers[0]);
@@ -77,13 +76,9 @@ namespace crimson
             .Icon("palette")
             .Color({ 0.66f, 0.42f, 0.52f })
             // Emptied, a material has no shader to draw with
-            .Field("shader", "Shader", &Material::Shader, { .Resettable = false })
-            .In(&Material::Settings, [](FieldBuilder<Material, MaterialSettings>& settings)
-            {
-                settings
-                    .Field("renderMode", "Render Mode", &MaterialSettings::RenderMode)
-                    .Field("cull", "Cull", &MaterialSettings::Cull);
-            })
+            .Field("shader", "Shader", &Material::Shader).NotResettable()
+            .Field("renderMode", "Render Mode", [](const Material& material) -> const auto& { return material.Settings.RenderMode; })
+            .Field("cull", "Cull", [](const Material& material) -> const auto& { return material.Settings.Cull; })
             .Field("properties", "Properties", &Material::Properties)
             .Field("textures", "Textures", &Material::Textures)
             .Check(CheckMaterial)

@@ -77,7 +77,7 @@ namespace crimson
             const TypeRegistry& types = assets.Types();
             const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(staging);
 
-            FieldTraits<SceneEntities>::RetargetEntities(staging, types, [&](EntityID id)
+            TypeDescription<SceneEntities>::RetargetEntities(staging, types, [&](EntityID id)
             {
                 if (const auto found = renamed.find(id); found != renamed.end())
                     return found->second;
@@ -86,7 +86,7 @@ namespace crimson
             });
 
             // The scenes of instances have to be there to look into them, and to copy what is in them
-            FieldTraits<SceneEntities>::ForEachReference(staging, assets.Context(), [&assets](AssetID id) { assets.Load(id); });
+            TypeDescription<SceneEntities>::ForEachReference(staging, assets.Context(), [&assets](AssetID id) { assets.Load(id); });
 
             if (owner)
             {
@@ -197,7 +197,7 @@ namespace crimson
             nlohmann::ordered_json file;
             file["crimson"] = "entities";
             const DocumentContext context = assets.Context();
-            file["entities"] = FieldTraits<SceneEntities>::Write(staging, &context).value_or(nlohmann::ordered_json::array());
+            file["entities"] = TypeDescription<SceneEntities>::Write(staging, &context).value_or(nlohmann::ordered_json::array());
 
             return documents::Dump(file);
         }
@@ -217,7 +217,7 @@ namespace crimson
                     throw std::runtime_error("it has no entities");
 
                 const DocumentContext context = assets.Context();
-                FieldTraits<SceneEntities>::Read(*entities, staging, FieldReadContext{ &context, "the clipboard", "entities" });
+                TypeDescription<SceneEntities>::Read(*entities, staging, FieldReadContext{ &context, "the clipboard", "entities" });
             }
             catch (const std::exception& error)
             {
@@ -294,11 +294,7 @@ namespace crimson
                     facet.Constrain(component);
 
                 // An entity that this scene doesn't have means nothing in it
-                for (const FieldInfo& field : type->Fields)
-                {
-                    if (const EntityFieldFacet* retarget = field.Facets.Find<EntityFieldFacet>(); retarget && retarget->RetargetEntities)
-                        retarget->RetargetEntities(component, assets.Types(), [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
-                }
+                RetargetEntities(type->Fields, component, assets.Types(), [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
             });
 
             if (!read)

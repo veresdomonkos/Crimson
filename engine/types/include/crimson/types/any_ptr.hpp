@@ -3,10 +3,9 @@
 #include <string_view>
 #include <type_traits>
 
-// The headers of the type system are a chain: any_ptr, any_value, facet_table, field_info, type_info, field_traits,
-// field_builder, type_builder. Each includes the one before it at the top and the one after it at the bottom, so that
-// including any of them gives all, which is what TypeOf needs: it is defined with the type's TypeInfo, and a pointer
-// made from a typed one calls it.
+// The headers of the type system are a chain: any_ptr, any_value, type_info, value_types, type_builder. Each includes the
+// one before it at the top and the one after it at the bottom, so that including any of them gives all, which is what
+// TypeOf needs: it is defined with the type's TypeInfo, and a pointer made from a typed one calls it.
 
 namespace crimson
 {
@@ -23,6 +22,16 @@ namespace crimson
     //       // Optional: its icon, color and fields, and what else it is (through the builder's Facet)
     //       static void Describe(TypeBuilder<Note>& type);
     //   };
+    //
+    // A type that can be a field's value reads and writes JSON of its own besides, and the value types of value_types.hpp
+    // are described this way:
+    //
+    //       // Into the value, which is made with its default. Throws on a wrong JSON type, which fails the file, and returns
+    //       // false for one to leave out, like an unknown enum key.
+    //       static bool Read(const nlohmann::ordered_json& json, Note& value, const FieldReadContext& context);
+    //
+    //       // Nothing for a value that is left out of a file. The document is what the kind of file needs, as in FieldReadContext.
+    //       static std::optional<nlohmann::ordered_json> Write(const Note& value, ConstAnyPtr document);
     //
     // A type with no specialization isn't described, and has no TypeInfo.
     template <typename T>
@@ -50,10 +59,9 @@ namespace crimson
 
         // The same, and then ends the program, for a pointer used as a type it isn't, which is a bug in whoever has it
         [[noreturn]] void AbortTypeMismatch(const TypeInfo* have, const TypeInfo& expected);
-
-        struct ErasedAccess;
     }
 
+    struct ErasedAccess;
     class MutAnyPtr;
 
     // A pointer to an object that says its type, to read it where the type isn't known. It is access only: use it within the
@@ -91,7 +99,7 @@ namespace crimson
         bool operator==(const ConstAnyPtr&) const = default;
     private:
         friend class MutAnyPtr;
-        friend struct detail::ErasedAccess;
+        friend struct ErasedAccess;
 
         ConstAnyPtr(const TypeInfo* type, const void* object) : m_type(type), m_object(object) {}
 
@@ -132,7 +140,7 @@ namespace crimson
 
         bool operator==(const MutAnyPtr&) const = default;
     private:
-        friend struct detail::ErasedAccess;
+        friend struct ErasedAccess;
 
         MutAnyPtr(const TypeInfo* type, void* object) : m_type(type), m_object(object) {}
 
@@ -140,40 +148,41 @@ namespace crimson
         void* m_object = nullptr;
     };
 
-    namespace detail
+    // The only way to the raw object, for what registration generates (where a field is, a facet and a hook) and runtime
+    // types, whose identity is a TypeInfo of their own rather than their C++ type's. Data checks the type first, and gives
+    // null and logs for another one.
+    struct ErasedAccess
     {
-        // The only way to the raw object, for what registration generates (the closures of a field, a facet and a hook) and
-        // runtime types, whose identity is a TypeInfo of their own rather than their C++ type's. Data checks the type first,
-        // and gives null and logs for another one.
-        struct ErasedAccess
+        static ConstAnyPtr Make(const TypeInfo& type, const void* object) { return object ? ConstAnyPtr(&type, object) : ConstAnyPtr(); }
+        static MutAnyPtr Make(const TypeInfo& type, void* object) { return object ? MutAnyPtr(&type, object) : MutAnyPtr(); }
+
+        static const void* Data(ConstAnyPtr pointer, const TypeInfo& expected)
         {
-            static ConstAnyPtr Make(const TypeInfo& type, const void* object) { return object ? ConstAnyPtr(&type, object) : ConstAnyPtr(); }
-            static MutAnyPtr Make(const TypeInfo& type, void* object) { return object ? MutAnyPtr(&type, object) : MutAnyPtr(); }
+            if (pointer.m_object && pointer.m_type == &expected)
+                return pointer.m_object;
 
-            static const void* Data(ConstAnyPtr pointer, const TypeInfo& expected)
-            {
-                if (pointer.m_object && pointer.m_type == &expected)
-                    return pointer.m_object;
+            detail::LogTypeMismatch(pointer.m_type, expected);
+            return nullptr;
+        }
 
-                LogTypeMismatch(pointer.m_type, expected);
-                return nullptr;
-            }
+        static void* Data(MutAnyPtr pointer, const TypeInfo& expected)
+        {
+            if (pointer.m_object && pointer.m_type == &expected)
+                return pointer.m_object;
 
-            static void* Data(MutAnyPtr pointer, const TypeInfo& expected)
-            {
-                if (pointer.m_object && pointer.m_type == &expected)
-                    return pointer.m_object;
+            detail::LogTypeMismatch(pointer.m_type, expected);
+            return nullptr;
+        }
 
-                LogTypeMismatch(pointer.m_type, expected);
-                return nullptr;
-            }
+        // The same object to change. Only for a part of an object that the caller has a mutable pointer to, which what
+        // finds the part gives as const.
+        static MutAnyPtr Writable(ConstAnyPtr part) { return Make(*part.m_type, const_cast<void*>(part.m_object)); }
 
-            // A value of a runtime type, whose identity is its own TypeInfo and not the one of its C++ type, which AnyValue::Of
-            // would stamp. Defined in any_value.hpp.
-            template <typename T>
-            static AnyValue MakeValue(const TypeInfo& type, T&& value);
-        };
-    }
+        // A value of a runtime type, whose identity is its own TypeInfo and not the one of its C++ type, which AnyValue::Of
+        // would stamp. Defined in any_value.hpp.
+        template <typename T>
+        static AnyValue MakeValue(const TypeInfo& type, T&& value);
+    };
 }
 
 #include "crimson/types/any_value.hpp"

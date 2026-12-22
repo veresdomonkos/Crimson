@@ -15,15 +15,9 @@ namespace crimson
 
         // One entry per slot of the renderer's mesh, named after the slot, whose empty entry draws the default material.
         // Without a mesh, one per entry it holds.
-        std::vector<ListEntry<MaterialID>> MaterialSlots(const MeshRendererComponent& renderer, ConstAnyPtr context)
+        std::vector<ListEntry> MaterialSlots(const MeshRendererComponent& renderer, const AssetManager& assets)
         {
-            std::vector<ListEntry<MaterialID>> entries;
-
-            const AssetManager* manager = context.TryAs<AssetManager>();
-            if (!manager)
-                return entries;
-
-            const AssetManager& assets = *manager;
+            std::vector<ListEntry> entries;
 
             if (const Mesh* mesh = assets.Find(renderer.MeshAsset))
             {
@@ -127,9 +121,9 @@ namespace crimson
             .Field("type", "Type", &LightComponent::Type)
             .Field("color", "Color", &LightComponent::Color)
             .Field("intensity", "Intensity", &LightComponent::Intensity, { .Range = std::pair(0.0f, 1000.0f) })
-            .Field("range", "Range", &LightComponent::Range, { .Range = std::pair(0.01f, 10000.0f), .Speed = 0.05f }, { .VisibleIf = hasRange })
-            .Field("outerCone", "Outer Cone", &LightComponent::OuterConeDegrees, { .Range = std::pair(1.0f, 89.0f), .Speed = 0.25f }, { .VisibleIf = isSpot })
-            .Field("innerCone", "Inner Cone", &LightComponent::InnerConeDegrees, { .Range = std::pair(0.0f, 89.0f), .Speed = 0.25f }, { .VisibleIf = isSpot })
+            .Field("range", "Range", &LightComponent::Range, { .Range = std::pair(0.01f, 10000.0f), .Speed = 0.05f }).VisibleIf(hasRange)
+            .Field("outerCone", "Outer Cone", &LightComponent::OuterConeDegrees, { .Range = std::pair(1.0f, 89.0f), .Speed = 0.25f }).VisibleIf(isSpot)
+            .Field("innerCone", "Inner Cone", &LightComponent::InnerConeDegrees, { .Range = std::pair(0.0f, 89.0f), .Speed = 0.25f }).VisibleIf(isSpot)
             .Field("castsShadow", "Casts Shadow", &LightComponent::CastsShadow)
             .Constrain([](LightComponent& light) { light.InnerConeDegrees = std::min(light.InnerConeDegrees, light.OuterConeDegrees); })
             .Preset("Light", "Directional", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Directional; })
@@ -145,8 +139,8 @@ namespace crimson
         type.Facet<ComponentBuilder<CameraComponent>>()
             .Icon("video")
             .Field("projection", "Projection", &CameraComponent::Projection)
-            .Field("fov", "Field of View", &CameraComponent::FieldOfViewDegrees, { .Range = std::pair(1.0f, 179.0f), .Speed = 0.25f }, { .VisibleIf = isPerspective })
-            .Field("orthographicSize", "Size", &CameraComponent::OrthographicSize, { .Range = std::pair(0.001f, 100000.0f), .Speed = 0.05f }, { .VisibleIf = isOrthographic })
+            .Field("fov", "Field of View", &CameraComponent::FieldOfViewDegrees, { .Range = std::pair(1.0f, 179.0f), .Speed = 0.25f }).VisibleIf(isPerspective)
+            .Field("orthographicSize", "Size", &CameraComponent::OrthographicSize, { .Range = std::pair(0.001f, 100000.0f), .Speed = 0.05f }).VisibleIf(isOrthographic)
             .Field("near", "Near Clip", &CameraComponent::NearClip, { .Range = std::pair(0.001f, 10000.0f), .Speed = 0.01f })
             .Field("far", "Far Clip", &CameraComponent::FarClip, { .Range = std::pair(0.01f, 100000.0f), .Speed = 1.0f })
             .Constrain([](CameraComponent& camera) { camera.FarClip = std::max(camera.FarClip, camera.NearClip + kMinClipGap); })
@@ -157,10 +151,9 @@ namespace crimson
     {
         auto meshRenderer = type.Facet<ComponentBuilder<MeshRendererComponent>>();
         meshRenderer.Icon("box")
-            .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset, { .SpawnsFrom = true })
-            .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets, { .Element = { .DropTarget = true }, .Entries = MaterialSlots })
-            .Field("castsShadows", "Casts Shadows", &MeshRendererComponent::CastsShadows)
-            .WhenAssigned(&MeshRendererComponent::MeshAsset, MeshDefaults);
+            .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset).SpawnsFrom().WhenAssigned(MeshDefaults)
+            .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets).DropTarget().Entries(MaterialSlots)
+            .Field("castsShadows", "Casts Shadows", &MeshRendererComponent::CastsShadows);
 
         for (const BuiltInMesh& mesh : kBuiltInMeshes)
         {

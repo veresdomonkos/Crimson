@@ -2,13 +2,13 @@
 #include <utility>
 #include <vector>
 
-#include "crimson/types/any_value.hpp"
+#include <entt/core/any.hpp>
 
 namespace crimson
 {
-    // What a library adds to what another one describes: a type's components, assets and importers, a field's references and
-    // its widgets, each a struct of its own that is found by its type. Everything a facet has is the library's that made it,
-    // so the type system knows none of them.
+    // What a library adds to what another one describes: a type's components, assets and importers, a list's elements, the
+    // editor's hints of a field, each a struct of its own that is found by its type. Everything a facet has is the library's
+    // that made it, so the type system knows none of them.
     class FacetTable
     {
     public:
@@ -16,10 +16,10 @@ namespace crimson
         template <typename F>
         [[nodiscard]] const F* Find() const
         {
-            for (const auto& [type, facet] : m_facets)
+            for (const entt::any& facet : m_facets)
             {
-                if (type == &TypeOf<F>())
-                    return facet.template TryAs<F>();
+                if (const F* found = entt::any_cast<F>(&facet))
+                    return found;
             }
 
             return nullptr;
@@ -29,20 +29,15 @@ namespace crimson
         template <typename F>
         F& Add()
         {
-            for (auto& [type, facet] : m_facets)
+            for (entt::any& facet : m_facets)
             {
-                if (type == &TypeOf<F>())
-                    return *facet.template TryAs<F>();
+                if (F* found = entt::any_cast<F>(&facet))
+                    return *found;
             }
 
-            m_facets.emplace_back(&TypeOf<F>(), AnyValue::Of(F{}));
-            return *m_facets.back().second.template TryAs<F>();
+            return *entt::any_cast<F>(&m_facets.emplace_back(std::in_place_type<F>));
         }
-
-        [[nodiscard]] bool empty() const { return m_facets.empty(); }
     private:
-        std::vector<std::pair<const TypeInfo*, AnyValue>> m_facets;
+        std::vector<entt::any> m_facets;
     };
 }
-
-#include "crimson/types/field_info.hpp"

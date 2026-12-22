@@ -20,10 +20,11 @@ namespace crimson
     class Entity;
     class SceneObserver;
 
-    // A component that is written through the public API, which is every one that is described. What the scene keeps for
-    // itself isn't: the id (written when the entity is made), the hierarchy and the links of instances.
+    // A component that is written through the public API, which is every described type but the value types that fields are
+    // of. What the scene keeps for itself isn't: the id (written when the entity is made), the hierarchy and the links of
+    // instances.
     template <typename T>
-    concept AuthoredComponent = Described<T>;
+    concept AuthoredComponent = Described<T> && !FieldValue<T>;
 
     // The entities of a scene: their components and the hierarchy they are in. It is what a scene file's entities read into
     // and are written from, and has nothing else, so entities can be made and compared without a whole Scene. It can't be

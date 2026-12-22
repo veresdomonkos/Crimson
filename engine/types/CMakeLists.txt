@@ -3,19 +3,18 @@
 set(TYPES_HEADERS
     include/crimson/types/any_ptr.hpp
     include/crimson/types/any_value.hpp
+    include/crimson/types/editor_hints.hpp
     include/crimson/types/facet_table.hpp
-    include/crimson/types/field_builder.hpp
-    include/crimson/types/field_info.hpp
-    include/crimson/types/field_traits.hpp
     include/crimson/types/type_builder.hpp
     include/crimson/types/type_info.hpp
     include/crimson/types/type_registry.hpp
+    include/crimson/types/value_types.hpp
 )
 
 set(TYPES_SOURCES
-    src/field_traits.cpp
     src/type_info.cpp
     src/type_registry.cpp
+    src/value_types.cpp
 )
 
 add_library(crimson_types STATIC ${TYPES_HEADERS} ${TYPES_SOURCES})
