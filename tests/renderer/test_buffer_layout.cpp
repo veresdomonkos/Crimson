@@ -52,6 +52,8 @@ TEST_CASE("The type of a C++ value", "[buffer layout]")
     STATIC_REQUIRE(shader_data::TypeOf<glm::mat2x3>() == ShaderDataType::Float3x2);
     STATIC_REQUIRE(shader_data::TypeOf<glm::imat2x2>() == ShaderDataType::Int2x2);
     STATIC_REQUIRE(shader_data::TypeOf<glm::umat3x2>() == ShaderDataType::UInt2x3);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::ivec4>() == ShaderDataType::Int4);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::uvec2>() == ShaderDataType::UInt2);
 
     STATIC_REQUIRE(!shader_data::TypeOf<double>().has_value());
     STATIC_REQUIRE(!shader_data::TypeOf<glm::dvec3>().has_value());
