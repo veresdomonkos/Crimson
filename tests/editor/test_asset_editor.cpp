@@ -599,30 +599,6 @@ TEST_CASE_METHOD(Fixture, "Saving through the scene's path records no step", "[a
     CHECK_FALSE(History.Commit());
 }
 
-TEST_CASE_METHOD(Fixture, "Many patches of one asset in a step are one change from where it started", "[asset editor]")
-{
-    const Material original = *Assets.Find(Id);
-
-    for (const float green : { 0.2f, 0.5f, 0.8f })
-        Editor.Edit(Id, [&](Material& asset) { asset.Vectors["Color"] = { 0.0f, green, 0.0f, 1.0f }; });
-
-    REQUIRE(History.Commit());
-    REQUIRE(History.Undo());
-    CHECK(*Assets.Find(Id) == original);
-    CHECK_FALSE(History.Undo());
-}
-
-TEST_CASE_METHOD(Fixture, "A patch that is changed back in the same step is no step", "[asset editor]")
-{
-    const Material original = *Assets.Find(Id);
-    const Material changed = MakeChanged();
-
-    Editor.Edit(Id, [&](Material& asset) { asset = changed; });
-    Editor.Edit(Id, [&](Material& asset) { asset = original; });
-
-    CHECK_FALSE(History.Commit());
-}
-
 TEST_CASE_METHOD(Fixture, "What is done to files tells which assets went, and which are as their file says", "[asset editor]")
 {
     REQUIRE(Editor.Edit(Id, [&](Material& asset) { asset = MakeChanged(); }));

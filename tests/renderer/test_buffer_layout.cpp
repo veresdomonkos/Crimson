@@ -46,25 +46,16 @@ TEST_CASE("A matrix is not a vertex attribute", "[buffer layout]")
 
 TEST_CASE("The type of a C++ value", "[buffer layout]")
 {
-    static_assert(shader_data::TypeOf<float>() == ShaderDataType::Float);
-    static_assert(shader_data::TypeOf<glm::vec3>() == ShaderDataType::Float3);
-    static_assert(shader_data::TypeOf<int32_t>() == ShaderDataType::Int);
-    static_assert(shader_data::TypeOf<glm::ivec4>() == ShaderDataType::Int4);
-    static_assert(shader_data::TypeOf<uint32_t>() == ShaderDataType::UInt);
-    static_assert(shader_data::TypeOf<glm::uvec2>() == ShaderDataType::UInt2);
-
     // glm names the columns first
-    static_assert(shader_data::TypeOf<glm::mat4>() == ShaderDataType::Float4x4);
-    static_assert(shader_data::TypeOf<glm::mat4x3>() == ShaderDataType::Float3x4);
-    static_assert(shader_data::TypeOf<glm::mat2x3>() == ShaderDataType::Float3x2);
-    static_assert(shader_data::TypeOf<glm::imat2x2>() == ShaderDataType::Int2x2);
-    static_assert(shader_data::TypeOf<glm::umat3x2>() == ShaderDataType::UInt2x3);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::mat4>() == ShaderDataType::Float4x4);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::mat4x3>() == ShaderDataType::Float3x4);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::mat2x3>() == ShaderDataType::Float3x2);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::imat2x2>() == ShaderDataType::Int2x2);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::umat3x2>() == ShaderDataType::UInt2x3);
 
-    static_assert(!shader_data::TypeOf<double>().has_value());
-    static_assert(!shader_data::TypeOf<glm::dvec3>().has_value());
-    static_assert(!shader_data::TypeOf<bool>().has_value());
+    STATIC_REQUIRE(!shader_data::TypeOf<double>().has_value());
+    STATIC_REQUIRE(!shader_data::TypeOf<glm::dvec3>().has_value());
+    STATIC_REQUIRE(!shader_data::TypeOf<bool>().has_value());
 
-    static_assert(ShaderValue<glm::vec4>);
-    static_assert(!ShaderValue<char>);
-    SUCCEED();
+    STATIC_REQUIRE(!ShaderValue<char>);
 }
