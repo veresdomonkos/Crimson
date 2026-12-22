@@ -702,38 +702,6 @@ TEST_CASE_METHOD(Fixture, "A native type is the same TypeInfo as its C++ type's"
     CHECK(health != &TypeOf<LightComponent>());
 }
 
-TEST_CASE_METHOD(Fixture, "A material list has one entry per slot of the mesh", "[components]")
-{
-    const TypeInfo& renderer = Type("meshRenderer");
-    const auto& entries = ComponentHintsOf(Field(renderer, "materials")).Entries;
-    const AssetID fallback = engine_materials::Default(Assets.Database());
-
-    MeshRendererComponent component;
-
-    SECTION("Without a mesh, one per held entry")
-    {
-        component.MaterialAssets.resize(2);
-        const std::vector<ListEntry> rows = entries(ConstAnyPtr(&component), Assets);
-
-        REQUIRE(rows.size() == 2);
-        CHECK(rows[0].Label == "Material 0");
-        CHECK(rows[1].Label == "Material 1");
-        CHECK(rows[1].Empty == fallback);
-    }
-
-    SECTION("With one, named after its slots")
-    {
-        component.MeshAsset = Assets.Database().Find<Mesh>("two.obj");
-        const std::vector<ListEntry> rows = entries(ConstAnyPtr(&component), Assets);
-
-        REQUIRE(rows.size() == 2);
-        CHECK(rows[0].Label == "stone");
-        CHECK(rows[1].Label == "wood");
-        CHECK(rows[0].Empty == fallback);
-        CHECK(rows[1].Empty == fallback);
-    }
-}
-
 TEST_CASE_METHOD(Fixture, "A component is written as it is", "[components]")
 {
     const TypeInfo& renderer = Type("meshRenderer");

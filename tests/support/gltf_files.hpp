@@ -121,6 +121,22 @@ namespace crimson::tests::gltf
         return index;
     }
 
+    // Gives the model's first mesh the materials, one primitive for each of the indices into them, and -1 for none
+    inline void UseMaterials(Model& model, std::initializer_list<int> materialOfPrimitive)
+    {
+        const nlohmann::json primitive = model.Json["meshes"][0]["primitives"][0];
+        model.Json["meshes"][0]["primitives"] = nlohmann::json::array();
+
+        for (const int material : materialOfPrimitive)
+        {
+            nlohmann::json entry = primitive;
+            if (material >= 0)
+                entry["material"] = material;
+
+            model.Json["meshes"][0]["primitives"].push_back(entry);
+        }
+    }
+
     // The file of a .glb: the JSON, then the binary data, each padded to 4 bytes
     inline std::string Glb(const Model& model)
     {

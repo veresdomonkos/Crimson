@@ -89,7 +89,7 @@ TEST_CASE("The editor has a plugin for each type that needs custom code, and non
 
     const TypePlugins plugins = MakeTypePlugins();
 
-    for (const TypeInfo* type : { &TypeOf<Material>(), &TypeOf<Texture>(), &TypeOf<Mesh>(), &TypeOf<Shader>(), &TypeOf<SceneAsset>() })
+    for (const TypeInfo* type : { &TypeOf<Material>(), &TypeOf<Texture>(), &TypeOf<Mesh>(), &TypeOf<Shader>(), &TypeOf<SceneAsset>(), &TypeOf<MeshRendererComponent>() })
         CHECK(plugins.For(*type));
 
     CHECK_FALSE(plugins.For(TypeOf<Plain>()));

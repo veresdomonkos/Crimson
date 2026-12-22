@@ -17,6 +17,7 @@ namespace crimson::editor
         plugins.push_back(MakeMeshPlugin());
         plugins.push_back(MakeShaderPlugin());
         plugins.push_back(MakeScenePlugin());
+        plugins.push_back(MakeMeshRendererPlugin());
 
         return TypePlugins(std::move(plugins));
     }

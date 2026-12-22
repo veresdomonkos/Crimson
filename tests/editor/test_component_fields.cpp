@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -120,10 +121,7 @@ namespace crimson
                 .Field("tint", "Tint", &Settings::Tint)
                 .Field("kind", "Kind", &Settings::Kind)
                 .Field("image", "Image", &Settings::Image)
-                .Field("materials", "Materials", &Settings::Materials).Entries([](const Settings&, const AssetManager&)
-                {
-                    return std::vector<ListEntry>{ { "First", {} }, { "Second", {} }, { "Third", {} } };
-                })
+                .Field("materials", "Materials", &Settings::Materials)
                 .Field("owner", "Owner", &Settings::Owner)
                 .Field("textures", "Textures", &Settings::Textures)
                 .Field("values", "Values", &Settings::Values);
@@ -178,6 +176,23 @@ namespace
         std::string Draw(std::span<const FieldInfo> fields, MutAnyPtr target, const FieldDrawOptions& options = {})
         {
             const AnyValue defaults = target.Type()->Value->Construct();
+
+            return Frame([&]
+            {
+                for (const FieldInfo& field : fields)
+                    Changed.push_back(DrawField(*Context, field, target, defaults.View(), options));
+            });
+        }
+
+        // The same with all of them, as the plugin of its type draws them if it does
+        std::string DrawObject(MutAnyPtr target)
+        {
+            const AnyValue defaults = target.Type()->Value->Construct();
+            return Frame([&] { Changed.assign(DrawFields(*Context, target, defaults.View()).size(), true); });
+        }
+
+        std::string Frame(const std::function<void()>& drawRows)
+        {
             std::string text;
             Changed.clear();
 
@@ -189,8 +204,7 @@ namespace
 
             if (ui::props::BeginTable("##Fields"))
             {
-                for (const FieldInfo& field : fields)
-                    Changed.push_back(DrawField(*Context, field, target, defaults.View(), options));
+                drawRows();
 
                 ValueRight = ImGui::GetCurrentTable()->Columns[1].WorkMaxX;
                 ui::props::EndTable();
@@ -205,13 +219,13 @@ namespace
         }
 
         // Clicks at the point, and says whether a field changed on any of its frames
-        bool Click(const ImVec2& at, std::span<const FieldInfo> fields, MutAnyPtr target, const FieldDrawOptions& options = {})
+        bool Click(const ImVec2& at, const std::function<void()>& draw)
         {
             bool changed = false;
 
             const auto frame = [&]
             {
-                Draw(fields, target, options);
+                draw();
                 changed = changed || std::ranges::contains(Changed, true);
             };
 
@@ -224,18 +238,28 @@ namespace
             return changed;
         }
 
-        // Picks the asset in the last row of a list, through the picker its button opens. A list has its space under it.
-        bool PickInLastEntry(AssetID asset, std::span<const FieldInfo> fields, MutAnyPtr target, const FieldDrawOptions& options = {})
+        // Opens the picker of the last row of a list by its button. A list has its space under it, and then the rows of the
+        // fields after it.
+        void OpenLastEntry(const std::function<void()>& draw, int rowsAfter = 0)
         {
-            Draw(fields, target, options);
-            Draw(fields, target, options);
+            draw();
+            draw();
 
             const float height = ImGui::GetFrameHeight();
-            Click(ImVec2(ValueRight - height * 0.5f, Table.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f - height * 0.5f), fields, target, options);
+            const float padding = ImGui::GetStyle().CellPadding.y;
+            const float bottom = Table.Max.y - static_cast<float>(rowsAfter) * (height + padding * 2.0f);
+
+            Click(ImVec2(ValueRight - height * 0.5f, bottom - padding * 3.0f - height * 0.5f), draw);
             REQUIRE(Context->Picker.IsOpen());
+        }
+
+        // Picks the asset in it
+        bool PickInLastEntry(AssetID asset, const std::function<void()>& draw, int rowsAfter = 0)
+        {
+            OpenLastEntry(draw, rowsAfter);
             Context->Picker.Choose(asset);
 
-            Draw(fields, target, options);
+            draw();
             return std::ranges::contains(Changed, true);
         }
     };
@@ -251,6 +275,7 @@ namespace
 TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and a map with none", "[component fields]")
 {
     Open();
+    Target.Materials.resize(2);
     Draw(TypeOf<Settings>().Fields, &Target);
     const std::string text = Draw(TypeOf<Settings>().Fields, &Target);
 
@@ -259,7 +284,7 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
     // In the order they are declared in, each label with what its widget shows
     size_t at = 0;
     for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Title", "hello", "Tint",
-                                         "Kind", "Point", "Image", "Materials", "First", "Second", "Third", "Owner", "None" })
+                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner", "None" })
     {
         INFO(part << " in:\n" << text);
         at = text.find(part, at);
@@ -268,9 +293,6 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
 
     CHECK(text.find("Textures") == std::string::npos);
     CHECK(text.find("Values") == std::string::npos);
-
-    // Looking at the list sized nothing but its own copy
-    CHECK(Target.Materials.empty());
 }
 
 TEST_CASE_METHOD(DrawRig, "A field that means nothing with the other values isn't drawn", "[component fields]")
@@ -306,28 +328,72 @@ TEST_CASE_METHOD(DrawRig, "An enum is drawn at its value, and a new choice sets 
     Open();
     const std::span<const FieldInfo> kind = Only(TypeOf<Settings>(), "kind");
 
-    Draw(kind, &Target);
-    Draw(kind, &Target);
+    const auto draw = [&] { Draw(kind, &Target); };
+    draw();
+    draw();
 
     const ImVec2 combo(ValueRight - ImGui::GetFrameHeight() * 0.5f, Table.GetCenter().y);
-    CHECK_FALSE(Click(combo, kind, &Target));
+    CHECK_FALSE(Click(combo, draw));
     CHECK(Target.Kind == LightType::Point);
 
     // The third of the choices in the list that opened under it
     const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
     const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
-    CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 2.5f), kind, &Target));
+    CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 2.5f), draw));
     CHECK(Target.Kind == LightType::Spot);
 }
 
-TEST_CASE_METHOD(DrawRig, "A list is sized to its entries only when something in it changed", "[component fields]")
+TEST_CASE_METHOD(DrawRig, "A pick in a row of a list sets its element", "[component fields]")
 {
     Open();
+    Target.Materials.resize(3);
     const std::span<const FieldInfo> materials = Only(TypeOf<Settings>(), "materials");
     const MaterialID material = Session->GetAssets().Database().Find<Material>("engine/materials/M_Default.mat");
 
-    CHECK(PickInLastEntry(material, materials, &Target));
+    CHECK(PickInLastEntry(material, [&] { Draw(materials, &Target); }));
     CHECK(Target.Materials == std::vector<MaterialID>{ {}, {}, material });
+}
+
+TEST_CASE_METHOD(DrawRig, "A mesh renderer has a row for each slot of its mesh, and only a pick sizes its list to them", "[component fields]")
+{
+    Open();
+    MeshRendererComponent renderer;
+    const auto draw = [&] { return DrawObject(&renderer); };
+
+    SECTION("Without a mesh, one per material it holds")
+    {
+        renderer.MaterialAssets.resize(2);
+
+        draw();
+        const std::string text = draw();
+        CHECK(text.find("Material 0") != std::string::npos);
+        CHECK(text.find("Material 1") != std::string::npos);
+
+        // An empty one shows what it draws, so its picker starts there
+        OpenLastEntry(draw, 1);
+        CHECK(Context->Picker.Selected() == Session->GetAssets().Database().FindId("engine/materials/M_Default.mat"));
+        CHECK(renderer.MaterialAssets == std::vector<MaterialID>(2));
+    }
+
+    SECTION("With one, named after its slots")
+    {
+        renderer.MeshAsset = Session->GetAssets().Database().Find<Mesh>("model.obj");
+        REQUIRE(Session->GetAssets().Load(renderer.MeshAsset));
+
+        draw();
+        const std::string text = draw();
+        CHECK(text.find("stone") != std::string::npos);
+        CHECK(text.find("wood") != std::string::npos);
+        CHECK(renderer.MaterialAssets.empty());
+
+        const MaterialID material = Session->GetAssets().Database().Find<Material>("engine/materials/M_Default.mat");
+        CHECK(PickInLastEntry(material, draw, 1));
+        CHECK(renderer.MaterialAssets == std::vector<MaterialID>{ {}, material });
+
+        // None empties the slot, and keeps it
+        CHECK(PickInLastEntry(AssetID{}, draw, 1));
+        CHECK(renderer.MaterialAssets == std::vector<MaterialID>(2));
+    }
 }
 
 TEST_CASE_METHOD(DrawRig, "A remap draws a row for each output of its type that the owner's import made", "[component fields]")
@@ -350,16 +416,18 @@ TEST_CASE_METHOD(DrawRig, "A remap draws a row for each output of its type that 
     CHECK(text.find("wood") != std::string::npos);
     CHECK(settings.Materials.Assets.empty());
 
+    const auto draw = [&] { Draw(materials, &settings, options); };
+
     // Another material sets the row
-    CHECK(PickInLastEntry(material, materials, &settings, options));
+    CHECK(PickInLastEntry(material, draw));
     CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "wood", material } });
 
     // None stores an empty entry
-    CHECK(PickInLastEntry(AssetID{}, materials, &settings, options));
+    CHECK(PickInLastEntry(AssetID{}, draw));
     CHECK(settings.Materials.Assets == std::map<std::string, MaterialID>{ { "wood", {} } });
 
     // And the output's own sub-asset erases it
-    CHECK(PickInLastEntry(wood, materials, &settings, options));
+    CHECK(PickInLastEntry(wood, draw));
     CHECK(settings.Materials.Assets.empty());
 }
 

@@ -213,7 +213,7 @@ namespace crimson::editor
         entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = GetDropPosition(origin, direction); });
 
         entity.Emplace(*spawn.Owner);
-        AssignAsset(spawn, entity, asset, m_context.Session.GetAssets());
+        AssignAsset(m_context.Plugins, spawn, entity, asset, m_context.Session.GetAssets());
 
         m_context.Session.SelectEntity(entity);
         m_context.Session.GetHistory().Label("Create " + std::filesystem::path(info->Path).stem().string());
@@ -227,7 +227,7 @@ namespace crimson::editor
 
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
         {
-            if (AssignAsset(*target, entity, asset, m_context.Session.GetAssets()))
+            if (AssignAsset(m_context.Plugins, *target, entity, asset, m_context.Session.GetAssets()))
                 m_context.Session.GetHistory().Label("Assign " + EditorHintsOf(*target).Label);
         }
     }

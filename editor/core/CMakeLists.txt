@@ -65,6 +65,7 @@ set(EDITOR_CORE_SOURCES
     src/inspector/inspector_view.cpp
     src/inspector/material_plugin.cpp
     src/inspector/mesh_plugin.cpp
+    src/inspector/mesh_renderer_plugin.cpp
     src/inspector/plugins.hpp
     src/inspector/scene_plugin.cpp
     src/inspector/shader_plugin.cpp

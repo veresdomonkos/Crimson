@@ -24,8 +24,6 @@
 
 namespace crimson
 {
-    class AssetManager;
-
     // A ready-made setup of a component, offered by the editor when creating an entity, like a light of one type
     struct ComponentPreset
     {
@@ -94,15 +92,6 @@ namespace crimson
         std::vector<ComponentPreset> Presets;
     };
 
-    // A row of a list that the component has the entries of
-    struct ListEntry
-    {
-        std::string Label;
-
-        // For a list of assets, what a row with an empty value stands for, like the material that is drawn for an empty slot
-        AssetID Empty;
-    };
-
     // What the editor does with a component's field besides drawing it
     struct ComponentFieldHints
     {
@@ -111,14 +100,6 @@ namespace crimson
 
         // A dropped asset of the field's type is set on it, in a list on the first entry
         bool DropTarget = false;
-
-        // The entries a list has, like one per slot of a mesh. Without this it has one row per element it holds.
-        std::function<std::vector<ListEntry>(ConstAnyPtr component, const AssetManager& assets)> Entries;
-
-        // Runs after the editor gives the field a value (FinishAssign), to set what follows from it on the component: a pick
-        // in the Inspector, an asset dropped on an entity or spawned from. Not when a scene is read or on undo, so the
-        // defaults it sets are set once.
-        std::function<void(MutAnyPtr component, const AssetManager& assets)> WhenAssigned;
     };
 
     // What a type is as a component, or null if it isn't one
@@ -223,21 +204,6 @@ namespace crimson
         {
             assert(DropReferenceOf(*this->LastField().Type) && "Only a field with an asset is a drop's target");
             FieldHints().DropTarget = true;
-            return *this;
-        }
-
-        // The entries the field's list has, which follow from the component's values
-        ComponentBuilder& Entries(std::function<std::vector<ListEntry>(const T&, const AssetManager&)> entries)
-        {
-            assert(this->LastField().Type->Facets.template Find<ListFacet>() && "Only a list has entries");
-            FieldHints().Entries = [entries = std::move(entries)](ConstAnyPtr component, const AssetManager& assets) { return entries(component.template As<T>(), assets); };
-            return *this;
-        }
-
-        // Runs after the editor gives the field a value (FinishAssign)
-        ComponentBuilder& WhenAssigned(std::function<void(T&, const AssetManager&)> run)
-        {
-            FieldHints().WhenAssigned = [run = std::move(run)](MutAnyPtr component, const AssetManager& assets) { run(component.template As<T>(), assets); };
             return *this;
         }
 

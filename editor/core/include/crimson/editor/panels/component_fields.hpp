@@ -2,6 +2,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <crimson/assets/asset_fields.hpp>
 #include <crimson/assets/asset_manager.hpp>
@@ -28,6 +29,21 @@ namespace crimson::editor
     // a field that means nothing with the target's other values. Returns true when the value changed. The target is the struct
     // the field is of, and the defaults are one made with its default values.
     bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr target, ConstAnyPtr defaults, const FieldDrawOptions& options = {});
+
+    // The fields of an object that are visible, each a row, or what the plugin of its type draws for them. Returns the ones that
+    // changed.
+    [[nodiscard]] std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults, const FieldDrawOptions& options = {});
+
+    struct AssetRowOptions
+    {
+        AssetID WhenEmpty;      // what an empty one stands for, which it shows
+        AssetID Reset;          // what a reset puts back
+        bool Resettable = true; // whether it offers to
+        AssetID Within;         // the asset whose fields it is in, whose sub-assets it names without their source
+    };
+
+    // A row that picks an asset of the type. Returns true when another was picked.
+    bool DrawAssetRow(EditorContext& context, const std::string& label, const TypeInfo& type, AssetID& id, const AssetRowOptions& options = {});
 
     // What a vector becomes when one of its axes was edited and the others follow: the axis that changed sets the ratio.
     // The edited one if none changed, or the one that changed was zero, as there is no ratio to keep then. A vector

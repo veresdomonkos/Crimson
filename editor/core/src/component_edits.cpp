@@ -1,9 +1,9 @@
 #include "crimson/editor/component_edits.hpp"
 
-#include <cstddef>
-
 #include <crimson/assets/asset_fields.hpp>
 #include <crimson/scene/component_builder.hpp>
+
+#include "crimson/editor/inspector/type_plugin.hpp"
 
 namespace crimson::editor
 {
@@ -59,17 +59,17 @@ namespace crimson::editor
         return nullptr;
     }
 
-    void FinishAssign(const FieldInfo& field, MutAnyPtr component, AssetManager& assets)
+    void FinishAssign(const TypePlugins& plugins, const FieldInfo& field, MutAnyPtr component, AssetManager& assets)
     {
         const ComponentFacet* facet = ComponentOf(*field.Owner);
         if (!facet || component.Type() != field.Owner)
             return;
 
-        // The hook looks at what the field refers to, and sets fields that refer to more
+        // The plugin looks at what the field refers to, and sets fields that refer to more
         LoadReferences(assets, component);
 
-        if (const auto& assigned = ComponentHintsOf(field).WhenAssigned)
-            assigned(component, assets);
+        if (const TypePlugin* plugin = plugins.For(*field.Owner))
+            plugin->FieldAssigned(field, component, assets);
 
         LoadReferences(assets, component);
 
@@ -77,48 +77,32 @@ namespace crimson::editor
             facet->Constrain(component);
     }
 
-    // Sets the field's value to the asset, or a list's first element. The elements a list has entries for are made, as the
-    // first may be the only one chosen.
-    static bool Drop(const FieldInfo& field, MutAnyPtr component, AssetID asset, const AssetManager& assets)
-    {
-        MutAnyPtr value = field.In(component);
-
-        if (const ListFacet* list = field.Type->Facets.Find<ListFacet>())
-        {
-            const auto& entries = ComponentHintsOf(field).Entries;
-            const size_t count = entries ? entries(component, assets).size() : list->Size(value);
-            if (count == 0)
-                return false;
-
-            if (list->Size(value) < count)
-                list->Resize(value, count);
-
-            value = list->MutableAt(value, 0);
-        }
-
-        return DropReferenceOf(*field.Type)->Set(value, asset, assets.Database());
-    }
-
-    bool AssignAsset(const FieldInfo& field, Entity entity, AssetID asset, AssetManager& assets)
+    bool AssignAsset(const TypePlugins& plugins, const FieldInfo& field, Entity entity, AssetID asset, AssetManager& assets)
     {
         const TypeInfo& type = *field.Owner;
-        if (!ComponentOf(type) || !entity.Has(type) || !DropReferenceOf(*field.Type))
+        const AssetInfo* info = assets.Database().GetInfo(asset);
+        const AssetRefFacet* reference = DropReferenceOf(*field.Type);
+
+        // Told before anything is changed, as a refused drop on an empty list would leave an element behind
+        if (!ComponentOf(type) || !entity.Has(type) || !info || !reference || info->Type != reference->Asset)
             return false;
 
         assets.Load(asset);
 
-        // A drop that is refused, or sets what the field already holds, changes the copy not at all, so nothing is written
-        bool assigned = false;
-
-        const bool written = PatchIfChanged(entity, type, [&](MutAnyPtr component)
+        return PatchIfChanged(entity, type, [&](MutAnyPtr component)
         {
-            if (Drop(field, component, asset, assets))
-            {
-                assigned = true;
-                FinishAssign(field, component, assets);
-            }
-        });
+            MutAnyPtr value = field.In(component);
 
-        return assigned && written;
+            if (const ListFacet* list = field.Type->Facets.Find<ListFacet>())
+            {
+                if (list->Size(value) == 0)
+                    list->Resize(value, 1);
+
+                value = list->MutableAt(value, 0);
+            }
+
+            reference->Set(value, asset, assets.Database());
+            FinishAssign(plugins, field, component, assets);
+        });
     }
 }

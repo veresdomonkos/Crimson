@@ -65,22 +65,6 @@ namespace
         return model;
     }
 
-    // Gives the model's first mesh the materials, one primitive for each of the indices into them, and -1 for none
-    void UseMaterials(Model& model, std::initializer_list<int> materialOfPrimitive)
-    {
-        const nlohmann::json primitive = model.Json["meshes"][0]["primitives"][0];
-        model.Json["meshes"][0]["primitives"] = nlohmann::json::array();
-
-        for (const int material : materialOfPrimitive)
-        {
-            nlohmann::json entry = primitive;
-            if (material >= 0)
-                entry["material"] = material;
-
-            model.Json["meshes"][0]["primitives"].push_back(entry);
-        }
-    }
-
     const NameComponent& NameOf(const SceneAsset& scene, entt::entity entity) { return scene.Entities.Get<NameComponent>(entity); }
 
     bool Exists(entt::entity entity) { return entity != entt::null; }
@@ -460,29 +444,6 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
         CHECK(saved["entities"][0]["instance"]["path"] == "model.glb");
         CHECK_FALSE(saved["entities"][0].contains("children"));
     }
-}
-
-TEST_CASE("A mesh of a model that is assigned by hand has its slots filled from the model", "[gltf]")
-{
-    TempFolder temp;
-
-    Model model = RootAndChild();
-    model.Json["materials"] = nlohmann::json::array({ { { "name", "A" } }, { { "name", "B" } } });
-    UseMaterials(model, { 1, 0 });
-    temp.Write("model.glb", Glb(model));
-
-    Project project(temp.Path());
-    LoadAll(project.Assets);
-
-    const MeshID mesh = project.Output<Mesh>("tri");
-    REQUIRE(mesh);
-
-    const FieldInfo* field = TypeOf<MeshRendererComponent>().FindField("mesh");
-    REQUIRE(field);
-
-    MeshRendererComponent renderer{ .MeshAsset = mesh };
-    ComponentHintsOf(*field).WhenAssigned(&renderer, project.Assets);
-    CHECK(renderer.MaterialAssets == std::vector{ project.Output<Material>("B"), project.Output<Material>("A") });
 }
 
 TEST_CASE("What a row hands out for an output of a model is what the scene uses and loads, and none is nothing", "[gltf]")

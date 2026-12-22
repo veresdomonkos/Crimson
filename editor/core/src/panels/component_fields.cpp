@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_field.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -142,19 +143,17 @@ namespace crimson::editor
         return true;
     }
 
-    // A row that picks an asset of the type. An empty one shows what it stands for, and a reset puts the other id back.
-    static bool DrawAssetRow(EditorContext& context, const std::string& label, const TypeInfo& type, AssetID& id, AssetID whenEmpty,
-                             AssetID reset, bool resettable, AssetID within)
+    bool DrawAssetRow(EditorContext& context, const std::string& label, const TypeInfo& type, AssetID& id, const AssetRowOptions& options)
     {
         ui::props::BeginRow(label.c_str());
 
         // The stored id is compared with the pick, so choosing what an empty one shows stores it
-        bool changed = AssetField("##Asset", context, type, id, whenEmpty, { .Within = within });
+        bool changed = AssetField("##Asset", context, type, id, options.WhenEmpty, { .Within = options.Within });
         ui::props::ResetTarget();
 
-        if (ui::props::EndRow(resettable) && id != reset)
+        if (ui::props::EndRow(options.Resettable) && id != options.Reset)
         {
-            id = reset;
+            id = options.Reset;
             changed = true;
         }
 
@@ -194,7 +193,7 @@ namespace crimson::editor
             AssetID picked = entry ? reference.Get(entry) : own;
 
             // An empty row is none, and a reset goes back to the sub-asset
-            if (!DrawAssetRow(context, name, *reference.Asset, picked, AssetID{}, own, true, owner))
+            if (!DrawAssetRow(context, name, *reference.Asset, picked, { .Reset = own, .Within = owner }))
                 continue;
 
             if (picked == own)
@@ -212,61 +211,34 @@ namespace crimson::editor
         return changed;
     }
 
-    static bool DrawValue(EditorContext& context, const FieldInfo& field, ConstAnyPtr target, const std::string& label, MutAnyPtr value,
-                          ConstAnyPtr reset, const FieldDrawOptions& options);
+    static bool DrawValue(EditorContext& context, const FieldInfo& field, const std::string& label, MutAnyPtr value, ConstAnyPtr reset,
+                          const FieldDrawOptions& options);
 
-    // One row per entry, as a list is usually short and each entry has a meaning of its own, like a slot. The list is sized
-    // to its entries only in a copy, so looking at it changes nothing, and an edit takes the whole copy.
-    static bool DrawList(EditorContext& context, const FieldInfo& field, ConstAnyPtr target, const std::string& label, const ListFacet& list,
-                         MutAnyPtr value, const FieldDrawOptions& options)
+    // One row per element, as a list is usually short and each has a meaning of its own
+    static bool DrawList(EditorContext& context, const FieldInfo& field, const std::string& label, const ListFacet& list, MutAnyPtr value,
+                         const FieldDrawOptions& options)
     {
-        const AssetManager& assets = context.Session.GetAssets();
-        std::vector<ListEntry> entries;
+        const size_t count = list.Size(value);
+        if (!ui::props::BeginList(label.c_str(), count))
+            return false;
 
-        if (const auto& own = ComponentHintsOf(field).Entries)
-        {
-            entries = own(target, assets);
-        }
-        else
-        {
-            for (size_t index = 0; index < list.Size(value); ++index)
-                entries.push_back({ .Label = std::format("{} {}", label, index) });
-        }
-
-        AnyValue shown = value.Type()->Value->Copy(value);
+        const AnyValue reset = list.Element->Value->Construct();
         bool changed = false;
 
-        shown.Patch([&](MutAnyPtr copy)
+        for (size_t index = 0; index < count; ++index)
         {
-            list.Resize(copy, entries.size());
+            // The elements' widgets don't share an id
+            const ui::IdScope scope(static_cast<int>(index));
+            changed = DrawValue(context, field, std::format("{} {}", label, index), list.MutableAt(value, index), reset.View(), options) || changed;
+        }
 
-            if (!ui::props::BeginList(label.c_str(), entries.size()))
-                return;
-
-            for (size_t index = 0; index < entries.size(); ++index)
-            {
-                // The entries' widgets don't share an id
-                const ui::IdScope scope(static_cast<int>(index));
-
-                AnyValue reset = list.Element->Value->Construct();
-                if (const AssetRefFacet* reference = list.Element->Facets.Find<AssetRefFacet>())
-                    reset.Patch([&](MutAnyPtr element) { reference->Set(element, entries[index].Empty, assets.Database()); });
-
-                changed = DrawValue(context, field, target, entries[index].Label, list.MutableAt(copy, index), reset.View(), options) || changed;
-            }
-
-            ui::props::EndList();
-        });
-
-        if (changed)
-            value.Type()->Value->Assign(value, shown.View());
-
+        ui::props::EndList();
         return changed;
     }
 
-    // The widget of a value, by its type. An asset field that is empty shows what the reset value holds, and a reset empties it.
-    static bool DrawValue(EditorContext& context, const FieldInfo& field, ConstAnyPtr target, const std::string& label, MutAnyPtr value,
-                          ConstAnyPtr reset, const FieldDrawOptions& options)
+    // The widget of a value, by its type
+    static bool DrawValue(EditorContext& context, const FieldInfo& field, const std::string& label, MutAnyPtr value, ConstAnyPtr reset,
+                          const FieldDrawOptions& options)
     {
         if (bool* flag = value.TryAs<bool>())
         {
@@ -323,7 +295,7 @@ namespace crimson::editor
         if (const AssetRefFacet* reference = type.Facets.Find<AssetRefFacet>())
         {
             AssetID id = reference->Get(value);
-            if (!DrawAssetRow(context, label, *reference->Asset, id, reference->Get(reset), AssetID{}, EditorHintsOf(field).Resettable, options.ImportOwner))
+            if (!DrawAssetRow(context, label, *reference->Asset, id, { .Resettable = EditorHintsOf(field).Resettable, .Within = options.ImportOwner }))
                 return false;
 
             return reference->Set(value, id, context.Session.GetAssets().Database());
@@ -333,7 +305,7 @@ namespace crimson::editor
             return DrawSubAssetRows(context, label, value, options.ImportOwner);
 
         if (const ListFacet* list = type.Facets.Find<ListFacet>())
-            return DrawList(context, field, target, label, *list, value, options);
+            return DrawList(context, field, label, *list, value, options);
 
         // What a document's own values mean, like a material's properties, is for what knows them
         return false;
@@ -350,10 +322,28 @@ namespace crimson::editor
         if (!value || !reset)
             return false;
 
-        const bool changed = DrawValue(context, field, target, hints.Label, value, reset, options);
+        const bool changed = DrawValue(context, field, hints.Label, value, reset, options);
 
         if (!hints.Tooltip.empty())
             ui::Tooltip(hints.Tooltip);
+
+        return changed;
+    }
+
+    std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults, const FieldDrawOptions& options)
+    {
+        const TypeInfo& type = *owner.Type();
+
+        if (const TypePlugin* plugin = context.Plugins.For(type); plugin && plugin->DrawsFields())
+            return plugin->DrawFields(context, owner, defaults);
+
+        std::vector<const FieldInfo*> changed;
+
+        for (const FieldInfo& field : type.Fields)
+        {
+            if (DrawField(context, field, owner, defaults, options))
+                changed.push_back(&field);
+        }
 
         return changed;
     }

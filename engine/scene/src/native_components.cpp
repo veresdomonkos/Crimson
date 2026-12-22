@@ -1,7 +1,8 @@
 #include <algorithm>
-#include <string>
+#include <string_view>
 
-#include "crimson/assets/asset_manager.hpp"
+#include "crimson/assets/asset_database.hpp"
+#include "crimson/assets/mesh.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/types/type_builder.hpp"
@@ -12,50 +13,6 @@ namespace crimson
     {
         // The smallest distance the far clip keeps beyond the near one
         constexpr float kMinClipGap = 0.01f;
-
-        // One entry per slot of the renderer's mesh, named after the slot, whose empty entry draws the default material.
-        // Without a mesh, one per entry it holds.
-        std::vector<ListEntry> MaterialSlots(const MeshRendererComponent& renderer, const AssetManager& assets)
-        {
-            std::vector<ListEntry> entries;
-
-            if (const Mesh* mesh = assets.Find(renderer.MeshAsset))
-            {
-                for (const std::string& slot : mesh->MaterialSlots)
-                    entries.push_back({ slot, engine_materials::Default(assets.Database()) });
-            }
-            else
-            {
-                for (size_t index = 0; index < renderer.MaterialAssets.size(); ++index)
-                    entries.push_back({ "Material " + std::to_string(index), engine_materials::Default(assets.Database()) });
-            }
-
-            return entries;
-        }
-
-        // Gives each slot of a newly assigned mesh the material its model hands out for it, replacing what was picked. A
-        // slot whose material is none, or is gone, stays empty. With no mesh, or one that doesn't load, the list is left as
-        // it is, so a mistaken clear loses nothing.
-        void MeshDefaults(MeshRendererComponent& renderer, const AssetManager& assets)
-        {
-            const Mesh* mesh = assets.Find(renderer.MeshAsset);
-            if (!mesh)
-                return;
-
-            renderer.MaterialAssets.assign(mesh->MaterialSlots.size(), {});
-
-            // A mesh that is a sub-asset has its slots made by its source's import, as one output of it, like its materials
-            const AssetInfo* info = assets.Database().GetInfo(renderer.MeshAsset);
-            const AssetID owner = info && info->IsSubAsset() ? info->Source : AssetID(renderer.MeshAsset);
-
-            for (size_t slot = 0; slot < mesh->MaterialSlots.size(); ++slot)
-            {
-                // What the model hands out for the slot: its sub-asset, or what its row says, which is none for an empty one
-                const AssetID output = assets.Database().Output(owner, mesh->MaterialSlots[slot]);
-                if (assets.Database().GetInfo(output))
-                    renderer.MaterialAssets[slot] = assets.Database().TryAs<Material>(output).value_or(MaterialID{});
-            }
-        }
 
         // The engine's built-in meshes, in engine/assets/resources/meshes
         struct BuiltInMesh
@@ -151,8 +108,8 @@ namespace crimson
     {
         auto meshRenderer = type.Facet<ComponentBuilder<MeshRendererComponent>>();
         meshRenderer.Icon("box")
-            .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset).SpawnsFrom().WhenAssigned(MeshDefaults)
-            .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets).DropTarget().Entries(MaterialSlots)
+            .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset).SpawnsFrom()
+            .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets).DropTarget()
             .Field("castsShadows", "Casts Shadows", &MeshRendererComponent::CastsShadows);
 
         for (const BuiltInMesh& mesh : kBuiltInMeshes)

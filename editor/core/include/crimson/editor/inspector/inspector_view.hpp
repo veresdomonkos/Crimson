@@ -55,7 +55,7 @@ namespace crimson::editor
         void DrawValuesMenu(const TypeInfo& type);
 
         // The fields of the object that are visible, in a table of rows. Returns the ones that changed, which the addons are
-        // told of and, for a component, the type's hooks run for once it is drawn.
+        // told of and, for a component, FinishAssign is called for once it is drawn.
         std::vector<const FieldInfo*> DrawFields(InspectorDraw& draw);
 
         void DrawSections(const SectionList& sections, const InspectorDraw& draw);

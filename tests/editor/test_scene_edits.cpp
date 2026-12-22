@@ -20,6 +20,7 @@
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/component_edits.hpp>
 #include <crimson/editor/edit_history.hpp>
+#include <crimson/editor/inspector/type_plugin.hpp>
 #include <crimson/editor/scene_edits.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -34,6 +35,7 @@ using crimson::editor::EditHistory;
 using crimson::editor::FindDropField;
 using crimson::editor::FindSpawnField;
 using crimson::editor::SceneEdits;
+using crimson::editor::TypePlugins;
 using crimson::tests::LoadAll;
 using crimson::tests::RuntimeField;
 using crimson::tests::SetRuntimeField;
@@ -753,7 +755,8 @@ TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
 
     const FieldInfo* spawn = FindSpawnField(Assets.Types(), TypeOf<Mesh>());
     REQUIRE(spawn);
-    AssignAsset(*spawn, thing, Assets.Database().Find<Mesh>("triangle.obj"), Assets);
+    const TypePlugins plugins = crimson::editor::MakeTypePlugins();
+    AssignAsset(plugins, *spawn, thing, Assets.Database().Find<Mesh>("triangle.obj"), Assets);
 
     const MaterialID material = Assets.Database().Find<Material>("thing.mat");
     const FieldInfo* drop = FindDropField(Assets.Types(), thing, TypeOf<Material>());
@@ -762,7 +765,7 @@ TEST_CASE_METHOD(Fixture, "An assigned asset is undone", "[scene edits]")
 
     const std::string before = Capture();
 
-    AssignAsset(*drop, thing, material, Assets);
+    AssignAsset(plugins, *drop, thing, material, Assets);
     REQUIRE(History.Commit());
 
     const auto& component = thing.Get<MeshRendererComponent>();

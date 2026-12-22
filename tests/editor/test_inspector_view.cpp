@@ -839,7 +839,7 @@ namespace
     }
 }
 
-TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer runs its WhenAssigned hook once, and the scene gets one write", "[inspector view]")
+TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer fills its materials, and the scene gets one write", "[inspector view]")
 {
     const AssetDatabase& database = Session.GetAssets().Database();
     const MeshID mesh = database.Find<Mesh>("model/model.obj");
@@ -863,7 +863,7 @@ TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer runs its WhenAssig
     Context.Picker.Choose(mesh);
     DrawInspector();
 
-    // The hook filled the slots on the copy before it was written, so the mesh and its materials are one write
+    // The slots were filled on the copy before it was written, so the mesh and its materials are one write
     CHECK(entity.Get<MeshRendererComponent>().MeshAsset == mesh);
     CHECK(entity.Get<MeshRendererComponent>().MaterialAssets == std::vector{ stone });
     CHECK(counter.Writes(TypeOf<MeshRendererComponent>()) == 1);

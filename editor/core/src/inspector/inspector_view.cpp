@@ -107,20 +107,15 @@ namespace crimson::editor
         const FieldDrawOptions options{ .ImportOwner = draw.Asset && ImporterOf(type) ? draw.Asset->Id : AssetID{} };
         const AnyValue defaults = type.Value->Construct();
 
-        std::vector<const FieldInfo*> changed;
+        const std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View(), options);
+        ui::props::EndTable();
 
-        for (const FieldInfo& field : type.Fields)
+        for (const FieldInfo* field : changed)
         {
-            if (!DrawField(m_editor, field, draw.Target, defaults.View(), options))
-                continue;
-
-            changed.push_back(&field);
-
             for (const std::unique_ptr<InspectorAddon>& addon : m_addons)
-                addon->FieldChanged(draw, field);
+                addon->FieldChanged(draw, *field);
         }
 
-        ui::props::EndTable();
         return changed;
     }
 
@@ -190,9 +185,9 @@ namespace crimson::editor
 
                     DrawSections(sections, draw);
 
-                    // The hooks of the fields that changed, on the copy, so the write is one
+                    // What follows from the fields that changed, on the copy, so the write is one
                     for (const FieldInfo* field : changed)
-                        FinishAssign(*field, component, m_editor.Session.GetAssets());
+                        FinishAssign(m_editor.Plugins, *field, component, m_editor.Session.GetAssets());
                 });
 
                 if (wrote)
@@ -218,11 +213,8 @@ namespace crimson::editor
 
         const bool wrote = PatchIfChanged(m_entity, type, [&](MutAnyPtr component)
         {
-            for (const FieldInfo& field : type.Fields)
-            {
-                if (DrawField(m_editor, field, component, defaults.View(), { .Unlabeled = true }))
-                    FinishAssign(field, component, m_editor.Session.GetAssets());
-            }
+            for (const FieldInfo* field : editor::DrawFields(m_editor, component, defaults.View(), { .Unlabeled = true }))
+                FinishAssign(m_editor.Plugins, *field, component, m_editor.Session.GetAssets());
         });
 
         if (wrote)
