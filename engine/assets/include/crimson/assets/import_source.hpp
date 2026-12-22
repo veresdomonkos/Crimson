@@ -9,17 +9,16 @@
 #include <utility>
 #include <vector>
 
-#include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/asset_types.hpp"
 #include "crimson/assets/import_cache.hpp"
 #include "crimson/core/embedded_resource.hpp"
 #include "crimson/types/any_value.hpp"
+#include "crimson/types/asset_id.hpp"
 
 namespace crimson
 {
     class AssetDatabase;
-    class AssetManager;
-    struct ImporterFacet;
+    struct ImporterInfo;
 
     // What an import reads its inputs through. Every file read becomes a dependency of the asset, so a change to it imports
     // the asset again, and a file that wasn't there when it was read counts too, as creating it changes the result.
@@ -31,7 +30,7 @@ namespace crimson
         // importer's version, tools and settings that matter are what a cached result depends on, so without one it is
         // version 1 and every setting. The previous stamp is the asset's from the import before, or null: it says which
         // files an entry was made from.
-        ImportSource(const AssetInfo& info, std::filesystem::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, const ImporterFacet* importer = nullptr, const ImportStamp* previous = nullptr);
+        ImportSource(const AssetInfo& info, std::filesystem::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, const ImporterInfo* importer = nullptr, const ImportStamp* previous = nullptr);
 
         [[nodiscard]] const AssetInfo& Info() const { return m_info; }
         [[nodiscard]] const std::filesystem::path& File() const { return m_file; }

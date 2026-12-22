@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 #include <new>
 #include <glad/glad.h>
@@ -91,25 +92,12 @@ namespace crimson::opengl
         ShaderHandle Shader = ShaderHandle::Invalid();
         MaterialSettings Settings;
 
-        std::unique_ptr<std::byte[]> UniformData = nullptr;
-        std::size_t UniformDataSize = 0;
+        // The material as the shader's block, and what goes into the buffer when it is dirty
+        std::vector<std::byte> Block;
         GLuint GLBufferHandle = 0;
-        // What was set with SetMaterialTexture, by slot
+        // The textures it has, by slot
         MaterialTextures Textures;
         bool IsDirty = true;
-
-        template<MaterialProperty T>
-        void SetPropertyByOffset(std::size_t offset, const T& value)
-        {
-            *std::launder(reinterpret_cast<T*>(UniformData.get() + offset)) = value;
-            IsDirty = true;
-        }
-
-        template<MaterialProperty T>
-        [[nodiscard]] const T& GetPropertyByOffset(std::size_t offset) const
-        {
-            return *std::launder(reinterpret_cast<const T*>(UniformData.get() + offset));
-        }
     };
 
     struct OpenglResourceTraits
@@ -121,5 +109,8 @@ namespace crimson::opengl
         using Shader = OpenGLShader;
         using Material = OpenGLMaterial;
         using Texture = OpenGLTexture;
+
+        // What waits for the next frame before it is freed
+        using RetiredObject = std::variant<RenderTarget, VertexBuffer, IndexBuffer, Shader, Material, Texture>;
     };
 }

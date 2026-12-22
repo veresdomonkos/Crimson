@@ -13,11 +13,11 @@ namespace fs = std::filesystem;
 
 namespace crimson
 {
-    ImportSource::ImportSource(const AssetInfo& info, fs::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, const ImporterFacet* importer, const ImportStamp* previous)
+    ImportSource::ImportSource(const AssetInfo& info, fs::path file, const EmbeddedFile* embedded, ImportCache& cache, const AssetDatabase& database, const ImporterInfo* importer, const ImportStamp* previous)
         : m_info(info), m_file(std::move(file)), m_embedded(embedded), m_cache(cache), m_database(database), m_previous(previous),
           m_importerVersion(importer ? importer->Version : 1),
           m_tools(importer && importer->Tools ? std::string(importer->Tools()) : std::string()),
-          m_keySettings((importer ? importer->CachedSettings(info.Settings) : info.Settings).dump())
+          m_keySettings(importer && info.Settings ? importer->CachedSettings(info.Settings.View(), database).dump() : std::string())
     {
     }
 

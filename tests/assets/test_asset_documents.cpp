@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -16,6 +17,8 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/asset_references.hpp>
 #include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/entity.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 
@@ -51,10 +54,17 @@ namespace
         std::vector<MaterialID> Materials;
     };
 
+    void Describe(ComponentBuilder<Prop>& prop)
+    {
+        prop.Named("prop", "Prop").Field("mesh", &Prop::Mesh).Field("materials", &Prop::Materials);
+    }
+
     struct NodeLook
     {
         TextureID Image;
     };
+
+    void Describe(ComponentBuilder<NodeLook>& nodeLook) { nodeLook.Named("look", "Look").InlineInFile().NotAddable().Field("image", &NodeLook::Image); }
 
     struct Fixture
     {
@@ -65,7 +75,7 @@ namespace
         {
             std::vector<Visit> visits;
 
-            documents::WalkReferences(file, TypeOf<T>().Fields, assets.Context(), [&](nlohmann::ordered_json& ref, const TypeInfo& type, std::string_view place)
+            documents::WalkReferences(TypeOf<T>(), file, assets.Types(), [&](nlohmann::ordered_json& ref, const TypeInfo& type, std::string_view place)
             {
                 visits.push_back({ type.Name, std::string(place), ref });
                 return false;
@@ -85,7 +95,7 @@ namespace
     template <typename T>
     nlohmann::ordered_json ToJson(const AssetManager& assets, const T& value)
     {
-        return documents::WriteFields(TypeOf<T>().Fields, &value, assets.Context());
+        return documents::Write(&value, assets.Database());
     }
 
     template <typename T>
@@ -93,7 +103,7 @@ namespace
     {
         T value{};
 
-        if (!documents::ReadFields(TypeOf<T>().Fields, file, &value, assets.Context(), name))
+        if (!documents::Read(file, &value, assets.Database(), name))
             return std::nullopt;
 
         return value;
@@ -111,33 +121,6 @@ namespace
     }
 }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<NodeLook>
-    {
-        static constexpr std::string_view kId = "look";
-        static constexpr std::string_view kName = "Look";
-
-        static void Describe(TypeBuilder<NodeLook>& type)
-        {
-            type.Facet<ComponentBuilder<NodeLook>>().PartOfNode().Field("image", "Image", &NodeLook::Image);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Prop>
-    {
-        static constexpr std::string_view kId = "prop";
-        static constexpr std::string_view kName = "Prop";
-
-        static void Describe(TypeBuilder<Prop>& type)
-        {
-            type.Facet<ComponentBuilder<Prop>>().Field("mesh", "Mesh", &Prop::Mesh).Field("materials", "Materials", &Prop::Materials);
-        }
-    };
-}
-
 TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture, and nothing else", "[asset documents]")
 {
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
@@ -145,7 +128,8 @@ TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture,
 
     nlohmann::ordered_json file = Parsed(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
-        "properties": { "Path": "image.bmp", "Color": [1, 0, 0, 1] },
+        "floats": { "Roughness": 0.5 },
+        "vectors": { "Color": [1, 0, 0, 1] },
         "textures": { "ColorMap": "image.bmp", "NormalMap": { "path": "other.bmp" } }
     })");
 
@@ -171,10 +155,8 @@ TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture,
 
     SECTION("It says whether a visit changed anything")
     {
-        const std::vector<FieldInfo>& fields = TypeOf<Material>().Fields;
-
-        CHECK_FALSE(documents::WalkReferences(file, fields, assets.Context(), [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return false; }));
-        CHECK(documents::WalkReferences(file, fields, assets.Context(), [](nlohmann::ordered_json&, const TypeInfo& type, std::string_view) { return &type == &TypeOf<Shader>(); }));
+        CHECK_FALSE(documents::WalkReferences(TypeOf<Material>(), file, assets.Types(), [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return false; }));
+        CHECK(documents::WalkReferences(TypeOf<Material>(), file, assets.Types(), [](nlohmann::ordered_json&, const TypeInfo& type, std::string_view) { return &type == &TypeOf<Shader>(); }));
     }
 }
 
@@ -195,7 +177,7 @@ TEST_CASE_METHOD(Fixture, "The scene walk visits the asset fields of the registe
             "children": [ { "prop": { "mesh": "child.obj" } } ]
         })"));
 
-        const std::vector<Visit> visits = Visits<Scene>(assets, file);
+        const std::vector<Visit> visits = Visits<SceneAsset>(assets, file);
         REQUIRE(visits.size() == 6);
 
         const std::vector<std::pair<std::string, nlohmann::ordered_json>> expected = {
@@ -214,13 +196,13 @@ TEST_CASE_METHOD(Fixture, "The scene walk visits the asset fields of the registe
     SECTION("Not in what isn't an array")
     {
         nlohmann::ordered_json notList = Parsed(SceneWith(R"({ "prop": { "materials": "a.mat" } })"));
-        CHECK(Visits<Scene>(assets, notList).empty());
+        CHECK(Visits<SceneAsset>(assets, notList).empty());
 
         nlohmann::ordered_json notEntities = Parsed(R"({ "entities": { "prop": { "mesh": "a.obj" } } })");
-        CHECK(Visits<Scene>(assets, notEntities).empty());
+        CHECK(Visits<SceneAsset>(assets, notEntities).empty());
 
         nlohmann::ordered_json notChildren = Parsed(SceneWith(R"({ "children": { "prop": { "mesh": "a.obj" } } })"));
-        CHECK(Visits<Scene>(assets, notChildren).empty());
+        CHECK(Visits<SceneAsset>(assets, notChildren).empty());
     }
 }
 
@@ -286,19 +268,19 @@ TEST_CASE_METHOD(Fixture, "UpdateMoved points only the references to moved paths
     REQUIRE(elsewhere);
 
     const std::unordered_map<std::string, AssetID> movedPaths = { { "old.bmp", moved } };
-    const std::vector<FieldInfo>& fields = TypeOf<Material>().Fields;
+    const TypeInfo& type = TypeOf<Material>();
 
     nlohmann::ordered_json material = Parsed(R"({
         "shader": "engine/shaders/S_Lit.hlsl",
         "renderMode": "opaque",
-        "properties": { "Color": [ 1, 0, 0, 1 ] },
+        "vectors": { "Color": [ 1, 0, 0, 1 ] },
         "textures": { "ColorMap": "old.bmp", "NormalMap": "keep.bmp" }
     })");
     const std::string text = material.dump(2) + "\n";
 
     SECTION("What named the old path names the asset by id and path, and the rest of the text stays")
     {
-        const auto updated = asset_references::UpdateMoved(fields, text, movedPaths, assets.Context());
+        const auto updated = asset_references::UpdateMoved(type, text, movedPaths, database);
         REQUIRE(updated);
 
         material["textures"]["ColorMap"] = asset_references::Write(database, moved);
@@ -306,25 +288,25 @@ TEST_CASE_METHOD(Fixture, "UpdateMoved points only the references to moved paths
         CHECK(Parsed(*updated)["textures"]["ColorMap"]["path"] == "new.bmp");
 
         // Nothing is left that moved
-        CHECK_FALSE(asset_references::UpdateMoved(fields, *updated, movedPaths, assets.Context()));
+        CHECK_FALSE(asset_references::UpdateMoved(type, *updated, movedPaths, database));
     }
 
     SECTION("A reference whose id names another asset was about something else that used to be there")
     {
         material["textures"]["ColorMap"] = { { "guid", elsewhere.ToString() }, { "path", "old.bmp" } };
-        CHECK_FALSE(asset_references::UpdateMoved(fields, material.dump(2), movedPaths, assets.Context()));
+        CHECK_FALSE(asset_references::UpdateMoved(type, material.dump(2), movedPaths, database));
     }
 
     SECTION("Nothing moved, nothing to change")
     {
         const std::unordered_map<std::string, AssetID> other = { { "never.bmp", moved } };
-        CHECK_FALSE(asset_references::UpdateMoved(fields, text, other, assets.Context()));
+        CHECK_FALSE(asset_references::UpdateMoved(type, text, other, database));
     }
 
     SECTION("Text that isn't an object")
     {
-        CHECK_FALSE(asset_references::UpdateMoved(fields, "{ not json", movedPaths, assets.Context()));
-        CHECK_FALSE(asset_references::UpdateMoved(fields, R"([ "old.bmp" ])", movedPaths, assets.Context()));
+        CHECK_FALSE(asset_references::UpdateMoved(type, "{ not json", movedPaths, database));
+        CHECK_FALSE(asset_references::UpdateMoved(type, R"([ "old.bmp" ])", movedPaths, database));
     }
 
     SECTION("A scene keeps its lists of numbers on one line")
@@ -346,11 +328,53 @@ TEST_CASE_METHOD(Fixture, "UpdateMoved points only the references to moved paths
         const AssetID target = database.FindId("new.scene");
         REQUIRE(target);
 
-        const auto updated = asset_references::UpdateMoved(TypeOf<Scene>().Fields, scene, { { "old.scene", target } }, assets.Context());
+        const auto updated = asset_references::UpdateMoved(TypeOf<SceneAsset>(), scene, { { "old.scene", target } }, database);
         REQUIRE(updated);
         CHECK(updated->find("\"position\": [1, 2, 3]") != std::string::npos);
         CHECK(updated->find("old.scene") == std::string::npos);
     }
+}
+
+TEST_CASE_METHOD(Fixture, "What moved is followed in a scene's components, instances and children, and gets its guid in all of them", "[asset documents]")
+{
+    Temp.Write("new.obj", kTriangleObj);
+    Temp.Write("new.scene", SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000a1" })"));
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    const AssetDatabase& database = assetsRuntime.Assets().Database();
+    assetsRuntime.Types().Register<Prop>();
+
+    const AssetID mesh = database.FindId("new.obj");
+    const AssetID scene = database.FindId("new.scene");
+    REQUIRE(mesh);
+    REQUIRE(scene);
+
+    const auto sceneOf = [](std::string_view meshPath, std::string_view scenePath)
+    {
+        return SceneWith(std::format(R"({{
+            "id": "00000000-0000-4000-8000-0000000000b1",
+            "prop": {{ "mesh": "{0}" }},
+            "children": [ {{
+                "id": "00000000-0000-4000-8000-0000000000b2",
+                "instance": "{1}",
+                "children": [ {{ "id": "00000000-0000-4000-8000-0000000000b3", "prop": {{ "mesh": "{0}" }} }} ]
+            }} ]
+        }})", meshPath, scenePath));
+    };
+
+    const auto check = [&](const std::optional<std::string>& text)
+    {
+        REQUIRE(text);
+        const nlohmann::ordered_json file = Parsed(*text);
+        const nlohmann::ordered_json& entity = file.at("entities")[0];
+        const nlohmann::ordered_json& child = entity.at("children")[0];
+
+        CHECK(entity.at("prop").at("mesh") == asset_references::Write(database, mesh));
+        CHECK(child.at("instance") == asset_references::Write(database, scene));
+        CHECK(child.at("children")[0].at("prop").at("mesh") == asset_references::Write(database, mesh));
+    };
+
+    check(asset_references::UpdateMoved(TypeOf<SceneAsset>(), sceneOf("old.obj", "old.scene"), { { "old.obj", mesh }, { "old.scene", scene } }, database));
+    check(asset_references::FillMissing(TypeOf<SceneAsset>(), sceneOf("new.obj", "new.scene"), database, "test.scene"));
 }
 
 TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references their guids in one pass", "[asset documents]")
@@ -364,10 +388,10 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
 
     SECTION("A scene")
     {
-        const std::vector<FieldInfo>& fields = TypeOf<Scene>().Fields;
+        const TypeInfo& type = TypeOf<SceneAsset>();
         const std::string text = SceneWith(R"({ "name": "A", "meshRenderer": { "mesh": "thing.obj" }, "children": [ { "name": "B", "instance": "crate.scene" } ] })");
 
-        const auto filled = asset_references::FillMissing(fields, text, assets.Context(), "test.scene");
+        const auto filled = asset_references::FillMissing(type, text, database, "test.scene");
         REQUIRE(filled);
 
         const nlohmann::ordered_json j = Parsed(*filled);
@@ -381,27 +405,27 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
 
         SECTION("When nothing is missing it gives nothing")
         {
-            CHECK_FALSE(asset_references::FillMissing(fields, *filled, assets.Context(), "test.scene"));
+            CHECK_FALSE(asset_references::FillMissing(type, *filled, database, "test.scene"));
         }
 
         SECTION("When only a guid is")
         {
-            CHECK(asset_references::FillMissing(fields, SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000b1", "meshRenderer": { "mesh": "thing.obj" } })"), assets.Context(), "test.scene"));
+            CHECK(asset_references::FillMissing(type, SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000b1", "meshRenderer": { "mesh": "thing.obj" } })"), database, "test.scene"));
         }
 
         SECTION("When only an id is")
         {
-            CHECK(asset_references::FillMissing(fields, SceneWith(R"({ "name": "A" })"), assets.Context(), "test.scene"));
+            CHECK(asset_references::FillMissing(type, SceneWith(R"({ "name": "A" })"), database, "test.scene"));
         }
     }
 
     SECTION("A material gets guids and no ids")
     {
-        const std::vector<FieldInfo>& fields = TypeOf<Material>().Fields;
+        const TypeInfo& type = TypeOf<Material>();
         const std::string text = R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })";
 
         const LogCounter warnings(LogLevel::Warn, "");
-        const auto filled = asset_references::FillMissing(fields, text, assets.Context(), "test.mat");
+        const auto filled = asset_references::FillMissing(type, text, database, "test.mat");
         REQUIRE(filled);
         CHECK(warnings.Count() == 0);
 
@@ -410,7 +434,7 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
         CHECK(j.at("textures").at("ColorMap") == asset_references::Write(database, database.FindId("image.bmp")));
         CHECK_FALSE(j.contains("id"));
 
-        CHECK_FALSE(asset_references::FillMissing(fields, *filled, assets.Context(), "test.mat"));
+        CHECK_FALSE(asset_references::FillMissing(type, *filled, database, "test.mat"));
     }
 
     SECTION("A stale guid warns with the slot it is in")
@@ -418,14 +442,14 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
         const std::string text = R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": { "guid": ")" + AssetID::Generate().ToString() + R"(", "path": "image.bmp" } } })";
 
         const LogCounter warnings(LogLevel::Warn, "test.mat ColorMap: stale guid");
-        CHECK(asset_references::FillMissing(TypeOf<Material>().Fields, text, assets.Context(), "test.mat"));
+        CHECK(asset_references::FillMissing(TypeOf<Material>(), text, database, "test.mat"));
         CHECK(warnings.Count() == 1);
     }
 
     SECTION("Text that isn't an object gives nothing")
     {
-        CHECK_FALSE(asset_references::FillMissing(TypeOf<Material>().Fields, "{ not json", assets.Context(), "test.mat"));
-        CHECK_FALSE(asset_references::FillMissing(TypeOf<Scene>().Fields, "[]", assets.Context(), "test.scene"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<Material>(), "{ not json", database, "test.mat"));
+        CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), "[]", database, "test.scene"));
     }
 }
 
@@ -487,9 +511,10 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
     {
         Material data;
         data.Shader = database.Find<Shader>(kLit);
-        data.Settings = { .RenderMode = MaterialRenderMode::Cutout, .Cull = CullMode::None };
-        data.Properties["Single"] = 0.5f;
-        data.Properties["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
+        data.RenderMode = MaterialRenderMode::Cutout;
+        data.Cull = CullMode::None;
+        data.Floats["Single"] = 0.5f;
+        data.Vectors["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
         data.Textures["ColorMap"] = database.Find<Texture>("image.bmp");
 
         const std::string text = assets.WriteAsset<Material>(data);
@@ -514,31 +539,34 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         for (const auto& [key, value] : written.items())
             keys.push_back(key);
 
-        CHECK(keys == std::vector<std::string>{ "shader", "renderMode", "cull", "properties" });
+        CHECK(keys == std::vector<std::string>{ "shader", "renderMode", "cull", "vectors" });
         CHECK(written.at("renderMode") == "opaque");
         CHECK(written.at("cull") == "back");
     }
 
     SECTION("A scene, whose lists of numbers stay on one line")
     {
-        Scene scene;
-        const Entity parent = scene.CreateEntity("Parent");
-        parent.GetComponent<TransformComponent>().Position = glm::vec3(1.5f, -2.25f, 3.1f);
-        scene.CreateEntity("Child", parent);
+        SceneAsset scene;
+        const auto add = [&](std::string name, Entity parent = {}) { return scene.Entities.Create(std::move(name), EntityID::Generate(), parent); };
+        const Entity parent = add("Parent");
+        parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.5f, -2.25f, 3.1f); });
+        add("Child", parent);
 
-        const Entity mesh = scene.CreateEntity("Mesh");
-        auto& renderer = mesh.AddComponent<MeshRendererComponent>();
-        renderer.MeshAsset = database.Find<Mesh>("thing.obj");
-        renderer.MaterialAssets = { database.Find<Material>("thing.mat") };
+        const Entity mesh = add("Mesh");
+        mesh.Emplace<MeshRendererComponent>();
+        mesh.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        {
+            renderer.MeshAsset = database.Find<Mesh>("thing.obj");
+            renderer.MaterialAssets = { database.Find<Material>("thing.mat") };
+        });
 
-        scene.Settings = { .Ambient = Color{ glm::vec3(0.2f) }, .PostProcessing = { .Exposure = 1.5f, .Mapper = ToneMapper::None } };
-
-        const std::string text = assets.WriteAsset<Scene>(scene);
+        scene.Environment = { .Ambient = Color{ glm::vec3(0.2f) }, .Exposure = 1.5f, .ToneMapper = ToneMapper::None };
+        const std::string text = assets.WriteAsset<SceneAsset>(scene);
         CHECK(text.find("\"position\": [1.5, -2.25, 3.1]") != std::string::npos);
 
-        const std::optional<Scene> parsed = assets.ParseAsset<Scene>(text, "test.scene");
+        const std::optional<SceneAsset> parsed = assets.ParseAsset<SceneAsset>(text, "test.scene");
         REQUIRE(parsed);
-        CHECK(assets.WriteAsset<Scene>(*parsed) == text);
+        CHECK(assets.WriteAsset<SceneAsset>(*parsed) == text);
 
         // The mesh and its material are written with their paths
         CHECK(text.find("\"path\": \"thing.obj\"") != std::string::npos);
@@ -569,10 +597,46 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         CHECK(ReadJson<TextureImporter>(assets, nlohmann::ordered_json{ { "flipY", true } }, "test") == TextureImporter{ .FlipY = true });
         CHECK(ReadJson<Material>(assets, nlohmann::ordered_json::object(), "test") == Material{});
 
-        const auto scene = ReadJson<Scene>(assets, nlohmann::ordered_json::object(), "test");
+        const auto scene = ReadJson<SceneAsset>(assets, nlohmann::ordered_json::object(), "test");
         REQUIRE(scene);
-        CHECK(scene->Settings == SceneSettings{});
-        CHECK(scene->GetRoots().empty());
+        CHECK(scene->Environment == SceneEnvironment{});
+        CHECK_FALSE(scene->MainCamera);
+        CHECK(scene->Entities.GetRoots().empty());
+    }
+
+    SECTION("A key that no field has is warned about, and what is around it is read")
+    {
+        const LogCounter unknown(LogLevel::Warn, "isn't known, and is lost when the file is saved");
+        const LogCounter properties(LogLevel::Warn, "'old.mat': 'properties' isn't known");
+        const LogCounter settings(LogLevel::Warn, "'old.mat': 'settings' isn't known");
+
+        // As materials were once saved
+        const auto material = assets.ParseAsset<Material>(R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Single": 0.5 }, "settings": {}, "cull": "none" })", "old.mat");
+        REQUIRE(material);
+        CHECK(material->Shader == database.Find<Shader>(kLit));
+        CHECK(material->Cull == CullMode::None);
+        CHECK(properties.Count() == 1);
+        CHECK(settings.Count() == 1);
+        CHECK(unknown.Count() == 2);
+    }
+
+    SECTION("A scene's file has no key that is unknown, its entities included")
+    {
+        const LogCounter unknown(LogLevel::Warn, "isn't known, and is lost when the file is saved");
+
+        SceneAsset scene;
+        scene.MainCamera = scene.Entities.Create("Camera", EntityID::Generate(), Entity{}).Get<IdComponent>().Id;
+
+        CHECK(assets.ParseAsset<SceneAsset>(assets.WriteAsset<SceneAsset>(scene), "test.scene"));
+        CHECK(unknown.Count() == 0);
+    }
+
+    SECTION("An environment that isn't an object fails the scene")
+    {
+        const LogCounter errors(LogLevel::Error, "'environment' isn't an object");
+
+        CHECK_FALSE(assets.ParseAsset<SceneAsset>(R"({ "version": 1, "environment": 3, "entities": [] })", "test.scene"));
+        CHECK(errors.Count() == 1);
     }
 
     SECTION("Text that isn't an object reads as nothing, and says so once")
@@ -581,18 +645,18 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         const LogCounter notObject(LogLevel::Error, "'test': expected an object");
 
         CHECK_FALSE(assets.ParseAsset<Material>("{ not json", "test"));
-        CHECK_FALSE(assets.ParseAsset<Scene>("{ not json", "test"));
+        CHECK_FALSE(assets.ParseAsset<SceneAsset>("{ not json", "test"));
         CHECK(notJson.Count() == 2);
 
         CHECK_FALSE(assets.ParseAsset<Material>("[]", "test"));
-        CHECK_FALSE(assets.ParseAsset<Scene>("5", "test"));
+        CHECK_FALSE(assets.ParseAsset<SceneAsset>("5", "test"));
         CHECK(notObject.Count() == 2);
     }
 
     SECTION("A scene's version is read, for the import to refuse a newer one")
     {
-        CHECK(assets.ParseAsset<Scene>(R"({ "version": 2 })", "test")->Version == 2);
-        CHECK(assets.ParseAsset<Scene>(R"({})", "test")->Version == 1);
+        CHECK(assets.ParseAsset<SceneAsset>(R"({ "version": 2 })", "test")->Version == 2);
+        CHECK(assets.ParseAsset<SceneAsset>(R"({})", "test")->Version == 1);
     }
 }
 
@@ -606,7 +670,7 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
     {
         const Material material = materials::New(database);
         CHECK(material.Shader == database.Find<Shader>(kLit));
-        CHECK(material.Properties.at("Color").Numbers == std::vector{ 1.0f, 1.0f, 1.0f, 1.0f });
+        CHECK(material.Vectors.at("Color") == glm::vec4(1.0f, 1.0f, 1.0f, 1.0f));
         CHECK(material.Textures.empty());
 
         const MaterialID made = assets.Create<Material>("new.mat", material);
@@ -616,7 +680,7 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
 
     SECTION("A scene is the engine's template, with ids of its own each time")
     {
-        const SceneID templateId = database.Find<Scene>("engine/scenes/internal/SC_NewScene.scene");
+        const SceneID templateId = database.Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene");
         REQUIRE(templateId);
 
         const auto one = scene_files::New(assets);
@@ -627,11 +691,11 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
         // It is read from its file, so it stays as unloaded as it was
         CHECK_FALSE(assets.Find(templateId));
 
-        REQUIRE(one->GetRoots().size() == 1);
-        REQUIRE(two->GetRoots().size() == 1);
+        REQUIRE(one->Entities.GetRoots().size() == 1);
+        REQUIRE(two->Entities.GetRoots().size() == 1);
 
-        const auto idOf = [](const Scene& scene) { return scene.GetRegistry().get<NameComponent>(scene.GetRoots()[0]).Id; };
-        const auto nameOf = [](const Scene& scene) { return scene.GetRegistry().get<NameComponent>(scene.GetRoots()[0]).Name; };
+        const auto idOf = [](const SceneAsset& scene) { return scene.Entities.Get<IdComponent>(scene.Entities.GetRoots()[0]).Id; };
+        const auto nameOf = [](const SceneAsset& scene) { return scene.Entities.Get<NameComponent>(scene.Entities.GetRoots()[0]).Name; };
 
         CHECK(idOf(*one));
         CHECK(idOf(*two));
@@ -655,21 +719,16 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     CHECK(TypeOf<TextureImporter>().Fields.size() == 3);
     CHECK(TypeOf<ObjImporter>().Fields.size() == 2);
     CHECK(TypeOf<ShaderImporter>().Fields.empty());
-    CHECK(TypeOf<Material>().Fields.size() == 5);
-    CHECK(TypeOf<Scene>().Fields.size() == 6);
+    CHECK(TypeOf<Material>().Fields.size() == 6);
+    CHECK(TypeOf<SceneAsset>().Fields.size() == 3);
 
     // What the Inspector shows for an import setting
     const std::vector<FieldInfo>& texture = TypeOf<TextureImporter>().Fields;
     CHECK(texture[0].Key == "srgb");
-    CHECK(texture[0].Label == "sRGB");
-    CHECK_FALSE(texture[0].Tooltip.empty());
+    CHECK(texture[0].Hints.Label == "sRGB");
+    CHECK_FALSE(texture[0].Hints.Tooltip.empty());
 
-    // Each field has what it needs to be read, written and drawn
+    // Each field's value can be made and copied
     for (const FieldInfo& field : texture)
-    {
-        CHECK(field.Read);
-        CHECK(field.Write);
-        CHECK(field.Draw);
-        CHECK(field.Equal);
-    }
+        CHECK(field.Type->Object.Clone);
 }

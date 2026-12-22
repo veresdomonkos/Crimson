@@ -66,19 +66,20 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<Texture>::Describe(TypeBuilder<Texture>& type)
+    void Describe(AssetBuilder<Texture>& texture)
     {
-        type.Facet<AssetBuilder<Texture>>()
+        texture.Named("Texture", "Texture")
             .Icon("image")
             .Color({ 0.40f, 0.62f, 0.48f });
     }
 
-    void TypeDescription<TextureImporter>::Describe(TypeBuilder<TextureImporter>& type)
+    void Describe(ImporterBuilder<TextureImporter>& importer)
     {
-        type.Facet<ImporterBuilder<TextureImporter>>(std::vector<std::string>{ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
+        importer.Named("TextureImporter", "Texture Importer")
+            .Files({ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
             .Produces<Texture>()
-            .Field("srgb", "sRGB", &TextureImporter::Srgb, {}, { .Tooltip = "On for colors. Off for data, like normal, roughness and occlusion maps." })
-            .Field("generateMips", "Generate Mips", &TextureImporter::GenerateMips)
-            .Field("flipY", "Flip Y", &TextureImporter::FlipY);
+            .Field("srgb", &TextureImporter::Srgb).Label("sRGB").Tooltip("On for colors. Off for data, like normal, roughness and occlusion maps.")
+            .Field("generateMips", &TextureImporter::GenerateMips)
+            .Field("flipY", &TextureImporter::FlipY);
     }
 }

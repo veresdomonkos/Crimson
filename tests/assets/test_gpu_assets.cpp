@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -23,7 +24,6 @@
 using namespace crimson;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveAsset;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
@@ -49,6 +49,24 @@ Texture2D Bumps : register(t0, space1); // @default normal
 
 float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
 float4 PSMain() : SV_Target { return Amount * Other * Bumps.Sample(LinearWrap, float2(0, 0)); }
+)";
+
+    // A vector, an int and a float, each with a default
+    constexpr std::string_view kTypedShader = R"(
+#include "crimson/bindings.hlsli"
+
+cbuffer MaterialBlock : register(b0, space1)
+{
+    float4 Tint; // @default 1 1 1 1
+    int Count; // @default 2
+    float Amount; // @default 0.25
+    float2 Tiling; // @default 1 1
+    float3 Edge; // @default 1 1 1
+    float3x3 Turn;
+};
+
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(mul(Turn, position), 1.0); }
+float4 PSMain() : SV_Target { return Tint * Count * Amount * Tiling.x * Edge.x; }
 )";
 
     constexpr std::string_view kOwnShader = R"(
@@ -77,7 +95,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     float FloatProperty(const FakeGpuResourceManager& gpu, MaterialHandle material, const std::string& name)
     {
-        const std::vector<std::byte>& bytes = gpu.Materials.at(material.GetRaw()).Properties.at(name);
+        const std::span<const std::byte> bytes = gpu.Materials.at(material.GetRaw()).Property(name);
         REQUIRE(bytes.size() == sizeof(float));
 
         float value = 0.0f;
@@ -94,10 +112,10 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         {
             Temp.Write("image.bmp", MakeImage());
             Temp.Write("tri.obj", kTriangleObj);
-            Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Color": [1, 0, 0, 1] }, "textures": { "ColorMap": "image.bmp" } })");
+            Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "vectors": { "Color": [1, 0, 0, 1] }, "textures": { "ColorMap": "image.bmp" } })");
             Temp.Write("plain.mat", kLitMaterial);
             Temp.Write("annotated.hlsl", kAnnotatedShader);
-            Temp.Write("bumped.mat", R"({ "shader": "annotated.hlsl", "properties": { "Other": 0.5 } })");
+            Temp.Write("bumped.mat", R"({ "shader": "annotated.hlsl", "floats": { "Other": 0.5 } })");
         }
     };
 
@@ -210,6 +228,15 @@ TEST_CASE_METHOD(Fixture, "What isn't there gives a fallback", "[gpu assets]")
         CHECK(Resources.Get(Mine) != missing);
     }
 
+    SECTION("The missing material is the one that says so, and no other is")
+    {
+        CHECK(Resources.IsMissing(missing));
+        CHECK(Resources.IsMissing(Resources.Get(Assets.As<Material>(AssetID::Generate()))));
+        CHECK_FALSE(Resources.IsMissing(Resources.Get(Mine)));
+        CHECK_FALSE(Resources.IsMissing(Resources.Get(Plain)));
+        CHECK_FALSE(Resources.IsMissing(MaterialHandle::Invalid()));
+    }
+
     SECTION("A texture and a shader that aren't there are invalid, and a mesh draws nothing")
     {
         CHECK_FALSE(Resources.Get(TextureID{}));
@@ -240,8 +267,8 @@ TEST_CASE_METHOD(Fixture, "A material is made from its shader, its values and it
     const auto& record = Record(Mine);
     CHECK(record.Shader == Resources.Get(Assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl")));
     CHECK(record.Settings == MaterialSettings{});
-    CHECK(record.Properties.at("Color").size() == sizeof(glm::vec4));
-    CHECK(record.Textures.at("ColorMap") == Resources.Get(Image));
+    CHECK(record.Property("Color").size() == sizeof(glm::vec4));
+    CHECK(record.Texture("ColorMap") == Resources.Get(Image));
 
     SECTION("A missing texture only loses the texture")
     {
@@ -252,7 +279,7 @@ TEST_CASE_METHOD(Fixture, "A material is made from its shader, its values and it
 
         const MaterialID lost = Assets.Database().Find<Material>("lost.mat");
         REQUIRE(Resources.Get(lost));
-        CHECK_FALSE(Record(lost).Textures.contains("Albedo"));
+        CHECK_FALSE(Record(lost).Texture("Albedo"));
     }
 
     SECTION("A texture that doesn't import doesn't give the material a handle")
@@ -265,7 +292,7 @@ TEST_CASE_METHOD(Fixture, "A material is made from its shader, its values and it
 
         const MaterialID badly = Assets.Database().Find<Material>("badly.mat");
         REQUIRE(Resources.Get(badly));
-        CHECK_FALSE(Record(badly).Textures.contains("ColorMap"));
+        CHECK_FALSE(Record(badly).Texture("ColorMap"));
     }
 }
 
@@ -275,7 +302,8 @@ TEST_CASE_METHOD(Fixture, "A texture's settings pick its format and its mips", "
 
     SECTION("sRGB on is the default")
     {
-        std::ignore = Assets.TakeChanges<Texture>();
+        AssetChangeReader<Texture> textureChanges = Assets.ReadChanges<Texture>();
+        std::ignore = textureChanges.Take();
         REQUIRE(SaveImportSettings(Assets, Image, TextureImporter{ .Srgb = true }));
         Resources.Sync();
         CHECK(Gpu.LastTextureInfo.Format == TextureFormat::RGBA8Srgb);
@@ -308,34 +336,103 @@ TEST_CASE_METHOD(Fixture, "A material starts from what its shader declares", "[g
     CHECK(FloatProperty(Gpu, handle, "Amount") == 0.25f);
     CHECK(FloatProperty(Gpu, handle, "Other") == 0.5f);
 
-    const TextureHandle flatNormal = Record(Bumped).Textures.at("Bumps");
-    CHECK(flatNormal);
+    // The slot is left unset, and the backend's flat normal map stands in for it
+    CHECK_FALSE(Record(Bumped).Texture("Bumps"));
 
-    SECTION("Assigning a texture and clearing it again goes back to the flat normal")
+    SECTION("Assigning a texture and clearing it again leaves the slot to the backend's default")
     {
         Material data = Assets.Get(Bumped);
         data.Textures["Bumps"] = Image;
-        Assets.Edit(Bumped) = data;
+        Assets.Patch(Bumped, [&](Material& asset) { asset = data; });
         Resources.Sync();
 
         CHECK(Resources.Get(Bumped) == handle);
-        CHECK(Record(Bumped).Textures.at("Bumps") == Resources.Get(Image));
+        CHECK(Record(Bumped).Texture("Bumps") == Resources.Get(Image));
 
         data.Textures.clear();
-        Assets.Edit(Bumped) = data;
+        Assets.Patch(Bumped, [&](Material& asset) { asset = data; });
         Resources.Sync();
 
-        CHECK(Record(Bumped).Textures.at("Bumps") == flatNormal);
+        CHECK_FALSE(Record(Bumped).Texture("Bumps"));
     }
 
     SECTION("Removing a property from the material goes back to its default")
     {
         Material data = Assets.Get(Bumped);
-        data.Properties.erase("Other");
-        Assets.Edit(Bumped) = data;
+        data.Floats.erase("Other");
+        Assets.Patch(Bumped, [&](Material& asset) { asset = data; });
         Resources.Sync();
 
         CHECK(FloatProperty(Gpu, handle, "Other") == 0.75f);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A value is converted to the type of its property", "[gpu assets]")
+{
+    Temp.Write("typed.hlsl", kTypedShader);
+    Temp.Write("right.mat", R"({ "shader": "typed.hlsl", "floats": { "Count": 3.6, "Amount": 0.5 }, "vectors": { "Tint": [1, 2, 3, 4], "Tiling": [0.5, 0.25, 0, 0], "Edge": [3, 2, 1, 0] } })");
+    Temp.Write("wrong.mat", R"({ "shader": "typed.hlsl", "floats": { "Tint": 0.5 }, "vectors": { "Amount": [2, 3, 4, 5], "Turn": [1, 1, 1, 1] } })");
+    Temp.Write("both.mat", R"({ "shader": "typed.hlsl", "floats": { "Tint": 0.5, "Amount": 0.5 }, "vectors": { "Tint": [1, 2, 3, 4], "Amount": [2, 3, 4, 5] } })");
+    Assets.Refresh();
+    LoadAll(Assets);
+
+    const LogCounter kinds(LogLevel::Warn, "so its value belongs in the material's");
+    const LogCounter matrices(LogLevel::Warn, "'Turn' is a matrix");
+    const LogCounter rightOnes(LogLevel::Warn, "right.mat");
+    Resources.Sync();
+
+    const MaterialID right = Assets.Database().Find<Material>("right.mat");
+    const MaterialID wrong = Assets.Database().Find<Material>("wrong.mat");
+    const MaterialID both = Assets.Database().Find<Material>("both.mat");
+
+    const auto floatsOf = [](std::span<const std::byte> bytes)
+    {
+        std::vector<float> values(bytes.size() / sizeof(float));
+        std::memcpy(values.data(), bytes.data(), values.size() * sizeof(float));
+        return values;
+    };
+
+    SECTION("It takes the numbers it has, and an int is rounded")
+    {
+        CHECK(floatsOf(Record(right).Property("Tint")) == std::vector{ 1.0f, 2.0f, 3.0f, 4.0f });
+        CHECK(floatsOf(Record(right).Property("Edge")) == std::vector{ 3.0f, 2.0f, 1.0f });
+        CHECK(floatsOf(Record(right).Property("Tiling")) == std::vector{ 0.5f, 0.25f });
+        CHECK(floatsOf(Record(right).Property("Amount")) == std::vector{ 0.5f });
+
+        int32_t count = 0;
+        std::memcpy(&count, Record(right).Property("Count").data(), sizeof(count));
+        CHECK(count == 4);
+
+        CHECK(rightOnes.Count() == 0);
+    }
+
+    SECTION("One of the other kind is still used, with the default for the missing numbers")
+    {
+        CHECK(floatsOf(Record(wrong).Property("Tint")) == std::vector{ 0.5f, 1.0f, 1.0f, 1.0f });
+        CHECK(floatsOf(Record(wrong).Property("Amount")) == std::vector{ 2.0f });
+    }
+
+    SECTION("Unless the material has the name as the right kind too")
+    {
+        CHECK(floatsOf(Record(both).Property("Tint")) == std::vector{ 1.0f, 2.0f, 3.0f, 4.0f });
+        CHECK(floatsOf(Record(both).Property("Amount")) == std::vector{ 0.5f });
+    }
+
+    SECTION("Each is warned about once for a material, however often it is updated")
+    {
+        // Tint and Amount, of two materials
+        CHECK(kinds.Count() == 4);
+        CHECK(matrices.Count() == 1);
+
+        for (int i = 0; i < 3; ++i)
+        {
+            Assets.Patch(wrong, [&](Material& asset) { asset.Floats["Count"] = static_cast<float>(i); });
+            Resources.Sync();
+        }
+
+        CHECK(kinds.Count() == 4);
+        CHECK(matrices.Count() == 1);
+        CHECK(Record(both).Updates == 0);
     }
 }
 
@@ -350,10 +447,10 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
     SECTION("Settings and properties keep the handle")
     {
         Material data = Assets.Get(Plain);
-        data.Settings.Cull = CullMode::None;
-        data.Properties["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
+        data.Cull = CullMode::None;
+        data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
-        Assets.Edit(Plain) = data;
+        Assets.Patch(Plain, [&](Material& asset) { asset = data; });
 
         // Panels edit in the middle of a frame, when the GPU's copy has to stay as it is
         CHECK(Record(Plain).Settings.Cull == CullMode::Back);
@@ -362,14 +459,17 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
 
         CHECK(Resources.Get(Plain) == handle);
         CHECK(Record(Plain).Settings.Cull == CullMode::None);
-        CHECK(Record(Plain).Properties.at("Color").size() == sizeof(glm::vec4));
+        CHECK(Record(Plain).Property("Color").size() == sizeof(glm::vec4));
+
+        // However many things changed, it is one whole update
+        CHECK(Record(Plain).Updates == 1);
     }
 
     SECTION("A color dragged every frame never rebuilds the material")
     {
         for (int i = 0; i < 10; ++i)
         {
-            Assets.Edit(Plain).Properties["Color"] = { 0.1f * static_cast<float>(i), 0.0f, 0.0f, 1.0f };
+            Assets.Patch(Plain, [&](Material& asset) { asset.Vectors["Color"] = { 0.1f * static_cast<float>(i), 0.0f, 0.0f, 1.0f }; });
             Resources.Sync();
         }
 
@@ -380,13 +480,13 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
 
     SECTION("Textures can be set and cleared")
     {
-        Assets.Edit(Plain).Textures["ColorMap"] = Image;
+        Assets.Patch(Plain, [&](Material& asset) { asset.Textures["ColorMap"] = Image; });
         Resources.Sync();
-        CHECK(Record(Plain).Textures.at("ColorMap") == Resources.Get(Image));
+        CHECK(Record(Plain).Texture("ColorMap") == Resources.Get(Image));
 
-        Assets.Edit(Plain).Textures.clear();
+        Assets.Patch(Plain, [&](Material& asset) { asset.Textures.clear(); });
         Resources.Sync();
-        CHECK_FALSE(Record(Plain).Textures.contains("ColorMap"));
+        CHECK_FALSE(Record(Plain).Texture("ColorMap"));
     }
 
     SECTION("Another shader needs a new material")
@@ -396,7 +496,7 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
         LoadAll(Assets);
         Resources.Sync();
 
-        Assets.Edit(Plain).Shader = Assets.Database().Find<Shader>("own.hlsl");
+        Assets.Patch(Plain, [&](Material& asset) { asset.Shader = Assets.Database().Find<Shader>("own.hlsl"); });
         Resources.Sync();
 
         CHECK(Resources.Get(Plain) != handle);
@@ -412,12 +512,12 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
         Resources.Sync();
 
         const ShaderID before = Assets.Get(Plain).Shader;
-        Assets.Edit(Plain).Shader = Assets.Database().Find<Shader>("broken.hlsl");
+        Assets.Patch(Plain, [&](Material& asset) { asset.Shader = Assets.Database().Find<Shader>("broken.hlsl"); });
         Resources.Sync();
 
         CHECK(Resources.Get(Plain) == Resources.Get(engine_materials::Missing(Assets.Database())));
 
-        Assets.Edit(Plain).Shader = before;
+        Assets.Patch(Plain, [&](Material& asset) { asset.Shader = before; });
         Resources.Sync();
         CHECK(Resources.Get(Plain) != Resources.Get(engine_materials::Missing(Assets.Database())));
     }
@@ -428,7 +528,8 @@ TEST_CASE_METHOD(Fixture, "A texture imported again is pointed at by what uses i
     Resources.Sync();
 
     const TextureHandle before = Resources.Get(Image);
-    REQUIRE(Record(Mine).Textures.at("ColorMap") == before);
+    REQUIRE(Record(Mine).Texture("ColorMap") == before);
+    const MaterialHandle material = Resources.Get(Mine);
 
     const size_t destroyedBefore = Gpu.DestroyOrder.size();
 
@@ -441,9 +542,12 @@ TEST_CASE_METHOD(Fixture, "A texture imported again is pointed at by what uses i
 
     const TextureHandle after = Resources.Get(Image);
     CHECK(after != before);
-    CHECK(Record(Mine).Textures.at("ColorMap") == after);
+    CHECK(Record(Mine).Texture("ColorMap") == after);
     CHECK(Gpu.TexturesFreedWhileUsed == 0);
     CHECK(IndexOf(Gpu.DestroyOrder, "texture", destroyedBefore) < Gpu.DestroyOrder.size());
+
+    // The material followed the texture in place, rather than being made again
+    CHECK(Resources.Get(Mine) == material);
 }
 
 TEST_CASE_METHOD(Fixture, "A texture that goes leaves the slot empty, and one that comes back fills it", "[gpu assets]")
@@ -455,7 +559,7 @@ TEST_CASE_METHOD(Fixture, "A texture that goes leaves the slot empty, and one th
 
     const MaterialID bumped = Assets.Database().Find<Material>("bumped2.mat");
     const TextureHandle texture = Resources.Get(Image);
-    REQUIRE(Record(bumped).Textures.at("Bumps") == texture);
+    REQUIRE(Record(bumped).Texture("Bumps") == texture);
 
     const fs::path file = Temp.Path() / "image.bmp";
     fs::remove(file);
@@ -463,9 +567,8 @@ TEST_CASE_METHOD(Fixture, "A texture that goes leaves the slot empty, and one th
         LoadAll(Assets);
     Resources.Sync();
 
-    // The shader's own default for the slot, and the material still names it
-    const TextureHandle flatNormal = Record(bumped).Textures.at("Bumps");
-    CHECK(flatNormal != texture);
+    // The slot is left to the shader's own default, and the material still names the texture
+    CHECK_FALSE(Record(bumped).Texture("Bumps"));
     CHECK(Assets.Get(bumped).Textures.at("Bumps") == Image);
     CHECK_FALSE(Resources.Get(Image));
     CHECK(Gpu.TexturesFreedWhileUsed == 0);
@@ -477,7 +580,7 @@ TEST_CASE_METHOD(Fixture, "A texture that goes leaves the slot empty, and one th
     Resources.Sync();
 
     CHECK(Resources.Get(Image));
-    CHECK(Record(bumped).Textures.at("Bumps") == Resources.Get(Image));
+    CHECK(Record(bumped).Texture("Bumps") == Resources.Get(Image));
 }
 
 TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials before the old one goes", "[gpu assets]")
@@ -495,7 +598,7 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// edited\n");
         Touch(shaderFile);
 
-        REQUIRE(Assets.ReimportChanged() == std::vector<AssetID>{ shader });
+        REQUIRE(Assets.ReimportChanged().Imported == std::vector<AssetID>{ shader });
         Resources.Sync();
 
         const ShaderHandle shaderAfter = Resources.Get(shader);
@@ -515,11 +618,11 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
 
     SECTION("Unsaved edits of a material survive it")
     {
-        Assets.Edit(Bumped).Properties["Amount"] = 0.125f;
+        Assets.Patch(Bumped, [&](Material& asset) { asset.Floats["Amount"] = 0.125f; });
 
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// edited\n");
         Touch(shaderFile);
-        REQUIRE_FALSE(Assets.ReimportChanged().empty());
+        REQUIRE_FALSE(Assets.ReimportChanged().Imported.empty());
         Resources.Sync();
 
         CHECK(FloatProperty(Gpu, Resources.Get(Bumped), "Amount") == 0.125f);
@@ -530,14 +633,14 @@ TEST_CASE_METHOD(Fixture, "A shader imported again recreates its materials befor
         Temp.Write("annotated.hlsl", "this does not compile");
         Touch(shaderFile);
 
-        CHECK(Assets.ReimportChanged().empty());
+        CHECK(Assets.ReimportChanged().Imported.empty());
         Resources.Sync();
         CHECK(Resources.Get(shader) == shaderBefore);
         CHECK(Resources.Get(Bumped) == before);
 
         Temp.Write("annotated.hlsl", std::string(kAnnotatedShader) + "\n// fixed\n");
         Touch(shaderFile, std::chrono::seconds(4));
-        CHECK(Assets.ReimportChanged() == std::vector<AssetID>{ shader });
+        CHECK(Assets.ReimportChanged().Imported == std::vector<AssetID>{ shader });
         Resources.Sync();
 
         CHECK(Resources.Get(Bumped) != before);
@@ -569,11 +672,68 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
 
     Temp.Write("fixable.hlsl", kOwnShader);
     Touch(Temp.Path() / "fixable.hlsl");
-    REQUIRE_FALSE(Assets.ReimportChanged().empty());
+    REQUIRE_FALSE(Assets.ReimportChanged().Imported.empty());
     Resources.Sync();
 
     CHECK(Resources.Get(material) != missing);
     CHECK(Resources.Get(material));
+}
+
+TEST_CASE_METHOD(Fixture, "A material that waits for its shader is made once the shader appears", "[gpu assets]")
+{
+    Temp.Write("later.hlsl", "this does not compile");
+    Temp.Write("waiting.mat", R"({ "shader": "later.hlsl" })");
+    Assets.Refresh();
+    LoadAll(Assets);
+
+    {
+        const LogCounter errors(LogLevel::Error, "shader not found or failed to load");
+        Resources.Sync();
+        CHECK(errors.Count() == 1);
+    }
+
+    const MaterialID waiting = Assets.Database().Find<Material>("waiting.mat");
+    const MaterialHandle missing = Resources.Get(engine_materials::Missing(Assets.Database()));
+    REQUIRE(waiting);
+    CHECK(Resources.Get(waiting) == missing);
+
+    // Not tried again while nothing it is made from changes
+    {
+        const LogCounter errors(LogLevel::Error, "shader not found or failed to load");
+        Resources.Sync();
+        Resources.Sync();
+        CHECK(errors.Count() == 0);
+    }
+
+    Temp.Write("later.hlsl", kOwnShader);
+    Touch(Temp.Path() / "later.hlsl");
+    REQUIRE_FALSE(Assets.ReimportChanged().Imported.empty());
+    Resources.Sync();
+
+    CHECK(Resources.Get(waiting) != missing);
+    CHECK(Resources.Get(waiting));
+    CHECK(Record(waiting).Shader == Resources.Get(Assets.Database().Find<Shader>("later.hlsl")));
+}
+
+TEST_CASE_METHOD(Fixture, "GPU assets made after the assets were loaded make everything on their first sync", "[gpu assets]")
+{
+    Resources.Sync();
+    CHECK(Resources.Get(Mine));
+
+    // A second one has seen none of it, however much the first took
+    FakeGpuResourceManager lateGpu;
+    GpuAssets late(Assets, lateGpu);
+    CHECK_FALSE(late.Get(Mine));
+    CHECK_FALSE(late.Get(Image));
+
+    late.Sync();
+
+    CHECK(late.Get(Mine));
+    CHECK(late.Get(Image));
+    CHECK(late.Get(Triangle).VertexBuffer);
+    CHECK(late.Get(Assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl")));
+    CHECK(lateGpu.LiveMaterials == Gpu.LiveMaterials);
+    CHECK(lateGpu.LiveShaders == Gpu.LiveShaders);
 }
 
 TEST_CASE_METHOD(Fixture, "A mesh imported again, or removed, is uploaded again, or freed", "[gpu assets]")
@@ -606,8 +766,8 @@ TEST_CASE_METHOD(Fixture, "A mesh imported again, or removed, is uploaded again,
 
 TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a cutout one", "[gpu assets]")
 {
-    Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "properties": { "AlphaCutoff": 0.3 } })");
-    Temp.Write("solid.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "AlphaCutoff": 0.9 } })");
+    Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "floats": { "AlphaCutoff": 0.3 } })");
+    Temp.Write("solid.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "AlphaCutoff": 0.9 } })");
     Assets.Refresh();
         LoadAll(Assets);
     Resources.Sync();
@@ -624,18 +784,18 @@ TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a
 
     SECTION("As an opaque one it doesn't cut, and as a cutout again it does")
     {
-        Assets.Edit(leaves).Settings.RenderMode = MaterialRenderMode::Opaque;
+        Assets.Patch(leaves, [&](Material& asset) { asset.RenderMode = MaterialRenderMode::Opaque; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.0f);
 
-        Assets.Edit(leaves).Settings.RenderMode = MaterialRenderMode::Cutout;
+        Assets.Patch(leaves, [&](Material& asset) { asset.RenderMode = MaterialRenderMode::Cutout; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.3f);
     }
 
     SECTION("A dragged slider reaches the shader")
     {
-        Assets.Edit(leaves).Properties["AlphaCutoff"] = 0.7f;
+        Assets.Patch(leaves, [&](Material& asset) { asset.Floats["AlphaCutoff"] = 0.7f; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.7f);
     }

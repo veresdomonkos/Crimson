@@ -43,19 +43,16 @@ namespace crimson::editor::ui::drag_drop
     }
 
     // Makes the last item a thing to drag, which is shown as the label while dragged
-    template <typename T>
+    template <typename T> requires std::is_trivially_copyable_v<T>
     void Source(std::string_view type, const T& payload, std::string_view label)
     {
-        static_assert(std::is_trivially_copyable_v<T>);
         detail::Source(type, &payload, sizeof(T), label);
     }
 
     // Makes the last item accept what is dropped on it. Returns it on the frame it is dropped, if the predicate takes it.
-    template <typename T, typename Accepts>
+    template <typename T, typename Accepts> requires std::is_trivially_copyable_v<T>
     [[nodiscard]] std::optional<T> Accept(std::string_view type, Accepts accepts, DropLook look = DropLook::Default)
     {
-        static_assert(std::is_trivially_copyable_v<T>);
-
         T value;
         const bool dropped = detail::Accept(type, &value, sizeof(T), look, [&accepts](const void* payload)
         {
@@ -70,7 +67,7 @@ namespace crimson::editor::ui::drag_drop
         return value;
     }
 
-    template <typename T>
+    template <typename T> requires std::is_trivially_copyable_v<T>
     [[nodiscard]] std::optional<T> Accept(std::string_view type, DropLook look = DropLook::Default)
     {
         return Accept<T>(type, [](const T&) { return true; }, look);
@@ -83,11 +80,9 @@ namespace crimson::editor::ui::drag_drop
     // Makes the last item, a row of a list, accept what is dropped on it, by where in the row it is: the line a drop between
     // rows would go at is drawn for before and after, and a highlight for into, which only a row that takes things onto it
     // (into) has. Returns it and its zone on the frame it is dropped, if the predicate takes it.
-    template <typename T, typename Accepts>
+    template <typename T, typename Accepts> requires std::is_trivially_copyable_v<T>
     [[nodiscard]] std::optional<std::pair<T, RowZone>> AcceptRow(std::string_view type, bool into, Accepts accepts)
     {
-        static_assert(std::is_trivially_copyable_v<T>);
-
         T value;
         RowZone zone = RowZone::Into;
         const bool dropped = detail::AcceptRow(type, &value, sizeof(T), into, zone, [&accepts](const void* payload)
@@ -104,11 +99,9 @@ namespace crimson::editor::ui::drag_drop
     }
 
     // What is being dragged right now, if it is of the type, wherever the mouse is
-    template <typename T>
+    template <typename T> requires std::is_trivially_copyable_v<T>
     [[nodiscard]] std::optional<T> Dragged(std::string_view type)
     {
-        static_assert(std::is_trivially_copyable_v<T>);
-
         const void* data = detail::Peek(type, sizeof(T));
         if (!data)
             return std::nullopt;

@@ -1,5 +1,8 @@
 #pragma once
 #include <cassert>
+#include <functional>
+#include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "crimson/scene/components.hpp"
@@ -7,57 +10,92 @@
 
 namespace crimson
 {
-    // A cheap handle to compare and copy around. It doesn't own the entity and turns invalid when it is destroyed.
+    // A cheap handle to an entity, to read it and to say which one is meant. It doesn't own the entity and turns invalid when
+    // it is destroyed. A const scene gives only these.
+    class ConstEntity
+    {
+    public:
+        ConstEntity() = default;
+        ConstEntity(entt::entity handle, const SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
+
+        template <typename T> requires (!std::is_empty_v<T>)
+        [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
+
+        template <typename T> requires (!std::is_empty_v<T>)
+        [[nodiscard]] const T* TryGet() const { return m_entities->TryGet<T>(m_handle); }
+
+        template <typename T>
+        [[nodiscard]] bool Has() const { return m_entities->Has<T>(m_handle); }
+
+        // The same for a component that is only known by its type's TypeInfo, like a script's
+        [[nodiscard]] bool Has(const TypeInfo& component) const { return m_entities->Has(m_handle, component); }
+        [[nodiscard]] ConstAnyPtr Find(const TypeInfo& component) const { return m_entities->Find(m_handle, component); }
+
+        [[nodiscard]] entt::entity GetRaw() const { return m_handle; }
+
+        // The entities it is in, for making a handle to another of them
+        [[nodiscard]] const SceneEntities* GetEntities() const { return m_entities; }
+
+        explicit operator bool() const { return m_entities && m_entities->Valid(m_handle); }
+    private:
+        entt::entity m_handle = entt::null;
+        const SceneEntities* m_entities = nullptr;
+    };
+
+    // The same to change the entity. A mutable one turns into a const one, and not the other way, as with MutAnyPtr.
     class Entity
     {
     public:
         Entity() = default;
         Entity(entt::entity handle, SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
 
-        template <typename T, typename... Args>
-        T& AddComponent(Args&&... args) const
-        {
-            assert(!HasComponent<T>());
-            return m_entities->GetRegistry().emplace<T>(m_handle, std::forward<Args>(args)...);
-        }
+        operator ConstEntity() const { return ConstEntity(m_handle, m_entities); }
+
+        template <typename T> requires (!std::is_empty_v<T>)
+        [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
+
+        template <typename T> requires (!std::is_empty_v<T>)
+        [[nodiscard]] const T* TryGet() const { return m_entities->TryGet<T>(m_handle); }
 
         template <typename T>
-        [[nodiscard]] T& GetComponent() const
-        {
-            assert(HasComponent<T>());
-            return m_entities->GetRegistry().get<T>(m_handle);
-        }
+        [[nodiscard]] bool Has() const { return m_entities->Has<T>(m_handle); }
 
-        template <typename T>
-        [[nodiscard]] T* TryGetComponent() const
-        {
-            return m_entities->GetRegistry().try_get<T>(m_handle);
-        }
+        [[nodiscard]] bool Has(const TypeInfo& component) const { return m_entities->Has(m_handle, component); }
+        [[nodiscard]] ConstAnyPtr Find(const TypeInfo& component) const { return m_entities->Find(m_handle, component); }
 
-        template <typename T>
-        [[nodiscard]] bool HasComponent() const
-        {
-            return m_entities->GetRegistry().all_of<T>(m_handle);
-        }
+        // Writes, which are SceneEntities' (see there)
+        template <AuthoredComponent T, typename F> requires (!std::is_empty_v<T>)
+        void Patch(F&& change) const { m_entities->Patch<T>(m_handle, std::forward<F>(change)); }
 
-        template <typename T>
-        void RemoveComponent() const
-        {
-            m_entities->GetRegistry().remove<T>(m_handle);
-        }
+        template <AuthoredComponent T, typename... Args>
+        void Emplace(Args&&... args) const { m_entities->Emplace<T>(m_handle, std::forward<Args>(args)...); }
+
+        template <AuthoredComponent T>
+        void Remove() const { m_entities->Remove<T>(m_handle); }
+
+        void Patch(const TypeInfo& component, const std::function<void(MutAnyPtr)>& change) const { m_entities->Patch(m_handle, component, change); }
+        void Emplace(const TypeInfo& component) const { m_entities->Emplace(m_handle, component); }
+        void Remove(const TypeInfo& component) const { m_entities->Remove(m_handle, component); }
 
         [[nodiscard]] entt::entity GetRaw() const { return m_handle; }
-
-        // The entities it is in, for making a handle to another of them
         [[nodiscard]] SceneEntities* GetEntities() const { return m_entities; }
 
-        // The registry of the entities it is in, which a component of a type that only exists as data is stored in
-        [[nodiscard]] entt::registry& GetRegistry() const { return m_entities->GetRegistry(); }
-
-        explicit operator bool() const { return m_entities && m_entities->GetRegistry().valid(m_handle); }
-        bool operator==(const Entity& other) const { return m_handle == other.m_handle && m_entities == other.m_entities; }
+        explicit operator bool() const { return m_entities && m_entities->Valid(m_handle); }
     private:
         entt::entity m_handle = entt::null;
         SceneEntities* m_entities = nullptr;
     };
+
+    // Whether both name the same entity, whichever kind of handle each is
+    [[nodiscard]] inline bool operator==(ConstEntity a, ConstEntity b)
+    {
+        return a.GetRaw() == b.GetRaw() && a.GetEntities() == b.GetEntities();
+    }
+
+    // What shows the entity: its name, or "Unnamed" for one without, like an entity a runtime spawned
+    [[nodiscard]] inline std::string_view DisplayName(ConstEntity entity)
+    {
+        const NameComponent* name = entity.TryGet<NameComponent>();
+        return name ? std::string_view(name->Name) : std::string_view("Unnamed");
+    }
 }

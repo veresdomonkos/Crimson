@@ -9,6 +9,12 @@ namespace crimson
 {
     bool TypeRegistry::Refuses(const std::string& id, const TypeInfo* except) const
     {
+        if (id.empty())
+        {
+            LOG_ERROR("[Types] A type needs an id to be registered");
+            return true;
+        }
+
         if (IsNodeKey(id))
         {
             LOG_ERROR("[Types] '{}' can't be a type's id, as a node of a scene file has a key of that name", id);
@@ -103,10 +109,13 @@ namespace crimson
 
     bool TypeRegistry::IsNodeKey(std::string_view key) const
     {
-        constexpr std::array kNodeKeys = { "id", "name", "active", "instance", "children" };
+        constexpr std::array kNodeKeys = { "id", "instance", "children" };
         if (std::ranges::find(kNodeKeys, key) != kNodeKeys.end())
             return true;
 
-        return std::ranges::any_of(Types(), [key](const TypeInfo& type) { return type.InlineInFile && type.FindField(key); });
+        return std::ranges::any_of(Types(), [key](const TypeInfo& type)
+        {
+            return type.InlineInFile && (type.FindField(key) || (type.Flag && type.Flag->Key == key));
+        });
     }
 }

@@ -1,35 +1,59 @@
 #pragma once
-#include <unordered_map>
-
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/texture.hpp>
+#include <crimson/renderer/gpu_cache.hpp>
 #include <crimson/renderer/resource_manager.hpp>
 
 namespace crimson::editor
 {
-    // A separate copy of a texture for showing as it is stored, as UI that isn't sRGB encoded would show an sRGB
-    // texture too dark. The caller owns it, and destroys it with GpuResourceManager::DestroyTexture.
-    [[nodiscard]] TextureHandle CreateTexturePreview(GpuResourceManager& gpu, const AssetManager& assets, TextureID id);
+    // What a preview is made with
+    struct TexturePreviewContext
+    {
+        GpuResourceManager& Gpu;
+        const AssetManager& Assets;
+    };
 
-    // The previews of texture assets, loaded the first time one is drawn. A texture goes when its asset is replaced or
-    // removed, which is between frames, as nothing that draws it is recorded then. There is no UI texture id to release first.
+    // A separate copy of a texture for showing as it is stored, as UI that isn't sRGB encoded would show an sRGB texture
+    // too dark, for a GpuCache of previews. It is made for the textures that are asked for, and follows what the texture
+    // assets import as, loaded or not (ReadImports).
+    struct TexturePreviewTraits
+    {
+        using Key = TextureID;
+        using Resource = TextureHandle;
+        using Context = TexturePreviewContext;
+        using ChangeSource = AssetChangeReader<Texture>;
+
+        static constexpr bool kOnRequest = true;
+
+        // Nothing if the texture can't be loaded. An image that a model made has no file, so it is shown once it is loaded,
+        // which imports its model again, and it isn't an error before.
+        static std::optional<Resource> Upload(const Context& context, const Key& id);
+        static void Destroy(GpuResourceManager& gpu, const Resource& texture);
+    };
+
+    // The previews of texture assets, made when one is first drawn. Get only reads, and Sync makes and retires them, between
+    // frames, as nothing that draws them is recorded then, so a texture that is replaced or removed has no UI texture id to
+    // release first.
     class AssetThumbnails
     {
     public:
-        AssetThumbnails(const AssetManager& assets, GpuResourceManager& gpu) : m_assets(assets), m_gpu(gpu) {}
-        ~AssetThumbnails();
+        AssetThumbnails(const AssetManager& assets, GpuResourceManager& gpu);
 
         AssetThumbnails(const AssetThumbnails&) = delete;
         AssetThumbnails& operator=(const AssetThumbnails&) = delete;
 
-        // Gives the invalid handle if the texture can't be loaded. An image that a model made has no file, so it is shown once
-        // it is loaded, and asked for again until then.
+        // The preview, which is the invalid handle until the Sync after it was asked for, and if the texture can't be loaded.
+        // A preview is made again when its texture is imported again, with the settings it has now, which is also what an
+        // undone Apply of the settings is, and goes when the texture is removed.
         [[nodiscard]] TextureHandle Get(TextureID id);
-        // Drops the preview of the asset and of what it makes, for them to be loaded again as they are now
-        void Release(AssetID id);
+
+        // Whether the preview couldn't be made at the last Sync, as opposed to not being made yet
+        [[nodiscard]] bool Failed(TextureID id) const { return m_previews.Failed(id); }
+
+        // Makes the previews that were asked for, follows the changes of the textures and destroys the ones that are gone.
+        // It has to run between frames.
+        void Sync();
     private:
-        const AssetManager& m_assets;
-        GpuResourceManager& m_gpu;
-        std::unordered_map<AssetID, TextureHandle> m_thumbnails;
+        GpuCache<TexturePreviewTraits> m_previews;
     };
 }

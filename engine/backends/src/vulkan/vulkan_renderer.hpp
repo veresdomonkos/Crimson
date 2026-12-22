@@ -58,6 +58,7 @@ namespace crimson::vulkan
         vk::raii::CommandBuffer CommandBuffer{ nullptr };
         vk::raii::Semaphore ImageAvailableSemaphore{ nullptr };
         vk::raii::Fence InFlightFence{ nullptr };
+        std::optional<uint64_t> Submitted; // the frame number it was last submitted as, none before the first
 
         AllocatedBuffer FrameBlockBuffer;
         FrameHostBuffer Lights;
@@ -134,6 +135,9 @@ namespace crimson::vulkan
         std::vector<vk::WriteDescriptorSet> m_propertyWrites;
         std::vector<vk::DescriptorImageInfo> m_propertyImages;
         vk::DescriptorBufferInfo m_propertyBuffer;
+
+        // Only Submit uses it. It never forgets a destroyed shader, which is fine: handles aren't reused and only a bug adds one.
+        ShaderPropertyWarnings m_propertyWarnings;
         FrameValidator m_validator;
 
         TracyVkCtx m_tracyContext = nullptr;

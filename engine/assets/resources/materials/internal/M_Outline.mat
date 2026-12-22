@@ -2,7 +2,7 @@
   "shader": "engine/shaders/internal/S_Outline.hlsl",
   "renderMode": "transparent",
   "cull": "none",
-  "properties": {
+  "vectors": {
     "OutlineColor": [1.0, 0.65, 0.1, 1.0]
   }
 }

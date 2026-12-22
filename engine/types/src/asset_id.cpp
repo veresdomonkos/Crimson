@@ -1,4 +1,4 @@
-#include "crimson/assets/asset_id.hpp"
+#include "crimson/types/asset_id.hpp"
 
 #include <cstring>
 #include <random>

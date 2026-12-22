@@ -5,7 +5,7 @@
 #include <functional>
 #include <optional>
 #include <span>
-#include <unordered_map>
+#include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/scene_asset.hpp>
@@ -14,29 +14,29 @@
 #include <crimson/scene/project/project_settings.hpp>
 #include <crimson/scene/entity.hpp>
 
-#include "crimson/editor/asset_edits.hpp"
+#include "crimson/editor/asset_editor.hpp"
 #include "crimson/editor/edit_history.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/recovery_files.hpp"
-#include "crimson/editor/scene_edits.hpp"
+#include "crimson/editor/scene_editor.hpp"
+#include "crimson/editor/selection.hpp"
 
 namespace crimson::editor
 {
-    // The open project's document: its assets and their edits, the scene and its edits, undo, what is selected, and what
+    // The open project's document: its assets, the open scene, the editors that change them, undo, what is selected, and what
     // to do about the scene file and its recovery copy. It has no window, renderer or UI, which draw it and ask it what to do.
+    // What it gives of the scene and the assets can only be read, as every change goes through an editor, for it to be undone.
     //
-    // The open scene is the asset manager's, changed in place. What is unsaved is a mark the manager keeps for each asset,
-    // which an edit sets and saving or importing again clears, and undoing back to the step it was saved at clears too: the
-    // session remembers the history's position of each asset's last save.
+    // The open scene is a live copy of its scene asset, which only saving changes. What is unsaved only the history knows
+    // (EditHistory), which the session tells what was saved, and what was done with a file that changed.
     class ProjectSession
     {
     public:
-        // How often what was changed is a step even if nothing ended one, and how often unsaved changes are copied
-        static constexpr float kCommitSeconds = 0.25f;
+        // How often unsaved changes are copied
         static constexpr float kRecoverySeconds = 30.0f;
 
         // Opens the scene it had open last, or the first there is, or makes one. isEditing says whether a field, the
-        // gizmo, the asset picker or anything else is in the middle of a change, which is one step once it is done. It
+        // gizmo, the asset picker or anything else is in the middle of a change, which is one step once it is let go. It
         // is asked when that has to be known, in Update and when undoing and redoing. The engine's own files are in
         // engineResources, which must outlive the session.
         ProjectSession(Project project, std::span<const EmbeddedFile> engineResources, RecentProjects& recents, std::function<bool()> isEditing);
@@ -45,19 +45,20 @@ namespace crimson::editor
         ProjectSession& operator=(const ProjectSession&) = delete;
 
         [[nodiscard]] const Project& GetProject() const { return m_project; }
-        [[nodiscard]] AssetManager& GetAssets() { return m_runtime.Assets(); }
+        [[nodiscard]] const AssetManager& GetAssets() const { return m_runtime.Assets(); }
+        [[nodiscard]] AssetEditor& GetAssetEditor() { return m_assetEditor; }
         [[nodiscard]] TypeRegistry& GetTypes() { return m_runtime.Types(); }
         [[nodiscard]] const TypeRegistry& GetTypes() const { return m_runtime.Types(); }
-        [[nodiscard]] AssetEdits& GetAssetEdits() { return m_assetEdits; }
 
-        // The open scene, or an empty one if there is none. The scene is an asset of the manager and so is where it is,
-        // but another one is shown when a scene is opened.
-        [[nodiscard]] Scene& GetScene() { return *m_scene; }
-        [[nodiscard]] SceneSettings& GetSettings() { return m_scene->Settings; }
+        // The open scene, or an empty one if there is none. It is always the same object, which another scene is opened into.
+        [[nodiscard]] const Scene& GetScene() const { return m_scene; }
+        [[nodiscard]] SceneEditor& GetSceneEditor() { return m_sceneEditor; }
+        [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene.GetSettings(); }
 
-        // For undo of the scene: record an entity before changing it, or after creating it. The selected one is recorded already.
-        [[nodiscard]] SceneEdits& GetSceneEdits() { return m_sceneEdits; }
-        [[nodiscard]] EditHistory& GetHistory() { return m_history; }
+        // Call once a frame before the scene is drawn (Scene::UpdateWorldTransforms)
+        void UpdateWorldTransforms() { m_scene.UpdateWorldTransforms(); }
+
+        [[nodiscard]] const EditHistory& GetHistory() const { return m_history; }
 
         // The project's settings, which are not the ones of the scene the editor opens. A reference keeps its asset when
         // that moves, and stays as a missing one when its asset is gone, like any reference in an asset file. Setting
@@ -68,22 +69,21 @@ namespace crimson::editor
         // The file of the scene. Invalid if the scene couldn't be loaded, and then there is nothing to save to.
         [[nodiscard]] SceneID GetSceneAsset() const { return m_sceneAsset; }
 
-        // Whether the scene was changed since it was saved, as the manager's mark says
-        [[nodiscard]] bool IsSceneChanged() const { return m_sceneAsset && m_runtime.Assets().IsUnsaved(m_sceneAsset); }
+        // Whether the scene was changed since it was saved, as the history says
+        [[nodiscard]] bool IsSceneChanged() const { return m_sceneAsset && m_history.IsUnsaved(m_sceneAsset); }
+
+        // Whether the asset was changed since it was saved, as the history says
+        [[nodiscard]] bool IsUnsaved(AssetID id) const { return m_history.IsUnsaved(id); }
 
         // One thing is selected at a time: an entity or an asset, and selecting one clears the other. An asset that is
         // selected is loaded, to be shown.
-        [[nodiscard]] Entity GetSelected() const { return m_selected; }
-        [[nodiscard]] AssetID GetSelectedAsset() const { return m_selectedAsset; }
-        void SelectEntity(Entity entity);
+        [[nodiscard]] ConstEntity GetSelected() const { return m_selection.GetEntity(); }
+        [[nodiscard]] AssetID GetSelectedAsset() const { return m_selection.GetAsset(); }
+        void SelectEntity(ConstEntity entity) { m_selection.Select(entity); }
         void SelectAsset(AssetID asset);
 
-        // After an edit done at once rather than with a field, like from a menu or a key, or deferred work that ran. It is
-        // a step on the next Update, once nothing is being edited.
-        void MarkEdited() { m_edited = true; }
-
-        // Carries out what was asked for, so call it between frames. Ends steps on a timer, and copies the unsaved
-        // scene for recovery on another.
+        // Carries out what was asked for, so call it between frames. What was edited since the last call is a step, unless
+        // something is still being edited. Copies the unsaved scene for recovery on a timer.
         void Update(float deltaTime);
 
         // Saves every unsaved asset and the scene
@@ -100,11 +100,18 @@ namespace crimson::editor
         // Replaces the scene with that one on the next Update, after asking about unsaved changes
         void OpenScene(SceneID id);
 
-        // Call after assets are gone, so nothing keeps using them
-        void ForgetAssets(std::span<const AssetID> removed);
+        // Imports again the assets whose files changed, except those with unsaved changes. The open scene is shown as its file
+        // says then. With unsaved changes in it, it is left as it is until they are answered with the two below.
+        void ReimportChanged();
 
-        // Call after assets were imported again from their files, so the scene is shown as the file says if it is one
-        void AssetsReimported(std::span<const AssetID> ids);
+        // Whether the open scene's file changed under its unsaved changes, and whether to keep them isn't answered
+        [[nodiscard]] bool IsReloadPending() const { return m_reloadPending; }
+
+        // Opens the scene again from its asset, which loses what was changed in it, and is its new saved state
+        void ReloadScene();
+
+        // Keeps the changes, which the next save writes over the file. The scene stays changed, whatever undo goes back to.
+        void KeepSceneEdits();
 
         // Runs proceed at once if nothing is unsaved. Otherwise the close is pending until one of the three below answers it.
         void RequestClose(std::function<void()> proceed);
@@ -129,15 +136,25 @@ namespace crimson::editor
         // How many assets the scene that was shown last is missing, once
         [[nodiscard]] size_t TakeMissingAssets();
     private:
+        // After assets are gone, so nothing keeps using them
+        void ForgetAssets(std::span<const AssetID> removed);
+
+        // After assets were imported again from their files
+        void AssetsReimported(std::span<const AssetID> ids);
+
         // The preferred one if it exists, then the first there is, and if there are none it makes one
         [[nodiscard]] SceneID ChooseScene(AssetID preferred);
         void LoadScene(SceneID id);
         void DoRestoreRecovery();
 
-        // What opening a scene and putting another content in the open one both need once it is in the asset: its
-        // instances are expanded, the edits and the history start over, and what it refers to is counted and loaded.
-        // matchesFile says whether it is as its file is, which a restored copy isn't.
-        void ShowScene(Scene& scene, SceneID id, bool matchesFile);
+        // What opening a scene and putting another content in the open one both need: what it refers to is loaded and
+        // counted, it is opened with its instances expanded, and the history starts over. matchesFile says
+        // whether the content is as the file is, which a restored copy isn't.
+        void ShowScene(const SceneAsset& content, SceneID id, bool matchesFile);
+
+        // Loads what the open scene refers to, for what a step that is undone or redone, or an asset that came back, makes it
+        // refer to besides what was loaded for it
+        void LoadSceneReferences();
 
         // Reads the settings from the project file, and writes them back if what they point to changed
         void ReadProjectSettings();
@@ -150,16 +167,9 @@ namespace crimson::editor
         // Deletes the open scene's copy if this session wrote or restored it
         void ForgetRecovery();
 
-        // Records what the Inspector, the gizmo and Scene Settings may change, while nothing is
-        void RecordWatched();
+        // What is unsaved besides the open scene, whose asset is as its file says until it is saved
+        [[nodiscard]] std::vector<AssetID> UnsavedAssets() const;
 
-        // Ends the step that was being recorded, which is kept if anything changed, and loads what the scene refers to
-        // that it didn't before
-        bool Commit();
-
-        // After a step was undone or redone
-        void FinishUndoRedo(bool applied);
-    private:
         // Declared so that whatever uses something is destroyed before it
         Project m_project;
         RecentProjects& m_recents;
@@ -167,24 +177,17 @@ namespace crimson::editor
         RecoveryFiles m_recovery;
 
         ProjectRuntime m_runtime;
-        AssetEdits m_assetEdits;
 
-        // What is shown while no scene is open, and the open scene, which the manager has
-        Scene m_emptyScene;
-        Scene* m_scene = &m_emptyScene;
-        SceneEdits m_sceneEdits;
+        // The open scene, which is empty while there is none
+        Scene m_scene;
+        Selection m_selection;
 
-        // After everything it takes changes from, as it and its changes refer to them
+        // After what its changes refer to
         EditHistory m_history;
-
-        Entity m_selected;
-        AssetID m_selectedAsset;
+        SceneEditor m_sceneEditor;
+        AssetEditor m_assetEditor;
 
         SceneID m_sceneAsset;
-
-        // The history's position each asset was last as its file says, for it to be as saved again when undo or redo comes
-        // back to it. An asset that is unsaved and has none gets the position it is at, as it was saved then.
-        std::unordered_map<AssetID, uint64_t> m_savedAt;
 
         // The position of the history the open scene's copy was written at, if this session wrote or restored it
         std::optional<uint64_t> m_recoveryAt;
@@ -195,16 +198,12 @@ namespace crimson::editor
 
         std::optional<SceneID> m_sceneToLoad;
         bool m_restoreRecovery = false;
-
-        bool m_wasEditing = false;
-        bool m_editEnded = false; // editing stopped on the frame before
-        bool m_edited = false;
+        bool m_reloadPending = false;
 
         size_t m_missingAssets = 0;
         uint64_t m_seenAssetsVersion = 0;
         ProjectSettings m_projectSettings;
 
-        float m_sinceCommit = 0.0f;
         float m_sinceRecovery = 0.0f;
     };
 }

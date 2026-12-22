@@ -67,7 +67,10 @@ namespace crimson::editor::ui
             const std::string shortcut = command.Shortcuts.empty() ? std::string() : ToText(command.Shortcuts.front());
             const bool enabled = !command.Enabled || command.Enabled();
 
-            if (ImGui::MenuItem(node.Name.c_str(), shortcut.empty() ? nullptr : shortcut.c_str(), false, enabled))
+            // Text that changes keeps the item's id, which is what follows the ###
+            const std::string label = command.Text ? command.Text() + "###" + node.Name : node.Name;
+
+            if (ImGui::MenuItem(label.c_str(), shortcut.empty() ? nullptr : shortcut.c_str(), false, enabled))
                 command.Run();
 
             return;

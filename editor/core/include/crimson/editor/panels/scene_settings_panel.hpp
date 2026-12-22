@@ -16,8 +16,9 @@ namespace crimson::editor
     protected:
         void Draw() override;
     private:
-        void DrawMainCamera();
-        void DrawPostProcessing();
+        // Each edits the copy of the settings that Draw writes back if it changed
+        void DrawMainCamera(SceneSettings& settings);
+        void DrawPostProcessing(SceneEnvironment& environment);
     private:
         EditorContext& m_context;
     };

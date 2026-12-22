@@ -1,7 +1,11 @@
 #pragma once
 
+#include <cstdint>
+#include <utility>
+
 #include "crimson/renderer/handle_registry.hpp"
 #include "crimson/renderer/resource_manager.hpp"
+#include "crimson/renderer/retire_queue.hpp"
 
 namespace crimson
 {
@@ -30,12 +34,38 @@ namespace crimson
         const Shader& GetShader(ShaderHandle handle) const { return m_shaders.Get(handle); }
         const Material& GetMaterial(MaterialHandle handle) const { return  m_materials.Get(handle); }
         const Texture& GetTexture(TextureHandle handle) const { return m_textures.Get(handle); }
+
+        // The number of the next frame to be submitted. Frames that were dropped have no number.
+        [[nodiscard]] std::uint64_t GetFrameNumber() const { return m_frameNumber; }
+        void FinishFrame() { ++m_frameNumber; }
     protected:
+        // Destroying kills the handle at once and queues the object under the frame number: the next frame to be submitted,
+        // which is the last that may use it. Each backend says when a frame is finished and how an object is freed. The base
+        // can't, as it can't call backend code, so a derived destructor drains the queue itself, while the pools its objects
+        // went back to still exist.
+        template <typename H, typename T>
+        void Retire(HandleRegistry<H, T>& registry, H handle)
+        {
+            if (auto object = registry.Take(handle))
+                m_retired.Push(m_frameNumber, std::move(*object));
+        }
+
+        // For an object no handle names, such as a cached pipeline
+        template <typename T>
+        void Retire(T&& object) { m_retired.Push(m_frameNumber, std::forward<T>(object)); }
+
+        // Frees what was retired for the frames up to and including `finished`
+        template <typename Free>
+        void FreeRetired(std::uint64_t finished, Free&& free) { m_retired.FreeThrough(finished, std::forward<Free>(free)); }
+
         HandleRegistry<RenderTargetHandle, RenderTarget> m_renderTargets;
         HandleRegistry<VertexBufferHandle, VertexBuffer> m_vertexBuffers;
         HandleRegistry<IndexBufferHandle, IndexBuffer> m_indexBuffers;
         HandleRegistry<ShaderHandle, Shader> m_shaders;
         HandleRegistry<MaterialHandle, Material> m_materials;
         HandleRegistry<TextureHandle, Texture> m_textures;
+    private:
+        RetireQueue<typename PlatformResourceTraits::RetiredObject> m_retired;
+        std::uint64_t m_frameNumber = 0;
     };
 }

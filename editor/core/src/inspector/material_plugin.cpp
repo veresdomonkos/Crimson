@@ -1,9 +1,13 @@
 #include <algorithm>
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
+#include <glm/gtc/type_ptr.hpp>
+
 #include <crimson/assets/material.hpp>
+#include <crimson/renderer/buffer_layout.hpp>
 
 #include "crimson/editor/panels/asset_field.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
@@ -46,7 +50,7 @@ namespace crimson::editor
                     return;
 
                 // To know what it has, for the properties and textures that go with it
-                draw.Editor.Session.GetAssets().Load(draw.Target.As<Material>().Shader);
+                draw.Editor.Session.GetAssetEditor().Load(draw.Target.As<Material>().Shader);
 
                 // Not before its picker closes, so Escape can put the old one back with everything it had
                 m_prunePending = true;
@@ -112,27 +116,38 @@ namespace crimson::editor
                 {
                     const ShaderPropertyInfo& property = *info;
                     const std::string& name = property.Name;
-                    const std::size_t count = property.Size / sizeof(float);
-                    if (count < 1 || count > 4)
+                    const bool isFloat = materials::IsFloat(property);
+
+                    // A matrix, which a material can't set
+                    if (!isFloat && !materials::IsVector(property))
                         continue;
+
+                    const std::size_t count = shader_data::ComponentCount(property.Type);
 
                     // What the shader starts the property at, which a reset goes back to
                     std::array<float, 4> defaults{};
                     std::copy_n(property.Default.begin(), std::min(count, property.Default.size()), defaults.begin());
 
+                    // Only as many numbers as the property has, so the unused ones stay 0
                     std::array<float, 4> values = defaults;
-                    if (const auto it = data.Properties.find(name); it != data.Properties.end())
-                        std::copy_n(it->second.Numbers.begin(), std::min(count, it->second.Numbers.size()), values.begin());
+                    const auto number = data.Floats.find(name);
+                    const auto vector = data.Vectors.find(name);
+
+                    // One that is only in the wrong map is shown as it is drawn, which is by the numbers it has
+                    if (vector != data.Vectors.end() && (!isFloat || number == data.Floats.end()))
+                        std::copy_n(&vector->second.x, count, values.begin());
+                    else if (number != data.Floats.end())
+                        values[0] = number->second;
 
                     const bool isColor = name.find("Color") != std::string::npos;
                     const int channels = static_cast<int>(count);
                     bool edited = false;
 
-                    if (count == 1)
+                    if (isFloat)
                     {
                         edited = property.Range
-                            ? ui::props::Slider(name.c_str(), values[0], property.Range->first, property.Range->second, &defaults[0])
-                            : ui::props::Float(name.c_str(), values[0], 0.01f, 0.0f, 0.0f, &defaults[0]);
+                            ? ui::props::Slider(name.c_str(), values[0], *property.Range, &defaults[0])
+                            : ui::props::Float(name.c_str(), values[0], 0.01f, {}, &defaults[0]);
                     }
                     else if (isColor && count >= 3)
                     {
@@ -141,18 +156,24 @@ namespace crimson::editor
                     else
                     {
                         // A range clamps every component to it
-                        const auto [min, max] = property.Range.value_or(std::pair{ 0.0f, 0.0f });
-                        edited = ui::props::Floats(name.c_str(), values.data(), channels, 0.01f, min, max, defaults.data());
+                        edited = ui::props::Floats(name.c_str(), std::span(values).first(count), 0.01f, property.Range, defaults.data());
                     }
 
                     if (!edited)
                         continue;
 
+                    // From both, as one in the wrong map would be used once the right one has none
+                    data.Floats.erase(name);
+                    data.Vectors.erase(name);
+
                     // A value back at the shader's default isn't the material's own anymore, so the file doesn't keep it
-                    if (std::equal(values.begin(), values.begin() + channels, defaults.begin()))
-                        data.Properties.erase(name);
-                    else
-                        data.Properties[name] = MaterialPropertyValue{ std::vector<float>(values.begin(), values.begin() + channels) };
+                    if (values != defaults)
+                    {
+                        if (isFloat)
+                            data.Floats[name] = values[0];
+                        else
+                            data.Vectors[name] = glm::make_vec4(values.data());
+                    }
 
                     draw.Changed = true;
                 }
@@ -193,14 +214,9 @@ namespace crimson::editor
                         continue;
 
                     if (picked)
-                    {
                         data.Textures[name] = picked;
-                        draw.Editor.Session.GetAssets().Load(picked);
-                    }
                     else
-                    {
                         data.Textures.erase(name);
-                    }
 
                     draw.Changed = true;
                 }
@@ -215,6 +231,7 @@ namespace crimson::editor
         {
         public:
             bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Material>(); }
+            bool DrawsField(const FieldInfo& field) const override { return field.Key == "floats" || field.Key == "vectors" || field.Key == "textures"; }
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<MaterialAddon>(); }
         };
     }

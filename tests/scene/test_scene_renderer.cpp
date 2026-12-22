@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -20,7 +21,6 @@ using namespace crimson;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::FakeRenderer;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveAsset;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
@@ -114,21 +114,29 @@ namespace
         }
     };
 
+    bool HasEntry(std::span<const MaterialPropertyEntry> entries, const char* name)
+    {
+        return std::ranges::any_of(entries, [&](const MaterialPropertyEntry& entry) { return entry.Id == PropertyId(name); });
+    }
+
     // Draws the triangle with the project material "mine", unless told otherwise
     Entity AddMesh(Fixture& fixture, const char* name, Entity parent = {}, bool castsShadows = true)
     {
         const Entity entity = fixture.World.CreateEntity(name, parent);
-        auto& renderer = entity.AddComponent<MeshRendererComponent>();
-        renderer.CastsShadows = castsShadows;
-        renderer.MeshAsset = fixture.Triangle;
-        renderer.MaterialAssets = { fixture.Mine };
+        entity.Emplace<MeshRendererComponent>();
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        {
+            renderer.CastsShadows = castsShadows;
+            renderer.MeshAsset = fixture.Triangle;
+            renderer.MaterialAssets = { fixture.Mine };
+        });
         return entity;
     }
 
     Entity AddLight(Scene& scene, LightType type, bool castsShadow)
     {
         const Entity entity = scene.CreateEntity("Light");
-        entity.AddComponent<LightComponent>(LightComponent{ .Type = type, .CastsShadow = castsShadow });
+        entity.Emplace<LightComponent>(LightComponent{ .Type = type, .CastsShadow = castsShadow });
         return entity;
     }
 }
@@ -187,12 +195,12 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
     SECTION("A light points along its -Z axis, from where its parents put it")
     {
         const Entity parent = fixture.World.CreateEntity("Parent");
-        parent.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 0.0f, 0.0f);
+        parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 0.0f, 0.0f); });
 
         const Entity light = fixture.World.CreateEntity("Light", parent);
-        light.AddComponent<LightComponent>();
-        light.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 2.0f, 0.0f);
-        light.GetComponent<TransformComponent>().RotationDegrees = glm::vec3(-90.0f, 0.0f, 0.0f);
+        light.Emplace<LightComponent>();
+        light.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 0.0f); });
+        light.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(-90.0f, 0.0f, 0.0f); });
 
         fixture.Record();
 
@@ -204,7 +212,7 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
     SECTION("Cone angles turn into radians")
     {
         const Entity light = fixture.World.CreateEntity("Light");
-        light.AddComponent<LightComponent>(LightComponent{ .Type = LightType::Spot, .InnerConeDegrees = 90.0f, .OuterConeDegrees = 180.0f });
+        light.Emplace<LightComponent>(LightComponent{ .Type = LightType::Spot, .InnerConeDegrees = 90.0f, .OuterConeDegrees = 180.0f });
 
         fixture.Record();
 
@@ -216,7 +224,7 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
     SECTION("An inactive light is left out")
     {
         const Entity light = AddLight(fixture.World, LightType::Point, true);
-        light.GetComponent<NameComponent>().Active = false;
+        light.Emplace<InactiveComponent>();
 
         fixture.Record();
 
@@ -378,10 +386,10 @@ TEST_CASE("Only active, loaded meshes are drawn", "[scene renderer]")
     AddMesh(fixture, "Drawn");
 
     const Entity inactive = AddMesh(fixture, "Inactive");
-    inactive.GetComponent<NameComponent>().Active = false;
+    inactive.Emplace<InactiveComponent>();
 
     const Entity parent = fixture.World.CreateEntity("Inactive parent");
-    parent.GetComponent<NameComponent>().Active = false;
+    parent.Emplace<InactiveComponent>();
     AddMesh(fixture, "Inactive child", parent);
 
     const Entity notLoaded = AddMesh(fixture, "Not loaded");
@@ -389,7 +397,7 @@ TEST_CASE("Only active, loaded meshes are drawn", "[scene renderer]")
     fixture.Assets.Refresh();
     LoadAll(fixture.Assets);
     const MeshID gone = fixture.Assets.Database().Find<Mesh>("gone.obj");
-    notLoaded.GetComponent<MeshRendererComponent>().MeshAsset = gone;
+    notLoaded.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MeshAsset = gone; });
     REQUIRE(fixture.Assets.Delete(gone));
 
     const std::vector<const PassRecord*> passes = fixture.Record();
@@ -403,7 +411,7 @@ TEST_CASE("A draw's object is its world transform", "[scene renderer]")
     Fixture fixture;
 
     const Entity entity = AddMesh(fixture, "Moved");
-    entity.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
+    entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
 
     const std::vector<const PassRecord*> passes = fixture.Record();
 
@@ -497,11 +505,19 @@ TEST_CASE("Tone mapping renders the scene to an HDR target first", "[scene rende
         CHECK(passes[3]->GetInfo().Target == fixture.MainPass.Target);
     }
 
-    SECTION("Exposure and the tone mapper reach the material")
+    SECTION("Exposure and the tone mapper go with the tone map draw")
     {
         fixture.Subject.SetToneMapping(2.0f, ToneMapper::None);
-        CHECK(fixture.Gpu.Materials.at(fixture.Handle(fixture.ToneMap).GetRaw()).Properties.contains("Exposure"));
-        CHECK(fixture.Gpu.Materials.at(fixture.Handle(fixture.ToneMap).GetRaw()).Properties.contains("ToneMapper"));
+
+        const std::vector<const PassRecord*> passes = fixture.Record(entity);
+        const std::span<const MaterialPropertyEntry> entries = fixture.Renderer.Submitted->GetPropertyEntries(passes[2]->GetDraws()[0].Properties);
+
+        CHECK(HasEntry(entries, "Exposure"));
+        CHECK(HasEntry(entries, "ToneMapper"));
+        CHECK(HasEntry(entries, "SceneColor"));
+
+        // The material itself keeps its own values
+        CHECK(fixture.Gpu.Materials.at(fixture.Handle(fixture.ToneMap).GetRaw()).Updates == 0);
     }
 }
 
@@ -581,7 +597,7 @@ TEST_CASE("An empty slot draws the default, even with a material of the mesh for
     Fixture fixture;
 
     const Entity entity = fixture.World.CreateEntity("Painted");
-    entity.AddComponent<MeshRendererComponent>().MeshAsset = fixture.Slots;
+    entity.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = fixture.Slots });
 
     const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
@@ -593,7 +609,7 @@ TEST_CASE("An empty slot draws the default, even with a material of the mesh for
 
     SECTION("A material the mesh made draws")
     {
-        entity.GetComponent<MeshRendererComponent>().MaterialAssets = { paint };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MaterialAssets = { paint }; });
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(paint) });
 
         // Extracted, and the file deleted, it is still the sub-asset that is drawn, as that stays as it is
@@ -605,7 +621,7 @@ TEST_CASE("An empty slot draws the default, even with a material of the mesh for
 
     SECTION("Any other chosen material stays chosen")
     {
-        entity.GetComponent<MeshRendererComponent>().MaterialAssets = { fixture.Mine };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MaterialAssets = { fixture.Mine }; });
         CHECK(fixture.DrawnMaterials() == std::vector{ fixture.Handle(fixture.Mine) });
     }
 }
@@ -618,7 +634,7 @@ TEST_CASE("A material made again draws with its new handle", "[scene renderer]")
     const MaterialHandle before = fixture.DrawnMaterials().front();
     CHECK(before == fixture.Handle(fixture.Mine));
 
-    fixture.Assets.Edit(fixture.Mine).Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
+    fixture.Assets.Patch(fixture.Mine, [&](Material& asset) { asset.Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl"); });
 
     const std::vector<MaterialHandle> after = fixture.DrawnMaterials();
     REQUIRE(after.size() == 1);
@@ -630,7 +646,6 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
 {
     Fixture fixture;
     const Entity entity = AddMesh(fixture, "Mesh");
-    auto& renderer = entity.GetComponent<MeshRendererComponent>();
 
     const MaterialHandle missing = fixture.Handle(engine_materials::Missing(fixture.Assets.Database()));
     CHECK(missing != fixture.Handle(engine_materials::Default(fixture.Assets.Database())));
@@ -643,13 +658,13 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
 
     SECTION("One that exists but doesn't load")
     {
-        renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer) { renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") }; });
         CHECK(fixture.DrawnMaterials() == std::vector{ missing });
     }
 
     SECTION("In the shadows and the outline mask too")
     {
-        renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") };
+        entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer) { renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") }; });
         AddLight(fixture.World, LightType::Directional, true);
         fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
 
@@ -664,7 +679,7 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
     }
 }
 
-TEST_CASE("The tone map and outline materials follow a new handle", "[scene renderer]")
+TEST_CASE("The tone map and outline draws follow a new material handle", "[scene renderer]")
 {
     Fixture fixture;
     fixture.Subject.SetToneMapMaterial(fixture.ToneMap, 64, 64);
@@ -677,7 +692,7 @@ TEST_CASE("The tone map and outline materials follow a new handle", "[scene rend
 
     for (const MaterialID id : { fixture.ToneMap, fixture.Outline })
     {
-        fixture.Assets.Edit(id).Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
+        fixture.Assets.Patch(id, [&](Material& asset) { asset.Shader = fixture.Assets.Database().Find<Shader>("engine/shaders/S_Unlit.hlsl"); });
     }
 
     fixture.Resources.Sync();
@@ -689,15 +704,15 @@ TEST_CASE("The tone map and outline materials follow a new handle", "[scene rend
     CHECK(toneMap == fixture.Handle(fixture.ToneMap));
     CHECK(toneMap != toneMapBefore);
 
-    // Set up the way the old one was
-    const auto& toneMapRecord = fixture.Gpu.Materials.at(toneMap.GetRaw());
-    CHECK(toneMapRecord.Textures.contains("SceneColor"));
-    CHECK(toneMapRecord.Properties.contains("Exposure"));
+    // The values are the draw's, so a new material has them without being set up
+    const std::span<const MaterialPropertyEntry> toneMapEntries = fixture.Renderer.Submitted->GetPropertyEntries(passes[2]->GetDraws()[0].Properties);
+    CHECK(HasEntry(toneMapEntries, "SceneColor"));
+    CHECK(HasEntry(toneMapEntries, "Exposure"));
 
     const MaterialHandle outline = passes[3]->GetDraws()[0].Material;
     CHECK(outline == fixture.Handle(fixture.Outline));
     CHECK(outline != outlineBefore);
-    CHECK(fixture.Gpu.Materials.at(outline.GetRaw()).Textures.contains("OutlineMask"));
+    CHECK(HasEntry(fixture.Renderer.Submitted->GetPropertyEntries(passes[3]->GetDraws()[0].Properties), "OutlineMask"));
 }
 
 TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")
@@ -710,7 +725,7 @@ TEST_CASE("A reimported mesh draws from its new buffers", "[scene renderer]")
     const VertexBufferHandle before = drawnBuffer();
     CHECK(before == fixture.Resources.Get(fixture.Triangle).VertexBuffer);
 
-    ObjImporter settings = fixture.Assets.SavedImportSettings<ObjImporter>(fixture.Triangle);
+    ObjImporter settings = (*fixture.Assets.FindSettings<ObjImporter>(fixture.Triangle));
     settings.FlipV = !settings.FlipV;
     REQUIRE(SaveImportSettings(fixture.Assets, fixture.Triangle, settings));
 
@@ -724,7 +739,7 @@ TEST_CASE("Slots a reimport adds draw the default", "[scene renderer]")
     Fixture fixture;
 
     const Entity entity = fixture.World.CreateEntity("Painted");
-    entity.AddComponent<MeshRendererComponent>().MeshAsset = fixture.Slots;
+    entity.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = fixture.Slots });
 
     const MaterialHandle defaultMaterial = fixture.Handle(engine_materials::Default(fixture.Assets.Database()));
     CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });

@@ -10,7 +10,12 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "crimson/assets/asset_manager.hpp"
+#include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity.hpp"
+#include "crimson/scene/scene_asset.hpp"
+#include "crimson/scene/scene_file.hpp"
+#include "crimson/scene/scene_instances.hpp"
+#include "scene_internal.hpp"
 
 namespace crimson
 {
@@ -49,7 +54,45 @@ namespace crimson
             RotationDegrees = glm::degrees(glm::eulerAngles(rotation));
     }
 
-    Entity Scene::CreateEntity(std::string name, Entity parent)
+    void Describe(TypeBuilder<SceneEnvironment>& environment)
+    {
+        environment
+            .Field("ambient", &SceneEnvironment::Ambient)
+            .Field("exposure", &SceneEnvironment::Exposure)
+            .Field("toneMapper", &SceneEnvironment::ToneMapper);
+    }
+
+    void Scene::Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner)
+    {
+        m_entities.Clear();
+        m_settings = { .Environment = asset.Environment, .MainCamera = asset.MainCamera };
+
+        for (const entt::entity root : asset.Entities.GetRoots())
+            CopyEntity(asset.Entities.GetEntity(root), m_entities, {}, assets.Types(), true);
+
+        ExpandSceneInstances(*this, assets, owner);
+    }
+
+    void Scene::WriteTo(SceneAsset& asset, const TypeRegistry& types) const
+    {
+        asset.Environment = m_settings.Environment;
+        asset.MainCamera = m_settings.MainCamera;
+        asset.Entities.Clear();
+
+        // What an instance brought is its scene's to say, so a copy leaves it out
+        for (const entt::entity root : m_entities.GetRoots())
+            CopyEntity(m_entities.GetEntity(root), asset.Entities, {}, types, true);
+    }
+
+    void Scene::ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const
+    {
+        crimson::ForEachReference(ConstAnyPtr(&m_settings.Environment), assets.Types(), visit);
+
+        // Leaves out what instances brought, like WriteTo
+        scene_entities::VisitValues(m_entities, assets.Types(), [&](ConstAnyPtr value) { crimson::ForEachReference(value, assets.Types(), visit); });
+    }
+
+    Entity Scene::CreateEntity(std::string name, ConstEntity parent)
     {
         return m_entities.Create(std::move(name), EntityID::Generate(), parent);
     }
@@ -59,27 +102,27 @@ namespace crimson
         return CreateEntity(std::move(name), Entity{});
     }
 
-    void Scene::DestroyEntity(Entity entity)
+    void Scene::DestroyEntity(ConstEntity entity)
     {
         m_entities.Destroy(entity);
     }
 
-    bool Scene::SetParent(Entity entity, Entity parent)
+    bool Scene::SetParent(ConstEntity entity, ConstEntity parent)
     {
         return m_entities.SetParent(entity, parent);
     }
 
-    void Scene::SetSiblingIndex(Entity entity, size_t index)
+    void Scene::SetSiblingIndex(ConstEntity entity, size_t index)
     {
         m_entities.SetSiblingIndex(entity, index);
     }
 
-    size_t Scene::GetSiblingIndex(Entity entity)
+    size_t Scene::GetSiblingIndex(ConstEntity entity) const
     {
         return m_entities.GetSiblingIndex(entity);
     }
 
-    bool Scene::Move(Entity entity, Entity parent, size_t index)
+    bool Scene::Move(ConstEntity entity, ConstEntity parent, size_t index)
     {
         return m_entities.Move(entity, parent, index);
     }
@@ -89,12 +132,22 @@ namespace crimson
         return m_entities.GetEntity(handle);
     }
 
-    glm::mat4 Scene::ComputeWorldMatrix(Entity entity)
+    ConstEntity Scene::GetEntity(entt::entity handle) const
+    {
+        return m_entities.GetEntity(handle);
+    }
+
+    glm::mat4 Scene::ComputeWorldMatrix(ConstEntity entity) const
     {
         return m_entities.ComputeWorldMatrix(entity);
     }
 
     Entity Scene::FindEntity(EntityID id)
+    {
+        return m_entities.FindEntity(id);
+    }
+
+    ConstEntity Scene::FindEntity(EntityID id) const
     {
         return m_entities.FindEntity(id);
     }
@@ -133,12 +186,12 @@ namespace crimson
         return startsInside ? exit : enter;
     }
 
-    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
+    ConstEntity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets) const
     {
         entt::entity closest = entt::null;
         float closestDistance = std::numeric_limits<float>::max();
 
-        for (const auto [handle, renderer, transform] : GetRegistry().view<MeshRendererComponent, TransformComponent>().each())
+        for (const auto [handle, renderer, transform] : View<MeshRendererComponent, TransformComponent>().each())
         {
             const Mesh* mesh = transform.ActiveInHierarchy ? assets.Find(renderer.MeshAsset) : nullptr;
             if (!mesh || mesh->SubMeshes.empty())
@@ -158,13 +211,19 @@ namespace crimson
             }
         }
 
-        return closest == entt::null ? Entity{} : Entity{ closest, &m_entities };
+        return closest == entt::null ? ConstEntity{} : GetEntity(closest);
     }
 
-    std::optional<MeshBounds> Scene::WorldBounds(Entity entity, const AssetManager& assets) const
+    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
     {
-        const auto* renderer = entity.TryGetComponent<MeshRendererComponent>();
-        const auto* transform = entity.TryGetComponent<TransformComponent>();
+        const ConstEntity hit = std::as_const(*this).Raycast(origin, direction, assets);
+        return hit ? GetEntity(hit.GetRaw()) : Entity{};
+    }
+
+    std::optional<MeshBounds> Scene::WorldBounds(ConstEntity entity, const AssetManager& assets) const
+    {
+        const auto* renderer = entity.TryGet<MeshRendererComponent>();
+        const auto* transform = entity.TryGet<TransformComponent>();
         const Mesh* mesh = renderer ? assets.Find(renderer->MeshAsset) : nullptr;
         if (!mesh || !transform || mesh->SubMeshes.empty())
             return std::nullopt;
@@ -193,12 +252,14 @@ namespace crimson
 
     void Scene::UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive)
     {
-        TransformComponent& transform = GetRegistry().get<TransformComponent>(handle);
+        // What is worked out from the authored values, so no one is told
+        entt::registry& registry = SceneInternal::Registry(m_entities);
+        TransformComponent& transform = registry.get<TransformComponent>(handle);
 
         transform.World = parentWorld * transform.GetLocalMatrix();
-        transform.ActiveInHierarchy = parentActive && GetRegistry().get<NameComponent>(handle).Active;
+        transform.ActiveInHierarchy = parentActive && !m_entities.Has<InactiveComponent>(handle);
 
-        for (const entt::entity child : GetRegistry().get<RelationshipComponent>(handle).Children)
+        for (const entt::entity child : m_entities.Get<RelationshipComponent>(handle).Children)
             UpdateWorldTransform(child, transform.World, transform.ActiveInHierarchy);
     }
 }

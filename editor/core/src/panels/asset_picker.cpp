@@ -163,6 +163,9 @@ namespace crimson::editor
 
     void AssetPicker::EndFrame()
     {
+        // Before anything closes it, for the panels to draw once more after that
+        m_wasOpen = m_open;
+
         // The field that opened it isn't drawn any more, so nothing is left to choose for
         if (!m_fieldDrawn && (m_open || m_pending))
             Drop();

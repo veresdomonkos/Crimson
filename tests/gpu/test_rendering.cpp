@@ -3,10 +3,12 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include <fmt/format.h>
 
@@ -19,6 +21,7 @@
 
 #include "gpu/gpu_test.hpp"
 #include "support/gltf_files.hpp"
+#include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -29,6 +32,7 @@ namespace
     constexpr uint32_t kSize = 64;
 
     constexpr glm::vec4 kClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    constexpr MaterialSettings kNoCull{ .Cull = CullMode::None };
     constexpr glm::ivec3 kBlack(0, 0, 0);
     constexpr glm::ivec3 kRed(255, 0, 0);
     constexpr glm::ivec3 kGreen(0, 255, 0);
@@ -129,7 +133,7 @@ float4 PSMain(VertexOutput input) : SV_Target { return Fetch(Albedo, input.UV); 
 
     std::string MakeMaterial(std::string_view color, std::string_view extra = "")
     {
-        return fmt::format(R"({{ "shader": "flat.hlsl", "cull": "none", {} "properties": {{ "Color": {} }} }})", extra, color);
+        return fmt::format(R"({{ "shader": "flat.hlsl", "cull": "none", {} "vectors": {{ "Color": {} }} }})", extra, color);
     }
 
     // A 1x1 blue BMP
@@ -308,7 +312,7 @@ TEST_CASE_METHOD(Fixture, "Materials keep their own properties", "[rendering]")
 
     SECTION("Changing one from code leaves the other")
     {
-        Gpu().GPUResources->SetMaterialPropertyByName(red, "Color", glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+        Gpu().GPUResources->UpdateMaterial(red, kNoCull, MaterialProperties().Set("Color", glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)));
 
         const Image image = render();
         CHECK(IsNear(image.AtClip(-0.5f, 0.0f), glm::ivec3(0, 0, 255)));
@@ -333,12 +337,12 @@ TEST_CASE_METHOD(Fixture, "There can be more materials than one descriptor pool 
     std::vector<MaterialHandle> materials;
     for (int i = 0; i < kMaterials; ++i)
     {
-        const MaterialHandle material = Gpu().GPUResources->CreateMaterial(shader, { .Cull = CullMode::None });
+        const MaterialHandle material = Gpu().GPUResources->CreateMaterial(shader, kNoCull, {});
         REQUIRE(material);
         materials.push_back(material);
     }
 
-    Gpu().GPUResources->SetMaterialPropertyByName(materials.back(), "Color", glm::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+    Gpu().GPUResources->UpdateMaterial(materials.back(), kNoCull, MaterialProperties().Set("Color", glm::vec4(0.0f, 1.0f, 0.0f, 1.0f)));
 
     RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = materials.back() }); });
     CHECK(IsNear(Target.Read().AtClip(0.0f, 0.0f), kGreen));
@@ -376,7 +380,7 @@ TEST_CASE_METHOD(Fixture, "The images a .glb holds are sampled as the colors or 
     // Imported once for the project to know what it made, as a material names an image of a model by the path it is known by
     {
         ProjectAssets imported(Project.Path());
-        REQUIRE(imported.Load(imported.Database().Find<Scene>("model.glb")));
+        REQUIRE(imported.Load(imported.Database().Find<SceneAsset>("model.glb")));
     }
 
     Project.Write("color.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "model.glb#Gray" } })");
@@ -489,7 +493,7 @@ TEST_CASE_METHOD(Fixture, "Passes can read what an earlier pass of the frame ren
 
     const MaterialHandle textured = assets.GetMaterial("textured.mat");
     REQUIRE(textured);
-    Gpu().GPUResources->SetMaterialTexture(textured, "Albedo", Gpu().GPUResources->GetColorAttachment(source.Handle(), 0));
+    Gpu().GPUResources->UpdateMaterial(textured, kNoCull, MaterialProperties().SetTexture("Albedo", Gpu().GPUResources->GetColorAttachment(source.Handle(), 0)));
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
@@ -509,6 +513,82 @@ TEST_CASE_METHOD(Fixture, "Assets can be loaded and freed again and again", "[re
         ProjectAssets assets(Project.Path());
         CHECK(IsNear(RenderMesh(assets, "all.obj", "red.mat").AtClip(0.0f, 0.0f), kRed));
     }
+}
+
+namespace
+{
+    // The textured shader with no filtering, so each pixel shows the texel it lands in
+    constexpr std::string_view kPointSampledShader = R"(
+#include "crimson/bindings.hlsli"
+
+Texture2D Albedo : register(t0, space1);
+
+struct VertexInput
+{
+    float3 Position : POSITION;
+    float3 Normal : NORMAL;
+    float2 UV : TEXCOORD0;
+};
+
+struct VertexOutput
+{
+    float4 ClipPosition : SV_Position;
+    float2 UV : TEXCOORD0;
+};
+
+VertexOutput VSMain(VertexInput input)
+{
+    VertexOutput output;
+    output.ClipPosition = mul(GetView().ViewProj, mul(GetObjectData().Transform, float4(input.Position, 1.0)));
+    output.UV = input.UV;
+    return output;
+}
+
+float4 PSMain(VertexOutput input) : SV_Target { return Albedo.Sample(PointClamp, input.UV); }
+)";
+}
+
+TEST_CASE_METHOD(Fixture, "Destroying what the last frames drew is safe while they are still in flight", "[rendering]")
+{
+    Project.Write("point.hlsl", kPointSampledShader);
+    Project.Write("point.mat", R"({ "shader": "point.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+
+    // Nothing waits for a frame here: its mesh, material, texture, shader and target are destroyed right after the submit
+    for (int i = 0; i < 3; ++i)
+    {
+        const std::array<unsigned char, 4> white = { 255, 255, 255, 255 };
+        const TextureHandle texture = gpu.CreateTexture({ .Width = 1, .Height = 1 }, white.data());
+
+        {
+            OffscreenTarget target(kSize, kSize);
+            ProjectAssets assets(gpu, Project.Path());
+
+            const GpuMesh* mesh = assets.GetMesh("all.obj");
+            const MaterialHandle material = assets.GetMaterial("point.mat");
+            REQUIRE(mesh);
+            REQUIRE(material);
+
+            // The frame samples the texture that is destroyed after it
+            gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", texture));
+
+            RenderOneFrame([&](FrameRecorder& frame)
+            {
+                frame.AddPass({ .Target = target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                    .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+            });
+        }
+
+        gpu.DestroyTexture(texture);
+    }
+
+    // Frames that run after the destroyed objects were used by the last ones in flight
+    for (uint32_t i = 0; i <= kMaxFramesInFlight; ++i)
+        RenderOneFrame([](FrameRecorder&) {});
+
+    // The run fails on a validation error, which is the check
+    SUCCEED();
 }
 
 TEST_CASE("The back buffer survives a window resize", "[rendering]")
@@ -611,7 +691,7 @@ TEST_CASE_METHOD(Fixture, "S_Unlit draws its color and texture, ignoring lights"
 
     const auto writeMaterial = [&](const std::string& name, std::string_view color, std::string_view extra)
     {
-        Project.Write(name, fmt::format(R"({{ "shader": "engine/shaders/S_Unlit.hlsl", {} "properties": {{ "Color": {} }} }})", extra, color));
+        Project.Write(name, fmt::format(R"({{ "shader": "engine/shaders/S_Unlit.hlsl", {} "vectors": {{ "Color": {} }} }})", extra, color));
     };
 
     constexpr std::array kCulls = { "none", "back", "front" };
@@ -692,7 +772,7 @@ TEST_CASE_METHOD(Fixture, "S_DebugUV draws a checkerboard in UV space, scaled by
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     // 20 squares per UV unit times 0.1 leaves 2x2 squares over the quad
-    Project.Write("uv.mat", R"({ "shader": "engine/shaders/S_DebugUV.hlsl", "cull": "none", "properties": { "Tiling": [0.1, 0.1] } })");
+    Project.Write("uv.mat", R"({ "shader": "engine/shaders/S_DebugUV.hlsl", "cull": "none", "vectors": { "Tiling": [0.1, 0.1, 0, 0] } })");
 
     ProjectAssets assets(Project.Path());
     const Image image = RenderMesh(assets, "all.obj", "uv.mat");
@@ -798,39 +878,6 @@ TEST_CASE_METHOD(Fixture, "A stream buffer updated every frame draws what it was
     gpu.DestroyIndexBuffer(indices);
 }
 
-namespace
-{
-    // The textured shader with no filtering, so each pixel shows the texel it lands in
-    constexpr std::string_view kPointSampledShader = R"(
-#include "crimson/bindings.hlsli"
-
-Texture2D Albedo : register(t0, space1);
-
-struct VertexInput
-{
-    float3 Position : POSITION;
-    float3 Normal : NORMAL;
-    float2 UV : TEXCOORD0;
-};
-
-struct VertexOutput
-{
-    float4 ClipPosition : SV_Position;
-    float2 UV : TEXCOORD0;
-};
-
-VertexOutput VSMain(VertexInput input)
-{
-    VertexOutput output;
-    output.ClipPosition = mul(GetView().ViewProj, mul(GetObjectData().Transform, float4(input.Position, 1.0)));
-    output.UV = input.UV;
-    return output;
-}
-
-float4 PSMain(VertexOutput input) : SV_Target { return Albedo.Sample(PointClamp, input.UV); }
-)";
-}
-
 TEST_CASE_METHOD(Fixture, "Updating a region of a texture changes only that region", "[rendering]")
 {
     Project.Write("point.hlsl", kPointSampledShader);
@@ -849,7 +896,7 @@ TEST_CASE_METHOD(Fixture, "Updating a region of a texture changes only that regi
     const std::array<unsigned char, 16> red = { 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255 };
     const TextureHandle texture = gpu.CreateTexture({ .Width = 2, .Height = 2 }, red.data());
     REQUIRE(texture);
-    gpu.SetMaterialTexture(material, "Albedo", texture);
+    gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", texture));
 
     const auto render = [&]
     {
@@ -894,7 +941,7 @@ TEST_CASE_METHOD(Fixture, "Updating a region of a texture changes only that regi
     CHECK(IsNear(render().AtClip(0.5f, -0.5f), kRed));
 
     gpu.DestroyTexture(mipped);
-    gpu.SetMaterialTexture(material, "Albedo", {});
+    gpu.UpdateMaterial(material, kNoCull, {});
     gpu.DestroyTexture(texture);
 }
 
@@ -934,6 +981,248 @@ float4 PSMain(VertexOutput input) : SV_Target { return input.Color; }
     };
 
     static_assert(sizeof(ColoredVertex) == 16);
+}
+
+TEST_CASE_METHOD(Fixture, "A texture updated every frame shows what it held when each frame was submitted", "[rendering]")
+{
+    Project.Write("point.hlsl", kPointSampledShader);
+    Project.Write("point.mat", R"({ "shader": "point.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("point.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    const std::array<unsigned char, 4> red = { 255, 0, 0, 255 };
+    const TextureHandle texture = gpu.CreateTexture({ .Width = 1, .Height = 1 }, red.data());
+    REQUIRE(texture);
+    gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", texture));
+
+    // A target for every frame, read only at the end, so the frames really are in flight together
+    constexpr int kFrames = kMaxFramesInFlight + 1;
+    static_assert(kFrames == 3, "The colors and the checks below are one for each of three frames");
+    constexpr std::array<std::array<unsigned char, 4>, kFrames> kColors = {{ { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 } }};
+    std::vector<std::unique_ptr<OffscreenTarget>> targets;
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        targets.push_back(std::make_unique<OffscreenTarget>(kSize, kSize));
+        gpu.UpdateTexture(texture, { 0, 0, 1, 1 }, kColors[i].data());
+
+        // Updated again before the frame, so only the last update of a frame counts
+        if (i == 1)
+            gpu.UpdateTexture(texture, { 0, 0, 1, 1 }, kColors[i].data());
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+        });
+    }
+
+    CHECK(IsNear(targets[0]->Read().AtClip(0.0f, 0.0f), kRed));
+    CHECK(IsNear(targets[1]->Read().AtClip(0.0f, 0.0f), kGreen));
+    CHECK(IsNear(targets[2]->Read().AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255)));
+
+    gpu.UpdateMaterial(material, kNoCull, {});
+    gpu.DestroyTexture(texture);
+}
+
+TEST_CASE_METHOD(Fixture, "A material updated every frame shows the values it had when each frame was submitted", "[rendering]")
+{
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("red.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    // A target for every frame, read only at the end, so the frames really are in flight together
+    constexpr int kFrames = kMaxFramesInFlight + 1;
+    static_assert(kFrames == 3, "The colors and the checks below are one for each of three frames");
+    constexpr std::array<glm::vec4, kFrames> kColors = { glm::vec4(1.0f, 0.0f, 0.0f, 1.0f), glm::vec4(0.0f, 1.0f, 0.0f, 1.0f), glm::vec4(0.0f, 0.0f, 1.0f, 1.0f) };
+    std::vector<std::unique_ptr<OffscreenTarget>> targets;
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        targets.push_back(std::make_unique<OffscreenTarget>(kSize, kSize));
+
+        // Updated twice before the frame, with another color first, so only the last update of a frame counts
+        if (i == 1)
+            gpu.UpdateMaterial(material, kNoCull, MaterialProperties().Set("Color", kColors[0]));
+
+        gpu.UpdateMaterial(material, kNoCull, MaterialProperties().Set("Color", kColors[i]));
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+        });
+    }
+
+    CHECK(IsNear(targets[0]->Read().AtClip(0.0f, 0.0f), kRed));
+    CHECK(IsNear(targets[1]->Read().AtClip(0.0f, 0.0f), kGreen));
+    CHECK(IsNear(targets[2]->Read().AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255)));
+}
+
+TEST_CASE_METHOD(Fixture, "A material's texture swapped every frame shows the one it had when each frame was submitted", "[rendering]")
+{
+    Project.Write("point.hlsl", kPointSampledShader);
+    Project.Write("point.mat", R"({ "shader": "point.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("point.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    constexpr int kFrames = kMaxFramesInFlight + 1;
+    static_assert(kFrames == 3, "The colors and the checks below are one for each of three frames");
+    constexpr std::array<std::array<unsigned char, 4>, kFrames> kColors = {{ { 255, 0, 0, 255 }, { 0, 255, 0, 255 }, { 0, 0, 255, 255 } }};
+    std::array<TextureHandle, kFrames> textures{};
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        textures[i] = gpu.CreateTexture({ .Width = 1, .Height = 1 }, kColors[i].data());
+        REQUIRE(textures[i]);
+    }
+
+    // A target for every frame, read only at the end, so the frames really are in flight together
+    std::vector<std::unique_ptr<OffscreenTarget>> targets;
+
+    const auto render = [&]
+    {
+        targets.push_back(std::make_unique<OffscreenTarget>(kSize, kSize));
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
+        });
+    };
+
+    for (int i = 0; i < kFrames; ++i)
+    {
+        // Swapped twice before the frame, to another texture first, so only the last update of a frame counts
+        if (i == 1)
+            gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", textures[0]));
+
+        gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", textures[i]));
+        render();
+    }
+
+    // An update that leaves the texture out goes back to the slot's default
+    gpu.UpdateMaterial(material, kNoCull, {});
+    render();
+
+    CHECK(IsNear(targets[0]->Read().AtClip(0.0f, 0.0f), kRed));
+    CHECK(IsNear(targets[1]->Read().AtClip(0.0f, 0.0f), kGreen));
+    CHECK(IsNear(targets[2]->Read().AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 255)));
+    CHECK(IsNear(targets[3]->Read().AtClip(0.0f, 0.0f), glm::ivec3(255, 255, 255)));
+
+    for (const TextureHandle texture : textures)
+        gpu.DestroyTexture(texture);
+}
+
+TEST_CASE_METHOD(Fixture, "An empty texture slot shows the default its shader declares, whatever sets or leaves it out", "[rendering]")
+{
+    // The point sampled shader with its slot declared as a normal map, and a second slot that keeps the white default
+    std::string shader(kPointSampledShader);
+    const std::string_view slot = "Texture2D Albedo : register(t0, space1);";
+    shader.replace(shader.find(slot), slot.size(), "Texture2D Albedo : register(t0, space1); // @default normal");
+
+    Project.Write("normal.hlsl", shader);
+    Project.Write("normal.mat", R"({ "shader": "normal.hlsl", "cull": "none" })");
+    Project.Write("white.hlsl", kPointSampledShader);
+    Project.Write("white.mat", R"({ "shader": "white.hlsl", "cull": "none" })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle normal = assets.GetMaterial("normal.mat");
+    const MaterialHandle white = assets.GetMaterial("white.mat");
+    REQUIRE(mesh);
+    REQUIRE(normal);
+    REQUIRE(white);
+
+    const auto render = [&](MaterialHandle material, const MaterialProperties& properties = {})
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = material, .Properties = frame.AddProperties(properties) });
+        });
+
+        return Target.Read().AtClip(0.0f, 0.0f);
+    };
+
+    const glm::ivec3 flatNormal(128, 128, 255);
+
+    // As created, with no texture
+    CHECK(IsNear(render(normal), flatNormal));
+    CHECK(IsNear(render(white), glm::ivec3(255, 255, 255)));
+
+    // A draw that brings no texture for the slot
+    CHECK(IsNear(render(normal, MaterialProperties().Set("NotInTheShader", 1.0f)), flatNormal));
+
+    // After an update that has a texture and one that leaves it out again
+    const std::array<unsigned char, 4> red = { 255, 0, 0, 255 };
+    const TextureHandle texture = gpu.CreateTexture({ .Width = 1, .Height = 1 }, red.data());
+    REQUIRE(texture);
+
+    gpu.UpdateMaterial(normal, kNoCull, MaterialProperties().SetTexture("Albedo", texture));
+    CHECK(IsNear(render(normal), kRed));
+
+    gpu.UpdateMaterial(normal, kNoCull, {});
+    CHECK(IsNear(render(normal), flatNormal));
+
+    gpu.DestroyTexture(texture);
+}
+
+TEST_CASE_METHOD(Fixture, "A value of another type than its property is warned about once, however often it is drawn or updated", "[rendering]")
+{
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("red.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    const LogCounter warnings(LogLevel::Warn, "so the value is skipped");
+
+    // The draw's value is skipped, so the draw shows its material's own color
+    for (int i = 0; i < 3; ++i)
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = material,
+                .Properties = frame.AddProperties(MaterialProperties().Set("Color", glm::vec2(0.0f, 1.0f))) });
+        });
+
+        CHECK(IsNear(Target.Read().AtClip(0.0f, 0.0f), kRed));
+    }
+
+    CHECK(warnings.Count() == 1);
+
+    for (int i = 0; i < 3; ++i)
+        gpu.UpdateMaterial(material, kNoCull, MaterialProperties().Set("Color", glm::vec3(0.0f, 1.0f, 0.0f)));
+
+    // The updates warn through their own warnings, apart from the draws'
+    CHECK(warnings.Count() == 2);
 }
 
 TEST_CASE_METHOD(Fixture, "A draw's scissor and base vertex pick what it draws and where", "[rendering]")
@@ -1076,7 +1365,7 @@ TEST_CASE_METHOD(Fixture, "Material properties change one draw, not its material
     Project.Write("right.obj", MakeQuad(0.0f, -1.0f, 1.0f, 1.0f));
     Project.Write("textured.hlsl", kTintedTextureShader);
     Project.Write("image.bmp", MakeImage());
-    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "properties": { "Tint": [1, 1, 1, 1] } })");
+    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "vectors": { "Tint": [1, 1, 1, 1] } })");
     Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     GpuResourceManager& gpu = *Gpu().GPUResources;
@@ -1169,11 +1458,78 @@ TEST_CASE_METHOD(Fixture, "Material properties change one draw, not its material
     gpu.DestroyTexture(greenTexture);
 }
 
+TEST_CASE_METHOD(Fixture, "A block's matrices, ints and bools are read by the shader where C++ and a material wrote them", "[rendering]")
+{
+    // Each channel reads one element at a place that a mix-up of rows and columns would miss
+    Project.Write("block.hlsl", R"(
+#include "crimson/bindings.hlsli"
+
+cbuffer MaterialBlock : register(b0, space1)
+{
+    float2x3 Skew;
+    float4x4 Full;
+    uint Count;
+    bool Flag;
+};
+
+float4 VSMain(float3 position : POSITION) : SV_Position
+{
+    return mul(GetView().ViewProj, mul(GetObjectData().Transform, float4(position, 1.0)));
+}
+
+float4 PSMain() : SV_Target
+{
+    return float4(Skew[0][2], Skew[1][0], Full[2][3], 1.0) * ((Count == 3 && Flag) ? 1.0 : 0.0);
+}
+)");
+    Project.Write("block.mat", R"({ "shader": "block.hlsl", "cull": "none" })");
+
+    // A material can't set a matrix, and gives the int and the bool as rounded numbers
+    Project.Write("numbers.mat", R"({ "shader": "block.hlsl", "cull": "none", "floats": { "Count": 3, "Flag": 1 } })");
+    Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+
+    ProjectAssets assets(*Gpu().GPUResources, Project.Path());
+    const GpuMesh* mesh = assets.GetMesh("all.obj");
+    const MaterialHandle material = assets.GetMaterial("block.mat");
+    const MaterialHandle numbers = assets.GetMaterial("numbers.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+    REQUIRE(numbers);
+
+    // glm names the columns first: a mat3x2 is HLSL's float2x3, and Skew[0][2] is its column 2 of row 0
+    glm::mat3x2 skew(0.0f);
+    skew[2][0] = 1.0f;
+    skew[0][1] = 1.0f;
+
+    glm::mat4 full(0.0f);
+    full[3][2] = 1.0f;
+
+    const auto render = [&](MaterialHandle drawn, MaterialProperties properties)
+    {
+        properties.Set("Skew", skew).Set("Full", full);
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = drawn, .Properties = frame.AddProperties(properties) });
+        });
+
+        return Target.Read().AtClip(0.0f, 0.0f);
+    };
+
+    const auto with = [](uint32_t count, uint32_t flag) { return MaterialProperties().Set("Count", count).Set("Flag", flag); };
+
+    CHECK(IsNear(render(material, with(3, 1)), glm::ivec3(255, 255, 255)));
+    CHECK(IsNear(render(material, with(2, 1)), kBlack));
+    CHECK(IsNear(render(material, with(3, 0)), kBlack));
+
+    CHECK(IsNear(render(numbers, {}), glm::ivec3(255, 255, 255)));
+}
+
 TEST_CASE_METHOD(Fixture, "Many draws with their own properties, frame after frame", "[rendering]")
 {
     Project.Write("textured.hlsl", kTintedTextureShader);
     Project.Write("image.bmp", MakeImage());
-    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "properties": { "Tint": [1, 1, 1, 1] } })");
+    Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none", "textures": { "Albedo": "image.bmp" }, "vectors": { "Tint": [1, 1, 1, 1] } })");
     Project.Write("cell.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
 
     GpuResourceManager& gpu = *Gpu().GPUResources;

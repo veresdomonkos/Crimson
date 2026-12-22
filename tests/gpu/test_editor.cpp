@@ -1,7 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -26,7 +26,7 @@
 #include <imgui_internal.h>
 
 #include <crimson/types/type_builder.hpp>
-#include <crimson/scene/scene_instances.hpp>
+#include <crimson/editor/component_edits.hpp>
 #include <crimson/editor/editor_application.hpp>
 #include <crimson/editor/editor_settings.hpp>
 #include <crimson/editor/project_manager_mode.hpp>
@@ -37,15 +37,18 @@
 
 #include "gpu/gpu_test.hpp"
 #include "support/temp_folder.hpp"
+#include "support/script_types.hpp"
 
 using namespace crimson;
 using namespace crimson::tests;
+using crimson::editor::AssetEditor;
 using crimson::editor::EditorApplication;
 using crimson::editor::EditorContext;
 using crimson::editor::EditorSettings;
 using crimson::editor::ProjectManagerMode;
 using crimson::editor::ProjectSession;
 using crimson::editor::ProjectSessionMode;
+using crimson::editor::SceneEditor;
 
 constexpr std::string_view kQuad = "v -1 0 1\nv 1 0 1\nv 1 0 -1\nv -1 0 -1\nvn 0 1 0\nf 1//1 2//1 3//1 4//1\n";
 
@@ -273,9 +276,18 @@ namespace
 
         ProjectSessionMode& Session() { return dynamic_cast<ProjectSessionMode&>(App.CurrentMode()); }
         EditorContext& Context() { return Session().GetContext(); }
-        AssetManager& Assets() { return Context().Session.GetAssets(); }
+        const AssetManager& Assets() { return Context().Session.GetAssets(); }
+        AssetEditor& AssetEdits() { return Context().Session.GetAssetEditor(); }
         const GpuAssets& Resources() { return Session().GetGpuAssets(); }
     };
+}
+
+// What the Create menu gives an entity
+static AnyValue FromPreset(const TypeInfo& type, const ComponentPreset& preset, const AssetDatabase& assets)
+{
+    AnyValue component = AnyValue::New(type);
+    component.Patch([&](MutAnyPtr target) { preset.Apply(target, assets); });
+    return component;
 }
 
 // The panels draw whatever is selected on every frame, so asserts and validation errors in those views show up here
@@ -303,10 +315,7 @@ TEST_CASE_METHOD(AssetFixture, "The Assets panel draws with and without the engi
 
     // A folder of the project's own that is named like the engine's, which the panel warns about
     Temp.Write("Assets/assets/engine/mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
-    Context().Deferred.emplace_back([&]
-    {
-        Assets().Refresh();
-    });
+    Context().Deferred.emplace_back([&] { AssetEdits().Refresh(); });
     RunFrames(App);
 
     CHECK_FALSE(Assets().Database().FindId("engine/mine.mat"));
@@ -418,35 +427,33 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
 // The Inspector draws components from their registered fields, so a field it can't draw would assert here
 TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[editor]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Context().Session.GetTypes(), "health", "Health")
-        .Field("max", "Max", int32_t{ 3 })
-        .Field("title", "Title", std::string("Guard"))
-        .Field("tint", "Tint", Color{})
-        .Field("size", "Size", glm::vec3(1.0f), { .Uniform = true })
-        .Field("owner", "Owner", EntityID{})
-        .Type();
+    const TypeInfo* health = crimson::tests::RegisterScriptComponent(Context().Session.GetTypes(), "health", "Health", {
+        { "max", "Max", int32_t{ 3 } },
+        { "title", "Title", std::string("Guard") },
+        { "tint", "Tint", Color{} },
+        { "size", "Size", glm::vec3(1.0f), { .Uniform = true } },
+        { "owner", "Owner", EntityID{} } });
     REQUIRE(health);
 
-    Scene& scene = Context().Session.GetScene();
-    std::vector<Entity> entities;
+    const Scene& scene = Context().Session.GetScene();
+    SceneEditor& editor = Context().Session.GetSceneEditor();
+    std::vector<ConstEntity> entities;
+
+    const auto make = [&](const char* name, AnyValue component)
+    {
+        const ConstEntity entity = editor.Create(name, {});
+        editor.Put(entity, std::move(component));
+        entities.push_back(entity);
+        return entity;
+    };
 
     for (const LightType type : { LightType::Directional, LightType::Point, LightType::Spot })
-    {
-        const Entity light = scene.CreateEntity("Light");
-        light.AddComponent<LightComponent>().Type = type;
-        entities.push_back(light);
-    }
+        make("Light", AnyValue::Of(LightComponent{ .Type = type }));
 
     for (const CameraProjection projection : { CameraProjection::Perspective, CameraProjection::Orthographic })
-    {
-        const Entity camera = scene.CreateEntity("Camera");
-        camera.AddComponent<CameraComponent>().Projection = projection;
-        entities.push_back(camera);
-    }
+        make("Camera", AnyValue::Of(CameraComponent{ .Projection = projection }));
 
-    const Entity guard = scene.CreateEntity("Guard");
-    ComponentOf(*health)->Add(guard);
-    entities.push_back(guard);
+    const ConstEntity guard = make("Guard", AnyValue::New(*health));
 
     // What the Create menu makes, with the mesh renderer's slots named after the mesh's
     const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
@@ -454,13 +461,21 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
     REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
 
-    const Entity cubeEntity = scene.CreateEntity("Cube");
-    ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
-    entities.push_back(cubeEntity);
+    make("Cube", FromPreset(*renderer, *cube, Assets().Database()));
 
-    const Entity door = scene.CreateEntity("Door");
-    door.GetRegistry().emplace<UnknownComponents>(door.GetRaw(), UnknownComponents{ { { "lock", R"({ "code": 1234 })" } } });
-    entities.push_back(door);
+    // An entity that is off, and one without a name, which shows as "Unnamed"
+    make("Off", AnyValue::Of(InactiveComponent{}));
+
+    const ConstEntity unnamed = editor.Create("Unnamed", {});
+    editor.Remove(unnamed, TypeOf<NameComponent>());
+    CHECK(DisplayName(unnamed) == "Unnamed");
+    entities.push_back(unnamed);
+
+    // A component no type is registered for, which is kept as it was read
+    const std::vector<ConstEntity> door = editor.Paste(R"({ "crimson": "entities", "entities": [ { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Door", "lock": { "code": 1234 } } ] })", {}, 0);
+    REQUIRE(door.size() == 1);
+    REQUIRE(door[0].Has<UnknownComponents>());
+    entities.push_back(door[0]);
 
     for (const entt::entity root : scene.GetRoots())
         entities.push_back(scene.GetEntity(root));
@@ -468,38 +483,44 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     // An instance, and what comes from its scene, which can't be changed
     Temp.Write("Assets/assets/scenes/crate.scene", R"({ "version": 1, "entities": [ { "name": "Crate", "meshRenderer": { "mesh": "meshes/floor.obj" } } ] })");
 
-    Entity instance;
+    ConstEntity instance;
     Context().Deferred.emplace_back([&]
     {
-        Assets().Refresh();
-        Assets().Load<Scene>("scenes/crate.scene");
-        instance = CreateSceneInstance(Assets().Database().Find<Scene>("scenes/crate.scene"), scene, {}, Assets().Types(), Assets(), Context().Session.GetSceneAsset());
+        AssetEdits().Refresh();
+        instance = editor.CreateInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), {});
     });
     RunFrames(App);
 
     REQUIRE(instance);
-    REQUIRE(instance.GetComponent<RelationshipComponent>().Children.size() == 1);
+    REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
     entities.push_back(instance);
-    entities.push_back(scene.GetEntity(instance.GetComponent<RelationshipComponent>().Children[0]));
+    entities.push_back(scene.GetEntity(instance.Get<RelationshipComponent>().Children[0]));
 
-    for (const Entity entity : entities)
+    // What was made is a step by now, and drawing every kind of entity is no more
+    const uint64_t position = Context().Session.GetHistory().Position();
+
+    for (const ConstEntity entity : entities)
     {
-        CAPTURE(entity.GetComponent<NameComponent>().Name);
+        CAPTURE(DisplayName(entity));
         Context().Session.SelectEntity(entity);
         RunFrames(App, 2);
     }
 
-    CHECK(ComponentOf(*health)->Has(guard));
+    CHECK(Context().Session.GetHistory().Position() == position);
+    CHECK(guard.Has(*health));
 }
 
 TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[editor]")
 {
-    Scene& scene = Context().Session.GetScene();
+    SceneEditor& editor = Context().Session.GetSceneEditor();
 
-    const Entity camera = scene.CreateEntity("Camera");
-    camera.AddComponent<CameraComponent>();
-    camera.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 2.0f, 6.0f);
+    const ConstEntity camera = editor.Create("Camera", {});
+    editor.Put(camera, AnyValue::Of(CameraComponent{}));
+    editor.Edit<TransformComponent>(camera, [&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 6.0f); });
     Context().Session.SelectEntity(camera);
+
+    Context().Session.Update(0.0f);
+    const uint64_t position = Context().Session.GetHistory().Position();
 
     auto& view = Session().GetSceneView();
     view.LookThrough(camera);
@@ -507,12 +528,15 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
     RunFrames(App);
     CHECK(view.IsLookingThrough());
 
-    camera.GetComponent<CameraComponent>().Projection = CameraProjection::Orthographic;
+    // Rendering with the entity selected and moving the view write nothing to the scene
+    CHECK(Context().Session.GetHistory().Position() == position);
+
+    editor.Edit<CameraComponent>(camera, [&](CameraComponent& c) { c.Projection = CameraProjection::Orthographic; });
     RunFrames(App);
     CHECK(view.IsLookingThrough());
 
     // How the view lets go of a camera is up to its unit tests. This is that the session lets it, before drawing.
-    scene.DestroyEntity(camera);
+    editor.Destroy(camera);
     RunFrames(App);
     CHECK_FALSE(view.IsLookingThrough());
 }
@@ -525,27 +549,23 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
     REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
 
-    Entity created;
+    ConstEntity created;
     Context().Deferred.emplace_back([&]
     {
-        created = Context().Session.GetScene().CreateEntity("Cube");
-        ApplyPreset(*renderer, *cube, created, Assets().Database());
-        LoadComponentAssets(Assets(), created);
+        created = Context().Session.GetSceneEditor().Create("Cube", {});
+        Context().Session.GetSceneEditor().Put(created, FromPreset(*renderer, *cube, Assets().Database()));
         Context().Session.SelectEntity(created);
     });
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Find(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Find(created.Get<MeshRendererComponent>().MeshAsset));
 
-    Context().Deferred.emplace_back([&]
-    {
-        Assets().Refresh();
-    });
+    Context().Deferred.emplace_back([&] { AssetEdits().Refresh(); });
     RunFrames(App);
 
     REQUIRE(created);
-    CHECK(Assets().Find(created.GetComponent<MeshRendererComponent>().MeshAsset));
+    CHECK(Assets().Find(created.Get<MeshRendererComponent>().MeshAsset));
 }
 
 TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene drawing", "[editor]")
@@ -553,10 +573,9 @@ TEST_CASE_METHOD(AssetFixture, "Changing a material's shader keeps the scene dra
     const MaterialID id = Assets().Database().Find<Material>("materials/floor.mat");
     const MaterialHandle before = Resources().Get(id);
 
-    Material data = *Context().Session.GetAssetEdits().Get(id);
+    Material data = *Assets().Find(id);
     data.Shader = Assets().Database().Find<Shader>("shaders/own.hlsl");
-    Context().Session.GetAssetEdits().Set(id, data);
-    Context().Session.MarkEdited();
+    AssetEdits().Edit(id, [&](Material& asset) { asset = data; });
     RunFrames(App);
 
     CHECK(Resources().Get(id) != before);
@@ -573,11 +592,10 @@ TEST_CASE_METHOD(AssetFixture, "Reimporting a texture a panel is showing", "[edi
     RunFrames(App);
 
     const TextureImporter flipped{ .FlipY = true };
-    Context().Session.GetAssetEdits().Set(AssetID(id), &flipped);
-    Context().ApplyImportSettings(id);
+    Context().ApplyImportSettings(id, AnyValue::CopyOf(ConstAnyPtr(&flipped)));
     RunFrames(App);
 
-    CHECK(Assets().Database().GetInfo(id)->Settings.at("flipY") == true);
+    CHECK(Assets().FindSettings<TextureImporter>(id)->FlipY);
 }
 
 TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws keeps it drawing", "[editor]")
@@ -587,12 +605,7 @@ TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws k
     Context().Session.SelectAsset(material);
     RunFrames(App);
 
-    Context().Deferred.emplace_back([&]
-    {
-        REQUIRE(Assets().Delete(material));
-        const std::array<AssetID, 1> removed = { material };
-        Context().OnAssetsRemoved(removed);
-    });
+    Context().Deferred.emplace_back([&] { REQUIRE(AssetEdits().Delete(material)); });
     RunFrames(App);
 
     CHECK_FALSE(Context().Session.GetSelectedAsset());
@@ -601,12 +614,7 @@ TEST_CASE_METHOD(AssetFixture, "Deleting a material and a mesh the scene draws k
     // The entity stops drawing its mesh
     const MeshID mesh = Assets().Database().Find<Mesh>("meshes/floor.obj");
 
-    Context().Deferred.emplace_back([&]
-    {
-        REQUIRE(Assets().Delete(mesh));
-        const std::array<AssetID, 1> removed = { mesh };
-        Context().OnAssetsRemoved(removed);
-    });
+    Context().Deferred.emplace_back([&] { REQUIRE(AssetEdits().Delete(mesh)); });
     RunFrames(App);
 
     CHECK(IsShowing<ProjectSessionMode>(App));
@@ -667,9 +675,7 @@ TEST_CASE("A scene that wasn't closed normally is offered again", "[editor]")
         id = session.GetSceneAsset();
         REQUIRE(id);
 
-        const Entity unsaved = session.GetScene().CreateEntity("Unsaved");
-        session.GetSceneEdits().RecordCreated(unsaved);
-        session.MarkEdited();
+        session.GetSceneEditor().Create("Unsaved", {});
         session.Update(0.0f);
         session.WriteRecovery();
 

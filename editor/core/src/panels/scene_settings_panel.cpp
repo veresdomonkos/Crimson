@@ -17,49 +17,44 @@ namespace crimson::editor
 {
     void SceneSettingsPanel::Draw()
     {
-        ui::linear_color::Edit("Ambient", &m_context.Session.GetSettings().Ambient.Rgb.x, 3);
-        DrawMainCamera();
-        DrawPostProcessing();
+        SceneSettings settings = m_context.Session.GetSettings();
+
+        ui::linear_color::Edit("Ambient", &settings.Environment.Ambient.Rgb.x, 3);
+        DrawMainCamera(settings);
+        DrawPostProcessing(settings.Environment);
+
+        m_context.Session.GetSceneEditor().SetSettings(settings);
     }
 
-    void SceneSettingsPanel::DrawMainCamera()
+    void SceneSettingsPanel::DrawMainCamera(SceneSettings& settings)
     {
-        Scene& scene = m_context.Session.GetScene();
-        SceneSettings& settings = m_context.Session.GetSettings();
+        const Scene& scene = m_context.Session.GetScene();
 
-        const Entity first = FindMainCamera(scene, {});
+        const ConstEntity first = FindMainCamera(scene, {});
 
         const EntityFieldText text{
             .None = "Automatic",
-            .Unset = "Automatic (" + (first ? first.GetComponent<NameComponent>().Name : std::string("no cameras")) + ")",
+            .Unset = "Automatic (" + (first ? std::string(DisplayName(first)) : std::string("no cameras")) + ")",
             .Missing = "Missing camera" };
 
         // The cameras can be the main one
-        const auto isCamera = [](Entity entity) { return entity.HasComponent<CameraComponent>(); };
+        const auto isCamera = [](ConstEntity entity) { return entity.Has<CameraComponent>(); };
 
         EntityID camera = settings.MainCamera;
 
         if (EntityField("Main Camera", m_context, camera, text, isCamera))
-        {
             settings.MainCamera = camera;
-
-            // A step at once, the state from before it is already recorded
-            m_context.Session.MarkEdited();
-        }
     }
 
-    void SceneSettingsPanel::DrawPostProcessing()
+    void SceneSettingsPanel::DrawPostProcessing(SceneEnvironment& environment)
     {
         ui::SectionTitle("Post-processing");
 
-        PostProcessSettings& post = m_context.Session.GetSettings().PostProcessing;
-
         // The label sits after the widgets, as it does for the other fields of this panel
         ui::NextItemWidth(ui::ItemWidth() - (ui::TextSize("Exposure").x + ui::InnerSpacing().x));
-        bool changed;
         {
             const ui::IdScope scope("Exposure");
-            changed = ui::props::SliderField(post.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
+            ui::props::SliderField(environment.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
         }
 
         {
@@ -69,7 +64,7 @@ namespace crimson::editor
         }
 
         {
-            const int current = static_cast<int>(post.Mapper);
+            const int current = static_cast<int>(environment.ToneMapper);
             const auto& names = EnumNames<ToneMapper>::Values;
             const ui::Combo combo("Tone Mapper", names[static_cast<size_t>(current)].Label);
 
@@ -79,14 +74,10 @@ namespace crimson::editor
                 {
                     if (ui::Selectable(names[static_cast<size_t>(mapper)].Label, mapper == current))
                     {
-                        post.Mapper = static_cast<ToneMapper>(mapper);
-                        changed = true;
+                        environment.ToneMapper = static_cast<ToneMapper>(mapper);
                     }
                 }
             }
         }
-
-        if (changed)
-            m_context.Session.MarkEdited();
     }
 }

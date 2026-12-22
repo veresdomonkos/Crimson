@@ -12,7 +12,7 @@
 namespace crimson
 {
     SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, GpuAssets& assets, const AssetDatabase& database, ShadowAtlasSettings atlas)
-        : m_resources(resources), m_assets(assets), m_atlas(atlas)
+        : m_resources(resources), m_renderer(renderer), m_assets(assets), m_atlas(atlas)
     {
         const RenderTargetInfo info{ .Width = atlas.AtlasSize, .Height = atlas.AtlasSize, .DepthFormat = TextureFormat::Depth32F };
         m_shadowTarget = resources.CreateRenderTarget(info);
@@ -22,11 +22,13 @@ namespace crimson
 
         // The engine's own, so it is the same for as long as there are assets
         m_defaultMaterial = engine_materials::Default(database);
-        m_missingMaterial = engine_materials::Missing(database);
     }
 
     SceneRenderer::~SceneRenderer()
     {
+        // The frames bind the atlas, so they must not keep it once it is destroyed
+        m_renderer.SetShadowAtlas({});
+
         m_resources.DestroyRenderTarget(m_shadowTarget);
 
         if (m_hdrTarget)
@@ -55,44 +57,11 @@ namespace crimson
         m_screenTriangleIndices = m_resources.CreateIndexBuffer({ .Size = sizeof(indices), .Usage = BufferUsage::Static, .Type = IndexType::UInt32 }, indices.data());
     }
 
-    // The material an id gives now. If that is another handle than the one it was set up on, it was made again, and
-    // setUp does what it needs. That runs inside a frame, which is safe as a handle that changed was made between frames,
-    // so none in flight uses it.
-    template <typename SetUp>
-    static MaterialHandle FollowMaterial(MaterialHandle found, MaterialHandle& setUp, SetUp&& setUpNew)
-    {
-        if (!found)
-            return {};
-
-        if (found != setUp)
-        {
-            setUp = found;
-            setUpNew(found);
-        }
-
-        return found;
-    }
-
     MaterialHandle SceneRenderer::FindMaterial(MaterialID id) const
     {
         // What GpuAssets gives for a material that isn't there is the missing one, which is no material for these
         const MaterialHandle handle = m_assets.Get(id);
-        return handle == m_assets.Get(m_missingMaterial) ? MaterialHandle::Invalid() : handle;
-    }
-
-    void SceneRenderer::SetUpToneMap(MaterialHandle material)
-    {
-        m_resources.SetMaterialTexture(material, "SceneColor", m_hdrColor);
-        ApplyToneMapping(material);
-    }
-
-    void SceneRenderer::ApplyToneMapping(MaterialHandle material)
-    {
-        if (!m_toneMapping)
-            return;
-
-        m_resources.SetMaterialPropertyByName(material, "Exposure", m_toneMapping->first);
-        m_resources.SetMaterialPropertyByName(material, "ToneMapper", static_cast<float>(m_toneMapping->second));
+        return m_assets.IsMissing(handle) ? MaterialHandle::Invalid() : handle;
     }
 
     void SceneRenderer::SetToneMapMaterial(MaterialID material, uint32_t width, uint32_t height)
@@ -107,9 +76,6 @@ namespace crimson
         m_hdrTarget = m_resources.CreateRenderTarget(info);
         m_hdrColor = m_resources.GetColorAttachment(m_hdrTarget, 0);
 
-        m_toneMapSetUp = handle;
-        SetUpToneMap(handle);
-
         CreateScreenTriangle();
     }
 
@@ -121,14 +87,6 @@ namespace crimson
             return;
 
         m_toneMapping = values;
-
-        if (m_hdrTarget)
-        {
-            // On the handle it has now, which a new one would have been set up on
-            const MaterialHandle handle = FollowMaterial(FindMaterial(m_toneMapMaterial), m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
-            if (handle)
-                ApplyToneMapping(handle);
-        }
     }
 
     void SceneRenderer::SetOutlineMaterial(MaterialID outline, uint32_t width, uint32_t height)
@@ -144,17 +102,14 @@ namespace crimson
         m_outlineMaskTarget = m_resources.CreateRenderTarget(info);
         m_outlineMask = m_resources.GetDepthAttachment(m_outlineMaskTarget).value();
 
-        m_outlineSetUp = handle;
-        m_resources.SetMaterialTexture(handle, "OutlineMask", m_outlineMask);
-
         CreateScreenTriangle();
     }
 
-    void SceneRenderer::BuildLighting(Scene& scene, FrameLighting& lighting)
+    void SceneRenderer::BuildLighting(const Scene& scene, FrameLighting& lighting)
     {
         lighting.Lights.clear();
 
-        for (const auto [handle, component, transform] : scene.GetRegistry().view<LightComponent, TransformComponent>().each())
+        for (const auto [handle, component, transform] : scene.View<LightComponent, TransformComponent>().each())
         {
             if (!transform.ActiveInHierarchy)
                 continue;
@@ -181,7 +136,7 @@ namespace crimson
         m_atlasFullLogged = skipped > 0;
     }
 
-    void SceneRenderer::Record(FrameRecorder& frame, Scene& scene, const PassInfo& mainPass, Entity outlined)
+    void SceneRenderer::Record(FrameRecorder& frame, const Scene& scene, const PassInfo& mainPass, ConstEntity outlined)
     {
         m_drawables.clear();
         m_materials.clear();
@@ -189,7 +144,7 @@ namespace crimson
         const bool outlining = outlined && m_outlineMaskTarget;
         bool anyOutlined = false;
 
-        for (const auto [handle, renderer, transform] : scene.GetRegistry().view<MeshRendererComponent, TransformComponent>().each())
+        for (const auto [handle, renderer, transform] : scene.View<MeshRendererComponent, TransformComponent>().each())
         {
             if (!transform.ActiveInHierarchy)
                 continue;
@@ -203,7 +158,7 @@ namespace crimson
 
             if (outlining)
             {
-                for (entt::entity ancestor = handle; ancestor != entt::null && !isOutlined; ancestor = scene.GetRegistry().get<RelationshipComponent>(ancestor).Parent)
+                for (entt::entity ancestor = handle; ancestor != entt::null && !isOutlined; ancestor = scene.Entities().Get<RelationshipComponent>(ancestor).Parent)
                     isOutlined = ancestor == outlined.GetRaw();
             }
 
@@ -254,16 +209,25 @@ namespace crimson
                 .Viewport = mainPass.Viewport,
                 .Reads = { m_hdrColor }
             };
-            const MaterialHandle toneMap = FollowMaterial(FindMaterial(m_toneMapMaterial), m_toneMapSetUp, [this](MaterialHandle made) { SetUpToneMap(made); });
-            frame.AddPass(toneMapInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, toneMap });
+
+            // What changes every frame goes with the draw, so the material itself is never touched
+            MaterialProperties properties;
+            properties.SetTexture("SceneColor", m_hdrColor);
+
+            if (m_toneMapping)
+                properties.Set("Exposure", m_toneMapping->first).Set("ToneMapper", static_cast<float>(m_toneMapping->second));
+
+            const MaterialHandle toneMap = FindMaterial(m_toneMapMaterial);
+            frame.AddPass(toneMapInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, toneMap, frame.AddProperties(properties) });
         }
 
         // In display colors, after the tone mapping, so that it stays the color it was set to
         if (anyOutlined)
         {
             const PassInfo outlineInfo{ .Name = "Outline", .Target = mainPass.Target, .Viewport = mainPass.Viewport, .Reads = { m_outlineMask } };
-            const MaterialHandle outline = FollowMaterial(FindMaterial(m_outlineMaterial), m_outlineSetUp, [this](MaterialHandle made) { m_resources.SetMaterialTexture(made, "OutlineMask", m_outlineMask); });
-            frame.AddPass(outlineInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, outline });
+            const MaterialHandle outline = FindMaterial(m_outlineMaterial);
+            const MaterialPropertiesId properties = frame.AddProperties(MaterialProperties().SetTexture("OutlineMask", m_outlineMask));
+            frame.AddPass(outlineInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, outline, properties });
         }
     }
 

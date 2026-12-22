@@ -19,8 +19,11 @@ namespace crimson
         types.Register<Shader>();
         types.Register<ShaderImporter>();
         types.Register<Material>();
-        types.Register<Scene>();
+        types.Register<SceneAsset>();
         types.Register<GltfImporter>();
+        // The name and the inactive tag come before the transform, so that a node's keys are written in this order
+        types.Register<NameComponent>();
+        types.Register<InactiveComponent>();
         types.Register<TransformComponent>();
         types.Register<LightComponent>();
         types.Register<CameraComponent>();

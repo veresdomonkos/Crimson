@@ -1,11 +1,19 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
 #include <memory>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/scene/component_builder.hpp>
@@ -22,15 +30,19 @@
 
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/panels/hierarchy_panel.hpp"
+#include "crimson/editor/panels/inspector_panel.hpp"
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/layout.hpp"
 
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/imgui_context.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -47,21 +59,46 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
-}
+    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Field("text", &Note::Text); }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Note>
+    // A struct that is only a field, which needs no name
+    struct WeaponStats
     {
-        static constexpr std::string_view kId = "test.note";
-        static constexpr std::string_view kName = "Note";
-
-        static void Describe(TypeBuilder<Note>& type)
-        {
-            type.Facet<AssetBuilder<Note>>(std::vector<std::string>{ ".note" }).Field("text", "Text", &Note::Text);
-        }
+        TextureID Icon;
+        float Damage = 1.0f;
     };
+
+    void Describe(TypeBuilder<WeaponStats>& stats) { stats.Field("icon", &WeaponStats::Icon).Field("damage", &WeaponStats::Damage).Range(0.0f, 100.0f); }
+
+    struct Armory
+    {
+        std::vector<WeaponStats> Spares;
+        WeaponStats Main;
+    };
+
+    void Describe(ComponentBuilder<Armory>& armory) { armory.Named("armory", "Armory").Field("spares", &Armory::Spares).Field("main", &Armory::Main); }
+
+    // Components for the slots of the header
+    struct Caption
+    {
+        std::string Text;
+    };
+
+    void Describe(ComponentBuilder<Caption>& caption)
+    {
+        caption.Named("caption", "Caption").InHeader(HeaderSlot::Title).Field("text", &Caption::Text);
+    }
+
+    struct Dimmed
+    {
+        bool operator==(const Dimmed&) const = default;
+    };
+
+    void Describe(ComponentBuilder<Dimmed>& dimmed)
+    {
+        dimmed.Named("dimmed", "Dimmed").InlineFlag("dimmed", true).InHeader(HeaderSlot::Toggle);
+    }
+
 }
 
 namespace
@@ -97,7 +134,7 @@ namespace
         ProjectFiles()
         {
             Temp.Write("Game/assets/picture.bmp", kPicture);
-            Temp.Write("Game/assets/mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Glow": 1.0 } })");
+            Temp.Write("Game/assets/mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Glow": 1.0 } })");
             Temp.Write("Game/assets/model/model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
             Temp.Write("Game/assets/model/model.mtl", "newmtl stone\nKd 1 0 0\n");
             Temp.Write("Game/assets/thing.note", R"({ "text": "hello" })");
@@ -121,7 +158,26 @@ namespace
             ui::theme::Apply();
 
             Session.GetTypes().Register<Note>();
-            Session.GetAssets().SyncTypes();
+            Session.GetAssetEditor().Refresh();
+        }
+
+        // Ends the step, as the editor does on the update after something was done. Returns whether anything was.
+        bool Step()
+        {
+            const uint64_t before = Position();
+            Session.Update(0.0f);
+            return Position() != before;
+        }
+
+        [[nodiscard]] uint64_t Position() const { return Session.GetHistory().Position(); }
+
+        // An entity to be looked at, with the component if there is one, which is a step of its own
+        ConstEntity Make(const char* name, AnyValue component = {})
+        {
+            const ConstEntity entity = Session.GetSceneEditor().Create(name, {});
+            Session.GetSceneEditor().Put(entity, std::move(component));
+            Step();
+            return entity;
         }
 
         AssetID Id(std::string_view path) { return Session.GetAssets().Database().FindId(path); }
@@ -139,7 +195,7 @@ namespace
 
         std::vector<std::string> Titles(AssetID asset)
         {
-            Session.GetAssets().Load(asset);
+            Session.GetAssetEditor().Load(asset);
 
             InspectorView view(Context, asset);
             Frame(view);
@@ -158,19 +214,20 @@ TEST_CASE_METHOD(Rig, "A texture's view has its preview, its details and its imp
     const AssetID picture = Id("picture.bmp");
     CHECK(Titles(picture) == std::vector<std::string>{ "Details", "Import Settings" });
 
-    // Drawing is looking, so nothing is unsaved until a setting is changed
-    CHECK_FALSE(Session.GetAssets().IsUnsaved(picture));
+    // Drawing is looking, and applying settings writes them to the meta, so nothing is ever unsaved
+    CHECK_FALSE(Session.IsUnsaved(picture));
 
     const TextureImporter changed{ .FlipY = true };
-    Session.GetAssetEdits().Set(picture, &changed);
-    CHECK(Session.GetAssets().IsUnsaved(picture));
+    Session.GetAssetEditor().EditSettings(picture, [&](MutAnyPtr settings) { settings.As<TextureImporter>() = changed; });
+    CHECK(Session.GetAssets().FindSettings<TextureImporter>(picture)->FlipY);
+    CHECK_FALSE(Session.IsUnsaved(picture));
 }
 
 TEST_CASE_METHOD(Rig, "A mesh's materials are only in its import settings", "[inspector view]")
 {
     const AssetID mesh = Id("model/model.obj");
     CHECK(Titles(mesh) == std::vector<std::string>{ "Details", "Import Settings" });
-    CHECK_FALSE(Session.GetAssets().IsUnsaved(mesh));
+    CHECK_FALSE(Session.IsUnsaved(mesh));
 }
 
 TEST_CASE_METHOD(Rig, "A scene's view has only its hint", "[inspector view]")
@@ -195,14 +252,14 @@ TEST_CASE_METHOD(Rig, "What can't be changed is drawn without changing anything"
     CHECK(Titles(engine).front() == "Material");
     CHECK(Titles(subAsset).front() == "Material");
 
-    CHECK_FALSE(Session.GetAssets().HasUnsaved());
+    CHECK_FALSE(Session.GetHistory().HasUnsaved());
 }
 
 TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away once the picker is closed, and when it is left", "[inspector view]")
 {
     const TypeInfo& type = TypeOf<Material>();
     const AssetInfo& info = *Session.GetAssets().Database().GetInfo(Id("mine.mat"));
-    Session.GetAssets().Load(info.Id);
+    Session.GetAssetEditor().Load(info.Id);
 
     const auto make = [&]
     {
@@ -212,7 +269,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
     };
 
     Material material = Session.GetAssets().Get(Session.GetAssets().Database().As<Material>(info.Id));
-    REQUIRE(material.Properties.contains("Glow"));
+    REQUIRE(material.Floats.contains("Glow"));
 
     InspectorDraw draw{ .Editor = Context, .Type = type, .Asset = &info, .Target = MutAnyPtr(&material) };
     const FieldInfo& shaderField = *type.FindField("shader");
@@ -226,7 +283,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
         addon->Sections(sections, draw);
 
         CHECK(draw.Changed);
-        CHECK_FALSE(material.Properties.contains("Glow"));
+        CHECK_FALSE(material.Floats.contains("Glow"));
     }
 
     SECTION("Not while it is open")
@@ -239,7 +296,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
         addon->Sections(sections, draw);
 
         CHECK_FALSE(draw.Changed);
-        CHECK(material.Properties.contains("Glow"));
+        CHECK(material.Floats.contains("Glow"));
     }
 
     SECTION("When the view is left with it pending")
@@ -249,7 +306,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
         addon->Leave(draw);
 
         CHECK(draw.Changed);
-        CHECK_FALSE(material.Properties.contains("Glow"));
+        CHECK_FALSE(material.Floats.contains("Glow"));
     }
 }
 
@@ -264,8 +321,10 @@ TEST_CASE_METHOD(Rig, "What the plugins say about an asset goes by its type and 
     // The scene of a model is made again from its file, so there is nothing to open and save
     CHECK_FALSE(Plugins.CanOpen(*assets.Database().GetInfo(Id("models/a.glb")), Context));
 
-    // A texture is shown as itself, with the GPU it has
+    // A texture is shown as itself, with the GPU it has, from the Sync after it was asked for
     const AssetInfo& picture = *assets.Database().GetInfo(Id("picture.bmp"));
+    CHECK_FALSE(Plugins.Thumbnail(picture, Context));
+    Thumbnails.Sync();
     CHECK(Plugins.Thumbnail(picture, Context));
     CHECK_FALSE(Plugins.Thumbnail(*assets.Database().GetInfo(Id("mine.mat")), Context));
 }
@@ -279,7 +338,7 @@ TEST_CASE_METHOD(Rig, "A plugin's section comes after the fields of the type it 
     EditorContext context{ .Session = Session, .Thumbnails = Thumbnails, .Plugins = extra };
 
     const AssetID note = Id("thing.note");
-    Session.GetAssets().Load(note);
+    Session.GetAssetEditor().Load(note);
 
     InspectorView view(context, note);
     Frame(view);
@@ -323,7 +382,7 @@ TEST_CASE_METHOD(Rig, "Leaving an asset whose type was taken back doesn't need i
     EditorContext context{ .Session = Session, .Thumbnails = Thumbnails, .Plugins = counting };
 
     const AssetID mesh = Id("model/model.obj");
-    Session.GetAssets().Load(mesh);
+    Session.GetAssetEditor().Load(mesh);
 
     InspectorView view(context, mesh);
     Frame(view);
@@ -338,7 +397,7 @@ TEST_CASE_METHOD(Rig, "Leaving an asset whose type was taken back doesn't need i
     {
         // The settings it is imported with are still there, and what it is imported as isn't
         REQUIRE(Session.GetTypes().Retire(TypeOf<Mesh>()));
-        REQUIRE(Session.GetAssets().FindStored(mesh));
+        REQUIRE(Session.GetAssets().FindSettings(mesh));
 
         view.Leave();
         CHECK(left == 0);
@@ -348,23 +407,888 @@ TEST_CASE_METHOD(Rig, "Leaving an asset whose type was taken back doesn't need i
 TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance where it was dropped", "[inspector view]")
 {
     Temp.Write("Game/assets/scenes/prop.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-0000000000c1", "name": "Lid" } ] })");
-    Session.GetAssets().Refresh();
+    Session.GetAssetEditor().Refresh();
 
     const AssetInfo& prop = *Session.GetAssets().Database().GetInfo(Id("scenes/prop.scene"));
     REQUIRE(Plugins.DropsInViewport(*prop.Type, Session.GetTypes()));
 
     Plugins.DropInViewport(prop, Context, glm::vec3(1.0f, 2.0f, 3.0f));
 
-    const Entity entity = Session.GetSelected();
+    const ConstEntity entity = Session.GetSelected();
     REQUIRE(entity);
-    REQUIRE(entity.HasComponent<SceneInstanceComponent>());
-    CHECK(AssetID(entity.GetComponent<SceneInstanceComponent>().Scene) == prop.Id);
-    CHECK(entity.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+    REQUIRE(entity.Has<SceneInstanceComponent>());
+    CHECK(AssetID(entity.Get<SceneInstanceComponent>().Scene) == prop.Id);
+    CHECK(entity.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
 
     // One step, which takes it away again
-    const EntityID id = entity.GetComponent<NameComponent>().Id;
-    REQUIRE(Session.GetHistory().Commit());
+    const EntityID id = entity.Get<IdComponent>().Id;
+    REQUIRE(Step());
 
     Session.Undo();
     CHECK_FALSE(Session.GetScene().FindEntity(id));
+}
+
+TEST_CASE("Each slot of the header has its own type, whatever order the types were registered in", "[inspector view]")
+{
+    TypeRegistry types;
+
+    // The title first, though its slot is after the toggle's
+    REQUIRE(types.Register<Caption>());
+    CHECK(HeaderType(types, HeaderSlot::Title));
+    CHECK_FALSE(HeaderType(types, HeaderSlot::Toggle));
+
+    REQUIRE(types.Register<Dimmed>());
+    CHECK(HeaderType(types, HeaderSlot::Title) == types.Find("caption"));
+    CHECK(HeaderType(types, HeaderSlot::Toggle) == types.Find("dimmed"));
+}
+
+TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and nothing changes until it is edited", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    REQUIRE(HeaderType(Session.GetTypes(), HeaderSlot::Title) == &TypeOf<NameComponent>());
+
+    InspectorView view(Context, TypeOf<NameComponent>(), entity);
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(380.0f, 580.0f));
+    ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    view.DrawInHeader();
+    ImGui::End();
+    ImGui::EndFrame();
+
+    CHECK(view.SectionTitles().empty());
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
+    CHECK_FALSE(entity.Has<InactiveComponent>());
+}
+
+namespace
+{
+    // The workspace is what draws a panel in the editor, so these let a test draw one in the rig's window
+    class DrawnInspector final : public InspectorPanel
+    {
+    public:
+        using InspectorPanel::InspectorPanel;
+        using InspectorPanel::Draw;
+    };
+
+    class DrawnHierarchy final : public HierarchyPanel
+    {
+    public:
+        using HierarchyPanel::HierarchyPanel;
+        using HierarchyPanel::Draw;
+    };
+
+    struct PanelRig : Rig
+    {
+        DrawnInspector Inspector{ Context };
+
+        // Where the first item of the window is, which is the header's toggle
+        ImVec2 First;
+
+        // Of the window, which a view with a preview needs taller to have room for what is under it
+        ImVec2 Size{ 380.0f, 580.0f };
+
+        // Draws in the rig's window and then runs what was deferred, as the editor does after each frame. Gives the text
+        // that was drawn, a line for each row.
+        std::string Frame(const std::function<void()>& draw)
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+            ImGui::SetNextWindowSize(Size);
+            ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+
+            First = ImGui::GetCursorScreenPos();
+
+            ImGui::LogToBuffer();
+            draw();
+            std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+
+            ImGui::End();
+            ImGui::EndFrame();
+
+            for (const std::function<void()>& action : std::exchange(Context.Deferred, {}))
+                action();
+
+            return text;
+        }
+
+        std::string DrawInspector() { return Frame([this] { Inspector.Draw(); }); }
+
+        void Click(const ImVec2& at, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(0, true);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+            Frame(draw);
+        }
+
+        void Key(ImGuiKey key, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddKeyEvent(key, true);
+            Frame(draw);
+            ImGui::GetIO().AddKeyEvent(key, false);
+            Frame(draw);
+        }
+
+        // Replaces what the focused field holds with the text, and presses Enter
+        void Type(const char* text, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+            Key(ImGuiKey_A, draw);
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+
+            ImGui::GetIO().AddInputCharactersUTF8(text);
+            Frame(draw);
+            Key(ImGuiKey_Enter, draw);
+        }
+
+        // The middle of the header's toggle, once the panel was drawn
+        [[nodiscard]] ImVec2 ToggleCentre() const
+        {
+            const float half = ImGui::GetFrameHeight() * 0.5f;
+            return ImVec2(First.x + half, First.y + half);
+        }
+    };
+
+    size_t Count(std::string_view text, std::string_view part)
+    {
+        size_t count = 0;
+        for (size_t at = text.find(part); at != std::string_view::npos; at = text.find(part, at + part.size()))
+            ++count;
+
+        return count;
+    }
+
+    // The entries of the Add Component list, which the panel draws after its button
+    std::vector<std::string> AddComponentEntries(const std::string& text)
+    {
+        constexpr std::string_view kButton = "[ Add Component ]";
+        const size_t button = text.find(kButton);
+        if (button == std::string::npos)
+            return {};
+
+        std::vector<std::string> entries;
+        std::istringstream stream(text.substr(button + kButton.size()));
+
+        for (std::string line; std::getline(stream, line);)
+        {
+            line.erase(0, line.find_first_not_of(" \t"));
+            line.erase(line.find_last_not_of(" \t\r") + 1);
+
+            if (!line.empty())
+                entries.push_back(line);
+        }
+
+        return entries;
+    }
+}
+
+TEST_CASE_METHOD(PanelRig, "Drawing an entity's components for many frames writes nothing to the scene", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard", AnyValue::Of(LightComponent{}));
+    Session.GetSceneEditor().Put(entity, AnyValue::Of(CameraComponent{}));
+    Session.GetSceneEditor().Put(entity, AnyValue::Of(MeshRendererComponent{}));
+    Session.SelectEntity(entity);
+
+    // What was made isn't what is drawn
+    Step();
+    const uint64_t before = Position();
+
+    DrawnHierarchy hierarchy(Context);
+
+    for (int frame = 0; frame < 5; ++frame)
+    {
+        DrawInspector();
+        Frame([&] { hierarchy.Draw(); });
+    }
+
+    CHECK_FALSE(Step());
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
+    CHECK(entity.Get<LightComponent>() == LightComponent{});
+    CHECK(entity.Get<CameraComponent>() == CameraComponent{});
+}
+
+TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a second click on again", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+    Step();
+    const uint64_t before = Position();
+
+    DrawInspector();
+    DrawInspector();
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    Click(ToggleCentre(), draw);
+    CHECK(entity.Has<InactiveComponent>());
+
+    // Each is a step of the tag, and undone as one
+    REQUIRE(Step());
+
+    Click(ToggleCentre(), draw);
+    CHECK_FALSE(entity.Has<InactiveComponent>());
+    REQUIRE(Step());
+
+    Session.Undo();
+    CHECK(entity.Has<InactiveComponent>());
+
+    // The toggle is all that was clicked
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
+}
+
+TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+    Step();
+    const uint64_t before = Position();
+
+    DrawInspector();
+    DrawInspector();
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // The field fills the header after the toggle
+    Click(ImVec2(First.x + 200.0f, ToggleCentre().y), draw);
+    Type("Captain", draw);
+
+    CHECK(entity.Get<NameComponent>().Name == "Captain");
+    CHECK_FALSE(entity.Has<InactiveComponent>());
+
+    // Which is one step, that takes the name back
+    REQUIRE(Step());
+    CHECK(Session.GetHistory().UndoLabel() == "Edit " + TypeOf<NameComponent>().Name);
+    Session.Undo();
+    CHECK(entity.Get<NameComponent>().Name == "Guard");
+    CHECK(Position() == before);
+}
+
+TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off switch, and Add Component doesn't offer them", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard", AnyValue::Of(InactiveComponent{}));
+    Session.SelectEntity(entity);
+
+    const std::string panel = DrawInspector();
+
+    // A section is a framed node, which logs as a pair of ###, so the Transform's is the only one
+    CHECK(Count(panel, "###") == 2);
+    CHECK(Count(panel, "Position") == 1);
+
+    // The name is only in the header, with no field of a section of its own
+    CHECK(Count(panel, "Guard") == 1);
+    CHECK(Count(panel, "Name") == 0);
+    CHECK(AddComponentEntries(panel).empty());
+
+    // The popup's id is in the entity's scope, where the panel opens it
+    const std::string scope = entity.Get<IdComponent>().Id.ToString();
+
+    Frame([&]
+    {
+        {
+            const ui::IdScope id(scope);
+            ImGui::OpenPopup("AddComponent");
+        }
+
+        Inspector.Draw();
+    });
+
+    const std::vector<std::string> entries = AddComponentEntries(DrawInspector());
+
+    CHECK(std::ranges::find(entries, "Camera") != entries.end());
+    CHECK(std::ranges::find(entries, "Name") == entries.end());
+    CHECK(std::ranges::find(entries, "Inactive") == entries.end());
+}
+
+TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy gives it one", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.GetSceneEditor().Remove(entity, TypeOf<NameComponent>());
+    Step();
+    Session.SelectEntity(entity);
+
+    DrawnHierarchy hierarchy(Context);
+    const auto draw = [&] { hierarchy.Draw(); };
+
+    Frame(draw);
+
+    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
+    REQUIRE(rename != hierarchy.Commands().end());
+    rename->Run();
+
+    Frame(draw);
+    Type("Scout", draw);
+
+    REQUIRE(entity.Has<NameComponent>());
+    CHECK(entity.Get<NameComponent>().Name == "Scout");
+
+    REQUIRE(Step());
+    CHECK(Session.GetHistory().UndoLabel() == "Rename");
+}
+
+TEST_CASE_METHOD(PanelRig, "Confirming the rename of an entity without a name as it was shown gives it no name", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.GetSceneEditor().Remove(entity, TypeOf<NameComponent>());
+    Session.SelectEntity(entity);
+    Step();
+    const uint64_t before = Position();
+
+    DrawnHierarchy hierarchy(Context);
+    const auto draw = [&] { hierarchy.Draw(); };
+
+    Frame(draw);
+
+    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
+    REQUIRE(rename != hierarchy.Commands().end());
+    rename->Run();
+
+    Frame(draw);
+    Key(ImGuiKey_Enter, draw);
+
+    // Not written, as the fallback it started from isn't a name
+    CHECK_FALSE(entity.Has<NameComponent>());
+    CHECK_FALSE(Step());
+}
+
+namespace
+{
+    const ImGuiTable* LastTable()
+    {
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        const ImGuiTable* last = nullptr;
+
+        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
+        {
+            const ImGuiTable* table = g.Tables.TryGetMapData(n);
+            if (table && table->LastFrameActive == g.FrameCount && (!last || table->OuterRect.Min.y > last->OuterRect.Min.y))
+                last = table;
+        }
+
+        REQUIRE(last);
+        return last;
+    }
+
+    // The middle of the value of the last row of the table drawn last, which is where the last field's checkbox is
+    ImVec2 LastFieldValue()
+    {
+        const ImGuiTable* last = LastTable();
+        return ImVec2(last->Columns[1].WorkMinX + ImGui::GetFontSize() * 0.5f, (last->RowPosY1 + last->RowPosY2) * 0.5f);
+    }
+
+    // An asset's view, drawn in a window tall enough for its import settings and their buttons
+    struct ImportRig : PanelRig
+    {
+        std::optional<InspectorView> View;
+
+        // Of the last item the view draws, which is Revert, with Apply before it
+        ImRect Revert;
+
+        std::function<void()> Draw = [this]
+        {
+            View->Draw();
+            Revert = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        };
+
+        void Open(AssetID asset)
+        {
+            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+            Size = ImVec2(380.0f, 880.0f);
+
+            REQUIRE(Session.GetAssetEditor().Load(asset));
+            View.emplace(Context, asset);
+
+            // Once to lay the table out, and again for where it is
+            Frame(Draw);
+            Frame(Draw);
+        }
+
+        void ClickApply() { Click(ImVec2(Revert.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Revert.GetCenter().y), Draw); }
+        void ClickRevert() { Click(Revert.GetCenter(), Draw); }
+    };
+
+    struct SettingsRig : ImportRig
+    {
+        TextureID Picture = Session.GetAssets().Database().Find<Texture>("picture.bmp");
+
+        SettingsRig() { Open(Picture); }
+
+        TextureImporter Applied() { return *Session.GetAssets().FindSettings<TextureImporter>(Picture); }
+
+        // Flip Y is the last field of a texture's settings
+        void ClickFlipY() { Click(LastFieldValue(), Draw); }
+    };
+
+    // The view of a material whose shader has only a float2 Tiling, which starts at 1 1, so its row is the last one
+    struct TilingRig : PanelRig
+    {
+        const AssetManager& Assets = Session.GetAssets();
+        MaterialID Tiled;
+        std::optional<InspectorView> View;
+        std::function<void()> Draw = [this] { View->Draw(); };
+
+        // Gives the text of the view
+        std::string Open(std::string_view material)
+        {
+            Temp.Write("Game/assets/tiled.hlsl", R"(
+#include "crimson/bindings.hlsli"
+cbuffer MaterialBlock : register(b0, space1)
+{
+    float2 Tiling; // @default 1 1
+};
+float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }
+float4 PSMain() : SV_Target { return float4(Tiling, 0.0, 1.0); }
+)");
+            Temp.Write("Game/assets/tiled.mat", material);
+            Session.GetAssetEditor().Refresh();
+
+            Tiled = Assets.Database().Find<Material>("tiled.mat");
+            REQUIRE(Session.GetAssetEditor().Load(Tiled));
+
+            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+            Size = ImVec2(380.0f, 880.0f);
+            View.emplace(Context, Tiled);
+
+            // Once to lay the table out, and again for where it is
+            Frame(Draw);
+            return Frame(Draw);
+        }
+
+        // With Ctrl held, a click types into the number that is there
+        void TypeAt(const ImVec2& at, const char* text)
+        {
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+            Click(at, Draw);
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+            Type(text, Draw);
+        }
+    };
+}
+
+TEST_CASE_METHOD(TilingRig, "An edited property of a material is kept in one place, with zeros for the numbers it hasn't", "[inspector view]")
+{
+    Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 }, "vectors": { "Tiling": [0.5, 0.25, 7, 7] } })");
+    TypeAt(LastFieldValue(), "2");
+
+    CHECK(Assets.Get(Tiled).Vectors == std::map<std::string, glm::vec4>{ { "Tiling", glm::vec4(2.0f, 0.25f, 0.0f, 0.0f) } });
+    CHECK(Assets.Get(Tiled).Floats.empty());
+}
+
+TEST_CASE_METHOD(TilingRig, "A property that a material only has among the wrong values is shown as it is drawn", "[inspector view]")
+{
+    CHECK(Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 } })").contains("3.000"));
+
+    // The second number, which leaves the first as it was shown
+    TypeAt(ImVec2(Size.x * 0.85f, LastFieldValue().y), "2");
+
+    CHECK(Assets.Get(Tiled).Vectors == std::map<std::string, glm::vec4>{ { "Tiling", glm::vec4(3.0f, 2.0f, 0.0f, 0.0f) } });
+    CHECK(Assets.Get(Tiled).Floats.empty());
+}
+
+TEST_CASE_METHOD(SettingsRig, "Import settings changed in the Inspector change nothing until applied, and Revert drops them", "[inspector view]")
+{
+    ClickFlipY();
+
+    CHECK(Applied() == TextureImporter{});
+    CHECK_FALSE(Step());
+
+    ClickRevert();
+    ClickApply();
+    CHECK(Applied() == TextureImporter{});
+
+    // The checkbox shows what is applied again, so a click turns it on rather than off
+    ClickFlipY();
+    ClickApply();
+    CHECK(Applied() == TextureImporter{ .FlipY = true });
+}
+
+TEST_CASE_METHOD(SettingsRig, "Applying import settings in the Inspector is one step, which undo takes back", "[inspector view]")
+{
+    const uint64_t before = Position();
+
+    ClickFlipY();
+    ClickApply();
+
+    CHECK(Applied() == TextureImporter{ .FlipY = true });
+    CHECK_FALSE(Session.IsUnsaved(Picture));
+
+    REQUIRE(Step());
+    CHECK(Session.GetHistory().UndoLabel() == "Apply Import Settings");
+
+    Session.Undo();
+    CHECK(Applied() == TextureImporter{});
+    CHECK(Position() == before);
+}
+
+TEST_CASE_METHOD(SettingsRig, "A draft of import settings is dropped when the settings change under it", "[inspector view]")
+{
+    ClickFlipY();
+
+    const TextureImporter changed{ .Srgb = false };
+    REQUIRE(Session.GetAssetEditor().EditSettings(Picture, [&](MutAnyPtr settings) { settings.As<TextureImporter>() = changed; }));
+    Frame(Draw);
+
+    // What was drawn is what was applied, so there is nothing to apply
+    ClickApply();
+    CHECK(Applied() == changed);
+
+    ClickFlipY();
+    ClickApply();
+    CHECK(Applied() == TextureImporter{ .Srgb = false, .FlipY = true });
+}
+
+namespace
+{
+    // Which of the sections that were drawn
+    enum class Section { First, Last };
+
+    // The picker button of the first field of a section, at the right end of the first row of the section's table, which isn't
+    // inside another
+    ImVec2 FirstFieldPicker(Section section = Section::Last)
+    {
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        std::vector<const ImGuiTable*> drawn;
+
+        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
+        {
+            const ImGuiTable* table = g.Tables.TryGetMapData(n);
+            if (table && table->LastFrameActive == g.FrameCount)
+                drawn.push_back(table);
+        }
+
+        const ImGuiTable* found = nullptr;
+
+        for (const ImGuiTable* table : drawn)
+        {
+            const bool nested = std::ranges::any_of(drawn, [&](const ImGuiTable* other) { return other != table && other->OuterRect.Contains(table->OuterRect); });
+            if (nested)
+                continue;
+
+            if (!found || (section == Section::Last ? table->OuterRect.Min.y > found->OuterRect.Min.y : table->OuterRect.Min.y < found->OuterRect.Min.y))
+                found = table;
+        }
+
+        REQUIRE(found);
+        const float height = ImGui::GetFrameHeight();
+        return ImVec2(found->Columns[1].WorkMaxX - height * 0.5f, found->OuterRect.Min.y + g.Style.CellPadding.y + height * 0.5f);
+    }
+}
+
+TEST_CASE_METHOD(ImportRig, "A model's settings have a row for each material its import made, which is the material until another is picked", "[inspector view]")
+{
+    const AssetDatabase& database = Session.GetAssets().Database();
+    const MeshID mesh = database.Find<Mesh>("model/model.obj");
+    const MaterialID other = database.Find<Material>("engine/materials/M_Default.mat");
+    const AssetID stone = AssetID::FromName(mesh, "stone");
+    REQUIRE(other);
+
+    Open(mesh);
+    CHECK(Frame(Draw).contains("stone"));
+
+    const auto pick = [&](AssetID asset, AssetID shown)
+    {
+        // The last row, whose list has its space under it
+        const ImGuiTable* table = LastTable();
+        const float half = ImGui::GetFrameHeight() * 0.5f;
+        Click(ImVec2(table->Columns[1].WorkMaxX - half, table->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f - half), Draw);
+        REQUIRE(Context.Picker.IsOpen());
+        CHECK(Context.Picker.Selected() == shown);
+
+        Context.Picker.Choose(asset);
+        Frame(Draw);
+        Frame(Draw);
+        ClickApply();
+        return Session.GetAssets().FindSettings<ObjImporter>(mesh)->Materials;
+    };
+
+    // Another material is a row, none is an empty one, and the sub-asset itself is none at all
+    CHECK(pick(other, stone) == std::map<std::string, MaterialID>{ { "stone", other } });
+    CHECK(pick({}, other) == std::map<std::string, MaterialID>{ { "stone", {} } });
+    CHECK(pick(stone, {}).empty());
+}
+
+TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer fills its materials, as one step", "[inspector view]")
+{
+    const AssetDatabase& database = Session.GetAssets().Database();
+    const MeshID mesh = database.Find<Mesh>("model/model.obj");
+    REQUIRE(Session.GetAssetEditor().Load(mesh));
+    const MaterialID stone = database.As<Material>(database.Output(mesh, "stone"));
+    REQUIRE(stone);
+
+    const ConstEntity entity = Make("Rock", AnyValue::Of(MeshRendererComponent{}));
+    Session.SelectEntity(entity);
+    Step();
+    const uint64_t before = Position();
+
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    Click(FirstFieldPicker(), draw);
+    REQUIRE(Context.Picker.IsOpen());
+    Context.Picker.Choose(mesh);
+    DrawInspector();
+
+    // The slots were filled on the copy before it was written, so the mesh and its materials are one change
+    CHECK(entity.Get<MeshRendererComponent>().MeshAsset == mesh);
+    CHECK(entity.Get<MeshRendererComponent>().MaterialAssets == std::vector{ stone });
+
+    // One step, which takes both back
+    REQUIRE(Step());
+    Session.Undo();
+    CHECK_FALSE(entity.Get<MeshRendererComponent>().MeshAsset);
+    CHECK(entity.Get<MeshRendererComponent>().MaterialAssets.empty());
+    CHECK(Position() == before);
+}
+
+TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is saved, drawn, undone and followed", "[inspector view]")
+{
+    const AssetManager& assets = Session.GetAssets();
+    REQUIRE(Session.GetTypes().Register<Armory>());
+
+    Temp.Write("Game/assets/armed.scene", R"({ "version": 1, "entities": [ { "name": "Guard" } ] })");
+    Session.GetAssetEditor().Refresh();
+    Session.OpenScene(assets.Database().Find<SceneAsset>("armed.scene"));
+    Session.Update(0.0f);
+
+    const ConstEntity guard = Session.GetScene().GetEntity(Session.GetScene().GetRoots()[0]);
+    const TextureID picture = assets.Database().Find<Texture>("picture.bmp");
+    Session.GetSceneEditor().Put(guard, AnyValue::Of(Armory{ .Spares = { { .Damage = 2.0f }, { .Icon = picture } }, .Main = { .Damage = 5.0f } }));
+    REQUIRE(Session.SaveAll());
+
+    const auto saved = [&]
+    {
+        std::ifstream file(Temp.Path() / "Game/assets/armed.scene");
+        return nlohmann::ordered_json::parse(file).at("entities").at(0).at("armory").dump();
+    };
+
+    const std::string guid = picture.ToString();
+    CHECK(saved() == R"({"spares":[{"icon":null,"damage":2.0},{"icon":{"guid":")" + guid + R"(","path":"picture.bmp"},"damage":1.0}],"main":{"icon":null,"damage":5.0}})");
+
+    // A moved file is followed without the scene being saved
+    REQUIRE(Session.GetAssetEditor().Rename(picture, "icons/sword.bmp"));
+    CHECK(saved().contains("icons/sword.bmp"));
+
+    std::vector<AssetID> found;
+    assets.ForEachReference(guard.Find(TypeOf<Armory>()), [&](AssetID id) { found.push_back(id); });
+    CHECK(found == std::vector{ AssetID(picture) });
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    Size = ImVec2(380.0f, 880.0f);
+
+    InspectorView view(Context, TypeOf<Armory>(), guard);
+    const auto draw = [&] { view.Draw(); };
+    Frame(draw);
+    const std::string text = Frame(draw);
+    CHECK(text.contains("2 entries"));
+    CHECK(text.contains("Spares 1"));
+    CHECK(text.contains("Main"));
+    CHECK(Count(text, "Damage") == 3);
+    CHECK(Count(text, "Icon") == 3);
+
+    // Its last field, the main one's damage, has the space that ends a group under it
+    Step();
+    const uint64_t before = Position();
+    const float bottom = LastTable()->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f;
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    Click(ImVec2(LastFieldValue().x, bottom - ImGui::GetFrameHeight() * 0.5f), draw);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    Type("7", draw);
+
+    CHECK(guard.Get<Armory>().Main.Damage == 7.0f);
+    CHECK(guard.Get<Armory>().Spares[0].Damage == 2.0f);
+
+    REQUIRE(Step());
+    Session.Undo();
+    CHECK(guard.Get<Armory>().Main.Damage == 5.0f);
+    CHECK(guard.Get<Armory>().Spares[1].Icon == picture);
+}
+
+namespace
+{
+    // The view of a mesh renderer, whose slots are the last rows drawn
+    struct SlotsRig : PanelRig
+    {
+        const AssetManager& Assets = Session.GetAssets();
+        ConstEntity Rock = Make("Rock");
+        std::optional<InspectorView> View;
+        std::function<void()> Draw = [this] { View->Draw(); };
+
+        // Gives the text of the view
+        std::string Open(const MeshRendererComponent& renderer)
+        {
+            Session.GetSceneEditor().Put(Rock, AnyValue::Of(renderer));
+            View.emplace(Context, TypeOf<MeshRendererComponent>(), Rock);
+
+            Frame(Draw);
+            return Frame(Draw);
+        }
+
+        void OpenLastSlot()
+        {
+            const float half = ImGui::GetFrameHeight() * 0.5f;
+            Click(ImVec2(LastTable()->Columns[1].WorkMaxX - half, LastFieldValue().y), Draw);
+            REQUIRE(Context.Picker.IsOpen());
+        }
+
+        void PickInLastSlot(AssetID asset)
+        {
+            OpenLastSlot();
+            Context.Picker.Choose(asset);
+            Frame(Draw);
+        }
+
+        const std::vector<MaterialID>& Materials() { return Rock.Get<MeshRendererComponent>().MaterialAssets; }
+    };
+}
+
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer without a mesh has a row for each material it holds", "[inspector view]")
+{
+    const std::string text = Open({ .MaterialAssets = std::vector<MaterialID>(2) });
+    CHECK(text.contains("Material 0"));
+    CHECK(text.contains("Material 1"));
+
+    // An empty one shows what it draws, so its picker starts there
+    OpenLastSlot();
+    CHECK(Context.Picker.Selected() == Id("engine/materials/M_Default.mat"));
+    CHECK(Materials() == std::vector<MaterialID>(2));
+}
+
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer without slots still says that it has materials", "[inspector view]")
+{
+    const std::string text = Open({});
+    CHECK(Count(text, "No material slots") == 1);
+    CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+}
+
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer has a row for each slot of its mesh, and only a pick sizes its list to them", "[inspector view]")
+{
+    Temp.Write("Game/assets/model/two.obj", "mtllib two.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 3\n");
+    Temp.Write("Game/assets/model/two.mtl", "newmtl stone\nKd 1 1 1\n\nnewmtl wood\nKd 1 0 0\n");
+    Session.GetAssetEditor().Refresh();
+
+    const MeshID mesh = Assets.Database().Find<Mesh>("model/two.obj");
+    REQUIRE(Session.GetAssetEditor().Load(mesh));
+
+    const std::string text = Open({ .MeshAsset = mesh });
+    CHECK(text.contains("stone"));
+    CHECK(text.contains("wood"));
+    CHECK(Materials().empty());
+
+    const MaterialID material = Assets.Database().Find<Material>("mine.mat");
+    REQUIRE_FALSE(Assets.Find(material));
+
+    PickInLastSlot(material);
+    CHECK(Materials() == std::vector<MaterialID>{ {}, material });
+    CHECK(Assets.Find(material));
+
+    // None empties the slot, and keeps it
+    PickInLastSlot({});
+    CHECK(Materials() == std::vector<MaterialID>(2));
+}
+
+TEST_CASE_METHOD(SlotsRig, "A field that a plugin's section draws is shown once, and the others still are", "[inspector view]")
+{
+    SECTION("The materials of a mesh renderer")
+    {
+        const std::string text = Open({ .MaterialAssets = std::vector<MaterialID>(1) });
+
+        // A section's title isn't in the text, only the row a field would have
+        CHECK_FALSE(text.contains("Materials"));
+        CHECK(Count(text, "Material 0") == 1);
+        CHECK(text.contains("Casts Shadows"));
+        CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+    }
+
+    SECTION("The values of a material")
+    {
+        const AssetID material = Id("mine.mat");
+        REQUIRE(Session.GetAssetEditor().Load(material));
+        View.emplace(Context, material);
+
+        const std::string text = Frame(Draw);
+        CHECK_FALSE(text.contains("Textures"));
+        CHECK_FALSE(text.contains("Floats"));
+        CHECK_FALSE(text.contains("Vectors"));
+        CHECK(text.contains("Render Mode"));
+        CHECK(text.contains("Cull"));
+        CHECK(View->SectionTitles() == std::vector<std::string>{ "Material", "Properties", "Textures" });
+    }
+}
+
+TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyValue copy", "[inspector view]")
+{
+    const TypeInfo* health = crimson::tests::RegisterScriptComponent(Session.GetTypes(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
+    REQUIRE(health);
+
+    const ConstEntity entity = Make("Guard", AnyValue::New(*health));
+    Session.SelectEntity(entity);
+    Step();
+    const uint64_t before = Position();
+
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    // A drag field takes typing once it is clicked with Ctrl held
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    Click(LastFieldValue(), draw);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    Type("7", draw);
+
+    CHECK(crimson::tests::ScriptValue<int32_t>(entity, *health, "max") == 7);
+
+    REQUIRE(Step());
+
+    // Drawing it again changes nothing more
+    DrawInspector();
+    DrawInspector();
+    CHECK_FALSE(Step());
+
+    Session.Undo();
+    CHECK(crimson::tests::ScriptValue<int32_t>(entity, *health, "max") == 3);
+    CHECK(Position() == before);
+}
+
+TEST_CASE_METHOD(TilingRig, "Another shader picked for a material, and the properties it takes away, are one step", "[inspector view]")
+{
+    Open(R"({ "shader": "tiled.hlsl", "floats": { "Glow": 1 } })");
+    const uint64_t before = Position();
+    const Material original = Assets.Get(Tiled);
+
+    // The first field of a material is its shader
+    Click(FirstFieldPicker(Section::First), Draw);
+    REQUIRE(Context.Picker.IsOpen());
+
+    const AssetID lit = Id("engine/shaders/S_Lit.hlsl");
+    Context.Picker.Choose(lit);
+
+    // As the editor does, where a step doesn't end while something is still being picked
+    const auto update = [&]
+    {
+        Frame(Draw);
+        Context.Picker.EndFrame();
+
+        if (!Context.Picker.IsInUse())
+            Step();
+    };
+
+    // It draws with the new shader while the picker is open, and lets go of what that lacks once it is closed
+    update();
+    CHECK(AssetID(Assets.Get(Tiled).Shader) == lit);
+    CHECK(Assets.Get(Tiled).Floats.contains("Glow"));
+
+    Context.Picker.Confirm();
+    update();
+    update();
+    CHECK_FALSE(Assets.Get(Tiled).Floats.contains("Glow"));
+
+    REQUIRE(Position() != before);
+    Session.Undo();
+    CHECK(Assets.Get(Tiled) == original);
+    CHECK(Position() == before);
 }

@@ -304,7 +304,8 @@ jobs:
   # Runs everything. Without a GPU Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan,
   # and Xvfb is the display the windows open on. Debug builds turn the validation layers on.
   # The AddressSanitizer build reports memory errors. Leak checking is off, as the graphics drivers keep memory on purpose.
-  # The GCC build has no precompiled headers, so a file that relies on them for an include fails here.
+  # The GCC build has no precompiled headers, so a file that relies on them for an include fails here. It also builds the
+  # engine alone, as a game without the editor has it.
   linux:
     name: linux-${{ matrix.flavor }}
     runs-on: ubuntu-26.04
@@ -397,6 +398,20 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 1G
         run: cmake --build build --target crimson_editor crimson_tests crimson_gpu_tests
+
+      # In its own folder, as leaving out the editor changes the layout of the engine's types
+      - name: Build the engine without the editor
+        if: matrix.flavor == 'gcc'
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 1G
+        run: |
+          cmake -S . -B build-game -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DCRIMSON_BUILD_EDITOR=OFF
+          cmake --build build-game --target crimson_scene
+
       - name: Test
         env:
           ASAN_OPTIONS: detect_leaks=0

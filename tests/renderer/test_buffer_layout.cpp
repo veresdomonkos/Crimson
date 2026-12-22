@@ -1,0 +1,61 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <glm/glm.hpp>
+
+#include <crimson/renderer/buffer_layout.hpp>
+
+using namespace crimson;
+
+TEST_CASE("Sizes and component counts of the shader types", "[buffer layout]")
+{
+    CHECK(shader_data::Size(ShaderDataType::Float3) == 12);
+    CHECK(shader_data::Size(ShaderDataType::UInt4) == 16);
+    CHECK(shader_data::Size(ShaderDataType::UByte4Norm) == 4);
+    CHECK(shader_data::ComponentCount(ShaderDataType::UByte4Norm) == 4);
+
+    // A matrix has no padding in its tight size
+    CHECK(shader_data::Size(ShaderDataType::Float4x4) == 64);
+    CHECK(shader_data::ComponentCount(ShaderDataType::Float4x4) == 16);
+    CHECK(shader_data::Size(ShaderDataType::Int2x3) == 24);
+    CHECK(shader_data::ComponentCount(ShaderDataType::UInt3x2) == 6);
+
+    CHECK(shader_data::Rows(ShaderDataType::Float2x3) == 2);
+    CHECK(shader_data::Columns(ShaderDataType::Float2x3) == 3);
+    CHECK(shader_data::Rows(ShaderDataType::UInt4x2) == 4);
+    CHECK(shader_data::Columns(ShaderDataType::UInt4x2) == 2);
+    CHECK(shader_data::MatrixType(ShaderScalar::Int, 3, 4) == ShaderDataType::Int3x4);
+}
+
+TEST_CASE("The scalar of each type", "[buffer layout]")
+{
+    CHECK(shader_data::Scalar(ShaderDataType::Float2) == ShaderScalar::Float);
+    CHECK(shader_data::Scalar(ShaderDataType::Int3) == ShaderScalar::Int);
+    CHECK(shader_data::Scalar(ShaderDataType::UInt) == ShaderScalar::UInt);
+    CHECK(shader_data::Scalar(ShaderDataType::Float3x3) == ShaderScalar::Float);
+    CHECK(shader_data::Scalar(ShaderDataType::Int2x2) == ShaderScalar::Int);
+    CHECK(shader_data::Scalar(ShaderDataType::UInt4x4) == ShaderScalar::UInt);
+}
+
+TEST_CASE("A matrix is not a vertex attribute", "[buffer layout]")
+{
+    CHECK(shader_data::IsVertexAttribute(ShaderDataType::Float4));
+    CHECK(shader_data::IsVertexAttribute(ShaderDataType::UInt2));
+    CHECK_FALSE(shader_data::IsVertexAttribute(ShaderDataType::Float2x2));
+    CHECK_FALSE(shader_data::IsVertexAttribute(ShaderDataType::UInt4x4));
+}
+
+TEST_CASE("The type of a C++ value", "[buffer layout]")
+{
+    // glm names the columns first
+    STATIC_REQUIRE(shader_data::TypeOf<glm::mat4>() == ShaderDataType::Float4x4);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::mat4x3>() == ShaderDataType::Float3x4);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::mat2x3>() == ShaderDataType::Float3x2);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::imat2x2>() == ShaderDataType::Int2x2);
+    STATIC_REQUIRE(shader_data::TypeOf<glm::umat3x2>() == ShaderDataType::UInt2x3);
+
+    STATIC_REQUIRE(!shader_data::TypeOf<double>().has_value());
+    STATIC_REQUIRE(!shader_data::TypeOf<glm::dvec3>().has_value());
+    STATIC_REQUIRE(!shader_data::TypeOf<bool>().has_value());
+
+    STATIC_REQUIRE(!ShaderValue<char>);
+}

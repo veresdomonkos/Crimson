@@ -33,7 +33,7 @@ Every decision you give is written to `.git/deliver/task.md` and every step's st
 
 ## Models and cost
 
-The size picks the model and the effort for each agent: Sonnet does most of the work, and Opus plans and reviews the larger tasks. The table is in [`SKILL.md`](../.claude/skills/crimson-deliver/SKILL.md). Failed rounds retry one step up.
+The size picks the model and the effort for each agent: Sonnet implements small and medium tasks, and Opus implements the large ones, plans medium and large ones and reviews everything. The table is in [`SKILL.md`](../.claude/skills/crimson-deliver/SKILL.md). Failed rounds retry one step up.
 
 ## Setup
 

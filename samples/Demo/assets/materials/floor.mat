@@ -1,7 +1,9 @@
 {
   "shader": "engine/shaders/S_Lit.hlsl",
-  "properties": {
-    "Color": [0.4, 0.4, 0.4, 1.0],
+  "floats": {
     "Roughness": 0.8
+  },
+  "vectors": {
+    "Color": [0.4, 0.4, 0.4, 1.0]
   }
 }

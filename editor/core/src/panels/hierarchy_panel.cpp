@@ -36,9 +36,9 @@ namespace crimson::editor
     constexpr int kCreatePresetPriority = 210;
 
     // What kind of entity it is, at a glance
-    static const char* EntityIcon(Entity entity, const TypeRegistry& types)
+    static const char* EntityIcon(ConstEntity entity, const TypeRegistry& types)
     {
-        if (entity.HasComponent<SceneInstanceComponent>())
+        if (entity.Has<SceneInstanceComponent>())
             return ui::icons::kSceneInstance;
 
         // The first component with an icon, in the order they were registered, which puts a light before a mesh
@@ -47,7 +47,7 @@ namespace crimson::editor
             if (type.InlineInFile)
                 continue;
 
-            if (const ConstAnyPtr component = ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw()))
+            if (const ConstAnyPtr component = entity.Find(type))
             {
                 if (const char* icon = TypeIcon(type, component))
                     return icon;
@@ -100,13 +100,13 @@ namespace crimson::editor
 
     bool HierarchyPanel::IsSelectionEditable() const
     {
-        const Entity selected = m_context.Session.GetSelected();
-        return selected && !selected.HasComponent<InstancedComponent>();
+        const ConstEntity selected = m_context.Session.GetSelected();
+        return selected && !selected.Has<InstancedComponent>();
     }
 
     void HierarchyPanel::Draw()
     {
-        Scene& scene = m_context.Session.GetScene();
+        const Scene& scene = m_context.Session.GetScene();
 
         if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(m_context.Session.GetSceneAsset()))
         {
@@ -148,12 +148,7 @@ namespace crimson::editor
 
         if (const auto dropped = ui::drag_drop::Accept<entt::entity>(kEntityPayload))
         {
-            m_deferred.emplace_back([this, dropped = *dropped]
-            {
-                const Entity moved = m_context.Session.GetScene().GetEntity(dropped);
-                m_context.Session.GetSceneEdits().Record(moved);
-                m_context.Session.GetScene().SetParent(moved, {});
-            });
+            m_deferred.emplace_back([this, dropped = *dropped] { entity_commands::Reparent(m_context.Session, m_context.Session.GetScene().GetEntity(dropped), {}); });
         }
 
         if (const ui::ContextMenu menu("##HierarchyContext"); menu)
@@ -166,12 +161,8 @@ namespace crimson::editor
         }
 
         // The entity may have gone while its name was being edited
-        if (m_renaming != entt::null && !scene.GetRegistry().valid(m_renaming))
+        if (m_renaming != entt::null && !scene.Entities().Valid(m_renaming))
             m_renaming = entt::null;
-
-        // They are edits made at once, so they are steps of their own right away
-        if (!m_deferred.empty())
-            m_context.Session.MarkEdited();
 
         for (const auto& action : m_deferred)
             action();
@@ -179,19 +170,15 @@ namespace crimson::editor
         m_deferred.clear();
     }
 
-    void HierarchyPanel::DeleteEntity(Entity entity)
+    void HierarchyPanel::DeleteEntity(ConstEntity entity)
     {
-        m_deferred.emplace_back([this, entity]
-        {
-            m_context.Session.GetSceneEdits().RecordDestroy(entity);
-            m_context.Session.GetScene().DestroyEntity(entity);
-        });
+        m_deferred.emplace_back([this, entity] { m_context.Session.GetSceneEditor().Destroy(entity); });
     }
 
     // The commands act on the selection, so the entity they are asked for is selected first. They wait for the end of the
     // frame like the Scene view's do, as a menu runs them while the panel may not be drawn. The clipboard is read when they
     // run.
-    void HierarchyPanel::CopyToClipboard(Entity entity)
+    void HierarchyPanel::CopyToClipboard(ConstEntity entity)
     {
         m_context.Deferred.emplace_back([this, entity]
         {
@@ -203,7 +190,7 @@ namespace crimson::editor
         });
     }
 
-    void HierarchyPanel::PasteFromClipboard(Entity target, bool asChild)
+    void HierarchyPanel::PasteFromClipboard(ConstEntity target, bool asChild)
     {
         m_context.Deferred.emplace_back([this, target, asChild]
         {
@@ -211,7 +198,7 @@ namespace crimson::editor
         });
     }
 
-    void HierarchyPanel::DuplicateEntity(Entity entity)
+    void HierarchyPanel::DuplicateEntity(ConstEntity entity)
     {
         m_context.Deferred.emplace_back([this, entity]
         {
@@ -229,12 +216,12 @@ namespace crimson::editor
     // Marks an entity to be shown when its name matches or something under it does, and says whether it is
     bool HierarchyPanel::CollectMatches(entt::entity handle)
     {
-        const Entity entity = m_context.Session.GetScene().GetEntity(handle);
+        const ConstEntity entity = m_context.Session.GetScene().GetEntity(handle);
 
-        bool shown = m_filter.Matches(entity.GetComponent<NameComponent>().Name);
+        bool shown = m_filter.Matches(DisplayName(entity));
 
         // Every child, not only up to the first match, as each one can be shown on its own
-        for (const entt::entity child : entity.GetComponent<RelationshipComponent>().Children)
+        for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
             shown = CollectMatches(child) || shown;
 
         if (shown)
@@ -250,15 +237,15 @@ namespace crimson::editor
         if (searching && !m_shown.contains(handle))
             return;
 
-        Scene& scene = m_context.Session.GetScene();
-        const Entity entity = scene.GetEntity(handle);
+        const Scene& scene = m_context.Session.GetScene();
+        const ConstEntity entity = scene.GetEntity(handle);
 
-        const auto& relationship = entity.GetComponent<RelationshipComponent>();
-        const auto& name = entity.GetComponent<NameComponent>();
+        const auto& relationship = entity.Get<RelationshipComponent>();
+        const std::string name(DisplayName(entity));
 
         // What comes from an instance's scene can only be looked at
-        const bool readOnly = entity.HasComponent<InstancedComponent>();
-        const bool isInstance = entity.HasComponent<SceneInstanceComponent>();
+        const bool readOnly = entity.Has<InstancedComponent>();
+        const bool isInstance = entity.Has<SceneInstanceComponent>();
 
         const ui::IdScope scope(static_cast<int>(entt::to_integral(handle)));
         const bool renaming = handle == m_renaming;
@@ -267,12 +254,12 @@ namespace crimson::editor
         const ui::TreeRow row("##Entity", ui::TreeRowOptions{
             .Icon = EntityIcon(entity, m_context.Session.GetTypes()),
             .IconColor = ui::theme::TextMuted,
-            .Label = renaming ? std::string() : isInstance ? name.Name + " [scene]" : name.Name,
+            .Label = renaming ? std::string() : isInstance ? name + " [scene]" : name,
             .Selected = m_context.Session.GetSelected() == entity,
             .Leaf = relationship.Children.empty(),
             .DefaultOpen = true,
             .ForceOpen = searching,
-            .Muted = readOnly || !entity.GetComponent<TransformComponent>().ActiveInHierarchy
+            .Muted = readOnly || !entity.Get<TransformComponent>().ActiveInHierarchy || !entity.Has<NameComponent>()
         });
 
         if (row.Clicked())
@@ -282,7 +269,7 @@ namespace crimson::editor
             BeginRename(entity);
 
         if (!readOnly)
-            ui::drag_drop::Source(kEntityPayload, handle, name.Name);
+            ui::drag_drop::Source(kEntityPayload, handle, name);
 
         // Dropping between rows puts the entity there, and onto one makes it a child, which an instance has no room for
         if (!readOnly)
@@ -338,15 +325,15 @@ namespace crimson::editor
         }
     }
 
-    void HierarchyPanel::BeginRename(Entity entity)
+    void HierarchyPanel::BeginRename(ConstEntity entity)
     {
-        m_renameName = entity.GetComponent<NameComponent>().Name;
+        m_renameName = std::string(DisplayName(entity));
         m_renaming = entity.GetRaw();
         m_focusRename = true;
     }
 
     // Enter or clicking away keeps the new name, Escape keeps the old one
-    void HierarchyPanel::DrawRenameField(Entity entity)
+    void HierarchyPanel::DrawRenameField(ConstEntity entity)
     {
         // The icon is drawn over the node and takes no room, so the field starts after it
         const char* icon = EntityIcon(entity, m_context.Session.GetTypes());
@@ -374,8 +361,9 @@ namespace crimson::editor
         if (!name.empty())
             m_deferred.emplace_back([this, entity, name = std::move(name)]
             {
-                m_context.Session.GetSceneEdits().Record(entity);
-                entity.GetComponent<NameComponent>().Name = name;
+                // An entity without a name shows a fallback, which keeping is no edit either
+                if (entity && name != DisplayName(entity))
+                    m_context.Session.GetSceneEditor().Put(entity, AnyValue::Of(NameComponent{ name }), "Rename");
             });
     }
 
@@ -411,25 +399,25 @@ namespace crimson::editor
         return options;
     }
 
-    void HierarchyPanel::Create(const CreateOption& option, Entity parent)
+    void HierarchyPanel::Create(const CreateOption& option, ConstEntity parent)
     {
         m_deferred.emplace_back([this, option, parent]
         {
-            const Entity created = m_context.Session.GetScene().CreateEntity(option.Preset ? option.Preset->Name : "Entity", parent);
+            SceneEditor& editor = m_context.Session.GetSceneEditor();
+
+            const ConstEntity created = editor.Create(option.Preset ? option.Preset->Name : "Entity", parent);
             if (option.Type)
             {
-                ApplyPreset(*option.Type, *option.Preset, created, m_context.Session.GetAssets().Database());
-
-                // What the preset set it to, like a mesh, is what is drawn
-                LoadComponentAssets(m_context.Session.GetAssets(), created);
+                AnyValue component = AnyValue::New(*option.Type);
+                component.Patch([&](MutAnyPtr target) { option.Preset->Apply(target, m_context.Session.GetAssets().Database()); });
+                editor.Put(created, std::move(component));
             }
 
-            m_context.Session.GetSceneEdits().RecordCreated(created);
             m_context.Session.SelectEntity(created);
         });
     }
 
-    void HierarchyPanel::DrawCreateMenu(Entity parent)
+    void HierarchyPanel::DrawCreateMenu(ConstEntity parent)
     {
         const std::vector<CreateOption> options = ListCreateOptions();
 

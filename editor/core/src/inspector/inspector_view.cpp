@@ -5,10 +5,12 @@
 #include <string>
 
 #include <crimson/assets/asset_builder.hpp>
+#include <crimson/assets/asset_fields.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_fragment.hpp>
 
+#include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
@@ -19,6 +21,53 @@
 
 namespace crimson::editor
 {
+    // One row for each of the import's outputs of the type the map has ids of, which shows the sub-asset itself while the map
+    // has no row for it
+    static bool DrawSubAssetRows(EditorContext& context, const std::string& label, MutAnyPtr value, AssetID source)
+    {
+        const MapAccess& map = value.Type()->Map;
+        const AssetIdAccess& asset = map.Element->AssetId;
+        const AssetDatabase& database = context.Session.GetAssets().Database();
+
+        std::vector<std::string> names;
+        for (const ImportedOutput& output : database.OutputsOf(source))
+        {
+            if (output.Type == asset.Refers)
+                names.push_back(output.Name);
+        }
+
+        if (names.empty() || !ui::props::BeginList(label.c_str(), names.size()))
+            return false;
+
+        bool changed = false;
+
+        for (size_t index = 0; index < names.size(); ++index)
+        {
+            const ui::IdScope scope(static_cast<int>(index));
+            const std::string& name = names[index];
+            const AssetID own = AssetID::FromName(source, name);
+
+            const ConstAnyPtr row = map.Find(value, name);
+            AssetID picked = row ? asset.Get(row) : own;
+
+            // An empty row is none, and a reset goes back to the sub-asset
+            if (!DrawAssetRow(context, name, *asset.Refers, picked, { .Reset = own, .Within = source }))
+                continue;
+
+            if (picked != own)
+            {
+                changed = SetSubAssetRow(value, name, picked, database) || changed;
+                continue;
+            }
+
+            map.Erase(value, name);
+            changed = true;
+        }
+
+        ui::props::EndList();
+        return changed;
+    }
+
     InspectorView::InspectorView(EditorContext& editor, AssetID asset)
         : m_editor(editor), m_asset(asset)
     {
@@ -29,7 +78,7 @@ namespace crimson::editor
         }
     }
 
-    InspectorView::InspectorView(EditorContext& editor, const TypeInfo& type, Entity entity)
+    InspectorView::InspectorView(EditorContext& editor, const TypeInfo& type, ConstEntity entity)
         : m_editor(editor), m_type(&type), m_entity(entity), m_addons(editor.Plugins.MakeAddons(type))
     {
     }
@@ -49,7 +98,7 @@ namespace crimson::editor
         // What it can still do to the asset, as the plugins' last words
         const AssetManager& assets = m_editor.Session.GetAssets();
         const AssetInfo* info = m_asset ? assets.Database().GetInfo(m_asset) : nullptr;
-        const ConstAnyPtr stored = info ? assets.FindStored(m_asset) : ConstAnyPtr();
+        const ConstAnyPtr stored = info ? assets.Find(m_asset) : ConstAnyPtr();
 
         if (!info || !stored)
             return;
@@ -59,10 +108,10 @@ namespace crimson::editor
         if (!type)
             return;
 
-        const bool ownObject = stored.Type() == type && type->Value;
+        const bool ownObject = !info->Importer && type->Object.Clone;
 
-        AnyValue working = ownObject ? type->Value->Copy(stored) : AnyValue();
-        InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = !CanEdit(*info) };
+        AnyValue working = ownObject ? AnyValue::CopyOf(stored) : AnyValue();
+        InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = !m_editor.Session.GetAssetEditor().CanEdit(m_asset) };
 
         const auto leave = [&](MutAnyPtr target)
         {
@@ -78,51 +127,51 @@ namespace crimson::editor
             leave({});
 
         if (draw.Changed && ownObject && !draw.ReadOnly)
-            ApplyChanges(m_asset, working.View());
+            ApplyChanges(working.View());
     }
 
-    void InspectorView::ApplyChanges(AssetID asset, ConstAnyPtr object)
+    void InspectorView::ApplyChanges(ConstAnyPtr object)
     {
-        m_editor.Session.GetAssetEdits().Set(asset, object);
-
-        // A drop or a choice from a list is a step right away, a drag only when it is let go
-        m_editor.Session.MarkEdited();
-
-        // What it refers to now is to be there
-        m_editor.Session.GetAssets().Load(asset);
+        m_editor.Session.GetAssetEditor().Edit(m_asset, [&](MutAnyPtr stored) { object.Type()->Object.Assign(stored, object); });
     }
 
-    bool InspectorView::DrawFields(InspectorDraw& draw, bool isComponent)
+    std::vector<const FieldInfo*> InspectorView::DrawFields(InspectorDraw& draw)
     {
         const TypeInfo& type = draw.Type;
 
         if (!ui::props::BeginTable(type.Id.c_str()))
-            return false;
+            return {};
 
-        // An importer's fields can be about what its import made, like the materials that replace a mesh's
-        const FieldWidgets widgets = MakeFieldWidgets(m_editor, draw.Asset && ImporterOf(type) ? draw.Asset->Id : AssetID{});
+        const AnyValue defaults = AnyValue::New(type);
+        const ImporterInfo* importer = ImporterOf(type);
 
-        bool changed = false;
-
-        for (const FieldInfo& field : type.Fields)
+        // By a plugin's sections, or below for an importer, which has no sections
+        const auto drawnElsewhere = [&](const FieldInfo& field)
         {
+            return importer ? std::ranges::contains(importer->SubAssets, field.Key, &SubAssetKind::Field) : m_editor.Plugins.DrawsField(field);
+        };
 
-            if (field.Visible && !field.Visible(draw.Target))
-                continue;
+        std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View(), drawnElsewhere);
 
-            if (!DrawField(field, draw.Target, widgets))
-                continue;
-
-            changed = true;
-
-            for (const std::unique_ptr<InspectorAddon>& addon : m_addons)
-                addon->FieldChanged(draw, field);
-
-            if (isComponent)
-                AssignField(field, m_entity, m_editor.Session.GetAssets());
+        // What a model hands out for what its import made, under its other settings
+        if (importer)
+        {
+            for (const SubAssetKind& kind : importer->SubAssets)
+            {
+                const FieldInfo& field = *type.FindField(kind.Field);
+                if (DrawSubAssetRows(m_editor, field.Hints.Label, field.In(draw.Target), draw.Asset->Id))
+                    changed.push_back(&field);
+            }
         }
 
         ui::props::EndTable();
+
+        for (const FieldInfo* field : changed)
+        {
+            for (const std::unique_ptr<InspectorAddon>& addon : m_addons)
+                addon->FieldChanged(draw, *field);
+        }
+
         return changed;
     }
 
@@ -151,11 +200,10 @@ namespace crimson::editor
     void InspectorView::DrawComponent()
     {
         const TypeInfo& type = *m_type;
-        const ComponentFacet& facet = *ComponentOf(type);
-        if (!facet.Has(m_entity))
+        if (!m_entity.Has(type))
             return;
 
-        const char* icon = TypeIcon(type, facet.Find(m_entity.GetRegistry(), m_entity.GetRaw()));
+        const char* icon = TypeIcon(type, m_entity.Find(type));
 
         // What can be added can be removed, which every entity's own, like the transform, can't
         bool removed = false;
@@ -167,7 +215,7 @@ namespace crimson::editor
             {
                 DrawValuesMenu(type);
 
-                if (facet.Addable)
+                if (ComponentOf(type)->Addable)
                 {
                     ui::Separator();
 
@@ -180,11 +228,12 @@ namespace crimson::editor
             {
                 m_titles.push_back(type.Name);
 
-                facet.Patch(m_entity, [&](MutAnyPtr component)
+                // Drawn on the copy that is edited, which is written back only if something changed it
+                m_editor.Session.GetSceneEditor().Edit(m_entity, type, [&](MutAnyPtr component)
                 {
                     InspectorDraw draw{ .Editor = m_editor, .Type = type, .Entity = m_entity, .Target = component };
 
-                    bool edited = DrawFields(draw, true);
+                    const std::vector<const FieldInfo*> changed = DrawFields(draw);
 
                     SectionList sections;
                     for (const std::unique_ptr<InspectorAddon>& addon : m_addons)
@@ -192,21 +241,30 @@ namespace crimson::editor
 
                     DrawSections(sections, draw);
 
-                    edited = edited || draw.Changed;
-
-                    if (edited)
-                        m_editor.Session.MarkEdited();
-
-                    return edited;
+                    // What follows from the fields that changed, on the copy, so the write is one
+                    for (const FieldInfo* field : changed)
+                        FinishAssign(m_editor.Plugins, *field, component, m_editor.Session.GetAssetEditor());
                 });
             }
         }
 
         if (removed)
+            m_editor.Session.GetSceneEditor().Remove(m_entity, type);
+    }
+
+    void InspectorView::DrawInHeader()
+    {
+        const TypeInfo& type = *m_type;
+        const AnyValue defaults = AnyValue::New(type);
+
+        m_editor.Session.GetSceneEditor().Edit(m_entity, type, [&](MutAnyPtr component)
         {
-            facet.Remove(m_entity);
-            m_editor.Session.MarkEdited();
-        }
+            for (const FieldInfo& field : type.Fields)
+            {
+                if (DrawField(m_editor, field, component, defaults.View(), true))
+                    FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssetEditor());
+            }
+        });
     }
 
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The
@@ -216,25 +274,23 @@ namespace crimson::editor
         EditorContext& editor = m_editor;
 
         if (ui::MenuItem("Copy Values"))
-            ui::input::SetClipboard(component_values::Write(type, m_entity, editor.Session.GetAssets().Context()));
+            ui::input::SetClipboard(component_values::Write(type, m_entity, editor.Session.GetAssets().Database()));
 
         const std::string text = ui::input::GetClipboard();
         const TypeInfo* held = component_values::TypeOfText(text, editor.Session.GetTypes());
 
         // What comes from an instance's scene can't change, and an instance only saves its inline fields and no components
-        const bool instanced = m_entity.HasComponent<InstancedComponent>();
-        const bool instanceRoot = m_entity.HasComponent<SceneInstanceComponent>();
+        const bool instanced = m_entity.Has<InstancedComponent>();
+        const bool instanceRoot = m_entity.Has<SceneInstanceComponent>();
 
         const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.InlineInFile);
-        const bool canPasteNew = held && ComponentOf(*held)->Addable && !ComponentOf(*held)->Has(m_entity) && !instanced && !instanceRoot;
+        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
 
         const auto paste = [&editor, entity = m_entity, text]
         {
             editor.Deferred.emplace_back([&editor, entity, text]
             {
-                editor.Session.GetSceneEdits().Record(entity);
-                component_values::Paste(text, entity, editor.Session.GetScene(), editor.Session.GetAssets());
-                editor.Session.MarkEdited();
+                editor.Session.GetSceneEditor().Put(entity, component_values::Read(text, editor.Session.GetScene(), editor.Session.GetAssets()), "Paste Values");
             });
         };
 
@@ -254,7 +310,7 @@ namespace crimson::editor
         if (!info || !type)
             return;
 
-        const ConstAnyPtr stored = assets.FindStored(m_asset);
+        const ConstAnyPtr stored = assets.Find(m_asset);
 
         if (!stored)
         {
@@ -265,11 +321,12 @@ namespace crimson::editor
             return;
         }
 
-        const bool readOnly = !CanEdit(*info);
+        const bool readOnly = !m_editor.Session.GetAssetEditor().CanEdit(m_asset);
 
-        // The asset's own object is edited as a copy, which is handed back whole
-        const bool ownObject = stored.Type() == type && type->Value;
-        AnyValue working = ownObject ? type->Value->Copy(stored) : AnyValue();
+        // The asset's own object is edited as a copy, which is handed back whole. An imported one has none to edit, as it is
+        // made from its source.
+        const bool ownObject = !info->Importer && type->Object.Clone;
+        AnyValue working = ownObject ? AnyValue::CopyOf(stored) : AnyValue();
 
         InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = readOnly };
 
@@ -287,7 +344,7 @@ namespace crimson::editor
                     m_titles.push_back(type->Name);
 
                     const ui::Disabled disabled(readOnly);
-                    if (DrawFields(draw, false))
+                    if (!DrawFields(draw).empty())
                         draw.Changed = true;
                 }
             }
@@ -305,14 +362,14 @@ namespace crimson::editor
         else
             drawObject({});
 
-        if (ImporterOf(*stored.Type()))
-            DrawImportSettings(*info, stored, readOnly);
+        if (const ConstAnyPtr applied = assets.FindSettings(m_asset))
+            DrawImportSettings(*info, applied);
 
         if (draw.Changed && ownObject && !readOnly)
-            ApplyChanges(m_asset, working.View());
+            ApplyChanges(working.View());
     }
 
-    void InspectorView::DrawImportSettings(const AssetInfo& info, ConstAnyPtr stored, bool readOnly)
+    void InspectorView::DrawImportSettings(const AssetInfo& info, ConstAnyPtr applied)
     {
         const ui::Section section("Import Settings");
         if (!section)
@@ -320,8 +377,14 @@ namespace crimson::editor
 
         m_titles.push_back("Import Settings");
 
-        const TypeInfo& importer = *stored.Type();
-        AnyValue settings = importer.Value->Copy(stored);
+        const TypeInfo& importer = *applied.Type();
+        const bool readOnly = !m_editor.Session.GetAssets().CanPatchSettings(m_asset);
+
+        // A draft is of the settings it began from, so it goes when they are applied or replaced
+        if (m_settingsDraft && !Equal(m_settingsBase.View(), applied))
+            m_settingsDraft = {};
+
+        AnyValue settings = AnyValue::CopyOf(m_settingsDraft ? m_settingsDraft.View() : applied);
 
         {
             const ui::Disabled disabled(readOnly);
@@ -334,29 +397,31 @@ namespace crimson::editor
 
                 if (importer.Fields.empty())
                     ui::Text("No settings", ui::TextStyle::Muted);
-                else if (DrawFields(draw, false))
+                else if (!DrawFields(draw).empty())
                     draw.Changed = true;
             });
 
             if (draw.Changed)
             {
-                m_editor.Session.GetAssetEdits().Set(m_asset, settings.View());
-                m_editor.Session.MarkEdited();
+                m_settingsBase = AnyValue::CopyOf(applied);
+                m_settingsDraft = std::move(settings);
             }
         }
 
-        // The settings are what the asset is edited to, so it is unsaved until they are applied
-        const ui::Disabled disabled(readOnly || !m_editor.Session.GetAssets().IsUnsaved(m_asset));
+        // Apply and Revert are for settings that were changed and aren't applied
+        const bool changed = m_settingsDraft && !Equal(m_settingsDraft.View(), applied);
+
+        const ui::Disabled disabled(readOnly || !changed);
         const ui::Row row;
 
         if (ui::PrimaryButton("Apply"))
-            m_editor.ApplyImportSettings(m_asset);
+            m_editor.ApplyImportSettings(m_asset, m_settingsDraft);
 
         if (readOnly)
             ui::Tooltip("Built into the editor");
 
         if (ui::Button("Revert"))
-            m_editor.Reimport(m_asset);
+            m_settingsDraft = {};
 
         if (readOnly)
             ui::Tooltip("Built into the editor");

@@ -1,5 +1,6 @@
 #include "vulkan_resource_manager.hpp"
 
+#include <cassert>
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -21,7 +22,7 @@ namespace crimson::vulkan
         AddDescriptorPool();
         CreateSamplers();
         CreateStandardSetLayouts();
-        CreateDefaultTexture();
+        CreateDefaultTextures();
         CreateSwapchainResources(m_primarySurface);
     }
 
@@ -31,6 +32,32 @@ namespace crimson::vulkan
 
         // The registries live in the base class and would otherwise outlive the pool and layouts below
         DestroyResources();
+
+        // The retired objects too: a material's descriptor set goes back to a pool that must still exist
+        FreeRetired(GetFrameNumber(), [](auto&) {});
+    }
+
+    void VulkanResourceManager::ReleaseFinished(uint64_t submitted)
+    {
+        // Nothing to run: the vk::raii members free themselves when their entry is dropped
+        FreeRetired(submitted, [](auto&) {});
+    }
+
+    template <typename Match>
+    void VulkanResourceManager::RetirePipelinesOf(Match&& match)
+    {
+        for (auto it = m_graphicsPipelines.begin(); it != m_graphicsPipelines.end();)
+        {
+            if (match(it->first))
+            {
+                Retire(std::move(it->second));
+                it = m_graphicsPipelines.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
     }
 
     void VulkanResourceManager::AddDescriptorPool()
@@ -152,12 +179,15 @@ namespace crimson::vulkan
         m_frameSetLayout = m_device.GetDevice().createDescriptorSetLayout(frameInfo);
     }
 
-    void VulkanResourceManager::CreateDefaultTexture()
+    void VulkanResourceManager::CreateDefaultTextures()
     {
-        constexpr uint32_t white = 0xFFFFFFFF;
-
         const TextureInfo info{ .Width = 1, .Height = 1, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::Sampled };
-        m_defaultTexture = CreateTexture(info, &white);
+
+        for (size_t i = 0; i < kShaderTextureDefaultCount; ++i)
+        {
+            const auto pixel = shader_textures::DefaultPixel(static_cast<ShaderTextureDefault>(i));
+            m_defaultTextures[i] = CreateTexture(info, pixel.data());
+        }
     }
 
     RenderTargetHandle VulkanResourceManager::GetCurrentBackBuffer() const
@@ -223,7 +253,7 @@ namespace crimson::vulkan
             return;
         }
 
-        std::memcpy(buffer.ForUpdate(m_frameNumber).Mapped(), data.data(), data.size());
+        std::memcpy(buffer.ForUpdate(GetFrameNumber()).Mapped(), data.data(), data.size());
     }
 
     VertexBufferHandle VulkanResourceManager::CreateVertexBuffer(const VertexBufferInfo& info, const void* data)
@@ -255,8 +285,7 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyVertexBuffer(VertexBufferHandle handle)
     {
-        m_device.WaitIdle();
-        m_vertexBuffers.Unregister(handle);
+        Retire(m_vertexBuffers, handle);
     }
 
     IndexBufferHandle VulkanResourceManager::CreateIndexBuffer(const IndexBufferInfo& info, const void* data)
@@ -288,8 +317,7 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyIndexBuffer(IndexBufferHandle handle)
     {
-        m_device.WaitIdle();
-        m_indexBuffers.Unregister(handle);
+        Retire(m_indexBuffers, handle);
     }
 
     ShaderHandle VulkanResourceManager::CreateShader(const ShaderBinary& binary)
@@ -372,11 +400,13 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyShader(ShaderHandle handle)
     {
-        m_device.WaitIdle();
-        m_shaders.Unregister(handle);
+        // Its pipelines go first, so they are freed before the layout they were made with
+        RetirePipelinesOf([&](const GraphicsPipelineInfo& key) { return key.Shader == handle; });
+        Retire(m_shaders, handle);
+        m_propertyWarnings.Forget(handle);
     }
 
-    MaterialHandle VulkanResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings)
+    MaterialHandle VulkanResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values)
     {
         VulkanShader* shader = m_shaders.Find(shaderHandle);
 
@@ -388,34 +418,27 @@ namespace crimson::vulkan
             VulkanMaterial material{};
             material.Shader = shaderHandle;
             material.Settings = settings;
-            material.UniformBufferSize = shader->Interface.MaterialBlockSize;
+            WarnMistypedValues(values.Entries(), shaderHandle, shader->Interface, m_propertyWarnings);
+            material.Block = MaterialBlock(shader->Interface, values);
+            material.Textures = MaterialTexturesOf(shader->Interface, values);
 
-            material.DescriptorSet = AllocateDescriptorSet(*shader->MaterialSetLayout);
-
-            if (material.UniformBufferSize > 0)
+            for (size_t version = 0; version < kBufferVersions; ++version)
             {
-                material.UniformBuffer = CreateAllocatedBuffer(m_device.GetAllocator(), material.UniformBufferSize, vk::BufferUsageFlagBits::eUniformBuffer, BufferMemory::HostMapped);
+                material.Sets.push_back(AllocateDescriptorSet(*shader->MaterialSetLayout));
 
-                if (!material.UniformBuffer)
+                if (shader->Interface.MaterialBlockSize == 0)
+                    continue;
+
+                AllocatedBuffer buffer = CreateAllocatedBuffer(m_device.GetAllocator(), shader->Interface.MaterialBlockSize, vk::BufferUsageFlagBits::eUniformBuffer, BufferMemory::HostMapped);
+
+                if (!buffer)
                     return {};
 
-                vk::DescriptorBufferInfo bufferInfo{};
-                bufferInfo.buffer = material.UniformBuffer.Get();
-                bufferInfo.offset = 0;
-                bufferInfo.range = material.UniformBufferSize;
-
-                vk::WriteDescriptorSet write{};
-                write.dstSet = *material.DescriptorSet;
-                write.dstBinding = shader->Interface.MaterialBlockBinding;
-                write.descriptorCount = 1;
-                write.descriptorType = vk::DescriptorType::eUniformBuffer;
-                write.pBufferInfo = &bufferInfo;
-
-                m_device.GetDevice().updateDescriptorSets(write, nullptr);
+                material.Buffers.push_back(std::move(buffer));
             }
 
-            for (const auto& [name, texture] : shader->Interface.Textures)
-                WriteMaterialTexture(*material.DescriptorSet, texture.Binding, m_textures.Get(m_defaultTexture));
+            for (uint32_t version = 0; version < kBufferVersions; ++version)
+                WriteVersion(material, version, *shader);
 
             return m_materials.Register(std::move(material));
         }
@@ -426,36 +449,64 @@ namespace crimson::vulkan
         }
     }
 
-    void VulkanResourceManager::DestroyMaterial(MaterialHandle handle)
+    void VulkanResourceManager::UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values)
     {
-        m_device.WaitIdle();
-        m_materials.Unregister(handle);
-    }
+        VulkanMaterial* material = m_materials.Find(handle);
 
-    void VulkanResourceManager::SetMaterialTexture(MaterialHandle handle, std::string_view name, TextureHandle textureHandle)
-    {
-        VulkanMaterial& material = m_materials.Get(handle);
-        VulkanShader& shader = m_shaders.Get(material.Shader);
-        VulkanTexture& texture = m_textures.Get(textureHandle ? textureHandle : m_defaultTexture);
-
-        auto it = shader.Interface.Textures.find(PropertyId(name));
-
-        if (it == shader.Interface.Textures.end())
+        if (!material)
         {
-            LOG_WARN("[Vulkan] Texture property '{}' not found in shader", name);
+            LOG_ERROR("[Vulkan] The material to update doesn't exist");
             return;
         }
 
-        // Frames still in flight may be using this set
-        m_device.WaitIdle();
+        const VulkanShader& shader = m_shaders.Get(material->Shader);
 
-        WriteMaterialTexture(*material.DescriptorSet, it->second.Binding, texture);
+        WarnMistypedValues(values.Entries(), material->Shader, shader.Interface, m_propertyWarnings);
+        material->Settings = settings;
+        material->Block = MaterialBlock(shader.Interface, values);
+        material->Textures = MaterialTexturesOf(shader.Interface, values);
 
-        // The draws that have properties start from the textures a material has
-        if (textureHandle)
-            material.Textures.insert_or_assign(it->first, textureHandle);
-        else
-            material.Textures.erase(it->first);
+        // The copy of this frame that no submitted frame reads, so nothing waits and nothing is allocated
+        WriteVersion(*material, AdvanceVersion(material->Current, material->UpdatedFrame, GetFrameNumber(), kBufferVersions), shader);
+    }
+
+    void VulkanResourceManager::WriteVersion(VulkanMaterial& material, uint32_t version, const VulkanShader& shader) const
+    {
+        const vk::DescriptorSet set = *material.Sets[version];
+
+        if (!material.Buffers.empty())
+        {
+            const AllocatedBuffer& buffer = material.Buffers[version];
+            std::memcpy(buffer.Mapped(), material.Block.data(), material.Block.size());
+
+            vk::DescriptorBufferInfo bufferInfo{};
+            bufferInfo.buffer = buffer.Get();
+            bufferInfo.offset = 0;
+            bufferInfo.range = shader.Interface.MaterialBlockSize;
+
+            vk::WriteDescriptorSet write{};
+            write.dstSet = set;
+            write.dstBinding = shader.Interface.MaterialBlockBinding;
+            write.descriptorCount = 1;
+            write.descriptorType = vk::DescriptorType::eUniformBuffer;
+            write.pBufferInfo = &bufferInfo;
+
+            m_device.GetDevice().updateDescriptorSets(write, nullptr);
+        }
+
+        // Every slot, as the update is whole and nothing is copied over from another version
+        for (const auto& [id, slot] : shader.Interface.Textures)
+        {
+            const auto assigned = material.Textures.find(id);
+            const VulkanTexture* texture = assigned != material.Textures.end() ? m_textures.Find(assigned->second) : nullptr;
+
+            WriteMaterialTexture(set, slot.Binding, texture ? *texture : m_textures.Get(GetDefaultTexture(slot.Default)));
+        }
+    }
+
+    void VulkanResourceManager::DestroyMaterial(MaterialHandle handle)
+    {
+        Retire(m_materials, handle);
     }
 
     void VulkanResourceManager::WriteMaterialTexture(vk::DescriptorSet set, uint32_t binding, const VulkanTexture& texture) const
@@ -561,7 +612,15 @@ namespace crimson::vulkan
         TextureHandle handle = m_textures.Register(std::move(texture));
 
         if (data)
-            UploadTextureData(m_textures.Get(handle), TextureRegion{ 0, 0, info.Width, info.Height }, data);
+        {
+            // Creation stays immediate: the caller gets a texture that is ready, and nothing in flight can use it yet
+            VulkanTexture& created = m_textures.Get(handle);
+            const TextureRegion whole{ 0, 0, info.Width, info.Height };
+            const AllocatedBuffer staging = CreateTextureStaging(created, whole, data);
+
+            if (staging)
+                m_device.ImmediateSubmit([&](vk::CommandBuffer commandBuffer) { RecordTextureCopy(commandBuffer, created, whole, staging.Get()); });
+        }
 
         return handle;
     }
@@ -585,13 +644,39 @@ namespace crimson::vulkan
         if (region.IsEmpty())
             return;
 
-        UploadTextureData(*texture, region, data);
+        // The data is only valid during this call, so it goes to a buffer that waits for the next frame
+        AllocatedBuffer staging = CreateTextureStaging(*texture, region, data);
+
+        if (staging)
+            m_pendingUploads.push_back({ handle, region, std::move(staging) });
+    }
+
+    void VulkanResourceManager::RecordPendingUploads(vk::CommandBuffer commandBuffer)
+    {
+        for (PendingTextureUpload& upload : m_pendingUploads)
+        {
+            // A texture destroyed since the update has nothing left to copy to
+            if (VulkanTexture* texture = m_textures.Find(upload.Texture))
+                RecordTextureCopy(commandBuffer, *texture, upload.Region, upload.Staging.Get());
+
+            // This frame reads the buffer, and is the last that does
+            Retire(std::move(upload.Staging));
+        }
+
+        m_pendingUploads.clear();
+    }
+
+    void VulkanResourceManager::FlushPendingUploads()
+    {
+        if (m_pendingUploads.empty())
+            return;
+
+        m_device.ImmediateSubmit([&](vk::CommandBuffer commandBuffer) { RecordPendingUploads(commandBuffer); });
     }
 
     void VulkanResourceManager::DestroyTexture(TextureHandle handle)
     {
-        m_device.WaitIdle();
-        m_textures.Unregister(handle);
+        Retire(m_textures, handle);
     }
 
     std::vector<std::byte> VulkanResourceManager::ReadColorPixels(TextureHandle handle)
@@ -600,6 +685,10 @@ namespace crimson::vulkan
 
         // The frames still in flight may be writing to it
         m_device.WaitIdle();
+        FreeRetired(GetFrameNumber(), [](auto&) {});
+
+        // A read sees every update made before it
+        FlushPendingUploads();
 
         const VulkanTexture& texture = m_textures.Get(handle);
 
@@ -730,12 +819,12 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyRenderTarget(RenderTargetHandle handle)
     {
-        m_device.WaitIdle();
-
         VulkanRenderTarget* target = m_renderTargets.Find(handle);
 
         if (!target)
             return;
+
+        RetirePipelinesOf([&](const GraphicsPipelineInfo& key) { return key.Target == handle; });
 
         for (TextureHandle texture : target->ColorAttachments)
             DestroyTexture(texture);
@@ -743,7 +832,7 @@ namespace crimson::vulkan
         if (target->DepthAttachment)
             DestroyTexture(target->DepthAttachment);
 
-        m_renderTargets.Unregister(handle);
+        Retire(m_renderTargets, handle);
     }
 
     TextureHandle VulkanResourceManager::GetColorAttachment(RenderTargetHandle handle, uint32_t index) const
@@ -826,6 +915,11 @@ namespace crimson::vulkan
                 case ShaderDataType::Int2:   attribute.format = vk::Format::eR32G32Sint; break;
                 case ShaderDataType::Int3:   attribute.format = vk::Format::eR32G32B32Sint; break;
                 case ShaderDataType::Int4:   attribute.format = vk::Format::eR32G32B32A32Sint; break;
+                case ShaderDataType::UInt:   attribute.format = vk::Format::eR32Uint; break;
+                case ShaderDataType::UInt2:  attribute.format = vk::Format::eR32G32Uint; break;
+                case ShaderDataType::UInt3:  attribute.format = vk::Format::eR32G32B32Uint; break;
+                case ShaderDataType::UInt4:  attribute.format = vk::Format::eR32G32B32A32Uint; break;
+                default: assert(false && "A matrix is not a vertex attribute"); break;
             }
             attribute.offset = element.Offset;
             attributes.push_back(attribute);
@@ -940,31 +1034,6 @@ namespace crimson::vulkan
         return pipeline;
     }
 
-    void VulkanResourceManager::SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data)
-    {
-        VulkanMaterial& material = m_materials.Get(handle);
-        VulkanShader& shader = m_shaders.Get(material.Shader);
-
-        auto property = shader.Interface.Properties.find(PropertyId(name));
-
-        if (property == shader.Interface.Properties.end())
-        {
-            LOG_WARN("[Vulkan] Uniform property '{}' not found in shader", name);
-            return;
-        }
-
-        if (data.size() > property->second.Size)
-        {
-            LOG_WARN("[Vulkan] Data size ({}) exceeds property size ({}) for '{}'", data.size(), property->second.Size, name);
-            return;
-        }
-
-        if (!material.UniformBuffer)
-            return;
-
-        std::memcpy(static_cast<std::byte*>(material.UniformBuffer.Mapped()) + property->second.Offset, data.data(), data.size());
-    }
-
     void VulkanResourceManager::CopyBuffer(vk::Buffer src, vk::Buffer dst, vk::DeviceSize size) const
     {
         m_device.ImmediateSubmit([&](vk::CommandBuffer commandBuffer)
@@ -975,106 +1044,106 @@ namespace crimson::vulkan
         });
     }
 
-    void VulkanResourceManager::UploadTextureData(VulkanTexture& texture, const TextureRegion& region, const void* data) const
+    AllocatedBuffer VulkanResourceManager::CreateTextureStaging(const VulkanTexture& texture, const TextureRegion& region, const void* data) const
     {
         const vk::DeviceSize size = static_cast<vk::DeviceSize>(region.Width) * region.Height * utils::GetBytesPerPixel(texture.Info.Format);
 
         AllocatedBuffer staging = CreateAllocatedBuffer(m_device.GetAllocator(), size, vk::BufferUsageFlagBits::eTransferSrc, BufferMemory::HostMapped);
 
-        if (!staging)
-            return;
+        if (staging)
+            std::memcpy(staging.Mapped(), data, static_cast<size_t>(size));
 
-        std::memcpy(staging.Mapped(), data, static_cast<size_t>(size));
+        return staging;
+    }
 
-        m_device.ImmediateSubmit([&](vk::CommandBuffer commandBuffer)
+    void VulkanResourceManager::RecordTextureCopy(vk::CommandBuffer commandBuffer, VulkanTexture& texture, const TextureRegion& region, vk::Buffer staging) const
+    {
+        // A new texture has nothing to wait for. One that shaders read may be sampled by the frames in flight, which are
+        // earlier on the queue, so their fragment shaders have to finish before the copy.
+        vk::ImageMemoryBarrier2 barrier{};
+        barrier.srcStageMask = vk::PipelineStageFlagBits2::eNone;
+        barrier.srcAccessMask = vk::AccessFlagBits2::eNone;
+
+        if (texture.Layout == vk::ImageLayout::eShaderReadOnlyOptimal)
         {
-            // A new texture has nothing to wait for. One that shaders read may be sampled by the frames in flight, which are
-            // earlier on the queue, so their fragment shaders have to finish before the copy.
-            vk::ImageMemoryBarrier2 barrier{};
-            barrier.srcStageMask = vk::PipelineStageFlagBits2::eNone;
-            barrier.srcAccessMask = vk::AccessFlagBits2::eNone;
+            barrier.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
+        }
+        else if (texture.Layout != vk::ImageLayout::eUndefined)
+        {
+            barrier.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands;
+            barrier.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
+        }
 
-            if (texture.Layout == vk::ImageLayout::eShaderReadOnlyOptimal)
-            {
-                barrier.srcStageMask = vk::PipelineStageFlagBits2::eFragmentShader;
-            }
-            else if (texture.Layout != vk::ImageLayout::eUndefined)
-            {
-                barrier.srcStageMask = vk::PipelineStageFlagBits2::eAllCommands;
-                barrier.srcAccessMask = vk::AccessFlagBits2::eMemoryWrite;
-            }
+        barrier.dstStageMask = vk::PipelineStageFlagBits2::eCopy;
+        barrier.dstAccessMask = vk::AccessFlagBits2::eTransferWrite;
+        barrier.oldLayout = texture.Layout;
+        barrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = texture.Image;
+        barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, 0, VK_REMAINING_MIP_LEVELS, 0, 1 };
 
-            barrier.dstStageMask = vk::PipelineStageFlagBits2::eCopy;
-            barrier.dstAccessMask = vk::AccessFlagBits2::eTransferWrite;
-            barrier.oldLayout = texture.Layout;
-            barrier.newLayout = vk::ImageLayout::eTransferDstOptimal;
-            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-            barrier.image = texture.Image;
-            barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, 0, VK_REMAINING_MIP_LEVELS, 0, 1 };
+        vk::DependencyInfo dependency{};
+        dependency.imageMemoryBarrierCount = 1;
+        dependency.pImageMemoryBarriers = &barrier;
+        commandBuffer.pipelineBarrier2(dependency);
 
-            vk::DependencyInfo dependency{};
-            dependency.imageMemoryBarrierCount = 1;
-            dependency.pImageMemoryBarriers = &barrier;
+        vk::BufferImageCopy copy{};
+        copy.imageSubresource.aspectMask = texture.Aspect;
+        copy.imageSubresource.mipLevel = 0;
+        copy.imageSubresource.baseArrayLayer = 0;
+        copy.imageSubresource.layerCount = 1;
+        copy.imageOffset = vk::Offset3D{ static_cast<int32_t>(region.X), static_cast<int32_t>(region.Y), 0 };
+        copy.imageExtent = vk::Extent3D{ region.Width, region.Height, 1 };
+        commandBuffer.copyBufferToImage(staging, texture.Image, vk::ImageLayout::eTransferDstOptimal, copy);
+
+        const auto transitionLevel = [&](uint32_t level, vk::ImageLayout from, vk::ImageLayout to,
+            vk::PipelineStageFlags2 srcStage, vk::AccessFlags2 srcAccess, vk::PipelineStageFlags2 dstStage, vk::AccessFlags2 dstAccess)
+        {
+            barrier.srcStageMask = srcStage;
+            barrier.srcAccessMask = srcAccess;
+            barrier.dstStageMask = dstStage;
+            barrier.dstAccessMask = dstAccess;
+            barrier.oldLayout = from;
+            barrier.newLayout = to;
+            barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, level, 1, 0, 1 };
             commandBuffer.pipelineBarrier2(dependency);
+        };
 
-            vk::BufferImageCopy copy{};
-            copy.imageSubresource.aspectMask = texture.Aspect;
-            copy.imageSubresource.mipLevel = 0;
-            copy.imageSubresource.baseArrayLayer = 0;
-            copy.imageSubresource.layerCount = 1;
-            copy.imageOffset = vk::Offset3D{ static_cast<int32_t>(region.X), static_cast<int32_t>(region.Y), 0 };
-            copy.imageExtent = vk::Extent3D{ region.Width, region.Height, 1 };
-            commandBuffer.copyBufferToImage(staging.Get(), texture.Image, vk::ImageLayout::eTransferDstOptimal, copy);
+        // Only a new texture has mip levels, and its region is all of it
+        int32_t width = static_cast<int32_t>(texture.Info.Width);
+        int32_t height = static_cast<int32_t>(texture.Info.Height);
 
-            const auto transitionLevel = [&](uint32_t level, vk::ImageLayout from, vk::ImageLayout to,
-                vk::PipelineStageFlags2 srcStage, vk::AccessFlags2 srcAccess, vk::PipelineStageFlags2 dstStage, vk::AccessFlags2 dstAccess)
-            {
-                barrier.srcStageMask = srcStage;
-                barrier.srcAccessMask = srcAccess;
-                barrier.dstStageMask = dstStage;
-                barrier.dstAccessMask = dstAccess;
-                barrier.oldLayout = from;
-                barrier.newLayout = to;
-                barrier.subresourceRange = vk::ImageSubresourceRange{ texture.Aspect, level, 1, 0, 1 };
-                commandBuffer.pipelineBarrier2(dependency);
-            };
+        for (uint32_t level = 1; level < texture.Info.MipLevels; ++level)
+        {
+            transitionLevel(level - 1, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
+                level == 1 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
+                vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead);
 
-            // Only a new texture has mip levels, and its region is all of it
-            int32_t width = static_cast<int32_t>(texture.Info.Width);
-            int32_t height = static_cast<int32_t>(texture.Info.Height);
+            const int32_t nextWidth = std::max(width / 2, 1);
+            const int32_t nextHeight = std::max(height / 2, 1);
 
-            for (uint32_t level = 1; level < texture.Info.MipLevels; ++level)
-            {
-                transitionLevel(level - 1, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eTransferSrcOptimal,
-                    level == 1 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
-                    vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead);
+            vk::ImageBlit blit{};
+            blit.srcSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level - 1, 0, 1 };
+            blit.srcOffsets[1] = vk::Offset3D{ width, height, 1 };
+            blit.dstSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level, 0, 1 };
+            blit.dstOffsets[1] = vk::Offset3D{ nextWidth, nextHeight, 1 };
 
-                const int32_t nextWidth = std::max(width / 2, 1);
-                const int32_t nextHeight = std::max(height / 2, 1);
+            commandBuffer.blitImage(texture.Image, vk::ImageLayout::eTransferSrcOptimal, texture.Image, vk::ImageLayout::eTransferDstOptimal, blit, vk::Filter::eLinear);
 
-                vk::ImageBlit blit{};
-                blit.srcSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level - 1, 0, 1 };
-                blit.srcOffsets[1] = vk::Offset3D{ width, height, 1 };
-                blit.dstSubresource = vk::ImageSubresourceLayers{ texture.Aspect, level, 0, 1 };
-                blit.dstOffsets[1] = vk::Offset3D{ nextWidth, nextHeight, 1 };
-
-                commandBuffer.blitImage(texture.Image, vk::ImageLayout::eTransferSrcOptimal, texture.Image, vk::ImageLayout::eTransferDstOptimal, blit, vk::Filter::eLinear);
-
-                transitionLevel(level - 1, vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
-                    vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead,
-                    vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead);
-
-                width = nextWidth;
-                height = nextHeight;
-            }
-
-            const uint32_t lastLevel = texture.Info.MipLevels > 0 ? texture.Info.MipLevels - 1 : 0;
-
-            transitionLevel(lastLevel, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
-                lastLevel == 0 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
+            transitionLevel(level - 1, vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+                vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferRead,
                 vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead);
-        });
+
+            width = nextWidth;
+            height = nextHeight;
+        }
+
+        const uint32_t lastLevel = texture.Info.MipLevels > 0 ? texture.Info.MipLevels - 1 : 0;
+
+        transitionLevel(lastLevel, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+            lastLevel == 0 ? vk::PipelineStageFlagBits2::eCopy : vk::PipelineStageFlagBits2::eBlit, vk::AccessFlagBits2::eTransferWrite,
+            vk::PipelineStageFlagBits2::eFragmentShader, vk::AccessFlagBits2::eShaderSampledRead);
 
         texture.Layout = vk::ImageLayout::eShaderReadOnlyOptimal;
     }
@@ -1212,6 +1281,9 @@ namespace crimson::vulkan
     {
         for (RenderTargetHandle handle : surface.SwapchainTargetHandles)
             DestroyRenderTarget(handle);
+
+        // The GPU is idle, and the image views of the swapchain's targets must go before the swapchain does
+        FreeRetired(GetFrameNumber(), [](auto&) {});
 
         surface.SwapchainTargetHandles.clear();
         surface.RenderFinishedSemaphores.clear();

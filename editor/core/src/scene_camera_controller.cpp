@@ -28,12 +28,12 @@ namespace crimson::editor
         m_camera.LookAt(pivot);
     }
 
-    void SceneCameraController::Frame(Scene& scene, Entity entity, const AssetManager& assets)
+    void SceneCameraController::Frame(const Scene& scene, ConstEntity entity, const AssetManager& assets)
     {
         constexpr float kDefaultRadius = 1.0f;
         constexpr float kMargin = 1.2f;
 
-        const glm::mat4& world = entity.GetComponent<TransformComponent>().World;
+        const glm::mat4& world = entity.Get<TransformComponent>().World;
 
         glm::vec3 center(world[3]);
         float radius = kDefaultRadius;

@@ -94,16 +94,16 @@ Entered by `/crimson-deliver resume` after an interruption (closed terminal, cra
 | Agent | S | M | L |
 |---|---|---|---|
 | planner | sonnet, medium | opus, medium | opus, medium |
-| implementer | sonnet, medium | sonnet, medium | sonnet, high |
-| reviewer | sonnet, high | opus, medium | opus, medium |
+| implementer | sonnet, medium | sonnet, medium | opus, medium |
+| reviewer | opus, medium | opus, medium | opus, medium |
 
-Chosen for score per dollar on a small plan, from Anthropic's Sonnet 5.5 charts (Terminal-Bench, FrontierCode, CursorBench). Sonnet does the bulk work, because review and tests check it and a retry is cheap; Opus plans and reviews, where a missed flaw costs a whole extra round. Opus medium is the sweet spot (on FrontierCode it beats Opus high). Opus high and xhigh, and Sonnet xhigh and max, are never used.
+Chosen for score per dollar from Anthropic's FrontierCode 2.0 chart (Opus 5.6 and Sonnet 5.6). Medium is the sweet spot of both: Sonnet high scores little more than medium for about 1.6x the cost, and Opus gains almost nothing above medium. Opus medium costs about 1.4x Sonnet high and scores clearly higher, so where medium Sonnet isn't enough the step up is Opus medium, never a higher effort. Sonnet implements S and M tasks, where a retry is cheap. Opus implements L tasks, where a failed round costs more than it saves, and it plans M and L tasks and reviews everything. High, xhigh and max are never used.
 
 Pass these with the Agent tool's `model` and `effort` parameters. Your size here is a guess from the task text. The planner sets the real one (below), and implementer and reviewer use that.
 
 **Adjustments:**
-- Fix rounds: retry one step up, since a failure is the signal that the cheap setting wasn't enough. The implementer becomes opus, medium. The delta is small, so this costs little.
-- Round 2+ reviews: an Opus reviewer drops to low and a Sonnet reviewer to medium, since they only check the fixes.
+- Fix rounds: retry one step up, since a failure is the signal that the cheap setting wasn't enough. The implementer becomes opus, medium (an L task's already is). The delta is small, so this costs little.
+- Round 2+ reviews: the reviewer drops to low, since it only checks the fixes.
 - Same finding in two consecutive rounds: raise the size one step (S to M to L) for the replan and everything after it.
 
 ## interview

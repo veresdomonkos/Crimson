@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include <crimson/assets/asset_id.hpp>
 #include <crimson/scene/project/project.hpp>
+#include <crimson/types/asset_id.hpp>
 
 namespace crimson::editor
 {

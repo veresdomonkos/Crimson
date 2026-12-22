@@ -3,12 +3,10 @@
 #include <algorithm>
 #include <filesystem>
 
-#include <crimson/scene/component_types.hpp>
-#include <crimson/scene/scene_instances.hpp>
-
 #include <format>
 #include <optional>
 
+#include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/entity_commands.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
@@ -38,14 +36,7 @@ namespace crimson::editor
         if (context.Plugins.DropsInViewport(type, types) || FindSpawnField(types, type))
             return true;
 
-        return std::ranges::any_of(Components(types), [&type](const TypeInfo& component)
-        {
-            return std::ranges::any_of(component.Fields, [&type](const FieldInfo& field)
-            {
-                const AssetDrop* drop = DropOf(field);
-                return drop && drop->DropTarget && drop->Type == &type;
-            });
-        });
+        return std::ranges::any_of(Components(types), [&type](const TypeInfo& component) { return FindDropField(component, type) != nullptr; });
     }
 
     SceneViewportPanel::SceneViewportPanel(TextureHandle texture, float aspect, EditorContext& context, SceneView& view)
@@ -63,17 +54,13 @@ namespace crimson::editor
         AddCommand({ .Shortcuts = { { Key::Delete } },
                      .Enabled = [this, notFlying]
                      {
-                         const Entity selected = m_context.Session.GetSelected();
-                         return notFlying() && selected && !selected.HasComponent<InstancedComponent>();
+                         const ConstEntity selected = m_context.Session.GetSelected();
+                         return notFlying() && selected && !selected.Has<InstancedComponent>();
                      },
                      .Run = [this]
                      {
-                         const Entity selected = m_context.Session.GetSelected();
-                         m_context.Deferred.emplace_back([this, selected]
-                         {
-                             m_context.Session.GetSceneEdits().RecordDestroy(selected);
-                             m_context.Session.GetScene().DestroyEntity(selected);
-                         });
+                         const ConstEntity selected = m_context.Session.GetSelected();
+                         m_context.Deferred.emplace_back([this, selected] { m_context.Session.GetSceneEditor().Destroy(selected); });
                      } });
 
         // The same as the Hierarchy's, which has them in its menu. Pasting goes after the selection, like it does there.
@@ -140,12 +127,12 @@ namespace crimson::editor
         if (!GetRayUnderMouse(position, size, origin, direction))
             return;
 
-        Scene& scene = m_context.Session.GetScene();
-        Entity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets());
+        const Scene& scene = m_context.Session.GetScene();
+        ConstEntity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets());
 
         // What is inside an instance can't be changed here, so a click means the instance
-        while (entity && entity.HasComponent<InstancedComponent>())
-            entity = scene.GetEntity(entity.GetComponent<RelationshipComponent>().Parent);
+        while (entity && entity.Has<InstancedComponent>())
+            entity = scene.GetEntity(entity.Get<RelationshipComponent>().Parent);
 
         m_context.Session.SelectEntity(entity);
     }
@@ -215,27 +202,24 @@ namespace crimson::editor
         if (!info)
             return;
 
-        const Entity entity = m_context.Session.GetScene().CreateEntity(std::filesystem::path(info->Path).stem().string());
-        entity.GetComponent<TransformComponent>().Position = GetDropPosition(origin, direction);
+        SceneEditor& editor = m_context.Session.GetSceneEditor();
 
-        ComponentOf(*spawn.Owner)->Add(entity);
-        AssignAsset(spawn, entity, asset, m_context.Session.GetAssets());
+        const ConstEntity entity = editor.Create(std::filesystem::path(info->Path).stem().string(), {});
+        editor.Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Position = GetDropPosition(origin, direction); });
+        editor.Put(entity, AnyValue::New(*spawn.Owner));
+        AssignAsset(m_context.Plugins, spawn, entity, asset, editor, m_context.Session.GetAssetEditor());
 
-        m_context.Session.GetSceneEdits().RecordCreated(entity);
         m_context.Session.SelectEntity(entity);
     }
 
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
     {
-        const Entity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
-        if (!entity || entity.HasComponent<InstancedComponent>())
+        const ConstEntity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
+        if (!entity || entity.Has<InstancedComponent>())
             return;
 
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
-        {
-            m_context.Session.GetSceneEdits().Record(entity);
-            AssignAsset(*target, entity, asset, m_context.Session.GetAssets());
-        }
+            AssignAsset(m_context.Plugins, *target, entity, asset, m_context.Session.GetSceneEditor(), m_context.Session.GetAssetEditor());
     }
 
     void SceneViewportPanel::DrawToolbar(glm::vec2 position)
@@ -265,12 +249,12 @@ namespace crimson::editor
 
         ui::Tooltip(local ? "Local axes, click for world axes" : "World axes, click for local axes");
 
-        const Entity selected = m_context.Session.GetSelected();
-        const Entity looked = m_view.GetLookThrough();
+        const ConstEntity selected = m_context.Session.GetSelected();
+        const ConstEntity looked = m_view.GetLookThrough();
         const bool looking = m_view.IsLookingThrough();
 
         {
-            const ui::Disabled disabled(!looking && !(selected && selected.HasComponent<CameraComponent>()));
+            const ui::Disabled disabled(!looking && !(selected && selected.Has<CameraComponent>()));
 
             const ui::IdScope scope("LookThrough");
             if (ui::ToggleButton(ui::icons::kCamera, looking))
@@ -283,15 +267,15 @@ namespace crimson::editor
         }
 
         if (looking)
-            ui::Tooltip("Stop looking through " + looked.GetComponent<NameComponent>().Name);
+            ui::Tooltip("Stop looking through " + std::string(DisplayName(looked)));
         else
             ui::Tooltip("Look through the selected camera");
     }
 
     void SceneViewportPanel::DrawGizmo(glm::vec2 position, glm::vec2 size)
     {
-        const Entity entity = m_context.Session.GetSelected();
-        if (!entity || entity.HasComponent<InstancedComponent>())
+        const ConstEntity entity = m_context.Session.GetSelected();
+        if (!entity || entity.Has<InstancedComponent>())
             return;
 
         // The gizmo would be at the eye, and dragging it would move the view under the drag
@@ -307,7 +291,7 @@ namespace crimson::editor
 
         const KeyModifiers modifiers = ui::input::Modifiers();
 
-        Scene& scene = m_context.Session.GetScene();
+        const Scene& scene = m_context.Session.GetScene();
 
         const CameraView view = m_view.GetView(scene);
         glm::mat4 world = scene.ComputeWorldMatrix(entity);
@@ -322,8 +306,10 @@ namespace crimson::editor
 
         if (m_context.GizmoInUse)
         {
-            const Entity parent = scene.GetEntity(entity.GetComponent<RelationshipComponent>().Parent);
-            entity.GetComponent<TransformComponent>().SetFromMatrix(glm::inverse(scene.ComputeWorldMatrix(parent)) * world);
+            const glm::mat4 parentWorld = scene.ComputeWorldMatrix(scene.GetEntity(entity.Get<RelationshipComponent>().Parent));
+            const char* step = m_tool == ui::GizmoTool::Move ? "Move" : m_tool == ui::GizmoTool::Rotate ? "Rotate" : "Scale";
+
+            m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.SetFromMatrix(glm::inverse(parentWorld) * world); }, step);
         }
     }
 }

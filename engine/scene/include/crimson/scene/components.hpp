@@ -9,23 +9,42 @@
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/material.hpp"
 #include "crimson/assets/mesh.hpp"
-#include "crimson/scene/scene_asset.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/core/enum_names.hpp"
 #include "crimson/renderer/light.hpp"
-#include "crimson/scene/entity_id.hpp"
-#include "crimson/types/any_ptr.hpp"
+#include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/scene_asset.hpp"
+#include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {
-    // Every entity has a name, a transform and a relationship, they can't be removed
+    // Every entity has an id, a transform and a relationship, which can't be added or removed. The name and the inactive tag
+    // are optional, and the editor gives every entity it makes a name.
+
+    // Which entity it is, written only when the entity is made. It stays the same through saving and loading, and isn't a
+    // registered component, as it is identity and not something to author.
+    struct IdComponent
+    {
+        EntityID Id;
+    };
+
+    // The entity and everything under it are off while it has this. TransformComponent::ActiveInHierarchy is what follows
+    // from it.
+    struct InactiveComponent
+    {
+        bool operator==(const InactiveComponent&) const = default;
+    };
+
+    void Describe(ComponentBuilder<InactiveComponent>& inactive);
 
     struct NameComponent
     {
         std::string Name;
-        bool Active = true; // false also disables the children
-        EntityID Id; // stays the same through saving and loading
+
+        bool operator==(const NameComponent&) const = default;
     };
+
+    void Describe(ComponentBuilder<NameComponent>& name);
 
     struct TransformComponent
     {
@@ -44,6 +63,8 @@ namespace crimson
         // back to angles can give different values for the same rotation and make them jump.
         void SetFromMatrix(const glm::mat4& matrix);
     };
+
+    void Describe(ComponentBuilder<TransformComponent>& transform);
 
     struct RelationshipComponent
     {
@@ -65,6 +86,8 @@ namespace crimson
         bool operator==(const LightComponent&) const = default;
     };
 
+    void Describe(ComponentBuilder<LightComponent>& light);
+
     enum class CameraProjection { Perspective, Orthographic };
 
     template <>
@@ -85,6 +108,8 @@ namespace crimson
         bool operator==(const CameraComponent&) const = default;
     };
 
+    void Describe(ComponentBuilder<CameraComponent>& camera);
+
     // One component for what Unity splits into a mesh filter and a mesh renderer.
     struct MeshRendererComponent
     {
@@ -95,6 +120,8 @@ namespace crimson
         bool CastsShadows = true;
     };
 
+    void Describe(ComponentBuilder<MeshRendererComponent>& renderer);
+
     // Everything below this entity comes from a scene's file, and is created when this is loaded
     struct SceneInstanceComponent
     {
@@ -103,40 +130,4 @@ namespace crimson
 
     // This entity came from an instance's scene, so it can't be changed here and isn't saved here
     struct InstancedComponent {};
-
-    template <>
-    struct TypeDescription<TransformComponent>
-    {
-        static constexpr std::string_view kId = "transform";
-        static constexpr std::string_view kName = "Transform";
-
-        static void Describe(TypeBuilder<TransformComponent>& type);
-    };
-
-    template <>
-    struct TypeDescription<LightComponent>
-    {
-        static constexpr std::string_view kId = "light";
-        static constexpr std::string_view kName = "Light";
-
-        static void Describe(TypeBuilder<LightComponent>& type);
-    };
-
-    template <>
-    struct TypeDescription<CameraComponent>
-    {
-        static constexpr std::string_view kId = "camera";
-        static constexpr std::string_view kName = "Camera";
-
-        static void Describe(TypeBuilder<CameraComponent>& type);
-    };
-
-    template <>
-    struct TypeDescription<MeshRendererComponent>
-    {
-        static constexpr std::string_view kId = "meshRenderer";
-        static constexpr std::string_view kName = "Mesh Renderer";
-
-        static void Describe(TypeBuilder<MeshRendererComponent>& type);
-    };
 }

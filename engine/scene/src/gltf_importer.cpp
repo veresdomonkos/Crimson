@@ -167,9 +167,9 @@ namespace crimson
         // The id the model hands out for an output: what its row has, which is empty for none, or the sub-asset it is called
         // otherwise
         template <typename A>
-        TypedAssetID<A> OutputId(const SubAssetRemap<A>& remap, const AssetDatabase& database, AssetID source, const std::string& name)
+        TypedAssetID<A> OutputId(const std::map<std::string, TypedAssetID<A>>& remap, const AssetDatabase& database, AssetID source, const std::string& name)
         {
-            if (const auto found = remap.Assets.find(name); found != remap.Assets.end())
+            if (const auto found = remap.find(name); found != remap.end())
                 return found->second;
 
             return database.PlannedOutput<A>(source, name);
@@ -493,9 +493,9 @@ namespace crimson
             {
             }
 
-            Scene Build()
+            SceneAsset Build()
             {
-                Scene scene;
+                SceneAsset scene;
                 m_scene = &scene;
 
                 // The model's default scene, else its first, else all there is
@@ -544,12 +544,11 @@ namespace crimson
 
                     // The id is the same for the same path, whatever order the file lists its nodes in
                     const EntityID id{ AssetID::FromName(m_source, "node:" + path) };
-                    const Entity entity = m_scene->Entities().Create(name, id, parent);
+                    const Entity entity = m_scene->Entities.Create(name, id, parent);
 
                     glm::mat4 local;
                     cgltf_node_transform_local(node, glm::value_ptr(local));
-                    entity.GetComponent<TransformComponent>().SetFromMatrix(local);
-
+                    entity.Patch<TransformComponent>([&](TransformComponent& transform) { transform.SetFromMatrix(local); });
                     AddRenderer(*node, entity);
                     AddNodes(std::span<cgltf_node* const>(node->children, node->children_count), entity, path);
                 }
@@ -570,7 +569,7 @@ namespace crimson
                 for (const std::string& slot : m_meshes[mesh].Slots)
                     renderer.MaterialAssets.push_back(slot == kNoMaterialSlot ? MaterialID{} : OutputId(m_settings.Materials, m_database, m_source, slot));
 
-                entity.AddComponent<MeshRendererComponent>(std::move(renderer));
+                entity.Emplace<MeshRendererComponent>(std::move(renderer));
             }
 
             const GltfImporter& m_settings;
@@ -580,7 +579,7 @@ namespace crimson
             const std::vector<std::string>& m_meshNames;
             const std::vector<MeshInfo>& m_meshes;
             std::vector<bool> m_visited;
-            Scene* m_scene = nullptr;
+            SceneAsset* m_scene = nullptr;
         };
     }
 
@@ -720,7 +719,7 @@ namespace crimson
                 const std::string& output = slot.Color ? embedded.ColorName : embedded.DataName;
 
                 // A row is there whatever the image does
-                if (const auto row = Textures.Assets.find(output); row != Textures.Assets.end())
+                if (const auto row = Textures.find(output); row != Textures.end())
                     return row->second;
 
                 return embedded.Decoded ? OutputId(Textures, database, id, output) : TextureID{};
@@ -795,12 +794,13 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<GltfImporter>::Describe(TypeBuilder<GltfImporter>& type)
+    void Describe(ImporterBuilder<GltfImporter>& importer)
     {
-        type.Facet<ImporterBuilder<GltfImporter>>(std::vector<std::string>{ ".gltf", ".glb" })
-            .Produces<Scene>()
-            .SubAssets<Mesh>("meshes", "Meshes", &GltfImporter::Meshes)
-            .SubAssets<Material>("materials", "Materials", &GltfImporter::Materials)
-            .SubAssets<Texture>("textures", "Textures", &GltfImporter::Textures);
+        importer.Named("GltfImporter", "glTF Importer")
+            .Files({ ".gltf", ".glb" })
+            .Produces<SceneAsset>()
+            .SubAssets("meshes", &GltfImporter::Meshes)
+            .SubAssets("materials", &GltfImporter::Materials)
+            .SubAssets("textures", &GltfImporter::Textures);
     }
 }

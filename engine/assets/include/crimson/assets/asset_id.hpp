@@ -1,52 +1,28 @@
 #pragma once
-#include <array>
-#include <cstddef>
-#include <cstdint>
 #include <functional>
 #include <string>
-#include <string_view>
 #include <type_traits>
 
-#include "crimson/core/hash.hpp"
+#include "crimson/types/asset_id.hpp"
 
 namespace crimson
 {
-    // A 128-bit GUID, an RFC 9562 UUID. Bytes are in the order of the text, so byte 0 is its first two digits.
-    struct AssetID
-    {
-        std::array<std::uint8_t, 16> Bytes{};
+    template <typename T>
+    class AssetChangeReader;
 
-        explicit operator bool() const
-        {
-            for (const std::uint8_t b : Bytes)
-                if (b != 0)
-                    return true;
+    template <typename T>
+    class TypeBuilder;
 
-            return false;
-        }
+    template <typename T>
+    class TypedAssetID;
 
-        bool operator==(const AssetID&) const = default;
-
-        // A random one (version 4), from the system's entropy
-        static AssetID Generate();
-
-        // The version 5 UUID of a name in a namespace, the same every time, for ids that can't be stored anywhere
-        static AssetID FromName(const AssetID& nameSpace, std::string_view name);
-
-        // Lowercase xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-        [[nodiscard]] std::string ToString() const;
-
-        // Throws std::invalid_argument unless the text is exactly that, in either case
-        static AssetID FromString(std::string_view text);
-    };
-
-    // The namespace of ids named by an asset path, such as engine/meshes/SM_Cube.obj. It is part of the file format and
-    // never changes, as that would change the id of every engine resource. Engine resources and references written as
-    // only a path share it on purpose: the same path is the same asset.
-    inline constexpr AssetID kAssetPathNamespace{ { 0x15, 0xe9, 0x77, 0x74, 0x22, 0xc0, 0x47, 0xd0, 0x83, 0x83, 0x61, 0xa4, 0x5b, 0xeb, 0x95, 0xb2 } };
+    // In asset_fields.hpp, and declared here to be the friend that sets one
+    template <typename T>
+    void Describe(TypeBuilder<TypedAssetID<T>>& type);
 
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
-    // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type (As and TryAs). Forgetting the type is always fine.
+    // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type (As and TryAs), and so does what sets
+    // a field to an asset of any type (AssetIdAccess::Set). Forgetting the type is always fine.
     // Being of the right type doesn't make it importable: its file can still be broken.
     template <typename T>
     class TypedAssetID
@@ -66,21 +42,13 @@ namespace crimson
     private:
         friend class AssetDatabase;
         friend class AssetManager;
+        friend class AssetChangeReader<T>; // the ids it reads were logged for T, by a store or the manager
+        friend void Describe<T>(TypeBuilder<TypedAssetID>& type);
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;
     };
 }
-
-template<>
-struct std::hash<crimson::AssetID>
-{
-    size_t operator()(const crimson::AssetID& id) const noexcept
-    {
-        // Only for hash tables, not for identity
-        return static_cast<size_t>(crimson::Fnv1a(std::string_view(reinterpret_cast<const char*>(id.Bytes.data()), id.Bytes.size())));
-    }
-};
 
 template <typename T>
 struct std::hash<crimson::TypedAssetID<T>>

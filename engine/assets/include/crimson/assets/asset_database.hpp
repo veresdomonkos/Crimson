@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/asset_types.hpp"
 #include "crimson/core/embedded_resource.hpp"
 
@@ -31,6 +32,7 @@ namespace crimson
         std::vector<AssetID> Gone; // their files are gone, but they are still known until they are removed
         std::unordered_map<std::string, AssetID> Moved; // the old path of each asset whose file moved, to its id
         std::vector<AssetID> Added; // assets this scan gave a new id, as their file or its meta is new
+        bool Again = false; // a file has the id of one that is gone and is something else, so it is found once that is removed
     };
 
     class TypeRegistry;
@@ -73,8 +75,9 @@ namespace crimson
         // The files AddEngineResources was given, for what reads an engine file besides the records
         [[nodiscard]] std::span<const EmbeddedFile> EngineResources() const { return m_engineResources; }
 
-        // Looks at the folder: new files become assets, and files moved along with their meta keep their id. It removes
-        // nothing, as what uses an asset whose file is gone has to be read first. Remove forgets those.
+        // Looks at the folder: new files become assets, and files moved along with their meta keep their id, also when their
+        // new extension makes them another type, which takes one more scan (AssetScan::Again). It removes nothing, as what uses
+        // an asset whose file is gone has to be read first. Remove forgets those.
         AssetScan Scan();
 
         // Forgets the assets, which stay known as missing references, to work again if their files are back
@@ -106,19 +109,15 @@ namespace crimson
         [[nodiscard]] const MissingAsset* GetMissing(AssetID id) const; // null unless IsMissing
         bool RememberMissing(AssetID id, MissingAsset ref) const; // whether it is new, for a warning only the first time
 
-        // The id with its type, or nothing if it is empty, there is no such asset, or the asset is of another type. A missing
-        // one has the type it was read as, so a material can keep a texture that isn't there, and save it.
+        // The type of an asset, and of a missing one what it was read as, so a material can keep a texture that isn't there, and
+        // save it. Null for an empty id and one that nothing is known of.
+        [[nodiscard]] const TypeInfo* GetType(AssetID id) const;
+
+        // The id with its type, or nothing if GetType is another one or null
         template <typename T>
         [[nodiscard]] std::optional<TypedAssetID<T>> TryAs(AssetID id) const
         {
-            if (!id)
-                return std::nullopt;
-
-            if (const AssetInfo* info = GetInfo(id))
-                return info->Type == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
-
-            const MissingAsset* missing = GetMissing(id);
-            return missing && missing->Type == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
+            return GetType(id) == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
         }
 
         // The same for an id that is known to be of the type, which is empty for an empty or unknown id, as a reference to an
@@ -156,8 +155,9 @@ namespace crimson
 
         bool WriteFile(AssetID id, std::string_view contents);
 
-        // Stores the settings in the asset's meta file, and with them what its outputs hand out
-        bool SetSettings(AssetID id, nlohmann::json settings);
+        // Makes the settings what the asset's meta file holds, and with them what its outputs hand out. They are of the type of
+        // the asset's importer.
+        bool SetSettings(AssetID id, AnyValue settings);
 
         // What the source's import made besides its asset, by name, which its meta keeps. Each output is a sub-asset, part of
         // the source, known by an id that comes from the source's and its name, so it is the same for every import. The
@@ -196,15 +196,25 @@ namespace crimson
         {
             const TypeInfo* Type = nullptr;     // what a file of it is
             const TypeInfo* Importer = nullptr; // what reads it, null for a file that is the asset
-            nlohmann::json DefaultSettings;
         };
+
+        // What a new file of the type has as settings: its importer's defaults, and nothing for a file that is the asset
+        [[nodiscard]] AnyValue DefaultSettings(const FileType& fileType) const;
 
         // The type of the files with the extension (lowercase, with its dot), by what is registered now
         [[nodiscard]] const FileType* FileTypeOf(const std::string& extension) const;
 
         void ScanFolder(std::unordered_set<AssetID>& seen, std::vector<AssetID>& added);
         AssetID RegisterFile(const std::filesystem::path& file, std::unordered_set<AssetID>& seen); // the new id it gave, if any
+
+        // Writes the meta of an asset, with its settings as they are, or with the ones given for an asset whose settings
+        // are not read yet
         void WriteMeta(const AssetInfo& info) const;
+        void WriteMeta(const AssetInfo& info, const nlohmann::json& settings) const;
+
+        // Reads the settings that the scan took from the metas as their importer's type, which needs every asset to be known
+        // for the ids they hold. What they lack to stay the same is written into the meta.
+        void ReadSettings();
 
         // The records of the source's sub-assets, made again from its outputs, after the ones of the outputs it had before
         // are taken away
@@ -226,6 +236,11 @@ namespace crimson
         std::unordered_map<std::string, AssetID> m_renamedPaths; // an engine asset's old path to its id
         std::unordered_map<AssetID, AssetID> m_renamedIds; // the id made from an engine asset's old path to its id
         mutable std::unordered_map<AssetID, MissingAsset> m_missing;
+
+        // The settings of the assets the scan found, as written in their metas, until ReadSettings
+        std::vector<std::pair<AssetID, nlohmann::json>> m_unreadSettings;
+
+        bool m_scanAgain = false; // what AssetScan::Again says, while the scan goes on
 
         uint64_t m_version = 0;
     };

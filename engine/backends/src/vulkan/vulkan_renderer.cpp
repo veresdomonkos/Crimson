@@ -213,6 +213,8 @@ namespace crimson::vulkan
         const VulkanShader& shader = m_resourceManager.GetShader(material.Shader);
         const std::span<const MaterialPropertyEntry> entries = packet.GetPropertyEntries(draw.Properties);
 
+        WarnMistypedValues(entries, material.Shader, shader.Interface, m_propertyWarnings);
+
         // A failed growth of the block buffer leaves it too small, so the draw is skipped like one without a set
         if (shader.Interface.MaterialBlockSize > 0 && SetsValues(entries, shader.Interface) && frame.PropertyCursor + shader.Interface.MaterialBlockSize > frame.PropertyBlocks.Capacity)
         {
@@ -251,7 +253,7 @@ namespace crimson::vulkan
             {
                 auto* block = static_cast<std::byte*>(frame.PropertyBlocks.Buffer.Mapped()) + frame.PropertyCursor;
 
-                WriteMaterialBlock({ block, static_cast<std::size_t>(size) }, { static_cast<const std::byte*>(material.UniformBuffer.Mapped()), static_cast<std::size_t>(size) },
+                WriteMaterialBlock({ block, static_cast<std::size_t>(size) }, { material.Block.data(), static_cast<std::size_t>(size) },
                                    shader.Interface, entries, packet.GetPropertyBytes(draw.Properties));
 
                 m_propertyBuffer = vk::DescriptorBufferInfo{ frame.PropertyBlocks.Buffer.Get(), frame.PropertyCursor, size };
@@ -261,7 +263,7 @@ namespace crimson::vulkan
             }
             else
             {
-                m_propertyBuffer = vk::DescriptorBufferInfo{ material.UniformBuffer.Get(), 0, size };
+                m_propertyBuffer = vk::DescriptorBufferInfo{ material.Buffers[material.Current].Get(), 0, size };
             }
 
             vk::WriteDescriptorSet write{};
@@ -277,7 +279,7 @@ namespace crimson::vulkan
         {
             const TextureHandle texture = DrawTexture(id, material.Textures, entries);
 
-            m_propertyImages.push_back({ {}, *m_resourceManager.GetTexture(texture ? texture : m_resourceManager.GetDefaultTexture()).View, vk::ImageLayout::eShaderReadOnlyOptimal });
+            m_propertyImages.push_back({ {}, *m_resourceManager.GetTexture(texture ? texture : m_resourceManager.GetDefaultTexture(slot.Default)).View, vk::ImageLayout::eShaderReadOnlyOptimal });
 
             vk::WriteDescriptorSet write{};
             write.dstSet = set;
@@ -296,7 +298,7 @@ namespace crimson::vulkan
 
     void VulkanRenderer::SetShadowAtlas(TextureHandle shadowAtlas)
     {
-        VulkanTexture& tex = m_resourceManager.GetTexture(shadowAtlas);
+        VulkanTexture& tex = m_resourceManager.GetTexture(shadowAtlas ? shadowAtlas : m_resourceManager.GetDefaultTexture(ShaderTextureDefault::White));
 
         // Called between frames, so frames still in flight must finish before their sets change
         m_device.WaitIdle();
@@ -567,7 +569,7 @@ namespace crimson::vulkan
         VulkanIndexBuffer& indexBuffer = m_resourceManager.GetIndexBuffer(draw.IndexBuffer);
         VulkanMaterial& material = m_resourceManager.GetMaterial(draw.Material);
 
-        if (!*material.DescriptorSet) return;
+        if (material.Sets.empty()) return;
 
         if (!m_bound.PipelineEntry || m_bound.Shader != material.Shader || m_bound.Settings != material.Settings || m_bound.Variant != draw.Variant
             || m_bound.Target != target || m_bound.VertexBufferHandle != draw.VertexBuffer || m_bound.Kind != kind)
@@ -626,7 +628,7 @@ namespace crimson::vulkan
         }
 
         // A draw with properties has a set of its own, so the next draw binds its own again
-        vk::DescriptorSet materialSet = *material.DescriptorSet;
+        vk::DescriptorSet materialSet = *material.Sets[material.Current];
 
         if (draw.Properties)
         {
@@ -735,6 +737,10 @@ namespace crimson::vulkan
             (void)device.waitForFences(*frame.InFlightFence, VK_TRUE, UINT64_MAX);
         }
 
+        // The slot's last frame is done, and so are the ones before it
+        if (frame.Submitted)
+            m_resourceManager.ReleaseFinished(*frame.Submitted);
+
         // The slot's last frame is done, so nothing reads its buffers anymore, and nothing has bound its set yet,
         // so they can still grow
         m_gpuData.Build(packet.GetLighting(), packet.GetViews(), m_clock.Tick(std::chrono::steady_clock::now()));
@@ -780,6 +786,9 @@ namespace crimson::vulkan
         vk::CommandBufferBeginInfo begin{};
         begin.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
         frame.CommandBuffer.begin(begin);
+
+        // The texture updates made since the last frame. A frame dropped before this keeps them for the next one.
+        m_resourceManager.RecordPendingUploads(*frame.CommandBuffer);
         m_bound = {};
 
         TracyVkCollect(m_tracyContext, static_cast<VkCommandBuffer>(*frame.CommandBuffer));
@@ -816,6 +825,8 @@ namespace crimson::vulkan
             CRIMSON_PROFILE_SCOPE("Queue Submit");
             queue.submit(submit, *frame.InFlightFence);
         }
+
+        frame.Submitted = m_resourceManager.GetFrameNumber();
 
         const vk::SwapchainKHR swapchain = *surface.Swapchain;
 

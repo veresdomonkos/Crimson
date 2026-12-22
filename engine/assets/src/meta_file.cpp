@@ -37,16 +37,17 @@ namespace crimson::meta
         }
     }
 
-    std::optional<AssetInfo> Read(const std::filesystem::path& metaPath, const TypeInfo& type, const TypeRegistry& types)
+    std::optional<MetaFile> Read(const std::filesystem::path& metaPath, const TypeInfo& type, const TypeRegistry& types)
     {
-        std::ifstream file(metaPath);
-        if (!file) return std::nullopt;
+        std::ifstream stream(metaPath);
+        if (!stream) return std::nullopt;
 
         try
         {
-            nlohmann::json j = nlohmann::json::parse(file);
+            nlohmann::json j = nlohmann::json::parse(stream);
 
-            AssetInfo m;
+            MetaFile file;
+            AssetInfo& m = file.Info;
             m.Id = AssetID::FromString(j.at("guid").get<std::string>());
 
             // The importer decides what the file is, so a meta that says otherwise is only worth a warning
@@ -56,7 +57,7 @@ namespace crimson::meta
 
             m.Type = &type;
             m.ImporterVersion = j.value("importerVersion", 1u);
-            m.Settings = j.value("settings", nlohmann::json::object());
+            file.Settings = j.value("settings", nlohmann::json::object());
 
             // What the last import made, by name. Each one's id comes from the source's and its name, so none is written.
             ReadList(j, "outputs", metaPath, [&](const nlohmann::json& entry)
@@ -74,7 +75,7 @@ namespace crimson::meta
                 m.Outputs.push_back({ name, outputType });
             });
 
-            return m;
+            return file;
         }
         catch (const std::exception& e)
         {
@@ -83,13 +84,13 @@ namespace crimson::meta
         }
     }
 
-    bool Write(const std::filesystem::path& metaPath, const AssetInfo& m)
+    bool Write(const std::filesystem::path& metaPath, const AssetInfo& m, const nlohmann::json& settings)
     {
         nlohmann::json j;
         j["guid"] = m.Id.ToString();
         j["type"] = m.Type->Id;
         j["importerVersion"]= m.ImporterVersion;
-        j["settings"] = m.Settings;
+        j["settings"] = settings;
 
         // Only when there are some, so every other meta stays as it was
         if (!m.Outputs.empty())

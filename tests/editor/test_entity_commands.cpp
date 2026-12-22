@@ -7,7 +7,6 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/scene_asset.hpp>
-#include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/entity_commands.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
@@ -18,6 +17,7 @@
 using namespace crimson;
 using crimson::editor::ProjectSession;
 using crimson::editor::RecentProjects;
+using crimson::editor::SceneEditor;
 using crimson::tests::TempFolder;
 namespace entity_commands = crimson::editor::entity_commands;
 using RowZone = crimson::editor::ui::drag_drop::RowZone;
@@ -64,50 +64,37 @@ namespace
         {
             Recents.Add(Created);
 
-            Session.OpenScene(Session.GetAssets().Database().Find<Scene>("scenes/main.scene"));
+            Session.OpenScene(Session.GetAssets().Database().Find<SceneAsset>("scenes/main.scene"));
             Settle();
         }
 
-        Scene& World() { return Session.GetScene(); }
-        Entity Root(size_t index) { return World().GetEntity(World().GetRoots()[index]); }
-        Entity Child(Entity parent, size_t index) { return World().GetEntity(parent.GetComponent<RelationshipComponent>().Children.at(index)); }
-        static size_t ChildCount(Entity parent) { return parent.GetComponent<RelationshipComponent>().Children.size(); }
+        const Scene& World() { return Session.GetScene(); }
+        SceneEditor& Editor() { return Session.GetSceneEditor(); }
+        ConstEntity Root(size_t index) { return World().GetEntity(World().GetRoots()[index]); }
+        ConstEntity Child(ConstEntity parent, size_t index) { return World().GetEntity(parent.Get<RelationshipComponent>().Children.at(index)); }
+        static size_t ChildCount(ConstEntity parent) { return parent.Get<RelationshipComponent>().Children.size(); }
 
-        std::string NameAt(size_t index) { return Root(index).GetComponent<NameComponent>().Name; }
+        std::string NameAt(size_t index) { return Root(index).Get<NameComponent>().Name; }
 
         // Ends the step, as the editor does on the frame after something was done
         void Settle() { Session.Update(0.0f); }
 
         // A parent with two children, one of them with a child, as a step of its own
-        Entity AddFamily()
+        ConstEntity AddFamily()
         {
-            const Entity parent = World().CreateEntity("Parent");
-            parent.AddComponent<LightComponent>(LightComponent{ .Intensity = 4.0f });
-            const Entity first = World().CreateEntity("First", parent);
-            World().CreateEntity("Second", parent);
-            World().CreateEntity("Grandchild", first);
-
-            Session.GetSceneEdits().RecordCreated(parent);
-            Session.GetSceneEdits().RecordCreated(first);
-            Session.GetSceneEdits().RecordCreated(Child(parent, 1));
-            Session.GetSceneEdits().RecordCreated(Child(first, 0));
-            Session.MarkEdited();
+            const ConstEntity parent = Editor().Create("Parent", {});
+            Editor().Put(parent, AnyValue::Of(LightComponent{ .Intensity = 4.0f }));
+            const ConstEntity first = Editor().Create("First", parent);
+            Editor().Create("Second", parent);
+            Editor().Create("Grandchild", first);
             Settle();
             return parent;
         }
 
-        Entity AddInstance()
+        ConstEntity AddInstance()
         {
-            AssetManager& assets = Session.GetAssets();
-            const SceneID crate = assets.Database().Find<Scene>("scenes/crate.scene");
-            REQUIRE(crate);
-            assets.Load(crate);
-
-            const Entity instance = CreateSceneInstance(crate, World(), {}, assets.Types(), assets, Session.GetSceneAsset());
+            const ConstEntity instance = Editor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("scenes/crate.scene"), {});
             REQUIRE(instance);
-
-            Session.GetSceneEdits().RecordCreated(instance);
-            Session.MarkEdited();
             Settle();
             return instance;
         }
@@ -116,8 +103,8 @@ namespace
 
 TEST_CASE_METHOD(Fixture, "Duplicating a parent copies what is under it, and undo and redo take it all", "[entity commands]")
 {
-    const Entity parent = AddFamily();
-    const size_t entities = World().GetRegistry().view<NameComponent>().size();
+    const ConstEntity parent = AddFamily();
+    const size_t entities = World().View<IdComponent>().size();
     const size_t index = World().GetSiblingIndex(parent);
 
     Session.SelectEntity(parent);
@@ -125,41 +112,41 @@ TEST_CASE_METHOD(Fixture, "Duplicating a parent copies what is under it, and und
     entity_commands::Duplicate(Session);
     Settle();
 
-    CHECK(World().GetRegistry().view<NameComponent>().size() == entities + 4);
+    CHECK(World().View<IdComponent>().size() == entities + 4);
 
-    const Entity copy = Root(index + 1);
-    const EntityID copyId = copy.GetComponent<NameComponent>().Id;
-    CHECK(copy.GetComponent<NameComponent>().Name == "Parent");
-    CHECK(copyId != parent.GetComponent<NameComponent>().Id);
-    CHECK(copy.GetComponent<LightComponent>().Intensity == 4.0f);
+    const ConstEntity copy = Root(index + 1);
+    const EntityID copyId = copy.Get<IdComponent>().Id;
+    CHECK(copy.Get<NameComponent>().Name == "Parent");
+    CHECK(copyId != parent.Get<IdComponent>().Id);
+    CHECK(copy.Get<LightComponent>().Intensity == 4.0f);
     CHECK(Session.GetSelected() == copy);
     REQUIRE(ChildCount(copy) == 2);
     CHECK(ChildCount(Child(copy, 0)) == 1);
 
     REQUIRE(Session.GetHistory().CanUndo());
     Session.Undo();
-    CHECK(World().GetRegistry().view<NameComponent>().size() == entities);
+    CHECK(World().View<IdComponent>().size() == entities);
     CHECK(World().GetRoots().size() == index + 1);
 
     Session.Redo();
     REQUIRE(World().GetRoots().size() == index + 2);
 
-    const Entity redone = Root(index + 1);
-    CHECK(redone.GetComponent<NameComponent>().Id == copyId);
+    const ConstEntity redone = Root(index + 1);
+    CHECK(redone.Get<IdComponent>().Id == copyId);
     REQUIRE(ChildCount(redone) == 2);
-    CHECK(Child(redone, 1).GetComponent<NameComponent>().Name == "Second");
+    CHECK(Child(redone, 1).Get<NameComponent>().Name == "Second");
     CHECK(ChildCount(Child(redone, 0)) == 1);
 }
 
 TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the end, and keeps where things were", "[entity commands]")
 {
-    Root(0).GetComponent<TransformComponent>().Position = glm::vec3(4.0f, 5.0f, 6.0f);
+    Editor().Edit<TransformComponent>(Root(0), [&](TransformComponent& c) { c.Position = glm::vec3(4.0f, 5.0f, 6.0f); });
 
     Session.SelectEntity(Root(0));
     const std::string text = entity_commands::Copy(Session);
     REQUIRE_FALSE(text.empty());
 
-    const EntityID original = Root(0).GetComponent<NameComponent>().Id;
+    const EntityID original = Root(0).Get<IdComponent>().Id;
 
     SECTION("After the selection, under its parent")
     {
@@ -170,8 +157,8 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
         REQUIRE(World().GetRoots().size() == 4);
         CHECK(NameAt(2) == "Floor");
         CHECK(NameAt(3) == "Sun");
-        CHECK(Root(2).GetComponent<NameComponent>().Id != original);
-        CHECK(Root(2).GetComponent<TransformComponent>().Position == glm::vec3(4.0f, 5.0f, 6.0f));
+        CHECK(Root(2).Get<IdComponent>().Id != original);
+        CHECK(Root(2).Get<TransformComponent>().Position == glm::vec3(4.0f, 5.0f, 6.0f));
         CHECK(Session.GetSelected() == Root(2));
 
         Session.Undo();
@@ -181,16 +168,16 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
 
     SECTION("As the last child of the selection, where it stays in the world")
     {
-        Root(1).GetComponent<TransformComponent>().Position = glm::vec3(10.0f, 0.0f, 0.0f);
-        Root(1).GetComponent<TransformComponent>().Scale = glm::vec3(2.0f);
-        World().CreateEntity("Existing", Root(1));
+        Editor().Edit<TransformComponent>(Root(1), [&](TransformComponent& c) { c.Position = glm::vec3(10.0f, 0.0f, 0.0f); });
+        Editor().Edit<TransformComponent>(Root(1), [&](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
+        Editor().Create("Existing", Root(1));
 
         entity_commands::Paste(Session, text, Root(1), true);
         Settle();
 
         REQUIRE(ChildCount(Root(1)) == 2);
-        const Entity pasted = Child(Root(1), 1);
-        CHECK(pasted.GetComponent<NameComponent>().Name == "Floor");
+        const ConstEntity pasted = Child(Root(1), 1);
+        CHECK(pasted.Get<NameComponent>().Name == "Floor");
         CHECK(World().ComputeWorldMatrix(pasted)[3] == glm::vec4(4.0f, 5.0f, 6.0f, 1.0f));
         CHECK(World().GetRoots().size() == 3);
     }
@@ -201,7 +188,7 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
         REQUIRE(entity_commands::CanPaste(Session));
         REQUIRE_FALSE(entity_commands::CanPasteAsChild(Session));
 
-        entity_commands::Paste(Session, text, Entity{}, false);
+        entity_commands::Paste(Session, text, {}, false);
         Settle();
 
         REQUIRE(World().GetRoots().size() == 4);
@@ -210,20 +197,23 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
 
     SECTION("Text that isn't entities changes nothing")
     {
+        Settle();
+        const uint64_t position = Session.GetHistory().Position();
+
         entity_commands::Paste(Session, "just some text", Root(1), false);
         Settle();
 
         CHECK(World().GetRoots().size() == 3);
-        CHECK_FALSE(Session.GetHistory().CanUndo());
+        CHECK(Session.GetHistory().Position() == position);
     }
 }
 
 TEST_CASE_METHOD(Fixture, "What is inside an instance can't be copied, pasted onto or duplicated", "[entity commands]")
 {
-    const Entity instance = AddInstance();
+    const ConstEntity instance = AddInstance();
     REQUIRE(ChildCount(instance) == 1);
-    const Entity inside = Child(instance, 0);
-    REQUIRE(inside.HasComponent<InstancedComponent>());
+    const ConstEntity inside = Child(instance, 0);
+    REQUIRE(inside.Has<InstancedComponent>());
 
     SECTION("The instance root is an entity of the scene")
     {
@@ -238,10 +228,10 @@ TEST_CASE_METHOD(Fixture, "What is inside an instance can't be copied, pasted on
         Settle();
 
         REQUIRE(World().GetRoots().size() == 5);
-        const Entity copy = Session.GetSelected();
-        CHECK(copy.HasComponent<SceneInstanceComponent>());
+        const ConstEntity copy = Session.GetSelected();
+        CHECK(copy.Has<SceneInstanceComponent>());
         REQUIRE(ChildCount(copy) == 1);
-        CHECK(Child(copy, 0).HasComponent<InstancedComponent>());
+        CHECK(Child(copy, 0).Has<InstancedComponent>());
 
         // And can't be pasted into
         const std::string text = entity_commands::Copy(Session);
@@ -272,20 +262,17 @@ TEST_CASE_METHOD(Fixture, "What is inside an instance can't be copied, pasted on
 
 TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the target, as one step", "[entity commands]")
 {
-    const Entity floor = Root(0);
-    const Entity pyramid = Root(1);
-    const Entity sun = Root(2);
+    const ConstEntity floor = Root(0);
+    const ConstEntity pyramid = Root(1);
+    const ConstEntity sun = Root(2);
 
     SECTION("Before a row of another parent, which makes it that parent's child")
     {
-        World().CreateEntity("Inner", pyramid);
-        World().CreateEntity("Other", pyramid);
-        Session.GetSceneEdits().RecordCreated(Child(pyramid, 0));
-        Session.GetSceneEdits().RecordCreated(Child(pyramid, 1));
-        Session.MarkEdited();
+        Editor().Create("Inner", pyramid);
+        Editor().Create("Other", pyramid);
         Settle();
 
-        const Entity other = Child(pyramid, 1);
+        const ConstEntity other = Child(pyramid, 1);
 
         REQUIRE(entity_commands::Reorder(Session, sun, other, RowZone::Before, false));
         Settle();
@@ -317,8 +304,8 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
 
     SECTION("After an open row with children is first among them")
     {
-        World().CreateEntity("Inner", pyramid);
-        World().CreateEntity("Other", pyramid);
+        Editor().Create("Inner", pyramid);
+        Editor().Create("Other", pyramid);
 
         REQUIRE(entity_commands::Reorder(Session, floor, pyramid, RowZone::After, true));
         Settle();
@@ -329,7 +316,7 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
 
     SECTION("After a row that is closed is a sibling")
     {
-        World().CreateEntity("Inner", pyramid);
+        Editor().Create("Inner", pyramid);
 
         REQUIRE(entity_commands::Reorder(Session, floor, pyramid, RowZone::After, false));
         Settle();
@@ -341,8 +328,8 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
 
     SECTION("Into makes it the last child, where it is in the world")
     {
-        floor.GetComponent<TransformComponent>().Position = glm::vec3(2.0f, 0.0f, 0.0f);
-        pyramid.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 3.0f, 0.0f);
+        Editor().Edit<TransformComponent>(floor, [&](TransformComponent& c) { c.Position = glm::vec3(2.0f, 0.0f, 0.0f); });
+        Editor().Edit<TransformComponent>(pyramid, [&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 3.0f, 0.0f); });
 
         REQUIRE(entity_commands::Reorder(Session, floor, pyramid, RowZone::Into, true));
         Settle();
@@ -353,19 +340,19 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
 
     SECTION("Not onto itself or what is under it")
     {
-        const Entity inner = World().CreateEntity("Inner", floor);
+        const ConstEntity inner = Editor().Create("Inner", floor);
 
         CHECK_FALSE(entity_commands::Reorder(Session, floor, floor, RowZone::Into, false));
         CHECK_FALSE(entity_commands::Reorder(Session, floor, inner, RowZone::Into, false));
         CHECK_FALSE(entity_commands::Reorder(Session, floor, inner, RowZone::Before, false));
         CHECK(NameAt(0) == "Floor");
-        CHECK(inner.GetComponent<RelationshipComponent>().Parent == floor.GetRaw());
+        CHECK(inner.Get<RelationshipComponent>().Parent == floor.GetRaw());
     }
 
     SECTION("Not into an instance, nor from inside one, but beside an instance root")
     {
-        const Entity instance = AddInstance();
-        const Entity inside = Child(instance, 0);
+        const ConstEntity instance = AddInstance();
+        const ConstEntity inside = Child(instance, 0);
 
         CHECK_FALSE(entity_commands::Reorder(Session, floor, instance, RowZone::Into, false));
         CHECK_FALSE(entity_commands::Reorder(Session, inside, floor, RowZone::Before, false));
@@ -373,5 +360,50 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
 
         REQUIRE(entity_commands::Reorder(Session, instance, floor, RowZone::Before, false));
         CHECK(Root(0) == instance);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "An entity that is put under a parent is last there, and keeps its place if it is there already", "[entity commands]")
+{
+    const ConstEntity floor = Root(0);
+    const ConstEntity pyramid = Root(1);
+
+    SECTION("From another parent")
+    {
+        Editor().Create("Inner", pyramid);
+        entity_commands::Reparent(Session, floor, pyramid);
+        Settle();
+
+        REQUIRE(ChildCount(pyramid) == 2);
+        CHECK(Child(pyramid, 1) == floor);
+
+        entity_commands::Reparent(Session, floor, {});
+        Settle();
+        CHECK(Root(2) == floor);
+        CHECK(Session.GetHistory().UndoLabel() == "Reparent");
+    }
+
+    SECTION("Where it is already, at the top and under a parent")
+    {
+        entity_commands::Reparent(Session, floor, {});
+        CHECK(Root(0) == floor);
+
+        const ConstEntity inner = Editor().Create("Inner", pyramid);
+        Editor().Create("Other", pyramid);
+        Settle();
+
+        const uint64_t position = Session.GetHistory().Position();
+        REQUIRE(entity_commands::Reorder(Session, inner, pyramid, RowZone::Into, false));
+        Settle();
+
+        CHECK(Child(pyramid, 0) == inner);
+        CHECK(Session.GetHistory().Position() == position);
+    }
+
+    SECTION("What is inside an instance stays there")
+    {
+        const ConstEntity instance = AddInstance();
+        entity_commands::Reparent(Session, Child(instance, 0), {});
+        CHECK(ChildCount(instance) == 1);
     }
 }

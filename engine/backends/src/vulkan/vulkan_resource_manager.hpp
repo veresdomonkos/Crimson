@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <optional>
 #include <span>
@@ -7,6 +8,7 @@
 #include <vector>
 
 #include "vulkan_device.hpp"
+#include "crimson/renderer/draw_material.hpp"
 #include "crimson/renderer/resource_manager_base.hpp"
 #include "vulkan_pipeline_cache.hpp"
 #include "vulkan_resources.hpp"
@@ -44,11 +46,9 @@ namespace crimson::vulkan
         void DestroyShader(ShaderHandle handle) override;
         [[nodiscard]] const ShaderInterface& GetShaderInterface(ShaderHandle handle) const override { return m_shaders.Get(handle).Interface; }
 
-        MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings) override;
+        MaterialHandle CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values) override;
+        void UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values) override;
         void DestroyMaterial(MaterialHandle handle) override;
-        void SetMaterialSettings(MaterialHandle handle, const MaterialSettings& settings) override { m_materials.Get(handle).Settings = settings; }
-
-        void SetMaterialTexture(MaterialHandle handle, std::string_view name, TextureHandle texture) override;
 
         TextureHandle CreateTexture(const TextureInfo& info, const void* data) override;
         void UpdateTexture(TextureHandle texture, const TextureRegion& region, const void* data) override;
@@ -67,24 +67,30 @@ namespace crimson::vulkan
         [[nodiscard]] size_t GetDescriptorPoolCount() const { return m_descriptorPools.size(); }
         [[nodiscard]] vk::DescriptorSetLayout GetFrameSetLayout() const { return *m_frameSetLayout; }
 
-        // What a slot shows when no texture was set
-        [[nodiscard]] TextureHandle GetDefaultTexture() const { return m_defaultTexture; }
+        // What a slot shows when no texture was set, as its shader declares it
+        [[nodiscard]] TextureHandle GetDefaultTexture(ShaderTextureDefault texture) const { return m_defaultTextures[static_cast<size_t>(texture)]; }
 
         VulkanGraphicsPipeline& GetOrCreateGraphicsPipeline(const GraphicsPipelineInfo& info);
 
-        // Counts the frames the renderer submitted. An update writes the copy of a buffer that the frame with this number reads.
-        [[nodiscard]] uint64_t GetFrameNumber() const { return m_frameNumber; }
-        void FinishFrame() { ++m_frameNumber; }
-    protected:
-        void SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data) override;
+        // Frees what was retired for the frames up to and including the one submitted as `submitted`, once its fence has
+        // signaled. Fences on one queue signal in order, so every earlier frame is done too.
+        void ReleaseFinished(uint64_t submitted);
 
+        // Copies the texture updates made since the last frame into this one's command buffer. Updates are not copied when they
+        // are made, so a texture can change while frames that sample it are in flight, and each frame samples it as it was
+        // when that frame was submitted.
+        void RecordPendingUploads(vk::CommandBuffer commandBuffer);
     private:
         void AddDescriptorPool();
         void CreateSamplers();
         void CreateStandardSetLayouts();
-        void CreateDefaultTexture();
+        void CreateDefaultTextures();
 
         void DestroyResources();
+
+        // Retires the cached pipelines whose key matches, before the shader or target they were made for
+        template <typename Match>
+        void RetirePipelinesOf(Match&& match);
 
         VulkanGraphicsPipeline CreateGraphicsPipeline(const GraphicsPipelineInfo& info);
 
@@ -97,10 +103,17 @@ namespace crimson::vulkan
         [[nodiscard]] vk::raii::ShaderModule CreateShaderModule(std::span<const uint32_t> code) const;
         void WriteMaterialTexture(vk::DescriptorSet set, uint32_t binding, const VulkanTexture& texture) const;
 
+        // Writes the material's block and textures into one of its copies. That copy must not be bound by a frame in flight.
+        void WriteVersion(VulkanMaterial& material, uint32_t version, const VulkanShader& shader) const;
+
         VulkanBufferCopies CreateBufferWithData(vk::DeviceSize size, vk::BufferUsageFlags usage, BufferUsage bufferUsage, const void* data) const;
         void WriteBuffer(VulkanBufferCopies& buffer, vk::DeviceSize size, BufferUsage usage, std::span<const std::byte> data);
         void CopyBuffer(vk::Buffer src, vk::Buffer dst, vk::DeviceSize size) const;
-        void UploadTextureData(VulkanTexture& texture, const TextureRegion& region, const void* data) const;
+
+        // A host-mapped buffer holding the region's data. Empty when it couldn't be made.
+        [[nodiscard]] AllocatedBuffer CreateTextureStaging(const VulkanTexture& texture, const TextureRegion& region, const void* data) const;
+        void RecordTextureCopy(vk::CommandBuffer commandBuffer, VulkanTexture& texture, const TextureRegion& region, vk::Buffer staging) const;
+        void FlushPendingUploads();
 
     private:
         VulkanDevice& m_device;
@@ -110,9 +123,10 @@ namespace crimson::vulkan
         vk::raii::Sampler m_shadowCompareSampler{ nullptr };
         vk::raii::DescriptorSetLayout m_frameSetLayout{ nullptr };
         std::vector<vk::raii::DescriptorPool> m_descriptorPools; // a set goes back to its own pool when it is destroyed
-        TextureHandle m_defaultTexture; // what a material's textures show until they are set
+        std::array<TextureHandle, kShaderTextureDefaultCount> m_defaultTextures; // what a material's textures show until they are set
         VulkanSurface m_primarySurface;
         GraphicsPipelineCache<VulkanGraphicsPipeline> m_graphicsPipelines;
-        uint64_t m_frameNumber = 0;
+        std::vector<PendingTextureUpload> m_pendingUploads;
+        ShaderPropertyWarnings m_propertyWarnings; // of CreateMaterial and UpdateMaterial, apart from the renderer's
     };
 }

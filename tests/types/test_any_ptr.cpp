@@ -7,7 +7,9 @@
 #include <crimson/types/type_builder.hpp>
 #include <crimson/types/type_registry.hpp>
 
-#include "support/log_counter.hpp"
+#include "support/script_types.hpp"
+
+using namespace crimson;
 
 namespace
 {
@@ -16,37 +18,18 @@ namespace
         int Facets = 4;
     };
 
+    void Describe(TypeBuilder<Gem>& gem) { gem.Named("test.gem", "Gem"); }
+
     struct Pearl
     {
         float Luster = 1.0f;
     };
 
+    void Describe(TypeBuilder<Pearl>& pearl) { pearl.Named("test.pearl", "Pearl"); }
+
     // Not described, so it has no TypeInfo and no pointer of this kind can be made of it
     struct Rock {};
-}
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Gem>
-    {
-        static constexpr std::string_view kId = "test.gem";
-        static constexpr std::string_view kName = "Gem";
-    };
-
-    template <>
-    struct TypeDescription<Pearl>
-    {
-        static constexpr std::string_view kId = "test.pearl";
-        static constexpr std::string_view kName = "Pearl";
-    };
-}
-
-using namespace crimson;
-using crimson::tests::LogCounter;
-
-namespace
-{
     template <typename T>
     concept HasTypeInfo = requires { TypeOf<T>(); };
 
@@ -134,26 +117,11 @@ TEST_CASE("A mutable pointer is a const one too, with the same object", "[any pt
 TEST_CASE("A pointer to a runtime type is never taken as a C++ type", "[any ptr]")
 {
     TypeRegistry types;
-    TypeInfo* script = types.RegisterRuntimeType("test.script", "Script");
+    const TypeInfo* script = crimson::tests::RegisterScriptStruct(types, "test.script", "Script", {});
     REQUIRE(script);
 
-    // Made only by what registers the type, from what holds its values
-    Gem values;
-    const ConstAnyPtr pointer = detail::ErasedAccess::Make(*script, &values);
+    const AnyValue value = AnyValue::New(*script);
 
-    CHECK(pointer.Type() == script);
-    CHECK_FALSE(pointer.TryAs<Gem>());
-    CHECK(detail::ErasedAccess::Data(pointer, *script) == &values);
-}
-
-TEST_CASE("Data gives nothing and logs for a type that isn't the expected one", "[any ptr]")
-{
-    const LogCounter errors(LogLevel::Error, "Gem");
-
-    Pearl pearl;
-    CHECK_FALSE(detail::ErasedAccess::Data(ConstAnyPtr(&pearl), TypeOf<Gem>()));
-    CHECK(errors.Count() == 1);
-
-    CHECK_FALSE(detail::ErasedAccess::Data(ConstAnyPtr(), TypeOf<Gem>()));
-    CHECK(errors.Count() == 2);
+    CHECK(value.View().Type() == script);
+    CHECK_FALSE(value.View().TryAs<Gem>());
 }

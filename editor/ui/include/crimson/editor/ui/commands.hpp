@@ -37,6 +37,10 @@ namespace crimson::editor::ui
         // Null for always. A command that isn't enabled is grayed out in the menu, and its shortcut does nothing.
         std::function<bool()> Enabled;
 
+        // The text of the menu item, asked each time the menu is drawn, like "Undo Rename". Null for the last part of
+        // MenuPath. MenuPath still says where the item is.
+        std::function<std::string()> Text;
+
         std::function<void()> Run;
     };
 }

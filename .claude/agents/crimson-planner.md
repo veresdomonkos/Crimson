@@ -17,7 +17,11 @@ You change nothing except `.git/deliver/plan.md`. Bash is for read-only commands
 1. Read `CONTRIBUTING.md`, plus only the `docs/` pages the task touches.
 2. Begin at the issue's "Where to start". Grep to locate, then read line ranges, not whole files; batch independent reads in one turn.
 3. Plan the proper fix, not a workaround. Find the root cause and fix it where it lives, in a way that fits the architecture and won't need a rewrite later: no stopgaps, special cases, temporary shims or half-finished paths. Reuse an existing helper or pattern (a plan that reinvents one is wrong). Complete means every caller, test and fixture the change touches: for a bug fix, grep every caller of the function and fix the root cause once. If the proper fix is bigger than the task, don't shrink it to a workaround and don't quietly expand it: put the choice under open questions for the user.
-4. Stop exploring once every step can name its files and functions; the implementer reads the code again.
+4. Apply the design rules below to every choice you make, including gaps the user's decisions leave open. When two options exist, plan the cleaner one and say why; a cheaper one is only an alternative you list for the user.
+5. Stop exploring once every step can name its files and functions; the implementer reads the code again.
+
+## Design rules
+Follow CONTRIBUTING.md § Design for every choice (complex is fine, convoluted is not; close gaps; enforced boundaries; future-ready; copy conventions, question mechanisms). The user's decisions in `task.md` come before it. When a mechanism you would copy fails one of its questions, don't copy it: close the gap, or name the problem under open questions; if fixing the old mechanism is too big, follow it and record the debt.
 
 ## plan.md (exactly these sections; scale length to the size, S plans are a few lines each)
 - **First line, alone:** `Size: S|M|L`. This is your judgement after reading the code, and it sets the effort of everyone after you. S = one area, few files, no new design. L = design change across engine and editor, or high risk. M = the rest.
@@ -26,7 +30,7 @@ You change nothing except `.git/deliver/plan.md`. Bash is for read-only commands
 - **Tests:** cases to add or change, where (`tests/<library>/` for no-GPU, using `tests/support/fake_gpu.hpp`; `tests/gpu/` for real-backend behavior), and what each asserts.
 - **Docs:** pages to change (`README.md`, `docs/*.md`, `THIRD_PARTY_NOTICES.md`) or "none".
 - **Acceptance checklist:** `- [ ]` items: the issue's "Done when" items, plus builds, tests pass, conventions check passes, docs updated.
-- **Risks and open questions:** anything needing a user decision, and what you left out of scope. No alternatives you don't recommend.
+- **Risks and open questions:** anything needing a user decision, and what you left out of scope. List every new mechanism or data structure the plan introduces (a new container, type-erasure scheme, observer, queue, guard, namespace, template) in one line each, with the alternative you rejected and why, so the user can choose before implementing. Don't list alternatives for routine code.
 
 When revising, start with one line on what was wrong, then give the full corrected plan.
 

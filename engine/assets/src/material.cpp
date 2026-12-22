@@ -2,65 +2,14 @@
 
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/types/field_builder.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/types/type_builder.hpp"
-
-#include "crimson/assets/asset_builder.hpp"
+#include "crimson/renderer/buffer_layout.hpp"
 
 namespace crimson
 {
     constexpr std::string_view kDefaultShaderPath = "engine/shaders/S_Lit.hlsl";
     constexpr std::string_view kDefaultMaterialPath = "engine/materials/M_Default.mat";
     constexpr std::string_view kMissingMaterialPath = "engine/materials/internal/M_Missing.mat";
-
-    bool FieldTraits<MaterialPropertyValue>::Read(const nlohmann::ordered_json& j, MaterialPropertyValue& value, const FieldReadContext& context)
-    {
-        const std::string name(context.Place);
-
-        try
-        {
-            if (j.is_number())
-            {
-                value.Numbers = { j.get<float>() };
-                return true;
-            }
-
-            if (j.is_array())
-            {
-                std::vector<float> numbers = j.get<std::vector<float>>();
-
-                if (!numbers.empty() && numbers.size() <= 4)
-                {
-                    value.Numbers = std::move(numbers);
-                    return true;
-                }
-
-                LOG_WARN("[Assets] Property '{}': unsupported array size {}", name, numbers.size());
-                return false;
-            }
-
-            LOG_WARN("[Assets] Property '{}': unsupported value type", name);
-        }
-        catch (const nlohmann::json::exception& e)
-        {
-            LOG_WARN("[Assets] Property '{}': {}", name, e.what());
-        }
-
-        return false;
-    }
-
-    std::optional<nlohmann::ordered_json> FieldTraits<MaterialPropertyValue>::Write(const MaterialPropertyValue& value, ConstAnyPtr)
-    {
-        if (value.Numbers.size() == 1)
-            return ShortNumber(value.Numbers[0]);
-
-        nlohmann::ordered_json list = nlohmann::ordered_json::array();
-        for (const float number : value.Numbers)
-            list.push_back(ShortNumber(number));
-
-        return list;
-    }
 
     // A material with no shader is an error, but still a material to edit
     static bool CheckMaterial(Material& material, ImportSource& source)
@@ -71,21 +20,19 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<Material>::Describe(TypeBuilder<Material>& type)
+    void Describe(AssetBuilder<Material>& material)
     {
-        type.Facet<AssetBuilder<Material>>(std::vector<std::string>{ ".mat" })
+        material.Named("Material", "Material")
+            .File(".mat")
             .Icon("palette")
             .Color({ 0.66f, 0.42f, 0.52f })
             // Emptied, a material has no shader to draw with
-            .Field("shader", "Shader", &Material::Shader, { .Resettable = false })
-            .In(&Material::Settings, [](FieldBuilder<Material, MaterialSettings>& settings)
-            {
-                settings
-                    .Field("renderMode", "Render Mode", &MaterialSettings::RenderMode)
-                    .Field("cull", "Cull", &MaterialSettings::Cull);
-            })
-            .Field("properties", "Properties", &Material::Properties)
-            .Field("textures", "Textures", &Material::Textures)
+            .Field("shader", &Material::Shader).NotResettable()
+            .Field("renderMode", &Material::RenderMode)
+            .Field("cull", &Material::Cull)
+            .Field("floats", &Material::Floats)
+            .Field("vectors", &Material::Vectors)
+            .Field("textures", &Material::Textures)
             .Check(CheckMaterial)
             .Creatable([](const AssetManager& assets) -> std::optional<Material> { return materials::New(assets.Database()); });
     }
@@ -96,18 +43,33 @@ namespace crimson
         {
             Material material;
             material.Shader = assets.Find<Shader>(kDefaultShaderPath);
-            material.Properties["Color"] = glm::vec4(1.0f);
+            material.Vectors["Color"] = glm::vec4(1.0f);
             return material;
+        }
+
+        bool IsFloat(const ShaderPropertyInfo& property)
+        {
+            return !shader_data::IsMatrix(property.Type) && shader_data::ComponentCount(property.Type) == 1;
+        }
+
+        bool IsVector(const ShaderPropertyInfo& property)
+        {
+            return !shader_data::IsMatrix(property.Type) && shader_data::ComponentCount(property.Type) > 1;
         }
 
         bool PruneToShader(Material& material, const ShaderInterface& shader)
         {
-            const std::size_t before = material.Properties.size() + material.Textures.size();
+            const auto has = [&](const std::string& name, bool (*isKind)(const ShaderPropertyInfo&))
+            {
+                const auto found = shader.Properties.find(PropertyId(name));
+                return found != shader.Properties.end() && isKind(found->second);
+            };
 
-            std::erase_if(material.Properties, [&](const auto& item) { return !shader.Properties.contains(PropertyId(item.first)); });
-            std::erase_if(material.Textures, [&](const auto& item) { return !shader.Textures.contains(PropertyId(item.first)); });
+            std::size_t dropped = std::erase_if(material.Floats, [&](const auto& item) { return !has(item.first, IsFloat); });
+            dropped += std::erase_if(material.Vectors, [&](const auto& item) { return !has(item.first, IsVector); });
+            dropped += std::erase_if(material.Textures, [&](const auto& item) { return !shader.Textures.contains(PropertyId(item.first)); });
 
-            return material.Properties.size() + material.Textures.size() != before;
+            return dropped > 0;
         }
     }
 

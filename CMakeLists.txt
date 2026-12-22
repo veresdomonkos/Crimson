@@ -4,6 +4,7 @@ project(Crimson LANGUAGES CXX C)
 option(CRIMSON_USE_CCACHE "Use ccache when it is installed" ON)
 option(CRIMSON_USE_LLD "Link with lld when it is installed" ON)
 option(CRIMSON_ENABLE_PROFILER "Enable Tracy profiling instrumentation" ON)
+option(CRIMSON_BUILD_EDITOR "Build the editor, and the tests, which need it" ON)
 option(CRIMSON_BUILD_TESTS "Build the tests" ON)
 
 # Turns on the git hooks that check the conventions in CONTRIBUTING.md, unless the checkout already has other hooks set
@@ -162,14 +163,24 @@ endif()
 # Our own code is standard C++23, without GNU extensions
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# A switch over an enum that leaves a value out fails the build, unless it has a default
+if (MSVC)
+    add_compile_options(/we4062)
+else()
+    add_compile_options(-Werror=switch)
+endif()
+
 include(cmake/EmbedResources.cmake)
 include(cmake/LinkStatically.cmake)
 include(cmake/PrecompileHeaders.cmake)
 
 add_subdirectory(engine)
-add_subdirectory(editor)
 
-if (CRIMSON_BUILD_TESTS)
+if (CRIMSON_BUILD_EDITOR)
+    add_subdirectory(editor)
+endif()
+
+if (CRIMSON_BUILD_EDITOR AND CRIMSON_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()

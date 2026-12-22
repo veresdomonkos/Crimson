@@ -7,7 +7,8 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 
-#include "crimson/assets/asset_id.hpp"
+#include "crimson/types/any_value.hpp"
+#include "crimson/types/asset_id.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson
@@ -29,7 +30,10 @@ namespace crimson
         std::string Path; // relative to the asset folder, with forward slashes. "<source path>#<name>" for a sub-asset.
         bool ReadOnly = false; // one of the engine's own, built into the executable
         uint32_t ImporterVersion = 1;
-        nlohmann::json Settings = nlohmann::json::object();
+
+        // On a source that is imported: what it is imported with, as its importer's type, which is what its meta holds. Empty
+        // for an asset that is its own file, and for one whose meta can't be read as the importer's type.
+        AnyValue Settings;
 
         // On a source that is imported: every output its last import made besides the asset, replaced or not, in the order
         // it made them
@@ -41,19 +45,6 @@ namespace crimson
 
         [[nodiscard]] bool IsSubAsset() const { return static_cast<bool>(Source); }
     };
-
-    // Whether the asset can be changed: not one of the engine's own, and not a part of an import, which is made again from its source
-    [[nodiscard]] inline bool CanEdit(const AssetInfo& info)
-    {
-        return !info.ReadOnly && !info.Source;
-    }
-
-    // A project file that is the asset itself, which is what can be opened, changed in place and saved whole: not one of the engine's,
-    // and not made by an import
-    [[nodiscard]] inline bool IsOwnAsset(const AssetInfo& info)
-    {
-        return !info.ReadOnly && !info.Importer && !info.Source;
-    }
 
     // One of the engine's assets that only the renderer can use, like the tone mapping shader or the scene a new one is copied from, which pickers leave out
     [[nodiscard]] inline bool IsInternal(const AssetInfo& info)

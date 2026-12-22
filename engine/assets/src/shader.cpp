@@ -82,16 +82,17 @@ float4 PSMain(VertexOutput input) : SV_Target
         const std::string_view kNewSource = kNewShaderText;
     }
 
-    void TypeDescription<Shader>::Describe(TypeBuilder<Shader>& type)
+    void Describe(AssetBuilder<Shader>& shader)
     {
-        type.Facet<AssetBuilder<Shader>>()
+        shader.Named("Shader", "Shader")
             .Icon("file-code")
             .Color({ 0.52f, 0.46f, 0.70f });
     }
 
-    void TypeDescription<ShaderImporter>::Describe(TypeBuilder<ShaderImporter>& type)
+    void Describe(ImporterBuilder<ShaderImporter>& importer)
     {
-        type.Facet<ImporterBuilder<ShaderImporter>>(std::vector<std::string>{ ".hlsl" })
+        importer.Named("ShaderImporter", "Shader Importer")
+            .Files({ ".hlsl" })
             .Produces<Shader>()
             // Bump the version when the serialized binary changes, and with the pins of glslang and SPIRV-Tools, as their
             // reported versions can stay the same between two commits

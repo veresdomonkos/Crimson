@@ -51,7 +51,7 @@ namespace crimson::opengl
 
     void OpenGLRenderer::SetShadowAtlas(TextureHandle shadowAtlas)
     {
-        m_shadowAtlas = m_resourceManager.GetTexture(shadowAtlas).GLHandle;
+        m_shadowAtlas = shadowAtlas ? m_resourceManager.GetTexture(shadowAtlas).GLHandle : m_resourceManager.GetDefaultTexture(ShaderTextureDefault::White);
     }
 
     // Replaces the buffer's storage, so a frame the GPU is still reading isn't waited on.
@@ -79,6 +79,9 @@ namespace crimson::opengl
             return false;
 
         const FramePacket& packet = frame.GetPacket();
+
+        // What was destroyed since the last frame; GL orders the frees after the commands already issued
+        m_resourceManager.ReleaseRetired();
 
         // Resource creation may have touched GL state since the last frame
         ResetBoundState();
@@ -131,6 +134,7 @@ namespace crimson::opengl
         TracyGpuCollect;
 
         m_lastStats = m_stats;
+        m_resourceManager.FinishFrame();
         return true;
     }
 
@@ -238,7 +242,7 @@ namespace crimson::opengl
 
         if (material.GLBufferHandle != 0 && material.IsDirty)
         {
-            glNamedBufferSubData(material.GLBufferHandle, 0, static_cast<GLsizeiptr>(material.UniformDataSize), material.UniformData.get());
+            glNamedBufferSubData(material.GLBufferHandle, 0, static_cast<GLsizeiptr>(material.Block.size()), material.Block.data());
             material.IsDirty = false;
         }
 
@@ -259,15 +263,17 @@ namespace crimson::opengl
             const OpenGLShader& shader = m_resourceManager.GetShader(material.Shader);
             const std::span<const MaterialPropertyEntry> entries = info.Properties ? packet.GetPropertyEntries(info.Properties) : std::span<const MaterialPropertyEntry>{};
 
+            WarnMistypedValues(entries, material.Shader, shader.Interface, m_propertyWarnings);
+
             if (material.GLBufferHandle != 0)
             {
                 if (SetsValues(entries, shader.Interface))
                 {
-                    const std::size_t size = material.UniformDataSize;
+                    const std::size_t size = material.Block.size();
                     const auto alignment = static_cast<std::size_t>(m_uniformOffsetAlignment);
 
                     m_blockScratch.resize(size);
-                    WriteMaterialBlock(m_blockScratch, { material.UniformData.get(), size }, shader.Interface, entries, packet.GetPropertyBytes(info.Properties));
+                    WriteMaterialBlock(m_blockScratch, { material.Block.data(), size }, shader.Interface, entries, packet.GetPropertyBytes(info.Properties));
 
                     glNamedBufferSubData(m_propertyBlocks, m_propertyCursor, static_cast<GLsizeiptr>(size), m_blockScratch.data());
                     m_state.BindUniformBufferRange(kMaterialBlockSlot, m_propertyBlocks, m_propertyCursor, static_cast<GLsizeiptr>(size));
@@ -286,7 +292,10 @@ namespace crimson::opengl
                 if (!unit.IsShadowAtlas)
                 {
                     const TextureHandle drawTexture = DrawTexture(unit.Texture, material.Textures, entries);
-                    texture = drawTexture ? m_resourceManager.GetTexture(drawTexture).GLHandle : m_resourceManager.GetDefaultTexture();
+                    const auto slot = shader.Interface.Textures.find(unit.Texture);
+                    const ShaderTextureDefault fallback = slot != shader.Interface.Textures.end() ? slot->second.Default : ShaderTextureDefault::White;
+
+                    texture = drawTexture ? m_resourceManager.GetTexture(drawTexture).GLHandle : m_resourceManager.GetDefaultTexture(fallback);
                 }
 
                 m_state.BindTexture(unit.Unit, texture);

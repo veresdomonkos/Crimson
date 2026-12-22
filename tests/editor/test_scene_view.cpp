@@ -26,8 +26,8 @@ namespace
         Entity MakeEye()
         {
             const Entity entity = World.CreateEntity("Eye");
-            entity.AddComponent<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 40.0f });
-            entity.GetComponent<TransformComponent>().Position = glm::vec3(2.0f, 1.0f, -4.0f);
+            entity.Emplace<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 40.0f });
+            entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(2.0f, 1.0f, -4.0f); });
             return entity;
         }
     };
@@ -46,10 +46,10 @@ TEST_CASE_METHOD(Fixture, "Looking through a camera shows its view and leaves th
     View.LookThrough(Eye);
     CHECK(View.IsLookingThrough());
     CHECK(View.GetLookThrough() == Eye);
-    CHECK(SameView(View.GetView(World), ComputeCameraView(Eye.GetComponent<CameraComponent>(), World.ComputeWorldMatrix(Eye), kAspect)));
+    CHECK(SameView(View.GetView(World), ComputeCameraView(Eye.Get<CameraComponent>(), World.ComputeWorldMatrix(Eye), kAspect)));
 
     // Moving the camera moves the view at once
-    Eye.GetComponent<TransformComponent>().Position = glm::vec3(0.0f, 9.0f, 0.0f);
+    Eye.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 9.0f, 0.0f); });
     CHECK(View.GetView(World).Position == glm::vec3(0.0f, 9.0f, 0.0f));
 
     View.StopLookingThrough();
@@ -88,7 +88,7 @@ TEST_CASE_METHOD(Fixture, "Looking through stops when the camera goes", "[scene 
 
         // A new entity taking the slot isn't the camera that was looked through
         const Entity other = World.CreateEntity("Other");
-        other.AddComponent<CameraComponent>();
+        other.Emplace<CameraComponent>();
         View.Update(World);
         CHECK_FALSE(View.IsLookingThrough());
         CHECK(SameView(View.GetView(World), Camera.GetCameraView()));
@@ -96,7 +96,7 @@ TEST_CASE_METHOD(Fixture, "Looking through stops when the camera goes", "[scene 
 
     SECTION("It loses its camera")
     {
-        Eye.RemoveComponent<CameraComponent>();
+        Eye.Remove<CameraComponent>();
 
         CHECK(SameView(View.GetView(World), Camera.GetCameraView()));
         View.Update(World);

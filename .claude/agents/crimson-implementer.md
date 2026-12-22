@@ -24,7 +24,7 @@ You implement changes in Crimson, a C++23 game engine and editor. You start with
 ## Build and test
 Build commands are in `docs/development.md`; use the build folder and PATH setup from your instructions if they give one, else `build`. Don't reconfigure or delete the build folder, and make no other build folders (delete any you must make). Pipe output through `tail -30`; read more only on failure.
 
-While working, build only the target you need and run only the tests you touched. Once at the end:
+While working, and for each commit when you commit as you go, build only the target you need and run only the tests that cover the change. Edit widely included headers in one go, as each change to one rebuilds most of the project. When the engine without the editor has to be checked, build it once at the end, in `cmake-build-game`, and keep that folder. Never build in Docker or another container: Linux and sanitizer builds are CI's. Once at the end:
 
 ```bash
 cmake --build <dir> --target crimson_editor crimson_tests crimson_gpu_tests 2>&1 | tail -30

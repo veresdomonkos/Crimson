@@ -16,8 +16,10 @@
 #include <crimson/renderer/frame_validation.hpp>
 
 #include "crimson/renderer/draw_material.hpp"
+#include "support/log_counter.hpp"
 
 using namespace crimson;
+using crimson::tests::LogCounter;
 
 namespace
 {
@@ -729,8 +731,8 @@ namespace
     {
         ShaderInterface shader;
         shader.MaterialBlockSize = 16;
-        shader.Properties.emplace(PropertyId("Color"), ShaderPropertyInfo{ .Offset = 0, .Size = 12, .Name = "Color" });
-        shader.Properties.emplace(PropertyId("Amount"), ShaderPropertyInfo{ .Offset = 12, .Size = 4, .Name = "Amount" });
+        shader.Properties.emplace(PropertyId("Color"), ShaderPropertyInfo{ .Offset = 0, .Size = 12, .Type = ShaderDataType::Float3, .Name = "Color" });
+        shader.Properties.emplace(PropertyId("Amount"), ShaderPropertyInfo{ .Offset = 12, .Size = 4, .Type = ShaderDataType::Float, .Name = "Amount" });
         shader.Textures.emplace(PropertyId("Albedo"), ShaderMaterialTexture{ .Binding = 1, .Name = "Albedo" });
         shader.Textures.emplace(PropertyId("Normal"), ShaderMaterialTexture{ .Binding = 2, .Name = "Normal" });
         return shader;
@@ -772,7 +774,7 @@ TEST_CASE("A draw's material block and textures follow its properties", "[frame]
         CHECK_FALSE(SetsValues(MaterialProperties().Set("Color", glm::vec4(0.0f)).Entries(), shader));
 
         ShaderInterface noBlock;
-        noBlock.Properties.emplace(PropertyId("Amount"), ShaderPropertyInfo{ .Offset = 0, .Size = 4, .Name = "Amount" });
+        noBlock.Properties.emplace(PropertyId("Amount"), ShaderPropertyInfo{ .Offset = 0, .Size = 4, .Type = ShaderDataType::Float, .Name = "Amount" });
         CHECK_FALSE(SetsValues(MaterialProperties().Set("Amount", 1.0f).Entries(), noBlock));
     }
 
@@ -814,5 +816,217 @@ TEST_CASE("A draw's material block and textures follow its properties", "[frame]
         CHECK(budget.Draws == 3);
         CHECK(budget.Textures == 6);
         CHECK(budget.BlockBytes == 128);
+    }
+}
+
+namespace
+{
+    // A block of 16 floats worth of bytes with a vector, an int, and matrices padded as a GPU block pads them
+    ShaderInterface MakeTypedShader()
+    {
+        ShaderInterface shader;
+        shader.MaterialBlockSize = 160;
+        shader.Properties.emplace(PropertyId("Color"), ShaderPropertyInfo{ .Offset = 0, .Size = 16, .Type = ShaderDataType::Float4, .Name = "Color" });
+        shader.Properties.emplace(PropertyId("Count"), ShaderPropertyInfo{ .Offset = 16, .Size = 4, .Type = ShaderDataType::Int, .Name = "Count" });
+
+        // HLSL float3x4: three rows of four, stored by columns of 16 bytes (a column has three rows)
+        shader.Properties.emplace(PropertyId("Columns"), ShaderPropertyInfo{
+            .Offset = 32, .Size = 64, .Type = ShaderDataType::Float3x4, .MatrixStride = 16, .RowMajor = false, .Name = "Columns" });
+
+        // The same, stored by rows of 16 bytes, which a row of four fills
+        shader.Properties.emplace(PropertyId("Rows"), ShaderPropertyInfo{
+            .Offset = 96, .Size = 48, .Type = ShaderDataType::Float3x4, .MatrixStride = 16, .RowMajor = true, .Name = "Rows" });
+        return shader;
+    }
+
+    float FloatAt(const std::vector<std::byte>& block, std::size_t offset)
+    {
+        float value = 0.0f;
+        std::memcpy(&value, block.data() + offset, sizeof(float));
+        return value;
+    }
+}
+
+TEST_CASE("A value of another type than its property is skipped, even when it fits", "[frame]")
+{
+    const ShaderInterface shader = MakeTypedShader();
+
+    CHECK(SetsValues(MaterialProperties().Set("Color", glm::vec4(0.0f)).Entries(), shader));
+    CHECK_FALSE(SetsValues(MaterialProperties().Set("Color", glm::vec2(0.0f)).Entries(), shader));
+    CHECK_FALSE(SetsValues(MaterialProperties().Set("Color", glm::ivec4(0)).Entries(), shader));
+    CHECK_FALSE(SetsValues(MaterialProperties().Set("Count", 1.0f).Entries(), shader));
+    CHECK(SetsValues(MaterialProperties().Set("Count", int32_t(1)).Entries(), shader));
+    CHECK_FALSE(SetsValues(MaterialProperties().Set("Count", uint32_t(1)).Entries(), shader));
+
+    // A glm matrix names its columns first, so a mat4x3 is HLSL's float3x4
+    CHECK(SetsValues(MaterialProperties().Set("Columns", glm::mat4x3(1.0f)).Entries(), shader));
+    CHECK_FALSE(SetsValues(MaterialProperties().Set("Columns", glm::mat3x4(1.0f)).Entries(), shader));
+}
+
+TEST_CASE("A value of another type is warned about once for each property of a shader, by the warnings its caller keeps", "[frame]")
+{
+    const ShaderInterface shader = MakeTypedShader();
+    const ShaderHandle first{ 1, 1 };
+    const ShaderHandle second{ 2, 1 };
+    const MaterialProperties mistyped = MaterialProperties().Set("Color", glm::vec2(0.0f)).Set("Count", 1.0f).Set("Missing", 1.0f);
+
+    const LogCounter warnings(LogLevel::Warn, "so the value is skipped");
+    ShaderPropertyWarnings warned;
+
+    // Checking the entries changes nothing it could share with another caller
+    CHECK_FALSE(SetsValues(mistyped.Entries(), shader));
+    CHECK(warnings.Count() == 0);
+
+    WarnMistypedValues(mistyped.Entries(), first, shader, warned);
+    CHECK(warnings.Count() == 2);
+
+    WarnMistypedValues(mistyped.Entries(), first, shader, warned);
+    WarnMistypedValues(MaterialProperties().Set("Color", glm::vec4(0.0f)).Entries(), first, shader, warned);
+    CHECK(warnings.Count() == 2);
+
+    WarnMistypedValues(mistyped.Entries(), second, shader, warned);
+    CHECK(warnings.Count() == 4);
+
+    ShaderPropertyWarnings other;
+    WarnMistypedValues(mistyped.Entries(), first, shader, other);
+    CHECK(warnings.Count() == 6);
+
+    warned.Forget(first);
+    WarnMistypedValues(mistyped.Entries(), first, shader, warned);
+    CHECK(warnings.Count() == 8);
+}
+
+TEST_CASE("A matrix is written the way the block stores it, and the padding is left alone", "[frame]")
+{
+    const ShaderInterface shader = MakeTypedShader();
+
+    // The elements are numbered by row and column, glm's m[column][row]
+    glm::mat4x3 matrix(0.0f);
+    for (int column = 0; column < 4; ++column)
+    {
+        for (int row = 0; row < 3; ++row)
+            matrix[column][row] = static_cast<float>(row * 10 + column + 1);
+    }
+
+    const MaterialProperties properties = MaterialProperties().Set("Columns", matrix).Set("Rows", matrix);
+
+    std::vector<std::byte> block(shader.MaterialBlockSize, std::byte{ 0xAB });
+    const std::vector<std::byte> material(shader.MaterialBlockSize, std::byte{ 0xAB });
+    WriteMaterialBlock(block, material, shader, properties.Entries(), properties.Bytes());
+
+    // By columns: column c at 32 + 16c, its three rows one after the other, the fourth float is padding
+    for (int column = 0; column < 4; ++column)
+    {
+        for (int row = 0; row < 3; ++row)
+            CHECK(FloatAt(block, 32 + column * 16 + row * 4) == static_cast<float>(row * 10 + column + 1));
+    }
+
+    CHECK(std::to_integer<int>(block[32 + 12]) == 0xAB);
+
+    // By rows: row r at 96 + 16r, its four columns one after the other
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int column = 0; column < 4; ++column)
+            CHECK(FloatAt(block, 96 + row * 16 + column * 4) == static_cast<float>(row * 10 + column + 1));
+    }
+}
+
+TEST_CASE("Material values are made from the numbers of an asset", "[frame]")
+{
+    const ShaderInterface shader = MakeTypedShader();
+    const auto bytesOf = [&](const char* name, std::vector<float> numbers, std::vector<float> fallback = {})
+    {
+        return MaterialValueBytes(shader.Properties.at(PropertyId(name)), numbers, fallback);
+    };
+
+    SECTION("Missing numbers come from the fallback, then zero, and extra ones are dropped")
+    {
+        const auto bytes = bytesOf("Color", { 1.0f, 2.0f }, { 9.0f, 9.0f, 3.0f });
+        REQUIRE(bytes.size() == 16);
+        CHECK(FloatAt(bytes, 0) == 1.0f);
+        CHECK(FloatAt(bytes, 4) == 2.0f);
+        CHECK(FloatAt(bytes, 8) == 3.0f);
+        CHECK(FloatAt(bytes, 12) == 0.0f);
+
+        CHECK(bytesOf("Color", { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f }).size() == 16);
+        CHECK(FloatAt(bytesOf("Color", { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f }), 12) == 4.0f);
+    }
+
+    SECTION("An int is rounded")
+    {
+        const auto bytes = bytesOf("Count", { 2.6f });
+        int32_t value = 0;
+        std::memcpy(&value, bytes.data(), 4);
+        CHECK(value == 3);
+    }
+
+    SECTION("A matrix is listed row by row and stored column by column")
+    {
+        std::vector<float> numbers;
+        for (int row = 0; row < 3; ++row)
+        {
+            for (int column = 0; column < 4; ++column)
+                numbers.push_back(static_cast<float>(row * 10 + column + 1));
+        }
+
+        const auto bytes = bytesOf("Columns", numbers);
+        REQUIRE(bytes.size() == 48);
+
+        // glm's column c, row r is at (c * 3 + r)
+        for (int column = 0; column < 4; ++column)
+        {
+            for (int row = 0; row < 3; ++row)
+                CHECK(FloatAt(bytes, (column * 3 + row) * 4) == static_cast<float>(row * 10 + column + 1));
+        }
+    }
+}
+
+TEST_CASE("A material block has the defaults, with the values over them", "[frame]")
+{
+    ShaderInterface shader = MakeTypedShader();
+    shader.Properties.at(PropertyId("Color")).Default = { 1.0f, 0.5f, 0.25f, 1.0f };
+    shader.Properties.at(PropertyId("Count")).Default = { 7.0f };
+
+    // Listed row by row: 0 1 2 3 / 10 11 12 13 / 20 21 22 23
+    std::vector<float> basis;
+    for (int row = 0; row < 3; ++row)
+    {
+        for (int column = 0; column < 4; ++column)
+            basis.push_back(static_cast<float>(row * 10 + column));
+    }
+    shader.Properties.at(PropertyId("Columns")).Default = basis;
+
+    shader.Textures.emplace(PropertyId("Albedo"), ShaderMaterialTexture{ .Binding = 1, .Name = "Albedo" });
+
+    SECTION("What the values leave out stays at its default")
+    {
+        const std::vector<std::byte> block = MaterialBlock(shader, MaterialProperties().Set("Color", glm::vec4(0.0f, 0.0f, 1.0f, 1.0f)));
+
+        REQUIRE(block.size() == shader.MaterialBlockSize);
+        CHECK(FloatAt(block, 8) == 1.0f);
+        CHECK(FloatAt(block, 4) == 0.0f);
+
+        int32_t count = 0;
+        std::memcpy(&count, block.data() + 16, sizeof(count));
+        CHECK(count == 7);
+
+        // The default matrix's row 1, column 2 is 12, and goes to column 2 of the block, at its row 1
+        CHECK(FloatAt(block, 32 + 2 * 16 + 1 * 4) == 12.0f);
+    }
+
+    SECTION("A value of another type, or of a name the shader doesn't have, leaves the default")
+    {
+        const std::vector<std::byte> block = MaterialBlock(shader, MaterialProperties().Set("Color", glm::vec2(0.0f)).Set("Missing", 3.0f));
+        CHECK(FloatAt(block, 0) == 1.0f);
+        CHECK(FloatAt(block, 4) == 0.5f);
+    }
+
+    SECTION("Only the slots of the shader are textures of the material")
+    {
+        const MaterialTextures textures = MaterialTexturesOf(shader, MaterialProperties()
+            .SetTexture("Albedo", TextureHandle{ 5, 1 }).SetTexture("NotASlot", TextureHandle{ 6, 1 }).Set("Color", glm::vec4(0.0f)));
+
+        CHECK(textures.size() == 1);
+        CHECK(textures.at(PropertyId("Albedo")) == TextureHandle{ 5, 1 });
     }
 }

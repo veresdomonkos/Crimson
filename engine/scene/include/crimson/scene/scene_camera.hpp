@@ -1,10 +1,9 @@
 #pragma once
 #include <glm/glm.hpp>
 
-#include "crimson/assets/asset_id.hpp"
 #include "crimson/renderer/camera_data.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/scene/entity_id.hpp"
+#include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {
@@ -14,5 +13,6 @@ namespace crimson
 
     // The scene's main camera: the referenced entity while it has a camera and is active, otherwise the first active
     // camera in hierarchy order, otherwise an invalid entity. Cameras inside instances only count for the second.
+    [[nodiscard]] ConstEntity FindMainCamera(const Scene& scene, EntityID mainCamera);
     [[nodiscard]] Entity FindMainCamera(Scene& scene, EntityID mainCamera);
 }

@@ -10,6 +10,7 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
+#include <crimson/assets/value_json.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
@@ -20,11 +21,13 @@
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
+using crimson::tests::RegisterScriptComponent;
 using crimson::tests::TempFolder;
 
 namespace
@@ -43,62 +46,33 @@ namespace
         std::vector<MaterialID> Materials;
     };
 
-    // What the hook of a field has run for
-    int HookRuns = 0;
+    void Describe(ComponentBuilder<Probe>& probe)
+    {
+        probe.Named("probe", "Probe")
+            .Field("flag", &Probe::Flag)
+            .Field("count", &Probe::Count).Range(0.0f, 9.0f)
+            .Field("amount", &Probe::Amount)
+            .Field("offset", &Probe::Offset).Uniform()
+            .Field("title", &Probe::Title).Tooltip("What it is called")
+            .Field("tint", &Probe::Tint)
+            .Field("kind", &Probe::Kind)
+            .Field("mesh", &Probe::Mesh).SpawnsFrom()
+            .Field("materials", &Probe::Materials).DropTarget();
+    }
+
+    // Only a field, so it says no id
+    struct Nameless
+    {
+        int32_t Count = 0;
+    };
+
+    void Describe(TypeBuilder<Nameless>& nameless) { nameless.Field("count", &Nameless::Count); }
 
     void CountUpdate(int* count, entt::registry&, entt::entity)
     {
         ++*count;
     }
 
-    struct Hooked
-    {
-        int32_t Count = 4;
-        float Amount = 2.5f;
-    };
-}
-
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Probe>
-    {
-        static constexpr std::string_view kId = "probe";
-        static constexpr std::string_view kName = "Probe";
-
-        static void Describe(TypeBuilder<Probe>& type)
-        {
-            type.Facet<ComponentBuilder<Probe>>()
-                .Field("flag", "Flag", &Probe::Flag)
-                .Field("count", "Count", &Probe::Count, { .Range = std::pair(0.0f, 9.0f) })
-                .Field("amount", "Amount", &Probe::Amount)
-                .Field("offset", "Offset", &Probe::Offset, { .Uniform = true })
-                .Field("title", "Title", &Probe::Title, {}, { .Tooltip = "What it is called" })
-                .Field("tint", "Tint", &Probe::Tint)
-                .Field("kind", "Kind", &Probe::Kind)
-                .Field("mesh", "Mesh", &Probe::Mesh, { .SpawnsFrom = true })
-                .Field("materials", "Materials", &Probe::Materials, { .Element = { .DropTarget = true } });
-        }
-    };
-
-    template <>
-    struct TypeDescription<Hooked>
-    {
-        static constexpr std::string_view kId = "hooked";
-        static constexpr std::string_view kName = "Hooked";
-
-        static void Describe(TypeBuilder<Hooked>& type)
-        {
-            type.Facet<ComponentBuilder<Hooked>>()
-                .Field("count", "Count", &Hooked::Count)
-                .Field("amount", "Amount", &Hooked::Amount)
-                .WhenAssigned(&Hooked::Count, [](Hooked& hooked, const AssetManager&) { ++HookRuns; hooked.Amount = 9.0f; });
-        }
-    };
-}
-
-namespace
-{
     // Apart from the fixture, so the files are there before the asset manager looks
     struct ProjectFiles
     {
@@ -123,6 +97,9 @@ namespace
 
         Fixture() { LoadAll(Assets); }
 
+        // A registry of the test's own, apart from any scene, as a component's functions work on any
+        entt::registry Bare;
+
         const TypeInfo& Type(std::string_view id) const
         {
             const TypeInfo* type = Registry.Find(id);
@@ -140,20 +117,19 @@ namespace
         // The entity's component of the type, which is empty if it hasn't one
         [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, Entity entity) const
         {
-            return ComponentOf(type)->Find(entity.GetRegistry(), entity.GetRaw());
+            return entity.Find(type);
         }
 
         // Changes the entity's component through a pointer that lasts for the call
         void Patch(const TypeInfo& type, Entity entity, const std::function<void(MutAnyPtr)>& change) const
         {
-            ComponentOf(type)->Patch(entity, [&](MutAnyPtr component) { change(component); return true; });
+            entity.Patch(type, change);
         }
 
         // What a field writes for a component
         [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, ConstAnyPtr component) const
         {
-            const DocumentContext context = Assets.Context();
-            const std::optional<nlohmann::ordered_json> written = Field(type, key).Write(component, &context);
+            const std::optional<nlohmann::ordered_json> written = WriteValue(Field(type, key).In(component), Assets.Database());
             REQUIRE(written);
             return *written;
         }
@@ -161,8 +137,7 @@ namespace
         // Reads a value into a component as a file would
         void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, MutAnyPtr component) const
         {
-            const DocumentContext context = Assets.Context();
-            Field(type, key).Read(value, component, FieldReadContext{ &context, "test", key });
+            ReadValue(value, Field(type, key).In(component), { Assets.Database(), "test", key });
         }
 
         // The same, for a component an entity has
@@ -176,32 +151,21 @@ namespace
         {
             return Written(type, key, Found(type, entity));
         }
-    };
 
-    // The widgets of a test, which only note which of them were asked for what
-    struct Recording
-    {
-        std::vector<std::string> Labels;
-        std::vector<AssetID> Empties;
-        const AssetManager* Assets = nullptr;
+        // The same three for an entity of Bare, through the type's functions
+        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, entt::entity entity) const { return ComponentOf(type)->Find(Bare, entity); }
 
-        [[nodiscard]] FieldWidgets Widgets()
+        void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, entt::entity entity)
         {
-            FieldWidgets widgets;
-            widgets.Context = Assets;
+            ComponentOf(type)->Patch(Bare, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
+        }
 
-            widgets.Extensions.Add<AssetFieldWidgets>().Asset = [this](std::string_view label, AssetID&, const TypeInfo&, AssetID empty, AssetID, bool)
-            {
-                Labels.emplace_back(label);
-                Empties.push_back(empty);
-                return false;
-            };
-
-            widgets.List = [](std::string_view, size_t, const std::function<bool()>& entries) { return entries(); };
-            widgets.Entry = [](size_t, const std::function<bool()>& draw) { return draw(); };
-            return widgets;
+        [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, entt::entity entity) const
+        {
+            return Written(type, key, Found(type, entity));
         }
     };
+
 }
 
 TEST_CASE_METHOD(Fixture, "The engine's components are registered in the order they are saved in", "[components]")
@@ -210,16 +174,74 @@ TEST_CASE_METHOD(Fixture, "The engine's components are registered in the order t
     for (const TypeInfo& type : Components(Registry))
         ids.push_back(type.Id);
 
-    REQUIRE(ids.size() >= 4);
-    CHECK(ids[0] == "transform");
-    CHECK(ids[1] == "light");
-    CHECK(ids[2] == "camera");
-    CHECK(ids[3] == "meshRenderer");
+    REQUIRE(ids.size() >= 6);
+    CHECK(ids[0] == "entityName");
+    CHECK(ids[1] == "entityInactive");
+    CHECK(ids[2] == "transform");
+    CHECK(ids[3] == "light");
+    CHECK(ids[4] == "camera");
+    CHECK(ids[5] == "meshRenderer");
 
     CHECK(Type("transform").InlineInFile);
     CHECK_FALSE(ComponentOf(Type("transform"))->Addable);
     CHECK(ComponentOf(Type("light"))->Addable);
     CHECK_FALSE(Registry.Find("nothing"));
+}
+
+TEST_CASE_METHOD(Fixture, "The name and the inactive tag are inline components that the editor draws in the header", "[components]")
+{
+    const TypeInfo& name = Type("entityName");
+    const TypeInfo& inactive = Type("entityInactive");
+
+    CHECK(name.InlineInFile);
+    CHECK_FALSE(ComponentOf(name)->Addable);
+    CHECK(ComponentOf(name)->Header == HeaderSlot::Title);
+
+    REQUIRE(inactive.Flag);
+    CHECK(inactive.InlineInFile);
+    CHECK(inactive.Flag->Key == "active");
+    CHECK_FALSE(inactive.Flag->WhenPresent);
+    CHECK_FALSE(ComponentOf(inactive)->Addable);
+    CHECK(ComponentOf(inactive)->Header == HeaderSlot::Toggle);
+
+    CHECK(ComponentOf(Type("transform"))->Header == HeaderSlot::None);
+
+    // Their keys are the node's, whatever the ids of their types are
+    CHECK(Registry.IsNodeKey("name"));
+    CHECK(Registry.IsNodeKey("active"));
+    CHECK_FALSE(Registry.IsNodeKey("entityName"));
+}
+
+TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its type finds and copies", "[components]")
+{
+    const TypeInfo& inactive = Type("entityInactive");
+    const ComponentInfo& info = *ComponentOf(inactive);
+    const entt::entity first = Bare.create();
+    const entt::entity second = Bare.create();
+
+    CHECK_FALSE(Found(inactive, first));
+
+    info.Add(Bare, first);
+    CHECK(Found(inactive, first));
+    CHECK(Found(inactive, first).Type() == &inactive);
+
+    info.Copy(Bare, first, Bare, second);
+    CHECK(info.Has(Bare, second));
+
+    // Copied as a value too, which an edit's before and after are
+    const AnyValue value = AnyValue::CopyOf(Found(inactive, first));
+    REQUIRE(value);
+    CHECK(Equal(value.View(), Found(inactive, second)));
+
+    SECTION("Patching a present tag announces it once and leaves it there")
+    {
+        int updates = 0;
+        Bare.on_update<InactiveComponent>().connect<&CountUpdate>(&updates);
+
+        info.Patch(Bare, first, [](MutAnyPtr) {});
+        CHECK(updates == 1);
+        CHECK(info.Has(Bare, first));
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", "[components]")
@@ -264,10 +286,10 @@ TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", 
         const LightComponent directional{ .Type = LightType::Directional };
         const LightComponent spot{ .Type = LightType::Spot };
 
-        CHECK_FALSE(Field(light, "range").Visible(&directional));
-        CHECK(Field(light, "range").Visible(&spot));
-        CHECK(Field(light, "innerCone").Visible(&spot));
-        CHECK_FALSE(Field(light, "intensity").Visible);
+        CHECK_FALSE(Field(light, "range").Hints.VisibleIf(&directional));
+        CHECK(Field(light, "range").Hints.VisibleIf(&spot));
+        CHECK(Field(light, "innerCone").Hints.VisibleIf(&spot));
+        CHECK_FALSE(Field(light, "intensity").Hints.VisibleIf);
     }
 
     SECTION("A component's fields compare, and others' don't")
@@ -276,19 +298,9 @@ TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", 
         const LightComponent b{ .Intensity = 2.0f };
 
         const FieldInfo& intensity = Field(light, "intensity");
-        REQUIRE(intensity.Equal);
-        CHECK(intensity.Equal(&a, &a));
-        CHECK_FALSE(intensity.Equal(&a, &b));
-        CHECK(Field(light, "range").Equal(&a, &b));
-    }
-
-    SECTION("Assigning a field keeps the component consistent")
-    {
-        Thing.AddComponent<LightComponent>(LightComponent{ .InnerConeDegrees = 50.0f, .OuterConeDegrees = 30.0f });
-
-        AssignField(Field(light, "innerCone"), Thing, Assets);
-
-        CHECK(Thing.GetComponent<LightComponent>().InnerConeDegrees == 30.0f);
+        CHECK(Equal(intensity.In(ConstAnyPtr(&a)), intensity.In(ConstAnyPtr(&a))));
+        CHECK_FALSE(Equal(intensity.In(ConstAnyPtr(&a)), intensity.In(ConstAnyPtr(&b))));
+        CHECK(Equal(Field(light, "range").In(ConstAnyPtr(&a)), Field(light, "range").In(ConstAnyPtr(&b))));
     }
 }
 
@@ -300,10 +312,8 @@ TEST_CASE_METHOD(Fixture, "Asset fields keep their asset's type", "[components]"
     REQUIRE(mesh);
     REQUIRE(material);
 
-    REQUIRE(DropOf(Field(renderer, "mesh")));
-    REQUIRE(DropOf(Field(renderer, "materials")));
-    CHECK(DropOf(Field(renderer, "mesh"))->Type == &TypeOf<Mesh>());
-    CHECK(DropOf(Field(renderer, "materials"))->Type == &TypeOf<Material>());
+    CHECK(Field(renderer, "mesh").Type->AssetId.Refers == &TypeOf<Mesh>());
+    CHECK(Field(renderer, "materials").Type->List.Element->AssetId.Refers == &TypeOf<Material>());
 
     MeshRendererComponent component;
 
@@ -321,114 +331,180 @@ TEST_CASE_METHOD(Fixture, "Asset fields keep their asset's type", "[components]"
 TEST_CASE_METHOD(Fixture, "A component is added, found and removed through its type", "[components]")
 {
     const TypeInfo& light = Type("light");
-    const ComponentFacet& facet = *ComponentOf(light);
+    const ComponentInfo& info = *ComponentOf(light);
 
-    CHECK_FALSE(facet.Has(Thing));
-    CHECK_FALSE(Found(light, Thing));
+    const entt::entity entity = Bare.create();
 
-    facet.Add(Thing);
-    CHECK(facet.Has(Thing));
-    CHECK(Found(light, Thing).TryAs<LightComponent>() == Thing.TryGetComponent<LightComponent>());
-    CHECK(Found(light, Thing).Type() == &light);
+    CHECK_FALSE(info.Has(Bare, entity));
+    CHECK_FALSE(Found(light, entity));
 
-    facet.Remove(Thing);
-    CHECK_FALSE(Thing.HasComponent<LightComponent>());
-    CHECK_FALSE(Found(light, Thing));
+    info.Add(Bare, entity);
+    CHECK(info.Has(Bare, entity));
+    CHECK(Found(light, entity).TryAs<LightComponent>() == Bare.try_get<LightComponent>(entity));
+    CHECK(Found(light, entity).Type() == &light);
+
+    info.Remove(Bare, entity);
+    CHECK_FALSE(Bare.all_of<LightComponent>(entity));
+    CHECK_FALSE(Found(light, entity));
 }
 
-TEST_CASE_METHOD(Fixture, "Changing a component announces it only when it was changed", "[components]")
+TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through its type and through the entity", "[components]")
 {
     const TypeInfo& light = Type("light");
-    const ComponentFacet& facet = *ComponentOf(light);
+    const ComponentInfo& info = *ComponentOf(light);
 
-    // Without one there is nothing to change, and the change isn't asked for
-    bool asked = false;
-    CHECK_FALSE(facet.Patch(Thing, [&](MutAnyPtr) { asked = true; return true; }));
-    CHECK_FALSE(asked);
+    SECTION("Its type announces it to the registry")
+    {
+        const entt::entity entity = Bare.create();
+        info.Add(Bare, entity);
 
-    facet.Add(Thing);
+        int updates = 0;
+        Bare.on_update<LightComponent>().connect<&CountUpdate>(&updates);
 
-    int updates = 0;
-    World.GetRegistry().on_update<LightComponent>().connect<&CountUpdate>(&updates);
+        info.Patch(Bare, entity, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 8.0f; });
+        CHECK(updates == 1);
+        CHECK(Bare.get<LightComponent>(entity).Intensity == 8.0f);
+    }
 
-    CHECK(facet.Patch(Thing, [](MutAnyPtr component) { return component.As<LightComponent>().Intensity == 123.0f; }));
-    CHECK(updates == 0);
+    SECTION("An entity patches it by the type and by the C++ type")
+    {
+        Thing.Emplace<LightComponent>();
 
-    CHECK(facet.Patch(Thing, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 8.0f; return true; }));
-    CHECK(updates == 1);
-    CHECK(Thing.GetComponent<LightComponent>().Intensity == 8.0f);
+        Thing.Patch(light, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 9.0f; });
+        CHECK(Thing.Get<LightComponent>().Intensity == 9.0f);
+
+        Thing.Patch<LightComponent>([](LightComponent& component) { component.Intensity = 10.0f; });
+        CHECK(Thing.Get<LightComponent>().Intensity == 10.0f);
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ type", "[components]")
 {
-    RuntimeComponentBuilder builder = RegisterRuntimeComponent(Registry, "health", "Health");
-    builder.Field("max", "Max", int32_t{ 3 })
-           .Field("regen", "Regen", 0.5f)
-           .Field("tag", "Tag", std::string("none"))
-           .Field("tint", "Tint", Color{ glm::vec3(0.25f) })
-           .Field("owner", "Owner", EntityID{});
+    const auto hasMax = [](ConstAnyPtr component) { return component.Type()->FindField("max")->In(component).As<int32_t>() > 0; };
 
-    const TypeInfo* health = builder.Type();
+    const TypeInfo* health = RegisterScriptComponent(Registry, "health", "Health", {
+        { "max", "Max", int32_t{ 3 } },
+        { "regen", "Regen", 0.5f, { .Tooltip = "Per second", .VisibleIf = hasMax } },
+        { "tag", "Tag", std::string("none") },
+        { "tint", "Tint", Color{ glm::vec3(0.25f) } },
+        { "owner", "Owner", EntityID{} } });
     REQUIRE(health);
     CHECK(Registry.Find("health") == health);
     REQUIRE(health->Fields.size() == 5);
 
-    const ComponentFacet& facet = *ComponentOf(*health);
+    const ComponentInfo& info = *ComponentOf(*health);
+
+    SECTION("A field's hints see the component's values")
+    {
+        const FieldHints& regen = Field(*health, "regen").Hints;
+        CHECK(regen.Tooltip == "Per second");
+        CHECK_FALSE(Field(*health, "max").Hints.VisibleIf);
+
+        const entt::entity entity = Bare.create();
+        info.Add(Bare, entity);
+        CHECK(regen.VisibleIf(Found(*health, entity)));
+
+        Read(*health, "max", 0, entity);
+        CHECK_FALSE(regen.VisibleIf(Found(*health, entity)));
+    }
 
     SECTION("It is added with its initial values, edited and removed")
     {
-        CHECK_FALSE(facet.Has(Thing));
-        facet.Add(Thing);
-        REQUIRE(facet.Has(Thing));
+        const entt::entity entity = Bare.create();
+
+        CHECK_FALSE(info.Has(Bare, entity));
+        info.Add(Bare, entity);
+        REQUIRE(info.Has(Bare, entity));
 
         // Pointers to it are of its own type, and not of the C++ one that holds the values
-        CHECK(Found(*health, Thing).Type() == health);
+        CHECK(Found(*health, entity).Type() == health);
 
-        CHECK(Written(*health, "max", Thing) == 3);
-        CHECK(Written(*health, "regen", Thing) == 0.5);
-        CHECK(Written(*health, "tag", Thing) == "none");
+        CHECK(Written(*health, "max", entity) == 3);
+        CHECK(Written(*health, "regen", entity) == 0.5);
+        CHECK(Written(*health, "tag", entity) == "none");
 
-        Read(*health, "max", 10, Thing);
-        Read(*health, "tag", "boss", Thing);
+        Read(*health, "max", 10, entity);
+        Read(*health, "tag", "boss", entity);
 
-        CHECK(Written(*health, "max", Thing) == 10);
-        CHECK(Written(*health, "tag", Thing) == "boss");
+        CHECK(Written(*health, "max", entity) == 10);
+        CHECK(Written(*health, "tag", entity) == "boss");
 
-        facet.Remove(Thing);
-        CHECK_FALSE(facet.Has(Thing));
+        info.Remove(Bare, entity);
+        CHECK_FALSE(info.Has(Bare, entity));
     }
 
     SECTION("Each entity has its own values, which go with it")
     {
+        const entt::entity first = Bare.create();
+        const entt::entity second = Bare.create();
+        info.Add(Bare, first);
+        info.Add(Bare, second);
+
+        Read(*health, "max", 7, second);
+        CHECK(Written(*health, "max", first) == 3);
+        CHECK(Written(*health, "max", second) == 7);
+
+        Bare.destroy(second);
+        CHECK(info.Has(Bare, first));
+    }
+
+    SECTION("It is made, copied and assigned as its own type")
+    {
+        const entt::entity entity = Bare.create();
+        info.Add(Bare, entity);
+        Read(*health, "max", 12, entity);
+
+        // Made with its fields' initial values
+        AnyValue made = AnyValue::New(*health);
+        REQUIRE(made);
+        CHECK(made.Type() == health);
+
+        AnyValue copy = AnyValue::CopyOf(Found(*health, entity));
+        REQUIRE(copy);
+        CHECK(copy.Type() == health);
+        CHECK_FALSE(Equal(made.View(), copy.View()));
+
+        // Assigned back, they are the same, and a changed field is seen
+        copy.Patch([&](MutAnyPtr target) { health->Object.Assign(target, made.View()); });
+        CHECK(Equal(made.View(), copy.View()));
+
+        copy.Patch([&](MutAnyPtr target) { Field(*health, "tag").In(target).As<std::string>() = "changed"; });
+        CHECK_FALSE(Equal(made.View(), copy.View()));
+    }
+
+    SECTION("The scene's writes find, add, patch, copy and remove it by its type")
+    {
         const Entity other = World.CreateEntity("Other");
-        facet.Add(Thing);
-        facet.Add(other);
+        Thing.Emplace(*health);
+        other.Emplace(*health);
 
-        Read(*health, "max", 7, other);
-        CHECK(Written(*health, "max", Thing) == 3);
-        CHECK(Written(*health, "max", other) == 7);
+        Read(*health, "max", 5, Thing);
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
+        CHECK(Written(*health, "max", other) == 5);
 
-        World.DestroyEntity(other);
-        CHECK(facet.Has(Thing));
+        // Nothing is copied from an entity that hasn't it, and it is removed by its type too
+        other.Remove(*health);
+        World.Entities().CopyComponent(*health, World.Entities(), other.GetRaw(), Thing.GetRaw());
+        CHECK_FALSE(other.Has(*health));
+        CHECK_FALSE(other.Find(*health));
+        CHECK(Written(*health, "max", Thing) == 5);
     }
 
     SECTION("It is copied and compared like any other")
     {
         const Entity other = World.CreateEntity("Other");
-        facet.Add(Thing);
+        Thing.Emplace(*health);
         Read(*health, "max", 12, Thing);
 
-        CHECK(facet.Equal(World.GetRegistry(), Thing.GetRaw(), World.GetRegistry(), Thing.GetRaw()));
-        CHECK_FALSE(facet.Equal(World.GetRegistry(), Thing.GetRaw(), World.GetRegistry(), other.GetRaw()));
-
-        CopyComponent(*health, Thing, other);
-        REQUIRE(facet.Has(other));
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
+        REQUIRE(other.Has(*health));
         CHECK(Written(*health, "max", other) == 12);
-        CHECK(facet.Equal(World.GetRegistry(), Thing.GetRaw(), World.GetRegistry(), other.GetRaw()));
+        CHECK(Equal(Found(*health, Thing), Found(*health, other)));
 
         // Copying over one that is there replaces it
         Read(*health, "max", 1, other);
-        CopyComponent(*health, Thing, other);
+        CHECK_FALSE(Equal(Found(*health, Thing), Found(*health, other)));
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
         CHECK(Written(*health, "max", other) == 12);
     }
 
@@ -436,19 +512,17 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
     {
         const LogCounter errors(LogLevel::Error, "health");
 
-        RuntimeComponentBuilder another = RegisterRuntimeComponent(Registry, "health", "Another");
-        CHECK_FALSE(another.Type());
+        CHECK_FALSE(RegisterScriptComponent(Registry, "health", "Another", { { "max", "Max", int32_t{ 1 } } }));
         CHECK(errors.Count() == 1);
 
-        // Fields given to it go nowhere
-        another.Field("max", "Max", int32_t{ 1 });
+        // The fields given to it went nowhere
         CHECK(Registry.Find("health")->Name == "Health");
         CHECK(Registry.Find("health")->Fields.size() == 5);
     }
 
     SECTION("Taking it back and registering it again gives the same type, with what is described again")
     {
-        facet.Add(Thing);
+        Thing.Emplace(*health);
         REQUIRE(Registry.Retire(*health));
         CHECK_FALSE(Registry.Find("health"));
 
@@ -456,68 +530,47 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         CHECK(health->Id == "health");
         CHECK(std::ranges::none_of(Components(Registry), [&](const TypeInfo& type) { return &type == health; }));
 
-        const TypeInfo* again = RegisterRuntimeComponent(Registry, "health", "Health").Field("max", "Max", int32_t{ 5 }).Type();
+        const TypeInfo* again = RegisterScriptComponent(Registry, "health", "Health", { { "max", "Max", int32_t{ 5 } } });
         CHECK(again == health);
         CHECK(Registry.Find("health") == health);
         CHECK(health->Fields.size() == 1);
 
         // The components its entities have are still there, under the same pool
-        CHECK(ComponentOf(*health)->Has(Thing));
-    }
-}
-
-TEST_CASE_METHOD(Fixture, "A field's hook runs when the editor assigns it, and not when it is only read", "[components]")
-{
-    HookRuns = 0;
-
-    const TypeInfo* hooked = Registry.Register<Hooked>();
-    REQUIRE(hooked);
-    ComponentOf(*hooked)->Add(Thing);
-
-    SECTION("Reading a file doesn't run it")
-    {
-        Read(*hooked, "count", 6, Thing);
-        CHECK(HookRuns == 0);
-    }
-
-    SECTION("Assigning does, and the hook sets other fields too")
-    {
-        Read(*hooked, "count", 9, Thing);
-        AssignField(Field(*hooked, "count"), Thing, Assets);
-
-        CHECK(HookRuns == 1);
-        CHECK(Found(*hooked, Thing).As<Hooked>().Amount == 9.0f);
-    }
-
-    SECTION("A field with no hook is only constrained")
-    {
-        AssignField(Field(*hooked, "amount"), Thing, Assets);
-        CHECK(HookRuns == 0);
+        CHECK(Thing.Has(*health));
     }
 }
 
 TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[components]")
 {
     const Entity other = World.CreateEntity("Other");
-    Thing.AddComponent<LightComponent>(LightComponent{ .Color = Color{ glm::vec3(1.0f, 0.0f, 0.0f) }, .Intensity = 2.5f });
+    Thing.Emplace<LightComponent>(LightComponent{ .Color = Color{ glm::vec3(1.0f, 0.0f, 0.0f) }, .Intensity = 2.5f });
 
-    const ComponentFacet& light = *ComponentOf(Type("light"));
-    CopyComponent(Type("light"), Thing, other);
+    const TypeInfo& light = Type("light");
+    World.Entities().CopyComponent(light, World.Entities(), Thing.GetRaw(), other.GetRaw());
 
-    REQUIRE(other.HasComponent<LightComponent>());
-    CHECK(other.GetComponent<LightComponent>() == Thing.GetComponent<LightComponent>());
-    CHECK(light.Equal(World.GetRegistry(), Thing.GetRaw(), World.GetRegistry(), other.GetRaw()));
+    REQUIRE(other.Has<LightComponent>());
+    CHECK(other.Get<LightComponent>() == Thing.Get<LightComponent>());
+    CHECK(Equal(Found(light, Thing), Found(light, other)));
 
-    other.GetComponent<LightComponent>().Intensity = 1.0f;
-    CHECK_FALSE(light.Equal(World.GetRegistry(), Thing.GetRaw(), World.GetRegistry(), other.GetRaw()));
+    other.Patch<LightComponent>([&](LightComponent& c) { c.Intensity = 1.0f; });
+    CHECK_FALSE(Equal(Found(light, Thing), Found(light, other)));
+
+    SECTION("The name is copied, and the id of the entity it goes to stays")
+    {
+        const auto otherId = other.Get<IdComponent>().Id;
+
+        World.Entities().CopyComponent(Type("entityName"), World.Entities(), Thing.GetRaw(), other.GetRaw());
+
+        CHECK(other.Get<NameComponent>().Name == "Thing");
+        CHECK(other.Get<IdComponent>().Id == otherId);
+        CHECK(otherId != Thing.Get<IdComponent>().Id);
+    }
 
     SECTION("Not when the first one doesn't have it")
     {
-        CopyComponent(Type("meshRenderer"), Thing, other);
-        CHECK_FALSE(other.HasComponent<MeshRendererComponent>());
-
-        // Neither has one, which is the same
-        CHECK(ComponentOf(Type("meshRenderer"))->Equal(World.GetRegistry(), Thing.GetRaw(), World.GetRegistry(), other.GetRaw()));
+        World.Entities().CopyComponent(Type("meshRenderer"), World.Entities(), Thing.GetRaw(), other.GetRaw());
+        CHECK_FALSE(other.Has<MeshRendererComponent>());
+        CHECK_FALSE(Thing.Has<MeshRendererComponent>());
     }
 }
 
@@ -548,52 +601,24 @@ TEST_CASE_METHOD(Fixture, "A builder's field takes its kind from the member", "[
 
     SECTION("Every field compares by its member")
     {
-        for (const FieldInfo& field : probe.Fields)
-            CHECK(field.Equal);
-
-        CHECK_FALSE(Field(probe, "count").Equal(&defaults, &changed));
-        CHECK_FALSE(Field(probe, "tint").Equal(&defaults, &changed));
-        CHECK(Field(probe, "title").Equal(&defaults, &changed));
+        CHECK_FALSE(Equal(Field(probe, "count").In(ConstAnyPtr(&defaults)), Field(probe, "count").In(ConstAnyPtr(&changed))));
+        CHECK_FALSE(Equal(Field(probe, "tint").In(ConstAnyPtr(&defaults)), Field(probe, "tint").In(ConstAnyPtr(&changed))));
+        CHECK(Equal(Field(probe, "title").In(ConstAnyPtr(&defaults)), Field(probe, "title").In(ConstAnyPtr(&changed))));
     }
 
-    SECTION("An asset field and a list of them can be dropped on, and others can't")
+    SECTION("A modifier says what a drop does with the field before it")
     {
-        const AssetDrop* mesh = DropOf(Field(probe, "mesh"));
-        REQUIRE(mesh);
-        CHECK(mesh->SpawnsFrom);
-        CHECK_FALSE(mesh->DropTarget);
-        CHECK(mesh->Type == &TypeOf<Mesh>());
+        const FieldHints& mesh = Field(probe, "mesh").Hints;
+        CHECK(mesh.SpawnsFrom);
+        CHECK_FALSE(mesh.DropTarget);
 
-        const AssetDrop* materials = DropOf(Field(probe, "materials"));
-        REQUIRE(materials);
-        CHECK_FALSE(materials->SpawnsFrom);
-        CHECK(materials->DropTarget);
-        CHECK(materials->Type == &TypeOf<Material>());
+        const FieldHints& materials = Field(probe, "materials").Hints;
+        CHECK_FALSE(materials.SpawnsFrom);
+        CHECK(materials.DropTarget);
 
-        CHECK_FALSE(DropOf(Field(probe, "amount")));
-        CHECK_FALSE(DropOf(Field(probe, "kind")));
-    }
-
-    SECTION("The options are the field's tooltip")
-    {
-        CHECK(Field(probe, "title").Tooltip == "What it is called");
-        CHECK(Field(probe, "flag").Tooltip.empty());
-    }
-
-    SECTION("Dropping an asset sets the member")
-    {
-        ComponentOf(probe)->Add(Thing);
-
-        const MeshID mesh = Assets.Database().Find<Mesh>("thing.obj");
-        Patch(probe, Thing, [&](MutAnyPtr component)
-        {
-            REQUIRE(DropOf(Field(probe, "mesh"))->Assign(component, mesh, Assets));
-
-            // A list without entries has nowhere to put it
-            CHECK_FALSE(DropOf(Field(probe, "materials"))->Assign(component, Assets.Database().Find<Material>("thing.mat"), Assets));
-        });
-
-        CHECK(Found(probe, Thing).As<Probe>().Mesh == mesh);
+        CHECK_FALSE(Field(probe, "amount").Hints.DropTarget);
+        CHECK(Field(probe, "title").Hints.Tooltip == "What it is called");
+        CHECK(Field(probe, "flag").Hints.Tooltip.empty());
     }
 }
 
@@ -605,7 +630,7 @@ TEST_CASE_METHOD(Fixture, "A native type is the same TypeInfo as its C++ type's"
     // Described, though not registered here
     CHECK_FALSE(Registry.Contains(TypeOf<Probe>()));
 
-    const TypeInfo* health = RegisterRuntimeComponent(Registry, "health", "Health").Type();
+    const TypeInfo* health = RegisterScriptComponent(Registry, "health", "Health", {});
     REQUIRE(health);
 
     // A type of data only is made by the registry that has it, and is none of the C++ types
@@ -614,92 +639,12 @@ TEST_CASE_METHOD(Fixture, "A native type is the same TypeInfo as its C++ type's"
     CHECK(health != &TypeOf<LightComponent>());
 }
 
-TEST_CASE_METHOD(Fixture, "Presets set up a component", "[components]")
-{
-    const auto preset = [](const TypeInfo& type, std::string_view name) -> const ComponentPreset&
-    {
-        const auto found = std::ranges::find(ComponentOf(type)->Presets, name, &ComponentPreset::Name);
-        REQUIRE(found != ComponentOf(type)->Presets.end());
-        return *found;
-    };
-
-    SECTION("A light's type")
-    {
-        const TypeInfo& light = Type("light");
-        CHECK(preset(light, "Directional").Menu == "Light");
-
-        ApplyPreset(light, preset(light, "Directional"), Thing, Assets.Database());
-        CHECK(Thing.GetComponent<LightComponent>().Type == LightType::Directional);
-    }
-
-    SECTION("A camera")
-    {
-        const TypeInfo& camera = Type("camera");
-        CHECK(preset(camera, "Camera").Menu == "Camera");
-
-        ApplyPreset(camera, preset(camera, "Camera"), Thing, Assets.Database());
-        CHECK(Thing.GetComponent<CameraComponent>() == CameraComponent{});
-    }
-
-    SECTION("A built-in mesh, which is loaded with what the entity refers to")
-    {
-        const TypeInfo& renderer = Type("meshRenderer");
-        CHECK(preset(renderer, "Cube").Menu == "3D Object");
-
-        ApplyPreset(renderer, preset(renderer, "Cube"), Thing, Assets.Database());
-
-        const auto& component = Thing.GetComponent<MeshRendererComponent>();
-        CHECK(component.MeshAsset == Assets.Database().Find<Mesh>("engine/meshes/SM_Cube.obj"));
-
-        LoadComponentAssets(Assets, Thing);
-        CHECK(Assets.Find(component.MeshAsset));
-    }
-}
-
-TEST_CASE_METHOD(Fixture, "A material list has one entry per slot of the mesh", "[components]")
-{
-    const TypeInfo& renderer = Type("meshRenderer");
-    const FieldInfo& materials = Field(renderer, "materials");
-
-    ComponentOf(renderer)->Add(Thing);
-
-    Recording recording{ .Assets = &Assets };
-    const FieldWidgets widgets = recording.Widgets();
-
-    SECTION("Without a mesh, one per held entry")
-    {
-        Thing.GetComponent<MeshRendererComponent>().MaterialAssets.resize(2);
-        Patch(renderer, Thing, [&](MutAnyPtr component) { materials.Draw(component, widgets); });
-
-        REQUIRE(recording.Labels.size() == 2);
-        CHECK(recording.Labels[0] == "Material 0");
-        CHECK(recording.Labels[1] == "Material 1");
-        CHECK(recording.Empties[1] == AssetID(engine_materials::Default(Assets.Database())));
-    }
-
-    SECTION("With one, named after its slots")
-    {
-        Thing.GetComponent<MeshRendererComponent>().MeshAsset = Assets.Database().Find<Mesh>("two.obj");
-        Patch(renderer, Thing, [&](MutAnyPtr component) { materials.Draw(component, widgets); });
-
-        REQUIRE(recording.Labels.size() == 2);
-        CHECK(recording.Labels[0] == "stone");
-        CHECK(recording.Labels[1] == "wood");
-        CHECK(recording.Empties[0] == AssetID(engine_materials::Default(Assets.Database())));
-        CHECK(recording.Empties[1] == AssetID(engine_materials::Default(Assets.Database())));
-
-        // Looking at the list doesn't size the component's own
-        CHECK(Thing.GetComponent<MeshRendererComponent>().MaterialAssets.empty());
-    }
-}
-
 TEST_CASE_METHOD(Fixture, "A component is written as it is", "[components]")
 {
     const TypeInfo& renderer = Type("meshRenderer");
     const MaterialID chosen = Assets.Database().Find<Material>("thing.mat");
 
-    ComponentOf(renderer)->Add(Thing);
-    auto& component = Thing.GetComponent<MeshRendererComponent>();
+    MeshRendererComponent component;
     component.MeshAsset = Assets.Database().Find<Mesh>("two.obj");
 
     // An empty entry stays empty, and the default, once chosen, stays chosen
@@ -715,151 +660,27 @@ TEST_CASE_METHOD(Fixture, "A component is written as it is", "[components]")
     CHECK(saved[0] == asset_references::Write(Assets.Database(), engine_materials::Default(Assets.Database())));
 }
 
-TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[components]")
-{
-    const TypeInfo& renderer = Type("meshRenderer");
-
-    const FieldInfo* spawnField = FindSpawnField(Registry, TypeOf<Mesh>());
-    REQUIRE(spawnField);
-    const FieldInfo& spawn = *spawnField;
-    CHECK(spawn.Owner == &renderer);
-    CHECK(spawn.Key == "mesh");
-    CHECK_FALSE(FindSpawnField(Registry, TypeOf<Material>()));
-    CHECK_FALSE(FindSpawnField(Registry, TypeOf<Texture>()));
-
-    SECTION("An entity takes what it has a field for")
-    {
-        CHECK_FALSE(FindDropField(Registry, Thing, TypeOf<Material>()));
-
-        ComponentOf(renderer)->Add(Thing);
-
-        const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
-        REQUIRE(drop);
-        CHECK(drop->Owner == &renderer);
-        CHECK(drop->Key == "materials");
-
-        // The mesh makes entities, it isn't set on one
-        CHECK_FALSE(FindDropField(Registry, Thing, TypeOf<Mesh>()));
-    }
-
-    SECTION("Assigning a mesh sets the materials its import made, and pads the list to the slots")
-    {
-        ComponentOf(renderer)->Add(Thing);
-        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
-
-        const auto& component = Thing.GetComponent<MeshRendererComponent>();
-        const MeshID twoMesh = Assets.Database().Find<Mesh>("two.obj");
-        const MaterialID stone = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "stone"));
-        const MaterialID wood = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "wood"));
-        REQUIRE(stone);
-        REQUIRE(wood);
-        CHECK(component.MeshAsset == Assets.Database().Find<Mesh>("two.obj"));
-        CHECK(component.MaterialAssets == std::vector{ stone, wood });
-
-        // Dropping a material sets the first
-        const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
-        const MaterialID material = Assets.Database().Find<Material>("thing.mat");
-        REQUIRE(drop);
-        REQUIRE(AssignAsset(*drop, Thing, material, Assets));
-
-        REQUIRE(component.MaterialAssets.size() == 2);
-        CHECK(component.MaterialAssets[0] == material);
-        CHECK(component.MaterialAssets[1] == wood);
-
-        // Assigning the mesh again replaces what was picked
-        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
-        CHECK(component.MaterialAssets == std::vector{ stone, wood });
-    }
-
-    SECTION("What is assigned is loaded, with what it refers to")
-    {
-        ProjectRuntime freshRuntime(GetEngineResources(), Temp.Path());
-        AssetManager& fresh = freshRuntime.Assets();
-        const MeshID mesh = fresh.Database().Find<Mesh>("two.obj");
-        const MaterialID stone = fresh.Database().As<Material>(fresh.Database().Output(mesh, "stone"));
-        REQUIRE(stone);
-
-        World.Clear();
-        const Entity entity = World.CreateEntity("Loaded");
-        ComponentOf(renderer)->Add(entity);
-
-        CHECK(AssignAsset(spawn, entity, mesh, fresh));
-        CHECK(fresh.Find(mesh));
-        CHECK(fresh.Find(stone));
-        CHECK(fresh.Find(fresh.Get(stone).Shader));
-    }
-
-    SECTION("A material that was extracted and then deleted leaves its slot empty")
-    {
-        const MeshID twoMesh = Assets.Database().Find<Mesh>("two.obj");
-        const MaterialID stone = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "stone"));
-        const MaterialID wood = Assets.Database().As<Material>(Assets.Database().Output(twoMesh, "wood"));
-        const AssetID extracted = Assets.Extract(stone, "stone.mat");
-        REQUIRE(extracted);
-        REQUIRE(Assets.Delete(extracted));
-
-        ComponentOf(renderer)->Add(Thing);
-        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
-
-        CHECK(Thing.GetComponent<MeshRendererComponent>().MaterialAssets == std::vector{ MaterialID{}, wood });
-    }
-
-    SECTION("A mesh without materials of its own sizes the list to its slot and leaves it empty")
-    {
-        ComponentOf(renderer)->Add(Thing);
-        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("thing.obj"), Assets));
-
-        CHECK(Thing.GetComponent<MeshRendererComponent>().MaterialAssets == std::vector<MaterialID>(1));
-    }
-
-    SECTION("Clearing the mesh leaves the materials as they were")
-    {
-        ComponentOf(renderer)->Add(Thing);
-        REQUIRE(AssignAsset(spawn, Thing, Assets.Database().Find<Mesh>("two.obj"), Assets));
-        const std::vector<MaterialID> before = Thing.GetComponent<MeshRendererComponent>().MaterialAssets;
-
-        Thing.GetComponent<MeshRendererComponent>().MeshAsset = {};
-        AssignField(spawn, Thing, Assets);
-
-        CHECK(Thing.GetComponent<MeshRendererComponent>().MaterialAssets == before);
-    }
-
-    SECTION("A list without slots has nowhere to put it")
-    {
-        ComponentOf(renderer)->Add(Thing);
-
-        const FieldInfo* drop = FindDropField(Registry, Thing, TypeOf<Material>());
-        REQUIRE(drop);
-        CHECK_FALSE(AssignAsset(*drop, Thing, Assets.Database().Find<Material>("thing.mat"), Assets));
-
-        CHECK(Thing.GetComponent<MeshRendererComponent>().MaterialAssets.empty());
-    }
-}
-
 TEST_CASE_METHOD(Fixture, "An id that clashes with a node key is refused", "[components]")
 {
     const LogCounter errors(LogLevel::Error, "can't be a type's id");
 
-    CHECK_FALSE(RegisterRuntimeComponent(Registry, "position", "Position").Type());
+    CHECK_FALSE(RegisterScriptComponent(Registry, "position", "Position", {}));
     CHECK(errors.Count() == 1);
 
-    CHECK_FALSE(RegisterRuntimeComponent(Registry, "children", "Children").Type());
+    CHECK_FALSE(RegisterScriptComponent(Registry, "children", "Children", {}));
     CHECK(errors.Count() == 2);
 
     CHECK(Registry.IsNodeKey("scale"));
     CHECK_FALSE(Registry.IsNodeKey("light"));
 }
 
-TEST_CASE_METHOD(Fixture, "A camera's far clip stays beyond its near clip", "[components]")
+TEST_CASE_METHOD(Fixture, "A type without an id is refused, as nothing could name it in a file", "[components]")
 {
-    const TypeInfo& camera = Type("camera");
+    const LogCounter errors(LogLevel::Error, "needs an id");
 
-    Thing.AddComponent<CameraComponent>(CameraComponent{ .NearClip = 20.0f, .FarClip = 5.0f });
-    AssignField(Field(camera, "near"), Thing, Assets);
-
-    const auto& written = Thing.GetComponent<CameraComponent>();
-    CHECK(written.NearClip == 20.0f);
-    CHECK(written.FarClip > written.NearClip);
+    CHECK_FALSE(Registry.Register<Nameless>());
+    CHECK_FALSE(Registry.RegisterRuntimeType("", "Nameless"));
+    CHECK(errors.Count() == 2);
 }
 
 TEST_CASE_METHOD(Fixture, "A camera shows the field of view or the size for its projection", "[components]")
@@ -869,14 +690,16 @@ TEST_CASE_METHOD(Fixture, "A camera shows the field of view or the size for its 
     const CameraComponent perspective{ .Projection = CameraProjection::Perspective };
     const CameraComponent orthographic{ .Projection = CameraProjection::Orthographic };
 
-    REQUIRE(Field(camera, "fov").Visible);
-    REQUIRE(Field(camera, "orthographicSize").Visible);
-    CHECK(Field(camera, "fov").Visible(&perspective));
-    CHECK_FALSE(Field(camera, "fov").Visible(&orthographic));
-    CHECK_FALSE(Field(camera, "orthographicSize").Visible(&perspective));
-    CHECK(Field(camera, "orthographicSize").Visible(&orthographic));
+    const auto visible = [&](std::string_view key) -> const auto& { return Field(camera, key).Hints.VisibleIf; };
 
-    CHECK_FALSE(Field(camera, "projection").Visible);
-    CHECK_FALSE(Field(camera, "near").Visible);
-    CHECK_FALSE(Field(camera, "far").Visible);
+    REQUIRE(visible("fov"));
+    REQUIRE(visible("orthographicSize"));
+    CHECK(visible("fov")(&perspective));
+    CHECK_FALSE(visible("fov")(&orthographic));
+    CHECK_FALSE(visible("orthographicSize")(&perspective));
+    CHECK(visible("orthographicSize")(&orthographic));
+
+    CHECK_FALSE(visible("projection"));
+    CHECK_FALSE(visible("near"));
+    CHECK_FALSE(visible("far"));
 }

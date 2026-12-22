@@ -6,7 +6,6 @@ set(SCENE_HEADERS
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
     include/crimson/scene/entity_fields.hpp
-    include/crimson/scene/entity_id.hpp
 
     include/crimson/scene/native_types.hpp
 
@@ -27,7 +26,6 @@ set(SCENE_HEADERS
 )
 
 set(SCENE_SOURCES
-    src/component_builder.cpp
     src/component_types.cpp
     src/entity_copy.cpp
     src/entity_fields.cpp
@@ -49,6 +47,7 @@ set(SCENE_SOURCES
     src/scene_file.cpp
     src/scene_fragment.cpp
     src/scene_instances.cpp
+    src/scene_internal.hpp
     src/scene_renderer.cpp
 )
 

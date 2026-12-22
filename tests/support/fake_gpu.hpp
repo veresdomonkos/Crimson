@@ -9,6 +9,7 @@
 #include <crimson/renderer/renderer.hpp>
 #include <crimson/renderer/resource_manager.hpp>
 
+#include "crimson/renderer/draw_material.hpp"
 #include "crimson/renderer/shader_reflection.hpp"
 
 namespace crimson::tests
@@ -17,12 +18,35 @@ namespace crimson::tests
     class FakeGpuResourceManager final : public GpuResourceManager
     {
     public:
+        // What a material has, as the backends keep it: its block and textures made by the shared helpers
         struct MaterialRecord
         {
             ShaderHandle Shader;
             MaterialSettings Settings;
-            std::map<std::string, std::vector<std::byte>> Properties;
-            std::map<std::string, TextureHandle> Textures;
+            MaterialProperties Values;
+            std::vector<std::byte> Block;
+            MaterialTextures Textures;
+            int Updates = 0;
+            const ShaderInterface* Interface = nullptr;
+
+            // The bytes of a property in the block, empty for a name the shader doesn't have
+            [[nodiscard]] std::span<const std::byte> Property(std::string_view name) const
+            {
+                const auto found = Interface->Properties.find(PropertyId(name));
+                if (found == Interface->Properties.end())
+                    return {};
+
+                const ShaderPropertyInfo& info = found->second;
+                const std::size_t size = shader_data::IsMatrix(info.Type) ? info.Size : shader_data::Size(info.Type);
+                return std::span<const std::byte>(Block).subspan(info.Offset, size);
+            }
+
+            // Invalid for a slot with no texture
+            [[nodiscard]] TextureHandle Texture(std::string_view name) const
+            {
+                const auto found = Textures.find(PropertyId(name));
+                return found != Textures.end() ? found->second : TextureHandle{};
+            }
         };
 
         VertexBufferHandle CreateVertexBuffer(const VertexBufferInfo&, const void*) override { ++LiveVertexBuffers; return VertexBufferHandle{ m_nextId++, 1 }; }
@@ -52,6 +76,7 @@ namespace crimson::tests
         {
             --LiveShaders;
             DestroyOrder.emplace_back("shader");
+            m_propertyWarnings.Forget(shader);
 
             for (const auto& [raw, material] : Materials)
             {
@@ -60,12 +85,28 @@ namespace crimson::tests
             }
         }
 
-        MaterialHandle CreateMaterial(ShaderHandle shader, const MaterialSettings& settings) override
+        MaterialHandle CreateMaterial(ShaderHandle shader, const MaterialSettings& settings, const MaterialProperties& values) override
         {
             const MaterialHandle handle{ m_nextId++, 1 };
-            Materials[handle.GetRaw()] = { .Shader = shader, .Settings = settings };
+            const ShaderInterface& interface = GetShaderInterface(shader);
+
+            WarnMistypedValues(values.Entries(), shader, interface, m_propertyWarnings);
+            Materials[handle.GetRaw()] = { .Shader = shader, .Settings = settings, .Values = values, .Block = MaterialBlock(interface, values),
+                                           .Textures = MaterialTexturesOf(interface, values), .Interface = &interface };
             ++LiveMaterials;
             return handle;
+        }
+
+        void UpdateMaterial(MaterialHandle material, const MaterialSettings& settings, const MaterialProperties& values) override
+        {
+            MaterialRecord& record = Materials.at(material.GetRaw());
+
+            WarnMistypedValues(values.Entries(), record.Shader, *record.Interface, m_propertyWarnings);
+            record.Settings = settings;
+            record.Values = values;
+            record.Block = MaterialBlock(*record.Interface, values);
+            record.Textures = MaterialTexturesOf(*record.Interface, values);
+            ++record.Updates;
         }
 
         void DestroyMaterial(MaterialHandle material) override
@@ -73,19 +114,6 @@ namespace crimson::tests
             --LiveMaterials;
             DestroyOrder.emplace_back("material");
             m_destroyedMaterials.insert(material.GetRaw());
-        }
-
-        void SetMaterialSettings(MaterialHandle material, const MaterialSettings& settings) override
-        {
-            Materials[material.GetRaw()].Settings = settings;
-        }
-
-        void SetMaterialTexture(MaterialHandle material, std::string_view name, TextureHandle texture) override
-        {
-            if (texture)
-                Materials[material.GetRaw()].Textures[std::string(name)] = texture;
-            else
-                Materials[material.GetRaw()].Textures.erase(std::string(name));
         }
 
         TextureHandle CreateTexture(const TextureInfo& info, const void*) override
@@ -106,7 +134,7 @@ namespace crimson::tests
                 if (m_destroyedMaterials.contains(raw))
                     continue;
 
-                for (const auto& [name, used] : material.Textures)
+                for (const auto& [slot, used] : material.Textures)
                 {
                     if (used.GetRaw() == texture.GetRaw())
                         ++TexturesFreedWhileUsed;
@@ -141,15 +169,11 @@ namespace crimson::tests
         std::vector<std::string> DestroyOrder;
         std::map<uint64_t, MaterialRecord> Materials;
         TextureInfo LastTextureInfo{};
-    protected:
-        void SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data) override
-        {
-            Materials[handle.GetRaw()].Properties[std::string(name)] = std::vector<std::byte>(data.begin(), data.end());
-        }
     private:
         uint32_t m_nextId = 1;
         std::map<uint64_t, ShaderInterface> m_shaderInterfaces;
         std::set<uint64_t> m_destroyedMaterials;
+        ShaderPropertyWarnings m_propertyWarnings;
     };
 
     // A renderer that renders nothing and only keeps the last submitted frame, to look at what was recorded

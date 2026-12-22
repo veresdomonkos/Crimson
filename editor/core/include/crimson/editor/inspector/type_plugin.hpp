@@ -25,7 +25,7 @@ namespace crimson::editor
         EditorContext& Editor;
         const TypeInfo& Type;
         const AssetInfo* Asset = nullptr; // for an asset
-        crimson::Entity Entity;           // for a component
+        ConstEntity Entity;               // for a component
         MutAnyPtr Target;
 
         // What is drawn can't be changed, as an engine asset's can't. Sections that edit are drawn disabled.
@@ -85,6 +85,13 @@ namespace crimson::editor
         // What it adds to the view of an object of a type it handles. Null for nothing.
         [[nodiscard]] virtual std::unique_ptr<InspectorAddon> MakeAddon() const { return nullptr; }
 
+        // Whether its addon's sections draw the field, so it has no row among the others
+        [[nodiscard]] virtual bool DrawsField(const FieldInfo& field) const { (void)field; return false; }
+
+        // After the editor gave a component's field a value, in the Inspector or with an asset dropped in the Scene view, to set
+        // what follows from it. Not when a scene is read or on undo, so the defaults it sets are set once.
+        virtual void FieldAssigned(const FieldInfo& field, MutAnyPtr owner, const AssetManager& assets) const { (void)field; (void)owner; (void)assets; }
+
         // Whether the type's assets can be opened, from the Assets panel, and whether this one can
         [[nodiscard]] virtual bool HasOpen() const { return false; }
         [[nodiscard]] virtual bool CanOpen(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; return HasOpen(); }
@@ -111,6 +118,9 @@ namespace crimson::editor
 
         // The addons of every plugin that handles the type
         [[nodiscard]] std::vector<std::unique_ptr<InspectorAddon>> MakeAddons(const TypeInfo& type) const;
+
+        // Whether one of those addons draws the field
+        [[nodiscard]] bool DrawsField(const FieldInfo& field) const;
 
         // These look the asset's type up, and do nothing for one without a plugin
         [[nodiscard]] bool HasOpen(const AssetInfo& asset, const TypeRegistry& types) const;

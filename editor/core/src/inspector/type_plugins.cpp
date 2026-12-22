@@ -17,6 +17,7 @@ namespace crimson::editor
         plugins.push_back(MakeMeshPlugin());
         plugins.push_back(MakeShaderPlugin());
         plugins.push_back(MakeScenePlugin());
+        plugins.push_back(MakeMeshRendererPlugin());
 
         return TypePlugins(std::move(plugins));
     }
@@ -55,6 +56,11 @@ namespace crimson::editor
         }
 
         return addons;
+    }
+
+    bool TypePlugins::DrawsField(const FieldInfo& field) const
+    {
+        return std::ranges::any_of(m_plugins, [&](const std::unique_ptr<TypePlugin>& plugin) { return plugin->Handles(*field.Owner) && plugin->DrawsField(field); });
     }
 
     bool TypePlugins::HasOpen(const AssetInfo& asset, const TypeRegistry& types) const

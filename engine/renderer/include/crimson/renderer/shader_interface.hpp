@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -18,6 +19,17 @@ namespace crimson
         White,
         Normal // a flat normal map
     };
+
+    constexpr size_t kShaderTextureDefaultCount = 2;
+
+    namespace shader_textures
+    {
+        // The pixel of the 1x1 texture a backend keeps for the default
+        constexpr std::array<uint8_t, 4> DefaultPixel(ShaderTextureDefault texture)
+        {
+            return texture == ShaderTextureDefault::Normal ? std::array<uint8_t, 4>{ 128, 128, 255, 255 } : std::array<uint8_t, 4>{ 255, 255, 255, 255 };
+        }
+    }
 
     // What a comment after a material property or texture declares, like Unity's Properties block:
     //   float Roughness; // @default 0.5 @range 0 1

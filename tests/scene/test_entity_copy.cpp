@@ -1,9 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <iterator>
-#include <optional>
-
-#include <nlohmann/json.hpp>
 
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
@@ -15,9 +12,16 @@
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
+#include "scene_internal.hpp"
+#include "support/script_types.hpp"
+#include "support/same_entity.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
+using crimson::tests::SameEntity;
+using crimson::tests::RegisterScriptComponent;
+using crimson::tests::ScriptValue;
+using crimson::tests::SetScriptValue;
 using crimson::tests::TempFolder;
 
 namespace
@@ -36,60 +40,45 @@ namespace
         Entity MakeLamp()
         {
             const Entity lamp = Source.CreateEntity("Lamp");
-            lamp.GetComponent<TransformComponent>().Position = glm::vec3(1.0f, 2.0f, 3.0f);
-            lamp.AddComponent<LightComponent>(LightComponent{ .Intensity = 3.0f });
+            lamp.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
+            lamp.Emplace<LightComponent>(LightComponent{ .Intensity = 3.0f });
             return lamp;
         }
 
-        // The health component's max of an entity, as the file would have it
-        int32_t Max(const TypeInfo& health, Entity entity) const
-        {
-            const DocumentContext context = Assets.Context();
-            const std::optional<nlohmann::ordered_json> written = health.FindField("max")->Write(ComponentOf(health)->Find(entity.GetRegistry(), entity.GetRaw()), &context);
-            REQUIRE(written);
-            return written->get<int32_t>();
-        }
+        // The health component's max of an entity
+        static int32_t Max(const TypeInfo& health, Entity entity) { return ScriptValue<int32_t>(entity, health, "max"); }
+        static void SetMax(const TypeInfo& health, Entity entity, int32_t value) { SetScriptValue<int32_t>(entity, health, "max", value); }
 
-        void SetMax(const TypeInfo& health, Entity entity, int32_t value) const
-        {
-            const DocumentContext context = Assets.Context();
-            ComponentOf(health)->Patch(entity, [&](MutAnyPtr component)
-            {
-                health.FindField("max")->Read(value, component, FieldReadContext{ &context, "test", "max" });
-                return true;
-            });
-        }
-
-        Entity Child(Scene& scene, Entity parent, size_t index) { return scene.GetEntity(parent.GetComponent<RelationshipComponent>().Children.at(index)); }
+        Entity Child(Scene& scene, Entity parent, size_t index) { return scene.GetEntity(parent.Get<RelationshipComponent>().Children.at(index)); }
     };
 }
 
 TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and children when asked", "[entity copy]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
     REQUIRE(health);
 
-    ComponentOf(*health)->Add(Lamp);
+    Lamp.Emplace(*health);
     SetMax(*health, Lamp, 9);
 
-    Lamp.GetComponent<NameComponent>().Active = false;
-    Lamp.GetRegistry().emplace<UnknownComponents>(Lamp.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
+    Lamp.Emplace<InactiveComponent>();
+    SceneInternal::Registry(*Lamp.GetEntities()).emplace<UnknownComponents>(Lamp.GetRaw(), UnknownComponents{ { { "script", R"({ "a": 1 })" } } });
 
     const Entity bulb = Source.CreateEntity("Bulb", Lamp);
-    bulb.AddComponent<CameraComponent>();
+    bulb.Emplace<CameraComponent>();
 
     SECTION("Without its children")
     {
         const Entity copy = CopyEntity(Lamp, Target.Entities(), {}, Components, false);
 
-        CHECK(copy.GetComponent<NameComponent>().Id == Lamp.GetComponent<NameComponent>().Id);
-        CHECK(copy.GetComponent<NameComponent>().Name == "Lamp");
-        CHECK_FALSE(copy.GetComponent<NameComponent>().Active);
-        CHECK(copy.GetComponent<LightComponent>() == Lamp.GetComponent<LightComponent>());
-        CHECK(copy.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+        CHECK(copy.Get<IdComponent>().Id == Lamp.Get<IdComponent>().Id);
+        CHECK(copy.Get<NameComponent>().Name == "Lamp");
+        CHECK(copy.Has<InactiveComponent>());
+        CHECK(copy.Get<LightComponent>() == Lamp.Get<LightComponent>());
+        CHECK(copy.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
         CHECK(Max(*health, copy) == 9);
-        CHECK(copy.GetComponent<UnknownComponents>().Components == Lamp.GetComponent<UnknownComponents>().Components);
-        CHECK(copy.GetComponent<RelationshipComponent>().Children.empty());
+        CHECK(copy.Get<UnknownComponents>().Components == Lamp.Get<UnknownComponents>().Components);
+        CHECK(copy.Get<RelationshipComponent>().Children.empty());
 
         CHECK(SameEntity(Lamp, copy, Components));
     }
@@ -99,61 +88,56 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
         const Entity parent = Target.CreateEntity("Parent");
         const Entity copy = CopyEntity(Lamp, Target.Entities(), parent, Components, true);
 
-        CHECK(copy.GetComponent<RelationshipComponent>().Parent == parent.GetRaw());
-        REQUIRE(copy.GetComponent<RelationshipComponent>().Children.size() == 1);
+        CHECK(copy.Get<RelationshipComponent>().Parent == parent.GetRaw());
+        REQUIRE(copy.Get<RelationshipComponent>().Children.size() == 1);
 
         const Entity copiedBulb = Child(Target, copy, 0);
-        CHECK(copiedBulb.GetComponent<NameComponent>().Id == bulb.GetComponent<NameComponent>().Id);
-        CHECK(copiedBulb.HasComponent<CameraComponent>());
+        CHECK(copiedBulb.Get<IdComponent>().Id == bulb.Get<IdComponent>().Id);
+        CHECK(copiedBulb.Has<CameraComponent>());
     }
+}
+
+TEST_CASE_METHOD(Fixture, "An entity without a name copies without one, and the id of a copy is the source's", "[entity copy]")
+{
+    const Entity unnamed = Source.Entities().Create(EntityID::Generate(), Entity{});
+    unnamed.Emplace<InactiveComponent>();
+
+    const Entity copy = CopyEntity(unnamed, Target.Entities(), {}, Components, false);
+
+    CHECK(copy.Get<IdComponent>().Id == unnamed.Get<IdComponent>().Id);
+    CHECK_FALSE(copy.Has<NameComponent>());
+    CHECK(copy.Has<InactiveComponent>());
+    CHECK(SameEntity(unnamed, copy, Components));
 }
 
 TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pools to them", "[entity copy]")
 {
-    REQUIRE(RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type());
+    REQUIRE(RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } }));
 
     const Scene& source = Source;
-    const auto pools = [&] { return std::ranges::distance(source.GetRegistry().storage()); };
+    const auto pools = [&] { return std::ranges::distance(SceneInternal::Registry(source.Entities()).storage()); };
     const auto before = pools();
 
-    const Entity copy = CopyEntity(source.Entities(), Lamp.GetRaw(), Target.Entities(), {}, Components, true);
+    const Entity copy = CopyEntity(source.GetEntity(Lamp.GetRaw()), Target.Entities(), {}, Components, true);
 
-    CHECK(copy.GetComponent<LightComponent>() == Lamp.GetComponent<LightComponent>());
+    CHECK(copy.Get<LightComponent>() == Lamp.Get<LightComponent>());
     CHECK(pools() == before);
 }
 
 TEST_CASE_METHOD(Fixture, "Renewing ids gives every entity one of its own, and says which was which", "[entity copy]")
 {
     const Entity bulb = Source.CreateEntity("Bulb", Lamp);
-    const EntityID lampId = Lamp.GetComponent<NameComponent>().Id;
-    const EntityID bulbId = bulb.GetComponent<NameComponent>().Id;
+    const EntityID lampId = Lamp.Get<IdComponent>().Id;
+    const EntityID bulbId = bulb.Get<IdComponent>().Id;
 
     const auto renamed = RenewEntityIds(Source.Entities());
 
     REQUIRE(renamed.size() == 2);
-    CHECK(Lamp.GetComponent<NameComponent>().Id == renamed.at(lampId));
-    CHECK(bulb.GetComponent<NameComponent>().Id == renamed.at(bulbId));
+    CHECK(Lamp.Get<IdComponent>().Id == renamed.at(lampId));
+    CHECK(bulb.Get<IdComponent>().Id == renamed.at(bulbId));
     CHECK(renamed.at(lampId) != lampId);
     CHECK(renamed.at(bulbId) != bulbId);
     CHECK(renamed.at(lampId) != renamed.at(bulbId));
-}
-
-TEST_CASE_METHOD(Fixture, "Overwriting an entity removes the components the source lacks", "[entity copy]")
-{
-    const Entity other = Target.CreateEntity("Other");
-    other.AddComponent<CameraComponent>();
-    other.AddComponent<LightComponent>(LightComponent{ .Intensity = 9.0f });
-    other.GetComponent<TransformComponent>().Position = glm::vec3(8.0f);
-
-    const EntityID id = other.GetComponent<NameComponent>().Id;
-
-    OverwriteEntity(Lamp, other, Components);
-
-    CHECK(other.GetComponent<NameComponent>().Name == "Lamp");
-    CHECK(other.GetComponent<NameComponent>().Id == id);
-    CHECK(other.GetComponent<LightComponent>().Intensity == 3.0f);
-    CHECK(other.GetComponent<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK_FALSE(other.HasComponent<CameraComponent>());
 }
 
 TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by what is worked out from them", "[entity copy]")
@@ -163,34 +147,37 @@ TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by wha
 
     SECTION("The world transform and whether it is active in the hierarchy don't count")
     {
-        copy.GetComponent<TransformComponent>().World = glm::mat4(2.0f);
-        copy.GetComponent<TransformComponent>().ActiveInHierarchy = false;
+        copy.Patch<TransformComponent>([&](TransformComponent& c) { c.World = glm::mat4(2.0f); });
+        copy.Patch<TransformComponent>([&](TransformComponent& c) { c.ActiveInHierarchy = false; });
 
         CHECK(SameEntity(Lamp, copy, Components));
     }
 
     SECTION("A field that changed does")
     {
-        copy.GetComponent<LightComponent>().Intensity = 4.0f;
+        copy.Patch<LightComponent>([&](LightComponent& c) { c.Intensity = 4.0f; });
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
     }
 
     SECTION("So does the name, being active, a component that is added and an unknown one")
     {
-        copy.GetComponent<NameComponent>().Name = "Renamed";
+        copy.Patch<NameComponent>([&](NameComponent& c) { c.Name = "Renamed"; });
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
-        copy.GetComponent<NameComponent>().Name = "Lamp";
+        copy.Patch<NameComponent>([&](NameComponent& c) { c.Name = "Lamp"; });
 
-        copy.GetComponent<NameComponent>().Active = false;
+        copy.Emplace<InactiveComponent>();
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
-        copy.GetComponent<NameComponent>().Active = true;
+        copy.Remove<InactiveComponent>();
 
-        copy.AddComponent<CameraComponent>();
+        copy.Remove<NameComponent>();
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
-        copy.RemoveComponent<CameraComponent>();
+        copy.Emplace<NameComponent>("Lamp");
 
-        copy.GetRegistry().emplace<UnknownComponents>(copy.GetRaw());
-        copy.GetComponent<UnknownComponents>().Components.push_back({ "x", "{}" });
+        copy.Emplace<CameraComponent>();
+        CHECK_FALSE(SameEntity(Lamp, copy, Components));
+        copy.Remove<CameraComponent>();
+
+        SceneInternal::Registry(*copy.GetEntities()).emplace<UnknownComponents>(copy.GetRaw()).Components.push_back({ "x", "{}" });
         CHECK_FALSE(SameEntity(Lamp, copy, Components));
     }
 

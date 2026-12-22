@@ -1,11 +1,20 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <functional>
+#include <map>
 #include <optional>
+#include <span>
+#include <string>
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/assets/texture.hpp>
+#include <crimson/renderer/light.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
@@ -19,8 +28,8 @@
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/ui/icons.hpp"
-#include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
@@ -75,152 +84,252 @@ TEST_CASE("Icons are found by their Lucide name", "[component fields]")
 
 namespace
 {
+    // One member of every value type
     struct Settings
     {
         bool Flag = true;
         int32_t Count = 3;
+        float Amount = 0.25f;
         glm::vec3 Scale{ 1.0f };
+        std::string Title = "hello";
+        crimson::Color Tint{ glm::vec3(0.0f) };
+        LightType Kind = LightType::Point;
+        TextureID Image;
         std::vector<MaterialID> Materials;
+        EntityID Owner;
+        std::map<std::string, TextureID> Textures;
+        std::map<std::string, glm::vec4> Values;
     };
-}
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Settings>
+    void Describe(ComponentBuilder<Settings>& settings)
     {
-        static constexpr std::string_view kId = "test.settings";
-        static constexpr std::string_view kName = "Settings";
+        settings.Named("test.settings", "Settings")
+            .Field("flag", &Settings::Flag).Tooltip("Whether it is on")
+            .Field("count", &Settings::Count)
+            .Field("amount", &Settings::Amount).VisibleIf([](const Settings& settings) { return settings.Flag; })
+            .Field("scale", &Settings::Scale).Uniform()
+            .Field("title", &Settings::Title)
+            .Field("tint", &Settings::Tint)
+            .Field("kind", &Settings::Kind)
+            .Field("image", &Settings::Image)
+            .Field("materials", &Settings::Materials)
+            .Field("owner", &Settings::Owner)
+            .Field("textures", &Settings::Textures)
+            .Field("values", &Settings::Values);
+    }
 
-        static void Describe(TypeBuilder<Settings>& type)
-        {
-            type.Field("flag", "Flag", &Settings::Flag, {}, { .Tooltip = "Whether it is on" })
-                .Field("count", "Count", &Settings::Count)
-                .Field("scale", "Scale", &Settings::Scale, { .Uniform = true })
-                .Field("materials", "Materials", &Settings::Materials, { .Entries = [](const Settings&, ConstAnyPtr)
-                {
-                    return std::vector<ListEntry<MaterialID>>{ { "First", {} }, { "Second", {} }, { "Third", {} } };
-                } });
-        }
-    };
-}
-
-namespace
-{
     // A project to draw fields in, and a frame of ImGui without a GPU
     struct DrawRig
     {
         crimson::tests::ImGuiContextGuard Imgui;
         crimson::tests::TempFolder Temp;
         Project Created = *Project::Create(Temp.Path(), "Game");
-        RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
-        crimson::tests::FakeGpuResourceManager Gpu;
-        AssetThumbnails Thumbnails{ Session.GetAssets(), Gpu };
-        TypePlugins Plugins = MakeTypePlugins();
-        EditorContext Context{ .Session = Session, .Thumbnails = Thumbnails, .Plugins = Plugins };
-
-        const std::vector<FieldInfo>& Fields = TypeOf<Settings>().Fields;
-        Settings Target;
 
         DrawRig()
         {
-            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 300.0f);
+            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
             ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
 
             // Text is drawn with the theme's fonts, which belong to the context they were made in
             ui::theme::Apply();
         }
 
-        // One frame with every field drawn, which gives which of them changed
-        std::vector<bool> Draw() { return Draw(MakeFieldWidgets(Context)); }
-
-        std::vector<bool> Draw(const FieldWidgets& widgets)
+        // Made after the files are there, for the asset manager to find them
+        void Open()
         {
-            std::vector<bool> changed;
+            Session.emplace(Created, GetEngineResources(), Recents, [] { return false; });
+            Thumbnails.emplace(Session->GetAssets(), Gpu);
+            Context.emplace(EditorContext{ .Session = *Session, .Thumbnails = *Thumbnails, .Plugins = Plugins });
+        }
+
+        RecentProjects Recents{ Temp.Path() / "recent.json" };
+        std::optional<ProjectSession> Session;
+        crimson::tests::FakeGpuResourceManager Gpu;
+        std::optional<AssetThumbnails> Thumbnails;
+        TypePlugins Plugins = MakeTypePlugins();
+        std::optional<EditorContext> Context;
+
+        Settings Target;
+
+        // Of the frame drawn last: which fields changed, where the table of rows is and where its values end
+        std::vector<bool> Changed;
+        ImRect Table;
+        float ValueRight = 0.0f;
+
+        // One frame with the fields of the object drawn, which gives the text that was drawn
+        std::string Draw(std::span<const FieldInfo> fields, MutAnyPtr target)
+        {
+            const AnyValue defaults = AnyValue::New(*target.Type());
+
+            return Frame([&]
+            {
+                for (const FieldInfo& field : fields)
+                    Changed.push_back(DrawField(*Context, field, target, defaults.View()));
+            });
+        }
+
+        std::string Frame(const std::function<void()>& drawRows)
+        {
+            std::string text;
+            Changed.clear();
 
             ImGui::NewFrame();
             ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
-            ImGui::SetNextWindowSize(ImVec2(300.0f, 200.0f));
+            ImGui::SetNextWindowSize(ImVec2(380.0f, 880.0f));
             ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            ImGui::LogToBuffer();
 
             if (ui::props::BeginTable("##Fields"))
             {
-                for (const FieldInfo& field : Fields)
-                {
-                    changed.push_back(DrawField(field, MutAnyPtr(&Target), widgets));
-                }
+                drawRows();
 
+                ValueRight = ImGui::GetCurrentTable()->Columns[1].WorkMaxX;
                 ui::props::EndTable();
+                Table = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
             }
 
+            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
             ImGui::End();
             ImGui::EndFrame();
+            return text;
+        }
+
+        // Clicks at the point, and says whether a field changed on any of its frames
+        bool Click(const ImVec2& at, const std::function<void()>& draw)
+        {
+            bool changed = false;
+
+            const auto frame = [&]
+            {
+                draw();
+                changed = changed || std::ranges::contains(Changed, true);
+            };
+
+            ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+            frame();
+            ImGui::GetIO().AddMouseButtonEvent(0, true);
+            frame();
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+            frame();
             return changed;
         }
+
+        // Picks the asset in the last row of a list, which has its space under it
+        bool PickInLastEntry(AssetID asset, const std::function<void()>& draw)
+        {
+            draw();
+            draw();
+
+            const float height = ImGui::GetFrameHeight();
+            const float padding = ImGui::GetStyle().CellPadding.y;
+
+            Click(ImVec2(ValueRight - height * 0.5f, Table.Max.y - padding * 3.0f - height * 0.5f), draw);
+            REQUIRE(Context->Picker.IsOpen());
+            Context->Picker.Choose(asset);
+
+            draw();
+            return std::ranges::contains(Changed, true);
+        }
     };
+
+    std::span<const FieldInfo> Only(const TypeInfo& type, std::string_view key)
+    {
+        const FieldInfo* field = type.FindField(key);
+        REQUIRE(field);
+        return { field, 1 };
+    }
+}
+
+TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and a map with a row for each of its entries", "[component fields]")
+{
+    Open();
+    Target.Materials.resize(2);
+    Target.Textures = { { "ColorMap", {} } };
+    Target.Values = { { "Edge", glm::vec4(7.0f) }, { "Glow", glm::vec4(0.0f) } };
+    Draw(TypeOf<Settings>().Fields, &Target);
+    const std::string text = Draw(TypeOf<Settings>().Fields, &Target);
+
+    CHECK(std::ranges::none_of(Changed, [](bool edited) { return edited; }));
+
+    // In the order they are declared in, each label with what its widget shows
+    size_t at = 0;
+    for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Title", "hello", "Tint",
+                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner", "None",
+                                         "Textures", "ColorMap", "Values", "Edge", "7", "Glow" })
+    {
+        INFO(part << " in:\n" << text);
+        at = text.find(part, at);
+        REQUIRE(at != std::string::npos);
+    }
+}
+
+TEST_CASE_METHOD(DrawRig, "A field that means nothing with the other values isn't drawn", "[component fields]")
+{
+    Open();
+    Target.Flag = false;
+
+    const std::string text = Draw(TypeOf<Settings>().Fields, &Target);
+
+    CHECK(text.find("Count") != std::string::npos);
+    CHECK(text.find("Amount") == std::string::npos);
 }
 
 TEST_CASE_METHOD(DrawRig, "A field with a tooltip draws like any other, and leaves its value alone", "[component fields]")
 {
-    CHECK(Fields[0].Tooltip == "Whether it is on");
-    CHECK(Fields[1].Tooltip.empty());
-    CHECK(Fields.size() == 4);
+    Open();
 
     // Hovering over the row is what shows the tooltip, and none of it changes anything
     ImGui::GetIO().AddMousePosEvent(20.0f, 15.0f);
 
     for (int frame = 0; frame < 3; ++frame)
     {
-        const std::vector<bool> changed = Draw();
-
-        REQUIRE(changed.size() == 4);
-        CHECK(std::ranges::none_of(changed, [](bool edited) { return edited; }));
+        Draw(TypeOf<Settings>().Fields, &Target);
+        CHECK(std::ranges::none_of(Changed, [](bool edited) { return edited; }));
     }
 
     CHECK(Target.Flag);
     CHECK(Target.Count == 3);
 }
 
-TEST_CASE_METHOD(DrawRig, "A uniform scale draws its toggle, and leaves the scale alone until it is edited", "[component fields]")
+TEST_CASE_METHOD(DrawRig, "An enum is drawn at its value, and a new choice sets it", "[component fields]")
 {
-    Target.Scale = glm::vec3(1.0f, 2.0f, 4.0f);
+    Open();
+    const std::span<const FieldInfo> kind = Only(TypeOf<Settings>(), "kind");
 
-    // The toggle is the one the editor keeps for the window, which can only be read where it is drawn
-    FieldWidgets widgets = MakeFieldWidgets(Context);
-    std::vector<bool> toggles;
-    const auto vec3 = widgets.Vec3;
-    widgets.Vec3 = [&](std::string_view label, glm::vec3& value, const Vec3Hints& hints, const glm::vec3& reset)
-    {
-        toggles.push_back(ui::stored::GetBool("##Uniform"));
-        return vec3(label, value, hints, reset);
-    };
+    const auto draw = [&] { Draw(kind, &Target); };
+    draw();
+    draw();
 
-    for (int frame = 0; frame < 3; ++frame)
-        Draw(widgets);
+    const ImVec2 combo(ValueRight - ImGui::GetFrameHeight() * 0.5f, Table.GetCenter().y);
+    CHECK_FALSE(Click(combo, draw));
+    CHECK(Target.Kind == LightType::Point);
 
-    CHECK(Target.Scale == glm::vec3(1.0f, 2.0f, 4.0f));
-
-    // It starts off
-    CHECK(toggles == std::vector<bool>{ false, false, false });
+    // The third of the choices in the list that opened under it
+    const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
+    const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
+    CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 2.5f), draw));
+    CHECK(Target.Kind == LightType::Spot);
 }
 
-TEST_CASE_METHOD(DrawRig, "A list of assets shows an entry for each of its entries, whatever it holds", "[component fields]")
+TEST_CASE_METHOD(DrawRig, "A pick in a row of a list sets its element", "[component fields]")
 {
-    FieldWidgets widgets = MakeFieldWidgets(Context);
+    Open();
+    Target.Materials.resize(3);
+    const std::span<const FieldInfo> materials = Only(TypeOf<Settings>(), "materials");
+    const MaterialID material = Session->GetAssets().Database().Find<Material>("engine/materials/M_Default.mat");
 
-    std::vector<size_t> entries;
-    const auto entry = widgets.Entry;
-    widgets.Entry = [&](size_t index, const std::function<bool()>& draw)
-    {
-        entries.push_back(index);
-        return entry(index, draw);
-    };
+    CHECK(PickInLastEntry(material, [&] { Draw(materials, &Target); }));
+    CHECK(Target.Materials == std::vector<MaterialID>{ {}, {}, material });
+}
 
-    Draw(widgets);
+TEST_CASE_METHOD(DrawRig, "A uniform scale draws its toggle, and leaves the scale alone until it is edited", "[component fields]")
+{
+    Open();
+    Target.Scale = glm::vec3(1.0f, 2.0f, 4.0f);
 
-    CHECK(entries == std::vector<size_t>{ 0, 1, 2 });
+    for (int frame = 0; frame < 3; ++frame)
+        CHECK(Draw(Only(TypeOf<Settings>(), "scale"), &Target).find("Uniform Scale") != std::string::npos);
 
-    // Looking at it sized nothing but its own copy
-    CHECK(Target.Materials.empty());
+    CHECK(Target.Scale == glm::vec3(1.0f, 2.0f, 4.0f));
 }

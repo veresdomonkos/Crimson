@@ -207,18 +207,19 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<Mesh>::Describe(TypeBuilder<Mesh>& type)
+    void Describe(AssetBuilder<Mesh>& mesh)
     {
-        type.Facet<AssetBuilder<Mesh>>()
+        mesh.Named("Mesh", "Mesh")
             .Icon("box")
             .Color({ 0.38f, 0.54f, 0.68f });
     }
 
-    void TypeDescription<ObjImporter>::Describe(TypeBuilder<ObjImporter>& type)
+    void Describe(ImporterBuilder<ObjImporter>& importer)
     {
-        type.Facet<ImporterBuilder<ObjImporter>>(std::vector<std::string>{ ".obj" })
+        importer.Named("ObjImporter", "OBJ Importer")
+            .Files({ ".obj" })
             .Produces<Mesh>()
-            .Field("flipV", "Flip V", &ObjImporter::FlipV)
-            .SubAssets<Material>("materials", "Materials", &ObjImporter::Materials);
+            .Field("flipV", &ObjImporter::FlipV)
+            .SubAssets("materials", &ObjImporter::Materials);
     }
 }

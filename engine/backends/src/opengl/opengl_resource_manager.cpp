@@ -10,6 +10,33 @@
 
 namespace crimson::opengl
 {
+    namespace
+    {
+        // Deletes what a retired object owns
+        struct GlRelease
+        {
+            void operator()(OpenGLVertexBuffer& buffer) const { glDeleteBuffers(1, &buffer.GLHandle); }
+            void operator()(OpenGLIndexBuffer& buffer) const { glDeleteBuffers(1, &buffer.GLHandle); }
+
+            void operator()(OpenGLShader& shader) const
+            {
+                glDeleteProgram(shader.Main.GLHandle);
+                glDeleteProgram(shader.Depth.GLHandle);
+            }
+
+            void operator()(OpenGLMaterial& material) const
+            {
+                if (material.GLBufferHandle != 0)
+                    glDeleteBuffers(1, &material.GLBufferHandle);
+            }
+
+            void operator()(OpenGLTexture& texture) const { glDeleteTextures(1, &texture.GLHandle); }
+
+            // Its attachments were retired as textures
+            void operator()(OpenGLRenderTarget& target) const { glDeleteFramebuffers(1, &target.FrameBufferHandle); }
+        };
+    }
+
     // The rows of the data are tightly packed, whatever their width, which the default row alignment of 4 would break
     static void UploadTexels(const OpenGLTexture& texture, const TextureRegion& region, const void* data)
     {
@@ -66,10 +93,13 @@ namespace crimson::opengl
         m_pointClampSampler = createSampler(GL_NEAREST, GL_CLAMP_TO_EDGE, false);
         m_shadowCompareSampler = createSampler(GL_LINEAR, GL_CLAMP_TO_EDGE, true);
 
-        constexpr uint32_t white = 0xFFFFFFFF;
-
         const TextureInfo defaultInfo{ .Width = 1, .Height = 1, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::Sampled };
-        m_defaultTexture = CreateTexture(defaultInfo, &white);
+
+        for (size_t i = 0; i < kShaderTextureDefaultCount; ++i)
+        {
+            const auto pixel = shader_textures::DefaultPixel(static_cast<ShaderTextureDefault>(i));
+            m_defaultTextures[i] = CreateTexture(defaultInfo, pixel.data());
+        }
     }
 
     GLuint OpenGLResourceManager::GetSharedSampler(std::string_view name) const
@@ -118,9 +148,7 @@ namespace crimson::opengl
             return true;
         });
 
-        OpenGLVertexBuffer& vbo = m_vertexBuffers.Get(handle);
-        glDeleteBuffers(1, &vbo.GLHandle);
-        m_vertexBuffers.Unregister(handle);
+        Retire(m_vertexBuffers, handle);
     }
 
     IndexBufferHandle OpenGLResourceManager::CreateIndexBuffer(const IndexBufferInfo &info, const void *data)
@@ -161,9 +189,7 @@ namespace crimson::opengl
             return true;
         });
 
-        OpenGLIndexBuffer& ibo = m_indexBuffers.Get(handle);
-        glDeleteBuffers(1, &ibo.GLHandle);
-        m_indexBuffers.Unregister(handle);
+        Retire(m_indexBuffers, handle);
     }
 
     GLuint OpenGLResourceManager::GetOrCreateVertexArray(VertexBufferHandle vertexBufferHandle, IndexBufferHandle indexBufferHandle)
@@ -189,15 +215,30 @@ namespace crimson::opengl
             glEnableVertexArrayAttrib(vao,location);
 
             const bool isBytes = element.Type == ShaderDataType::UByte4Norm;
+            const ShaderScalar scalar = shader_data::Scalar(element.Type);
 
-            glVertexArrayAttribFormat(
-                vao,
-                location,
-                static_cast<GLint>(element.ComponentCount()),
-                isBytes ? GL_UNSIGNED_BYTE : GL_FLOAT,
-                isBytes ? GL_TRUE : GL_FALSE,
-                element.Offset
-            );
+            if (!isBytes && scalar != ShaderScalar::Float)
+            {
+                // Integers stay integers for the shader
+                glVertexArrayAttribIFormat(
+                    vao,
+                    location,
+                    static_cast<GLint>(element.ComponentCount()),
+                    scalar == ShaderScalar::Int ? GL_INT : GL_UNSIGNED_INT,
+                    element.Offset
+                );
+            }
+            else
+            {
+                glVertexArrayAttribFormat(
+                    vao,
+                    location,
+                    static_cast<GLint>(element.ComponentCount()),
+                    isBytes ? GL_UNSIGNED_BYTE : GL_FLOAT,
+                    isBytes ? GL_TRUE : GL_FALSE,
+                    element.Offset
+                );
+            }
 
             glVertexArrayVertexBuffer(
                 vao,
@@ -305,19 +346,14 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyShader(ShaderHandle handle)
     {
-        if (handle)
-        {
-            const OpenGLShader& shader = m_shaders.Get(handle);
-            glDeleteProgram(shader.Main.GLHandle);
-            glDeleteProgram(shader.Depth.GLHandle);
-            m_shaders.Unregister(handle);
-        }
+        Retire(m_shaders, handle);
+        m_propertyWarnings.Forget(handle);
     }
 
-    MaterialHandle OpenGLResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings)
+    MaterialHandle OpenGLResourceManager::CreateMaterial(ShaderHandle shaderHandle, const MaterialSettings& settings, const MaterialProperties& values)
     {
-        const OpenGLShader& shader = m_shaders.Get(shaderHandle);
-        if (!shader.Main.GLHandle)
+        const OpenGLShader* shader = m_shaders.Find(shaderHandle);
+        if (!shader || !shader->Main.GLHandle)
         {
             LOG_ERROR("Cannot create material form invalid ShaderHandle!");
             return MaterialHandle::Invalid();
@@ -326,93 +362,41 @@ namespace crimson::opengl
         OpenGLMaterial mat;
         mat.Shader = shaderHandle;
         mat.Settings = settings;
-        mat.UniformDataSize = shader.Interface.MaterialBlockSize;
+        WarnMistypedValues(values.Entries(), shaderHandle, shader->Interface, m_propertyWarnings);
+        mat.Block = MaterialBlock(shader->Interface, values);
+        mat.Textures = MaterialTexturesOf(shader->Interface, values);
 
-        if (mat.UniformDataSize > 0)
+        if (!mat.Block.empty())
         {
             glCreateBuffers(1, &mat.GLBufferHandle);
-            glNamedBufferData(mat.GLBufferHandle, static_cast<GLsizeiptr>(mat.UniformDataSize), nullptr, GL_DYNAMIC_DRAW);
-            mat.UniformData = std::make_unique<std::byte[]>(mat.UniformDataSize);
+            glNamedBufferData(mat.GLBufferHandle, static_cast<GLsizeiptr>(mat.Block.size()), nullptr, GL_DYNAMIC_DRAW);
         }
 
         return m_materials.Register(std::move(mat));
     }
 
+    void OpenGLResourceManager::UpdateMaterial(MaterialHandle handle, const MaterialSettings& settings, const MaterialProperties& values)
+    {
+        OpenGLMaterial* mat = m_materials.Find(handle);
+        if (!mat)
+        {
+            LOG_ERROR("[OpenGL] The material to update doesn't exist");
+            return;
+        }
+
+        const OpenGLShader& shader = m_shaders.Get(mat->Shader);
+
+        // The block goes to the buffer when the next draw needs it, and GL orders that after the frames before
+        WarnMistypedValues(values.Entries(), mat->Shader, shader.Interface, m_propertyWarnings);
+        mat->Settings = settings;
+        mat->Block = MaterialBlock(shader.Interface, values);
+        mat->Textures = MaterialTexturesOf(shader.Interface, values);
+        mat->IsDirty = true;
+    }
+
     void OpenGLResourceManager::DestroyMaterial(MaterialHandle handle)
     {
-        if (!handle.IsValid())
-        {
-            return;
-        }
-
-        OpenGLMaterial& mat = m_materials.Get(handle);
-
-        if (mat.GLBufferHandle != 0)
-        {
-            glDeleteBuffers(1, &mat.GLBufferHandle);
-            mat.GLBufferHandle = 0;
-        }
-
-        m_materials.Unregister(handle);
-    }
-
-    void OpenGLResourceManager::SetMaterialTexture(MaterialHandle material, std::string_view name, TextureHandle texture)
-    {
-        OpenGLMaterial& mat = m_materials.Get(material);
-        if (mat.Shader == ShaderHandle::Invalid())
-        {
-            LOG_WARN("Invalid MaterialHandle in SetMaterialTexture!");
-            return;
-        }
-
-        const OpenGLShader& shader = m_shaders.Get(mat.Shader);
-        auto it = shader.Interface.Textures.find(PropertyId(name));
-        if (it == shader.Interface.Textures.end())
-        {
-            LOG_WARN("Texture property '{}' not found in Shader!", name);
-            return;
-        }
-
-        if (texture)
-            mat.Textures.insert_or_assign(it->first, texture);
-        else
-            mat.Textures.erase(it->first);
-    }
-
-    void OpenGLResourceManager::SetMaterialPropertyByNameImpl(MaterialHandle handle, std::string_view name, std::span<const std::byte> data)
-    {
-        OpenGLMaterial& mat = m_materials.Get(handle);
-        if (mat.Shader == ShaderHandle::Invalid())
-        {
-            LOG_WARN("Invalid MaterialHandle in SetMaterialPropertyByNameImpl!");
-            return;
-        }
-
-        const OpenGLShader& shader = m_shaders.Get(mat.Shader);
-
-        auto it = shader.Interface.Properties.find(PropertyId(name));
-        if (it == shader.Interface.Properties.end())
-        {
-            LOG_WARN("Uniform property '{}' not found in Shader!", name);
-            return;
-        }
-
-        const auto& propInfo = it->second;
-
-        if (data.size() > propInfo.Size)
-        {
-            LOG_WARN("Data size ({}) exceeds property size ({}) for '{}'!", data.size(), propInfo.Size, name);
-            return;
-        }
-
-        if (!mat.UniformData || (propInfo.Offset + data.size() > mat.UniformDataSize))
-        {
-            LOG_ERROR("Material buffer overflow writing property '{}'!", name);
-            return;
-        }
-
-        std::copy_n(data.data(), data.size(), mat.UniformData.get() + propInfo.Offset);
-        mat.IsDirty = true;
+        Retire(m_materials, handle);
     }
 
     GLuint OpenGLResourceManager::CompileShader(GLenum type, std::string_view source)
@@ -495,11 +479,7 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyTexture(TextureHandle handle)
     {
-        if (!handle) return;
-
-        OpenGLTexture& tex = m_textures.Get(handle);
-        glDeleteTextures(1, &tex.GLHandle);
-        m_textures.Unregister(handle);
+        Retire(m_textures, handle);
     }
 
     std::vector<std::byte> OpenGLResourceManager::ReadColorPixels(TextureHandle handle)
@@ -585,14 +565,15 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyRenderTarget(RenderTargetHandle handle)
     {
-        if (!handle) return;
+        const OpenGLRenderTarget* rt = m_renderTargets.Find(handle);
 
-        OpenGLRenderTarget& rt = m_renderTargets.Get(handle);
-        for (auto h : rt.ColorAttachments) DestroyTexture(h);
-        if (rt.DepthAttachment) DestroyTexture(rt.DepthAttachment);
+        if (!rt)
+            return;
 
-        glDeleteFramebuffers(1, &rt.FrameBufferHandle);
-        m_renderTargets.Unregister(handle);
+        for (auto h : rt->ColorAttachments) DestroyTexture(h);
+        if (rt->DepthAttachment) DestroyTexture(rt->DepthAttachment);
+
+        Retire(m_renderTargets, handle);
     }
 
     TextureHandle OpenGLResourceManager::GetColorAttachment(RenderTargetHandle handle, uint32_t index) const
@@ -603,5 +584,19 @@ namespace crimson::opengl
     std::optional<TextureHandle> OpenGLResourceManager::GetDepthAttachment(RenderTargetHandle handle) const
     {
         return m_renderTargets.Get(handle).DepthAttachment;
+    }
+
+    OpenGLResourceManager::~OpenGLResourceManager()
+    {
+        for (const TextureHandle texture : m_defaultTextures)
+            DestroyTexture(texture);
+
+        // The backend is destroyed before its window, so the context is still current
+        FreeRetired(GetFrameNumber(), GlRelease{});
+    }
+
+    void OpenGLResourceManager::ReleaseRetired()
+    {
+        FreeRetired(GetFrameNumber(), GlRelease{});
     }
 }

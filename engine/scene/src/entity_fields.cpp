@@ -1,18 +1,15 @@
 #include "crimson/scene/entity_fields.hpp"
 
+#include "crimson/types/value_types.hpp"
+
 namespace crimson
 {
-    bool FieldTraits<EntityID>::Read(const nlohmann::ordered_json& j, EntityID& value, const FieldReadContext&)
+    void RetargetEntities(MutAnyPtr value, const EntityRetarget& retarget)
     {
-        value = EntityID::FromString(j.get<std::string>());
-        return true;
-    }
-
-    std::optional<nlohmann::ordered_json> FieldTraits<EntityID>::Write(const EntityID& value, ConstAnyPtr)
-    {
-        if (!value)
-            return std::nullopt;
-
-        return value.ToString();
+        ForEachSingle(value, [&](MutAnyPtr single)
+        {
+            if (EntityID* id = single.TryAs<EntityID>(); id && *id)
+                *id = retarget(*id);
+        });
     }
 }

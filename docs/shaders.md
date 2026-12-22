@@ -47,6 +47,7 @@ Texture2D Bumps : register(t1, space1); // @default normal
 ```
 
 - **Discovery:** material properties and textures are found with SPIRV-Reflect, so the shader is the only place they're declared. The standard blocks are checked against the engine's structs.
+- **Material properties:** the members of the material block that are properties are the 32-bit `float`, `int`, `uint` and `bool` scalars, vectors and matrices (a `bool` is a `uint`), each with the exact type reflection found. Arrays, structs and 16- or 64-bit members load with a warning, aren't properties and stay zero, and the block's size still covers them. A matrix is stored the way the shader declared it (`row_major` or not, with its stride), and its numbers are listed row by row in an `@default`. A material can't set one, so it is set from C++. A value set from C++ has to be of its property's type (`glm::mat4x3` for a `float3x4`, `uint32_t` for a `uint`), or it is skipped with a warning. A material asset keeps its values as floats, for properties of one number, and vectors, for those of 2 to 4, and they are converted to the property's type: ints are rounded, and the numbers of a vector that the property doesn't have are ignored. One in the wrong map, as when a shader's `float` became a `float3`, is used with a warning once.
 - **Unused textures:** a texture the shader declares but never samples still shows as a material texture. Reflection reads the SPIR-V before the unused resources are removed.
 - **Samplers:** materials share the samplers in `space0`, and can't declare their own.
 - **Import errors:** a shader fails to import, with an error in the console, if it uses an unknown space or a standard resource whose type or size doesn't match the engine.
@@ -60,7 +61,7 @@ The comment after a declaration says what materials start with:
 |:-----------|:---|:-----|
 | `@default 1 0.5 0` | a property | the value a material has until it sets its own. Without one, a property starts at zero. |
 | `@range 0 1` | a number or a vector | a slider in the Inspector, between those values. On a vector, each component is kept between them. |
-| `@default normal` | a texture | an empty slot samples a flat normal. Without it, an empty slot samples white. |
+| `@default normal` | a texture | an empty slot samples a flat normal, which every backend provides. Without it, an empty slot samples white. |
 
 A material property that's back at its `@default` isn't written to the `.mat` file, and **Reset to default** in the Inspector puts it there.
 

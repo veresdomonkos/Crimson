@@ -1,9 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <crimson/scene/native_types.hpp>
-#include <crimson/assets/asset_id.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/meta_file.hpp>
+#include <crimson/scene/native_types.hpp>
+#include <crimson/types/asset_id.hpp>
 #include <crimson/types/type_registry.hpp>
 
 #include <cctype>
@@ -105,10 +105,10 @@ TEST_CASE("A new id survives a save and load", "[asset id]")
     RegisterNativeTypes(types);
     info.Type = &TypeOf<Mesh>();
 
-    REQUIRE(meta::Write(file, info));
+    REQUIRE(meta::Write(file, info, nlohmann::json::object()));
 
     // The type its importer makes is the file's type
     const auto loaded = meta::Read(file, TypeOf<Mesh>(), types);
     REQUIRE(loaded);
-    CHECK(loaded->Id == info.Id);
+    CHECK(loaded->Info.Id == info.Id);
 }

@@ -10,6 +10,8 @@ set(ASSETS_HEADERS
     include/crimson/assets/asset_types.hpp
 
     include/crimson/assets/gpu/gpu_assets.hpp
+    include/crimson/assets/gpu/gpu_traits.hpp
+    include/crimson/assets/gpu/material_upload.hpp
     include/crimson/assets/gpu/texture_upload.hpp
 
     include/crimson/assets/import/binary_io.hpp
@@ -25,17 +27,19 @@ set(ASSETS_HEADERS
     include/crimson/assets/meta_file.hpp
     include/crimson/assets/shader.hpp
     include/crimson/assets/texture.hpp
+    include/crimson/assets/value_json.hpp
 )
 
 set(ASSETS_SOURCES
     src/asset_database.cpp
     src/asset_fields.cpp
-    src/asset_id.cpp
     src/asset_manager.cpp
     src/asset_references.cpp
     src/engine_renames.hpp
 
     src/gpu/gpu_assets.cpp
+    src/gpu/gpu_traits.cpp
+    src/gpu/material_upload.cpp
     src/gpu/texture_upload.cpp
 
     src/import_cache.cpp
@@ -53,6 +57,7 @@ set(ASSETS_SOURCES
     src/shader_cache_format.hpp
     src/texture.cpp
     src/texture_decoding.cpp
+    src/value_json.cpp
 )
 
 add_library(crimson_assets STATIC ${ASSETS_HEADERS} ${ASSETS_SOURCES})

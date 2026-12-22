@@ -12,12 +12,11 @@
 
 #include "crimson/assets/import/binary_io.hpp"
 #include "crimson/assets/import/imported_materials.hpp"
+#include "crimson/assets/import_source.hpp"
 #include "crimson/assets/material.hpp"
 
 namespace crimson
 {
-    class ImportSource;
-
     // What gives the text of a file, or nothing if it isn't there
     using MtlFileReader = std::function<std::optional<std::string>(const std::filesystem::path&)>;
 

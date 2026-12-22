@@ -37,22 +37,24 @@ static glm::vec3 ToNdc(const glm::mat4& projection, const glm::vec3& viewSpace)
 static Entity AddCamera(Scene& scene, const char* name, Entity parent = {})
 {
     const Entity entity = scene.CreateEntity(name, parent);
-    entity.AddComponent<CameraComponent>();
+    entity.Emplace<CameraComponent>();
     return entity;
 }
 
 static EntityID IdOf(Entity entity)
 {
-    return entity.GetComponent<NameComponent>().Id;
+    return entity.Get<IdComponent>().Id;
 }
 
 TEST_CASE("A camera looks along its -Z axis from its position", "[scene camera]")
 {
     Scene scene;
     const Entity entity = scene.CreateEntity("Camera");
-    auto& transform = entity.GetComponent<TransformComponent>();
-    transform.Position = glm::vec3(1.0f, 2.0f, 3.0f);
-    transform.RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f);
+    entity.Patch<TransformComponent>([&](TransformComponent& transform)
+    {
+        transform.Position = glm::vec3(1.0f, 2.0f, 3.0f);
+        transform.RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f);
+    });
 
     const glm::mat4 world = scene.ComputeWorldMatrix(entity);
     const CameraView view = ComputeCameraView(CameraComponent{}, world, kAspect);
@@ -71,10 +73,12 @@ TEST_CASE("A camera's view leaves out the scale", "[scene camera]")
 
     const auto place = [](Entity entity, const glm::vec3& scale)
     {
-        auto& transform = entity.GetComponent<TransformComponent>();
-        transform.Position = glm::vec3(4.0f, -1.0f, 2.0f);
-        transform.RotationDegrees = glm::vec3(20.0f, 35.0f, 10.0f);
-        transform.Scale = scale;
+        entity.Patch<TransformComponent>([&](TransformComponent& transform)
+        {
+            transform.Position = glm::vec3(4.0f, -1.0f, 2.0f);
+            transform.RotationDegrees = glm::vec3(20.0f, 35.0f, 10.0f);
+            transform.Scale = scale;
+        });
     };
 
     const Entity plain = scene.CreateEntity("Plain");
@@ -92,7 +96,7 @@ TEST_CASE("A camera's view leaves out the scale", "[scene camera]")
     SECTION("A parent's scale that differs per axis")
     {
         const Entity parent = scene.CreateEntity("Parent");
-        parent.GetComponent<TransformComponent>().Scale = glm::vec3(1.0f, 5.0f, 0.5f);
+        parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(1.0f, 5.0f, 0.5f); });
 
         const Entity child = scene.CreateEntity("Child", parent);
         place(child, glm::vec3(1.0f));
@@ -109,7 +113,7 @@ TEST_CASE("A camera's view leaves out the scale", "[scene camera]")
     SECTION("No scale at all")
     {
         const Entity flat = scene.CreateEntity("Flat");
-        flat.GetComponent<TransformComponent>().Scale = glm::vec3(0.0f);
+        flat.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(0.0f); });
 
         const CameraView view = ComputeCameraView(CameraComponent{}, scene.ComputeWorldMatrix(flat), kAspect);
         for (int column = 0; column < 4; ++column)
@@ -191,25 +195,25 @@ TEST_CASE("The main camera falls back to the first active camera in hierarchy or
 
     SECTION("A reference to an inactive camera")
     {
-        referenced.GetComponent<NameComponent>().Active = false;
+        referenced.Emplace<InactiveComponent>();
         CHECK(FindMainCamera(scene, IdOf(referenced)) == child);
     }
 
     SECTION("A reference under an inactive parent")
     {
-        secondRoot.GetComponent<NameComponent>().Active = false;
+        secondRoot.Emplace<InactiveComponent>();
         CHECK(FindMainCamera(scene, IdOf(referenced)) == child);
     }
 
     SECTION("The first camera is inactive")
     {
-        child.GetComponent<NameComponent>().Active = false;
+        child.Emplace<InactiveComponent>();
         CHECK(FindMainCamera(scene, {}) == secondRoot);
     }
 
     SECTION("The first camera's parent is inactive")
     {
-        firstRoot.GetComponent<NameComponent>().Active = false;
+        firstRoot.Emplace<InactiveComponent>();
         CHECK(FindMainCamera(scene, {}) == secondRoot);
     }
 }
@@ -220,7 +224,7 @@ TEST_CASE("There is no main camera without an active camera", "[scene camera]")
     CHECK_FALSE(FindMainCamera(scene, {}));
 
     const Entity camera = AddCamera(scene, "Camera");
-    camera.GetComponent<NameComponent>().Active = false;
+    camera.Emplace<InactiveComponent>();
 
     CHECK_FALSE(FindMainCamera(scene, {}));
     CHECK_FALSE(FindMainCamera(scene, IdOf(camera)));
@@ -230,7 +234,15 @@ TEST_CASE("A camera squashed along one axis still has a view", "[scene camera]")
 {
     Scene scene;
     const Entity entity = scene.CreateEntity("Camera");
-    auto& transform = entity.GetComponent<TransformComponent>();
+
+    const auto setTransform = [&](const glm::vec3& rotation, const glm::vec3& scale)
+    {
+        entity.Patch<TransformComponent>([&](TransformComponent& transform)
+        {
+            transform.RotationDegrees = rotation;
+            transform.Scale = scale;
+        });
+    };
 
     const auto isFinite = [&]
     {
@@ -247,15 +259,13 @@ TEST_CASE("A camera squashed along one axis still has a view", "[scene camera]")
 
     SECTION("Pitched straight down with no height")
     {
-        transform.RotationDegrees = glm::vec3(-90.0f, 0.0f, 0.0f);
-        transform.Scale = glm::vec3(1.0f, 0.0f, 1.0f);
+        setTransform(glm::vec3(-90.0f, 0.0f, 0.0f), glm::vec3(1.0f, 0.0f, 1.0f));
         CHECK(isFinite());
     }
 
     SECTION("Pitched straight up with no depth")
     {
-        transform.RotationDegrees = glm::vec3(90.0f, 0.0f, 0.0f);
-        transform.Scale = glm::vec3(1.0f, 1.0f, 0.0f);
+        setTransform(glm::vec3(90.0f, 0.0f, 0.0f), glm::vec3(1.0f, 1.0f, 0.0f));
         CHECK(isFinite());
     }
 }

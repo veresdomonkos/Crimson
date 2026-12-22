@@ -1,8 +1,9 @@
 # The editor without its main, so the tests can link and drive it
 set(EDITOR_CORE_HEADERS
     include/crimson/editor/app_mode.hpp
-    include/crimson/editor/asset_edits.hpp
+    include/crimson/editor/asset_editor.hpp
     include/crimson/editor/asset_thumbnails.hpp
+    include/crimson/editor/component_edits.hpp
     include/crimson/editor/edit_history.hpp
     include/crimson/editor/editor_application.hpp
     include/crimson/editor/editor_context.hpp
@@ -43,15 +44,17 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/recent_projects.hpp
     include/crimson/editor/recovery_files.hpp
     include/crimson/editor/scene_camera_controller.hpp
-    include/crimson/editor/scene_edits.hpp
+    include/crimson/editor/scene_editor.hpp
     include/crimson/editor/scene_view.hpp
     include/crimson/editor/script_editor.hpp
+    include/crimson/editor/selection.hpp
     include/crimson/editor/system_shell.hpp
 )
 
 set(EDITOR_CORE_SOURCES
-    src/asset_edits.cpp
+    src/asset_editor.cpp
     src/asset_thumbnails.cpp
+    src/component_edits.cpp
     src/edit_history.cpp
     src/editor_application.cpp
     src/editor_icons.cpp
@@ -63,6 +66,7 @@ set(EDITOR_CORE_SOURCES
     src/inspector/inspector_view.cpp
     src/inspector/material_plugin.cpp
     src/inspector/mesh_plugin.cpp
+    src/inspector/mesh_renderer_plugin.cpp
     src/inspector/plugins.hpp
     src/inspector/scene_plugin.cpp
     src/inspector/shader_plugin.cpp
@@ -93,7 +97,7 @@ set(EDITOR_CORE_SOURCES
     src/recent_projects.cpp
     src/recovery_files.cpp
     src/scene_camera_controller.cpp
-    src/scene_edits.cpp
+    src/scene_editor.cpp
     src/scene_view.cpp
     src/script_editor.cpp
     src/system_shell.cpp

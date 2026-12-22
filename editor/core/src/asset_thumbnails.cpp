@@ -7,24 +7,31 @@
 
 namespace crimson::editor
 {
-    TextureHandle CreateTexturePreview(GpuResourceManager& gpu, const AssetManager& assets, TextureID id)
+    // A texture shown as it is stored, without being decoded from sRGB, and with mips for it to be shown small
+    static std::optional<TextureHandle> CreatePreview(GpuResourceManager& gpu, Texture texture)
     {
-        const AssetDatabase& database = assets.Database();
+        texture.Srgb = false;
+        texture.Mips = true;
+
+        const TextureHandle handle = gpu_textures::Create(gpu, texture);
+        if (!handle)
+            return std::nullopt;
+
+        return handle;
+    }
+
+    std::optional<TextureHandle> TexturePreviewTraits::Upload(const Context& context, const Key& id)
+    {
+        const AssetDatabase& database = context.Assets.Database();
         const AssetInfo* info = database.GetInfo(id);
         if (!info)
-            return TextureHandle::Invalid();
+            return std::nullopt;
 
         // What a model made has no file, so it is the image it was imported as, which is there once it is loaded
         if (info->IsSubAsset())
         {
-            const Texture* imported = assets.Find(id);
-            if (!imported)
-                return TextureHandle::Invalid();
-
-            Texture texture = *imported;
-            texture.Srgb = false;
-            texture.Mips = true;
-            return gpu_textures::Create(gpu, texture);
+            const Texture* imported = context.Assets.Find(id);
+            return imported ? CreatePreview(context.Gpu, *imported) : std::nullopt;
         }
 
         // A texture has no references to fill in, so its bytes are its file, or the executable's copy of it
@@ -38,64 +45,42 @@ namespace crimson::editor
         {
             const std::optional<std::string> contents = ReadFile(database.GetFilePath(id));
             if (!contents)
-                return TextureHandle::Invalid();
+                return std::nullopt;
 
             file = *contents;
         }
 
-        // As it is stored, which can differ from what it was imported as until its settings are applied
-        std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(file)), assets.SavedImportSettings<TextureImporter>(id).FlipY);
+        const TextureImporter* settings = context.Assets.FindSettings<TextureImporter>(id);
+        std::optional<Texture> texture = textures::Decode(std::as_bytes(std::span(file)), (settings ? *settings : TextureImporter{}).FlipY);
         if (!texture)
-            return TextureHandle::Invalid();
+            return std::nullopt;
 
-        // As stored, so not decoded from sRGB
-        texture->Srgb = false;
-        texture->Mips = true;
-        return gpu_textures::Create(gpu, *texture);
+        return CreatePreview(context.Gpu, std::move(*texture));
     }
 
-    AssetThumbnails::~AssetThumbnails()
+    void TexturePreviewTraits::Destroy(GpuResourceManager& gpu, const Resource& texture)
     {
-        for (const auto& [id, texture] : m_thumbnails)
-        {
-            if (texture)
-                m_gpu.DestroyTexture(texture);
-        }
+        gpu.DestroyTexture(texture);
+    }
+
+    AssetThumbnails::AssetThumbnails(const AssetManager& assets, GpuResourceManager& gpu)
+        : m_previews(gpu, TexturePreviewContext{ gpu, assets }, assets.ReadImports<Texture>())
+    {
     }
 
     TextureHandle AssetThumbnails::Get(TextureID id)
     {
-        if (const auto it = m_thumbnails.find(id); it != m_thumbnails.end())
-            return it->second;
+        m_previews.Request(id);
 
-        // A file that can't be read is remembered too, so that it isn't decoded again every frame
-        const TextureHandle texture = CreateTexturePreview(m_gpu, m_assets, id);
-
-        // An image of a model that isn't loaded yet is only not there for now
-        if (!texture)
-        {
-            const AssetInfo* info = m_assets.Database().GetInfo(id);
-            if (info && info->IsSubAsset())
-                return texture;
-        }
-
-        m_thumbnails.emplace(id, texture);
-        return texture;
+        const TextureHandle* found = m_previews.Find(id);
+        return found ? *found : TextureHandle::Invalid();
     }
 
-    void AssetThumbnails::Release(AssetID id)
+    void AssetThumbnails::Sync()
     {
-        // The images a model holds are imported again with it, so theirs go too, as do those it no longer makes
-        std::erase_if(m_thumbnails, [&](const auto& entry)
-        {
-            const AssetInfo* info = m_assets.Database().GetInfo(entry.first);
-            if (entry.first != id && info && info->Source != id)
-                return false;
+        m_previews.Sync();
 
-            if (entry.second)
-                m_gpu.DestroyTexture(entry.second);
-
-            return true;
-        });
+        // Nothing is made from a preview, so what was replaced can go now
+        m_previews.DestroyRetired();
     }
 }

@@ -4,6 +4,7 @@
 
 #include <crimson/types/type_registry.hpp>
 
+#include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 
@@ -13,8 +14,8 @@ namespace crimson::editor
     {
         const TypeInfo* registration = types.Listed(type);
 
-        if (registration && registration->Color)
-            return { registration->Color->x, registration->Color->y, registration->Color->z, 1.0f };
+        if (const auto color = registration ? registration->Hints.Color : std::nullopt)
+            return { color->x, color->y, color->z, 1.0f };
 
         return ui::theme::AssetOther;
     }
@@ -22,7 +23,7 @@ namespace crimson::editor
     const char* AssetIcon(const TypeRegistry& types, const TypeInfo* type)
     {
         const TypeInfo* registration = types.Listed(type);
-        const char* icon = registration && registration->Icon ? ui::icons::Named(registration->Icon(ConstAnyPtr())) : nullptr;
+        const char* icon = registration ? TypeIcon(*registration) : nullptr;
 
         return icon ? icon : ui::icons::kFile;
     }

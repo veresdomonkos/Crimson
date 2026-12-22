@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cassert>
+#include <concepts>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -29,18 +30,9 @@
 
 namespace crimson
 {
-    // What changed in the assets of one type since TakeChanges was last called, by id
-    template <typename T>
-    struct AssetChanges
-    {
-        std::vector<TypedAssetID<T>> Added;   // imported for the first time
-        std::vector<TypedAssetID<T>> Changed; // imported again, or edited
-        std::vector<TypedAssetID<T>> Removed; // gone, so Find gives nothing for them
-    };
-
     // Imports the assets that are used into plain data in memory, and keeps it: what exists and where is the database's
     // (Database()), and what an asset is, is here, found by its id. It knows nothing of the GPU. What shows changed is for
-    // whoever draws to take (TakeChanges).
+    // whoever draws to follow (ReadChanges).
     //
     // Opening a project finds what is there, and imports only the sources that are new or changed since they were last
     // imported, for what they make to be known, without keeping any of it: the import cache has what an import made, and
@@ -49,12 +41,13 @@ namespace crimson
     // materials and those materials' shaders and textures.
     // Nothing else loads, and looking an asset up, or drawing, never does.
     //
-    // The types of assets and importers are the registry's, and the assets of each are kept in a store of its own, made from
-    // its registration. A file is read by the importer of its extension, with the settings its meta holds, which the manager
-    // keeps apart from what they made. A data asset, like a material, is its file, saved whole. An import makes one main
-    // asset and any number of sub-assets, which are part of it and have the same ids every time. What the import read
+    // The types of assets are the registry's, and the assets of each are kept in a store of its own, made from its
+    // registration. A file is read by the importer of its extension, with the settings its meta holds, which are the
+    // database's, once, as they were applied. A data asset, like a material, is its file, saved whole. An import makes one
+    // main asset and any number of sub-assets, which are part of it and have the same ids every time. What the import read
     // besides is recorded, for a change to it to import the asset again.
     //
+    // An asset changes through Patch, and the settings an asset is imported with through PatchSettings, which applies them.
     // A lookup is by the typed id, where the type is known. Code that has only an AssetID goes through the registry, and only there:
     // never in the code that draws, nor per frame.
     // A sub-asset and the path of the file it is extracted to
@@ -62,6 +55,13 @@ namespace crimson
     {
         AssetID SubAsset;
         std::string Path;
+    };
+
+    // What ReimportChanged did with the assets whose files changed. One that doesn't import is in neither.
+    struct ChangedAssets
+    {
+        std::vector<AssetID> Imported;
+        std::vector<AssetID> Ignored; // not imported, as they were to be kept
     };
 
     class AssetManager
@@ -85,8 +85,6 @@ namespace crimson
 
         [[nodiscard]] const TypeRegistry& Types() const { return m_types; }
 
-        [[nodiscard]] DocumentContext Context() const { return { m_database, m_types }; }
-
         // The id with its type, as the database has them (AssetDatabase::TryAs and As)
         template <typename T>
         [[nodiscard]] std::optional<TypedAssetID<T>> TryAs(AssetID id) const { return m_database.TryAs<T>(id); }
@@ -104,6 +102,10 @@ namespace crimson
         // Returns whether the asset is imported.
         bool Load(AssetID id);
 
+        // Loads each asset and what it refers to like Load, walking what they share once, for what a value that isn't
+        // registered refers to
+        void Load(std::span<const AssetID> ids);
+
         // What it imported as, which is the last version that did if the file doesn't import now. Get asserts that there
         // is one, and Find gives null: for an invalid or removed id, one of another type, and one that never imported.
         // Valid until the assets change, so keep the id, not this. A type that isn't registered asserts.
@@ -119,21 +121,69 @@ namespace crimson
         template <typename T>
         [[nodiscard]] const T* Find(TypedAssetID<T> id) const { return StoreOf<T>().Get(id); }
 
-        // The one way to change an asset, which marks it as changed, and unsaved until it is saved or imported again
-        template <typename T>
-        T& Edit(TypedAssetID<T> id)
-        {
-            T* asset = StoreOf<T>().Get(id);
-            assert(asset && "The asset isn't imported");
+        // The asset of the id whatever its type is: a data asset, or what a source was imported as. Empty if it isn't
+        // imported.
+        [[nodiscard]] ConstAnyPtr Find(AssetID id) const;
 
-            m_unsaved.insert(id);
-            NoteEdited(TypeOf<T>(), id);
-            return *asset;
+        // What an asset is imported with, which is applied, and equal to what its meta holds. Empty for an asset that is its
+        // own file. It is there for a source that isn't loaded.
+        [[nodiscard]] ConstAnyPtr FindSettings(AssetID id) const;
+
+        template <NativeImporter I>
+        [[nodiscard]] const I* FindSettings(AssetID source) const { return FindSettings(source).template TryAs<I>(); }
+
+        // Whether Patch changes the asset: a data asset of the project that is loaded. An imported asset is made again from
+        // its source, so what changes is its settings (CanPatchSettings), and an engine asset or a sub-asset can't change.
+        [[nodiscard]] bool CanPatch(AssetID id) const;
+
+        // Whether the asset's file is the project's own to write, which is what can be saved whole: a data asset of the
+        // project, whether it is imported yet or not
+        [[nodiscard]] bool CanSave(AssetID id) const;
+
+        // Whether the asset is a source of the project, whose settings PatchSettings changes
+        [[nodiscard]] bool CanPatchSettings(AssetID id) const;
+
+        // The one way to change an asset. Runs change on it, which its readers see as changed (ReadChanges). Its file stays as
+        // it is until Save. Returns false, without running it, if the asset can't be patched (CanPatch).
+        template <typename T, std::invocable<T&> F>
+        bool Patch(TypedAssetID<T> id, F&& change)
+        {
+            return Patch(AssetID(id), [&change](MutAnyPtr asset) { std::forward<F>(change)(asset.As<T>()); });
         }
 
-        // What changed in the assets of the type since the last call
+        bool Patch(AssetID id, const std::function<void(MutAnyPtr asset)>& change);
+
+        // Applies other settings to a source: writes them to its meta and imports it again, which keeps what it makes only if
+        // it was loaded. Nothing is unsaved by it, as the meta is written. Settings that stay the same import nothing. Returns
+        // false, without running change, if they can't be changed (CanPatchSettings), and whether it imported if they did.
+        template <NativeImporter I, std::invocable<I&> F>
+        bool PatchSettings(AssetID source, F&& change)
+        {
+            return PatchSettings(source, [&change](MutAnyPtr settings) { std::forward<F>(change)(settings.As<I>()); });
+        }
+
+        bool PatchSettings(AssetID source, const std::function<void(MutAnyPtr settings)>& change);
+
+        // A reader of the changes of the assets of the type, for whoever keeps something made from them. Each reader takes
+        // what happened since it last did, and its first Take gives every asset there is as added. The manager has to outlive it.
         template <typename T>
-        [[nodiscard]] AssetChanges<T> TakeChanges();
+        [[nodiscard]] AssetChangeReader<T> ReadChanges() const { return StoreOf<T>().Follow(); }
+
+        // A reader of which assets of the type were imported again successfully (loaded or not: Load, Reimport, PatchSettings,
+        // and a changed file, which ReimportChanged finds for a loaded asset and Refresh for an imported source that isn't
+        // loaded; a data asset that isn't loaded is never imported, so its file changing isn't reported) or removed from the
+        // project, since the last Take. The first gives every asset the database has as added. For what is made from what
+        // an asset imports as, such as a preview, rather than from the loaded copy (ReadChanges).
+        template <typename T>
+        [[nodiscard]] AssetChangeReader<T> ReadImports() const
+        {
+            std::vector<AssetID> existing;
+
+            for (const AssetInfo* info : m_database.List(TypeOf<T>()))
+                existing.push_back(info->Id);
+
+            return AssetChangeReader<T>(m_imports[&TypeOf<T>()], std::move(existing));
+        }
 
         // Imports the asset again from its file, which discards what was edited and not saved, and records the sub-assets
         // its import makes. One that doesn't import keeps the version it had, with an error in the log. Fails for engine
@@ -143,50 +193,27 @@ namespace crimson
         // Goes back to what the file says, which is Reimport
         bool Revert(AssetID id) { return Reimport(id); }
 
-        // Writes what is stored (FindStored) to its file, or to its meta for an imported one, which is imported again, as
-        // what it imported as depends on its settings. Engine assets and sub-assets can't be saved.
+        // Writes the asset to its file. Refused for what isn't the project's own file (CanSave).
         bool Save(AssetID id);
-        bool SaveAll();
 
-        // Whether it was edited since it was saved or imported. It is a mark and nothing is compared, so an edit that is
-        // changed back counts, unless whoever knows it is as stored again says so with MarkSaved.
-        [[nodiscard]] bool IsUnsaved(AssetID id) const { return m_unsaved.contains(id); }
-        [[nodiscard]] bool HasUnsaved() const { return !m_unsaved.empty(); }
-
-        // The editor knows it is as its file says again when undo goes back to the step it was saved at, which clears the mark
-        void MarkSaved(AssetID id) { m_unsaved.erase(id); }
-
-        // Every asset that IsUnsaved, in path order
-        [[nodiscard]] std::vector<AssetID> Unsaved() const;
-
-        // What Save writes, and the type whose fields it is written by: the asset itself for a data asset, and for an
-        // imported one the settings it was imported with, with its importer. Nothing for one that isn't imported. A
-        // sub-asset's is the asset, which can be looked at.
-        [[nodiscard]] ConstAnyPtr FindStored(AssetID id) const;
-
-        // Changes the same, through a pointer that lasts for the call, which marks it unsaved. A data asset is marked changed
-        // too, while settings change nothing until they are applied by saving. Nothing for an engine asset and a sub-asset.
-        // Returns whether there was something to change.
-        bool PatchStored(AssetID id, const std::function<void(MutAnyPtr stored)>& change);
-
-        // The settings the source was imported with, which are null for a source that isn't imported
-        template <typename I>
-        [[nodiscard]] const I* ImportSettings(AssetID source) const { return StoreOf<I>().Get(source); }
-
-        // The settings as the meta stores them, which can differ from what the source was imported with. A key that isn't
-        // there has the default.
-        template <typename I>
-        [[nodiscard]] I SavedImportSettings(AssetID source) const;
-
-        // Changes the settings the meta stores, and imports the source again, which keeps what it made only if it was loaded.
-        // Returns whether it did.
-        template <typename I>
-        bool ChangeImportSettings(AssetID source, const std::function<void(I&)>& change);
+        // Writes this to the asset's file, and then stores it as the asset, so nothing changes if the file can't be written. It
+        // is for a data asset whose live copy is somewhere else, which is what a scene is while it is open. Its readers see it
+        // as changed (ReadChanges), so what uses the asset, like another scene's instances, follows it. Refused for an asset that
+        // isn't the project's own (CanSave) or isn't imported.
+        template <typename T>
+        bool Save(TypedAssetID<T> id, T asset);
 
         // A data asset as it is stored, which can differ from what the asset imported as. A key that isn't there has the
         // default. The type's defaults if it can't be read. These are for the types that are saved whole.
         template <typename T>
         [[nodiscard]] T SavedAsset(TypedAssetID<T> id) const;
+
+        // Calls visit with each asset the value refers to, unless its type isn't listed
+        void ForEachReference(ConstAnyPtr value, const std::function<void(AssetID)>& visit) const;
+
+        // Loads what the value refers to and what those refer to, like Load for an asset, but for a value that isn't one: the
+        // content of a scene that is open, which the asset doesn't have yet
+        void LoadReferences(ConstAnyPtr value);
 
         // The text of an asset and an asset of text, without a file, for text from elsewhere (a recovery copy) or that
         // goes elsewhere. Parsing gives nothing if the text can't be read, which is logged under the name.
@@ -228,53 +255,42 @@ namespace crimson
         std::vector<AssetID> SyncTypes();
 
         // Looks at the folder again: new files appear, files moved along with their meta keep their id, and the assets whose
-        // files are gone are removed. Returns the ids of those. The sources that are new or changed are imported for what
-        // they make, as when the project opens, and what appears is loaded when it is used.
+        // files are gone are removed. Returns the ids of those, which a file of another type can have by then. The sources that
+        // are new or changed are imported for what they make, as when the project opens, and what appears is loaded when it is
+        // used.
         std::vector<AssetID> Refresh();
 
         // Imports again the assets that are imported and a file they read changed since, appeared or vanished: their own, or
-        // one they include. In path order. One with unsaved changes is left as it is, with a warning. Returns what was imported again.
-        std::vector<AssetID> ReimportChanged();
+        // one they include. In path order. The ones to keep, which is what has edits its file doesn't, are left as they are, with
+        // a warning, and their change is not looked at again.
+        ChangedAssets ReimportChanged(std::span<const AssetID> keep = {});
 
         bool Rename(AssetID id, std::string_view newPath);
         bool Delete(AssetID id);
     private:
-        // What was added, changed and removed of one type, until it is taken
-        struct ChangeSet
-        {
-            std::unordered_set<AssetID> Added;
-            std::unordered_set<AssetID> Changed;
-            std::unordered_set<AssetID> Removed;
-        };
-
-        // The files an asset was imported from, as they were then, to tell when it needs to be again. A file that wasn't
-        // there has no time. The first is its own, if it has a file. An asset with a record has been tried, and isn't again
-        // until one of them changes, whether it imported or not.
-        struct ImportRecord
+        // What the manager knows of an asset besides what it is: the files it was imported from, as they were then, to tell
+        // when it needs to be again. A file that wasn't there has no time. The first is its own, if it has a file. An asset
+        // that has files has been tried, and isn't again until one of them changes, whether it imported or not.
+        struct AssetRecord
         {
             std::vector<std::pair<std::filesystem::path, std::optional<std::filesystem::file_time_type>>> Files;
             bool Failed = false;
+            bool Kept = false; // imported into memory, as opposed to only looked at to make what it makes known
+
+            // Imported, or looked at, as the files say
+            [[nodiscard]] bool WasTried() const { return !Files.empty(); }
         };
 
         // The store of a type that is registered, which is made when it is first asked for
         template <typename T>
-        [[nodiscard]] AssetStore<T>& StoreOf() const
+        [[nodiscard]] TypedAssetStore<T>& StoreOf() const
         {
-            IAssetStore* store = StoreFor(TypeOf<T>());
+            AssetStore* store = StoreFor(TypeOf<T>());
             assert(store && "The type isn't registered");
-            return static_cast<AssetStore<T>&>(*store);
+            return static_cast<TypedAssetStore<T>&>(*store);
         }
 
-        [[nodiscard]] IAssetStore* StoreFor(const TypeInfo& type) const;
-
-        // The type that is saved whole, which asserts that it is
-        template <typename T>
-        [[nodiscard]] const TypeInfo& DataType() const
-        {
-            const TypeInfo& type = TypeOf<T>();
-            assert(m_types.Contains(type) && AssetOf(type) && AssetOf(type)->IsData() && "The type isn't saved whole");
-            return type;
-        }
+        [[nodiscard]] AssetStore* StoreFor(const TypeInfo& type) const;
 
         // Imports the asset, or the source of a sub-asset, from its file and settings. Keeps the old one if it doesn't
         // import, and says so once. Without keep it only records what the import made and stamps it, and keeps nothing of
@@ -289,17 +305,24 @@ namespace crimson
         // file it read changes.
         void ImportStale(std::span<const AssetID> ids);
 
-        bool SaveOne(AssetID id);
+        // Writes the asset, which is of a type that is saved whole, to its file. Not for what is imported.
+        bool WriteSaved(AssetID id, ConstAnyPtr asset);
+
+        // Whether the asset is known and the project's to change: not one of the engine's, and not a part of an import, which is
+        // made again from its source
+        [[nodiscard]] bool Writable(AssetID id) const;
 
         // Loads the asset and what it refers to, except what is in the set, which is where it has been already
         bool LoadWithReferences(AssetID id, std::unordered_set<AssetID>& visited);
 
-        // Forgets that the asset was edited, after it was saved or imported again, or is gone
-        void ForgetEdit(AssetID id) { m_unsaved.erase(id); }
+        [[nodiscard]] bool IsKept(AssetID id) const;
 
         void RemoveAssets(std::span<const AssetID> ids);
 
-        // The settings or the file of the asset, as its type stores them
+        // Tells the readers of the type's imports (ReadImports), if it has one
+        void LogImport(AssetID id, const TypeInfo* type, AssetChangeKind kind);
+
+        // The file of a data asset, and writing it
         [[nodiscard]] std::optional<nlohmann::ordered_json> ReadStored(AssetID id) const;
         bool WriteStored(AssetID id, const nlohmann::ordered_json& stored);
 
@@ -309,7 +332,7 @@ namespace crimson
 
         [[nodiscard]] ImportCache& CacheFor(const AssetInfo& info) { return info.ReadOnly ? ImportCache::Engine() : m_cache; }
         [[nodiscard]] static std::optional<std::filesystem::file_time_type> TimeOf(const std::filesystem::path& file);
-        [[nodiscard]] static bool IsChanged(const ImportRecord& record);
+        [[nodiscard]] static bool IsChanged(const AssetRecord& record);
 
         // Records what the file of an asset is now, after the manager itself wrote it, for that not to count as a change
         void AcknowledgeFile(AssetID id);
@@ -317,23 +340,19 @@ namespace crimson
         // Points the record of an asset at its file, after it moved
         void RetargetRecord(AssetID id);
 
-        void NoteImported(const TypeInfo& type, AssetID id, bool existed);
-        void NoteEdited(const TypeInfo& type, AssetID id);
-        void NoteRemoved(const TypeInfo& type, AssetID id);
-        [[nodiscard]] ChangeSet TakeChangeSet(const TypeInfo& type);
-
         // In the order they are declared, as each is made from the ones before it
         const TypeRegistry& m_types;
         AssetDatabase m_database;
         ImportCache m_cache;
 
-        // One for each type of assets that was used, and each importer, which keeps the settings of what it imported
-        mutable std::unordered_map<const TypeInfo*, std::unique_ptr<IAssetStore>> m_stores;
+        // One for each type of assets that was used
+        mutable std::unordered_map<const TypeInfo*, std::unique_ptr<AssetStore>> m_stores;
 
-        std::unordered_map<AssetID, ImportRecord> m_records;
-        std::unordered_map<AssetID, ImportRecord> m_checked; // the sources ImportStale looked at, which aren't loaded
-        std::unordered_map<const TypeInfo*, ChangeSet> m_changes;
-        std::unordered_set<AssetID> m_unsaved; // edited since the last save or import
+        std::unordered_map<AssetID, AssetRecord> m_records;
+
+        // What each type's assets import as, kept like the stores: never erased, so a reader outlives a type that is retired
+        // and back, and a node keeps its address for the readers that point at it. Mutable, as following it changes no asset.
+        mutable std::unordered_map<const TypeInfo*, AssetChangeLog> m_imports;
     };
 
     template <typename T>
@@ -359,81 +378,40 @@ namespace crimson
     }
 
     template <typename T>
-    AssetChanges<T> AssetManager::TakeChanges()
+    bool AssetManager::Save(TypedAssetID<T> id, T asset)
     {
-        ChangeSet taken = TakeChangeSet(TypeOf<T>());
+        const AssetInfo* info = m_database.GetInfo(id);
 
-        // The same order every time, whatever order the sets keep them in
-        const auto typed = [](const std::unordered_set<AssetID>& ids)
+        if (!CanSave(id))
         {
-            std::vector<TypedAssetID<T>> result;
-            result.reserve(ids.size());
-
-            for (const AssetID id : ids)
-                result.push_back(TypedAssetID<T>(id));
-
-            std::ranges::sort(result, {}, [](TypedAssetID<T> id) { return AssetID(id).Bytes; });
-            return result;
-        };
-
-        return { typed(taken.Added), typed(taken.Changed), typed(taken.Removed) };
-    }
-
-    template <typename I>
-    I AssetManager::SavedImportSettings(AssetID source) const
-    {
-        const TypeInfo& importer = TypeOf<I>();
-        assert(m_types.Contains(importer) && ImporterOf(importer) && "The type isn't an importer");
-
-        const AssetInfo* info = m_database.GetInfo(source);
-        const std::optional<nlohmann::ordered_json> stored = info ? ReadStored(source) : std::nullopt;
-
-        I settings{};
-        if (stored)
-        {
-            if (!documents::ReadFields(importer.Fields, *stored, &settings, Context(), info->Path))
-                return I{};
-        }
-
-        return settings;
-    }
-
-    template <typename I>
-    bool AssetManager::ChangeImportSettings(AssetID source, const std::function<void(I&)>& change)
-    {
-        const TypeInfo& importer = TypeOf<I>();
-        const AssetInfo* info = m_database.GetInfo(source);
-
-        if (!m_types.Contains(importer) || !ImporterOf(importer) || !info || info->Importer != &importer)
-        {
-            LOG_ERROR("[Assets] {} isn't imported by a {}", info ? info->Path : "This asset", importer.Name);
+            LOG_ERROR("[Assets] {} can't be saved", info ? info->Path : "This asset");
             return false;
         }
 
-        const I before = SavedImportSettings<I>(source);
-        I settings = before;
-        change(settings);
+        TypedAssetStore<T>& store = StoreOf<T>();
+        if (!store.Contains(id))
+        {
+            LOG_ERROR("[Assets] {} isn't imported, so it can't be saved", info->Path);
+            return false;
+        }
 
-        if (settings == before)
-            return true;
-
-        if (!WriteStored(source, documents::WriteFields(importer.Fields, &settings, Context())))
+        if (!WriteSaved(id, ConstAnyPtr(&asset)))
             return false;
 
-        // What it imported as depends on its settings, and so can what it makes besides
-        return ImportOne(source, m_records.contains(source));
+        store.Put(id, std::move(asset));
+        return true;
     }
 
     template <typename T>
     T AssetManager::SavedAsset(TypedAssetID<T> id) const
     {
-        const TypeInfo& type = DataType<T>();
+        assert(m_types.Contains(TypeOf<T>()) && IsDataAsset(TypeOf<T>()) && "The type isn't saved whole");
 
         const AssetInfo* info = m_database.GetInfo(id);
         const std::optional<nlohmann::ordered_json> stored = info ? ReadStored(id) : std::nullopt;
 
         T asset{};
-        if (stored && documents::ReadFields(type.Fields, *stored, &asset, Context(), info->Path))
+        if (stored && documents::Read(*stored, &asset, m_database, info->Path))
             return asset;
 
         return T{};
@@ -442,7 +420,8 @@ namespace crimson
     template <typename T>
     std::string AssetManager::WriteAsset(const T& asset) const
     {
-        return documents::Dump(documents::WriteFields(DataType<T>().Fields, &asset, Context()));
+        assert(m_types.Contains(TypeOf<T>()) && IsDataAsset(TypeOf<T>()) && "The type isn't saved whole");
+        return documents::Dump(documents::Write(&asset, m_database));
     }
 
     template <typename T>
@@ -452,8 +431,10 @@ namespace crimson
         if (!file)
             return std::nullopt;
 
+        assert(m_types.Contains(TypeOf<T>()) && IsDataAsset(TypeOf<T>()) && "The type isn't saved whole");
+
         T asset{};
-        if (!documents::ReadFields(DataType<T>().Fields, *file, &asset, Context(), name))
+        if (!documents::Read(*file, &asset, m_database, name))
             return std::nullopt;
 
         return std::optional<T>(std::move(asset));

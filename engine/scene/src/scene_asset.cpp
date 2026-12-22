@@ -3,14 +3,11 @@
 #include <unordered_map>
 
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/assets/asset_builder.hpp"
-#include "crimson/types/field_builder.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity_fields.hpp"
-#include "crimson/types/type_builder.hpp"
 #include "crimson/scene/scene_file.hpp"
 
 namespace crimson
@@ -18,7 +15,7 @@ namespace crimson
     constexpr std::string_view kNewSceneTemplate = "engine/scenes/internal/SC_NewScene.scene";
 
     // Refuses one saved by a newer version, for a file that can't be read to be left alone rather than saved over
-    static bool CheckScene(Scene& scene, ImportSource& source)
+    static bool CheckScene(SceneAsset& scene, ImportSource& source)
     {
         if (scene.Version < 1 || scene.Version > scene_files::kVersion)
         {
@@ -29,33 +26,31 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<Scene>::Describe(TypeBuilder<Scene>& type)
+    void Describe(AssetBuilder<SceneAsset>& scene)
     {
-        type.Facet<AssetBuilder<Scene>>(std::vector<std::string>{ ".scene" })
+        scene.Named("Scene", "Scene")
+            .File(".scene")
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
-            .Field("version", "Version", &Scene::Version)
-            .In(&Scene::Settings, [](FieldBuilder<Scene, SceneSettings>& settings)
-            {
-                settings.Field("environment.ambient", "Ambient", &SceneSettings::Ambient)
-                    .In(&SceneSettings::PostProcessing, [](FieldBuilder<Scene, PostProcessSettings>& postProcessing)
-                    {
-                        postProcessing
-                            .Field("environment.exposure", "Exposure", &PostProcessSettings::Exposure)
-                            .Field("environment.toneMapper", "Tone Mapper", &PostProcessSettings::Mapper);
-                    })
-                    .Field("mainCamera", "Main Camera", &SceneSettings::MainCamera);
-            })
-            .Field("entities", "Entities", &Scene::m_entities)
+            .Field("version", &SceneAsset::Version)
+            .Field("environment", &SceneAsset::Environment)
+            .Field("mainCamera", &SceneAsset::MainCamera)
+            .Body({
+                .Key = "entities",
+                .Read = [](const Json& body, MutAnyPtr asset, const ReadPlace& at) { scene_entities::Read(body, asset.As<SceneAsset>().Entities, at); },
+                .Write = [](ConstAnyPtr asset, const AssetDatabase& assets) { return scene_entities::Write(asset.As<SceneAsset>().Entities, assets); },
+                .VisitValues = [](ConstAnyPtr asset, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit) { scene_entities::VisitValues(asset.As<SceneAsset>().Entities, types, visit); },
+                .VisitJson = scene_entities::VisitJson,
+                .FillIds = scene_entities::FillIds })
             .Check(CheckScene)
             .Creatable(scene_files::New);
     }
 
     namespace scene_files
     {
-        void GiveNewIds(Scene& scene, const TypeRegistry& types)
+        void GiveNewIds(SceneAsset& scene, const TypeRegistry& types)
         {
-            const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(scene.Entities());
+            const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(scene.Entities);
 
             // An id that names no entity of the scene stays as it is
             const EntityRetarget follow = [&renamed](EntityID id)
@@ -64,20 +59,18 @@ namespace crimson
                 return found != renamed.end() ? found->second : id;
             };
 
-            for (const FieldInfo& field : TypeOf<Scene>().Fields)
-            {
-                if (const EntityFieldFacet* facet = field.Facets.Find<EntityFieldFacet>(); facet && facet->RetargetEntities)
-                    facet->RetargetEntities(&scene, types, follow);
-            }
+            // The main camera, which is a field, and then what the entities name
+            RetargetEntities(MutAnyPtr(&scene), follow);
+            scene_entities::RetargetEntities(scene.Entities, types, follow);
         }
 
-        std::optional<Scene> New(const AssetManager& assets)
+        std::optional<SceneAsset> New(const AssetManager& assets)
         {
             const AssetID id = assets.Database().FindId(kNewSceneTemplate);
             const EmbeddedFile* embedded = id ? assets.Database().GetEmbedded(id) : nullptr;
 
             std::optional<std::string> text = embedded ? std::optional(std::string(embedded->Text())) : ReadFile(assets.Database().GetFilePath(id));
-            std::optional<Scene> scene = text ? assets.ParseAsset<Scene>(*text, kNewSceneTemplate) : std::nullopt;
+            std::optional<SceneAsset> scene = text ? assets.ParseAsset<SceneAsset>(*text, kNewSceneTemplate) : std::nullopt;
 
             if (!scene)
             {

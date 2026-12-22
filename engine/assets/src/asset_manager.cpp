@@ -5,6 +5,7 @@
 #include <system_error>
 #include <utility>
 
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/file_write.hpp"
 #include "crimson/core/hash.hpp"
@@ -27,12 +28,13 @@ namespace crimson
     // What an import ran with: its importer, the importer's version and tools, and all the settings, including the rows
     // that replace sub-assets, as the meta has to follow those even though the cache doesn't. A different one makes the
     // stamp stale.
-    static uint64_t ImportInputs(const AssetInfo& info, const TypeInfo& importer)
+    static uint64_t ImportInputs(const AssetInfo& info, const TypeInfo& importer, const AssetDatabase& assets)
     {
-        const ImporterFacet& facet = *ImporterOf(importer);
-        uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&facet.Version), sizeof(facet.Version)));
-        const std::string_view tools = facet.Tools ? facet.Tools() : std::string_view();
-        const std::string settings = info.Settings.dump();
+        const ImporterInfo& role = *ImporterOf(importer);
+        const uint32_t version = role.Version;
+        uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&version), sizeof(version)));
+        const std::string_view tools = role.Tools ? role.Tools() : std::string_view();
+        const std::string settings = info.Settings ? documents::Write(info.Settings.View(), assets).dump() : std::string();
 
         for (const std::string_view part : { std::string_view(importer.Id), tools, std::string_view(settings) })
         {
@@ -60,21 +62,19 @@ namespace crimson
         m_cache.Sweep(sources);
     }
 
-    IAssetStore* AssetManager::StoreFor(const TypeInfo& type) const
+    AssetStore* AssetManager::StoreFor(const TypeInfo& type) const
     {
+        // A type that isn't registered has nothing that can be used, though its store is kept for it to come back to
+        if (!m_types.Contains(type))
+            return nullptr;
+
         const auto found = m_stores.find(&type);
         if (found != m_stores.end())
             return found->second.get();
 
-        // Made by the type's own facet the first time it is needed, as a type can be registered after the manager
-        if (!m_types.Contains(type))
-            return nullptr;
-
-        if (const AssetFacet* asset = AssetOf(type))
+        // Made the first time it is needed, as a type can be registered after the manager
+        if (const AssetTypeInfo* asset = AssetOf(type))
             return m_stores.emplace(&type, asset->MakeStore()).first->second.get();
-
-        if (const ImporterFacet* importer = ImporterOf(type))
-            return m_stores.emplace(&type, importer->MakeStore()).first->second.get();
 
         return nullptr;
     }
@@ -83,14 +83,13 @@ namespace crimson
     {
         AssetDatabase::TypeSync sync = m_database.SyncTypes();
 
-        // What a type or importer that was retired made goes, with the settings it kept. Its files wait for it to be back.
+        // What a type or importer that was retired made goes. Its files wait for it to be back.
         for (const AssetInfo& info : sync.Dropped)
         {
             const auto erase = [this](const TypeInfo* type, AssetID id)
             {
-                const auto store = m_stores.find(type);
-                if (store != m_stores.end() && store->second->Erase(id))
-                    NoteRemoved(*type, id);
+                if (const auto store = m_stores.find(type); store != m_stores.end())
+                    store->second->Erase(id);
             };
 
             erase(info.Type, info.Id);
@@ -98,16 +97,8 @@ namespace crimson
             for (const ImportedOutput& output : info.Outputs)
                 erase(output.Type, AssetID::FromName(info.Id, output.Name));
 
-            if (info.Importer)
-                erase(info.Importer, info.Id);
-
             m_records.erase(info.Id);
-            m_checked.erase(info.Id);
-            ForgetEdit(info.Id);
         }
-
-        // A store of a type that isn't registered is of nothing that can be used
-        std::erase_if(m_stores, [this](const auto& store) { return !m_types.Contains(*store.first); });
 
         ImportStale(sync.Added);
         return std::move(sync.Added);
@@ -120,7 +111,7 @@ namespace crimson
         return error ? std::nullopt : std::optional(time);
     }
 
-    bool AssetManager::IsChanged(const ImportRecord& record)
+    bool AssetManager::IsChanged(const AssetRecord& record)
     {
         for (size_t index = 0; index < record.Files.size(); ++index)
         {
@@ -141,7 +132,7 @@ namespace crimson
     void AssetManager::AcknowledgeFile(AssetID id)
     {
         const auto record = m_records.find(id);
-        if (record == m_records.end() || record->second.Files.empty())
+        if (record == m_records.end() || !record->second.Kept || !record->second.WasTried())
             return;
 
         auto& [file, time] = record->second.Files.front();
@@ -150,58 +141,15 @@ namespace crimson
 
     void AssetManager::RetargetRecord(AssetID id)
     {
-        for (std::unordered_map<AssetID, ImportRecord>* records : { &m_records, &m_checked })
-        {
-            const auto record = records->find(id);
-            if (record != records->end() && !record->second.Files.empty())
-                record->second.Files.front().first = m_database.GetFilePath(id);
-        }
+        const auto record = m_records.find(id);
+        if (record != m_records.end() && record->second.WasTried())
+            record->second.Files.front().first = m_database.GetFilePath(id);
     }
 
-    void AssetManager::NoteImported(const TypeInfo& type, AssetID id, bool existed)
+    bool AssetManager::IsKept(AssetID id) const
     {
-        ChangeSet& changes = m_changes[&type];
-
-        if (!existed)
-        {
-            // Removed and back before anyone looked is a change, not a new asset
-            if (changes.Removed.erase(id))
-                changes.Changed.insert(id);
-            else
-                changes.Added.insert(id);
-        }
-        else if (!changes.Added.contains(id))
-        {
-            changes.Changed.insert(id);
-        }
-
-        ForgetEdit(id);
-    }
-
-    void AssetManager::NoteEdited(const TypeInfo& type, AssetID id)
-    {
-        ChangeSet& changes = m_changes[&type];
-
-        if (!changes.Added.contains(id))
-            changes.Changed.insert(id);
-    }
-
-    void AssetManager::NoteRemoved(const TypeInfo& type, AssetID id)
-    {
-        ChangeSet& changes = m_changes[&type];
-
-        changes.Added.erase(id);
-        changes.Changed.erase(id);
-        changes.Removed.insert(id);
-    }
-
-    AssetManager::ChangeSet AssetManager::TakeChangeSet(const TypeInfo& type)
-    {
-        const auto found = m_changes.find(&type);
-        if (found == m_changes.end())
-            return {};
-
-        return std::exchange(found->second, ChangeSet{});
+        const auto record = m_records.find(id);
+        return record != m_records.end() && record->second.Kept;
     }
 
     std::optional<nlohmann::ordered_json> AssetManager::ReadStored(AssetID id) const
@@ -209,10 +157,6 @@ namespace crimson
         const AssetInfo* info = m_database.GetInfo(id);
         if (!info)
             return std::nullopt;
-
-        // The settings of an imported file are in its meta, and a data asset's are its file
-        if (info->Importer)
-            return info->Settings.is_object() ? nlohmann::ordered_json(info->Settings) : nlohmann::ordered_json::object();
 
         const EmbeddedFile* embedded = m_database.GetEmbedded(id);
         const std::optional<std::string> text = embedded ? std::optional(std::string(embedded->Text())) : ReadText(m_database.GetFilePath(id));
@@ -222,12 +166,6 @@ namespace crimson
 
     bool AssetManager::WriteStored(AssetID id, const nlohmann::ordered_json& stored)
     {
-        const AssetInfo* info = m_database.GetInfo(id);
-        if (info && info->Importer)
-        {
-            return m_database.SetSettings(id, nlohmann::json(stored));
-        }
-
         return m_database.WriteFile(id, documents::Dump(stored));
     }
 
@@ -244,10 +182,11 @@ namespace crimson
         // Copied, as what an import records changes the database
         const AssetInfo info = *found;
         const TypeInfo* type = m_types.Listed(info.Type);
-        const TypeInfo* importer = info.Importer ? m_types.Listed(info.Importer) : nullptr;
-        IAssetStore* store = type ? StoreFor(*type) : nullptr;
+        const TypeInfo* importerType = m_types.Listed(info.Importer);
+        const ImporterInfo* importer = importerType ? ImporterOf(*importerType) : nullptr;
+        AssetStore* store = type ? StoreFor(*type) : nullptr;
 
-        if (!type || !store || (info.Importer && (!importer || !ImporterOf(*importer) || !importer->Value)))
+        if (!type || !store || (info.Importer && (!importer || !importerType->Object.Clone)))
         {
             LOG_ERROR("[Assets] {} can't be imported: its type isn't registered", info.Path);
             return false;
@@ -258,7 +197,8 @@ namespace crimson
 
         // Its own file as it is before the import, for a save during it to count as a change, and also when it fails, for
         // a failed one not to be tried again until a file changes
-        ImportRecord& record = (keep ? m_records : m_checked)[id];
+        AssetRecord& record = m_records[id];
+        record.Kept = record.Kept || keep;
         record.Files.clear();
         record.Failed = false;
 
@@ -266,16 +206,16 @@ namespace crimson
             record.Files.emplace_back(file, TimeOf(file));
 
         ImportOutputs outputs;
-        AnyValue settings;
         bool imported = false;
         std::optional<ImportStamp> stamp;
 
-        if (std::optional<nlohmann::ordered_json> stored = ReadStored(id))
-        {
-            const TypeInfo& saved = importer ? *importer : *type;
+        // What a source is read with is its settings, and what a data asset is, is its file
+        std::optional<nlohmann::ordered_json> stored = importer ? std::nullopt : ReadStored(id);
 
-            // What it lacks to stay the same across imports is written into it, and an engine's never is
-            if (!info.ReadOnly && asset_references::FillMissing(saved.Fields, *stored, Context(), info.Path))
+        if (importer ? static_cast<bool>(info.Settings) : stored.has_value())
+        {
+            // What a data asset lacks to stay the same across imports is written into it, and an engine's never is
+            if (stored && !info.ReadOnly && asset_references::FillMissing(*type, *stored, m_database, info.Path))
             {
                 if (WriteStored(id, *stored))
                     LOG_INFO("[Assets] Wrote the missing ids into {}", info.Path);
@@ -284,25 +224,14 @@ namespace crimson
                 AcknowledgeFile(id);
             }
 
-            // With the settings as they are now, which FillMissing can have written
             const AssetInfo& current = *m_database.GetInfo(id);
             const std::optional<ImportStamp> previous = CacheFor(info).FindStamp(id);
-            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? ImporterOf(*importer) : nullptr, previous ? &*previous : nullptr);
+            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer, previous ? &*previous : nullptr);
 
             if (importer)
-            {
-                settings = importer->Value->Construct();
-
-                bool read = false;
-                settings.Patch([&](MutAnyPtr target) { read = documents::ReadFields(importer->Fields, *stored, target, Context(), info.Path); });
-
-                if (read)
-                    imported = ImporterOf(*importer)->Import(settings.View(), source, outputs);
-            }
+                imported = importer->Import(current.Settings.View(), source, outputs);
             else
-            {
-                imported = AssetOf(*type)->Load(*stored, Context(), source, outputs);
-            }
+                imported = AssetOf(*type)->Load(*stored, source, outputs);
 
             for (fs::path& other : source.OtherFiles())
             {
@@ -311,7 +240,7 @@ namespace crimson
             }
 
             if (importer)
-                stamp = source.Stamp(ImportInputs(*m_database.GetInfo(id), *importer));
+                stamp = source.Stamp(ImportInputs(*m_database.GetInfo(id), *importerType, m_database));
         }
 
         std::optional<SubOutput>& main = outputs.GetMain();
@@ -340,7 +269,7 @@ namespace crimson
 
         for (SubOutput& sub : outputs.Subs())
         {
-            if (!importer || !sub.Type() || !ImporterOf(*importer)->SubAssetOf(*sub.Type()))
+            if (!importer || !sub.Type() || !importer->SubAssetOf(*sub.Type()))
             {
                 LOG_ERROR("[Assets] {}'s import made '{}', which is a {} that its importer doesn't declare, so it is left out", info.Path, sub.Name, sub.Type() ? sub.Type()->Name : "value with no type");
                 continue;
@@ -365,14 +294,23 @@ namespace crimson
                 CacheFor(info).StoreStamp(id, *stamp);
         }
 
+        // What it imports as changed, kept or not, and what it no longer makes is gone. Every import counts, so the first
+        // Load of an asset that was imported as it is makes what follows its imports, like a preview, once more.
+        LogImport(id, info.Type, AssetChangeKind::Changed);
+
+        for (const ImportedOutput& output : made)
+            LogImport(AssetID::FromName(id, output.Name), output.Type, AssetChangeKind::Changed);
+
+        for (const ImportedOutput& output : info.Outputs)
+        {
+            if (std::ranges::find(made, output.Name, &ImportedOutput::Name) == made.end())
+                LogImport(AssetID::FromName(id, output.Name), output.Type, AssetChangeKind::Removed);
+        }
+
         if (!keep)
             return true;
 
         store->Insert(id, std::move(main->Value));
-        NoteImported(*info.Type, id, existed);
-
-        if (importer)
-            StoreFor(*info.Importer)->Insert(id, std::move(settings));
 
         // Each output is the sub-asset its name gives an id to
         std::vector<AssetID> kept;
@@ -380,16 +318,14 @@ namespace crimson
         for (SubOutput* sub : values)
         {
             const AssetID subId = AssetID::FromName(id, sub->Name);
-            IAssetStore* subStore = StoreFor(*sub->Type());
+            AssetStore* subStore = StoreFor(*sub->Type());
 
             if (!subStore)
                 continue;
 
-            const bool subExisted = subStore->Contains(subId);
             if (!subStore->Insert(subId, std::move(sub->Value)))
                 continue;
 
-            NoteImported(*sub->Type(), subId, subExisted);
             kept.push_back(subId);
         }
 
@@ -400,8 +336,8 @@ namespace crimson
             if (std::ranges::find(kept, subId) != kept.end())
                 continue;
 
-            if (IAssetStore* goneStore = StoreFor(*output.Type); goneStore && goneStore->Erase(subId))
-                NoteRemoved(*output.Type, subId);
+            if (AssetStore* goneStore = StoreFor(*output.Type))
+                goneStore->Erase(subId);
         }
 
         if (existed)
@@ -428,11 +364,11 @@ namespace crimson
         for (const AssetID id : ids)
         {
             const AssetInfo* info = m_database.GetInfo(id);
-            if (!info || info->ReadOnly || info->IsSubAsset() || !info->Importer || m_records.contains(id))
+            if (!info || info->ReadOnly || info->IsSubAsset() || !info->Importer || IsKept(id))
                 continue;
 
             // Looked at again only once a file it read changed
-            if (const auto checked = m_checked.find(id); checked != m_checked.end() && !IsChanged(checked->second))
+            if (const auto checked = m_records.find(id); checked != m_records.end() && checked->second.WasTried() && !IsChanged(checked->second))
                 continue;
 
             const TypeInfo* importer = m_types.Listed(info->Importer);
@@ -446,7 +382,7 @@ namespace crimson
             // Stale when it ran with something else, or a file it read is not what it was
             const auto stale = [&]
             {
-                if (!stamp || stamp->Inputs != ImportInputs(*info, *importer))
+                if (!stamp || stamp->Inputs != ImportInputs(*info, *importer, m_database))
                     return true;
 
                 const auto source = ReadFile(file);
@@ -463,7 +399,7 @@ namespace crimson
             }
 
             // Imported as it is now, so what it makes is what its meta says
-            ImportRecord& record = m_checked[id];
+            AssetRecord& record = m_records[id];
             record.Files.clear();
             record.Failed = false;
             record.Files.emplace_back(file, TimeOf(file));
@@ -499,33 +435,45 @@ namespace crimson
         const AssetID source = info->IsSubAsset() ? info->Source : id;
 
         // One that failed when it was found, and is as it was then, would fail again, which was said already
-        if (const auto checked = m_checked.find(source); !m_records.contains(source) && checked != m_checked.end() && checked->second.Failed && !IsChanged(checked->second))
-            m_records.insert(*checked);
+        if (const auto tried = m_records.find(source); tried != m_records.end() && !tried->second.Kept && tried->second.WasTried() && tried->second.Failed && !IsChanged(tried->second))
+            tried->second.Kept = true;
 
-        if (!m_records.contains(source))
+        if (!IsKept(source))
             ImportOne(source);
 
         // Importing can add and remove assets
         info = m_database.GetInfo(id);
-        const IAssetStore* store = info ? StoreFor(*info->Type) : nullptr;
+        const AssetStore* store = info ? StoreFor(*info->Type) : nullptr;
         const ConstAnyPtr asset = store ? store->Find(id) : ConstAnyPtr();
 
         if (!asset)
             return false;
 
-        // Whatever it says it refers to, as the one place that knows is its type's fields
-        if (const TypeInfo* type = m_types.Listed(info->Type))
-        {
-            const DocumentContext context = Context();
-
-            for (const FieldInfo& field : type->Fields)
-            {
-                if (const AssetFieldFacet* facet = field.Facets.Find<AssetFieldFacet>(); facet && facet->ForEachReference)
-                    facet->ForEachReference(asset, &context, [&](AssetID reference) { LoadWithReferences(reference, visited); });
-            }
-        }
-
+        ForEachReference(asset, [&](AssetID reference) { LoadWithReferences(reference, visited); });
         return true;
+    }
+
+    void AssetManager::ForEachReference(ConstAnyPtr value, const std::function<void(AssetID)>& visit) const
+    {
+        if (value && m_types.Contains(*value.Type()))
+            crimson::ForEachReference(value, m_types, visit);
+    }
+
+    void AssetManager::LoadReferences(ConstAnyPtr value)
+    {
+        SyncTypes();
+
+        std::unordered_set<AssetID> visited;
+        ForEachReference(value, [&](AssetID reference) { LoadWithReferences(reference, visited); });
+    }
+
+    void AssetManager::Load(std::span<const AssetID> ids)
+    {
+        SyncTypes();
+
+        std::unordered_set<AssetID> visited;
+        for (const AssetID id : ids)
+            LoadWithReferences(id, visited);
     }
 
     void AssetManager::RemoveAssets(std::span<const AssetID> ids)
@@ -537,25 +485,28 @@ namespace crimson
             {
                 const auto erase = [this](const TypeInfo* type, AssetID asset)
                 {
-                    if (IAssetStore* store = type ? StoreFor(*type) : nullptr; store && store->Erase(asset))
-                        NoteRemoved(*type, asset);
+                    if (AssetStore* store = type ? StoreFor(*type) : nullptr)
+                        store->Erase(asset);
+
+                    LogImport(asset, type, AssetChangeKind::Removed);
                 };
 
                 erase(info->Type, id);
 
                 for (const ImportedOutput& output : info->Outputs)
                     erase(output.Type, AssetID::FromName(id, output.Name));
-
-                if (info->Importer)
-                    erase(info->Importer, id);
             }
 
             m_records.erase(id);
-            m_checked.erase(id);
-            ForgetEdit(id);
         }
 
         m_database.Remove(ids);
+    }
+
+    void AssetManager::LogImport(AssetID id, const TypeInfo* type, AssetChangeKind kind)
+    {
+        if (type)
+            m_imports[type].Record(id, kind);
     }
 
     std::vector<AssetID> AssetManager::Refresh()
@@ -564,6 +515,9 @@ namespace crimson
         AssetScan scan = m_database.Scan();
 
         RemoveAssets(scan.Gone);
+
+        if (scan.Again)
+            scan.Moved.merge(m_database.Scan().Moved);
 
         for (const auto& [oldPath, id] : scan.Moved)
             RetargetRecord(id);
@@ -581,20 +535,24 @@ namespace crimson
 
         for (const AssetInfo* info : m_database.ListAll())
         {
-            if (!IsOwnAsset(*info))
+            if (info->ReadOnly || info->Importer || info->IsSubAsset())
                 continue;
 
             // Only a type whose file is the asset names assets in it
             const TypeInfo* type = m_types.Listed(info->Type);
-            if (!type || !AssetOf(*type) || !AssetOf(*type)->IsData())
+            if (!type || !IsDataAsset(*type))
                 continue;
 
             const AssetID id = info->Id;
             const fs::path file = m_database.GetFilePath(id);
             const std::optional<std::string> text = ReadText(file);
-            const std::optional<std::string> updated = text ? asset_references::UpdateMoved(type->Fields, *text, moved, Context()) : std::nullopt;
+            const std::optional<std::string> updated = text ? asset_references::UpdateMoved(*type, *text, moved, m_database) : std::nullopt;
             if (!updated)
                 continue;
+
+            // A change from outside that wasn't read yet is still to be, which the write would hide
+            const auto record = m_records.find(id);
+            const bool isRead = record != m_records.end() && record->second.WasTried() && record->second.Files.front().second == TimeOf(file);
 
             if (!WriteFileSafely(file, *updated))
             {
@@ -602,7 +560,9 @@ namespace crimson
                 continue;
             }
 
-            AcknowledgeFile(id);
+            if (isRead)
+                AcknowledgeFile(id);
+
             LOG_INFO("[Assets] Updated the references in {}", info->Path);
         }
     }
@@ -620,24 +580,28 @@ namespace crimson
     {
         SyncTypes();
 
-        const AssetFacet* asset = m_types.Contains(type) ? AssetOf(type) : nullptr;
+        const AssetTypeInfo* asset = m_types.Contains(type) ? AssetOf(type) : nullptr;
         std::optional<std::string> text;
         bool creatable = false;
 
-        if (asset && asset->NewFile)
+        if (asset && asset->New)
         {
             creatable = true;
-            text = asset->NewFile(*this);
+
+            if (const AnyValue made = asset->New(*this))
+                text = documents::Dump(documents::Write(made.View(), m_database));
         }
         else
         {
             // An imported type is made by the new source its importer starts with
-            for (const TypeInfo& importer : Importers(m_types))
+            for (const TypeInfo& importerType : Importers(m_types))
             {
-                if (ImporterOf(importer)->Main == &type && ImporterOf(importer)->NewFile)
+                const ImporterInfo& importer = *ImporterOf(importerType);
+
+                if (importer.Main == &type && importer.NewFile)
                 {
                     creatable = true;
-                    text = ImporterOf(importer)->NewFile();
+                    text = importer.NewFile;
                     break;
                 }
             }
@@ -658,10 +622,13 @@ namespace crimson
 
         for (const TypeInfo& type : AssetTypes(m_types))
         {
-            bool creatable = static_cast<bool>(AssetOf(type)->NewFile);
+            bool creatable = static_cast<bool>(AssetOf(type)->New);
 
-            for (const TypeInfo& importer : Importers(m_types))
-                creatable = creatable || (ImporterOf(importer)->Main == &type && ImporterOf(importer)->NewFile);
+            for (const TypeInfo& importerType : Importers(m_types))
+            {
+                const ImporterInfo& importer = *ImporterOf(importerType);
+                creatable = creatable || (importer.Main == &type && importer.NewFile);
+            }
 
             if (creatable)
                 types.push_back(&type);
@@ -687,7 +654,6 @@ namespace crimson
             const TypeInfo* Type;
             std::string Name;
             std::string Path;
-            const TypeInfo* Registration;
             const SubAssetKind* Kind;
             std::string Text;
         };
@@ -715,10 +681,11 @@ namespace crimson
             }
 
             const TypeInfo* type = m_types.Listed(info->Type);
-            const TypeInfo* importer = m_types.Listed(source->Importer);
-            const SubAssetKind* kind = importer && ImporterOf(*importer) ? ImporterOf(*importer)->SubAssetOf(*info->Type) : nullptr;
+            const TypeInfo* importerType = m_types.Listed(source->Importer);
+            const ImporterInfo* importer = importerType ? ImporterOf(*importerType) : nullptr;
+            const SubAssetKind* kind = importer ? importer->SubAssetOf(*info->Type) : nullptr;
 
-            if (source->ReadOnly || !type || !AssetOf(*type) || !AssetOf(*type)->IsData() || !kind || !kind->Remap || !importer->Value)
+            if (source->ReadOnly || !type || !IsDataAsset(*type) || !kind || !importerType->Object.Clone)
             {
                 LOG_ERROR("[Assets] {} can't be extracted: only what is saved whole, from the project's own files, whose importer declares it", info->Path);
                 continue;
@@ -726,20 +693,20 @@ namespace crimson
 
             auto group = std::ranges::find(groups, info->Source, &Group::Source);
             if (group == groups.end())
-                group = groups.insert(groups.end(), Group{ info->Source, source->Path, importer, {} });
+                group = groups.insert(groups.end(), Group{ info->Source, source->Path, importerType, {} });
 
-            group->Items.push_back(Item{ index, info->Id, info->Type, info->SubName, extractions[index].Path, type, kind, {} });
+            group->Items.push_back(Item{ index, info->Id, info->Type, info->SubName, extractions[index].Path, kind, {} });
         }
 
         for (Group& group : groups)
         {
             // What is written is the sub-asset as it is imported
-            if (!m_records.contains(group.Source))
+            if (!IsKept(group.Source))
                 ImportOne(group.Source);
 
             std::erase_if(group.Items, [&](Item& item)
             {
-                const IAssetStore* store = StoreFor(*item.Type);
+                const AssetStore* store = StoreFor(*item.Type);
                 const ConstAnyPtr object = store ? store->Find(item.SubAsset) : ConstAnyPtr();
 
                 if (!object)
@@ -748,17 +715,9 @@ namespace crimson
                     return true;
                 }
 
-                item.Text = documents::Dump(documents::WriteFields(item.Registration->Fields, object, Context()));
+                item.Text = documents::Dump(documents::Write(object, m_database));
                 return false;
             });
-
-            // An edit of the settings that isn't saved yet gets the files too, for saving it later not to take the rows back
-            AnyValue edited;
-            if (IsUnsaved(group.Source))
-            {
-                if (const ConstAnyPtr stored = FindStored(group.Source); stored && stored.Type() == group.Importer)
-                    edited = group.Importer->Value->Copy(stored);
-            }
 
             // Every file before any row that points at one
             std::vector<const Item*> extracted;
@@ -774,36 +733,18 @@ namespace crimson
                 continue;
 
             // The files are what the source's import settings hand out for the outputs from now on. The sub-assets stay.
-            const std::optional<nlohmann::ordered_json> stored = ReadStored(group.Source);
-            AnyValue settings = group.Importer->Value->Construct();
-
-            bool read = false;
-            if (stored)
-                settings.Patch([&](MutAnyPtr target) { read = documents::ReadFields(group.Importer->Fields, *stored, target, Context(), group.SourcePath); });
-
-            if (!read)
+            AnyValue settings = m_database.GetInfo(group.Source)->Settings;
+            if (!settings)
                 continue;
 
             settings.Patch([&](MutAnyPtr target)
             {
                 for (const Item* item : extracted)
-                    item->Kind->Remap(target, item->Name, made[item->Index], m_database);
+                    SetSubAssetRow(group.Importer->FindField(item->Kind->Field)->In(target), item->Name, made[item->Index], m_database);
             });
 
-            if (WriteStored(group.Source, documents::WriteFields(group.Importer->Fields, settings.View(), Context())))
+            if (m_database.SetSettings(group.Source, std::move(settings)))
                 ImportOne(group.Source);
-
-            if (edited)
-            {
-                edited.Patch([&](MutAnyPtr target)
-                {
-                    for (const Item* item : extracted)
-                        item->Kind->Remap(target, item->Name, made[item->Index], m_database);
-                });
-
-                StoreFor(*group.Importer)->Insert(group.Source, std::move(edited));
-                m_unsaved.insert(group.Source);
-            }
         }
 
         return made;
@@ -834,8 +775,7 @@ namespace crimson
 
     bool AssetManager::Reimport(AssetID id)
     {
-        const AssetInfo* info = m_database.GetInfo(id);
-        if (!info || !CanEdit(*info))
+        if (!Writable(id))
         {
             LOG_ERROR("[Assets] This asset can't be reimported");
             return false;
@@ -844,7 +784,7 @@ namespace crimson
         return ImportOne(id);
     }
 
-    std::vector<AssetID> AssetManager::ReimportChanged()
+    ChangedAssets AssetManager::ReimportChanged(std::span<const AssetID> keep)
     {
         SyncTypes();
 
@@ -853,115 +793,126 @@ namespace crimson
         for (const auto& [id, record] : m_records)
         {
             const AssetInfo* info = m_database.GetInfo(id);
-            if (info && !info->ReadOnly && IsChanged(record))
+            if (info && record.Kept && !info->ReadOnly && IsChanged(record))
                 changed.push_back(id);
         }
 
         // The same order every time, whatever order the records are in
         std::ranges::sort(changed, {}, [&](AssetID id) -> const std::string& { return m_database.GetInfo(id)->Path; });
 
-        std::vector<AssetID> reimported;
+        ChangedAssets result;
 
         for (const AssetID id : changed)
         {
-            if (IsUnsaved(id))
+            if (std::ranges::find(keep, id) != keep.end())
             {
                 // Said once, as the change is taken in, and what was edited here is kept
                 LOG_WARN("[Assets] {} changed, but it has unsaved changes, so it isn't imported again", m_database.GetInfo(id)->Path);
                 AcknowledgeFile(id);
+                result.Ignored.push_back(id);
                 continue;
             }
 
             if (ImportOne(id))
-                reimported.push_back(id);
+                result.Imported.push_back(id);
         }
 
-        return reimported;
+        return result;
     }
 
-    ConstAnyPtr AssetManager::FindStored(AssetID id) const
+    ConstAnyPtr AssetManager::Find(AssetID id) const
     {
         const AssetInfo* info = m_database.GetInfo(id);
-        if (!info)
-            return {};
-
-        // A source's settings are kept by its importer, and an asset that is its own file is its own
-        const TypeInfo* type = m_types.Listed(info->Importer ? info->Importer : info->Type);
-        const IAssetStore* store = type ? StoreFor(*type) : nullptr;
+        const TypeInfo* type = info ? m_types.Listed(info->Type) : nullptr;
+        const AssetStore* store = type ? StoreFor(*type) : nullptr;
 
         return store ? store->Find(id) : ConstAnyPtr();
     }
 
-    bool AssetManager::PatchStored(AssetID id, const std::function<void(MutAnyPtr stored)>& change)
+    ConstAnyPtr AssetManager::FindSettings(AssetID id) const
     {
         const AssetInfo* info = m_database.GetInfo(id);
-        if (!info || !CanEdit(*info))
+        return info ? info->Settings.View() : ConstAnyPtr();
+    }
+
+    bool AssetManager::Writable(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        return info && !info->ReadOnly && !info->IsSubAsset();
+    }
+
+    bool AssetManager::CanPatch(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        const TypeInfo* type = info ? m_types.Listed(info->Type) : nullptr;
+
+        return Writable(id) && !info->Importer && type && Find(id);
+    }
+
+    bool AssetManager::CanSave(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        return Writable(id) && !info->Importer;
+    }
+
+    bool AssetManager::CanPatchSettings(AssetID id) const
+    {
+        const AssetInfo* info = m_database.GetInfo(id);
+        const TypeInfo* importer = info ? m_types.Listed(info->Importer) : nullptr;
+
+        return Writable(id) && importer && importer->Object.Clone && info->Settings;
+    }
+
+    bool AssetManager::Patch(AssetID id, const std::function<void(MutAnyPtr asset)>& change)
+    {
+        if (!CanPatch(id))
             return false;
 
-        const TypeInfo* type = m_types.Listed(info->Importer ? info->Importer : info->Type);
-        IAssetStore* store = type ? StoreFor(*type) : nullptr;
-
-        if (!store || !store->Contains(id))
-            return false;
-
-        m_unsaved.insert(id);
-
-        // Settings change nothing until they are applied
-        if (!info->Importer)
-            NoteEdited(*info->Type, id);
-
-        store->Patch(id, change);
+        const AssetInfo& info = *m_database.GetInfo(id);
+        StoreFor(*m_types.Listed(info.Type))->Patch(id, change);
         return true;
     }
 
-    bool AssetManager::SaveOne(AssetID id)
+    bool AssetManager::PatchSettings(AssetID source, const std::function<void(MutAnyPtr settings)>& change)
     {
-        const AssetInfo* info = m_database.GetInfo(id);
-        const ConstAnyPtr stored = FindStored(id);
-
-        if (!info || !CanEdit(*info) || !stored)
-        {
-            LOG_ERROR("[Assets] {} can't be saved", info ? info->Path : "This asset");
-            return false;
-        }
-
-        // Kept, as saving a source's settings imports it again
-        const bool imported = static_cast<bool>(info->Importer);
-
-        if (!WriteStored(id, documents::WriteFields(stored.Type()->Fields, stored, Context())))
+        if (!CanPatchSettings(source))
             return false;
 
-        ForgetEdit(id);
+        const AssetInfo& info = *m_database.GetInfo(source);
+
+        AnyValue settings = info.Settings;
+        settings.Patch(change);
+
+        if (Equal(settings.View(), info.Settings.View()))
+            return true;
+
+        if (!m_database.SetSettings(source, std::move(settings)))
+            return false;
+
+        // What it imported as depends on its settings, and so can what it makes besides
+        return ImportOne(source, IsKept(source));
+    }
+
+    bool AssetManager::WriteSaved(AssetID id, ConstAnyPtr asset)
+    {
+        if (!WriteStored(id, documents::Write(asset, m_database)))
+            return false;
+
         AcknowledgeFile(id);
-
-        // What it imported as depends on its settings, which are in the meta, so they are applied by importing it again
-        if (imported)
-            ImportOne(id);
-
         return true;
     }
 
     bool AssetManager::Save(AssetID id)
     {
-        return SaveOne(id);
-    }
+        const AssetInfo* info = m_database.GetInfo(id);
+        const ConstAnyPtr asset = Find(id);
 
-    bool AssetManager::SaveAll()
-    {
-        bool saved = true;
+        if (!CanSave(id) || !asset)
+        {
+            LOG_ERROR("[Assets] {} can't be saved", info ? info->Path : "This asset");
+            return false;
+        }
 
-        for (const AssetID id : Unsaved())
-            saved = Save(id) && saved;
-
-        return saved;
-    }
-
-    std::vector<AssetID> AssetManager::Unsaved() const
-    {
-        std::vector<AssetID> unsaved(m_unsaved.begin(), m_unsaved.end());
-
-        // The same order every time
-        std::ranges::sort(unsaved, {}, [this](AssetID id) -> const std::string& { return m_database.GetInfo(id)->Path; });
-        return unsaved;
+        return WriteSaved(id, asset);
     }
 }

@@ -11,6 +11,7 @@ namespace crimson::editor
     std::unique_ptr<TypePlugin> MakeMeshPlugin();
     std::unique_ptr<TypePlugin> MakeShaderPlugin();
     std::unique_ptr<TypePlugin> MakeScenePlugin();
+    std::unique_ptr<TypePlugin> MakeMeshRendererPlugin();
 
     // Opens the asset's file in the program the system has for its type, which is where textures and meshes are edited.
     // Their plugins' Open.

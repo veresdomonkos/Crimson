@@ -9,7 +9,7 @@
 #include <entt/entt.hpp>
 #include <imgui.h>
 
-#include <crimson/assets/asset_id.hpp>
+#include <crimson/types/asset_id.hpp>
 
 #include "crimson/editor/ui/drag_drop.hpp"
 #include "support/imgui_context.hpp"

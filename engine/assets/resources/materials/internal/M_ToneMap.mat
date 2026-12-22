@@ -1,7 +1,7 @@
 {
   "shader": "engine/shaders/internal/S_ToneMap.hlsl",
   "cull": "none",
-  "properties": {
+  "floats": {
     "Exposure": 1.0,
     "ToneMapper": 0.0
   }

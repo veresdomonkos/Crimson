@@ -33,23 +33,13 @@ namespace
         std::string Text;
         bool operator==(const Memo&) const = default;
     };
-}
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Memo>
+    void Describe(AssetBuilder<Memo>& memo)
     {
-        static constexpr std::string_view kId = "test.memo";
-        static constexpr std::string_view kName = "Memo";
-
-        static void Describe(TypeBuilder<Memo>& type)
-        {
-            type.Facet<AssetBuilder<Memo>>(std::vector<std::string>{ ".memo" })
-                .Field("text", "Text", &Memo::Text)
-                .Creatable([](const AssetManager&) { return std::optional(Memo{}); });
-        }
-    };
+        memo.Named("test.memo", "Memo").File(".memo")
+            .Field("text", &Memo::Text)
+            .Creatable([](const AssetManager&) { return std::optional(Memo{}); });
+    }
 }
 
 TEST_CASE("The Assets panel lists the engine's assets only when asked to", "[asset browser]")

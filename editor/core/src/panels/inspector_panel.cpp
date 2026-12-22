@@ -1,6 +1,7 @@
 #include "crimson/editor/panels/inspector_panel.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <string>
 
 #include "crimson/editor/panels/asset_drag.hpp"
@@ -22,22 +23,22 @@ namespace crimson::editor
             const ui::IdScope scope(m_context.Session.GetSelectedAsset().ToString());
             m_assetInspector.Draw(m_context.Session.GetSelectedAsset());
         }
-        else if (const Entity entity = m_context.Session.GetSelected())
+        else if (const ConstEntity entity = m_context.Session.GetSelected())
         {
             m_assetInspector.Leave();
 
-            const ui::IdScope scope(entity.GetComponent<NameComponent>().Id.ToString());
+            const ui::IdScope scope(entity.Get<IdComponent>().Id.ToString());
 
             {
                 // What comes from an instance's scene is only changed by opening that scene
-                const ui::Disabled disabled(entity.HasComponent<InstancedComponent>());
+                const ui::Disabled disabled(entity.Has<InstancedComponent>());
 
                 DrawHeader(entity);
                 DrawComponents(entity);
                 DrawUnknownComponents(entity);
 
                 // An instance's own components wouldn't be saved
-                if (!entity.HasComponent<SceneInstanceComponent>())
+                if (!entity.Has<SceneInstanceComponent>())
                     DrawAddComponent(entity);
             }
 
@@ -50,21 +51,68 @@ namespace crimson::editor
         }
     }
 
-    void InspectorPanel::DrawHeader(Entity entity)
+    const TypeInfo* HeaderType(const TypeRegistry& types, HeaderSlot slot)
     {
-        auto& name = entity.GetComponent<NameComponent>();
+        assert(slot != HeaderSlot::None && "Every component without a slot is in the None one");
 
-        const ui::Row row;
+        const TypeInfo* found = nullptr;
 
-        if (ui::Checkbox("##Active", name.Active))
-            m_context.Session.MarkEdited();
+        for (const TypeInfo& type : Components(types))
+        {
+            if (ComponentOf(type)->Header != slot)
+                continue;
 
-        ui::NextItemFills();
-        if (ui::InputText("##Name", name.Name))
-            m_context.Session.MarkEdited();
+            assert(!found && "Two components are in the same slot of the header");
+            found = &type;
+        }
+
+        return found;
     }
 
-    void InspectorPanel::DrawComponents(Entity entity)
+    void InspectorPanel::DrawHeader(ConstEntity entity)
+    {
+        const TypeRegistry& types = m_context.Session.GetTypes();
+
+        // The slots in the order of HeaderSlot, so the toggle is left of the title whatever order the types were registered in
+        const ui::Row row;
+
+        if (const TypeInfo* toggle = HeaderType(types, HeaderSlot::Toggle))
+        {
+            // The toggle is a tag that switches the entity off, so it is checked while the entity doesn't have it
+            bool active = !entity.Has(*toggle);
+
+            if (ui::Checkbox("##Toggle", active))
+            {
+                if (active)
+                    m_context.Session.GetSceneEditor().Remove(entity, *toggle, "Enable");
+                else
+                    m_context.Session.GetSceneEditor().Put(entity, AnyValue::New(*toggle), "Disable");
+            }
+        }
+
+        if (const TypeInfo* title = HeaderType(types, HeaderSlot::Title))
+        {
+            if (!m_titleView || !m_titleView->IsFor(*title, entity))
+            {
+                if (m_titleView)
+                    m_titleView->Leave();
+
+                m_titleView = std::make_unique<InspectorView>(m_context, *title, entity);
+            }
+
+            if (entity.Has(*title))
+            {
+                m_titleView->DrawInHeader();
+            }
+            else
+            {
+                ui::NextItemFills();
+                ui::Text(std::string(DisplayName(entity)), ui::TextStyle::Muted);
+            }
+        }
+    }
+
+    void InspectorPanel::DrawComponents(ConstEntity entity)
     {
         const TypeRegistry& types = m_context.Session.GetTypes();
 
@@ -76,8 +124,12 @@ namespace crimson::editor
 
             m_componentViews.clear();
 
+            // What the header draws has no section
             for (const TypeInfo& type : Components(types))
-                m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
+            {
+                if (ComponentOf(type)->Header == HeaderSlot::None)
+                    m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
+            }
 
             m_viewedEntity = entity;
             m_viewedTypes = types.Version();
@@ -87,9 +139,9 @@ namespace crimson::editor
             view->Draw();
     }
 
-    void InspectorPanel::DrawUnknownComponents(Entity entity)
+    void InspectorPanel::DrawUnknownComponents(ConstEntity entity)
     {
-        const auto* unknown = entity.TryGetComponent<UnknownComponents>();
+        const auto* unknown = entity.TryGet<UnknownComponents>();
         if (!unknown)
             return;
 
@@ -101,9 +153,9 @@ namespace crimson::editor
         }
     }
 
-    void InspectorPanel::DrawSceneInstance(Entity entity)
+    void InspectorPanel::DrawSceneInstance(ConstEntity entity)
     {
-        const auto* instance = entity.TryGetComponent<SceneInstanceComponent>();
+        const auto* instance = entity.TryGet<SceneInstanceComponent>();
         if (!instance)
             return;
 
@@ -120,9 +172,7 @@ namespace crimson::editor
 
         ui::Text(label, ui::TextStyle::Muted);
 
-        const AssetInfo* source = m_context.Session.GetAssets().Database().GetInfo(instance->Scene);
-
-        if (source && IsOwnAsset(*source))
+        if (m_context.Session.GetAssets().CanSave(instance->Scene))
         {
             if (ui::Button("Open Source", ui::ButtonSize::Fill))
                 m_context.Session.OpenScene(instance->Scene);
@@ -133,7 +183,7 @@ namespace crimson::editor
         }
     }
 
-    void InspectorPanel::DrawAddComponent(Entity entity)
+    void InspectorPanel::DrawAddComponent(ConstEntity entity)
     {
         ui::Spacing();
 
@@ -144,19 +194,16 @@ namespace crimson::editor
         {
             for (const TypeInfo& type : Components(m_context.Session.GetTypes()))
             {
-                const ComponentFacet& facet = *ComponentOf(type);
-                if (!facet.Addable)
+                if (!ComponentOf(type)->Addable)
                     continue;
 
                 // Between frames, as adding a component can move the others, which this frame's panels still point to
-                if (ui::MenuItem(type.Name, {}, !facet.Has(entity)))
+                if (ui::MenuItem(type.Name, {}, !entity.Has(type)))
                 {
-                    m_context.Deferred.emplace_back([this, &facet, entity]
+                    m_context.Deferred.emplace_back([this, &type, entity]
                     {
-                        if (!entity || facet.Has(entity))
-                            return;
-
-                        facet.Add(entity);
+                        if (entity && !entity.Has(type))
+                            m_context.Session.GetSceneEditor().Put(entity, AnyValue::New(type));
                     });
                 }
             }

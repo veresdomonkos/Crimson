@@ -8,44 +8,52 @@
 
 namespace crimson::editor
 {
-    EditorIcons::EditorIcons(GpuResourceManager& gpuResources)
-        : m_gpuResources(gpuResources)
+    std::optional<TextureHandle> IconTraits::Upload(const Context& context, const Key& path)
     {
+        const EmbeddedFile* file = FindEmbeddedFile(GetEditorResources(), path);
+        if (!file)
+        {
+            LOG_ERROR("[Editor] No embedded icon at '{}'", path);
+            return std::nullopt;
+        }
+
+        // Not sRGB and without mips, as the UI draws it as it is
+        std::optional<Texture> decoded = textures::Decode(file->Data);
+        if (!decoded)
+            return std::nullopt;
+
+        decoded->Srgb = false;
+        decoded->Mips = false;
+
+        const TextureHandle texture = gpu_textures::Create(context.Gpu, *decoded);
+        if (!texture)
+            return std::nullopt;
+
+        return texture;
     }
 
-    EditorIcons::~EditorIcons()
+    void IconTraits::Destroy(GpuResourceManager& gpu, const Resource& icon)
     {
-        for (const auto& [path, texture] : m_icons)
-        {
-            if (texture)
-                m_gpuResources.DestroyTexture(texture);
-        }
+        gpu.DestroyTexture(icon);
+    }
+
+    EditorIcons::EditorIcons(GpuResourceManager& gpuResources)
+        : m_icons(gpuResources, IconContext{ gpuResources })
+    {
     }
 
     TextureHandle EditorIcons::Get(std::string_view path)
     {
         const std::string key(path);
+        m_icons.Request(key);
 
-        if (const auto it = m_icons.find(key); it != m_icons.end())
-            return it->second;
+        const TextureHandle* found = m_icons.Find(key);
+        return found ? *found : TextureHandle::Invalid();
+    }
 
-        TextureHandle texture;
-
-        if (const EmbeddedFile* file = FindEmbeddedFile(GetEditorResources(), path))
-        {
-            // Not sRGB and without mips, as the UI draws it as it is
-            if (std::optional<Texture> decoded = textures::Decode(file->Data))
-            {
-                decoded->Srgb = false;
-                decoded->Mips = false;
-                texture = gpu_textures::Create(m_gpuResources, *decoded);
-            }
-        }
-        else
-            LOG_ERROR("[Editor] No embedded icon at '{}'", path);
-
-        // A missing icon is remembered too, so it is reported once
-        m_icons.emplace(key, texture);
-        return texture;
+    void EditorIcons::Sync()
+    {
+        m_icons.Sync();
+        m_icons.DestroyRetired();
     }
 }

@@ -18,7 +18,9 @@
 #include <crimson/types/type_registry.hpp>
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/import_cache.hpp>
+#include <crimson/assets/mesh.hpp>
 #include <crimson/assets/texture.hpp>
+#include <crimson/scene/native_types.hpp>
 
 #include <crimson/core/hash.hpp>
 #include <crimson/core/log.hpp>
@@ -306,8 +308,8 @@ namespace
     // The asset is at assetPath, the previous stamp is the one of the import before, and extra are dependencies it
     // reads besides.
     Imported Import(ImportCache& cache, const AssetDatabase& database, const fs::path& file, std::string_view assetPath,
-                    const ImportStamp* previous = nullptr, const ImporterFacet* importer = nullptr,
-                    const nlohmann::json& settings = {}, std::span<const ImportDependency> extra = {})
+                    const ImportStamp* previous = nullptr, const ImporterInfo* importer = nullptr,
+                    const AnyValue& settings = {}, std::span<const ImportDependency> extra = {})
     {
         AssetInfo info;
         info.Type = &TypeOf<Texture>();
@@ -476,30 +478,35 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     const fs::path file = temp.Write("s.fake", "");
 
     TypeRegistry types;
+    RegisterNativeTypes(types);
     const AssetDatabase database(types, temp.Path());
 
-    ImporterFacet importer;
-    importer.SubAssets = { { .Field = "materials" } };
+    ImporterInfo importer = *ImporterOf(TypeOf<ObjImporter>());
     importer.Tools = +[]() -> std::string_view { return "1"; };
 
-    const nlohmann::json settings = { { "flipV", true }, { "materials", { { "plain", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" } } } };
+    ObjImporter settings;
+    settings.FlipV = true;
+    settings.Materials["plain"] = {};
 
     // Whether what an import made with the settings is found by one made with the changed ones
-    const auto found = [&](const nlohmann::json& changed, const ImporterFacet* facet, const ImporterFacet* stored)
+    const auto found = [&](const ObjImporter& changed, const ImporterInfo* now, const ImporterInfo* stored)
     {
+        const auto typed = [](const ObjImporter& value) { return AnyValue::CopyOf(ConstAnyPtr(&value)); };
+
         ImportCache cache;
-        Import(cache, database, file, "s.fake", nullptr, stored, settings);
-        return Import(cache, database, file, "s.fake", nullptr, facet, changed).Hit;
+        Import(cache, database, file, "s.fake", nullptr, stored, typed(settings));
+        return Import(cache, database, file, "s.fake", nullptr, now, typed(changed)).Hit;
     };
 
-    nlohmann::json otherRows = settings;
-    otherRows["materials"] = { { "glass", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" } };
+    ObjImporter otherRows = settings;
+    otherRows.Materials.clear();
+    otherRows.Materials["glass"] = {};
 
-    nlohmann::json noRows = settings;
-    noRows.erase("materials");
+    ObjImporter noRows = settings;
+    noRows.Materials.clear();
 
-    nlohmann::json flipped = settings;
-    flipped["flipV"] = false;
+    ObjImporter flipped = settings;
+    flipped.FlipV = false;
 
     // The rows are what the manager applies after the import, so they don't change what it makes
     CHECK(found(otherRows, &importer, &importer));
@@ -508,16 +515,16 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     // What the import does read does
     CHECK_FALSE(found(flipped, &importer, &importer));
 
-    ImporterFacet newer = importer;
+    ImporterInfo newer = importer;
     newer.Version = 2;
     CHECK_FALSE(found(settings, &newer, &importer));
 
-    ImporterFacet retooled = importer;
+    ImporterInfo retooled = importer;
     retooled.Tools = +[]() -> std::string_view { return "2"; };
     CHECK_FALSE(found(settings, &retooled, &importer));
 
-    // Without an importer to say which rows they are, every setting counts
-    CHECK_FALSE(found(otherRows, nullptr, nullptr));
+    // Without an importer there is nothing that says what the settings are, so they don't count
+    CHECK(found(flipped, nullptr, nullptr));
     CHECK(found(settings, nullptr, nullptr));
 }
 

@@ -10,22 +10,27 @@ add_executable(crimson_tests
     core/test_log.cpp
     core/test_sha1.cpp
 
+    renderer/test_buffer_layout.cpp
     renderer/test_frame.cpp
+    renderer/test_gpu_cache.cpp
     renderer/test_handle_registry.cpp
+    renderer/test_retire_queue.cpp
     renderer/test_shadow_atlas.cpp
 
     backends/test_shaders.cpp
 
     types/test_any_ptr.cpp
     types/test_any_value.cpp
-    types/test_field_traits.cpp
+    types/test_asset_id.cpp
+    types/test_script_types.cpp
+    types/test_value_types.cpp
     types/test_type_registry.cpp
     types/test_types.cpp
+    types/test_values.cpp
 
     assets/test_asset_database.cpp
     assets/test_asset_documents.cpp
     assets/test_asset_editing.cpp
-    assets/test_asset_id.cpp
     assets/test_asset_manager.cpp
     assets/test_asset_store.cpp
     assets/test_asset_types.cpp
@@ -55,9 +60,10 @@ add_executable(crimson_tests
     editor_ui/test_workspace.cpp
 
     editor/test_asset_browser.cpp
-    editor/test_asset_edits.cpp
+    editor/test_asset_editor.cpp
     editor/test_asset_picker.cpp
     editor/test_asset_thumbnails.cpp
+    editor/test_component_edits.cpp
     editor/test_component_fields.cpp
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp
@@ -66,7 +72,7 @@ add_executable(crimson_tests
     editor/test_project_session.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp
-    editor/test_scene_edits.cpp
+    editor/test_scene_editor.cpp
     editor/test_scene_view.cpp
     editor/test_script_editor.cpp
     editor/test_system_shell.cpp
@@ -81,6 +87,8 @@ target_include_directories(crimson_tests PRIVATE .)
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/assets/src)
 # - the backends': opengl/spirv_to_glsl.hpp, for test_shaders.cpp, as GLSL translation runs without a GPU
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/backends/src)
+# - the scene's: scene_internal.hpp, for the scene library's own tests (tests/scene)
+target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/scene/src)
 # - the UI layer's: the glue and theme headers, for the tests in editor_ui/ and the editor tests of the inspector
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/ui/src)
 

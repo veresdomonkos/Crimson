@@ -62,16 +62,6 @@ namespace crimson::editor
           m_sceneView(m_camera, static_cast<float>(kMainTargetWidth) / kMainTargetHeight),
           m_plugins(MakeTypePlugins()),
           m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails, .Plugins = m_plugins,
-                     .OnAssetsRemoved = [this](std::span<const AssetID> removed)
-                     {
-                         // The camera may be in the scene that goes
-                         m_sceneView.StopLookingThrough();
-
-                         for (const AssetID id : removed)
-                             m_assetThumbnails->Release(id);
-
-                         m_session.ForgetAssets(removed);
-                     },
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); } },
           m_notifications([this] { m_console->Show(); })
@@ -83,8 +73,9 @@ namespace crimson::editor
 
         // What the renderer draws with besides the scene's own: the tone mapping and the outlines. Nothing refers to them, so
         // nothing else loads them.
-        m_session.GetAssets().Load<Material>(kToneMapMaterial);
-        m_session.GetAssets().Load<Material>(kOutlineMaterial);
+        const AssetDatabase& database = m_session.GetAssets().Database();
+        m_session.GetAssetEditor().Load(database.Find<Material>(kToneMapMaterial));
+        m_session.GetAssetEditor().Load(database.Find<Material>(kOutlineMaterial));
 
         // The renderer looks up what it uses from the first frame, and the setup below already does
         m_gpuAssets.Sync();
@@ -123,7 +114,7 @@ namespace crimson::editor
 
     void ProjectSessionMode::SetupRenderer()
     {
-        AssetManager& assets = m_session.GetAssets();
+        const AssetManager& assets = m_session.GetAssets();
 
         m_sceneRenderer->SetToneMapMaterial(assets.Database().Find<Material>(kToneMapMaterial), kMainTargetWidth, kMainTargetHeight);
         m_sceneRenderer->SetOutlineMaterial(assets.Database().Find<Material>(kOutlineMaterial), kMainTargetWidth, kMainTargetHeight);
@@ -144,6 +135,12 @@ namespace crimson::editor
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context);
     }
 
+    // "Undo", or "Undo Rename" for a step with a label
+    static std::string WithLabel(std::string_view action, std::string_view label)
+    {
+        return label.empty() ? std::string(action) : std::string(action) + " " + std::string(label);
+    }
+
     void ProjectSessionMode::SetupCommands()
     {
         // Undoing and redoing can create entities, which load GPU resources, so they wait until after the frame
@@ -155,11 +152,13 @@ namespace crimson::editor
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Undo", .Priority = 100, .Shortcuts = { { Key::Z, KeyModifiers::Control } }, .Repeats = true,
                                  .Enabled = [this] { return m_session.GetHistory().CanUndo(); },
+                                 .Text = [this] { return WithLabel("Undo", m_session.GetHistory().UndoLabel()); },
                                  .Run = [this] { m_context.Deferred.emplace_back([this] { m_session.Undo(); }); } });
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Redo", .Priority = 101,
                                  .Shortcuts = { { Key::Y, KeyModifiers::Control }, { Key::Z, KeyModifiers::Control | KeyModifiers::Shift } }, .Repeats = true,
                                  .Enabled = [this] { return m_session.GetHistory().CanRedo(); },
+                                 .Text = [this] { return WithLabel("Redo", m_session.GetHistory().RedoLabel()); },
                                  .Run = [this] { m_context.Deferred.emplace_back([this] { m_session.Redo(); }); } });
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Preferences...", .Priority = 150,
@@ -178,10 +177,8 @@ namespace crimson::editor
                                  .Run = [this] { m_cameraController->Frame(m_session.GetScene(), m_session.GetSelected(), m_session.GetAssets()); } });
     }
 
-    bool ProjectSessionMode::RunDeferred()
+    void ProjectSessionMode::RunDeferred()
     {
-        const bool any = !m_context.Deferred.empty();
-
         // An action can add more, which run in the same go
         for (size_t i = 0; i < m_context.Deferred.size(); ++i)
         {
@@ -190,13 +187,11 @@ namespace crimson::editor
         }
 
         m_context.Deferred.clear();
-
-        return any;
     }
 
     bool ProjectSessionMode::IsEditing() const
     {
-        return ui::input::IsEditingItem() || m_context.GizmoInUse || m_context.Picker.IsOpen();
+        return ui::input::IsEditingItem() || m_context.GizmoInUse || m_context.Picker.IsInUse();
     }
 
     bool ProjectSessionMode::SaveAll()
@@ -261,13 +256,35 @@ namespace crimson::editor
             m_session.DiscardRecovery();
     }
 
+    void ProjectSessionMode::DrawReloadDialog()
+    {
+        const ui::Modal modal("Scene Changed on Disk", "SceneChangedOnDisk", [this] { return m_session.IsReloadPending(); });
+        if (!modal)
+            return;
+
+        const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset());
+
+        ui::Text(std::format("{} was changed outside the editor, and the scene has changes that aren't saved.", info ? info->Path : "The scene"));
+        ui::Text("Keeping your changes replaces what the file says the next time you save.");
+        ui::Spacing();
+
+        const ui::Row row;
+
+        if (ui::PrimaryButton("Keep My Changes"))
+            m_session.KeepSceneEdits();
+
+        // The scene is drawn from, so it is replaced between frames
+        if (ui::Button("Reload"))
+            m_context.Deferred.emplace_back([this] { m_session.ReloadScene(); });
+    }
+
     void ProjectSessionMode::Record(FrameRecorder& frame)
     {
-        Scene& scene = m_session.GetScene();
-        scene.UpdateWorldTransforms();
+        m_session.UpdateWorldTransforms();
+        const Scene& scene = m_session.GetScene();
 
         FrameLighting& lighting = frame.Lighting();
-        lighting.AmbientColor = m_session.GetSettings().Ambient.Rgb;
+        lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
         m_sceneRenderer->BuildLighting(scene, lighting);
 
         const CameraView view = m_sceneView.GetView(scene);
@@ -294,17 +311,17 @@ namespace crimson::editor
         m_context.Picker.Draw(m_session.GetAssets().Database(), [this](const AssetInfo& info) { return m_plugins.Thumbnail(info, m_context); });
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
+        DrawReloadDialog();
     }
 
     void ProjectSessionMode::Update(float deltaTime)
     {
-        if (RunDeferred())
-            m_session.MarkEdited();
-
+        RunDeferred();
         m_session.Update(deltaTime);
 
         // Once the edits and what the session did are in, for what is drawn to show them
         m_gpuAssets.Sync();
+        m_assetThumbnails->Sync();
 
         m_sceneView.Update(m_session.GetScene());
         UpdateFrameStats();
@@ -317,12 +334,7 @@ namespace crimson::editor
         {
             m_sinceShaderCheck = 0.0f;
 
-            const std::vector<AssetID> reimported = m_session.GetAssets().ReimportChanged();
-
-            for (const AssetID id : reimported)
-                m_assetThumbnails->Release(id);
-
-            m_session.AssetsReimported(reimported);
+            m_session.ReimportChanged();
         }
 
         if (const size_t missing = m_session.TakeMissingAssets())
@@ -346,8 +358,8 @@ namespace crimson::editor
 
     void ProjectSessionMode::ApplyToneMapping()
     {
-        const PostProcessSettings& post = m_session.GetSettings().PostProcessing;
-        m_sceneRenderer->SetToneMapping(post.Exposure, post.Mapper);
+        const SceneEnvironment& environment = m_session.GetSettings().Environment;
+        m_sceneRenderer->SetToneMapping(environment.Exposure, environment.ToneMapper);
     }
 
     void ProjectSessionMode::UpdateFrameStats()
