@@ -17,7 +17,7 @@
 #include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_builder.hpp"
 
-// The values that fields are made of, each with its kind. An asset's id is described with the assets (assets/asset_fields.hpp).
+// The values that fields are made of, each with its kind. An asset's id is described with the assets.
 
 namespace crimson
 {

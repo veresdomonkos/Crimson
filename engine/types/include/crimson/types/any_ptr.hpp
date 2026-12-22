@@ -7,12 +7,11 @@ namespace crimson
     class AnyValue;
 
     // A type that says what it is with a Describe function next to it, which takes the builder of what it is. That is all
-    // that marks one, so a type has just one of these:
+    // that marks one, so a type has just one:
     //
-    //   void Describe(TypeBuilder<WeaponStats>& stats);         // a value that a field can be (types/type_builder.hpp)
-    //   void Describe(ComponentBuilder<LightComponent>& light); // a component (scene/component_builder.hpp)
-    //   void Describe(AssetBuilder<Material>& material);        // an asset (assets/asset_builder.hpp)
-    //   void Describe(ImporterBuilder<ObjImporter>& importer);  // an importer (assets/asset_builder.hpp)
+    //   void Describe(TypeBuilder<WeaponStats>& stats); // a value that a field can be (types/type_builder.hpp)
+    //
+    // A library whose types have a role (TypeRole) has a builder of its own for them.
     //
     // Declare it right after the type, in a header that includes the builder, for every file to see it. The Fill next to
     // each builder is what runs it.

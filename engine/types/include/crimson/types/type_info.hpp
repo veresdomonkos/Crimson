@@ -54,8 +54,8 @@ namespace crimson
         const TypeInfo* Refers = nullptr; // the type of asset it holds the id of
         AssetID (*Get)(ConstAnyPtr value) = nullptr;
 
-        // Told the asset's type, as an id doesn't say it. An empty id empties the value. False, and nothing set, for an asset of
-        // another type than it holds.
+        // Told the asset's type, as an id doesn't say it, which has to be Refers for an empty id too. False, and nothing set, for
+        // another one.
         bool (*Set)(MutAnyPtr value, AssetID asset, const TypeInfo& assetType) = nullptr;
     };
 

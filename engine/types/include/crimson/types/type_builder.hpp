@@ -25,11 +25,11 @@ namespace crimson
 
     // What every builder has: a name, fields, and how the editor shows them. What follows a Field is about that field.
     //
-    //   void Describe(ComponentBuilder<LightComponent>& light)
+    //   void Describe(TypeBuilder<WeaponStats>& stats)
     //   {
-    //       light.Named("light", "Light")
-    //           .Icon("sun")
-    //           .Field("range", &LightComponent::Range).Range(0.01f, 10000.0f).VisibleIf(hasRange);
+    //       stats.Named("weaponStats", "Weapon Stats")
+    //           .Field("damage", &WeaponStats::Damage).Range(0.0f, 500.0f)
+    //           .Field("range", &WeaponStats::Range).Speed(0.5f).VisibleIf(isRanged);
     //   }
     template <typename T, typename Self>
     class FieldsBuilder

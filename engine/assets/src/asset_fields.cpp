@@ -13,7 +13,7 @@ namespace crimson
     {
         const AssetIdAccess& access = value.Type()->AssetId;
 
-        // An empty id is of no type, and goes with any
+        // An empty id is of no type, so it goes in as one of the type that is held
         const TypeInfo* type = asset ? assets.GetType(asset) : access.Refers;
         return type && access.Set(value, asset, *type);
     }

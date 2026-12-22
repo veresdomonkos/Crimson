@@ -10,11 +10,15 @@ namespace crimson
     template <typename T>
     class AssetChangeReader;
 
-    namespace detail
-    {
-        template <typename T>
-        struct AssetIdSetter;
-    }
+    template <typename T>
+    class TypeBuilder;
+
+    template <typename T>
+    class TypedAssetID;
+
+    // In asset_fields.hpp, and declared here to be the friend that sets one
+    template <typename T>
+    void Describe(TypeBuilder<TypedAssetID<T>>& type);
 
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
     // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type (As and TryAs), and so does what sets
@@ -39,7 +43,7 @@ namespace crimson
         friend class AssetDatabase;
         friend class AssetManager;
         friend class AssetChangeReader<T>; // the ids it reads were logged for T, by a store or the manager
-        friend struct detail::AssetIdSetter<T>;
+        friend void Describe<T>(TypeBuilder<TypedAssetID>& type);
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;

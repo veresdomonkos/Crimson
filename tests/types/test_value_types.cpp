@@ -516,7 +516,11 @@ TEST_CASE("What sets a value is told the asset's type, which has to be the one i
     CHECK_FALSE(access.Set(&value, AssetID::Generate(), TypeOf<Texture>()));
     CHECK(access.Get(&value) == asset);
 
-    CHECK(access.Set(&value, {}, TypeOf<Texture>()));
+    // An empty id is no exception
+    CHECK_FALSE(access.Set(&value, {}, TypeOf<Texture>()));
+    CHECK(access.Get(&value) == asset);
+
+    CHECK(access.Set(&value, {}, TypeOf<Material>()));
     CHECK_FALSE(value);
 }
 
