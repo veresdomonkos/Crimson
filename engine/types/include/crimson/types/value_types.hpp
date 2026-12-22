@@ -112,7 +112,7 @@ namespace crimson
     [[nodiscard]] double ShortNumber(float value);
 
     // The facet of a list type, a vector of V
-    template <std::equality_comparable V> // its elements are compared as a whole, as they have no fields to compare them by
+    template <typename V>
     ListFacet MakeListFacet()
     {
         return ListFacet{
@@ -253,8 +253,9 @@ namespace crimson
         }
     };
 
-    // Written as a list of its values, always, even without any. Elements that read false are as they were made.
-    template <typename V> requires Described<V>
+    // Written as a list of its values, always, even without any. Elements that read false are as they were made. Not of
+    // bools, as a std::vector<bool> has none to point at.
+    template <typename V> requires FieldValue<V> && std::regular<V> && (!std::same_as<V, bool>)
     struct TypeDescription<std::vector<V>>
     {
         static constexpr std::string_view kId = "list";
@@ -296,7 +297,7 @@ namespace crimson
 
     // Written as an object of its values by name, which is left out when there are none. An element that reads false is
     // dropped, so a missing reference doesn't stay as an empty one.
-    template <typename V> requires Described<V>
+    template <typename V> requires FieldValue<V> && std::regular<V>
     struct TypeDescription<std::map<std::string, V>>
     {
         static constexpr std::string_view kId = "map";

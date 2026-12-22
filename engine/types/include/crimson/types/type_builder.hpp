@@ -1,5 +1,4 @@
 #pragma once
-#include <algorithm>
 #include <cassert>
 #include <concepts>
 #include <functional>
@@ -159,7 +158,7 @@ namespace crimson
 
     namespace detail
     {
-        template <typename T> requires ComparableValue<T>
+        template <typename T>
         void DescribeType(TypeInfo& info)
         {
             info.Id = std::string(TypeDescription<T>::kId);
@@ -224,13 +223,6 @@ namespace crimson
             {
                 TypeBuilder<T> builder(info);
                 TypeDescription<T>::Describe(builder);
-            }
-
-            // A type compared by its fields has to be able to compare each of them, or a change in one would be missed
-            if constexpr (std::semiregular<T> && !std::equality_comparable<T>)
-            {
-                assert(std::ranges::all_of(info.Fields, [](const FieldInfo& field) { return field.Type->Value.has_value(); })
-                       && "A field has a type that can't be compared: give the type or the field's type an operator==");
             }
         }
     }

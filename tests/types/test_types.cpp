@@ -58,18 +58,6 @@ namespace
         bool operator==(const Lenient& other) const { return Seen == other.Seen; }
     };
 
-    // A value of a field that has no operator== either, and is compared through its own hooks
-    struct Badge
-    {
-        int Level = 0;
-    };
-
-    struct Card
-    {
-        Badge Held;
-        int Number = 0;
-    };
-
     // Types that take an id another one has
     struct Imposter {};
     struct Child {};
@@ -131,36 +119,6 @@ namespace crimson
         static void Describe(TypeBuilder<Lenient>& type)
         {
             type.Facet<ComponentBuilder<Lenient>>().Field("seen", "Seen", &Lenient::Seen).Field("ignored", "Ignored", &Lenient::Ignored);
-        }
-    };
-
-    // A badge is one value in a card's fields, written as its level
-    template <>
-    struct TypeDescription<Badge>
-    {
-        static constexpr std::string_view kId = "badge";
-        static constexpr std::string_view kName = "Badge";
-
-        static bool Read(const nlohmann::ordered_json& j, Badge& value, const FieldReadContext&)
-        {
-            value.Level = j.get<int>();
-            return true;
-        }
-
-        static std::optional<nlohmann::ordered_json> Write(const Badge& value, ConstAnyPtr) { return value.Level; }
-
-        static void Describe(TypeBuilder<Badge>& type) { type.Field("level", "Level", &Badge::Level); }
-    };
-
-    template <>
-    struct TypeDescription<Card>
-    {
-        static constexpr std::string_view kId = "card";
-        static constexpr std::string_view kName = "Card";
-
-        static void Describe(TypeBuilder<Card>& type)
-        {
-            type.Facet<ComponentBuilder<Card>>().Field("held", "Held", &Card::Held).Field("number", "Number", &Card::Number);
         }
     };
 
@@ -363,22 +321,6 @@ TEST_CASE("A type with an operator== is compared by it, whatever its fields say"
     CHECK(hooks.Equal(first.View(), second.View()));
 
     second.TryAs<Lenient>()->Seen = 1;
-    CHECK_FALSE(hooks.Equal(first.View(), second.View()));
-}
-
-TEST_CASE("A field of a type that has no operator== is compared through that type's hooks", "[types]")
-{
-    const ValueHooks& hooks = *TypeOf<Card>().Value;
-
-    AnyValue first = hooks.Construct();
-    AnyValue second = hooks.Copy(first.View());
-    CHECK(hooks.Equal(first.View(), second.View()));
-
-    second.TryAs<Card>()->Held.Level = 2;
-    CHECK_FALSE(hooks.Equal(first.View(), second.View()));
-
-    second.TryAs<Card>()->Held.Level = 0;
-    second.TryAs<Card>()->Number = 1;
     CHECK_FALSE(hooks.Equal(first.View(), second.View()));
 }
 

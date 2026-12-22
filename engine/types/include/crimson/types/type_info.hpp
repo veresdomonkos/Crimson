@@ -110,19 +110,14 @@ namespace crimson
         [[nodiscard]] bool FieldsEqual(ConstAnyPtr a, ConstAnyPtr b) const;
     };
 
-    // A type that reads and writes JSON of its own, which is what can be a field's value
+    // A type that reads and writes JSON of its own, which is what can be a field's value. One that can be copied needs an
+    // operator==, or a change to it would be missed.
     template <typename T>
-    concept FieldValue = Described<T> && requires
+    concept FieldValue = Described<T> && (std::regular<T> || !std::copyable<T>) && requires
     {
         &TypeDescription<T>::Read;
         &TypeDescription<T>::Write;
     };
-
-    // A value type is compared by its ==, or by the fields its description adds. One with neither would always compare
-    // as equal, and a change to it would be missed.
-    template <typename T>
-    concept ComparableValue = !FieldValue<T> || !std::copyable<T> || std::equality_comparable<T>
-        || requires(TypeBuilder<T>& builder) { TypeDescription<T>::Describe(builder); };
 
     namespace detail
     {
@@ -138,7 +133,7 @@ namespace crimson
         const TypeInfo& Resolve(TypeSlot& slot, void (*describe)(TypeInfo& info));
 
         // Fills in the type's TypeInfo from its TypeDescription. Defined in type_builder.hpp.
-        template <typename T> requires ComparableValue<T>
+        template <typename T>
         void DescribeType(TypeInfo& info);
     }
 

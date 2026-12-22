@@ -74,6 +74,12 @@ namespace
 
     // Nothing that a field can be of is described by it, so it can be told from the types that are
     struct Stranger {};
+
+    // Has JSON, and no operator== to tell a change by
+    struct Uncompared
+    {
+        int32_t Level = 0;
+    };
 }
 
 namespace crimson
@@ -155,6 +161,16 @@ namespace crimson
         static constexpr std::string_view kId = "test.stranger";
         static constexpr std::string_view kName = "Stranger";
     };
+
+    template <>
+    struct TypeDescription<Uncompared>
+    {
+        static constexpr std::string_view kId = "test.uncompared";
+        static constexpr std::string_view kName = "Uncompared";
+
+        static bool Read(const nlohmann::ordered_json& j, Uncompared& value, const FieldReadContext&);
+        static std::optional<nlohmann::ordered_json> Write(const Uncompared& value, ConstAnyPtr);
+    };
 }
 
 namespace
@@ -191,12 +207,25 @@ namespace
         }
     };
 
+    template <typename V>
+    concept RuntimeField = requires(RuntimeComponentBuilder& builder, V initial) { builder.Field("a", "A", initial); };
 }
 
-// A field is reached by a reference to a value of a type that has JSON
+// A field is reached by a reference to a value of a type that has JSON and can be compared
 static_assert(FieldAccess<int32_t Sample::*, Sample>);
 static_assert(!FieldAccess<decltype([](const Sample& sample) { return sample.Count; }), Sample>);
 static_assert(!FieldAccess<Links LinksWrapper::*, LinksWrapper>);
+static_assert(!FieldValue<Uncompared>);
+
+// And a list or a map of such values
+static_assert(FieldValue<std::vector<int32_t>> && FieldValue<std::map<std::string, bool>>);
+static_assert(!FieldValue<std::vector<Links>> && !FieldValue<std::map<std::string, Links>>);
+static_assert(!FieldValue<std::vector<Uncompared>> && !FieldValue<std::map<std::string, Uncompared>>);
+static_assert(!FieldValue<std::vector<bool>>);
+
+// A component with no C++ type only has fields of what a RuntimeValue holds
+static_assert(RuntimeField<float> && RuntimeField<EntityID>);
+static_assert(!RuntimeField<double> && !RuntimeField<const char*>);
 
 TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[value types]")
 {

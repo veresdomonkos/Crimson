@@ -37,6 +37,10 @@ namespace crimson
     // What a component with no C++ type can hold in a field
     using RuntimeValue = std::variant<bool, int32_t, float, glm::vec3, Color, std::string, EntityID>;
 
+    // Exactly one of those types, not one that converts to it
+    template <typename V>
+    concept RuntimeFieldValue = std::constructible_from<RuntimeValue, std::in_place_type_t<V>, V>;
+
     // The values of a component with no C++ type, in the order of its fields. The type of a pointer to one is the script's
     // type that has the fields, which isn't this one's, so a pointer to one is never taken as a RuntimeComponent.
     struct RuntimeComponent
@@ -319,7 +323,7 @@ namespace crimson
     class RuntimeComponentBuilder
     {
     public:
-        template <typename V>
+        template <RuntimeFieldValue V>
         RuntimeComponentBuilder& Field(std::string key, std::string label, V initial, HintsOf<V> hints = {})
         {
             if (!m_type)

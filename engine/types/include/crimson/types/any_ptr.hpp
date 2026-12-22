@@ -23,8 +23,8 @@ namespace crimson
     //       static void Describe(TypeBuilder<Note>& type);
     //   };
     //
-    // A type that can be a field's value reads and writes JSON of its own besides, and the value types of value_types.hpp
-    // are described this way:
+    // A type that can be a field's value reads and writes JSON of its own besides, and has an operator== if it can be
+    // copied. The value types of value_types.hpp are described this way:
     //
     //       // Into the value, which is made with its default. Throws on a wrong JSON type, which fails the file, and returns
     //       // false for one to leave out, like an unknown enum key.
