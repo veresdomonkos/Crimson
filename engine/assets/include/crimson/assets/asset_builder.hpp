@@ -6,8 +6,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -19,6 +21,7 @@
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/assets/value_json.hpp"
+#include "crimson/types/type_builder.hpp"
 #include "crimson/types/type_registry.hpp"
 
 namespace crimson
@@ -51,10 +54,10 @@ namespace crimson
     };
 
     // What an asset type has: the file it is read from when that is the asset itself, and how it is stored
-    struct AssetFacet
+    struct AssetTypeInfo
     {
-        // Only a data asset, one saved whole in a file of its own, lists them. An imported one is read from the files of its importer.
-        std::vector<std::string> Extensions;
+        // Of the file that is the asset, like ".mat". Empty for one that an importer makes from its files.
+        std::string Extension;
 
         std::function<std::unique_ptr<AssetStore>()> MakeStore;
 
@@ -69,7 +72,7 @@ namespace crimson
         // What a new file holds, for a type that can be created. Empty if it can't be made, which it logs.
         std::function<AnyValue(const AssetManager& assets)> New;
 
-        [[nodiscard]] bool IsData() const { return !Extensions.empty(); }
+        [[nodiscard]] bool IsData() const { return !Extension.empty(); }
     };
 
     // A type of asset that an import can make besides its main one, and the settings field that names, by output, the asset
@@ -85,7 +88,7 @@ namespace crimson
     };
 
     // What an importer has: the files it reads, and what it makes of them. Its fields are the import settings.
-    struct ImporterFacet
+    struct ImporterInfo
     {
         std::vector<std::string> Extensions;
         const TypeInfo* Main = nullptr;
@@ -126,51 +129,50 @@ namespace crimson
         }
     };
 
-    // What a type is as an asset or an importer, or null if it isn't
-    [[nodiscard]] inline const AssetFacet* AssetOf(const TypeInfo& type) { return type.Facets.Find<AssetFacet>(); }
-    [[nodiscard]] inline const ImporterFacet* ImporterOf(const TypeInfo& type) { return type.Facets.Find<ImporterFacet>(); }
-
     // What the type's file holds besides its fields, or null for one that has only those
     [[nodiscard]] inline const AssetBody* BodyOf(const TypeInfo& type)
     {
-        const AssetFacet* asset = AssetOf(type);
-        return asset && asset->Body ? &*asset->Body : nullptr;
+        return type.Asset && type.Asset->Body ? &*type.Asset->Body : nullptr;
     }
 
     // Whether the type is an asset that is saved whole in a file of its own
-    [[nodiscard]] inline bool IsDataAsset(const TypeInfo& type)
-    {
-        const AssetFacet* asset = AssetOf(type);
-        return asset && asset->IsData();
-    }
+    [[nodiscard]] inline bool IsDataAsset(const TypeInfo& type) { return type.Asset && type.Asset->IsData(); }
 
     // The registered types of assets and of importers, in the order they were registered
-    [[nodiscard]] inline auto AssetTypes(const TypeRegistry& types) { return types.With<AssetFacet>(); }
-    [[nodiscard]] inline auto Importers(const TypeRegistry& types) { return types.With<ImporterFacet>(); }
+    [[nodiscard]] inline auto AssetTypes(const TypeRegistry& types)
+    {
+        return types.Types() | std::views::filter([](const TypeInfo& type) { return type.Asset != nullptr; });
+    }
 
-    // An asset, which is made by an import: of a file that is the asset (with extensions), or by an importer. Made on a
-    // type's builder.
+    [[nodiscard]] inline auto Importers(const TypeRegistry& types)
+    {
+        return types.Types() | std::views::filter([](const TypeInfo& type) { return type.Importer != nullptr; });
+    }
+
+    // Describes an asset. Its fields are what its file says when that is the asset itself, and one that is made from other
+    // files, by an importer, has none.
     //
-    //   type.Facet<AssetBuilder<Material>>(std::vector<std::string>{ ".mat" }).Check(...).Creatable(...);
+    //   void Describe(AssetBuilder<Material>& material)
+    //   {
+    //       material.Named("Material", "Material").File(".mat").Field("shader", &Material::Shader);
+    //   }
     template <typename T>
-    class AssetBuilder : public FacetBuilder<T, AssetBuilder<T>>
+    class AssetBuilder : public FieldsBuilder<T, AssetBuilder<T>>
     {
     public:
-        AssetBuilder(TypeInfo& type, std::vector<std::string> extensions = {}) : FacetBuilder<T, AssetBuilder<T>>(type)
+        explicit AssetBuilder(TypeInfo& type) : FieldsBuilder<T, AssetBuilder<T>>(type)
         {
-            AssetFacet& facet = type.Facets.Add<AssetFacet>();
-            facet = AssetFacet{};
-            facet.Extensions = std::move(extensions);
-            facet.MakeStore = [] { return std::make_unique<TypedAssetStore<T>>(); };
+            type.Asset = m_asset;
+            m_asset->MakeStore = [] { return std::make_unique<TypedAssetStore<T>>(); };
 
-            facet.Load = [](const Json& file, ImportSource& source, ImportOutputs& outputs)
+            m_asset->Load = [](const Json& file, ImportSource& source, ImportOutputs& outputs)
             {
                 T asset{};
                 if (!documents::Read(file, &asset, source.Database(), source.Info().Path))
                     return false;
 
-                const AssetFacet* facet = AssetOf(TypeOf<T>());
-                if (facet->Check && !facet->Check(&asset, source))
+                const AssetTypeInfo& info = *TypeOf<T>().Asset;
+                if (info.Check && !info.Check(&asset, source))
                     return false;
 
                 outputs.Main(std::move(asset));
@@ -178,24 +180,31 @@ namespace crimson
             };
         }
 
-        // Looks at an asset that was read, and refuses it with false, which is logged by the check. It can also change it.
-        AssetBuilder& Check(std::function<bool(T&, ImportSource&)> check)
+        // It is saved whole, as its fields, in files with the extension
+        AssetBuilder& File(std::string extension)
         {
-            this->m_type.Facets.template Add<AssetFacet>().Check = [check = std::move(check)](MutAnyPtr asset, ImportSource& source) { return check(asset.As<T>(), source); };
+            m_asset->Extension = std::move(extension);
             return *this;
         }
 
         // What its file holds besides the fields
         AssetBuilder& Body(AssetBody body)
         {
-            this->m_type.Facets.template Add<AssetFacet>().Body = std::move(body);
+            m_asset->Body = std::move(body);
+            return *this;
+        }
+
+        // Looks at an asset that was read, and refuses it with false, which is logged by the check. It can also change it.
+        AssetBuilder& Check(std::function<bool(T&, ImportSource&)> check)
+        {
+            m_asset->Check = [check = std::move(check)](MutAnyPtr asset, ImportSource& source) { return check(asset.As<T>(), source); };
             return *this;
         }
 
         // Makes new files of the type: what one starts as, or nothing if it can't be made, which logs why
         AssetBuilder& Creatable(std::function<std::optional<T>(const AssetManager&)> make)
         {
-            this->m_type.Facets.template Add<AssetFacet>().New = [make = std::move(make)](const AssetManager& assets)
+            m_asset->New = [make = std::move(make)](const AssetManager& assets)
             {
                 std::optional<T> value = make(assets);
                 return value ? AnyValue::Of(std::move(*value)) : AnyValue();
@@ -203,27 +212,38 @@ namespace crimson
 
             return *this;
         }
+    private:
+        const std::shared_ptr<AssetTypeInfo> m_asset = std::make_shared<AssetTypeInfo>();
     };
 
-    // An importer, whose fields are its import settings, and which makes an asset of a type from the files it reads
+    // Describes an importer, which makes an asset from the files it reads. Its fields are the import settings.
+    //
+    //   void Describe(ImporterBuilder<ObjImporter>& importer)
+    //   {
+    //       importer.Named("ObjImporter", "OBJ Importer").Files({ ".obj" }).Produces<Mesh>().Field("flipV", &ObjImporter::FlipV);
+    //   }
     template <NativeImporter T>
-    class ImporterBuilder : public FacetBuilder<T, ImporterBuilder<T>>
+    class ImporterBuilder : public FieldsBuilder<T, ImporterBuilder<T>>
     {
     public:
-        ImporterBuilder(TypeInfo& type, std::vector<std::string> extensions) : FacetBuilder<T, ImporterBuilder<T>>(type)
+        explicit ImporterBuilder(TypeInfo& type) : FieldsBuilder<T, ImporterBuilder<T>>(type)
         {
-            ImporterFacet& facet = type.Facets.Add<ImporterFacet>();
-            facet = ImporterFacet{};
-            facet.Extensions = std::move(extensions);
+            type.Importer = m_importer;
+            m_importer->Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs) { return settings.As<T>().Import(source, outputs); };
+        }
 
-            facet.Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs) { return settings.As<T>().Import(source, outputs); };
+        // The extensions of the files it reads
+        ImporterBuilder& Files(std::vector<std::string> extensions)
+        {
+            m_importer->Extensions = std::move(extensions);
+            return *this;
         }
 
         // The main asset of an import
         template <typename A>
         ImporterBuilder& Produces()
         {
-            this->m_type.Facets.template Add<ImporterFacet>().Main = &TypeOf<A>();
+            m_importer->Main = &TypeOf<A>();
             return *this;
         }
 
@@ -231,31 +251,47 @@ namespace crimson
         // hands out by default for an output of it, which is a field of the settings like any other: what extracting one fills
         // in. The Inspector draws it as one row per output.
         template <typename A>
-        ImporterBuilder& SubAssets(std::string id, std::string name, std::map<std::string, TypedAssetID<A>> T::* member)
+        ImporterBuilder& SubAssets(std::string_view key, std::map<std::string, TypedAssetID<A>> T::* member)
         {
-            this->m_type.Facets.template Add<ImporterFacet>().SubAssets.push_back(SubAssetKind{ .Type = &TypeOf<A>(), .Field = id });
-            return this->Field(id, name, member);
+            m_importer->SubAssets.push_back(SubAssetKind{ .Type = &TypeOf<A>(), .Field = std::string(key) });
+            return this->Field(key, member);
         }
 
         // Says that what it makes of the same file and settings changed, which imports every source of it again
         ImporterBuilder& Version(uint32_t version)
         {
-            this->m_type.Facets.template Add<ImporterFacet>().Version = version;
+            m_importer->Version = version;
             return *this;
         }
 
         // Says which version of the outside tools it keeps the output of, for a change of them to import again
         ImporterBuilder& Tools(std::string_view (*version)())
         {
-            this->m_type.Facets.template Add<ImporterFacet>().Tools = version;
+            m_importer->Tools = version;
             return *this;
         }
 
         // Makes new source files, which start as the text
         ImporterBuilder& Creatable(std::string_view source)
         {
-            this->m_type.Facets.template Add<ImporterFacet>().NewFile = [text = std::string(source)]() -> std::optional<std::string> { return text; };
+            m_importer->NewFile = [text = std::string(source)]() -> std::optional<std::string> { return text; };
             return *this;
         }
+    private:
+        const std::shared_ptr<ImporterInfo> m_importer = std::make_shared<ImporterInfo>();
     };
+
+    template <typename T> requires requires(AssetBuilder<T>& asset) { Describe(asset); }
+    void Fill(TypeInfo& info, std::type_identity<T>)
+    {
+        AssetBuilder<T> builder(info);
+        Describe(builder);
+    }
+
+    template <typename T> requires requires(ImporterBuilder<T>& importer) { Describe(importer); }
+    void Fill(TypeInfo& info, std::type_identity<T>)
+    {
+        ImporterBuilder<T> builder(info);
+        Describe(builder);
+    }
 }

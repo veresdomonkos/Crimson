@@ -100,37 +100,24 @@ namespace
         std::map<std::string, TextureID> Textures;
         std::map<std::string, glm::vec4> Values;
     };
-}
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Settings>
+    void Describe(ComponentBuilder<Settings>& settings)
     {
-        static constexpr std::string_view kId = "test.settings";
-        static constexpr std::string_view kName = "Settings";
+        settings.Named("test.settings", "Settings")
+            .Field("flag", &Settings::Flag).Tooltip("Whether it is on")
+            .Field("count", &Settings::Count)
+            .Field("amount", &Settings::Amount).VisibleIf([](const Settings& settings) { return settings.Flag; })
+            .Field("scale", &Settings::Scale).Uniform()
+            .Field("title", &Settings::Title)
+            .Field("tint", &Settings::Tint)
+            .Field("kind", &Settings::Kind)
+            .Field("image", &Settings::Image)
+            .Field("materials", &Settings::Materials)
+            .Field("owner", &Settings::Owner)
+            .Field("textures", &Settings::Textures)
+            .Field("values", &Settings::Values);
+    }
 
-        static void Describe(TypeBuilder<Settings>& type)
-        {
-            type.Facet<ComponentBuilder<Settings>>()
-                .Field("flag", "Flag", &Settings::Flag).Tooltip("Whether it is on")
-                .Field("count", "Count", &Settings::Count)
-                .Field("amount", "Amount", &Settings::Amount).VisibleIf([](const Settings& settings) { return settings.Flag; })
-                .Field("scale", "Scale", &Settings::Scale, { .Uniform = true })
-                .Field("title", "Title", &Settings::Title)
-                .Field("tint", "Tint", &Settings::Tint)
-                .Field("kind", "Kind", &Settings::Kind)
-                .Field("image", "Image", &Settings::Image)
-                .Field("materials", "Materials", &Settings::Materials)
-                .Field("owner", "Owner", &Settings::Owner)
-                .Field("textures", "Textures", &Settings::Textures)
-                .Field("values", "Values", &Settings::Values);
-        }
-    };
-}
-
-namespace
-{
     // A project to draw fields in, and a frame of ImGui without a GPU
     struct DrawRig
     {

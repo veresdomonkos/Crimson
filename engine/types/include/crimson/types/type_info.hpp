@@ -1,23 +1,27 @@
 #pragma once
 #include <atomic>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "crimson/core/enum_names.hpp"
 #include "crimson/types/any_value.hpp"
 #include "crimson/types/asset_id.hpp"
-#include "crimson/types/facet_table.hpp"
+#include "crimson/types/hints.hpp"
 
 namespace crimson
 {
     class AssetDatabase;
+    struct AssetTypeInfo;
+    struct ComponentInfo;
+    struct ImporterInfo;
 
     // What a value is. Everything that is done with one (read, written, compared, searched, drawn) is a switch over these.
     enum class ValueKind : uint8_t
@@ -85,16 +89,13 @@ namespace crimson
     };
 
     // One field of a struct: its key, where its value is and which type the value has. Everything else there is to know
-    // about the value is its type's. What a library adds to the field itself is a facet.
+    // about the value is its type's.
     struct FieldInfo
     {
         // Where the value is in an object of the owner's type. Only In calls it, which gives what it finds in a const owner as const.
         using FindValue = std::function<void*(void* owner)>;
 
-        FieldInfo(std::string key, const TypeInfo& owner, const TypeInfo& type, FindValue find)
-            : Key(std::move(key)), Owner(&owner), Type(&type), m_find(std::move(find))
-        {
-        }
+        FieldInfo(std::string key, const TypeInfo& owner, const TypeInfo& type, FindValue find);
 
         std::string Key;                 // in files, like "innerCone"
         const TypeInfo* Owner = nullptr; // the type it is a field of
@@ -104,18 +105,22 @@ namespace crimson
         [[nodiscard]] MutAnyPtr In(MutAnyPtr target) const;
         [[nodiscard]] ConstAnyPtr In(ConstAnyPtr target) const;
 
-        FacetTable Facets;
+#ifdef CRIMSON_EDITOR
+        FieldHints Hints;
+#endif
     private:
         FindValue m_find;
     };
 
-    // Everything about one type, written once: the editor draws any of its kinds from it. What only some kinds have, like a
-    // component's or an asset's, is a facet that the library of that kind attached. There is one for each described C++ type
-    // (TypeOf), for the whole program and never freed, and a registry only lists which of them its project knows.
+    // Everything about one type, written once: it is read, saved, compared and drawn from this. There is one for each
+    // described C++ type (TypeOf), for the whole program and never freed, and a registry only lists which of them its project
+    // knows.
     struct TypeInfo
     {
+        // A component, an asset and an importer have both. A struct that is only a field needs neither, as nothing names it.
         std::string Id;   // in files, never to change once something was saved with it
         std::string Name; // in the editor, and in logs
+
         ValueKind Kind = ValueKind::Struct;
 
         std::vector<FieldInfo> Fields; // of a struct
@@ -138,11 +143,21 @@ namespace crimson
 
         std::optional<NodeFlag> Flag;
 
-        FacetTable Facets;
+        // What it is besides a struct, which the libraries of those say. Null for what it isn't.
+        std::shared_ptr<const ComponentInfo> Component; // scene/component_builder.hpp
+        std::shared_ptr<const AssetTypeInfo> Asset;     // assets/asset_builder.hpp
+        std::shared_ptr<const ImporterInfo> Importer;
+
+#ifdef CRIMSON_EDITOR
+        TypeHints Hints;
+#endif
 
         // The field with that key, or null
         [[nodiscard]] const FieldInfo* FindField(std::string_view key) const;
     };
+
+    // What a list or a map holds, however deep, or the type itself if it is neither
+    [[nodiscard]] const TypeInfo& ElementOf(const TypeInfo& type);
 
     // Whether two values are of the same type and equal, a struct by each of its fields. Nothing equals an empty pointer.
     [[nodiscard]] bool Equal(ConstAnyPtr a, ConstAnyPtr b);
@@ -150,13 +165,6 @@ namespace crimson
     // Visits each value that isn't a struct, a list or a map: the ones that are in the value, however deep, or itself
     void ForEachSingle(ConstAnyPtr value, const std::function<void(ConstAnyPtr single)>& visit);
     void ForEachSingle(MutAnyPtr value, const std::function<void(MutAnyPtr single)>& visit); // to change them
-
-    // A type that says which kind of value it is, which is what a field can be of. A component or an asset doesn't.
-    template <typename T>
-    concept FieldValue = Described<T> && std::semiregular<T> && requires
-    {
-        { TypeDescription<T>::kKind } -> std::convertible_to<ValueKind>;
-    };
 
     namespace detail
     {
@@ -167,21 +175,15 @@ namespace crimson
             std::atomic<bool> Described{ false };
         };
 
-        // The slot's TypeInfo, which is described once by describe, under a lock that the type being described may take again.
-        // A type that asks for its own while it is described gets it as it is, which is what lets a type refer to itself.
-        const TypeInfo& Resolve(TypeSlot& slot, void (*describe)(TypeInfo& info));
-
-        // Fills in the type's TypeInfo from its TypeDescription. Defined in type_builder.hpp.
-        template <typename T>
-        void DescribeType(TypeInfo& info);
+        // The slot's TypeInfo, which fill describes once, under a lock that the type being described may take again. A type
+        // that asks for its own while it is described gets it as it is, which is what lets a type refer to itself.
+        const TypeInfo& Resolve(TypeSlot& slot, void (*fill)(TypeInfo& info));
     }
 
     template <Described T>
     const TypeInfo& TypeOf()
     {
         static detail::TypeSlot slot;
-        return detail::Resolve(slot, &detail::DescribeType<T>);
+        return detail::Resolve(slot, [](TypeInfo& info) { Fill(info, std::type_identity<T>{}); });
     }
 }
-
-#include "crimson/types/value_types.hpp"

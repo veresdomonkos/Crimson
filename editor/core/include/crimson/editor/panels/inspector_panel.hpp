@@ -2,6 +2,9 @@
 #include <memory>
 #include <vector>
 
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/types/type_registry.hpp>
+
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/panels/asset_inspector.hpp"
@@ -10,6 +13,9 @@
 
 namespace crimson::editor
 {
+    // The component the Inspector draws in the slot of its header, or null if none is. A slot has at most one.
+    [[nodiscard]] const TypeInfo* HeaderType(const TypeRegistry& types, HeaderSlot slot);
+
     class InspectorPanel : public ui::Panel
     {
     public:

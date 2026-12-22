@@ -1,6 +1,7 @@
 #include "crimson/editor/panels/inspector_panel.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <string>
 
 #include "crimson/editor/panels/asset_drag.hpp"
@@ -48,6 +49,24 @@ namespace crimson::editor
             m_assetInspector.Leave();
             ui::EmptyHint("Select an entity in the Hierarchy or the Scene view, or an asset in the Assets panel");
         }
+    }
+
+    const TypeInfo* HeaderType(const TypeRegistry& types, HeaderSlot slot)
+    {
+        assert(slot != HeaderSlot::None && "Every component without a slot is in the None one");
+
+        const TypeInfo* found = nullptr;
+
+        for (const TypeInfo& type : Components(types))
+        {
+            if (type.Component->Header != slot)
+                continue;
+
+            assert(!found && "Two components are in the same slot of the header");
+            found = &type;
+        }
+
+        return found;
     }
 
     void InspectorPanel::DrawHeader(Entity entity)
@@ -111,7 +130,7 @@ namespace crimson::editor
             // What the header draws has no section
             for (const TypeInfo& type : Components(types))
             {
-                if (ComponentHintsOf(type).Header == HeaderSlot::None)
+                if (type.Component->Header == HeaderSlot::None)
                     m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
             }
 
@@ -178,7 +197,7 @@ namespace crimson::editor
         {
             for (const TypeInfo& type : Components(m_context.Session.GetTypes()))
             {
-                if (!ComponentHintsOf(type).Addable)
+                if (!type.Component->Addable)
                     continue;
 
                 // Between frames, as adding a component can move the others, which this frame's panels still point to

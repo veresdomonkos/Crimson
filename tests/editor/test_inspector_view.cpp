@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -12,6 +13,7 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <nlohmann/json.hpp>
 
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/scene/component_builder.hpp>
@@ -58,21 +60,46 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
-}
+    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Field("text", &Note::Text); }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Note>
+    // A struct that is only a field, which needs no name
+    struct WeaponStats
     {
-        static constexpr std::string_view kId = "test.note";
-        static constexpr std::string_view kName = "Note";
-
-        static void Describe(TypeBuilder<Note>& type)
-        {
-            type.Facet<AssetBuilder<Note>>(std::vector<std::string>{ ".note" }).Field("text", "Text", &Note::Text);
-        }
+        TextureID Icon;
+        float Damage = 1.0f;
     };
+
+    void Describe(TypeBuilder<WeaponStats>& stats) { stats.Field("icon", &WeaponStats::Icon).Field("damage", &WeaponStats::Damage).Range(0.0f, 100.0f); }
+
+    struct Armory
+    {
+        std::vector<WeaponStats> Spares;
+        WeaponStats Main;
+    };
+
+    void Describe(ComponentBuilder<Armory>& armory) { armory.Named("armory", "Armory").Field("spares", &Armory::Spares).Field("main", &Armory::Main); }
+
+    // Components for the slots of the header
+    struct Caption
+    {
+        std::string Text;
+    };
+
+    void Describe(ComponentBuilder<Caption>& caption)
+    {
+        caption.Named("caption", "Caption").InHeader(HeaderSlot::Title).Field("text", &Caption::Text);
+    }
+
+    struct Dimmed
+    {
+        bool operator==(const Dimmed&) const = default;
+    };
+
+    void Describe(ComponentBuilder<Dimmed>& dimmed)
+    {
+        dimmed.Named("dimmed", "Dimmed").InlineFlag("dimmed", true).InHeader(HeaderSlot::Toggle);
+    }
+
 }
 
 namespace
@@ -381,6 +408,20 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
 
     Session.Undo();
     CHECK_FALSE(Session.GetScene().FindEntity(id));
+}
+
+TEST_CASE("Each slot of the header has its own type, whatever order the types were registered in", "[inspector view]")
+{
+    TypeRegistry types;
+
+    // The title first, though its slot is after the toggle's
+    REQUIRE(types.Register<Caption>());
+    CHECK(HeaderType(types, HeaderSlot::Title));
+    CHECK_FALSE(HeaderType(types, HeaderSlot::Toggle));
+
+    REQUIRE(types.Register<Dimmed>());
+    CHECK(HeaderType(types, HeaderSlot::Title) == types.Find("caption"));
+    CHECK(HeaderType(types, HeaderSlot::Toggle) == types.Find("dimmed"));
 }
 
 TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and nothing changes until it is edited", "[inspector view]")
@@ -769,10 +810,7 @@ namespace
         // Flip Y is the last field of a texture's settings
         void ClickFlipY() { Click(LastFieldValue(), Draw); }
     };
-}
 
-namespace
-{
     // The view of a material whose shader has only a float2 Tiling, which starts at 1 1, so its row is the last one
     struct TilingRig : PanelRig
     {
@@ -989,6 +1027,68 @@ TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer fills its material
     CHECK_FALSE(entity.Get<MeshRendererComponent>().MeshAsset);
     CHECK(entity.Get<MeshRendererComponent>().MaterialAssets.empty());
     CHECK_FALSE(Session.GetHistory().CanUndo());
+}
+
+TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is saved, drawn, undone and followed", "[inspector view]")
+{
+    AssetManager& assets = Session.GetAssets();
+    REQUIRE(Session.GetTypes().Register<Armory>());
+
+    Temp.Write("Game/assets/armed.scene", R"({ "version": 1, "entities": [ { "name": "Guard" } ] })");
+    assets.Refresh();
+    Session.OpenScene(assets.Database().Find<SceneAsset>("armed.scene"));
+    Session.Update(0.0f);
+
+    const Entity guard = Session.GetScene().GetEntity(Session.GetScene().GetRoots()[0]);
+    const TextureID picture = assets.Database().Find<Texture>("picture.bmp");
+    guard.Emplace<Armory>(Armory{ .Spares = { { .Damage = 2.0f }, { .Icon = picture } }, .Main = { .Damage = 5.0f } });
+    REQUIRE(Session.SaveAll());
+
+    const auto saved = [&]
+    {
+        std::ifstream file(Temp.Path() / "Game/assets/armed.scene");
+        return nlohmann::ordered_json::parse(file).at("entities").at(0).at("armory").dump();
+    };
+
+    const std::string guid = picture.ToString();
+    CHECK(saved() == R"({"spares":[{"icon":null,"damage":2.0},{"icon":{"guid":")" + guid + R"(","path":"picture.bmp"},"damage":1.0}],"main":{"icon":null,"damage":5.0}})");
+
+    // A moved file is followed without the scene being saved
+    REQUIRE(assets.Rename(picture, "icons/sword.bmp"));
+    CHECK(saved().contains("icons/sword.bmp"));
+
+    std::vector<AssetID> found;
+    assets.ForEachReference(guard.Find(TypeOf<Armory>()), [&](AssetID id) { found.push_back(id); });
+    CHECK(found == std::vector{ AssetID(picture) });
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    Size = ImVec2(380.0f, 880.0f);
+
+    InspectorView view(Context, TypeOf<Armory>(), guard);
+    const auto draw = [&] { view.Draw(); };
+    Frame(draw);
+    const std::string text = Frame(draw);
+    CHECK(text.contains("2 entries"));
+    CHECK(text.contains("Spares 1"));
+    CHECK(text.contains("Main"));
+    CHECK(Count(text, "Damage") == 3);
+    CHECK(Count(text, "Icon") == 3);
+
+    // Its last field, the main one's damage, has the space that ends a group under it
+    Session.GetHistory().Clear();
+    const float bottom = LastTable()->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f;
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    Click(ImVec2(LastFieldValue().x, bottom - ImGui::GetFrameHeight() * 0.5f), draw);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    Type("7", draw);
+
+    CHECK(guard.Get<Armory>().Main.Damage == 7.0f);
+    CHECK(guard.Get<Armory>().Spares[0].Damage == 2.0f);
+
+    REQUIRE(Session.GetHistory().Commit());
+    REQUIRE(Session.GetHistory().Undo());
+    CHECK(guard.Get<Armory>().Main.Damage == 5.0f);
+    CHECK(guard.Get<Armory>().Spares[1].Icon == picture);
 }
 
 namespace

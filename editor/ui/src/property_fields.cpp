@@ -198,7 +198,7 @@ namespace crimson::editor::ui::props
         return picked;
     }
 
-    bool BeginList(const char* label, size_t count)
+    bool BeginList(const char* label, std::optional<size_t> count)
     {
         NextRowLabel();
 
@@ -237,9 +237,13 @@ namespace crimson::editor::ui::props
 
         // The name is where a field's label is, and the count where a field's value text starts
         ImGui::TableNextColumn();
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().FramePadding.x);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("%zu %s", count, count == 1 ? "entry" : "entries");
+
+        if (count)
+        {
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().FramePadding.x);
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%zu %s", *count, *count == 1 ? "entry" : "entries");
+        }
 
         s_lastRowBottom = bottom;
 

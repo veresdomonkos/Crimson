@@ -140,12 +140,12 @@ namespace crimson
 
     bool SceneEntities::Has(entt::entity handle, const TypeInfo& component) const
     {
-        return ComponentOf(component)->Has(m_registry, handle);
+        return component.Component->Has(m_registry, handle);
     }
 
     ConstAnyPtr SceneEntities::Find(entt::entity handle, const TypeInfo& component) const
     {
-        return ComponentOf(component)->Find(m_registry, handle);
+        return component.Component->Find(m_registry, handle);
     }
 
     void SceneEntities::Patch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change)
@@ -180,26 +180,26 @@ namespace crimson
 
     void SceneEntities::DoPatch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change)
     {
-        const ComponentFacet& facet = *ComponentOf(component);
-        assert(facet.Has(m_registry, handle));
-        facet.Patch(m_registry, handle, change);
+        const ComponentInfo& info = *component.Component;
+        assert(info.Has(m_registry, handle));
+        info.Patch(m_registry, handle, change);
     }
 
     void SceneEntities::DoEmplace(entt::entity handle, const TypeInfo& component)
     {
-        const ComponentFacet& facet = *ComponentOf(component);
-        assert(!facet.Has(m_registry, handle));
-        facet.Add(m_registry, handle);
+        const ComponentInfo& info = *component.Component;
+        assert(!info.Has(m_registry, handle));
+        info.Add(m_registry, handle);
     }
 
     void SceneEntities::DoRemove(entt::entity handle, const TypeInfo& component)
     {
-        ComponentOf(component)->Remove(m_registry, handle);
+        component.Component->Remove(m_registry, handle);
     }
 
     void SceneEntities::DoCopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target)
     {
-        ComponentOf(component)->Copy(from.m_registry, source, m_registry, target);
+        component.Component->Copy(from.m_registry, source, m_registry, target);
     }
 
     Entity SceneEntities::DoCreate(EntityID id, Entity parent)

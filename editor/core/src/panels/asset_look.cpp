@@ -14,7 +14,7 @@ namespace crimson::editor
     {
         const TypeInfo* registration = types.Listed(type);
 
-        if (const auto color = registration ? EditorHintsOf(*registration).Color : std::nullopt)
+        if (const auto color = registration ? registration->Hints.Color : std::nullopt)
             return { color->x, color->y, color->z, 1.0f };
 
         return ui::theme::AssetOther;

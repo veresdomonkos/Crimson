@@ -9,13 +9,16 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
 #include <crimson/assets/value_json.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
 #include <crimson/scene/entity_fields.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 
+#include "support/log_counter.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
@@ -146,4 +149,32 @@ TEST_CASE_METHOD(Fixture, "A script component is saved, loaded and copied like a
     const Entity other = scene.Entities.Create("Other", EntityID::Generate(), Entity{});
     CopyComponent(Quest, entity, other);
     CHECK(Equal(other.Find(Quest), entity.Find(Quest)));
+}
+
+TEST_CASE_METHOD(Fixture, "A field of a script type can't be a component, an asset or an importer, which is logged", "[script types]")
+{
+    const LogCounter errors(LogLevel::Error, "which isn't a value");
+    TypeInfo* bag = Types.RegisterRuntimeType("bag", "Bag");
+    REQUIRE(bag);
+
+    // Nothing is read from it, as only what it says it is matters
+    const auto add = [&](std::string key, const TypeInfo& type) { RuntimeStructBuilder(*bag).Field(std::move(key), type, [](void* owner) { return owner; }); };
+
+    add("light", TypeOf<LightComponent>());
+    add("quest", Quest);
+    add("material", TypeOf<Material>());
+    add("importer", TypeOf<ObjImporter>());
+    CHECK(errors.Count() == 4);
+    CHECK(bag->Fields.empty());
+
+    // Nor a list of one
+    const TypeInfo& quests = *RegisterScriptList(Types, "quests", "Quests", Quest);
+    add("quests", quests);
+    CHECK(errors.Count() == 5);
+
+    add("reward", Reward);
+    add("rewards", Rewards);
+    add("material", TypeOf<MaterialID>());
+    CHECK(errors.Count() == 5);
+    CHECK(bag->Fields.size() == 3);
 }

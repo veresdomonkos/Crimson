@@ -39,7 +39,7 @@ namespace crimson::tests
     // A field of a script class, with the value it starts as, which also says its type
     struct ScriptField
     {
-        template <FieldValue V>
+        template <Serializable V>
         ScriptField(std::string key, std::string label, V initial, FieldHints hints = {})
             : ScriptField(std::move(key), std::move(label), AnyValue::Of(std::move(initial)), std::move(hints))
         {
@@ -88,7 +88,7 @@ namespace crimson::tests
                     return value;
                 });
 
-                type.Fields.back().Facets.Add<FieldHints>() = std::move(field.Hints);
+                type.Fields.back().Hints = std::move(field.Hints);
                 defaults.Slots.push_back(std::move(field.Initial));
             }
 
@@ -146,24 +146,24 @@ namespace crimson::tests
         {
             const entt::id_type pool = entt::hashed_string::value(type.Id.c_str());
 
-            ComponentFacet& facet = type.Facets.Add<ComponentFacet>();
-            facet = ComponentFacet{};
+            const auto component = std::make_shared<ComponentInfo>();
+            type.Component = component;
 
-            facet.Add = [pool, &type](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).emplace(entity, AnyValue::New(type)); };
-            facet.Remove = [pool](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).remove(entity); };
+            component->Add = [pool, &type](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).emplace(entity, AnyValue::New(type)); };
+            component->Remove = [pool](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).remove(entity); };
 
-            facet.Find = [pool](const entt::registry& registry, entt::entity entity)
+            component->Find = [pool](const entt::registry& registry, entt::entity entity)
             {
                 const auto* values = registry.storage<AnyValue>(pool);
                 return values && values->contains(entity) ? values->get(entity).View() : ConstAnyPtr();
             };
 
-            facet.Patch = [pool](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
+            component->Patch = [pool](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
             {
                 registry.storage<AnyValue>(pool).patch(entity, [&](AnyValue& value) { value.Patch(change); });
             };
 
-            facet.Copy = [pool](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
+            component->Copy = [pool](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
             {
                 const auto* values = from.storage<AnyValue>(pool);
                 if (!values || !values->contains(source))

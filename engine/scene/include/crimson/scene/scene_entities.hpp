@@ -11,20 +11,13 @@
 #include <entt/entity/registry.hpp>
 #include <glm/glm.hpp>
 
-#include "crimson/types/any_ptr.hpp"
+#include "crimson/scene/component_builder.hpp"
 #include "crimson/types/entity_id.hpp"
-#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
     class Entity;
     class SceneObserver;
-
-    // A component that is written through the public API, which is every described type but the value types that fields are
-    // of. What the scene keeps for itself isn't: the id (written when the entity is made), the hierarchy and the links of
-    // instances.
-    template <typename T>
-    concept AuthoredComponent = Described<T> && !FieldValue<T>;
 
     // The entities of a scene: their components and the hierarchy they are in. It is what a scene file's entities read into
     // and are written from, and has nothing else, so entities can be made and compared without a whole Scene. It can't be

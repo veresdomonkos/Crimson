@@ -5,12 +5,12 @@
 
 #include <glm/glm.hpp>
 
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/shader.hpp"
 #include "crimson/assets/texture.hpp"
 #include "crimson/renderer/material_settings.hpp"
 #include "crimson/renderer/shader_interface.hpp"
-#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
@@ -30,6 +30,8 @@ namespace crimson
 
         bool operator==(const Material&) const = default;
     };
+
+    void Describe(AssetBuilder<Material>& material);
 
     using MaterialID = TypedAssetID<Material>;
 
@@ -57,13 +59,4 @@ namespace crimson
         // What a missing material, or one that fails to import, draws: an unlit magenta one, to be seen
         [[nodiscard]] MaterialID Missing(const AssetDatabase& assets);
     }
-
-    template <>
-    struct TypeDescription<Material>
-    {
-        static constexpr std::string_view kId = "Material";
-        static constexpr std::string_view kName = "Material";
-
-        static void Describe(TypeBuilder<Material>& type);
-    };
 }

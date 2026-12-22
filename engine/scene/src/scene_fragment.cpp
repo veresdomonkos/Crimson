@@ -159,7 +159,7 @@ namespace crimson
                 return nullptr;
 
             const TypeInfo* type = types.Find(id->get<std::string>());
-            if (!type || !ComponentOf(*type))
+            if (!type || !type->Component)
                 return nullptr;
 
             values = std::move(*found);
@@ -274,7 +274,6 @@ namespace crimson
             // Made with its defaults, so what the text leaves out (an entity that was cleared) is as a new one has it
             SceneEntities holder;
             const Entity staged = holder.Create("", EntityID{}, Entity{});
-            const ComponentFacet& facet = *ComponentOf(*type);
 
             if (!staged.Has(*type))
                 staged.Emplace(*type);
@@ -287,8 +286,8 @@ namespace crimson
                 if (!read)
                     return;
 
-                if (facet.Constrain)
-                    facet.Constrain(component);
+                if (type->Component->Constrain)
+                    type->Component->Constrain(component);
 
                 // An entity that this scene doesn't have means nothing in it
                 RetargetEntities(component, [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });

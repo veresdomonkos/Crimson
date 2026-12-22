@@ -73,5 +73,3 @@ namespace crimson
         std::unique_ptr<void, Deleter> m_object{ nullptr, nullptr };
     };
 }
-
-#include "crimson/types/type_info.hpp"

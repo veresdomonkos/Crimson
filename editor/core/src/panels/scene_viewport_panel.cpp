@@ -228,7 +228,7 @@ namespace crimson::editor
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
         {
             if (AssignAsset(m_context.Plugins, *target, entity, asset, m_context.Session.GetAssets()))
-                m_context.Session.GetHistory().Label("Assign " + EditorHintsOf(*target).Label);
+                m_context.Session.GetHistory().Label("Assign " + target->Hints.Label);
         }
     }
 

@@ -11,6 +11,8 @@
 #include "support/log_counter.hpp"
 #include "support/script_types.hpp"
 
+using namespace crimson;
+
 namespace
 {
     struct Ledger
@@ -20,45 +22,24 @@ namespace
         bool operator==(const Ledger&) const = default;
     };
 
+    void Describe(TypeBuilder<Ledger>& ledger) { ledger.Named("test.ledger", "Ledger").Field("entries", &Ledger::Entries); }
+
     // Can't be copied, so a value of it can't either
     struct Vault
     {
         std::unique_ptr<int> Key = std::make_unique<int>(7);
     };
 
+    void Describe(TypeBuilder<Vault>& vault) { vault.Named("test.vault", "Vault"); }
+
     struct Coin
     {
         int Worth = 1;
     };
+
+    void Describe(TypeBuilder<Coin>& coin) { coin.Named("test.coin", "Coin"); }
 }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Ledger>
-    {
-        static constexpr std::string_view kId = "test.ledger";
-        static constexpr std::string_view kName = "Ledger";
-
-        static void Describe(TypeBuilder<Ledger>& type) { type.Field("entries", "Entries", &Ledger::Entries); }
-    };
-
-    template <>
-    struct TypeDescription<Vault>
-    {
-        static constexpr std::string_view kId = "test.vault";
-        static constexpr std::string_view kName = "Vault";
-    };
-
-    template <>
-    struct TypeDescription<Coin>
-    {
-        static constexpr std::string_view kId = "test.coin";
-        static constexpr std::string_view kName = "Coin";
-    };
-}
-
-using namespace crimson;
 using crimson::tests::LogCounter;
 using crimson::tests::RegisterScriptStruct;
 

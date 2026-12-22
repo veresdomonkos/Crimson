@@ -14,6 +14,8 @@
 
 #include "support/log_counter.hpp"
 
+using namespace crimson;
+
 namespace
 {
     // A struct that is a field's value, by the one line that says so
@@ -24,40 +26,24 @@ namespace
         int Dust = 0; // isn't a field
     };
 
+    void Describe(TypeBuilder<Shelf>& shelf)
+    {
+        shelf.Named("test.shelf", "Shelf").Field("label", &Shelf::Label).Field("books", &Shelf::Books);
+    }
+
     struct Library
     {
         std::map<std::string, std::vector<Shelf>> Rooms;
         std::unordered_map<std::string, float> Prices;
         Shelf Desk;
     };
+
+    void Describe(TypeBuilder<Library>& library)
+    {
+        library.Named("test.library", "Library").Field("rooms", &Library::Rooms).Field("prices", &Library::Prices).Field("desk", &Library::Desk);
+    }
 }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Shelf>
-    {
-        static constexpr std::string_view kId = "test.shelf";
-        static constexpr std::string_view kName = "Shelf";
-        static constexpr ValueKind kKind = ValueKind::Struct;
-
-        static void Describe(TypeBuilder<Shelf>& type) { type.Field("label", "Label", &Shelf::Label).Field("books", "Books", &Shelf::Books); }
-    };
-
-    template <>
-    struct TypeDescription<Library>
-    {
-        static constexpr std::string_view kId = "test.library";
-        static constexpr std::string_view kName = "Library";
-
-        static void Describe(TypeBuilder<Library>& type)
-        {
-            type.Field("rooms", "Rooms", &Library::Rooms).Field("prices", "Prices", &Library::Prices).Field("desk", "Desk", &Library::Desk);
-        }
-    };
-}
-
-using namespace crimson;
 using crimson::tests::LogCounter;
 
 namespace

@@ -13,6 +13,7 @@
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/any_value.hpp"
+#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
@@ -105,8 +106,8 @@ namespace crimson
         uint64_t m_sequence = 0;
     };
 
-    // The assets of one type, found by id. The manager keeps one for each type that is registered, made by the type's own
-    // facet, so a type that is only data, like a script's, can keep them its own way. Only here is a type erased.
+    // The assets of one type, found by id. The manager keeps one for each type that is registered, made as the type says
+    // it is, so a type that is only data, like a script's, can keep them its own way. Only here is a type erased.
     class AssetStore
     {
     public:

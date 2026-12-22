@@ -17,6 +17,8 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/asset_references.hpp>
 #include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/entity.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 
@@ -52,10 +54,17 @@ namespace
         std::vector<MaterialID> Materials;
     };
 
+    void Describe(ComponentBuilder<Prop>& prop)
+    {
+        prop.Named("prop", "Prop").Field("mesh", &Prop::Mesh).Field("materials", &Prop::Materials);
+    }
+
     struct NodeLook
     {
         TextureID Image;
     };
+
+    void Describe(ComponentBuilder<NodeLook>& nodeLook) { nodeLook.Named("look", "Look").PartOfNode().Field("image", &NodeLook::Image); }
 
     struct Fixture
     {
@@ -110,33 +119,6 @@ namespace
         std::ifstream stream(file, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
     }
-}
-
-namespace crimson
-{
-    template <>
-    struct TypeDescription<NodeLook>
-    {
-        static constexpr std::string_view kId = "look";
-        static constexpr std::string_view kName = "Look";
-
-        static void Describe(TypeBuilder<NodeLook>& type)
-        {
-            type.Facet<ComponentBuilder<NodeLook>>().PartOfNode().Field("image", "Image", &NodeLook::Image);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Prop>
-    {
-        static constexpr std::string_view kId = "prop";
-        static constexpr std::string_view kName = "Prop";
-
-        static void Describe(TypeBuilder<Prop>& type)
-        {
-            type.Facet<ComponentBuilder<Prop>>().Field("mesh", "Mesh", &Prop::Mesh).Field("materials", "Materials", &Prop::Materials);
-        }
-    };
 }
 
 TEST_CASE_METHOD(Fixture, "The material walk visits the shader and each texture, and nothing else", "[asset documents]")
@@ -706,8 +688,8 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     // What the Inspector shows for an import setting
     const std::vector<FieldInfo>& texture = TypeOf<TextureImporter>().Fields;
     CHECK(texture[0].Key == "srgb");
-    CHECK(EditorHintsOf(texture[0]).Label == "sRGB");
-    CHECK_FALSE(EditorHintsOf(texture[0]).Tooltip.empty());
+    CHECK(texture[0].Hints.Label == "sRGB");
+    CHECK_FALSE(texture[0].Hints.Tooltip.empty());
 
     // Each field's value can be made and copied
     for (const FieldInfo& field : texture)

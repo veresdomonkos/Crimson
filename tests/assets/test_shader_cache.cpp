@@ -114,10 +114,10 @@ TEST_CASE("The compiler version is part of the key", "[shader cache]")
     AssetInfo info;
     info.Path = "mine.hlsl";
 
-    ImporterFacet compiler1;
+    ImporterInfo compiler1;
     compiler1.Tools = +[]() -> std::string_view { return "compiler 1"; };
 
-    ImporterFacet compiler2;
+    ImporterInfo compiler2;
     compiler2.Tools = +[]() -> std::string_view { return "compiler 2"; };
 
     ImportSource stored(info, {}, nullptr, cache, database, &compiler1);

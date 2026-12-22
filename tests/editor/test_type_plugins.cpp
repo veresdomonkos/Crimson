@@ -28,32 +28,15 @@ namespace
         int Value = 0;
     };
 
+    void Describe(AssetBuilder<Plain>& plain) { plain.Named("test.plain", "Plain"); }
+
     struct Other
     {
         int Value = 0;
     };
 
-}
+    void Describe(AssetBuilder<Other>& other) { other.Named("test.other", "Other"); }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Plain>
-    {
-        static constexpr std::string_view kId = "test.plain";
-        static constexpr std::string_view kName = "Plain";
-
-        static void Describe(TypeBuilder<Plain>& type) { type.Facet<AssetBuilder<Plain>>(); }
-    };
-
-    template <>
-    struct TypeDescription<Other>
-    {
-        static constexpr std::string_view kId = "test.other";
-        static constexpr std::string_view kName = "Other";
-
-        static void Describe(TypeBuilder<Other>& type) { type.Facet<AssetBuilder<Other>>(); }
-    };
 }
 
 namespace

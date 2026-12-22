@@ -19,20 +19,18 @@ namespace crimson
         const TypeInfo* FindComponentType(const TypeRegistry& types, std::string_view id)
         {
             const TypeInfo* type = types.Find(id);
-            return type && ComponentOf(*type) && !type->InlineInFile ? type : nullptr;
+            return type && type->Component && !type->InlineInFile ? type : nullptr;
         }
 
         // The fields of the component, from the object that has them: its own, or the node's for an inline type
         void ReadComponent(const TypeInfo& type, const Json& json, Entity entity, const ReadPlace& at)
         {
-            const ComponentFacet& facet = *ComponentOf(type);
-
             entity.Patch(type, [&](MutAnyPtr component)
             {
                 ReadValue(json, component, at);
 
-                if (facet.Constrain)
-                    facet.Constrain(component);
+                if (type.Component->Constrain)
+                    type.Component->Constrain(component);
             });
         }
 

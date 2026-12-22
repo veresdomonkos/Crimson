@@ -8,7 +8,7 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
-#include <crimson/types/editor_hints.hpp>
+#include <crimson/types/hints.hpp>
 #include <crimson/types/type_registry.hpp>
 
 #include "crimson/editor/editor_context.hpp"
@@ -27,7 +27,8 @@ namespace crimson::editor
         bool Unlabeled = false;  // for a text in a row that isn't a table
     };
 
-    // A value's row, by its kind, and one for each element of a list or a map. Returns whether the value changed.
+    // A value's row, by its kind, and one for each element of a list or a map and each field of a struct. Returns
+    // whether the value changed.
     bool DrawValue(EditorContext& context, MutAnyPtr value, const DrawRow& row);
 
     // A field's row and its tooltip. Nothing for a field that means nothing with the owner's other values. Returns

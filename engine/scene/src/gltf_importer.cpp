@@ -794,12 +794,13 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<GltfImporter>::Describe(TypeBuilder<GltfImporter>& type)
+    void Describe(ImporterBuilder<GltfImporter>& importer)
     {
-        type.Facet<ImporterBuilder<GltfImporter>>(std::vector<std::string>{ ".gltf", ".glb" })
+        importer.Named("GltfImporter", "glTF Importer")
+            .Files({ ".gltf", ".glb" })
             .Produces<SceneAsset>()
-            .SubAssets<Mesh>("meshes", "Meshes", &GltfImporter::Meshes)
-            .SubAssets<Material>("materials", "Materials", &GltfImporter::Materials)
-            .SubAssets<Texture>("textures", "Textures", &GltfImporter::Textures);
+            .SubAssets("meshes", &GltfImporter::Meshes)
+            .SubAssets("materials", &GltfImporter::Materials)
+            .SubAssets("textures", &GltfImporter::Textures);
     }
 }

@@ -40,47 +40,27 @@ namespace
         float Amount = 2.5f;
     };
 
+    void Describe(ComponentBuilder<Hooked>& hooked)
+    {
+        hooked.Named("test.hooked", "Hooked")
+            .Field("count", &Hooked::Count)
+            .Field("amount", &Hooked::Amount);
+    }
+
     // A mesh, and a list of materials that nothing gives slots
     struct Holder
     {
         MeshID Mesh;
         std::vector<MaterialID> Materials;
     };
-}
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Hooked>
+    void Describe(ComponentBuilder<Holder>& holder)
     {
-        static constexpr std::string_view kId = "test.hooked";
-        static constexpr std::string_view kName = "Hooked";
+        holder.Named("test.holder", "Holder")
+            .Field("mesh", &Holder::Mesh)
+            .Field("materials", &Holder::Materials);
+    }
 
-        static void Describe(TypeBuilder<Hooked>& type)
-        {
-            type.Facet<ComponentBuilder<Hooked>>()
-                .Field("count", "Count", &Hooked::Count)
-                .Field("amount", "Amount", &Hooked::Amount);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Holder>
-    {
-        static constexpr std::string_view kId = "test.holder";
-        static constexpr std::string_view kName = "Holder";
-
-        static void Describe(TypeBuilder<Holder>& type)
-        {
-            type.Facet<ComponentBuilder<Holder>>()
-                .Field("mesh", "Mesh", &Holder::Mesh)
-                .Field("materials", "Materials", &Holder::Materials);
-        }
-    };
-}
-
-namespace
-{
     // Sets another field after the count is assigned
     class HookedPlugin final : public TypePlugin
     {
@@ -212,7 +192,7 @@ TEST_CASE_METHOD(Fixture, "Presets set up a component", "[component edits]")
 {
     const auto preset = [](const TypeInfo& type, std::string_view name) -> const ComponentPreset&
     {
-        const std::vector<ComponentPreset>& presets = ComponentHintsOf(type).Presets;
+        const std::vector<ComponentPreset>& presets = type.Component->Presets;
         const auto found = std::ranges::find(presets, name, &ComponentPreset::Name);
         REQUIRE(found != presets.end());
         return *found;

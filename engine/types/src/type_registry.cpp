@@ -9,6 +9,12 @@ namespace crimson
 {
     bool TypeRegistry::Refuses(const std::string& id, const TypeInfo* except) const
     {
+        if (id.empty())
+        {
+            LOG_ERROR("[Types] A type needs an id to be registered");
+            return true;
+        }
+
         if (IsNodeKey(id))
         {
             LOG_ERROR("[Types] '{}' can't be a type's id, as a node of a scene file has a key of that name", id);

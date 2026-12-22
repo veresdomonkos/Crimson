@@ -23,18 +23,19 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<Material>::Describe(TypeBuilder<Material>& type)
+    void Describe(AssetBuilder<Material>& material)
     {
-        type.Facet<AssetBuilder<Material>>(std::vector<std::string>{ ".mat" })
+        material.Named("Material", "Material")
+            .File(".mat")
             .Icon("palette")
             .Color({ 0.66f, 0.42f, 0.52f })
             // Emptied, a material has no shader to draw with
-            .Field("shader", "Shader", &Material::Shader).NotResettable()
-            .Field("renderMode", "Render Mode", [](const Material& material) -> const auto& { return material.Settings.RenderMode; })
-            .Field("cull", "Cull", [](const Material& material) -> const auto& { return material.Settings.Cull; })
-            .Field("floats", "Floats", &Material::Floats)
-            .Field("vectors", "Vectors", &Material::Vectors)
-            .Field("textures", "Textures", &Material::Textures)
+            .Field("shader", &Material::Shader).NotResettable()
+            .Field("renderMode", [](const Material& material) -> const auto& { return material.Settings.RenderMode; })
+            .Field("cull", [](const Material& material) -> const auto& { return material.Settings.Cull; })
+            .Field("floats", &Material::Floats)
+            .Field("vectors", &Material::Vectors)
+            .Field("textures", &Material::Textures)
             .Check(CheckMaterial)
             .Creatable([](const AssetManager& assets) -> std::optional<Material> { return materials::New(assets.Database()); });
     }

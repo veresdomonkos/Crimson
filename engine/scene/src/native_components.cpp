@@ -31,39 +31,41 @@ namespace crimson
         };
     }
 
-    void TypeDescription<NameComponent>::Describe(TypeBuilder<NameComponent>& type)
+    void Describe(ComponentBuilder<NameComponent>& name)
     {
-        type.Facet<ComponentBuilder<NameComponent>>()
+        // Not "name", which is the key of its field in a node
+        name.Named("entityName", "Name")
             .InlineInFile()
             .NotAddable()
             .InHeader(HeaderSlot::Title)
-            .Field("name", "Name", &NameComponent::Name);
+            .Field("name", &NameComponent::Name);
     }
 
-    void TypeDescription<InactiveComponent>::Describe(TypeBuilder<InactiveComponent>& type)
+    void Describe(ComponentBuilder<InactiveComponent>& inactive)
     {
-        type.Facet<ComponentBuilder<InactiveComponent>>()
+        // Not "active", which is the key of its flag in a node
+        inactive.Named("entityInactive", "Inactive")
             .InlineFlag("active", false)
             .NotAddable()
             .InHeader(HeaderSlot::Toggle);
     }
 
-    void TypeDescription<TransformComponent>::Describe(TypeBuilder<TransformComponent>& type)
+    void Describe(ComponentBuilder<TransformComponent>& transform)
     {
-        type.Facet<ComponentBuilder<TransformComponent>>()
+        transform.Named("transform", "Transform")
             .PartOfNode()
             .Icon("move-3d")
-            .Field("position", "Position", &TransformComponent::Position, { .Speed = 0.05f })
-            .Field("rotation", "Rotation", &TransformComponent::RotationDegrees, { .Speed = 0.5f })
-            .Field("scale", "Scale", &TransformComponent::Scale, { .Uniform = true });
+            .Field("position", &TransformComponent::Position).Speed(0.05f)
+            .Field("rotation", &TransformComponent::RotationDegrees).Speed(0.5f)
+            .Field("scale", &TransformComponent::Scale).Uniform();
     }
 
-    void TypeDescription<LightComponent>::Describe(TypeBuilder<LightComponent>& type)
+    void Describe(ComponentBuilder<LightComponent>& light)
     {
         const auto hasRange = [](const LightComponent& light) { return light.Type != LightType::Directional; };
         const auto isSpot = [](const LightComponent& light) { return light.Type == LightType::Spot; };
 
-        type.Facet<ComponentBuilder<LightComponent>>()
+        light.Named("light", "Light")
             .Icon([](const LightComponent& light) -> std::string_view
             {
                 switch (light.Type)
@@ -75,48 +77,48 @@ namespace crimson
 
                 return {};
             })
-            .Field("type", "Type", &LightComponent::Type)
-            .Field("color", "Color", &LightComponent::Color)
-            .Field("intensity", "Intensity", &LightComponent::Intensity, { .Range = std::pair(0.0f, 1000.0f) })
-            .Field("range", "Range", &LightComponent::Range, { .Range = std::pair(0.01f, 10000.0f), .Speed = 0.05f }).VisibleIf(hasRange)
-            .Field("outerCone", "Outer Cone", &LightComponent::OuterConeDegrees, { .Range = std::pair(1.0f, 89.0f), .Speed = 0.25f }).VisibleIf(isSpot)
-            .Field("innerCone", "Inner Cone", &LightComponent::InnerConeDegrees, { .Range = std::pair(0.0f, 89.0f), .Speed = 0.25f }).VisibleIf(isSpot)
-            .Field("castsShadow", "Casts Shadow", &LightComponent::CastsShadow)
+            .Field("type", &LightComponent::Type)
+            .Field("color", &LightComponent::Color)
+            .Field("intensity", &LightComponent::Intensity).Range(0.0f, 1000.0f)
+            .Field("range", &LightComponent::Range).Range(0.01f, 10000.0f).Speed(0.05f).VisibleIf(hasRange)
+            .Field("outerCone", &LightComponent::OuterConeDegrees).Range(1.0f, 89.0f).Speed(0.25f).VisibleIf(isSpot)
+            .Field("innerCone", &LightComponent::InnerConeDegrees).Range(0.0f, 89.0f).Speed(0.25f).VisibleIf(isSpot)
+            .Field("castsShadow", &LightComponent::CastsShadow)
             .Constrain([](LightComponent& light) { light.InnerConeDegrees = std::min(light.InnerConeDegrees, light.OuterConeDegrees); })
             .Preset("Light", "Directional", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Directional; })
             .Preset("Light", "Point", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Point; })
             .Preset("Light", "Spot", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Spot; });
     }
 
-    void TypeDescription<CameraComponent>::Describe(TypeBuilder<CameraComponent>& type)
+    void Describe(ComponentBuilder<CameraComponent>& camera)
     {
         const auto isPerspective = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Perspective; };
         const auto isOrthographic = [](const CameraComponent& camera) { return camera.Projection == CameraProjection::Orthographic; };
 
-        type.Facet<ComponentBuilder<CameraComponent>>()
+        camera.Named("camera", "Camera")
             .Icon("video")
-            .Field("projection", "Projection", &CameraComponent::Projection)
-            .Field("fov", "Field of View", &CameraComponent::FieldOfViewDegrees, { .Range = std::pair(1.0f, 179.0f), .Speed = 0.25f }).VisibleIf(isPerspective)
-            .Field("orthographicSize", "Size", &CameraComponent::OrthographicSize, { .Range = std::pair(0.001f, 100000.0f), .Speed = 0.05f }).VisibleIf(isOrthographic)
-            .Field("near", "Near Clip", &CameraComponent::NearClip, { .Range = std::pair(0.001f, 10000.0f), .Speed = 0.01f })
-            .Field("far", "Far Clip", &CameraComponent::FarClip, { .Range = std::pair(0.01f, 100000.0f), .Speed = 1.0f })
+            .Field("projection", &CameraComponent::Projection)
+            .Field("fov", &CameraComponent::FieldOfViewDegrees).Label("Field of View").Range(1.0f, 179.0f).Speed(0.25f).VisibleIf(isPerspective)
+            .Field("orthographicSize", &CameraComponent::OrthographicSize).Label("Size").Range(0.001f, 100000.0f).Speed(0.05f).VisibleIf(isOrthographic)
+            .Field("near", &CameraComponent::NearClip).Label("Near Clip").Range(0.001f, 10000.0f).Speed(0.01f)
+            .Field("far", &CameraComponent::FarClip).Label("Far Clip").Range(0.01f, 100000.0f).Speed(1.0f)
             .Constrain([](CameraComponent& camera) { camera.FarClip = std::max(camera.FarClip, camera.NearClip + kMinClipGap); })
             .Preset("Camera", "Camera", [](CameraComponent&, const AssetDatabase&) {});
     }
 
-    void TypeDescription<MeshRendererComponent>::Describe(TypeBuilder<MeshRendererComponent>& type)
+    void Describe(ComponentBuilder<MeshRendererComponent>& renderer)
     {
-        auto meshRenderer = type.Facet<ComponentBuilder<MeshRendererComponent>>();
-        meshRenderer.Icon("box")
-            .Field("mesh", "Mesh", &MeshRendererComponent::MeshAsset).SpawnsFrom()
-            .Field("materials", "Materials", &MeshRendererComponent::MaterialAssets).DropTarget()
-            .Field("castsShadows", "Casts Shadows", &MeshRendererComponent::CastsShadows);
+        renderer.Named("meshRenderer", "Mesh Renderer")
+            .Icon("box")
+            .Field("mesh", &MeshRendererComponent::MeshAsset).SpawnsFrom()
+            .Field("materials", &MeshRendererComponent::MaterialAssets).DropTarget()
+            .Field("castsShadows", &MeshRendererComponent::CastsShadows);
 
         for (const BuiltInMesh& mesh : kBuiltInMeshes)
         {
-            meshRenderer.Preset("3D Object", mesh.Name, [path = mesh.Path](MeshRendererComponent& renderer, const AssetDatabase& assets)
+            renderer.Preset("3D Object", mesh.Name, [path = mesh.Path](MeshRendererComponent& component, const AssetDatabase& assets)
             {
-                renderer.MeshAsset = assets.Find<Mesh>(path);
+                component.MeshAsset = assets.Find<Mesh>(path);
             });
         }
     }

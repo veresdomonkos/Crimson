@@ -83,13 +83,13 @@ namespace crimson
 
             for (const TypeInfo& type : AssetTypes(m_types))
             {
-                if (AssetOf(type)->IsData())
-                    claim(type, AssetOf(type)->Extensions, &type, nullptr);
+                if (IsDataAsset(type))
+                    claim(type, { type.Asset->Extension }, &type, nullptr);
             }
 
             for (const TypeInfo& type : Importers(m_types))
             {
-                const ImporterFacet& importer = *ImporterOf(type);
+                const ImporterInfo& importer = *type.Importer;
 
                 if (!m_types.Listed(importer.Main) || !type.Object.Clone)
                 {
@@ -810,7 +810,7 @@ namespace crimson
     {
         const AssetInfo* info = GetInfo(source);
         const TypeInfo* importerType = info ? m_types.Listed(info->Importer) : nullptr;
-        const ImporterFacet* importer = importerType ? ImporterOf(*importerType) : nullptr;
+        const ImporterInfo* importer = importerType ? importerType->Importer.get() : nullptr;
         if (!importer || !info->Settings)
             return std::nullopt;
 

@@ -29,13 +29,13 @@ namespace crimson
         TypeRegistry& operator=(TypeRegistry&&) = delete;
 
         // A described C++ type. Logged and refused, giving null, if it is listed and not retired, if another type has its id,
-        // retired or not, or if the id is a node key. A retired one is listed again where it was, as the same TypeInfo.
+        // retired or not, or if the id is a node key or empty. A retired one is listed again where it was, as the same TypeInfo.
         template <Described T>
         const TypeInfo* Register() { return Register(TypeOf<T>()); }
 
         // A type that only exists as data, like a script's, which the registry owns. Its id is checked as a C++ type's is,
         // and a retired one of that id is made again in place, with nothing of what it had, for the caller to describe it
-        // again. Null if the id is refused. What a library makes of one (a component's facet) is that library's.
+        // again. Null if the id is refused. What else it is (a component) is for whoever makes it to say.
         [[nodiscard]] TypeInfo* RegisterRuntimeType(std::string id, std::string name);
 
         // Takes the type back, as when a script that registered it is reloaded. Nothing is freed, so what points to it stays
@@ -54,8 +54,8 @@ namespace crimson
         [[nodiscard]] const TypeInfo* Listed(const TypeInfo* type) const { return type && Contains(*type) ? type : nullptr; }
 
         // Changes when a type is registered, retired or revived, for what keeps something worked out from the types. A type's
-        // facets and fields are added by its description, which runs before it is listed, except for a script type's, which
-        // is added right after, so look at them when the registry is used, not when this changed.
+        // fields are added by its description, which runs before it is listed, except for a script type's, which is added
+        // right after, so look at them when the registry is used, not when this changed.
         [[nodiscard]] uint64_t Version() const { return m_version; }
 
         // The types that are not retired, in the order they were registered, which is the order an entity's components are
@@ -65,13 +65,6 @@ namespace crimson
             return m_entries
                 | std::views::filter([](const Entry& entry) { return !entry.Retired; })
                 | std::views::transform([](const Entry& entry) -> const TypeInfo& { return *entry.Type; });
-        }
-
-        // The same, of the ones with a facet, like a component's
-        template <typename F>
-        [[nodiscard]] auto With() const
-        {
-            return Types() | std::views::filter([](const TypeInfo& type) { return type.Facets.Find<F>() != nullptr; });
         }
 
         // What a node of a scene file has for itself, which a type's id can't be: its id, instance and children,

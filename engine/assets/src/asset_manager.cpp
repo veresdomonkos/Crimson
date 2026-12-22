@@ -30,9 +30,9 @@ namespace crimson
     // stamp stale.
     static uint64_t ImportInputs(const AssetInfo& info, const TypeInfo& importer, const AssetDatabase& assets)
     {
-        const ImporterFacet& facet = *ImporterOf(importer);
-        uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&facet.Version), sizeof(facet.Version)));
-        const std::string_view tools = facet.Tools ? facet.Tools() : std::string_view();
+        const uint32_t version = importer.Importer->Version;
+        uint64_t hash = Fnv1a(std::string_view(reinterpret_cast<const char*>(&version), sizeof(version)));
+        const std::string_view tools = importer.Importer->Tools ? importer.Importer->Tools() : std::string_view();
         const std::string settings = info.Settings ? documents::Write(info.Settings.View(), assets).dump() : std::string();
 
         for (const std::string_view part : { std::string_view(importer.Id), tools, std::string_view(settings) })
@@ -71,9 +71,9 @@ namespace crimson
         if (found != m_stores.end())
             return found->second.get();
 
-        // Made by the type's own facet the first time it is needed, as a type can be registered after the manager
-        if (const AssetFacet* asset = AssetOf(type))
-            return m_stores.emplace(&type, asset->MakeStore()).first->second.get();
+        // Made the first time it is needed, as a type can be registered after the manager
+        if (type.Asset)
+            return m_stores.emplace(&type, type.Asset->MakeStore()).first->second.get();
 
         return nullptr;
     }
@@ -201,7 +201,7 @@ namespace crimson
         const TypeInfo* importer = info.Importer ? m_types.Listed(info.Importer) : nullptr;
         AssetStore* store = type ? StoreFor(*type) : nullptr;
 
-        if (!type || !store || (info.Importer && (!importer || !ImporterOf(*importer) || !importer->Object.Clone)))
+        if (!type || !store || (info.Importer && (!importer || !importer->Importer || !importer->Object.Clone)))
         {
             LOG_ERROR("[Assets] {} can't be imported: its type isn't registered", info.Path);
             return false;
@@ -241,12 +241,12 @@ namespace crimson
 
             const AssetInfo& current = *m_database.GetInfo(id);
             const std::optional<ImportStamp> previous = CacheFor(info).FindStamp(id);
-            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? ImporterOf(*importer) : nullptr, previous ? &*previous : nullptr);
+            ImportSource source(current, file, m_database.GetEmbedded(id), CacheFor(info), m_database, importer ? importer->Importer.get() : nullptr, previous ? &*previous : nullptr);
 
             if (importer)
-                imported = ImporterOf(*importer)->Import(current.Settings.View(), source, outputs);
+                imported = importer->Importer->Import(current.Settings.View(), source, outputs);
             else
-                imported = AssetOf(*type)->Load(*stored, source, outputs);
+                imported = type->Asset->Load(*stored, source, outputs);
 
             for (fs::path& other : source.OtherFiles())
             {
@@ -284,7 +284,7 @@ namespace crimson
 
         for (SubOutput& sub : outputs.Subs())
         {
-            if (!importer || !sub.Type() || !ImporterOf(*importer)->SubAssetOf(*sub.Type()))
+            if (!importer || !sub.Type() || !importer->Importer->SubAssetOf(*sub.Type()))
             {
                 LOG_ERROR("[Assets] {}'s import made '{}', which is a {} that its importer doesn't declare, so it is left out", info.Path, sub.Name, sub.Type() ? sub.Type()->Name : "value with no type");
                 continue;
@@ -389,7 +389,7 @@ namespace crimson
                 continue;
 
             const TypeInfo* importer = m_types.Listed(info->Importer);
-            if (!importer || !ImporterOf(*importer))
+            if (!importer || !importer->Importer)
                 continue;
 
             const fs::path file = m_database.GetFilePath(id);
@@ -554,7 +554,7 @@ namespace crimson
 
             // Only a type whose file is the asset names assets in it
             const TypeInfo* type = m_types.Listed(info->Type);
-            if (!type || !AssetOf(*type) || !AssetOf(*type)->IsData())
+            if (!type || !IsDataAsset(*type))
                 continue;
 
             const AssetID id = info->Id;
@@ -588,7 +588,7 @@ namespace crimson
     {
         SyncTypes();
 
-        const AssetFacet* asset = m_types.Contains(type) ? AssetOf(type) : nullptr;
+        const AssetTypeInfo* asset = m_types.Contains(type) ? type.Asset.get() : nullptr;
         std::optional<std::string> text;
         bool creatable = false;
 
@@ -604,10 +604,10 @@ namespace crimson
             // An imported type is made by the new source its importer starts with
             for (const TypeInfo& importer : Importers(m_types))
             {
-                if (ImporterOf(importer)->Main == &type && ImporterOf(importer)->NewFile)
+                if (importer.Importer->Main == &type && importer.Importer->NewFile)
                 {
                     creatable = true;
-                    text = ImporterOf(importer)->NewFile();
+                    text = importer.Importer->NewFile();
                     break;
                 }
             }
@@ -628,10 +628,10 @@ namespace crimson
 
         for (const TypeInfo& type : AssetTypes(m_types))
         {
-            bool creatable = static_cast<bool>(AssetOf(type)->New);
+            bool creatable = static_cast<bool>(type.Asset->New);
 
             for (const TypeInfo& importer : Importers(m_types))
-                creatable = creatable || (ImporterOf(importer)->Main == &type && ImporterOf(importer)->NewFile);
+                creatable = creatable || (importer.Importer->Main == &type && importer.Importer->NewFile);
 
             if (creatable)
                 types.push_back(&type);
@@ -685,7 +685,7 @@ namespace crimson
 
             const TypeInfo* type = m_types.Listed(info->Type);
             const TypeInfo* importer = m_types.Listed(source->Importer);
-            const SubAssetKind* kind = importer && ImporterOf(*importer) ? ImporterOf(*importer)->SubAssetOf(*info->Type) : nullptr;
+            const SubAssetKind* kind = importer && importer->Importer ? importer->Importer->SubAssetOf(*info->Type) : nullptr;
 
             if (source->ReadOnly || !type || !IsDataAsset(*type) || !kind || !importer->Object.Clone)
             {

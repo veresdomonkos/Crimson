@@ -7,8 +7,11 @@
 #include <vector>
 
 #include <crimson/assets/asset_store.hpp>
+#include <crimson/types/type_builder.hpp>
 
 #include "support/log_counter.hpp"
+
+using namespace crimson;
 
 namespace
 {
@@ -17,27 +20,13 @@ namespace
         std::string Name;
     };
 
+    void Describe(TypeBuilder<Stone>& stone) { stone.Named("test.stone", "Stone"); }
+
     struct Wood {};
+
+    void Describe(TypeBuilder<Wood>& wood) { wood.Named("test.wood", "Wood"); }
 }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Stone>
-    {
-        static constexpr std::string_view kId = "test.stone";
-        static constexpr std::string_view kName = "Stone";
-    };
-
-    template <>
-    struct TypeDescription<Wood>
-    {
-        static constexpr std::string_view kId = "test.wood";
-        static constexpr std::string_view kName = "Wood";
-    };
-}
-
-using namespace crimson;
 using crimson::tests::LogCounter;
 
 TEST_CASE("A store finds its assets by reference, and takes only values of its type", "[asset store]")

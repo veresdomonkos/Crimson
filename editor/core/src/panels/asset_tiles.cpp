@@ -121,15 +121,13 @@ namespace crimson::editor
             if (!listed)
                 return {};
 
-            if (const AssetFacet* asset = AssetOf(*listed); asset && asset->IsData())
-                return asset->Extensions.front();
+            if (IsDataAsset(*listed))
+                return listed->Asset->Extension;
 
             for (const TypeInfo& importer : Importers(types))
             {
-                const ImporterFacet& facet = *ImporterOf(importer);
-
-                if (facet.Main == type && !facet.Extensions.empty())
-                    return facet.Extensions.front();
+                if (importer.Importer->Main == type && !importer.Importer->Extensions.empty())
+                    return importer.Importer->Extensions.front();
             }
 
             return {};

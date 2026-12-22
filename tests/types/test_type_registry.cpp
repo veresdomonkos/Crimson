@@ -47,74 +47,33 @@ namespace
         std::vector<MaterialID> Materials;
     };
 
+    void Describe(ComponentBuilder<Probe>& probe)
+    {
+        probe.Named("probe", "Probe")
+            .Field("flag", &Probe::Flag)
+            .Field("count", &Probe::Count).Range(0.0f, 9.0f)
+            .Field("amount", &Probe::Amount)
+            .Field("offset", &Probe::Offset).Uniform()
+            .Field("title", &Probe::Title).Tooltip("What it is called")
+            .Field("tint", &Probe::Tint)
+            .Field("kind", &Probe::Kind)
+            .Field("mesh", &Probe::Mesh).SpawnsFrom()
+            .Field("materials", &Probe::Materials).DropTarget();
+    }
+
+    // Only a field, so it says no id
+    struct Nameless
+    {
+        int32_t Count = 0;
+    };
+
+    void Describe(TypeBuilder<Nameless>& nameless) { nameless.Field("count", &Nameless::Count); }
+
     void CountUpdate(int* count, entt::registry&, entt::entity)
     {
         ++*count;
     }
 
-    // A title and a toggle for the header slots, which are registered in the opposite order from the slots
-    struct Caption
-    {
-        std::string Text;
-    };
-
-    struct Dimmed
-    {
-        bool operator==(const Dimmed&) const = default;
-    };
-}
-
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Probe>
-    {
-        static constexpr std::string_view kId = "probe";
-        static constexpr std::string_view kName = "Probe";
-
-        static void Describe(TypeBuilder<Probe>& type)
-        {
-            type.Facet<ComponentBuilder<Probe>>()
-                .Field("flag", "Flag", &Probe::Flag)
-                .Field("count", "Count", &Probe::Count, { .Range = std::pair(0.0f, 9.0f) })
-                .Field("amount", "Amount", &Probe::Amount)
-                .Field("offset", "Offset", &Probe::Offset, { .Uniform = true })
-                .Field("title", "Title", &Probe::Title).Tooltip("What it is called")
-                .Field("tint", "Tint", &Probe::Tint)
-                .Field("kind", "Kind", &Probe::Kind)
-                .Field("mesh", "Mesh", &Probe::Mesh).SpawnsFrom()
-                .Field("materials", "Materials", &Probe::Materials).DropTarget();
-        }
-    };
-
-    template <>
-    struct TypeDescription<Caption>
-    {
-        static constexpr std::string_view kId = "caption";
-        static constexpr std::string_view kName = "Caption";
-
-        static void Describe(TypeBuilder<Caption>& type)
-        {
-            type.Facet<ComponentBuilder<Caption>>().InHeader(HeaderSlot::Title).Field("text", "Text", &Caption::Text);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Dimmed>
-    {
-        static constexpr std::string_view kId = "dimmed";
-        static constexpr std::string_view kName = "Dimmed";
-
-        static void Describe(TypeBuilder<Dimmed>& type)
-        {
-            type.Facet<ComponentBuilder<Dimmed>>().InlineFlag("dimmed", true).InHeader(HeaderSlot::Toggle);
-        }
-    };
-
-}
-
-namespace
-{
     // Apart from the fixture, so the files are there before the asset manager looks
     struct ProjectFiles
     {
@@ -139,7 +98,7 @@ namespace
 
         Fixture() { LoadAll(Assets); }
 
-        // A registry of the test's own, apart from any scene, as the facets work on any
+        // A registry of the test's own, apart from any scene, as a component's functions work on any
         entt::registry Bare;
 
         const TypeInfo& Type(std::string_view id) const
@@ -194,12 +153,12 @@ namespace
             return Written(type, key, Found(type, entity));
         }
 
-        // The same three for an entity of Bare, through the type's facet
-        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, entt::entity entity) const { return ComponentOf(type)->Find(Bare, entity); }
+        // The same three for an entity of Bare, through the type's functions
+        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, entt::entity entity) const { return type.Component->Find(Bare, entity); }
 
         void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, entt::entity entity)
         {
-            ComponentOf(type)->Patch(Bare, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
+            type.Component->Patch(Bare, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
         }
 
         [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, entt::entity entity) const
@@ -225,8 +184,8 @@ TEST_CASE_METHOD(Fixture, "The engine's components are registered in the order t
     CHECK(ids[5] == "meshRenderer");
 
     CHECK(Type("transform").InlineInFile);
-    CHECK_FALSE(ComponentHintsOf(Type("transform")).Addable);
-    CHECK(ComponentHintsOf(Type("light")).Addable);
+    CHECK_FALSE(Type("transform").Component->Addable);
+    CHECK(Type("light").Component->Addable);
     CHECK_FALSE(Registry.Find("nothing"));
 }
 
@@ -236,19 +195,17 @@ TEST_CASE_METHOD(Fixture, "The name and the inactive tag are inline components t
     const TypeInfo& inactive = Type("entityInactive");
 
     CHECK(name.InlineInFile);
-    CHECK_FALSE(ComponentHintsOf(name).Addable);
-    CHECK(ComponentHintsOf(name).Header == HeaderSlot::Title);
+    CHECK_FALSE(name.Component->Addable);
+    CHECK(name.Component->Header == HeaderSlot::Title);
 
     REQUIRE(inactive.Flag);
     CHECK(inactive.InlineInFile);
     CHECK(inactive.Flag->Key == "active");
     CHECK_FALSE(inactive.Flag->WhenPresent);
-    CHECK_FALSE(ComponentHintsOf(inactive).Addable);
-    CHECK(ComponentHintsOf(inactive).Header == HeaderSlot::Toggle);
+    CHECK_FALSE(inactive.Component->Addable);
+    CHECK(inactive.Component->Header == HeaderSlot::Toggle);
 
-    CHECK(ComponentHintsOf(Type("transform")).Header == HeaderSlot::None);
-    CHECK(HeaderType(Registry, HeaderSlot::Title) == &name);
-    CHECK(HeaderType(Registry, HeaderSlot::Toggle) == &inactive);
+    CHECK(Type("transform").Component->Header == HeaderSlot::None);
 
     // Their keys are the node's, whatever the ids of their types are
     CHECK(Registry.IsNodeKey("name"));
@@ -256,35 +213,21 @@ TEST_CASE_METHOD(Fixture, "The name and the inactive tag are inline components t
     CHECK_FALSE(Registry.IsNodeKey("entityName"));
 }
 
-TEST_CASE("Each slot of the header has its own type, whatever order the types were registered in", "[components]")
-{
-    TypeRegistry types;
-
-    // The title first, though its slot is after the toggle's
-    REQUIRE(types.Register<Caption>());
-    CHECK(HeaderType(types, HeaderSlot::Title));
-    CHECK_FALSE(HeaderType(types, HeaderSlot::Toggle));
-
-    REQUIRE(types.Register<Dimmed>());
-    CHECK(HeaderType(types, HeaderSlot::Title) == types.Find("caption"));
-    CHECK(HeaderType(types, HeaderSlot::Toggle) == types.Find("dimmed"));
-}
-
-TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its facet finds and copies", "[components]")
+TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its type finds and copies", "[components]")
 {
     const TypeInfo& inactive = Type("entityInactive");
-    const ComponentFacet& facet = *ComponentOf(inactive);
+    const ComponentInfo& info = *inactive.Component;
     const entt::entity first = Bare.create();
     const entt::entity second = Bare.create();
 
     CHECK_FALSE(Found(inactive, first));
 
-    facet.Add(Bare, first);
+    info.Add(Bare, first);
     CHECK(Found(inactive, first));
     CHECK(Found(inactive, first).Type() == &inactive);
 
-    facet.Copy(Bare, first, Bare, second);
-    CHECK(facet.Has(Bare, second));
+    info.Copy(Bare, first, Bare, second);
+    CHECK(info.Has(Bare, second));
 
     // Copied as a value too, which an edit's before and after are
     const AnyValue value = AnyValue::CopyOf(Found(inactive, first));
@@ -296,9 +239,9 @@ TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its facet 
         int updates = 0;
         Bare.on_update<InactiveComponent>().connect<&CountUpdate>(&updates);
 
-        facet.Patch(Bare, first, [](MutAnyPtr) {});
+        info.Patch(Bare, first, [](MutAnyPtr) {});
         CHECK(updates == 1);
-        CHECK(facet.Has(Bare, first));
+        CHECK(info.Has(Bare, first));
     }
 }
 
@@ -344,10 +287,10 @@ TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", 
         const LightComponent directional{ .Type = LightType::Directional };
         const LightComponent spot{ .Type = LightType::Spot };
 
-        CHECK_FALSE(EditorHintsOf(Field(light, "range")).VisibleIf(&directional));
-        CHECK(EditorHintsOf(Field(light, "range")).VisibleIf(&spot));
-        CHECK(EditorHintsOf(Field(light, "innerCone")).VisibleIf(&spot));
-        CHECK_FALSE(EditorHintsOf(Field(light, "intensity")).VisibleIf);
+        CHECK_FALSE(Field(light, "range").Hints.VisibleIf(&directional));
+        CHECK(Field(light, "range").Hints.VisibleIf(&spot));
+        CHECK(Field(light, "innerCone").Hints.VisibleIf(&spot));
+        CHECK_FALSE(Field(light, "intensity").Hints.VisibleIf);
     }
 
     SECTION("A component's fields compare, and others' don't")
@@ -389,37 +332,37 @@ TEST_CASE_METHOD(Fixture, "Asset fields keep their asset's type", "[components]"
 TEST_CASE_METHOD(Fixture, "A component is added, found and removed through its type", "[components]")
 {
     const TypeInfo& light = Type("light");
-    const ComponentFacet& facet = *ComponentOf(light);
+    const ComponentInfo& info = *light.Component;
 
     const entt::entity entity = Bare.create();
 
-    CHECK_FALSE(facet.Has(Bare, entity));
+    CHECK_FALSE(info.Has(Bare, entity));
     CHECK_FALSE(Found(light, entity));
 
-    facet.Add(Bare, entity);
-    CHECK(facet.Has(Bare, entity));
+    info.Add(Bare, entity);
+    CHECK(info.Has(Bare, entity));
     CHECK(Found(light, entity).TryAs<LightComponent>() == Bare.try_get<LightComponent>(entity));
     CHECK(Found(light, entity).Type() == &light);
 
-    facet.Remove(Bare, entity);
+    info.Remove(Bare, entity);
     CHECK_FALSE(Bare.all_of<LightComponent>(entity));
     CHECK_FALSE(Found(light, entity));
 }
 
-TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through its facet and through the entity", "[components]")
+TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through its type and through the entity", "[components]")
 {
     const TypeInfo& light = Type("light");
-    const ComponentFacet& facet = *ComponentOf(light);
+    const ComponentInfo& info = *light.Component;
 
-    SECTION("Its facet announces it to the registry")
+    SECTION("Its type announces it to the registry")
     {
         const entt::entity entity = Bare.create();
-        facet.Add(Bare, entity);
+        info.Add(Bare, entity);
 
         int updates = 0;
         Bare.on_update<LightComponent>().connect<&CountUpdate>(&updates);
 
-        facet.Patch(Bare, entity, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 8.0f; });
+        info.Patch(Bare, entity, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 8.0f; });
         CHECK(updates == 1);
         CHECK(Bare.get<LightComponent>(entity).Intensity == 8.0f);
     }
@@ -452,16 +395,16 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
     CHECK(Registry.Find("health") == health);
     REQUIRE(health->Fields.size() == 5);
 
-    const ComponentFacet& facet = *ComponentOf(*health);
+    const ComponentInfo& info = *health->Component;
 
     SECTION("A field's hints see the component's values")
     {
-        const FieldHints& regen = EditorHintsOf(Field(*health, "regen"));
+        const FieldHints& regen = Field(*health, "regen").Hints;
         CHECK(regen.Tooltip == "Per second");
-        CHECK_FALSE(EditorHintsOf(Field(*health, "max")).VisibleIf);
+        CHECK_FALSE(Field(*health, "max").Hints.VisibleIf);
 
         const entt::entity entity = Bare.create();
-        facet.Add(Bare, entity);
+        info.Add(Bare, entity);
         CHECK(regen.VisibleIf(Found(*health, entity)));
 
         Read(*health, "max", 0, entity);
@@ -472,9 +415,9 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
     {
         const entt::entity entity = Bare.create();
 
-        CHECK_FALSE(facet.Has(Bare, entity));
-        facet.Add(Bare, entity);
-        REQUIRE(facet.Has(Bare, entity));
+        CHECK_FALSE(info.Has(Bare, entity));
+        info.Add(Bare, entity);
+        REQUIRE(info.Has(Bare, entity));
 
         // Pointers to it are of its own type, and not of the C++ one that holds the values
         CHECK(Found(*health, entity).Type() == health);
@@ -489,29 +432,29 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         CHECK(Written(*health, "max", entity) == 10);
         CHECK(Written(*health, "tag", entity) == "boss");
 
-        facet.Remove(Bare, entity);
-        CHECK_FALSE(facet.Has(Bare, entity));
+        info.Remove(Bare, entity);
+        CHECK_FALSE(info.Has(Bare, entity));
     }
 
     SECTION("Each entity has its own values, which go with it")
     {
         const entt::entity first = Bare.create();
         const entt::entity second = Bare.create();
-        facet.Add(Bare, first);
-        facet.Add(Bare, second);
+        info.Add(Bare, first);
+        info.Add(Bare, second);
 
         Read(*health, "max", 7, second);
         CHECK(Written(*health, "max", first) == 3);
         CHECK(Written(*health, "max", second) == 7);
 
         Bare.destroy(second);
-        CHECK(facet.Has(Bare, first));
+        CHECK(info.Has(Bare, first));
     }
 
     SECTION("It is made, copied and assigned as its own type")
     {
         const entt::entity entity = Bare.create();
-        facet.Add(Bare, entity);
+        info.Add(Bare, entity);
         Read(*health, "max", 12, entity);
 
         // Made with its fields' initial values
@@ -668,17 +611,17 @@ TEST_CASE_METHOD(Fixture, "A builder's field takes its kind from the member", "[
 
     SECTION("A modifier says what a drop does with the field before it")
     {
-        const ComponentFieldHints& mesh = ComponentHintsOf(Field(probe, "mesh"));
+        const FieldHints& mesh = Field(probe, "mesh").Hints;
         CHECK(mesh.SpawnsFrom);
         CHECK_FALSE(mesh.DropTarget);
 
-        const ComponentFieldHints& materials = ComponentHintsOf(Field(probe, "materials"));
+        const FieldHints& materials = Field(probe, "materials").Hints;
         CHECK_FALSE(materials.SpawnsFrom);
         CHECK(materials.DropTarget);
 
-        CHECK_FALSE(ComponentHintsOf(Field(probe, "amount")).DropTarget);
-        CHECK(EditorHintsOf(Field(probe, "title")).Tooltip == "What it is called");
-        CHECK(EditorHintsOf(Field(probe, "flag")).Tooltip.empty());
+        CHECK_FALSE(Field(probe, "amount").Hints.DropTarget);
+        CHECK(Field(probe, "title").Hints.Tooltip == "What it is called");
+        CHECK(Field(probe, "flag").Hints.Tooltip.empty());
     }
 }
 
@@ -734,6 +677,15 @@ TEST_CASE_METHOD(Fixture, "An id that clashes with a node key is refused", "[com
     CHECK_FALSE(Registry.IsNodeKey("light"));
 }
 
+TEST_CASE_METHOD(Fixture, "A type without an id is refused, as nothing could name it in a file", "[components]")
+{
+    const LogCounter errors(LogLevel::Error, "needs an id");
+
+    CHECK_FALSE(Registry.Register<Nameless>());
+    CHECK_FALSE(Registry.RegisterRuntimeType("", "Nameless"));
+    CHECK(errors.Count() == 2);
+}
+
 TEST_CASE_METHOD(Fixture, "A camera shows the field of view or the size for its projection", "[components]")
 {
     const TypeInfo& camera = Type("camera");
@@ -741,7 +693,7 @@ TEST_CASE_METHOD(Fixture, "A camera shows the field of view or the size for its 
     const CameraComponent perspective{ .Projection = CameraProjection::Perspective };
     const CameraComponent orthographic{ .Projection = CameraProjection::Orthographic };
 
-    const auto visible = [&](std::string_view key) -> const auto& { return EditorHintsOf(Field(camera, key)).VisibleIf; };
+    const auto visible = [&](std::string_view key) -> const auto& { return Field(camera, key).Hints.VisibleIf; };
 
     REQUIRE(visible("fov"));
     REQUIRE(visible("orthographicSize"));

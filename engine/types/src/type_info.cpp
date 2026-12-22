@@ -1,6 +1,7 @@
 #include "crimson/types/type_info.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <mutex>
 
@@ -10,9 +11,37 @@
 #include "crimson/core/log.hpp"
 #include "crimson/types/entity_id.hpp"
 #include "crimson/types/erased_access.hpp"
+#include "crimson/types/value_types.hpp"
 
 namespace crimson
 {
+#ifdef CRIMSON_EDITOR
+    // "innerCone" is shown as "Inner Cone"
+    static std::string LabelOf(std::string_view key)
+    {
+        std::string label;
+
+        for (const char letter : key)
+        {
+            const bool upper = std::isupper(static_cast<unsigned char>(letter));
+            if (upper && !label.empty())
+                label += ' ';
+
+            label += label.empty() ? static_cast<char>(std::toupper(static_cast<unsigned char>(letter))) : letter;
+        }
+
+        return label;
+    }
+#endif
+
+    FieldInfo::FieldInfo(std::string key, const TypeInfo& owner, const TypeInfo& type, FindValue find)
+        : Key(std::move(key)), Owner(&owner), Type(&type), m_find(std::move(find))
+    {
+#ifdef CRIMSON_EDITOR
+        Hints.Label = LabelOf(Key);
+#endif
+    }
+
     MutAnyPtr FieldInfo::In(MutAnyPtr target) const
     {
         void* object = ErasedAccess::Data(target, *Owner);
@@ -29,6 +58,12 @@ namespace crimson
     {
         const auto found = std::ranges::find(Fields, key, &FieldInfo::Key);
         return found != Fields.end() ? &*found : nullptr;
+    }
+
+    const TypeInfo& ElementOf(const TypeInfo& type)
+    {
+        const TypeInfo* element = type.Kind == ValueKind::List ? type.List.Element : type.Map.Element;
+        return element ? ElementOf(*element) : type;
     }
 
     bool Equal(ConstAnyPtr a, ConstAnyPtr b)
@@ -158,12 +193,15 @@ namespace crimson
     {
         static std::string_view NameOf(const TypeInfo* type)
         {
-            return type ? std::string_view(type->Name) : std::string_view("no type");
+            if (!type)
+                return "no type";
+
+            return type->Name.empty() ? std::string_view("struct without a name") : std::string_view(type->Name);
         }
 
         void LogTypeMismatch(const TypeInfo* have, const TypeInfo& expected)
         {
-            LOG_ERROR("[Types] A {} was given where a {} is needed", NameOf(have), expected.Name);
+            LOG_ERROR("[Types] A {} was given where a {} is needed", NameOf(have), NameOf(&expected));
         }
 
         void AbortTypeMismatch(const TypeInfo* have, const TypeInfo& expected)
@@ -172,7 +210,7 @@ namespace crimson
             std::abort();
         }
 
-        const TypeInfo& Resolve(TypeSlot& slot, void (*describe)(TypeInfo& info))
+        const TypeInfo& Resolve(TypeSlot& slot, void (*fill)(TypeInfo& info))
         {
             if (slot.Described.load(std::memory_order_acquire))
                 return *slot.Info;
@@ -186,7 +224,7 @@ namespace crimson
             {
                 // Never freed, so the address of a type's info is good for the whole program
                 slot.Info = new TypeInfo;
-                describe(*slot.Info);
+                fill(*slot.Info);
                 slot.Described.store(true, std::memory_order_release);
             }
 

@@ -532,7 +532,7 @@ namespace crimson::editor
             const TypeInfo* type = m_context.Session.GetTypes().Listed(tile.Type);
 
             // One whose row is set already stays as it is, or every call would make another copy
-            if (tile.Kind == asset_tiles::TileKind::Sub && type && AssetOf(*type) && AssetOf(*type)->IsData() && !tile.ReadOnly && !database.Replacement(source, tile.Name))
+            if (tile.Kind == asset_tiles::TileKind::Sub && type && IsDataAsset(*type) && !tile.ReadOnly && !database.Replacement(source, tile.Name))
                 found.push_back(tile.Id);
         }
 
@@ -548,7 +548,7 @@ namespace crimson::editor
         // Part of its source, so it can be copied to a file of its own, and nothing else is done to it
         const TypeInfo* type = m_context.Session.GetTypes().Listed(item.Type);
         const AssetInfo* source = m_context.Session.GetAssets().Database().GetInfo(item.Source);
-        const bool canExtract = type && AssetOf(*type) && AssetOf(*type)->IsData() && source && !source->ReadOnly;
+        const bool canExtract = type && IsDataAsset(*type) && source && !source->ReadOnly;
 
         if (ui::MenuItem("Extract", {}, canExtract))
         {

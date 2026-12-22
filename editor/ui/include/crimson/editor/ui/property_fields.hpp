@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include <glm/vec3.hpp>
@@ -53,7 +54,8 @@ namespace crimson::editor::ui::props
 
     // A list with its name and how many entries it has in a row of the table, which folds. While it is open the entries,
     // each a row of their own a step in, sit on a tint. BeginList returns whether it is open, and EndList is for when it was.
-    [[nodiscard]] bool BeginList(const char* label, size_t count);
+    // Without a count it is a group, like the fields of a struct.
+    [[nodiscard]] bool BeginList(const char* label, std::optional<size_t> count);
     void EndList();
 
     // A read-only row, for details such as a texture's size. Greyed like what is disabled, and the text can still be

@@ -152,7 +152,7 @@ namespace crimson::editor
             return {};
 
         const AnyValue defaults = AnyValue::New(type);
-        const ImporterFacet* importer = ImporterOf(type);
+        const ImporterInfo* importer = type.Importer.get();
 
         // By a plugin's sections, or below for an importer, which has no sections
         const auto drawnElsewhere = [&](const FieldInfo& field)
@@ -168,7 +168,7 @@ namespace crimson::editor
             for (const SubAssetKind& kind : importer->SubAssets)
             {
                 const FieldInfo& field = *type.FindField(kind.Field);
-                if (DrawSubAssetRows(m_editor, EditorHintsOf(field).Label, field.In(draw.Target), draw.Asset->Id))
+                if (DrawSubAssetRows(m_editor, field.Hints.Label, field.In(draw.Target), draw.Asset->Id))
                     changed.push_back(&field);
             }
         }
@@ -224,7 +224,7 @@ namespace crimson::editor
             {
                 DrawValuesMenu(type);
 
-                if (ComponentHintsOf(type).Addable)
+                if (type.Component->Addable)
                 {
                     ui::Separator();
 
@@ -309,7 +309,7 @@ namespace crimson::editor
         const bool instanceRoot = m_entity.Has<SceneInstanceComponent>();
 
         const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.InlineInFile);
-        const bool canPasteNew = held && ComponentOf(*held) && ComponentHintsOf(*held).Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
+        const bool canPasteNew = held && held->Component->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
 
         const auto paste = [&editor, entity = m_entity, text]
         {

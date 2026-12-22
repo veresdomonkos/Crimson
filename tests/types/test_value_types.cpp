@@ -50,6 +50,23 @@ namespace
         EntityID Owner;
     };
 
+    void Describe(TypeBuilder<Sample>& sample)
+    {
+        sample.Named("test.sample", "Sample")
+            .Field("flag", &Sample::Flag)
+            .Field("count", &Sample::Count).Range(0.0f, 9.0f).Speed(1.0f)
+            .Field("amount", &Sample::Amount)
+            .Field("offset", &Sample::Offset).Uniform()
+            .Field("title", &Sample::Title)
+            .Field("tint", &Sample::Tint)
+            .Field("kind", &Sample::Kind)
+            .Field("image", &Sample::Image)
+            .Field("materials", &Sample::Materials)
+            .Field("textures", &Sample::Textures)
+            .Field("values", &Sample::Values)
+            .Field("owner", &Sample::Owner);
+    }
+
     struct Links
     {
         EntityID Target;
@@ -57,91 +74,59 @@ namespace
         std::map<std::string, EntityID> Named;
     };
 
+    void Describe(TypeBuilder<Links>& links)
+    {
+        links.Field("target", &Links::Target).Field("targets", &Links::Targets).Field("named", &Links::Named);
+    }
+
+    // A struct in a struct
     struct LinksWrapper
     {
         Links Inner;
     };
 
+    void Describe(TypeBuilder<LinksWrapper>& wrapper) { wrapper.Field("inner", &LinksWrapper::Inner); }
+
+    struct Icon
+    {
+        TextureID Image;
+        int32_t Count = 0;
+    };
+
+    void Describe(TypeBuilder<Icon>& icon) { icon.Field("image", &Icon::Image).Field("count", &Icon::Count); }
+
     struct Wrapper
     {
-        Sample Inner;
+        Icon Settings;
         float Loose = 0.0f;
     };
 
-    // Nothing that a field can be of is described by it, so it can be told from the types that are
+    void Describe(TypeBuilder<Wrapper>& wrapper) { wrapper.Field("settings", &Wrapper::Settings).Field("loose", &Wrapper::Loose); }
+
+    // Another type, which none of the fields are of
     struct Stranger {};
-}
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Sample>
+    void Describe(TypeBuilder<Stranger>& stranger) { stranger.Named("test.stranger", "Stranger"); }
+
+    // Without a Describe, so nothing can be done with one through the type system
+    struct Unmarked
     {
-        static constexpr std::string_view kId = "test.sample";
-        static constexpr std::string_view kName = "Sample";
-
-        static void Describe(TypeBuilder<Sample>& type)
-        {
-            type.Field("flag", "Flag", &Sample::Flag)
-                .Field("count", "Count", &Sample::Count, { .Range = std::pair(0.0f, 9.0f), .Speed = 1.0f })
-                .Field("amount", "Amount", &Sample::Amount)
-                .Field("offset", "Offset", &Sample::Offset, { .Uniform = true })
-                .Field("title", "Title", &Sample::Title)
-                .Field("tint", "Tint", &Sample::Tint)
-                .Field("kind", "Kind", &Sample::Kind)
-                .Field("image", "Image", &Sample::Image)
-                .Field("materials", "Materials", &Sample::Materials)
-                .Field("textures", "Textures", &Sample::Textures)
-                .Field("values", "Values", &Sample::Values)
-                .Field("owner", "Owner", &Sample::Owner);
-        }
+        int Value = 0;
     };
 
-    template <>
-    struct TypeDescription<Links>
+    struct Mixed
     {
-        static constexpr std::string_view kId = "test.links";
-        static constexpr std::string_view kName = "Links";
+        Links Marked;
+        Unmarked Plain;
+        LightComponent Light;
+        std::vector<LightComponent> Lights;
+        std::map<std::string, Material> Materials;
+        ObjImporter Importer;
     };
 
-    template <>
-    struct TypeDescription<LinksWrapper>
-    {
-        static constexpr std::string_view kId = "test.links_wrapper";
-        static constexpr std::string_view kName = "Links wrapper";
+    template <auto Member>
+    concept CanBeField = requires(TypeBuilder<Mixed>& mixed) { mixed.Field("key", Member); };
 
-        static void Describe(TypeBuilder<LinksWrapper>& type)
-        {
-            type.Field("target", "Target", [](const LinksWrapper& wrapper) -> const auto& { return wrapper.Inner.Target; })
-                .Field("targets", "Targets", [](const LinksWrapper& wrapper) -> const auto& { return wrapper.Inner.Targets; })
-                .Field("named", "Named", [](const LinksWrapper& wrapper) -> const auto& { return wrapper.Inner.Named; });
-        }
-    };
-
-    template <>
-    struct TypeDescription<Wrapper>
-    {
-        static constexpr std::string_view kId = "test.wrapper";
-        static constexpr std::string_view kName = "Wrapper";
-
-        static void Describe(TypeBuilder<Wrapper>& type)
-        {
-            type.Field("settings.image", "Image", [](const Wrapper& wrapper) -> const auto& { return wrapper.Inner.Image; })
-                .Field("settings.count", "Count", [](const Wrapper& wrapper) -> const auto& { return wrapper.Inner.Count; })
-                .Field("loose", "Loose", &Wrapper::Loose);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Stranger>
-    {
-        static constexpr std::string_view kId = "test.stranger";
-        static constexpr std::string_view kName = "Stranger";
-    };
-}
-
-namespace
-{
     const FieldInfo& Find(const std::vector<FieldInfo>& fields, std::string_view key)
     {
         const auto found = std::ranges::find(fields, key, &FieldInfo::Key);
@@ -175,16 +160,20 @@ namespace
     };
 }
 
-// A field is reached by a reference to a value of a type that says its kind
+// A field is reached by a reference to a value
 static_assert(FieldAccess<int32_t Sample::*, Sample>);
 static_assert(!FieldAccess<decltype([](const Sample& sample) { return sample.Count; }), Sample>);
-static_assert(!FieldAccess<Links LinksWrapper::*, LinksWrapper>);
-static_assert(!FieldValue<LightComponent> && !FieldValue<Material>);
+static_assert(!Serializable<LightComponent> && !Serializable<Material>);
+
+// What isn't described as a value can't be a field: an unmarked type, a component, an asset, an importer, or a list of one
+static_assert(CanBeField<&Mixed::Marked>);
+static_assert(!CanBeField<&Mixed::Plain> && !CanBeField<&Mixed::Light> && !CanBeField<&Mixed::Lights>);
+static_assert(!CanBeField<&Mixed::Materials> && !CanBeField<&Mixed::Importer>);
 
 // And a list or a map of such values
-static_assert(FieldValue<std::vector<int32_t>> && FieldValue<std::map<std::string, bool>>);
-static_assert(!FieldValue<std::vector<Links>> && !FieldValue<std::map<std::string, Links>>);
-static_assert(!FieldValue<std::vector<bool>>);
+static_assert(Serializable<std::vector<int32_t>> && Serializable<std::map<std::string, bool>>);
+static_assert(Serializable<std::vector<Links>> && !Serializable<std::vector<LightComponent>> && !Serializable<std::map<std::string, Material>>);
+static_assert(!Serializable<std::vector<bool>>);
 
 TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[value types]")
 {
@@ -328,14 +317,14 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
     CHECK(WalkValueReferences(TypeOf<Sample>(), file, [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return true; }));
 }
 
-TEST_CASE("The walk goes into the fields of a member struct, and its keys can be nested", "[value types]")
+TEST_CASE("The walk goes into the fields of a member struct, which is an object in the file", "[value types]")
 {
     const TempFolder temp;
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Wrapper wrapper;
-    wrapper.Inner.Count = 3;
+    wrapper.Settings.Count = 3;
     wrapper.Loose = 2.0f;
 
     const nlohmann::ordered_json written = documents::Write(&wrapper, assets.Database());
@@ -344,7 +333,7 @@ TEST_CASE("The walk goes into the fields of a member struct, and its keys can be
 
     Wrapper read;
     REQUIRE(documents::Read(written, &read, assets.Database(), "test"));
-    CHECK(read.Inner.Count == 3);
+    CHECK(read.Settings.Count == 3);
     CHECK(read.Loose == 2.0f);
 
     nlohmann::ordered_json file = { { "settings", { { "image", "x.bmp" } } } };
@@ -536,22 +525,29 @@ TEST_CASE_METHOD(Fixture, "A field only works on the type that owns it, and logs
     CHECK(errors.Count() == 3);
 }
 
-TEST_CASE("Fields reached by a function are the type's that declares them, and reach through it", "[value types]")
+TEST_CASE("A field that is a struct has the struct's own fields, and is compared by them", "[value types]")
 {
     const TypeInfo& type = TypeOf<Wrapper>();
-    REQUIRE(type.Fields.size() == 3);
+    REQUIRE(type.Fields.size() == 2);
 
-    // Every one is a field of the wrapper, whichever struct its member is in
-    for (const FieldInfo& field : type.Fields)
-        CHECK(field.Owner == &type);
+    const FieldInfo& settings = type.Fields[0];
+    CHECK(settings.Owner == &type);
+    CHECK(settings.Type == &TypeOf<Icon>());
 
     Wrapper wrapper;
-    wrapper.Inner.Count = 5;
-    CHECK(type.Fields[1].In(MutAnyPtr(&wrapper)).TryAs<int32_t>() == &wrapper.Inner.Count);
+    wrapper.Settings.Count = 5;
+    CHECK(settings.Type->FindField("count")->In(settings.In(MutAnyPtr(&wrapper))).TryAs<int32_t>() == &wrapper.Settings.Count);
 
-    Wrapper other;
-    CHECK_FALSE(Equal(type.Fields[1].In(ConstAnyPtr(&wrapper)), type.Fields[1].In(ConstAnyPtr(&other))));
-    CHECK(Equal(type.Fields[0].In(ConstAnyPtr(&wrapper)), type.Fields[0].In(ConstAnyPtr(&other))));
+    const Wrapper other;
+    CHECK_FALSE(Equal(settings.In(ConstAnyPtr(&wrapper)), settings.In(ConstAnyPtr(&other))));
+    CHECK(Equal(type.Fields[1].In(ConstAnyPtr(&wrapper)), type.Fields[1].In(ConstAnyPtr(&other))));
+}
+
+TEST_CASE("A field's label is made from its key, unless it is given one", "[value types]")
+{
+    CHECK(TypeOf<LightComponent>().FindField("innerCone")->Hints.Label == "Inner Cone");
+    CHECK(TypeOf<LightComponent>().FindField("range")->Hints.Label == "Range");
+    CHECK(TypeOf<CameraComponent>().FindField("fov")->Hints.Label == "Field of View");
 }
 
 TEST_CASE_METHOD(Fixture, "A map of assets is written as references, with null for none, and visits them", "[value types]")

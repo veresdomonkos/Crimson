@@ -9,6 +9,8 @@
 
 #include "support/script_types.hpp"
 
+using namespace crimson;
+
 namespace
 {
     struct Gem
@@ -16,36 +18,18 @@ namespace
         int Facets = 4;
     };
 
+    void Describe(TypeBuilder<Gem>& gem) { gem.Named("test.gem", "Gem"); }
+
     struct Pearl
     {
         float Luster = 1.0f;
     };
 
+    void Describe(TypeBuilder<Pearl>& pearl) { pearl.Named("test.pearl", "Pearl"); }
+
     // Not described, so it has no TypeInfo and no pointer of this kind can be made of it
     struct Rock {};
-}
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Gem>
-    {
-        static constexpr std::string_view kId = "test.gem";
-        static constexpr std::string_view kName = "Gem";
-    };
-
-    template <>
-    struct TypeDescription<Pearl>
-    {
-        static constexpr std::string_view kId = "test.pearl";
-        static constexpr std::string_view kName = "Pearl";
-    };
-}
-
-using namespace crimson;
-
-namespace
-{
     template <typename T>
     concept HasTypeInfo = requires { TypeOf<T>(); };
 

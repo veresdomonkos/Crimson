@@ -1,46 +1,23 @@
 #pragma once
-#include <concepts>
-#include <string_view>
 #include <type_traits>
-
-// The headers of the type system are a chain: any_ptr, any_value, type_info, value_types, type_builder. Each includes the
-// one before it at the top and the one after it at the bottom, so that including any of them gives all, which is what
-// TypeOf needs: it is defined with the type's TypeInfo, and a pointer made from a typed one calls it.
 
 namespace crimson
 {
     struct TypeInfo;
     class AnyValue;
 
-    // Describes a type for the type system, written next to the type as a specialization:
+    // A type that says what it is with a Describe function next to it, which takes the builder of what it is. That is all
+    // that marks one, so a type has just one of these:
     //
-    //   template <> struct TypeDescription<Note>
-    //   {
-    //       static constexpr std::string_view kId = "note";   // in files, never to change once something was saved with it
-    //       static constexpr std::string_view kName = "Note"; // in the editor
+    //   void Describe(TypeBuilder<WeaponStats>& stats);         // a value that a field can be (types/type_builder.hpp)
+    //   void Describe(ComponentBuilder<LightComponent>& light); // a component (scene/component_builder.hpp)
+    //   void Describe(AssetBuilder<Material>& material);        // an asset (assets/asset_builder.hpp)
+    //   void Describe(ImporterBuilder<ObjImporter>& importer);  // an importer (assets/asset_builder.hpp)
     //
-    //       // Optional: its icon, color and fields, and what else it is (through the builder's Facet)
-    //       static void Describe(TypeBuilder<Note>& type);
-    //   };
-    //
-    // A type that can be a field's value says which kind it is besides, and what of it only its kind has is given to the
-    // builder's With. The value types of value_types.hpp are described this way, and a struct is one with a line more:
-    //
-    //       static constexpr ValueKind kKind = ValueKind::Struct;
-    //
-    // A type with no specialization isn't described, and has no TypeInfo.
+    // Declare it right after the type, in a header that includes the builder, for every file to see it. The Fill next to
+    // each builder is what runs it.
     template <typename T>
-    struct TypeDescription;
-
-    template <typename T>
-    class TypeBuilder;
-
-    template <typename T>
-    concept Described = requires
-    {
-        { TypeDescription<T>::kId } -> std::convertible_to<std::string_view>;
-        { TypeDescription<T>::kName } -> std::convertible_to<std::string_view>;
-    };
+    concept Described = std::is_object_v<T> && requires(TypeInfo& info) { Fill(info, std::type_identity<T>{}); };
 
     // The one TypeInfo of a described type: the same for the whole program, from before anything registers it, and never
     // freed. Defined in type_info.hpp.
@@ -145,5 +122,3 @@ namespace crimson
         void* m_object = nullptr;
     };
 }
-
-#include "crimson/types/any_value.hpp"

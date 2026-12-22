@@ -25,7 +25,7 @@ namespace crimson::editor
         {
             for (const FieldInfo& field : type.Fields)
             {
-                if (ComponentHintsOf(field).SpawnsFrom && Takes(field, asset))
+                if (field.Hints.SpawnsFrom && Takes(field, asset))
                     return &field;
             }
         }
@@ -37,7 +37,7 @@ namespace crimson::editor
     {
         for (const FieldInfo& field : component.Fields)
         {
-            if (ComponentHintsOf(field).DropTarget && Takes(field, asset))
+            if (field.Hints.DropTarget && Takes(field, asset))
                 return &field;
         }
 
@@ -60,8 +60,8 @@ namespace crimson::editor
 
     void FinishAssign(const TypePlugins& plugins, const FieldInfo& field, MutAnyPtr component, AssetManager& assets)
     {
-        const ComponentFacet* facet = ComponentOf(*field.Owner);
-        if (!facet || component.Type() != field.Owner)
+        const ComponentInfo* info = field.Owner->Component.get();
+        if (!info || component.Type() != field.Owner)
             return;
 
         // The plugin looks at what the field refers to, and sets fields that refer to more
@@ -72,8 +72,8 @@ namespace crimson::editor
 
         LoadReferences(assets, component);
 
-        if (facet->Constrain)
-            facet->Constrain(component);
+        if (info->Constrain)
+            info->Constrain(component);
     }
 
     bool AssignAsset(const TypePlugins& plugins, const FieldInfo& field, Entity entity, AssetID asset, AssetManager& assets)
@@ -82,7 +82,7 @@ namespace crimson::editor
         const AssetInfo* info = assets.Database().GetInfo(asset);
 
         // Told before anything is changed, as a refused drop on an empty list would leave an element behind
-        if (!ComponentOf(type) || !entity.Has(type) || !info || !Takes(field, *info->Type))
+        if (!type.Component || !entity.Has(type) || !info || !Takes(field, *info->Type))
             return false;
 
         assets.Load(asset);

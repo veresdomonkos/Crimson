@@ -1,6 +1,7 @@
 #include "crimson/types/any_value.hpp"
 
 #include "crimson/core/log.hpp"
+#include "crimson/types/type_info.hpp"
 
 namespace crimson
 {

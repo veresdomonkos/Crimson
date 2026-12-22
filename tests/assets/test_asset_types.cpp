@@ -40,6 +40,8 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
+    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Field("text", &Note::Text); }
+
     // One that is imported from a file, with its importer's settings
     struct Memo
     {
@@ -47,6 +49,8 @@ namespace
 
         bool operator==(const Memo&) const = default;
     };
+
+    void Describe(AssetBuilder<Memo>& memo) { memo.Named("test.memo", "Memo"); }
 
     struct MemoImporter
     {
@@ -68,6 +72,11 @@ namespace
         bool operator==(const MemoImporter&) const = default;
     };
 
+    void Describe(ImporterBuilder<MemoImporter>& memoImporter)
+    {
+        memoImporter.Named("test.memoImporter", "Memo Importer").Files({ ".txtnote" }).Produces<Memo>().Field("upper", &MemoImporter::Upper);
+    }
+
     // Claims the same files as the one above
     struct CopyImporter
     {
@@ -79,6 +88,11 @@ namespace
 
         bool operator==(const CopyImporter&) const = default;
     };
+
+    void Describe(ImporterBuilder<CopyImporter>& copyImporter)
+    {
+        copyImporter.Named("test.copyImporter", "Copy Importer").Files({ ".txtnote" }).Produces<Memo>();
+    }
 
     // Makes something it didn't say it makes
     struct ChattyImporter
@@ -92,6 +106,11 @@ namespace
 
         bool operator==(const ChattyImporter&) const = default;
     };
+
+    void Describe(ImporterBuilder<ChattyImporter>& chattyImporter)
+    {
+        chattyImporter.Named("test.chattyImporter", "Chatty Importer").Files({ ".chat" }).Produces<Memo>();
+    }
 
     // Replaces some of the notes it makes with others, by name, which its settings say
     struct SplitImporter
@@ -113,84 +132,14 @@ namespace
         bool operator==(const SplitImporter&) const = default;
     };
 
-}
-
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Note>
+    void Describe(ImporterBuilder<SplitImporter>& splitImporter)
     {
-        static constexpr std::string_view kId = "test.note";
-        static constexpr std::string_view kName = "Note";
+        splitImporter.Named("test.splitImporter", "Split Importer").Files({ ".split" })
+            .Produces<Memo>()
+            .SubAssets("extras", &SplitImporter::Extras)
+            .Field("mode", &SplitImporter::Mode);
+    }
 
-        static void Describe(TypeBuilder<Note>& type)
-        {
-            type.Facet<AssetBuilder<Note>>(std::vector<std::string>{ ".note" }).Field("text", "Text", &Note::Text);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Memo>
-    {
-        static constexpr std::string_view kId = "test.memo";
-        static constexpr std::string_view kName = "Memo";
-
-        static void Describe(TypeBuilder<Memo>& type)
-        {
-            type.Facet<AssetBuilder<Memo>>();
-        }
-    };
-
-    template <>
-    struct TypeDescription<MemoImporter>
-    {
-        static constexpr std::string_view kId = "test.memoImporter";
-        static constexpr std::string_view kName = "Memo Importer";
-
-        static void Describe(TypeBuilder<MemoImporter>& type)
-        {
-            type.Facet<ImporterBuilder<MemoImporter>>(std::vector<std::string>{ ".txtnote" }).Produces<Memo>().Field("upper", "Upper", &MemoImporter::Upper);
-        }
-    };
-
-    template <>
-    struct TypeDescription<CopyImporter>
-    {
-        static constexpr std::string_view kId = "test.copyImporter";
-        static constexpr std::string_view kName = "Copy Importer";
-
-        static void Describe(TypeBuilder<CopyImporter>& type)
-        {
-            type.Facet<ImporterBuilder<CopyImporter>>(std::vector<std::string>{ ".txtnote" }).Produces<Memo>();
-        }
-    };
-
-    template <>
-    struct TypeDescription<ChattyImporter>
-    {
-        static constexpr std::string_view kId = "test.chattyImporter";
-        static constexpr std::string_view kName = "Chatty Importer";
-
-        static void Describe(TypeBuilder<ChattyImporter>& type)
-        {
-            type.Facet<ImporterBuilder<ChattyImporter>>(std::vector<std::string>{ ".chat" }).Produces<Memo>();
-        }
-    };
-
-    template <>
-    struct TypeDescription<SplitImporter>
-    {
-        static constexpr std::string_view kId = "test.splitImporter";
-        static constexpr std::string_view kName = "Split Importer";
-
-        static void Describe(TypeBuilder<SplitImporter>& type)
-        {
-            type.Facet<ImporterBuilder<SplitImporter>>(std::vector<std::string>{ ".split" })
-                .Produces<Memo>()
-                .SubAssets<Note>("extras", "Extras", &SplitImporter::Extras)
-                .Field("mode", "Mode", &SplitImporter::Mode);
-        }
-    };
 }
 
 namespace
@@ -504,7 +453,7 @@ TEST_CASE("An importer's sub-asset kind knows its settings field", "[asset types
     types.Register<Memo>();
     types.Register<SplitImporter>();
 
-    const ImporterFacet& importer = *ImporterOf(TypeOf<SplitImporter>());
+    const ImporterInfo& importer = *TypeOf<SplitImporter>().Importer;
 
     const SubAssetKind* kind = importer.SubAssetOf(TypeOf<Note>());
     REQUIRE(kind);

@@ -19,6 +19,8 @@
 #include "support/log_counter.hpp"
 #include "support/script_types.hpp"
 
+using namespace crimson;
+
 namespace
 {
     // A kind of asset of the test's own, and what refers to it, which can be registered before it
@@ -29,6 +31,8 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
+    void Describe(AssetBuilder<Note>& note) { note.Named("Note", "Note").File(".note").Field("text", &Note::Text); }
+
     struct Pinboard
     {
         crimson::TypedAssetID<Note> Pinned;
@@ -36,11 +40,15 @@ namespace
         bool operator==(const Pinboard&) const = default;
     };
 
+    void Describe(ComponentBuilder<Pinboard>& pinboard) { pinboard.Named("pinboard", "Pinboard").Field("pinned", &Pinboard::Pinned); }
+
     // Can't be copied, so what it registers can't be edited as a whole
     struct Opaque
     {
         std::unique_ptr<int> Count;
     };
+
+    void Describe(AssetBuilder<Opaque>& opaque) { opaque.Named("opaque", "Opaque"); }
 
     // No operator==, so it is compared by its fields. Cache isn't one of them.
     struct Rating
@@ -49,6 +57,11 @@ namespace
         std::string Label;
         int Cache = 0;
     };
+
+    void Describe(ComponentBuilder<Rating>& rating)
+    {
+        rating.Named("rating", "Rating").Field("stars", &Rating::Stars).Field("label", &Rating::Label);
+    }
 
     // An operator== that ignores a field the type has, which doesn't count: the fields do
     struct Lenient
@@ -59,86 +72,20 @@ namespace
         bool operator==(const Lenient& other) const { return Seen == other.Seen; }
     };
 
+    void Describe(ComponentBuilder<Lenient>& lenient)
+    {
+        lenient.Named("lenient", "Lenient").Field("seen", &Lenient::Seen).Field("ignored", &Lenient::Ignored);
+    }
+
     // Types that take an id another one has
     struct Imposter {};
+
+    void Describe(TypeBuilder<Imposter>& imposter) { imposter.Named("Note", "Imposter"); }
     struct Child {};
+
+    void Describe(TypeBuilder<Child>& child) { child.Named("children", "Child"); }
 }
 
-namespace crimson
-{
-    template <>
-    struct TypeDescription<Note>
-    {
-        static constexpr std::string_view kId = "Note";
-        static constexpr std::string_view kName = "Note";
-
-        static void Describe(TypeBuilder<Note>& type)
-        {
-            type.Facet<AssetBuilder<Note>>(std::vector<std::string>{ ".note" }).Field("text", "Text", &Note::Text);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Pinboard>
-    {
-        static constexpr std::string_view kId = "pinboard";
-        static constexpr std::string_view kName = "Pinboard";
-
-        static void Describe(TypeBuilder<Pinboard>& type)
-        {
-            type.Facet<ComponentBuilder<Pinboard>>().Field("pinned", "Pinned", &Pinboard::Pinned);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Opaque>
-    {
-        static constexpr std::string_view kId = "opaque";
-        static constexpr std::string_view kName = "Opaque";
-
-        static void Describe(TypeBuilder<Opaque>& type) { type.Facet<AssetBuilder<Opaque>>(); }
-    };
-
-    template <>
-    struct TypeDescription<Rating>
-    {
-        static constexpr std::string_view kId = "rating";
-        static constexpr std::string_view kName = "Rating";
-
-        static void Describe(TypeBuilder<Rating>& type)
-        {
-            type.Facet<ComponentBuilder<Rating>>().Field("stars", "Stars", &Rating::Stars).Field("label", "Label", &Rating::Label);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Lenient>
-    {
-        static constexpr std::string_view kId = "lenient";
-        static constexpr std::string_view kName = "Lenient";
-
-        static void Describe(TypeBuilder<Lenient>& type)
-        {
-            type.Facet<ComponentBuilder<Lenient>>().Field("seen", "Seen", &Lenient::Seen).Field("ignored", "Ignored", &Lenient::Ignored);
-        }
-    };
-
-    template <>
-    struct TypeDescription<Imposter>
-    {
-        static constexpr std::string_view kId = "Note";
-        static constexpr std::string_view kName = "Imposter";
-    };
-
-    template <>
-    struct TypeDescription<Child>
-    {
-        static constexpr std::string_view kId = "children";
-        static constexpr std::string_view kName = "Child";
-    };
-}
-
-using namespace crimson;
 using crimson::tests::LogCounter;
 
 TEST_CASE("Types are listed in the order they were registered, by what they are", "[types]")

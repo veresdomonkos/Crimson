@@ -4,19 +4,16 @@
 #include <optional>
 #include <string>
 
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/mesh.hpp"
 #include "crimson/assets/texture.hpp"
-#include "crimson/types/any_ptr.hpp"
 #include "crimson/scene/scene.hpp"
 #include "crimson/scene/scene_entities.hpp"
 
 namespace crimson
 {
     class AssetManager;
-    class ImportOutputs;
-    class ImportSource;
-    class TypeRegistry;
 
     namespace scene_files
     {
@@ -35,6 +32,8 @@ namespace crimson
         SceneEntities Entities;
     };
 
+    void Describe(AssetBuilder<SceneAsset>& scene);
+
     // Reads a .gltf or .glb into a scene of its node tree, with an entity for each node and a mesh renderer on the ones that
     // have a mesh, which can't be edited as it is made again from the file. Its meshes, materials and the textures it holds
     // are sub-assets, which a scene instance of it uses like any other.
@@ -51,23 +50,7 @@ namespace crimson
         bool operator==(const GltfImporter&) const = default;
     };
 
-    template <>
-    struct TypeDescription<GltfImporter>
-    {
-        static constexpr std::string_view kId = "GltfImporter";
-        static constexpr std::string_view kName = "glTF Importer";
-
-        static void Describe(TypeBuilder<GltfImporter>& type);
-    };
-
-    template <>
-    struct TypeDescription<SceneAsset>
-    {
-        static constexpr std::string_view kId = "Scene";
-        static constexpr std::string_view kName = "Scene";
-
-        static void Describe(TypeBuilder<SceneAsset>& type);
-    };
+    void Describe(ImporterBuilder<GltfImporter>& importer);
 
     namespace scene_files
     {

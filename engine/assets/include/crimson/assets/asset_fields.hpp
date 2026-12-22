@@ -19,26 +19,19 @@ namespace crimson
 
     // A value that holds an asset, like a MaterialID
     template <typename A>
-    struct TypeDescription<TypedAssetID<A>>
+    void Describe(TypeBuilder<TypedAssetID<A>>& type)
     {
-        static constexpr std::string_view kId = "asset_ref";
-        static constexpr std::string_view kName = "Asset reference";
-        static constexpr ValueKind kKind = ValueKind::Asset;
+        type.Named("asset_ref", "Asset reference").Is(AssetIdAccess{
+            .Refers = &TypeOf<A>(),
+            .Get = [](ConstAnyPtr value) { return AssetID(value.As<TypedAssetID<A>>()); },
+            .Set = [](MutAnyPtr value, AssetID asset, const AssetDatabase& assets)
+            {
+                const std::optional<TypedAssetID<A>> typed = asset ? assets.TryAs<A>(asset) : TypedAssetID<A>{};
+                if (!typed)
+                    return false;
 
-        static void Describe(TypeBuilder<TypedAssetID<A>>& type)
-        {
-            type.With(AssetIdAccess{
-                .Refers = &TypeOf<A>(),
-                .Get = [](ConstAnyPtr value) { return AssetID(value.As<TypedAssetID<A>>()); },
-                .Set = [](MutAnyPtr value, AssetID asset, const AssetDatabase& assets)
-                {
-                    const std::optional<TypedAssetID<A>> typed = asset ? assets.TryAs<A>(asset) : TypedAssetID<A>{};
-                    if (!typed)
-                        return false;
-
-                    value.As<TypedAssetID<A>>() = *typed;
-                    return true;
-                } });
-        }
-    };
+                value.As<TypedAssetID<A>>() = *typed;
+                return true;
+            } });
+    }
 }

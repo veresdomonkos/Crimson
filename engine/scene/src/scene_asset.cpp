@@ -28,16 +28,17 @@ namespace crimson
         return true;
     }
 
-    void TypeDescription<SceneAsset>::Describe(TypeBuilder<SceneAsset>& type)
+    void Describe(AssetBuilder<SceneAsset>& scene)
     {
-        type.Facet<AssetBuilder<SceneAsset>>(std::vector<std::string>{ ".scene" })
+        scene.Named("Scene", "Scene")
+            .File(".scene")
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
-            .Field("version", "Version", &SceneAsset::Version)
-            .Field("environment.ambient", "Ambient", [](const SceneAsset& scene) -> const auto& { return scene.Settings.Ambient; })
-            .Field("environment.exposure", "Exposure", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Exposure; })
-            .Field("environment.toneMapper", "Tone Mapper", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Mapper; })
-            .Field("mainCamera", "Main Camera", [](const SceneAsset& scene) -> const auto& { return scene.Settings.MainCamera; })
+            .Field("version", &SceneAsset::Version)
+            .Field("environment.ambient", [](const SceneAsset& scene) -> const auto& { return scene.Settings.Ambient; })
+            .Field("environment.exposure", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Exposure; })
+            .Field("environment.toneMapper", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Mapper; })
+            .Field("mainCamera", [](const SceneAsset& scene) -> const auto& { return scene.Settings.MainCamera; })
             .Body({
                 .Key = "entities",
                 .Read = [](const Json& body, MutAnyPtr asset, const ReadPlace& at) { scene_entities::Read(body, asset.As<SceneAsset>().Entities, at); },

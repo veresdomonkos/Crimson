@@ -2,6 +2,7 @@
 
 #include <array>
 #include <format>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -29,7 +30,7 @@ namespace crimson::editor
 
     const char* TypeIcon(const TypeInfo& type, ConstAnyPtr target)
     {
-        const auto& icon = EditorHintsOf(type).Icon;
+        const auto& icon = type.Hints.Icon;
         return ui::icons::Named(icon ? icon(target) : std::string_view());
     }
 
@@ -254,6 +255,19 @@ namespace crimson::editor
         return changed;
     }
 
+    static bool DrawStruct(EditorContext& context, MutAnyPtr value, const DrawRow& row)
+    {
+        if (!ui::props::BeginList(row.Label.c_str(), std::nullopt))
+            return false;
+
+        // Its fields don't share an id with those of the same name around it
+        const ui::IdScope scope(row.Label);
+        const bool changed = !DrawFields(context, value, row.Reset).empty();
+
+        ui::props::EndList();
+        return changed;
+    }
+
     bool DrawValue(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
         switch (value.Type()->Kind)
@@ -270,7 +284,7 @@ namespace crimson::editor
             case ValueKind::Entity: return DrawEntity(context, value.As<EntityID>(), row);
             case ValueKind::List:   return DrawList(context, value, row);
             case ValueKind::Map:    return DrawMap(context, value, row);
-            case ValueKind::Struct: return false; // no field that is shown is one
+            case ValueKind::Struct: return DrawStruct(context, value, row);
         }
 
         return false;
@@ -278,7 +292,7 @@ namespace crimson::editor
 
     bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr owner, ConstAnyPtr defaults, bool unlabeled)
     {
-        const FieldHints& hints = EditorHintsOf(field);
+        const FieldHints& hints = field.Hints;
         if (hints.VisibleIf && !hints.VisibleIf(owner))
             return false;
 

@@ -1,6 +1,6 @@
 #include "crimson/scene/entity_fields.hpp"
 
-#include "crimson/types/type_info.hpp"
+#include "crimson/types/value_types.hpp"
 
 namespace crimson
 {

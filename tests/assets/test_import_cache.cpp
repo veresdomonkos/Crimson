@@ -308,7 +308,7 @@ namespace
     // The asset is at assetPath, the previous stamp is the one of the import before, and extra are dependencies it
     // reads besides.
     Imported Import(ImportCache& cache, const AssetDatabase& database, const fs::path& file, std::string_view assetPath,
-                    const ImportStamp* previous = nullptr, const ImporterFacet* importer = nullptr,
+                    const ImportStamp* previous = nullptr, const ImporterInfo* importer = nullptr,
                     const AnyValue& settings = {}, std::span<const ImportDependency> extra = {})
     {
         AssetInfo info;
@@ -481,7 +481,7 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     RegisterNativeTypes(types);
     const AssetDatabase database(types, temp.Path());
 
-    ImporterFacet importer = *ImporterOf(TypeOf<ObjImporter>());
+    ImporterInfo importer = *TypeOf<ObjImporter>().Importer;
     importer.Tools = +[]() -> std::string_view { return "1"; };
 
     ObjImporter settings;
@@ -489,13 +489,13 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     settings.Materials["plain"] = {};
 
     // Whether what an import made with the settings is found by one made with the changed ones
-    const auto found = [&](const ObjImporter& changed, const ImporterFacet* facet, const ImporterFacet* stored)
+    const auto found = [&](const ObjImporter& changed, const ImporterInfo* now, const ImporterInfo* stored)
     {
         const auto typed = [](const ObjImporter& value) { return AnyValue::CopyOf(ConstAnyPtr(&value)); };
 
         ImportCache cache;
         Import(cache, database, file, "s.fake", nullptr, stored, typed(settings));
-        return Import(cache, database, file, "s.fake", nullptr, facet, typed(changed)).Hit;
+        return Import(cache, database, file, "s.fake", nullptr, now, typed(changed)).Hit;
     };
 
     ObjImporter otherRows = settings;
@@ -515,11 +515,11 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     // What the import does read does
     CHECK_FALSE(found(flipped, &importer, &importer));
 
-    ImporterFacet newer = importer;
+    ImporterInfo newer = importer;
     newer.Version = 2;
     CHECK_FALSE(found(settings, &newer, &importer));
 
-    ImporterFacet retooled = importer;
+    ImporterInfo retooled = importer;
     retooled.Tools = +[]() -> std::string_view { return "2"; };
     CHECK_FALSE(found(settings, &retooled, &importer));
 

@@ -4,17 +4,13 @@
 #include <string>
 #include <vector>
 
+#include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/material.hpp"
-#include "crimson/assets/asset_fields.hpp"
 #include "crimson/renderer/mesh.hpp"
-#include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
-    class ImportOutputs;
-    class ImportSource;
-
     // A model's geometry, as it is read from its file, whole and not yet on the GPU
     struct Mesh
     {
@@ -24,6 +20,8 @@ namespace crimson
         std::vector<std::string> MaterialSlots; // one name per material slot, which SubMesh::MaterialSlot and a renderer's MaterialAssets index
         MeshBounds Bounds;
     };
+
+    void Describe(AssetBuilder<Mesh>& mesh);
 
     using MeshID = TypedAssetID<Mesh>;
 
@@ -42,21 +40,5 @@ namespace crimson
         bool operator==(const ObjImporter&) const = default;
     };
 
-    template <>
-    struct TypeDescription<Mesh>
-    {
-        static constexpr std::string_view kId = "Mesh";
-        static constexpr std::string_view kName = "Mesh";
-
-        static void Describe(TypeBuilder<Mesh>& type);
-    };
-
-    template <>
-    struct TypeDescription<ObjImporter>
-    {
-        static constexpr std::string_view kId = "ObjImporter";
-        static constexpr std::string_view kName = "OBJ Importer";
-
-        static void Describe(TypeBuilder<ObjImporter>& type);
-    };
+    void Describe(ImporterBuilder<ObjImporter>& importer);
 }
