@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
@@ -490,6 +491,30 @@ TEST_CASE_METHOD(Fixture, "Applying a texture's import settings is a step that u
 
     REQUIRE(History.Redo());
     CHECK(*Assets.FindSettings<TextureImporter>(Image) == changed);
+}
+
+TEST_CASE_METHOD(Fixture, "A step for import settings is skipped when another importer reads the source now", "[asset edits]")
+{
+    const AssetID id = Image;
+    REQUIRE(Assets.PatchSettings<TextureImporter>(Image, [](TextureImporter& settings) { settings.Srgb = !settings.Srgb; }));
+    REQUIRE(History.Commit());
+
+    // The meta gets the name of a model while neither file is there, and the model comes after the project has seen that
+    std::filesystem::remove(Picture);
+    std::filesystem::rename(Temp.Path() / "picture.bmp.meta", Temp.Path() / "picture.obj.meta");
+    Assets.Refresh();
+    REQUIRE_FALSE(Assets.Database().GetInfo(id));
+
+    Temp.Write("picture.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    Assets.Refresh();
+    REQUIRE(Assets.FindSettings<ObjImporter>(id));
+
+    const ObjImporter settings = *Assets.FindSettings<ObjImporter>(id);
+
+    CHECK(History.Undo());
+    CHECK(*Assets.FindSettings<ObjImporter>(id) == settings);
+    CHECK(History.Redo());
+    CHECK(*Assets.FindSettings<ObjImporter>(id) == settings);
 }
 
 TEST_CASE_METHOD(Fixture, "A patch that leaves the value as it was is no step", "[asset edits]")

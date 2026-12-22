@@ -35,8 +35,9 @@ namespace crimson::editor
 
     void AssetEdits::AssetChange::Restore(const AnyValue& state)
     {
+        // A source whose meta was given to another file can have another importer now, which these settings are not for
         const ConstAnyPtr current = m_edits.Current(m_id, m_part);
-        if (!current)
+        if (!current || current.Type() != state.Type())
             return;
 
         const bool was = std::exchange(m_edits.m_applying, true);
