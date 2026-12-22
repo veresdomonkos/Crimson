@@ -53,7 +53,8 @@ namespace crimson
     void Describe(ComponentBuilder<TransformComponent>& transform)
     {
         transform.Named("transform", "Transform")
-            .PartOfNode()
+            .InlineInFile()
+            .NotAddable()
             .Icon("move-3d")
             .Field("position", &TransformComponent::Position).Speed(0.05f)
             .Field("rotation", &TransformComponent::RotationDegrees).Speed(0.5f)

@@ -64,7 +64,7 @@ namespace
         TextureID Image;
     };
 
-    void Describe(ComponentBuilder<NodeLook>& nodeLook) { nodeLook.Named("look", "Look").PartOfNode().Field("image", &NodeLook::Image); }
+    void Describe(ComponentBuilder<NodeLook>& nodeLook) { nodeLook.Named("look", "Look").InlineInFile().NotAddable().Field("image", &NodeLook::Image); }
 
     struct Fixture
     {

@@ -607,7 +607,7 @@ namespace crimson
                 if (importer.Importer->Main == &type && importer.Importer->NewFile)
                 {
                     creatable = true;
-                    text = importer.Importer->NewFile();
+                    text = importer.Importer->NewFile;
                     break;
                 }
             }

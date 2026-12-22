@@ -176,9 +176,6 @@ namespace crimson
             return this->ForEditor(*m_component, [](auto& component) { component.Addable = false; });
         }
 
-        // Both of the above: a component every entity has, whose fields are the node's own
-        ComponentBuilder& PartOfNode() { return InlineInFile().NotAddable(); }
-
         // Where the Inspector draws it in its header row. This only changes where the editor draws it, like Icon.
         ComponentBuilder& InHeader(HeaderSlot slot)
         {

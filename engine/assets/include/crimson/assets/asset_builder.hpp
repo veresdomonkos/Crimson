@@ -104,7 +104,7 @@ namespace crimson
         std::function<bool(ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs)> Import;
 
         // The text of a new source file, for an importer whose files can be created
-        std::function<std::optional<std::string>()> NewFile;
+        std::optional<std::string> NewFile;
 
         // The settings written as their fields, without the rows of sub-assets. What an importer caches doesn't depend on them,
         // as they only say what the model hands out, so a cache of it can be found without them.
@@ -274,7 +274,7 @@ namespace crimson
         // Makes new source files, which start as the text
         ImporterBuilder& Creatable(std::string_view source)
         {
-            m_importer->NewFile = [text = std::string(source)]() -> std::optional<std::string> { return text; };
+            m_importer->NewFile = std::string(source);
             return *this;
         }
     private:
