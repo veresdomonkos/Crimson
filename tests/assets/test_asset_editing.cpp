@@ -407,6 +407,37 @@ TEST_CASE_METHOD(Fixture, "A file moved outside the editor updates the materials
     CHECK(read->Textures.at("ColorMap") == texture);
 }
 
+TEST_CASE_METHOD(Fixture, "A file moved with its meta to an extension of another importer is what that one makes", "[asset editing]")
+{
+    const fs::path image = Temp.Write("old.bmp", MakeImage());
+    Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
+    ProjectRuntime runtime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = runtime.Assets();
+    LoadAll(assets);
+
+    const TextureID texture = assets.Database().Find<Texture>("old.bmp");
+    const std::string material = ReadFile(Temp.Path() / "mine.mat");
+    REQUIRE(assets.Find(texture));
+
+    fs::remove(image);
+    fs::rename(meta::PathFor(image), meta::PathFor(Temp.Path() / "new.obj"));
+    Temp.Write("new.obj", kTriangleObj);
+
+    // One refresh finds both, that the picture is gone and that there is a mesh with its id
+    CHECK(assets.Refresh() == std::vector<AssetID>{ texture });
+
+    const MeshID mesh = assets.Database().Find<Mesh>("new.obj");
+    REQUIRE(mesh);
+    CHECK(AssetID(mesh) == AssetID(texture));
+    CHECK(assets.FindSettings<ObjImporter>(mesh));
+    CHECK(assets.Load(mesh));
+    CHECK(assets.Find(mesh));
+
+    // The picture is gone, and what used it isn't pointed at the mesh
+    CHECK_FALSE(assets.Find(texture));
+    CHECK(ReadFile(Temp.Path() / "mine.mat") == material);
+}
+
 TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alone", "[asset editing]")
 {
     Temp.Write("old.bmp", MakeImage());

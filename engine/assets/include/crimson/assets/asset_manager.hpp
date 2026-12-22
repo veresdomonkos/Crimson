@@ -255,8 +255,9 @@ namespace crimson
         std::vector<AssetID> SyncTypes();
 
         // Looks at the folder again: new files appear, files moved along with their meta keep their id, and the assets whose
-        // files are gone are removed. Returns the ids of those. The sources that are new or changed are imported for what
-        // they make, as when the project opens, and what appears is loaded when it is used.
+        // files are gone are removed. Returns the ids of those, which a file of another type can have by then. The sources that
+        // are new or changed are imported for what they make, as when the project opens, and what appears is loaded when it is
+        // used.
         std::vector<AssetID> Refresh();
 
         // Imports again the assets that are imported and a file they read changed since, appeared or vanished: their own, or

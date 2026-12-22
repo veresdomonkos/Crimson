@@ -217,6 +217,7 @@ namespace crimson
 
         std::unordered_set<AssetID> seen;
         ScanFolder(seen, scan.Added);
+        scan.Again = std::exchange(m_scanAgain, false);
         ReadSettings();
 
         for (const auto& [id, record] : m_assets)
@@ -319,6 +320,14 @@ namespace crimson
                 // Moved along with its meta, so nothing using it notices
                 if (!originalStillThere && !other->second.Info.ReadOnly)
                 {
+                    // With an extension that is read as something else it is another asset, which can only have the id once
+                    // what it was is removed
+                    if (other->second.Info.Type != fileType->Type || other->second.Info.Importer != fileType->Importer)
+                    {
+                        m_scanAgain = true;
+                        return {};
+                    }
+
                     m_idsByPath.erase(other->second.Info.Path);
                     other->second.Info.Path = path;
                     RebuildOutputs(other->second.Info, other->second.Info.Outputs);

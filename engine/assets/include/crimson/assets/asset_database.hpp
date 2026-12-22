@@ -32,6 +32,7 @@ namespace crimson
         std::vector<AssetID> Gone; // their files are gone, but they are still known until they are removed
         std::unordered_map<std::string, AssetID> Moved; // the old path of each asset whose file moved, to its id
         std::vector<AssetID> Added; // assets this scan gave a new id, as their file or its meta is new
+        bool Again = false; // a file has the id of one that is gone and is something else, so it is found once that is removed
     };
 
     class TypeRegistry;
@@ -74,8 +75,9 @@ namespace crimson
         // The files AddEngineResources was given, for what reads an engine file besides the records
         [[nodiscard]] std::span<const EmbeddedFile> EngineResources() const { return m_engineResources; }
 
-        // Looks at the folder: new files become assets, and files moved along with their meta keep their id. It removes
-        // nothing, as what uses an asset whose file is gone has to be read first. Remove forgets those.
+        // Looks at the folder: new files become assets, and files moved along with their meta keep their id, also when their
+        // new extension makes them another type, which takes one more scan (AssetScan::Again). It removes nothing, as what uses
+        // an asset whose file is gone has to be read first. Remove forgets those.
         AssetScan Scan();
 
         // Forgets the assets, which stay known as missing references, to work again if their files are back
@@ -237,6 +239,8 @@ namespace crimson
 
         // The settings of the assets the scan found, as written in their metas, until ReadSettings
         std::vector<std::pair<AssetID, nlohmann::json>> m_unreadSettings;
+
+        bool m_scanAgain = false; // what AssetScan::Again says, while the scan goes on
 
         uint64_t m_version = 0;
     };

@@ -516,6 +516,9 @@ namespace crimson
 
         RemoveAssets(scan.Gone);
 
+        if (scan.Again)
+            scan.Moved.merge(m_database.Scan().Moved);
+
         for (const auto& [oldPath, id] : scan.Moved)
             RetargetRecord(id);
 
