@@ -23,20 +23,14 @@ namespace crimson::editor
         DrawMainCamera(settings);
         DrawPostProcessing(settings.Environment);
 
-        // A frame that changes nothing writes nothing
-        if (settings != m_context.Session.GetSettings())
-        {
-            m_context.Session.GetScene().PatchSettings([&](SceneSettings& scene) { scene = settings; });
-            m_context.Session.GetHistory().Label("Edit Scene Settings");
-            m_context.Session.MarkEdited();
-        }
+        m_context.Session.GetSceneEditor().SetSettings(settings);
     }
 
     void SceneSettingsPanel::DrawMainCamera(SceneSettings& settings)
     {
-        Scene& scene = m_context.Session.GetScene();
+        const Scene& scene = m_context.Session.GetScene();
 
-        const Entity first = FindMainCamera(scene, {});
+        const ConstEntity first = FindMainCamera(scene, {});
 
         const EntityFieldText text{
             .None = "Automatic",
@@ -44,7 +38,7 @@ namespace crimson::editor
             .Missing = "Missing camera" };
 
         // The cameras can be the main one
-        const auto isCamera = [](Entity entity) { return entity.Has<CameraComponent>(); };
+        const auto isCamera = [](ConstEntity entity) { return entity.Has<CameraComponent>(); };
 
         EntityID camera = settings.MainCamera;
 

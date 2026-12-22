@@ -1,8 +1,6 @@
 #pragma once
-#include <array>
 #include <filesystem>
 #include <functional>
-#include <span>
 #include <utility>
 #include <vector>
 
@@ -26,14 +24,11 @@ namespace crimson::editor
         // The custom editor code of the types that have some, which everything that is drawn from a type's registration asks
         const TypePlugins& Plugins;
 
-        // Call after assets are gone, so nothing keeps using them
-        std::function<void(std::span<const AssetID>)> OnAssetsRemoved;
-
         // Opens a code file, such as a shader, in the External Script Editor from the preferences
         std::function<void(const std::filesystem::path&)> OpenCodeFile;
 
-        // An edit is a step once it is done: a field's when it stops being active, the gizmo's when this goes back to
-        // false. The Scene view sets it on each frame the gizmo is dragged.
+        // What is dragged with the gizmo is one step once this goes back to false. The Scene view sets it on each frame it is
+        // dragged.
         bool GizmoInUse = false;
 
         // The one picker that can be open: fields open it and take what it chose the next frame
@@ -49,17 +44,7 @@ namespace crimson::editor
         // A texture's thumbnail follows it.
         void Reimport(AssetID id)
         {
-            Deferred.emplace_back([this, id]
-            {
-                AssetManager& assets = Session.GetAssets();
-                if (!assets.Database().GetInfo(id))
-                    return;
-
-                assets.Reimport(id);
-
-                const std::array reimported = { id };
-                Session.AssetsReimported(reimported);
-            });
+            Deferred.emplace_back([this, id] { Session.GetAssetEditor().Reimport(id); });
         }
 
         // Applies the settings to the source, which is an edit of it that imports it again with them. Runs after the frame
@@ -68,12 +53,7 @@ namespace crimson::editor
         {
             Deferred.emplace_back([this, id, settings = std::move(settings)]
             {
-                if (!Session.GetAssets().Database().GetInfo(id))
-                    return;
-
-                Session.GetAssets().PatchSettings(id, [&](MutAnyPtr applied) { settings.View().Type()->Object.Assign(applied, settings.View()); });
-                Session.GetHistory().Label("Apply Import Settings");
-                Session.MarkEdited();
+                Session.GetAssetEditor().EditSettings(id, [&](MutAnyPtr applied) { settings.Type()->Object.Assign(applied, settings.View()); });
             });
         }
     };

@@ -855,8 +855,7 @@ namespace crimson
         const AssetInfo* info = m_database.GetInfo(id);
         const TypeInfo* type = info ? m_types.Listed(info->Type) : nullptr;
 
-        // Only what can be copied whole is patched, as undo keeps the value from before
-        return Writable(id) && !info->Importer && type && type->Object.Clone && Find(id);
+        return Writable(id) && !info->Importer && type && Find(id);
     }
 
     bool AssetManager::CanSave(AssetID id) const
@@ -878,9 +877,6 @@ namespace crimson
         if (!CanPatch(id))
             return false;
 
-        if (m_observer)
-            m_observer->BeforePatch(id);
-
         const AssetInfo& info = *m_database.GetInfo(id);
         StoreFor(*m_types.Listed(info.Type))->Patch(id, change);
         m_records[id].Unsaved = true;
@@ -891,9 +887,6 @@ namespace crimson
     {
         if (!CanPatchSettings(source))
             return false;
-
-        if (m_observer)
-            m_observer->BeforePatchSettings(source);
 
         const AssetInfo& info = *m_database.GetInfo(source);
 

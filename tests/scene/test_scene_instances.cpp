@@ -8,7 +8,6 @@
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson/scene/scene_observer.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/log_counter.hpp"
@@ -37,19 +36,6 @@ namespace
     {
         return scene.GetEntity(parent.Get<RelationshipComponent>().Children.at(index));
     }
-
-    // Counts what the scene tells it
-    class CountingObserver final : public SceneObserver
-    {
-    public:
-        void BeforeComponentWrite(Entity, const TypeInfo&) override { ++Told; }
-        void BeforePlaceWrite(Entity) override { ++Told; }
-        void AfterCreate(Entity) override { ++Told; }
-        void BeforeDestroy(Entity) override { ++Told; }
-        void BeforeSettingsWrite() override { ++Told; }
-
-        int Told = 0;
-    };
 
     struct Fixture
     {
@@ -334,7 +320,7 @@ TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the s
     const std::string before = assets.WriteAsset<SceneAsset>(assets.Get(id));
 
     scene.CreateEntity("There");
-    scene.PatchSettings([](SceneSettings& settings) { settings.Environment.Exposure = 0.5f; });
+    scene.SetSettings({ .Environment = { .Exposure = 0.5f } });
 
     CHECK(assets.WriteAsset<SceneAsset>(assets.Get(id)) == before);
     CHECK_FALSE(assets.IsUnsaved(id));
@@ -347,7 +333,7 @@ TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the s
     CHECK_FALSE(assets.IsUnsaved(id));
 }
 
-TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open and tells its observer of nothing", "[scene instances]")
+TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open", "[scene instances]")
 {
     Temp.Write("level.scene", SceneWith(R"({ "name": "Here" })"));
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
@@ -357,19 +343,11 @@ TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open and tells its 
 
     Scene scene;
     scene.CreateEntity("Old");
-    scene.PatchSettings([](SceneSettings& settings) { settings.Environment.Exposure = 0.5f; });
-
-    CountingObserver observer;
-    scene.SetObserver(&observer);
+    scene.SetSettings({ .Environment = { .Exposure = 0.5f } });
 
     scene.Open(assets.Get(id), assets, id);
 
-    CHECK(observer.Told == 0);
     REQUIRE(scene.GetRoots().size() == 1);
     CHECK(scene.GetEntity(scene.GetRoots()[0]).Get<NameComponent>().Name == "Here");
     CHECK(scene.GetSettings() == SceneSettings{});
-
-    // It is still told of what is written afterwards
-    scene.CreateEntity("There");
-    CHECK(observer.Told == 1);
 }

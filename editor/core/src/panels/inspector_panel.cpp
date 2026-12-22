@@ -23,7 +23,7 @@ namespace crimson::editor
             const ui::IdScope scope(m_context.Session.GetSelectedAsset().ToString());
             m_assetInspector.Draw(m_context.Session.GetSelectedAsset());
         }
-        else if (const Entity entity = m_context.Session.GetSelected())
+        else if (const ConstEntity entity = m_context.Session.GetSelected())
         {
             m_assetInspector.Leave();
 
@@ -69,7 +69,7 @@ namespace crimson::editor
         return found;
     }
 
-    void InspectorPanel::DrawHeader(Entity entity)
+    void InspectorPanel::DrawHeader(ConstEntity entity)
     {
         const TypeRegistry& types = m_context.Session.GetTypes();
 
@@ -84,12 +84,9 @@ namespace crimson::editor
             if (ui::Checkbox("##Toggle", active))
             {
                 if (active)
-                    entity.Remove(*toggle);
+                    m_context.Session.GetSceneEditor().Remove(entity, *toggle, "Enable");
                 else
-                    entity.Emplace(*toggle);
-
-                m_context.Session.GetHistory().Label(active ? "Enable" : "Disable");
-                m_context.Session.MarkEdited();
+                    m_context.Session.GetSceneEditor().Put(entity, AnyValue::New(*toggle), "Disable");
             }
         }
 
@@ -115,7 +112,7 @@ namespace crimson::editor
         }
     }
 
-    void InspectorPanel::DrawComponents(Entity entity)
+    void InspectorPanel::DrawComponents(ConstEntity entity)
     {
         const TypeRegistry& types = m_context.Session.GetTypes();
 
@@ -142,7 +139,7 @@ namespace crimson::editor
             view->Draw();
     }
 
-    void InspectorPanel::DrawUnknownComponents(Entity entity)
+    void InspectorPanel::DrawUnknownComponents(ConstEntity entity)
     {
         const auto* unknown = entity.TryGet<UnknownComponents>();
         if (!unknown)
@@ -156,7 +153,7 @@ namespace crimson::editor
         }
     }
 
-    void InspectorPanel::DrawSceneInstance(Entity entity)
+    void InspectorPanel::DrawSceneInstance(ConstEntity entity)
     {
         const auto* instance = entity.TryGet<SceneInstanceComponent>();
         if (!instance)
@@ -186,7 +183,7 @@ namespace crimson::editor
         }
     }
 
-    void InspectorPanel::DrawAddComponent(Entity entity)
+    void InspectorPanel::DrawAddComponent(ConstEntity entity)
     {
         ui::Spacing();
 
@@ -205,11 +202,8 @@ namespace crimson::editor
                 {
                     m_context.Deferred.emplace_back([this, &type, entity]
                     {
-                        if (!entity || entity.Has(type))
-                            return;
-
-                        entity.Emplace(type);
-                        m_context.Session.GetHistory().Label("Add " + type.Name);
+                        if (entity && !entity.Has(type))
+                            m_context.Session.GetSceneEditor().Put(entity, AnyValue::New(type));
                     });
                 }
             }

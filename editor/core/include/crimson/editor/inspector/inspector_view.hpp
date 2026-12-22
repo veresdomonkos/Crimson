@@ -28,7 +28,7 @@ namespace crimson::editor
         InspectorView(EditorContext& editor, AssetID asset);
 
         // A component the entity has
-        InspectorView(EditorContext& editor, const TypeInfo& type, Entity entity);
+        InspectorView(EditorContext& editor, const TypeInfo& type, ConstEntity entity);
 
         InspectorView(const InspectorView&) = delete;
         InspectorView& operator=(const InspectorView&) = delete;
@@ -43,7 +43,7 @@ namespace crimson::editor
         void Leave();
 
         [[nodiscard]] bool IsFor(AssetID asset) const { return m_asset && m_asset == asset; }
-        [[nodiscard]] bool IsFor(const TypeInfo& type, Entity entity) const { return m_type == &type && m_entity == entity; }
+        [[nodiscard]] bool IsFor(const TypeInfo& type, ConstEntity entity) const { return m_type == &type && m_entity == entity; }
 
         // The titles of the sections drawn last, in order
         [[nodiscard]] const std::vector<std::string>& SectionTitles() const { return m_titles; }
@@ -61,13 +61,13 @@ namespace crimson::editor
         void DrawSections(const SectionList& sections, const InspectorDraw& draw);
         void DrawImportSettings(const AssetInfo& info, ConstAnyPtr applied);
 
-        // Makes what changed an edit of the asset, and loads what it refers to now
-        void ApplyChanges(AssetID asset, ConstAnyPtr object);
+        // Makes the asset what the copy of it is that was drawn
+        void ApplyChanges(ConstAnyPtr object);
 
         EditorContext& m_editor;
         AssetID m_asset;
         const TypeInfo* m_type = nullptr; // of the component
-        Entity m_entity;
+        ConstEntity m_entity;
 
         // The import settings as they are being edited, and as they were applied when it began, which it is dropped on a change of
         AnyValue m_settingsDraft;

@@ -25,7 +25,7 @@ namespace crimson::editor
         EditorContext& Editor;
         const TypeInfo& Type;
         const AssetInfo* Asset = nullptr; // for an asset
-        crimson::Entity Entity;           // for a component
+        ConstEntity Entity;               // for a component
         MutAnyPtr Target;
 
         // What is drawn can't be changed, as an engine asset's can't. Sections that edit are drawn disabled.

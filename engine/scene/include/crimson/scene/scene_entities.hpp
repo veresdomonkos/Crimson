@@ -18,7 +18,6 @@ namespace crimson
 {
     class ConstEntity;
     class Entity;
-    class SceneObserver;
 
     // The entities of a scene: their components and the hierarchy they are in. It is what a scene file's entities read into
     // and are written from, and has nothing else, so entities can be made and compared without a whole Scene. It can't be
@@ -28,15 +27,10 @@ namespace crimson
     // SetParent, SetSiblingIndex and Move. The registry is private, so no write goes around them. Call Patch only for a real
     // change, as it announces one every time. What the engine works out itself (instance content, world transforms) is
     // written through SceneInternal, which only the scene library can include.
-    //
-    // An observer, if there is one, is told of each public write before it is made (SceneObserver).
     class SceneEntities
     {
     public:
         SceneEntities() = default;
-
-        // The observer is told of each write from now on. Not owned, and null for none.
-        void SetObserver(SceneObserver* observer) { m_observer = observer; }
 
         // Every entity has an id, a transform and a relationship, and is active. It has no name, like one a runtime spawns. An
         // invalid parent makes it a root.
@@ -119,7 +113,6 @@ namespace crimson
         void Patch(entt::entity handle, F&& change)
         {
             assert(Has<T>(handle));
-            NotifyComponentWrite(handle, TypeOf<T>());
             m_registry.patch<T>(handle, std::forward<F>(change));
         }
 
@@ -128,17 +121,12 @@ namespace crimson
         void Emplace(entt::entity handle, Args&&... args)
         {
             assert(!Has<T>(handle));
-            NotifyComponentWrite(handle, TypeOf<T>());
             m_registry.emplace<T>(handle, std::forward<Args>(args)...);
         }
 
         template <AuthoredComponent T>
         void Remove(entt::entity handle)
         {
-            // Nothing is written when it isn't there
-            if (Has<T>(handle))
-                NotifyComponentWrite(handle, TypeOf<T>());
-
             m_registry.remove<T>(handle);
         }
 
@@ -154,29 +142,8 @@ namespace crimson
     private:
         friend struct SceneInternal;
 
-        // What the public writes do, which SceneInternal can make without anyone being told
-        Entity DoCreate(EntityID id, ConstEntity parent);
-        Entity DoCreate(std::string name, EntityID id, ConstEntity parent);
-        void DoDestroy(ConstEntity entity);
-        void DoClear();
-        void DoSetSiblingIndex(ConstEntity entity, size_t index);
-        void DoPatch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change);
-        void DoEmplace(entt::entity handle, const TypeInfo& component);
-        void DoRemove(entt::entity handle, const TypeInfo& component);
-        void DoCopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target);
-
-        // Whether a SetParent would refuse, change nothing because the parent is already it, or move the entity
-        enum class Reparent { Refused, Unchanged, Moves };
-        [[nodiscard]] Reparent CheckParent(ConstEntity entity, ConstEntity parent) const;
-
-        // What a SetParent does once the check has said it moves
-        bool ApplyReparent(ConstEntity entity, ConstEntity parent, Reparent check);
-
-        // Whether SetSiblingIndex would put the entity at another place
-        [[nodiscard]] bool MovesWithin(ConstEntity entity, size_t index) const;
-
-        void NotifyComponentWrite(entt::entity handle, const TypeInfo& component);
-        void NotifyPlaceWrite(entt::entity handle);
+        // Whether the entity can go under the parent, or to the top for one that isn't given
+        [[nodiscard]] bool CanBeUnder(ConstEntity entity, ConstEntity parent) const;
 
         std::vector<entt::entity>& SiblingsOf(entt::entity handle);
         const std::vector<entt::entity>& SiblingsOf(entt::entity handle) const;
@@ -185,6 +152,5 @@ namespace crimson
     private:
         entt::registry m_registry;
         std::vector<entt::entity> m_roots;
-        SceneObserver* m_observer = nullptr;
     };
 }

@@ -65,5 +65,5 @@ namespace crimson::editor
 
     // A row that picks one of the open scene's entities, not counting those inside instances, which can't be referenced.
     // Only the ones that are accepted are in the list. Returns true when another was chosen.
-    bool EntityField(std::string_view label, EditorContext& context, EntityID& id, const EntityFieldText& text, const std::function<bool(Entity)>& accepts);
+    bool EntityField(std::string_view label, EditorContext& context, EntityID& id, const EntityFieldText& text, const std::function<bool(ConstEntity)>& accepts);
 }

@@ -21,7 +21,6 @@ set(SCENE_HEADERS
     include/crimson/scene/scene_file.hpp
     include/crimson/scene/scene_fragment.hpp
     include/crimson/scene/scene_instances.hpp
-    include/crimson/scene/scene_observer.hpp
     include/crimson/scene/scene_renderer.hpp
     include/crimson/scene/tone_mapper.hpp
 )

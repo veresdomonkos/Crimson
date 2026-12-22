@@ -21,7 +21,6 @@
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
-#include "support/scene_write_counter.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
@@ -367,16 +366,14 @@ TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through
         CHECK(Bare.get<LightComponent>(entity).Intensity == 8.0f);
     }
 
-    SECTION("The entity tells the scene's observer, by the type and by the C++ type")
+    SECTION("An entity patches it by the type and by the C++ type")
     {
         Thing.Emplace<LightComponent>();
-        const crimson::tests::SceneWriteCounter counter(World);
 
         Thing.Patch(light, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 9.0f; });
-        CHECK(counter.Writes(light) == 1);
+        CHECK(Thing.Get<LightComponent>().Intensity == 9.0f);
 
         Thing.Patch<LightComponent>([](LightComponent& component) { component.Intensity = 10.0f; });
-        CHECK(counter.Writes(light) == 2);
         CHECK(Thing.Get<LightComponent>().Intensity == 10.0f);
     }
 }
@@ -499,7 +496,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         Thing.Emplace(*health);
         Read(*health, "max", 12, Thing);
 
-        CopyComponent(*health, Thing, other);
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
         REQUIRE(other.Has(*health));
         CHECK(Written(*health, "max", other) == 12);
         CHECK(Equal(Found(*health, Thing), Found(*health, other)));
@@ -507,7 +504,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         // Copying over one that is there replaces it
         Read(*health, "max", 1, other);
         CHECK_FALSE(Equal(Found(*health, Thing), Found(*health, other)));
-        CopyComponent(*health, Thing, other);
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
         CHECK(Written(*health, "max", other) == 12);
     }
 
@@ -549,7 +546,7 @@ TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[
     Thing.Emplace<LightComponent>(LightComponent{ .Color = Color{ glm::vec3(1.0f, 0.0f, 0.0f) }, .Intensity = 2.5f });
 
     const TypeInfo& light = Type("light");
-    CopyComponent(light, Thing, other);
+    World.Entities().CopyComponent(light, World.Entities(), Thing.GetRaw(), other.GetRaw());
 
     REQUIRE(other.Has<LightComponent>());
     CHECK(other.Get<LightComponent>() == Thing.Get<LightComponent>());
@@ -562,7 +559,7 @@ TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[
     {
         const auto otherId = other.Get<IdComponent>().Id;
 
-        CopyComponent(Type("entityName"), Thing, other);
+        World.Entities().CopyComponent(Type("entityName"), World.Entities(), Thing.GetRaw(), other.GetRaw());
 
         CHECK(other.Get<NameComponent>().Name == "Thing");
         CHECK(other.Get<IdComponent>().Id == otherId);
@@ -571,7 +568,7 @@ TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[
 
     SECTION("Not when the first one doesn't have it")
     {
-        CopyComponent(Type("meshRenderer"), Thing, other);
+        World.Entities().CopyComponent(Type("meshRenderer"), World.Entities(), Thing.GetRaw(), other.GetRaw());
         CHECK_FALSE(other.Has<MeshRendererComponent>());
         CHECK_FALSE(Thing.Has<MeshRendererComponent>());
     }

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <crimson/editor/edit_history.hpp>
@@ -10,55 +11,64 @@
 using crimson::AssetID;
 using crimson::editor::EditChange;
 using crimson::editor::EditHistory;
-using crimson::editor::EditSource;
 
 namespace
 {
     using Log = std::vector<std::string>;
 
-    // Holds a number, and makes a change of it going from the value at the last collect to the value now
-    class FakeSource final : public EditSource
+    // A number that is set, which belongs to a document, or to none
+    struct Number
+    {
+        std::string Name;
+        AssetID Document;
+        int Value = 0;
+    };
+
+    // One number from a value to another, which logs what is done with it
+    class NumberChange final : public EditChange
     {
     public:
-        // The changes it makes write the document, or none
-        FakeSource(std::string name, Log& log, AssetID document = {}) : m_name(std::move(name)), m_log(log), m_document(document) {}
+        NumberChange(Log& log, Number& number, int before, int after) : m_log(log), m_number(number), m_before(before), m_after(after) {}
 
-        void Collect(std::vector<std::unique_ptr<EditChange>>& changes) override
+        void Undo() override { Apply("undo ", m_before); }
+        void Redo() override { Apply("redo ", m_after); }
+
+        bool Merge(EditChange& later) override
         {
-            if (Value != m_collected)
-                changes.push_back(std::make_unique<Change>(m_name, m_log, m_document));
+            auto* same = dynamic_cast<NumberChange*>(&later);
+            if (!same || &same->m_number != &m_number)
+                return false;
 
-            m_collected = Value;
+            m_after = same->m_after;
+            return true;
         }
 
-        void Discard() override
-        {
-            ++Discarded;
-            m_collected = Value;
-        }
-
-        int Value = 0;
-        int Discarded = 0;
+        bool SetsValue() const override { return true; }
+        bool IsNoOp() const override { return m_before == m_after; }
+        AssetID Document() const override { return m_number.Document; }
     private:
-        class Change final : public EditChange
+        void Apply(const char* verb, int value)
         {
-        public:
-            Change(const std::string& name, Log& log, AssetID document) : m_name(name), m_log(log), m_document(document) {}
+            m_log.push_back(verb + m_number.Name);
+            m_number.Value = value;
+        }
 
-            void Undo() override { m_log.push_back("undo " + m_name); }
-            void Redo() override { m_log.push_back("redo " + m_name); }
-
-            AssetID Document() const override { return m_document; }
-        private:
-            std::string m_name;
-            Log& m_log;
-            AssetID m_document;
-        };
-
-        std::string m_name;
         Log& m_log;
-        AssetID m_document;
-        int m_collected = 0;
+        Number& m_number;
+        int m_before;
+        int m_after;
+    };
+
+    // Something with an order, like a move, which never merges
+    class OrderedChange final : public EditChange
+    {
+    public:
+        void Undo() override {}
+        void Redo() override {}
+        bool Merge(EditChange&) override { return false; }
+        bool SetsValue() const override { return false; }
+        bool IsNoOp() const override { return false; }
+        AssetID Document() const override { return {}; }
     };
 
     AssetID Doc(std::uint8_t number)
@@ -68,18 +78,23 @@ namespace
         return id;
     }
 
-    struct Fixture
+    struct Recorder
     {
         Log Entries;
-        FakeSource First{ "first", Entries };
-        FakeSource Second{ "second", Entries };
         EditHistory History;
 
-        Fixture()
+        // Sets it and records that, as an editor does
+        void Set(Number& number, int value, std::string label = "Edit")
         {
-            History.AddSource(First);
-            History.AddSource(Second);
+            const int before = std::exchange(number.Value, value);
+            History.Record(std::make_unique<NumberChange>(Entries, number, before, value), std::move(label));
         }
+    };
+
+    struct Fixture : Recorder
+    {
+        Number First{ "first", {} };
+        Number Second{ "second", {} };
     };
 }
 
@@ -90,10 +105,10 @@ TEST_CASE_METHOD(Fixture, "Nothing changed is no step", "[edit history]")
     CHECK_FALSE(History.Undo());
 }
 
-TEST_CASE_METHOD(Fixture, "Changes from two sources form one step", "[edit history]")
+TEST_CASE_METHOD(Fixture, "Changes of two things form one step", "[edit history]")
 {
-    First.Value = 1;
-    Second.Value = 1;
+    Set(First, 1);
+    Set(Second, 1);
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
@@ -108,11 +123,11 @@ TEST_CASE_METHOD(Fixture, "Changes from two sources form one step", "[edit histo
 
 TEST_CASE_METHOD(Fixture, "Steps are undone in the order they were made", "[edit history]")
 {
-    First.Value = 1;
+    Set(First, 1);
     History.Commit();
-    Second.Value = 1;
+    Set(Second, 1);
     History.Commit();
-    First.Value = 2;
+    Set(First, 2);
     History.Commit();
 
     REQUIRE(History.Undo());
@@ -129,12 +144,12 @@ TEST_CASE_METHOD(Fixture, "Steps are undone in the order they were made", "[edit
 
 TEST_CASE_METHOD(Fixture, "A new step drops what could be redone", "[edit history]")
 {
-    First.Value = 1;
+    Set(First, 1);
     History.Commit();
     REQUIRE(History.Undo());
     REQUIRE(History.CanRedo());
 
-    Second.Value = 1;
+    Set(Second, 1);
     REQUIRE(History.Commit());
 
     CHECK_FALSE(History.CanRedo());
@@ -145,7 +160,7 @@ TEST_CASE_METHOD(Fixture, "Only the latest steps are kept", "[edit history]")
 {
     for (size_t i = 0; i < EditHistory::kMaxSteps + 10; ++i)
     {
-        ++First.Value;
+        Set(First, First.Value + 1);
         REQUIRE(History.Commit());
     }
 
@@ -156,31 +171,83 @@ TEST_CASE_METHOD(Fixture, "Only the latest steps are kept", "[edit history]")
     CHECK(undone == EditHistory::kMaxSteps);
 }
 
-TEST_CASE_METHOD(Fixture, "Clear forgets the steps and what the sources recorded", "[edit history]")
+TEST_CASE_METHOD(Fixture, "Clear forgets the steps and what is being recorded", "[edit history]")
 {
-    First.Value = 1;
+    Set(First, 1);
     History.Commit();
-    Second.Value = 1;
+    Set(Second, 1);
 
     History.Clear();
 
     CHECK_FALSE(History.CanUndo());
     CHECK_FALSE(History.CanRedo());
-    CHECK(First.Discarded == 1);
-    CHECK(Second.Discarded == 1);
     CHECK_FALSE(History.Commit());
+
+    // What was done stays done
+    CHECK(First.Value == 1);
+    CHECK(Second.Value == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "Values that are set in turn keep one change each", "[edit history]")
+{
+    // Like two fields that one drag changes
+    for (int i = 1; i <= 3; ++i)
+    {
+        Set(First, i);
+        Set(Second, i * 10);
+    }
+
+    REQUIRE(History.Commit());
+    REQUIRE(History.Undo());
+
+    CHECK(Entries == Log{ "undo second", "undo first" });
+    CHECK(First.Value == 0);
+    CHECK(Second.Value == 0);
+
+    REQUIRE(History.Redo());
+    CHECK(First.Value == 3);
+    CHECK(Second.Value == 30);
+}
+
+TEST_CASE_METHOD(Fixture, "A value isn't merged across something that has an order", "[edit history]")
+{
+    Set(First, 1);
+    History.Record(std::make_unique<OrderedChange>(), "Move");
+    Set(First, 2);
+    REQUIRE(History.Commit());
+
+    REQUIRE(History.Undo());
+    CHECK(Entries == Log{ "undo first", "undo first" });
+    CHECK(First.Value == 0);
+
+    REQUIRE(History.Redo());
+    CHECK(First.Value == 2);
+}
+
+TEST_CASE_METHOD(Fixture, "A value that is set back before the step ends is no step", "[edit history]")
+{
+    Set(First, 1);
+    History.Commit();
+    REQUIRE(History.Undo());
+
+    Set(First, 5);
+    Set(First, 0);
+    CHECK_FALSE(History.Commit());
+
+    // Nothing changed, so what was undone can be redone still
+    CHECK(History.CanRedo());
 }
 
 TEST_CASE_METHOD(Fixture, "A position comes back after undo and redo, and a commit makes a new one", "[edit history]")
 {
     const uint64_t start = History.Position();
 
-    First.Value = 1;
+    Set(First, 1);
     REQUIRE(History.Commit());
     const uint64_t first = History.Position();
     CHECK(first != start);
 
-    First.Value = 2;
+    Set(First, 2);
     REQUIRE(History.Commit());
     const uint64_t second = History.Position();
     CHECK(second != first);
@@ -202,14 +269,14 @@ TEST_CASE_METHOD(Fixture, "A position comes back after undo and redo, and a comm
 
 TEST_CASE_METHOD(Fixture, "A step that cut off what could be redone never gets that position again", "[edit history]")
 {
-    First.Value = 1;
+    Set(First, 1);
     REQUIRE(History.Commit());
     const uint64_t cutOff = History.Position();
 
     REQUIRE(History.Undo());
     const uint64_t start = History.Position();
 
-    First.Value = 5;
+    Set(First, 5);
     REQUIRE(History.Commit());
 
     CHECK(History.Position() != cutOff);
@@ -224,7 +291,7 @@ TEST_CASE_METHOD(Fixture, "Clearing starts over with a position of its own", "[e
 {
     const uint64_t before = History.Position();
 
-    First.Value = 1;
+    Set(First, 1);
     REQUIRE(History.Commit());
     const uint64_t step = History.Position();
 
@@ -238,7 +305,7 @@ TEST_CASE_METHOD(Fixture, "When the oldest steps are dropped, undo stops at the 
 {
     for (size_t i = 0; i < EditHistory::kMaxSteps + 5; ++i)
     {
-        ++First.Value;
+        Set(First, First.Value + 1);
         REQUIRE(History.Commit());
     }
 
@@ -257,26 +324,18 @@ TEST_CASE_METHOD(Fixture, "When the oldest steps are dropped, undo stops at the 
 
 namespace
 {
-    // Two documents, each with a source of its own
-    struct Documents
+    // Two documents, each with a number of its own
+    struct Documents : Recorder
     {
-        Log Entries;
         AssetID A = Doc(1);
         AssetID B = Doc(2);
-        FakeSource Scene{ "scene", Entries, A };
-        FakeSource Asset{ "asset", Entries, B };
-        EditHistory History;
+        Number Scene{ "scene", A };
+        Number Asset{ "asset", B };
 
-        Documents()
+        // A step that changes the number
+        void Edit(Number& number, std::string label = "Edit")
         {
-            History.AddSource(Scene);
-            History.AddSource(Asset);
-        }
-
-        // A step that changes the document's source
-        void Edit(FakeSource& source)
-        {
-            ++source.Value;
+            Set(number, number.Value + 1, std::move(label));
             REQUIRE(History.Commit());
         }
     };
@@ -457,36 +516,66 @@ TEST_CASE_METHOD(Documents, "Forgetting a document drops it", "[edit history]")
     CHECK_FALSE(History.IsUnsaved(A));
 }
 
-TEST_CASE_METHOD(Documents, "A step is named by the last label before it is committed", "[edit history]")
+TEST_CASE_METHOD(Documents, "What is being recorded makes its document unsaved, unless it ends where it started", "[edit history]")
 {
-    CHECK(History.UndoLabel().empty());
-    CHECK(History.RedoLabel().empty());
+    Set(Scene, 1);
+    CHECK(History.IsUnsaved(A));
+    CHECK(History.HasUnsaved());
+    CHECK(History.Unsaved() == std::vector{ A });
 
-    History.Label("Rename");
-    History.Label("Move");
-    Edit(Scene);
-
-    // Without one
-    Edit(Asset);
-
-    CHECK(History.UndoLabel().empty());
-    REQUIRE(History.Undo());
-
-    CHECK(History.UndoLabel() == "Move");
-    CHECK(History.RedoLabel().empty());
-
-    REQUIRE(History.Undo());
-    CHECK(History.RedoLabel() == "Move");
-
-    REQUIRE(History.Redo());
-    CHECK(History.UndoLabel() == "Move");
+    Set(Scene, 0);
+    CHECK_FALSE(History.Commit());
+    CHECK_FALSE(History.IsUnsaved(A));
+    CHECK_FALSE(History.HasUnsaved());
+    CHECK(History.Unsaved().empty());
 }
 
-TEST_CASE_METHOD(Documents, "A commit that makes no step drops the label", "[edit history]")
+TEST_CASE_METHOD(Documents, "Clearing keeps the document of what is being recorded unsaved", "[edit history]")
 {
-    History.Label("Nothing");
-    CHECK_FALSE(History.Commit());
+    Set(Scene, 1);
+    History.Clear();
 
-    Edit(Scene);
+    CHECK(History.IsUnsaved(A));
+    CHECK_FALSE(History.CanUndo());
+}
+
+TEST_CASE_METHOD(Documents, "Forgetting a document drops what is being recorded of it, and nothing else", "[edit history]")
+{
+    Set(Scene, 1);
+    Set(Asset, 1);
+    History.Forget(A);
+
+    CHECK_FALSE(History.IsUnsaved(A));
+    CHECK(History.IsUnsaved(B));
+
+    REQUIRE(History.Commit());
+    REQUIRE(History.Undo());
+    CHECK(Entries == Log{ "undo asset" });
+}
+
+TEST_CASE_METHOD(Documents, "A step is called what the first change that is left in it is", "[edit history]")
+{
     CHECK(History.UndoLabel().empty());
+    CHECK(History.RedoLabel().empty());
+
+    Set(Scene, 1, "Rename");
+    Edit(Asset, "Move");
+
+    CHECK(History.UndoLabel() == "Rename");
+    CHECK(History.RedoLabel().empty());
+
+    // The first one ends where it started, so it isn't in the step
+    Set(Scene, 5, "Rename");
+    Set(Asset, 5, "Assign");
+    Set(Scene, 1, "Rename");
+    REQUIRE(History.Commit());
+    CHECK(History.UndoLabel() == "Assign");
+
+    REQUIRE(History.Undo());
+    CHECK(History.UndoLabel() == "Rename");
+    CHECK(History.RedoLabel() == "Assign");
+
+    REQUIRE(History.Undo());
+    CHECK(History.UndoLabel().empty());
+    CHECK(History.RedoLabel() == "Rename");
 }

@@ -5,7 +5,6 @@ set(ASSETS_HEADERS
     include/crimson/assets/asset_fields.hpp
     include/crimson/assets/asset_id.hpp
     include/crimson/assets/asset_manager.hpp
-    include/crimson/assets/asset_observer.hpp
     include/crimson/assets/asset_references.hpp
     include/crimson/assets/asset_store.hpp
     include/crimson/assets/asset_types.hpp

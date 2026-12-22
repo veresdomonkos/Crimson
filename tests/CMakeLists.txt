@@ -60,7 +60,7 @@ add_executable(crimson_tests
     editor_ui/test_workspace.cpp
 
     editor/test_asset_browser.cpp
-    editor/test_asset_edits.cpp
+    editor/test_asset_editor.cpp
     editor/test_asset_picker.cpp
     editor/test_asset_thumbnails.cpp
     editor/test_component_edits.cpp
@@ -72,7 +72,7 @@ add_executable(crimson_tests
     editor/test_project_session.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp
-    editor/test_scene_edits.cpp
+    editor/test_scene_editor.cpp
     editor/test_scene_view.cpp
     editor/test_script_editor.cpp
     editor/test_system_shell.cpp

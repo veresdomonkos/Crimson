@@ -3,16 +3,12 @@
 #include <crimson/assets/asset_fields.hpp>
 #include <crimson/scene/component_builder.hpp>
 
+#include "crimson/editor/asset_editor.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/scene_editor.hpp"
 
 namespace crimson::editor
 {
-    void ApplyPreset(const TypeInfo& type, const ComponentPreset& preset, Entity entity, const AssetDatabase& assets)
-    {
-        entity.Emplace(type);
-        entity.Patch(type, [&](MutAnyPtr target) { preset.Apply(target, assets); });
-    }
-
     // Whether an asset of the type can be dropped on the field
     static bool Takes(const FieldInfo& field, const TypeInfo& asset)
     {
@@ -44,7 +40,7 @@ namespace crimson::editor
         return nullptr;
     }
 
-    const FieldInfo* FindDropField(const TypeRegistry& registry, Entity entity, const TypeInfo& asset)
+    const FieldInfo* FindDropField(const TypeRegistry& registry, ConstEntity entity, const TypeInfo& asset)
     {
         for (const TypeInfo& type : Components(registry))
         {
@@ -58,36 +54,33 @@ namespace crimson::editor
         return nullptr;
     }
 
-    void FinishAssign(const TypePlugins& plugins, const FieldInfo& field, MutAnyPtr component, AssetManager& assets)
+    void FinishAssign(const TypePlugins& plugins, const FieldInfo& field, MutAnyPtr component, AssetEditor& assetEditor)
     {
         const ComponentInfo* info = ComponentOf(*field.Owner);
         if (!info || component.Type() != field.Owner)
             return;
 
-        // The plugin looks at what the field refers to, and sets fields that refer to more
-        LoadReferences(assets, component);
+        // The plugin looks at what the field refers to. What it sets is loaded with the edit.
+        assetEditor.LoadReferences(component);
 
         if (const TypePlugin* plugin = plugins.For(*field.Owner))
-            plugin->FieldAssigned(field, component, assets);
-
-        LoadReferences(assets, component);
+            plugin->FieldAssigned(field, component, assetEditor.GetAssets());
 
         if (info->Constrain)
             info->Constrain(component);
     }
 
-    bool AssignAsset(const TypePlugins& plugins, const FieldInfo& field, Entity entity, AssetID asset, AssetManager& assets)
+    bool AssignAsset(const TypePlugins& plugins, const FieldInfo& field, ConstEntity entity, AssetID asset, SceneEditor& sceneEditor, AssetEditor& assetEditor)
     {
         const TypeInfo& type = *field.Owner;
-        const AssetInfo* info = assets.Database().GetInfo(asset);
+        const AssetDatabase& database = assetEditor.GetAssets().Database();
+        const AssetInfo* info = database.GetInfo(asset);
 
         // Told before anything is changed, as a refused drop on an empty list would leave an element behind
-        if (!ComponentOf(type) || !entity.Has(type) || !info || !Takes(field, *info->Type))
+        if (!ComponentOf(type) || !info || !Takes(field, *info->Type))
             return false;
 
-        assets.Load(asset);
-
-        return PatchIfChanged(entity, type, [&](MutAnyPtr component)
+        return sceneEditor.Edit(entity, type, [&](MutAnyPtr component)
         {
             MutAnyPtr value = field.In(component);
 
@@ -100,8 +93,8 @@ namespace crimson::editor
                 value = list.MutableAt(value, 0);
             }
 
-            SetAsset(value, asset, assets.Database());
-            FinishAssign(plugins, field, component, assets);
-        });
+            SetAsset(value, asset, database);
+            FinishAssign(plugins, field, component, assetEditor);
+        }, "Assign " + field.Hints.Label);
     }
 }

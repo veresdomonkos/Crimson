@@ -22,6 +22,7 @@
 
 #include "scene_internal.hpp"
 #include "support/log_counter.hpp"
+#include "support/same_entity.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
@@ -29,6 +30,7 @@ using namespace crimson;
 using Catch::Approx;
 using crimson::tests::LogCounter;
 using crimson::tests::RegisterScriptComponent;
+using crimson::tests::SameEntity;
 using crimson::tests::ScriptValue;
 using crimson::tests::SetScriptValue;
 using crimson::tests::TempFolder;
@@ -36,6 +38,21 @@ using crimson::tests::TempFolder;
 namespace
 {
     constexpr std::string_view kTriangleObj = "v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n";
+
+    // Gives the entity the component the text holds the values of, as the editor does. Returns whether it holds any.
+    bool Paste(std::string_view text, Entity entity, const Scene& scene, const AssetManager& assets)
+    {
+        const AnyValue values = component_values::Read(text, scene, assets);
+        if (!values)
+            return false;
+
+        const TypeInfo& type = *values.Type();
+        if (!entity.Has(type))
+            entity.Emplace(type);
+
+        entity.Patch(type, [&](MutAnyPtr component) { type.Object.Assign(component, values.View()); });
+        return true;
+    }
 
     std::string SceneWith(std::string_view entities)
     {
@@ -363,20 +380,17 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
         const std::string text = component_values::Write(*light, source, Assets.Database());
         REQUIRE(component_values::TypeOfText(text, Assets.Types()) == light);
 
-        REQUIRE(component_values::Paste(text, target, Level, Assets));
+        REQUIRE(Paste(text, target, Level, Assets));
         CHECK(target.Get<LightComponent>() == source.Get<LightComponent>());
     }
 
-    SECTION("An asset comes along, and is loaded")
+    SECTION("An asset comes along")
     {
-        REQUIRE_FALSE(Assets.Find(mesh));
-
         const std::string text = component_values::Write(*renderer, source, Assets.Database());
-        REQUIRE(component_values::Paste(text, target, Level, Assets));
+        REQUIRE(Paste(text, target, Level, Assets));
 
         REQUIRE(target.Has<MeshRendererComponent>());
         CHECK(target.Get<MeshRendererComponent>().MeshAsset == mesh);
-        CHECK(Assets.Find(mesh));
     }
 
     SECTION("As a new component when the entity has none")
@@ -384,7 +398,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
         const Entity bare = Level.CreateEntity("Bare");
         const std::string text = component_values::Write(*light, source, Assets.Database());
 
-        REQUIRE(component_values::Paste(text, bare, Level, Assets));
+        REQUIRE(Paste(text, bare, Level, Assets));
         CHECK(bare.Get<LightComponent>() == source.Get<LightComponent>());
     }
 
@@ -392,7 +406,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
     {
         const LogCounter warnings(LogLevel::Warn, "");
 
-        REQUIRE(component_values::Paste(R"({ "crimson": "component", "type": "light", "values": { "intensity": 3.0, "nope": 1 } })", target, Level, Assets));
+        REQUIRE(Paste(R"({ "crimson": "component", "type": "light", "values": { "intensity": 3.0, "nope": 1 } })", target, Level, Assets));
         CHECK(target.Get<LightComponent>().Intensity == 3.0f);
         CHECK(warnings.Count() == 0);
     }
@@ -401,7 +415,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
     {
         const LogCounter errors(LogLevel::Error, "Can't paste what the clipboard holds");
 
-        CHECK_FALSE(component_values::Paste(R"({ "crimson": "component", "type": "light", "values": { "intensity": "bright" } })", target, Level, Assets));
+        CHECK_FALSE(Paste(R"({ "crimson": "component", "type": "light", "values": { "intensity": "bright" } })", target, Level, Assets));
         CHECK(target.Get<LightComponent>().Intensity == 1.0f);
         CHECK(errors.Count() == 1);
     }
@@ -413,7 +427,7 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
 
         const TypeInfo* transform = &TypeOf<TransformComponent>();
         REQUIRE(transform);
-        REQUIRE(component_values::Paste(component_values::Write(*transform, source, Assets.Database()), target, Level, Assets));
+        REQUIRE(Paste(component_values::Write(*transform, source, Assets.Database()), target, Level, Assets));
 
         CHECK(target.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
         CHECK(target.Get<TransformComponent>().Scale == glm::vec3(2.0f));
@@ -439,7 +453,7 @@ TEST_CASE_METHOD(Fixture, "Pasted values keep an entity reference only where tha
     const auto pasted = [&](Scene& scene)
     {
         const Entity entity = scene.CreateEntity("Pasted");
-        REQUIRE(component_values::Paste(text, entity, scene, Assets));
+        REQUIRE(Paste(text, entity, scene, Assets));
         return entity;
     };
 
@@ -473,7 +487,7 @@ TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from
     CHECK_FALSE(component_values::TypeOfText(scene_fragments::Write(Level, std::vector<ConstEntity>{ entity }, Assets), Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "nope", "values": {} })", Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "mesh", "values": {} })", Assets.Types()));
-    CHECK_FALSE(component_values::Paste("some text", entity, Level, Assets));
+    CHECK_FALSE(Paste("some text", entity, Level, Assets));
 
     // An entity without that component has nothing to write
     CHECK(component_values::Write(*camera, entity, Assets.Database()).empty());

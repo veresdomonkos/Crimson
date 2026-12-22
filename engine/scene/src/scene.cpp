@@ -15,7 +15,6 @@
 #include "crimson/scene/scene_asset.hpp"
 #include "crimson/scene/scene_file.hpp"
 #include "crimson/scene/scene_instances.hpp"
-#include "crimson/scene/scene_observer.hpp"
 #include "scene_internal.hpp"
 
 namespace crimson
@@ -65,12 +64,11 @@ namespace crimson
 
     void Scene::Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner)
     {
-        // The content comes from the asset and is not an edit, so the observer is told of none of it
-        SceneInternal::Clear(m_entities);
+        m_entities.Clear();
         m_settings = { .Environment = asset.Environment, .MainCamera = asset.MainCamera };
 
         for (const entt::entity root : asset.Entities.GetRoots())
-            SceneInternal::CopyEntityDerived(asset.Entities, root, m_entities, Entity{}, assets.Types(), true);
+            CopyEntity(asset.Entities, root, m_entities, Entity{}, assets.Types(), true);
 
         ExpandSceneInstances(*this, assets, owner);
     }
@@ -92,12 +90,6 @@ namespace crimson
 
         // Leaves out what instances brought, like WriteTo
         scene_entities::VisitValues(m_entities, assets.Types(), [&](ConstAnyPtr value) { crimson::ForEachReference(value, assets.Types(), visit); });
-    }
-
-    void Scene::NotifySettingsWrite()
-    {
-        if (SceneObserver* observer = SceneInternal::Observer(m_entities))
-            observer->BeforeSettingsWrite();
     }
 
     Entity Scene::CreateEntity(std::string name, ConstEntity parent)

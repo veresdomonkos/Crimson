@@ -31,7 +31,7 @@ namespace crimson::editor
 
         // Grouped by menu, in the order the menus and the components were registered
         [[nodiscard]] std::vector<CreateOption> ListCreateOptions() const;
-        void Create(const CreateOption& option, Entity parent);
+        void Create(const CreateOption& option, ConstEntity parent);
 
         // What comes from an instance's scene can only be looked at
         [[nodiscard]] bool IsSelectionEditable() const;
@@ -39,13 +39,13 @@ namespace crimson::editor
         void DrawSearch();
         bool CollectMatches(entt::entity handle);
         void DrawEntity(entt::entity handle);
-        void DrawCreateMenu(Entity parent);
-        void BeginRename(Entity entity);
-        void DrawRenameField(Entity entity);
-        void DeleteEntity(Entity entity);
-        void CopyToClipboard(Entity entity);
-        void PasteFromClipboard(Entity target, bool asChild);
-        void DuplicateEntity(Entity entity);
+        void DrawCreateMenu(ConstEntity parent);
+        void BeginRename(ConstEntity entity);
+        void DrawRenameField(ConstEntity entity);
+        void DeleteEntity(ConstEntity entity);
+        void CopyToClipboard(ConstEntity entity);
+        void PasteFromClipboard(ConstEntity target, bool asChild);
+        void DuplicateEntity(ConstEntity entity);
     private:
         EditorContext& m_context;
 

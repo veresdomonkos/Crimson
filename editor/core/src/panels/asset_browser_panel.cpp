@@ -101,11 +101,7 @@ namespace crimson::editor
 
     void AssetBrowserPanel::RefreshFromDisk()
     {
-        m_context.Deferred.emplace_back([this]
-        {
-            const std::vector<AssetID> removed = m_context.Session.GetAssets().Refresh();
-            m_context.OnAssetsRemoved(removed);
-        });
+        m_context.Deferred.emplace_back([this] { m_context.Session.GetAssetEditor().Refresh(); });
     }
 
     void AssetBrowserPanel::RefreshWhenRefocused()
@@ -719,9 +715,7 @@ namespace crimson::editor
             m_context.Deferred.emplace_back([this, action = std::move(action)]
             {
                 action();
-
-                const std::vector<AssetID> removed = m_context.Session.GetAssets().Refresh();
-                m_context.OnAssetsRemoved(removed);
+                m_context.Session.GetAssetEditor().Refresh();
             });
         };
 
@@ -741,7 +735,7 @@ namespace crimson::editor
             case Dialog::NewAsset:
                 refreshAfter([this, type = m_dialogType, path = JoinToCurrent(name + asset_tiles::NewFileExtension(m_context.Session.GetTypes(), m_dialogType))]
                 {
-                    if (const AssetID id = m_context.Session.GetAssets().CreateNew(*type, path))
+                    if (const AssetID id = m_context.Session.GetAssetEditor().CreateNew(*type, path))
                         m_context.Session.SelectAsset(id);
                 });
                 break;
@@ -749,7 +743,7 @@ namespace crimson::editor
             case Dialog::Extract:
                 refreshAfter([this, sub = m_dialogAsset, path = asset_tiles::ExtractPath(m_context.Session.GetAssets().Database(), m_context.Session.GetTypes(), m_dialogAsset, name)]
                 {
-                    if (const AssetID id = m_context.Session.GetAssets().Extract(sub, path))
+                    if (const AssetID id = m_context.Session.GetAssetEditor().Extract(sub, path))
                         m_context.Session.SelectAsset(id);
                 });
                 break;
@@ -757,8 +751,7 @@ namespace crimson::editor
             case Dialog::ExtractAll:
                 refreshAfter([this, subs = ExtractableSubAssets(m_dialogAsset)]
                 {
-                    AssetManager& assets = m_context.Session.GetAssets();
-                    assets.Extract(asset_tiles::ExtractPaths(assets.Database(), m_context.Session.GetTypes(), subs));
+                    m_context.Session.GetAssetEditor().Extract(asset_tiles::ExtractPaths(m_context.Session.GetAssets().Database(), m_context.Session.GetTypes(), subs));
                 });
                 break;
 
@@ -771,7 +764,7 @@ namespace crimson::editor
                         const std::string folder = ParentOf(info->Path);
                         const std::string file = name + current.extension().string();
 
-                        m_context.Session.GetAssets().Rename(id, folder.empty() ? file : folder + "/" + file);
+                        m_context.Session.GetAssetEditor().Rename(id, folder.empty() ? file : folder + "/" + file);
                     }
                 });
                 break;
@@ -799,14 +792,7 @@ namespace crimson::editor
                 break;
 
             case Dialog::DeleteAsset:
-                m_context.Deferred.emplace_back([this, id = m_dialogAsset]
-                {
-                    if (m_context.Session.GetAssets().Delete(id))
-                    {
-                        const std::array removed = { id };
-                        m_context.OnAssetsRemoved(removed);
-                    }
-                });
+                m_context.Deferred.emplace_back([this, id = m_dialogAsset] { m_context.Session.GetAssetEditor().Delete(id); });
                 break;
 
             case Dialog::DeleteFolder:
@@ -833,7 +819,7 @@ namespace crimson::editor
             if (!info || info->ReadOnly || ParentOf(info->Path) == folder)
                 return;
 
-            m_context.Session.GetAssets().Rename(asset, folder.empty() ? AssetFileName(info->Path) : folder + "/" + AssetFileName(info->Path));
+            m_context.Session.GetAssetEditor().Rename(asset, folder.empty() ? AssetFileName(info->Path) : folder + "/" + AssetFileName(info->Path));
         });
     }
 }

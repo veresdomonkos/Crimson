@@ -48,8 +48,7 @@ namespace crimson
                 if (source.Has<InstancedComponent>(from))
                     return;
 
-                // What is inside an instance is worked out from its scene, so it isn't an edit
-                const Entity copy = SceneInternal::CopyEntityDerived(source, from, Target.Entities(), parent, Assets.Types(), false);
+                const Entity copy = CopyEntity(source, from, Target.Entities(), parent, Assets.Types(), false);
                 SceneInternal::Registry(Target.Entities()).emplace<InstancedComponent>(copy.GetRaw());
 
                 if (const auto* nested = copy.TryGet<SceneInstanceComponent>())
@@ -143,6 +142,6 @@ namespace crimson
         // Each child removes itself from this list, so it needs a copy
         const std::vector<entt::entity> children = instance.Get<RelationshipComponent>().Children;
         for (const entt::entity child : children)
-            SceneInternal::Destroy(scene.Entities(), scene.GetEntity(child));
+            scene.DestroyEntity(scene.GetEntity(child));
     }
 }

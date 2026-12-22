@@ -49,7 +49,7 @@ namespace crimson::editor
                     return;
 
                 // To know what it has, for the properties and textures that go with it
-                draw.Editor.Session.GetAssets().Load(draw.Target.As<Material>().Shader);
+                draw.Editor.Session.GetAssetEditor().Load(draw.Target.As<Material>().Shader);
 
                 // Not before its picker closes, so Escape can put the old one back with everything it had
                 m_prunePending = true;
@@ -214,14 +214,9 @@ namespace crimson::editor
                         continue;
 
                     if (picked)
-                    {
                         data.Textures[name] = picked;
-                        draw.Editor.Session.GetAssets().Load(picked);
-                    }
                     else
-                    {
                         data.Textures.erase(name);
-                    }
 
                     draw.Changed = true;
                 }

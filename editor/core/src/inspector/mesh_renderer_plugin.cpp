@@ -77,7 +77,7 @@ namespace crimson::editor
                 if (!ui::props::BeginTable("##MaterialSlots"))
                     return;
 
-                AssetManager& assets = draw.Editor.Session.GetAssets();
+                const AssetManager& assets = draw.Editor.Session.GetAssets();
                 std::vector<MaterialID>& materials = draw.Target.As<MeshRendererComponent>().MaterialAssets;
                 const MaterialID whenEmpty = engine_materials::Default(assets.Database());
 
@@ -94,7 +94,6 @@ namespace crimson::editor
                     materials.resize(slots.size());
                     materials[slot] = assets.Database().As<Material>(picked);
 
-                    assets.Load(picked);
                     draw.Changed = true;
                 }
 

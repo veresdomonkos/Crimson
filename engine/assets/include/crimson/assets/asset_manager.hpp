@@ -18,7 +18,6 @@
 #include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_fields.hpp"
-#include "crimson/assets/asset_observer.hpp"
 #include "crimson/assets/asset_references.hpp"
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/assets/import_cache.hpp"
@@ -127,8 +126,7 @@ namespace crimson
         [[nodiscard]] const I* FindSettings(AssetID source) const { return FindSettings(source).template TryAs<I>(); }
 
         // Whether Patch changes the asset: a data asset of the project that is loaded. An imported asset is made again from
-        // its source, so what changes is its settings (CanPatchSettings), and an engine asset or a sub-asset can't change. It
-        // is also false for a type that can't be copied, like a scene, which is saved with Save instead.
+        // its source, so what changes is its settings (CanPatchSettings), and an engine asset or a sub-asset can't change.
         [[nodiscard]] bool CanPatch(AssetID id) const;
 
         // Whether the asset's file is the project's own to write, which is what can be saved whole: a data asset of the
@@ -140,7 +138,7 @@ namespace crimson
 
         // The one way to change an asset. Runs change on it, which marks it as changed, and unsaved until it is saved or
         // imported again. Returns false, without running it, if the asset can't be patched (CanPatch).
-        template <std::copyable T, std::invocable<T&> F>
+        template <typename T, std::invocable<T&> F>
         bool Patch(TypedAssetID<T> id, F&& change)
         {
             return Patch(AssetID(id), [&change](MutAnyPtr asset) { std::forward<F>(change)(asset.As<T>()); });
@@ -158,10 +156,6 @@ namespace crimson
         }
 
         bool PatchSettings(AssetID source, const std::function<void(MutAnyPtr settings)>& change);
-
-        // Tells the observer of each Patch and PatchSettings that is allowed, which a null one ends. It is not owned, and has to
-        // be gone from the manager before it is destroyed.
-        void SetObserver(AssetObserver* observer) { m_observer = observer; }
 
         // A reader of the changes of the assets of the type, for whoever keeps something made from them. Each reader takes
         // what happened since it last did, and its first Take gives every asset there is as added. The manager has to outlive it.
@@ -371,8 +365,6 @@ namespace crimson
         // What each type's assets import as, kept like the stores: never erased, so a reader outlives a type that is retired
         // and back, and a node keeps its address for the readers that point at it. Mutable, as following it changes no asset.
         mutable std::unordered_map<const TypeInfo*, AssetChangeLog> m_imports;
-
-        AssetObserver* m_observer = nullptr;
     };
 
     template <typename T>

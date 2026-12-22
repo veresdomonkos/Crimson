@@ -14,9 +14,11 @@
 
 #include "scene_internal.hpp"
 #include "support/script_types.hpp"
+#include "support/same_entity.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
+using crimson::tests::SameEntity;
 using crimson::tests::RegisterScriptComponent;
 using crimson::tests::ScriptValue;
 using crimson::tests::SetScriptValue;

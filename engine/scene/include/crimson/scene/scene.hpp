@@ -25,7 +25,6 @@ namespace crimson
     class AssetManager;
     class ConstEntity;
     class Entity;
-    class SceneObserver;
     class TypeRegistry;
     struct SceneAsset;
 
@@ -60,9 +59,8 @@ namespace crimson
     class Scene
     {
     public:
-        // Becomes a copy of the asset, with what its instances hold expanded under them, and what it had is gone. This is
-        // how the engine puts content in a scene, so no observer is told of any of it. The asset is only read. The scenes
-        // its instances use have to be loaded (ExpandSceneInstances), and owner is the asset's own id.
+        // Becomes a copy of the asset, with what its instances hold expanded under them, and what it had is gone. The asset
+        // is only read. The scenes its instances use have to be loaded (ExpandSceneInstances), and owner is the asset's own id.
         void Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner);
 
         // Makes the asset what the scene is: its settings, and the entities it has itself, which leaves out what its
@@ -128,23 +126,13 @@ namespace crimson
 
         [[nodiscard]] const SceneSettings& GetSettings() const { return m_settings; }
 
-        // Changes the settings, which the observer is told of first. Call it only for a real change.
-        template <std::invocable<SceneSettings&> F>
-        void PatchSettings(F&& change)
-        {
-            NotifySettingsWrite();
-            std::forward<F>(change)(m_settings);
-        }
+        void SetSettings(const SceneSettings& settings) { m_settings = settings; }
 
-        // The observer is told of each write to the settings and the entities from now on, with none for null
-        void SetObserver(SceneObserver* observer) { m_entities.SetObserver(observer); }
-
-        // Every write to the entities is public, so they can be handed out. Undo and the fragments copy into it.
+        // Every write to the entities is public, so they can be handed out
         [[nodiscard]] SceneEntities& Entities() { return m_entities; }
         [[nodiscard]] const SceneEntities& Entities() const { return m_entities; }
     private:
         void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
-        void NotifySettingsWrite();
     private:
         SceneSettings m_settings;
         SceneEntities m_entities;

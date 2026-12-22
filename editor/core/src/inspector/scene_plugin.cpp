@@ -1,5 +1,4 @@
 #include <crimson/scene/scene_asset.hpp>
-#include <crimson/scene/scene_instances.hpp>
 
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/widgets.hpp"
@@ -41,20 +40,14 @@ namespace crimson::editor
             // An instance of it, in the open scene
             void DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const override
             {
-                AssetManager& assets = editor.Session.GetAssets();
-                const SceneID scene = assets.Database().As<SceneAsset>(asset.Id);
+                SceneEditor& scene = editor.Session.GetSceneEditor();
 
-                // What it shows is the scene's own entities, so it has to be imported to copy them
-                assets.Load(scene);
-
-                const Entity entity = CreateSceneInstance(scene, editor.Session.GetScene(), {}, assets, editor.Session.GetSceneAsset());
+                const ConstEntity entity = scene.CreateInstance(editor.Session.GetAssets().Database().As<SceneAsset>(asset.Id), {});
                 if (!entity)
                     return;
 
-                entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = position; });
-
+                scene.Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Position = position; });
                 editor.Session.SelectEntity(entity);
-                editor.Session.GetHistory().Label("Create " + std::string(DisplayName(entity)));
             }
         };
     }

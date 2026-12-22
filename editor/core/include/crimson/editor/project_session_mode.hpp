@@ -58,7 +58,7 @@ namespace crimson::editor
         void DrawReloadDialog();
 
         // Whether any ran
-        bool RunDeferred();
+        void RunDeferred();
 
         // Saves everything, and says so if it worked
         bool SaveAll();

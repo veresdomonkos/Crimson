@@ -62,12 +62,6 @@ namespace crimson::editor
           m_sceneView(m_camera, static_cast<float>(kMainTargetWidth) / kMainTargetHeight),
           m_plugins(MakeTypePlugins()),
           m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails, .Plugins = m_plugins,
-                     .OnAssetsRemoved = [this](std::span<const AssetID> removed)
-                     {
-                         // The camera may be in the scene that goes
-                         m_sceneView.StopLookingThrough();
-                         m_session.ForgetAssets(removed);
-                     },
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); } },
           m_notifications([this] { m_console->Show(); })
@@ -79,8 +73,9 @@ namespace crimson::editor
 
         // What the renderer draws with besides the scene's own: the tone mapping and the outlines. Nothing refers to them, so
         // nothing else loads them.
-        m_session.GetAssets().Load<Material>(kToneMapMaterial);
-        m_session.GetAssets().Load<Material>(kOutlineMaterial);
+        const AssetDatabase& database = m_session.GetAssets().Database();
+        m_session.GetAssetEditor().Load(database.Find<Material>(kToneMapMaterial));
+        m_session.GetAssetEditor().Load(database.Find<Material>(kOutlineMaterial));
 
         // The renderer looks up what it uses from the first frame, and the setup below already does
         m_gpuAssets.Sync();
@@ -119,7 +114,7 @@ namespace crimson::editor
 
     void ProjectSessionMode::SetupRenderer()
     {
-        AssetManager& assets = m_session.GetAssets();
+        const AssetManager& assets = m_session.GetAssets();
 
         m_sceneRenderer->SetToneMapMaterial(assets.Database().Find<Material>(kToneMapMaterial), kMainTargetWidth, kMainTargetHeight);
         m_sceneRenderer->SetOutlineMaterial(assets.Database().Find<Material>(kOutlineMaterial), kMainTargetWidth, kMainTargetHeight);
@@ -182,10 +177,8 @@ namespace crimson::editor
                                  .Run = [this] { m_cameraController->Frame(m_session.GetScene(), m_session.GetSelected(), m_session.GetAssets()); } });
     }
 
-    bool ProjectSessionMode::RunDeferred()
+    void ProjectSessionMode::RunDeferred()
     {
-        const bool any = !m_context.Deferred.empty();
-
         // An action can add more, which run in the same go
         for (size_t i = 0; i < m_context.Deferred.size(); ++i)
         {
@@ -194,8 +187,6 @@ namespace crimson::editor
         }
 
         m_context.Deferred.clear();
-
-        return any;
     }
 
     bool ProjectSessionMode::IsEditing() const
@@ -289,8 +280,8 @@ namespace crimson::editor
 
     void ProjectSessionMode::Record(FrameRecorder& frame)
     {
-        Scene& scene = m_session.GetScene();
-        scene.UpdateWorldTransforms();
+        m_session.UpdateWorldTransforms();
+        const Scene& scene = m_session.GetScene();
 
         FrameLighting& lighting = frame.Lighting();
         lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
@@ -325,9 +316,7 @@ namespace crimson::editor
 
     void ProjectSessionMode::Update(float deltaTime)
     {
-        if (RunDeferred())
-            m_session.MarkEdited();
-
+        RunDeferred();
         m_session.Update(deltaTime);
 
         // Once the edits and what the session did are in, for what is drawn to show them
@@ -345,8 +334,7 @@ namespace crimson::editor
         {
             m_sinceShaderCheck = 0.0f;
 
-            const std::vector<AssetID> reimported = m_session.GetAssets().ReimportChanged();
-            m_session.AssetsReimported(reimported);
+            m_session.ReimportChanged();
         }
 
         if (const size_t missing = m_session.TakeMissingAssets())

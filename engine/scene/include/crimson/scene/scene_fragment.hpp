@@ -6,6 +6,7 @@
 
 #include "crimson/scene/scene_asset.hpp"
 #include "crimson/scene/entity.hpp"
+#include "crimson/types/any_value.hpp"
 
 namespace crimson
 {
@@ -45,8 +46,8 @@ namespace crimson
         // The registered component the text holds the values of, or null for text that isn't any, which the clipboard may hold
         [[nodiscard]] const TypeInfo* TypeOfText(std::string_view text, const TypeRegistry& types);
 
-        // Gives the entity the component with those values, replacing its own if it has one. An entity that the scene doesn't
-        // have is cleared. Returns false for text that isn't the values of a registered component.
-        bool Paste(std::string_view text, Entity entity, Scene& scene, AssetManager& assets);
+        // The component with those values, for an entity of the scene. An entity in it that the scene doesn't have is cleared.
+        // Empty for text that isn't the values of a registered component.
+        [[nodiscard]] AnyValue Read(std::string_view text, const Scene& scene, const AssetManager& assets);
     }
 }

@@ -38,8 +38,7 @@ namespace crimson
 #endif
 
     // What only a component has: how a registry gets, adds and removes one, and how two are copied. These are the raw
-    // primitives on registries. Scene code writes through SceneEntities and Entity, which call them and are what can tell
-    // an observer, and the editor can't reach a registry to skip that.
+    // primitives on registries. Scene code writes through SceneEntities and Entity, which call them.
     struct ComponentInfo final : TypeRole
     {
         std::function<void(entt::registry& registry, entt::entity entity)> Add; // with its fields' defaults

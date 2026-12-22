@@ -86,7 +86,7 @@ namespace crimson
             });
 
             // The scenes of instances have to be there to look into them, and to copy what is in them
-            scene_entities::VisitValues(staging, types, [&assets](ConstAnyPtr value) { LoadReferences(assets, value); });
+            scene_entities::VisitValues(staging, types, [&assets](ConstAnyPtr value) { assets.LoadReferences(value); });
 
             if (owner)
             {
@@ -264,27 +264,22 @@ namespace crimson
             return ParseComponent(text, types, values);
         }
 
-        bool Paste(std::string_view text, Entity entity, Scene& scene, AssetManager& assets)
+        AnyValue Read(std::string_view text, const Scene& scene, const AssetManager& assets)
         {
             nlohmann::ordered_json values;
-            const TypeInfo* type = entity ? ParseComponent(text, assets.Types(), values) : nullptr;
+            const TypeInfo* type = ParseComponent(text, assets.Types(), values);
             if (!type)
-                return false;
+                return {};
 
-            // Made with its defaults, so what the text leaves out (an entity that was cleared) is as a new one has it
-            SceneEntities holder;
-            const Entity staged = holder.Create("", EntityID{}, Entity{});
-
-            if (!staged.Has(*type))
-                staged.Emplace(*type);
-
+            // From its defaults, so what the text leaves out (an entity that was cleared) is as a new one has it
+            AnyValue component = AnyValue::New(*type);
             bool read = false;
 
-            staged.Patch(*type, [&](MutAnyPtr component)
+            component.Patch([&](MutAnyPtr target)
             {
                 try
                 {
-                    ReadFields(values, component, { assets.Database(), "the clipboard", {} });
+                    ReadFields(values, target, { assets.Database(), "the clipboard", {} });
                 }
                 catch (const std::exception& error)
                 {
@@ -296,23 +291,13 @@ namespace crimson
 
                 const ComponentInfo& info = *ComponentOf(*type);
                 if (info.Constrain)
-                    info.Constrain(component);
+                    info.Constrain(target);
 
                 // An entity that this scene doesn't have means nothing in it
-                RetargetEntities(component, [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
+                RetargetEntities(target, [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });
             });
 
-            if (!read)
-                return false;
-
-            // The same values are no write, as for any edit
-            const ConstAnyPtr current = entity.Find(*type);
-
-            if (!current || !Equal(current, staged.Find(*type)))
-                entity.GetEntities()->CopyComponent(*type, holder, staged.GetRaw(), entity.GetRaw());
-
-            LoadComponentAssets(assets, entity);
-            return true;
+            return read ? std::move(component) : AnyValue();
         }
     }
 }

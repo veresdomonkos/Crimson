@@ -212,7 +212,7 @@ namespace crimson::tests
 
     // The value of a field of a script component an entity has
     template <typename V>
-    const V& ScriptValue(Entity entity, const TypeInfo& type, std::string_view key)
+    const V& ScriptValue(ConstEntity entity, const TypeInfo& type, std::string_view key)
     {
         const FieldInfo* field = type.FindField(key);
         REQUIRE(field);
@@ -222,7 +222,7 @@ namespace crimson::tests
         return *value;
     }
 
-    // Sets it through the entity's Patch, so it is a write the scene tells its observer of
+    // Sets it through the entity's Patch
     template <typename V>
     void SetScriptValue(Entity entity, const TypeInfo& type, std::string_view key, V value)
     {

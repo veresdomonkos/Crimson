@@ -15,9 +15,9 @@
 namespace crimson::editor
 {
     // The entities that are accepted, in the order the Hierarchy shows them. What is inside an instance can't be referenced.
-    static void CollectEntities(Scene& scene, entt::entity handle, const std::function<bool(Entity)>& accepts, std::vector<Entity>& entities)
+    static void CollectEntities(const Scene& scene, entt::entity handle, const std::function<bool(ConstEntity)>& accepts, std::vector<ConstEntity>& entities)
     {
-        const Entity entity = scene.GetEntity(handle);
+        const ConstEntity entity = scene.GetEntity(handle);
         if (entity.Has<InstancedComponent>())
             return;
 
@@ -48,16 +48,16 @@ namespace crimson::editor
         return edited;
     }
 
-    bool EntityField(std::string_view label, EditorContext& context, EntityID& id, const EntityFieldText& text, const std::function<bool(Entity)>& accepts)
+    bool EntityField(std::string_view label, EditorContext& context, EntityID& id, const EntityFieldText& text, const std::function<bool(ConstEntity)>& accepts)
     {
-        Scene& scene = context.Session.GetScene();
+        const Scene& scene = context.Session.GetScene();
 
-        const auto nameOf = [](Entity entity) { return std::string(DisplayName(entity)); };
+        const auto nameOf = [](ConstEntity entity) { return std::string(DisplayName(entity)); };
 
         std::string preview;
         if (!id)
             preview = text.Unset;
-        else if (const Entity referenced = scene.FindEntity(id); referenced && accepts(referenced))
+        else if (const ConstEntity referenced = scene.FindEntity(id); referenced && accepts(referenced))
             preview = nameOf(referenced);
         else
             preview = text.Missing;
@@ -71,11 +71,11 @@ namespace crimson::editor
         if (ui::Selectable(text.None, !id))
             chosen = {};
 
-        std::vector<Entity> entities;
+        std::vector<ConstEntity> entities;
         for (const entt::entity root : scene.GetRoots())
             CollectEntities(scene, root, accepts, entities);
 
-        for (const Entity entity : entities)
+        for (const ConstEntity entity : entities)
         {
             const EntityID entityId = entity.Get<IdComponent>().Id;
 
@@ -206,7 +206,7 @@ namespace crimson::editor
     static bool DrawEntity(EditorContext& context, EntityID& value, const DrawRow& row)
     {
         ui::props::BeginRow(row.Label.c_str());
-        const bool changed = EntityField("##Value", context, value, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](Entity) { return true; });
+        const bool changed = EntityField("##Value", context, value, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](ConstEntity) { return true; });
         ui::props::EndRow(false);
         return changed;
     }

@@ -147,7 +147,7 @@ TEST_CASE_METHOD(Fixture, "A script component is saved, loaded and copied like a
     CHECK(Equal(loaded->Entities.Find(loaded->Entities.GetRoots()[0], Quest), entity.Find(Quest)));
 
     const Entity other = scene.Entities.Create("Other", EntityID::Generate(), Entity{});
-    CopyComponent(Quest, entity, other);
+    scene.Entities.CopyComponent(Quest, scene.Entities, entity.GetRaw(), other.GetRaw());
     CHECK(Equal(other.Find(Quest), entity.Find(Quest)));
 }
 

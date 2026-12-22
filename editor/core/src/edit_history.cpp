@@ -1,6 +1,7 @@
 #include "crimson/editor/edit_history.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <iterator>
 #include <ranges>
 #include <utility>
@@ -30,18 +31,40 @@ namespace crimson::editor
         return false;
     }
 
+    bool EditHistory::IsRecording(AssetID document) const
+    {
+        return document && std::ranges::any_of(m_recording, [document](const Recorded& recorded) { return recorded.Change->Document() == document; });
+    }
+
+    void EditHistory::Record(std::unique_ptr<EditChange> change, std::string label)
+    {
+        for (const Recorded& earlier : std::views::reverse(m_recording))
+        {
+            if (earlier.Change->Merge(*change))
+                return;
+
+            // What has an order, like a move, can't be passed, and doesn't pass anything itself
+            if (!earlier.Change->SetsValue() || !change->SetsValue())
+                break;
+        }
+
+        m_recording.push_back({ std::move(change), std::move(label) });
+    }
+
     bool EditHistory::Commit()
     {
-        Step step;
+        std::vector<Recorded> recorded = std::exchange(m_recording, {});
+        std::erase_if(recorded, [](const Recorded& entry) { return entry.Change->IsNoOp(); });
 
-        for (EditSource* source : m_sources)
-            source->Collect(step.Changes);
-
-        if (step.Changes.empty())
-        {
-            m_label.clear();
+        // Before what could be redone goes, as nothing changed
+        if (recorded.empty())
             return false;
-        }
+
+        Step step;
+        step.Label = std::move(recorded.front().Label);
+
+        for (Recorded& entry : recorded)
+            step.Changes.push_back(std::move(entry.Change));
 
         for (const auto& change : step.Changes)
         {
@@ -74,8 +97,6 @@ namespace crimson::editor
         m_steps.erase(m_steps.begin() + static_cast<std::ptrdiff_t>(m_done), m_steps.end());
 
         step.Id = m_nextId++;
-        step.Label = std::move(m_label);
-        m_label.clear();
         m_steps.push_back(std::move(step));
 
         if (m_steps.size() > kMaxSteps)
@@ -99,6 +120,8 @@ namespace crimson::editor
 
     bool EditHistory::Undo()
     {
+        assert(m_recording.empty() && "What is being recorded is the last edit, so it has to be a step first");
+
         if (!CanUndo())
             return false;
 
@@ -110,6 +133,8 @@ namespace crimson::editor
 
     bool EditHistory::Redo()
     {
+        assert(m_recording.empty() && "What is being recorded is the last edit, so it has to be a step first");
+
         if (!CanRedo())
             return false;
 
@@ -121,8 +146,8 @@ namespace crimson::editor
 
     void EditHistory::Clear()
     {
-        for (EditSource* source : m_sources)
-            source->Discard();
+        // What was being recorded was done, so its documents are unsaved
+        Commit();
 
         // Before the steps go, which is what tells what is unsaved
         for (auto it = m_saved.begin(); it != m_saved.end();)
@@ -141,7 +166,12 @@ namespace crimson::editor
         m_steps.clear();
         m_done = 0;
         m_baseId = m_nextId++;
-        m_label.clear();
+    }
+
+    void EditHistory::Forget(AssetID document)
+    {
+        std::erase_if(m_recording, [document](const Recorded& recorded) { return recorded.Change->Document() == document; });
+        m_saved.erase(document);
     }
 
     void EditHistory::MarkSaved(AssetID document)
@@ -156,6 +186,10 @@ namespace crimson::editor
 
     bool EditHistory::IsUnsaved(AssetID document) const
     {
+        // Not a step yet, but an edit that a file that is read again must not replace
+        if (IsRecording(document))
+            return true;
+
         const auto found = m_saved.find(document);
         if (found == m_saved.end())
             return false;
@@ -184,12 +218,20 @@ namespace crimson::editor
                 unsaved.push_back(entry.first);
         }
 
+        for (const Recorded& recorded : m_recording)
+        {
+            const AssetID document = recorded.Change->Document();
+            if (document && std::ranges::find(unsaved, document) == unsaved.end())
+                unsaved.push_back(document);
+        }
+
         std::ranges::sort(unsaved, {}, &AssetID::Bytes);
         return unsaved;
     }
 
     bool EditHistory::HasUnsaved() const
     {
-        return std::ranges::any_of(m_saved, [this](const auto& entry) { return IsUnsaved(entry.first); });
+        return std::ranges::any_of(m_saved, [this](const auto& entry) { return IsUnsaved(entry.first); })
+            || std::ranges::any_of(m_recording, [](const Recorded& recorded) { return static_cast<bool>(recorded.Change->Document()); });
     }
 }

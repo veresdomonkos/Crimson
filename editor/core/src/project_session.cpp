@@ -34,13 +34,10 @@ namespace crimson::editor
           m_isEditing(std::move(isEditing)),
           m_recovery(m_project.DataDir() / "recovery"),
           m_runtime(engineResources, m_project.AssetsDir(), m_project.DataDir() / "cache"),
-          m_assetEdits(m_runtime.Assets()),
-          m_sceneEdits(m_runtime.Assets())
+          m_sceneEditor(m_scene, m_history, m_runtime.Assets(), m_selection),
+          m_assetEditor(m_runtime.Assets(), m_history, [this](std::span<const AssetID> removed) { ForgetAssets(removed); },
+                        [this](std::span<const AssetID> reimported) { AssetsReimported(reimported); })
     {
-        // In the order the sources are collected from, which is the order a step's changes are redone in
-        m_history.AddSource(m_sceneEdits);
-        m_history.AddSource(m_assetEdits);
-
         // What is drawn instead of a material that is empty or missing
         m_runtime.Assets().Load(engine_materials::Default(m_runtime.Assets().Database()));
         m_runtime.Assets().Load(engine_materials::Missing(m_runtime.Assets().Database()));
@@ -83,36 +80,21 @@ namespace crimson::editor
         return false;
     }
 
-    void ProjectSession::SelectEntity(Entity entity)
-    {
-        m_selected = entity;
-        m_selectedAsset = {};
-        m_sceneEdits.RecordSelection(entity ? entity.Get<IdComponent>().Id : EntityID{});
-    }
-
     void ProjectSession::SelectAsset(AssetID asset)
     {
-        m_selected = {};
-        m_selectedAsset = asset;
-        m_sceneEdits.RecordSelection({});
+        m_selection.Select(asset);
 
         // To be shown, which is what selecting it is for
         if (asset)
             m_runtime.Assets().Load(asset);
     }
 
-    bool ProjectSession::Commit()
+    void ProjectSession::Commit()
     {
-        const bool committed = m_history.Commit();
-
-        // What the step made the scene refer to
-        if (committed)
-            LoadSceneReferences();
+        m_history.Commit();
 
         // A patch that ended where it started left a mark that no step clears
         MarkSavedAsHistorySays();
-
-        return committed;
     }
 
     void ProjectSession::Update(float deltaTime)
@@ -127,37 +109,13 @@ namespace crimson::editor
 
         // Between frames, as loading a scene and restoring a copy change what is drawn
         if (m_sceneToLoad)
-        {
             LoadScene(*std::exchange(m_sceneToLoad, std::nullopt));
-            m_edited = true;
-        }
 
         if (std::exchange(m_restoreRecovery, false))
-        {
             DoRestoreRecovery();
-            m_edited = true;
-        }
 
-        // An edit is a step on the frame after it is done, as fields take what the asset picker chose, and the material
-        // Inspector prunes to a new shader, once the picker is closed. Those that aren't noticed here are by the timer below.
-        const bool editing = m_isEditing();
-        const bool ended = m_wasEditing && !editing;
-        const bool settled = !editing && !ended;
-        if (settled && (m_editEnded || m_edited))
+        if (!m_isEditing())
             Commit();
-
-        m_wasEditing = editing;
-        m_editEnded = ended;
-        m_edited = false;
-
-        m_sinceCommit += deltaTime;
-        if (m_sinceCommit >= kCommitSeconds)
-        {
-            m_sinceCommit = 0.0f;
-
-            if (settled)
-                Commit();
-        }
 
         // Not too often, as each copy is serialized on this thread
         m_sinceRecovery += deltaTime;
@@ -178,17 +136,15 @@ namespace crimson::editor
         if (sceneRemoved)
         {
             m_scene.Open(SceneAsset{}, m_runtime.Assets(), {});
-            m_sceneEdits.SetScene(m_scene, {});
-            m_selected = {};
+            m_sceneEditor.SetDocument({});
         }
 
         for (const AssetID id : removed)
         {
-            m_assetEdits.Forget(id);
             m_history.Forget(id);
 
-            if (m_selectedAsset == id)
-                SelectAsset({});
+            if (m_selection.GetAsset() == id)
+                m_selection.Clear();
         }
 
         if (sceneRemoved)
@@ -199,7 +155,7 @@ namespace crimson::editor
             return;
         }
 
-        std::vector<Entity> emptied;
+        std::vector<ConstEntity> emptied;
 
         for (auto [handle, instance] : m_scene.View<SceneInstanceComponent>().each())
         {
@@ -207,7 +163,7 @@ namespace crimson::editor
                 emptied.push_back(m_scene.GetEntity(handle));
         }
 
-        for (const Entity instance : emptied)
+        for (const ConstEntity instance : emptied)
         {
             // It can be inside of another one that just went
             if (instance)
@@ -258,7 +214,6 @@ namespace crimson::editor
 
     void ProjectSession::ShowScene(const SceneAsset& content, SceneID id, bool matchesFile)
     {
-        m_selected = {};
         m_reloadPending = false;
 
         // What was done to the last scene can't be undone in this one, nor to the open one when what is in it is replaced.
@@ -275,7 +230,7 @@ namespace crimson::editor
         m_runtime.Assets().LoadReferences(ConstAnyPtr(&content));
 
         m_scene.Open(content, m_runtime.Assets(), id);
-        m_sceneEdits.SetScene(m_scene, id);
+        m_sceneEditor.SetDocument(id);
         m_missingAssets = CountMissing(content, m_runtime.Assets());
     }
 
@@ -299,10 +254,9 @@ namespace crimson::editor
 
         if (!id || !m_runtime.Assets().Load(id))
         {
-            m_selected = {};
-            m_scene.Open(SceneAsset{}, m_runtime.Assets(), {});
-            m_sceneEdits.SetScene(m_scene, {});
             m_history.Clear();
+            m_scene.Open(SceneAsset{}, m_runtime.Assets(), {});
+            m_sceneEditor.SetDocument({});
             return;
         }
 
@@ -425,7 +379,9 @@ namespace crimson::editor
 
         // An edit that wasn't a step yet is the one to undo
         Commit();
-        FinishUndoRedo(m_history.Undo());
+
+        if (m_history.Undo())
+            FinishUndoRedo();
     }
 
     void ProjectSession::Redo()
@@ -435,29 +391,18 @@ namespace crimson::editor
 
         // An edit since the last undo makes a step, which leaves nothing to redo
         Commit();
-        FinishUndoRedo(m_history.Redo());
+
+        if (m_history.Redo())
+            FinishUndoRedo();
     }
 
-    void ProjectSession::FinishUndoRedo(bool applied)
+    void ProjectSession::FinishUndoRedo()
     {
-        // Taken even when it isn't used, so a step without a scene part can't find an old one
-        const EntityID restored = m_sceneEdits.TakeRestoredSelection();
-
-        // An entity that comes back is a new one, so what was selected is found again by its id
-        if (applied && !m_selected)
-        {
-            if (const Entity entity = m_scene.FindEntity(restored))
-                SelectEntity(entity);
-        }
-
         // Back at the step something was saved at, it is as its file says again
         MarkSavedAsHistorySays();
 
         // What an undone or redone step refers to
         LoadSceneReferences();
-
-        // An entity that was destroyed has no id to give, and is not selected any more
-        m_sceneEdits.RecordSelection(m_selected ? m_selected.Get<IdComponent>().Id : EntityID{});
     }
 
     void ProjectSession::MarkSavedAsHistorySays()
@@ -518,6 +463,11 @@ namespace crimson::editor
             saved = Save(id) && saved;
 
         return saved;
+    }
+
+    void ProjectSession::ReimportChanged()
+    {
+        AssetsReimported(m_runtime.Assets().ReimportChanged());
     }
 
     void ProjectSession::AssetsReimported(std::span<const AssetID> ids)

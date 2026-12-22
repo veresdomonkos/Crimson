@@ -25,19 +25,19 @@ namespace crimson::editor
     protected:
         void Draw() override;
     private:
-        void DrawHeader(Entity entity);
+        void DrawHeader(ConstEntity entity);
 
         // Any registered component, from its registration, with a view for each that is kept while the entity is selected
-        void DrawComponents(Entity entity);
+        void DrawComponents(ConstEntity entity);
 
-        void DrawUnknownComponents(Entity entity);
-        void DrawSceneInstance(Entity entity);
-        void DrawAddComponent(Entity entity);
+        void DrawUnknownComponents(ConstEntity entity);
+        void DrawSceneInstance(ConstEntity entity);
+        void DrawAddComponent(ConstEntity entity);
     private:
         EditorContext& m_context;
         AssetInspector m_assetInspector;
 
-        Entity m_viewedEntity;
+        ConstEntity m_viewedEntity;
         uint64_t m_viewedTypes = 0;
         std::vector<std::unique_ptr<InspectorView>> m_componentViews;
 
