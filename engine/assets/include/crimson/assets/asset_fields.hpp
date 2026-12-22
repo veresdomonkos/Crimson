@@ -21,7 +21,7 @@ namespace crimson
     template <typename A>
     void Describe(TypeBuilder<TypedAssetID<A>>& type)
     {
-        type.Named("asset_ref", "Asset reference").Is(AssetIdAccess{
+        type.Named("Asset reference").Is(AssetIdAccess{
             .Refers = &TypeOf<A>(),
             .Get = [](ConstAnyPtr value) { return AssetID(value.As<TypedAssetID<A>>()); },
             .Set = [](MutAnyPtr value, AssetID asset, const AssetDatabase& assets)

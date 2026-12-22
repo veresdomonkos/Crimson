@@ -44,6 +44,7 @@ namespace crimson
         }
 
         // The key is what files call it. The editor's label is made from it, so "innerCone" is shown as "Inner Cone".
+        // Owner is deduced, as this is also compiled for a float, which can't have a pointer to a member of it.
         template <typename Owner, Serializable V> requires std::derived_from<T, Owner>
         Self& Field(std::string_view key, V Owner::* member)
         {
@@ -136,7 +137,8 @@ namespace crimson
             }
         }
 
-        // Changes what only a build with the editor has, and does nothing in one without it
+        // Changes what only a build with the editor has, and does nothing in one without it. The change takes an auto&, as one
+        // with a FieldInfo& would be compiled there too, where there are no Hints.
         template <typename Info, typename Change>
         Self& ForEditor([[maybe_unused]] Info& info, [[maybe_unused]] Change&& change)
         {
@@ -175,6 +177,15 @@ namespace crimson
     {
     public:
         explicit TypeBuilder(TypeInfo& type) : FieldsBuilder<T, TypeBuilder<T>>(type) {}
+
+        using FieldsBuilder<T, TypeBuilder<T>>::Named;
+
+        // For a value that no file names the type of. The name is for logs.
+        TypeBuilder& Named(std::string_view name)
+        {
+            this->m_type.Name = name;
+            return *this;
+        }
 
         // A value that isn't a struct is one of the other kinds, some with how the value is reached
         TypeBuilder& Is(ValueKind kind)

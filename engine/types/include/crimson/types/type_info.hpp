@@ -80,7 +80,7 @@ namespace crimson
     };
 
     // How an object of the type is made, copied and assigned as a whole, which is how the edit history and the import settings
-    // keep one. New and Clone are empty for a type that can't be, like a scene.
+    // keep one. All three are empty for a type that can't be copied, like a scene.
     struct ObjectOps
     {
         std::function<AnyValue()> New; // with its fields' defaults
@@ -117,7 +117,8 @@ namespace crimson
     // knows.
     struct TypeInfo
     {
-        // A component, an asset and an importer have both. A struct that is only a field needs neither, as nothing names it.
+        // A component, an asset and an importer have both. A value like a float has only a name, as no file says which type a
+        // value is, and a struct that is only a field needs neither.
         std::string Id;   // in files, never to change once something was saved with it
         std::string Name; // in the editor, and in logs
 

@@ -21,20 +21,20 @@
 
 namespace crimson
 {
-    inline void Describe(TypeBuilder<bool>& type) { type.Named("bool", "Bool").Is(ValueKind::Bool); }
-    inline void Describe(TypeBuilder<int32_t>& type) { type.Named("int", "Integer").Is(ValueKind::Int); }
-    inline void Describe(TypeBuilder<float>& type) { type.Named("float", "Number").Is(ValueKind::Float); }
-    inline void Describe(TypeBuilder<glm::vec3>& type) { type.Named("vec3", "Vector").Is(ValueKind::Vec3); }
-    inline void Describe(TypeBuilder<glm::vec4>& type) { type.Named("vec4", "Vector4").Is(ValueKind::Vec4); }
-    inline void Describe(TypeBuilder<Color>& type) { type.Named("color", "Color").Is(ValueKind::Color); }
-    inline void Describe(TypeBuilder<std::string>& type) { type.Named("string", "Text").Is(ValueKind::String); }
-    inline void Describe(TypeBuilder<EntityID>& type) { type.Named("entity", "Entity").Is(ValueKind::Entity); }
+    inline void Describe(TypeBuilder<bool>& type) { type.Named("Bool").Is(ValueKind::Bool); }
+    inline void Describe(TypeBuilder<int32_t>& type) { type.Named("Integer").Is(ValueKind::Int); }
+    inline void Describe(TypeBuilder<float>& type) { type.Named("Number").Is(ValueKind::Float); }
+    inline void Describe(TypeBuilder<glm::vec3>& type) { type.Named("Vector").Is(ValueKind::Vec3); }
+    inline void Describe(TypeBuilder<glm::vec4>& type) { type.Named("Vector4").Is(ValueKind::Vec4); }
+    inline void Describe(TypeBuilder<Color>& type) { type.Named("Color").Is(ValueKind::Color); }
+    inline void Describe(TypeBuilder<std::string>& type) { type.Named("Text").Is(ValueKind::String); }
+    inline void Describe(TypeBuilder<EntityID>& type) { type.Named("Entity").Is(ValueKind::Entity); }
 
     // The names are in the order of the enum's values, which count up from 0
     template <typename E> requires std::is_enum_v<E> && requires { EnumNames<E>::Values; }
     void Describe(TypeBuilder<E>& type)
     {
-        type.Named("enum", "Choice").Is(EnumAccess{
+        type.Named("Choice").Is(EnumAccess{
             .Names = EnumNames<E>::Values,
             .Get = [](ConstAnyPtr value) { return static_cast<size_t>(value.As<E>()); },
             .Set = [](MutAnyPtr value, size_t index) { value.As<E>() = static_cast<E>(index); } });
@@ -44,7 +44,7 @@ namespace crimson
     template <Serializable V> requires (!std::same_as<V, bool>)
     void Describe(TypeBuilder<std::vector<V>>& type)
     {
-        type.Named("list", "List").Is(ListAccess{
+        type.Named("List").Is(ListAccess{
             .Element = &TypeOf<V>(),
             .Size = [](ConstAnyPtr list) { return list.As<std::vector<V>>().size(); },
             .At = [](ConstAnyPtr list, size_t index) { return ConstAnyPtr(&list.As<std::vector<V>>()[index]); },
@@ -61,7 +61,7 @@ namespace crimson
     {
         using V = typename M::mapped_type;
 
-        type.Named("map", "Map").Is(MapAccess{
+        type.Named("Map").Is(MapAccess{
             .Element = &TypeOf<V>(),
             .Keys = [](ConstAnyPtr map)
             {

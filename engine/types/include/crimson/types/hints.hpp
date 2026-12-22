@@ -20,9 +20,8 @@ namespace crimson
         std::string Label;   // like "Inner Cone", made from the key unless it is given
         std::string Tooltip; // shown after its row in the Inspector, if there is one
 
-        // For a number, or each of a vector's: what it can be, and how fast it changes when dragged
-        std::optional<std::pair<float, float>> Range;
-        float Speed = 0.01f;
+        std::optional<std::pair<float, float>> Range; // what an int, a float or each number of a vec4 can be. A vec3 has none.
+        float Speed = 0.01f;                          // how fast a number, or each of a vector's, changes when dragged
 
         bool Uniform = false;   // offers to change a vector along all axes together, like a scale
         bool Resettable = true; // offers to reset to its default. Off for one that is no good empty, like a material's shader.
