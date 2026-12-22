@@ -181,11 +181,7 @@ namespace crimson
         // Looks at an asset that was read, and refuses it with false, which is logged by the check. It can also change it.
         AssetBuilder& Check(std::function<bool(T&, ImportSource&)> check)
         {
-            this->m_type.Facets.template Add<AssetFacet>().Check = [check = std::move(check)](MutAnyPtr asset, ImportSource& source)
-            {
-                T* object = static_cast<T*>(ErasedAccess::Data(asset, TypeOf<T>()));
-                return object && check(*object, source);
-            };
+            this->m_type.Facets.template Add<AssetFacet>().Check = [check = std::move(check)](MutAnyPtr asset, ImportSource& source) { return check(asset.As<T>(), source); };
             return *this;
         }
 
@@ -220,11 +216,7 @@ namespace crimson
             facet = ImporterFacet{};
             facet.Extensions = std::move(extensions);
 
-            facet.Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs)
-            {
-                const T* importer = static_cast<const T*>(ErasedAccess::Data(settings, TypeOf<T>()));
-                return importer && importer->Import(source, outputs);
-            };
+            facet.Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs) { return settings.As<T>().Import(source, outputs); };
         }
 
         // The main asset of an import

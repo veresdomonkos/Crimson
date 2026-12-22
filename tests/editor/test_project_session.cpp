@@ -1258,7 +1258,7 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
     SECTION("Applying settings changes them and imports the texture again, after the frame")
     {
         const TextureImporter edited{ .Srgb = false, .FlipY = true };
-        context.ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Copy(ConstAnyPtr(&edited)));
+        context.ApplyImportSettings(id, AnyValue::CopyOf(ConstAnyPtr(&edited)));
 
         // Not in the middle of a frame, when the asset's GPU copy is in use
         REQUIRE(context.Deferred.size() == 1);
@@ -1307,7 +1307,7 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
         REQUIRE(original);
 
         const TextureImporter edited{ .Srgb = false, .FlipY = true };
-        context.ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Copy(ConstAnyPtr(&edited)));
+        context.ApplyImportSettings(id, AnyValue::CopyOf(ConstAnyPtr(&edited)));
         runDeferred();
         Session().Update(0.0f);
         thumbnails.Sync();
@@ -1325,7 +1325,7 @@ TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after t
 
     SECTION("An asset that is gone in the meantime is left alone")
     {
-        context.ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Construct());
+        context.ApplyImportSettings(id, AnyValue::New(TypeOf<TextureImporter>()));
         REQUIRE(Assets().Delete(id));
 
         runDeferred();

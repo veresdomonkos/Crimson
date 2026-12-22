@@ -40,6 +40,7 @@
 
 #include "gpu/gpu_test.hpp"
 #include "support/temp_folder.hpp"
+#include "support/script_types.hpp"
 
 using namespace crimson;
 using namespace crimson::tests;
@@ -422,13 +423,12 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
 // The Inspector draws components from their registered fields, so a field it can't draw would assert here
 TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[editor]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Context().Session.GetTypes(), "health", "Health")
-        .Field("max", "Max", int32_t{ 3 })
-        .Field("title", "Title", std::string("Guard"))
-        .Field("tint", "Tint", Color{})
-        .Field("size", "Size", glm::vec3(1.0f), { .Uniform = true })
-        .Field("owner", "Owner", EntityID{})
-        .Type();
+    const TypeInfo* health = crimson::tests::RegisterScriptComponent(Context().Session.GetTypes(), "health", "Health", {
+        { "max", "Max", int32_t{ 3 } },
+        { "title", "Title", std::string("Guard") },
+        { "tint", "Tint", Color{} },
+        { "size", "Size", glm::vec3(1.0f), { .Uniform = true } },
+        { "owner", "Owner", EntityID{} } });
     REQUIRE(health);
 
     Scene& scene = Context().Session.GetScene();
@@ -602,7 +602,7 @@ TEST_CASE_METHOD(AssetFixture, "Reimporting a texture a panel is showing", "[edi
     RunFrames(App);
 
     const TextureImporter flipped{ .FlipY = true };
-    Context().ApplyImportSettings(id, TypeOf<TextureImporter>().Value->Copy(ConstAnyPtr(&flipped)));
+    Context().ApplyImportSettings(id, AnyValue::CopyOf(ConstAnyPtr(&flipped)));
     RunFrames(App);
 
     CHECK(Assets().FindSettings<TextureImporter>(id)->FlipY);

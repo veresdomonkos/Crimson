@@ -1,108 +1,77 @@
 #pragma once
+#include <memory>
 #include <type_traits>
 #include <utility>
-
-#include <entt/core/any.hpp>
 
 #include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
-    namespace detail
-    {
-        // Logs that a value of the type couldn't be copied, as it can't be
-        void LogUncopyable(const TypeInfo& type);
-    }
-
-    // A value of a described type that it owns, to keep and pass on where the type isn't known: the settings of an import,
-    // an asset as it was before an edit. It is made from a known type only, or by the type's value hooks, so what it holds is
-    // what its type says. Empty until it is.
+    // A value of a type that it owns, to keep and pass on where the type isn't known: the settings of an import, an asset as
+    // it was before an edit. Empty until it is made from a typed value, or by what its type says makes and copies one. It holds
+    // a pointer with what frees it, so the object can be one that a script engine made.
     class AnyValue
     {
     public:
         AnyValue() = default;
 
-        AnyValue(const AnyValue& other) : m_type(other.m_type), m_value(other.m_value) { CheckCopy(other); }
+        // A copy of a type that can't be copied is empty, which is logged
+        AnyValue(const AnyValue& other) : AnyValue(CopyOf(other.View())) {}
         AnyValue(AnyValue&&) noexcept = default;
 
         AnyValue& operator=(const AnyValue& other)
         {
             if (this != &other)
-            {
-                m_type = other.m_type;
-                m_value = other.m_value;
-                CheckCopy(other);
-            }
+                *this = CopyOf(other.View());
 
             return *this;
         }
 
         AnyValue& operator=(AnyValue&&) noexcept = default;
 
+        // From a value whose type is known, which can be one that only moves
         template <typename T> requires Described<std::remove_cvref_t<T>>
         [[nodiscard]] static AnyValue Of(T&& value)
         {
             using Value = std::remove_cvref_t<T>;
-
-            AnyValue result;
-            result.m_type = &TypeOf<Value>();
-            result.m_value.template emplace<Value>(std::forward<T>(value));
-            return result;
+            return AnyValue(TypeOf<Value>(), new Value(std::forward<T>(value)), [](void* object) { delete static_cast<Value*>(object); });
         }
 
-        explicit operator bool() const { return m_value.has_value(); }
-        [[nodiscard]] const TypeInfo* Type() const { return m_value.has_value() ? m_type : nullptr; }
+        // One with its type's defaults. Empty, and logged, for a type that can't be made.
+        [[nodiscard]] static AnyValue New(const TypeInfo& type);
 
-        [[nodiscard]] ConstAnyPtr View() const
-        {
-            return m_value.has_value() ? ErasedAccess::Make(*m_type, m_value.data()) : ConstAnyPtr();
-        }
+        // Empty for an empty pointer, and logged for a type that can't be copied
+        [[nodiscard]] static AnyValue CopyOf(ConstAnyPtr object);
+
+        explicit operator bool() const { return m_object != nullptr; }
+        [[nodiscard]] const TypeInfo* Type() const { return m_object ? m_type : nullptr; }
+
+        [[nodiscard]] ConstAnyPtr View() const { return m_object ? ConstAnyPtr(m_type, m_object.get()) : ConstAnyPtr(); }
 
         // Changes the value through a pointer that only lasts for the call
         template <typename Change>
         void Patch(Change&& change)
         {
-            if (m_value.has_value())
-                std::forward<Change>(change)(ErasedAccess::Make(*m_type, m_value.data()));
+            if (m_object)
+                std::forward<Change>(change)(MutAnyPtr(m_type, m_object.get()));
         }
 
         // The value if it is a T, and null if it is of another type or empty
         template <typename T>
-        [[nodiscard]] T* TryAs()
-        {
-            return m_value.has_value() && m_type == &TypeOf<T>() ? static_cast<T*>(m_value.data()) : nullptr;
-        }
+        [[nodiscard]] T* TryAs() { return m_object ? MutAnyPtr(m_type, m_object.get()).TryAs<T>() : nullptr; }
 
         template <typename T>
-        [[nodiscard]] const T* TryAs() const
-        {
-            return m_value.has_value() && m_type == &TypeOf<T>() ? static_cast<const T*>(m_value.data()) : nullptr;
-        }
+        [[nodiscard]] const T* TryAs() const { return View().TryAs<T>(); }
     private:
         friend struct ErasedAccess;
 
-        // A copy of a type that can't be copied is empty, which is also no type
-        void CheckCopy(const AnyValue& other)
-        {
-            if (other.m_value.has_value() && !m_value.has_value())
-            {
-                detail::LogUncopyable(*other.m_type);
-                m_type = nullptr;
-            }
-        }
+        using Deleter = void (*)(void* object);
+
+        AnyValue(const TypeInfo& type, void* object, Deleter deleter) : m_type(&type), m_object(object, deleter) {}
 
         const TypeInfo* m_type = nullptr;
-        entt::any m_value;
+        std::unique_ptr<void, Deleter> m_object{ nullptr, nullptr };
     };
-
-    template <typename T>
-    AnyValue ErasedAccess::MakeValue(const TypeInfo& type, T&& value)
-    {
-        AnyValue result;
-        result.m_type = &type;
-        result.m_value.template emplace<std::remove_cvref_t<T>>(std::forward<T>(value));
-        return result;
-    }
 }
 
 #include "crimson/types/type_info.hpp"

@@ -40,8 +40,8 @@
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/imgui_context.hpp"
-#include "support/runtime_fields.hpp"
 #include "support/scene_write_counter.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -993,7 +993,7 @@ TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer fills its material
 
 TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyValue copy", "[inspector view]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Session.GetTypes(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = crimson::tests::RegisterScriptComponent(Session.GetTypes(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
     REQUIRE(health);
 
     const Entity entity = Session.GetScene().CreateEntity("Guard");
@@ -1013,7 +1013,7 @@ TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyV
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
     Type("7", draw);
 
-    CHECK(crimson::tests::RuntimeField<int32_t>(entity, *health, "max") == 7);
+    CHECK(crimson::tests::ScriptValue<int32_t>(entity, *health, "max") == 7);
     CHECK(counter.Writes(*health) == 1);
     CHECK(counter.Writes() == 1);
 
@@ -1024,5 +1024,5 @@ TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyV
 
     REQUIRE(Session.GetHistory().Commit());
     REQUIRE(Session.GetHistory().Undo());
-    CHECK(crimson::tests::RuntimeField<int32_t>(entity, *health, "max") == 3);
+    CHECK(crimson::tests::ScriptValue<int32_t>(entity, *health, "max") == 3);
 }

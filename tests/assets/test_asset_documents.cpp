@@ -711,5 +711,5 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
 
     // Each field's value can be made and copied
     for (const FieldInfo& field : texture)
-        CHECK(field.Type->Value);
+        CHECK(field.Type->Object.Clone);
 }

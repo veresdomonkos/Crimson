@@ -2,13 +2,10 @@
 #include <cassert>
 #include <concepts>
 #include <functional>
-#include <memory>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
@@ -16,9 +13,7 @@
 
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_fields.hpp"
-#include "crimson/core/color.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_registry.hpp"
 
 namespace crimson
@@ -29,20 +24,6 @@ namespace crimson
         std::string Menu; // the submenu, like "Light"
         std::string Name; // the entry, and what the entity is called
         std::function<void(MutAnyPtr component, const AssetDatabase& assets)> Apply;
-    };
-
-    // What a component with no C++ type can hold in a field
-    using RuntimeValue = std::variant<bool, int32_t, float, glm::vec3, Color, std::string, EntityID>;
-
-    // Exactly one of those types, not one that converts to it
-    template <typename V>
-    concept RuntimeFieldValue = std::constructible_from<RuntimeValue, std::in_place_type_t<V>, V>;
-
-    // The values of a component with no C++ type, in the order of its fields. The type of a pointer to one is the script's
-    // type that has the fields, which isn't this one's, so a pointer to one is never taken as a RuntimeComponent.
-    struct RuntimeComponent
-    {
-        std::vector<RuntimeValue> Values;
     };
 
     // Where the editor draws a component in the Inspector's header row instead of in a section of its own. The row draws the
@@ -263,65 +244,4 @@ namespace crimson
 
         ComponentFieldHints& DropHints() { return this->LastField().Facets.template Add<ComponentFieldHints>(); }
     };
-
-    // Describes a component that only exists as data, a call for each field, with the value it starts as. The value's type
-    // is what the field is, as for a C++ component, but only the types a RuntimeValue holds.
-    //
-    //   RegisterRuntimeComponent(types, "health", "Health").Field("max", "Max", 100.0f, { .Range = std::pair(1.0f, 1000.0f) });
-    class RuntimeComponentBuilder
-    {
-    public:
-        template <RuntimeFieldValue V>
-        RuntimeComponentBuilder& Field(std::string key, std::string label, V initial, FieldHints hints = {})
-        {
-            if (!m_type)
-                return *this;
-
-            const size_t index = m_defaults->size();
-            m_defaults->push_back(std::move(initial));
-
-            TypeBuilder<RuntimeComponent>(*m_type).Field(key, label, [index](const RuntimeComponent& component) -> const V&
-            {
-                return std::get<V>(component.Values[index]);
-            }, std::move(hints));
-
-            return *this;
-        }
-
-        // Whether the field declared before it means anything with the component's other values
-        RuntimeComponentBuilder& VisibleIf(std::function<bool(const RuntimeComponent&)> visible)
-        {
-            if (m_type)
-                TypeBuilder<RuntimeComponent>(*m_type).VisibleIf(std::move(visible));
-
-            return *this;
-        }
-
-        // Shown after the row of the field declared before it
-        RuntimeComponentBuilder& Tooltip(std::string_view tooltip)
-        {
-            if (m_type)
-                TypeBuilder<RuntimeComponent>(*m_type).Tooltip(tooltip);
-
-            return *this;
-        }
-
-        // The registered type, or null if the id was taken
-        [[nodiscard]] const TypeInfo* Type() const { return m_type; }
-        explicit operator bool() const { return m_type != nullptr; }
-    private:
-        friend RuntimeComponentBuilder RegisterRuntimeComponent(TypeRegistry& types, std::string id, std::string name);
-
-        // Nothing if the id was taken, and then no field is added
-        explicit RuntimeComponentBuilder(TypeInfo* type) : m_type(type) {}
-
-        TypeInfo* m_type;
-
-        // What each field starts as, which a component added gets, and a reset goes back to
-        std::shared_ptr<std::vector<RuntimeValue>> m_defaults = std::make_shared<std::vector<RuntimeValue>>();
-    };
-
-    // Registers a component that only exists as data, like a script's, which the registry owns. Its builder is empty if the id
-    // was taken. Its pointers have the type that was made for it, as it is the one that says which fields a component has.
-    [[nodiscard]] RuntimeComponentBuilder RegisterRuntimeComponent(TypeRegistry& types, std::string id, std::string name);
 }

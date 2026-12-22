@@ -28,9 +28,9 @@ namespace crimson::editor
         if (kept)
             return;
 
-        // Only what can be copied whole is patched, so it has the hooks
+        // Only what can be copied whole is patched
         const ConstAnyPtr current = Current(id, part);
-        m_pending.push_back(Pending{ id, part, current.Type()->Value->Copy(current) });
+        m_pending.push_back(Pending{ id, part, AnyValue::CopyOf(current) });
     }
 
     void AssetEdits::AssetChange::Restore(const AnyValue& state)
@@ -40,7 +40,7 @@ namespace crimson::editor
             return;
 
         const bool was = std::exchange(m_edits.m_applying, true);
-        const auto assign = [&](MutAnyPtr target) { current.Type()->Value->Assign(target, state.View()); };
+        const auto assign = [&](MutAnyPtr target) { current.Type()->Object.Assign(target, state.View()); };
 
         if (m_part == Part::Settings)
             m_edits.m_assets.PatchSettings(m_id, assign);
@@ -64,11 +64,9 @@ namespace crimson::editor
             if (!current)
                 continue;
 
-            const ValueHooks& value = *current.Type()->Value;
-
             // Written back to what it was, which is no change
             if (!Equal(pending.Before.View(), current))
-                changes.push_back(std::make_unique<AssetChange>(*this, pending.Id, pending.Of, std::move(pending.Before), value.Copy(current)));
+                changes.push_back(std::make_unique<AssetChange>(*this, pending.Id, pending.Of, std::move(pending.Before), AnyValue::CopyOf(current)));
         }
 
         Discard();

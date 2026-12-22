@@ -22,6 +22,7 @@ add_executable(crimson_tests
     types/test_any_ptr.cpp
     types/test_any_value.cpp
     types/test_asset_id.cpp
+    types/test_script_types.cpp
     types/test_value_types.cpp
     types/test_type_registry.cpp
     types/test_types.cpp
@@ -86,7 +87,7 @@ target_include_directories(crimson_tests PRIVATE .)
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/assets/src)
 # - the backends': opengl/spirv_to_glsl.hpp, for test_shaders.cpp, as GLSL translation runs without a GPU
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/backends/src)
-# - the scene's: scene_internal.hpp, for the scene library's own tests (tests/scene and support/runtime_components.hpp)
+# - the scene's: scene_internal.hpp, for the scene library's own tests (tests/scene)
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/scene/src)
 # - the UI layer's: the glue and theme headers, for the tests in editor_ui/ and the editor tests of the inspector
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/ui/src)

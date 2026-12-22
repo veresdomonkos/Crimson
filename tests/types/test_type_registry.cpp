@@ -22,11 +22,13 @@
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
 #include "support/scene_write_counter.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
+using crimson::tests::RegisterScriptComponent;
 using crimson::tests::TempFolder;
 
 namespace
@@ -285,7 +287,7 @@ TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its facet 
     CHECK(facet.Has(Bare, second));
 
     // Copied as a value too, which an edit's before and after are
-    const AnyValue value = inactive.Value->Copy(Found(inactive, first));
+    const AnyValue value = AnyValue::CopyOf(Found(inactive, first));
     REQUIRE(value);
     CHECK(Equal(value.View(), Found(inactive, second)));
 
@@ -438,21 +440,21 @@ TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through
 
 TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ type", "[components]")
 {
-    RuntimeComponentBuilder builder = RegisterRuntimeComponent(Registry, "health", "Health");
-    builder.Field("max", "Max", int32_t{ 3 })
-           .Field("regen", "Regen", 0.5f).Tooltip("Per second").VisibleIf([](const RuntimeComponent& component) { return std::get<int32_t>(component.Values[0]) > 0; })
-           .Field("tag", "Tag", std::string("none"))
-           .Field("tint", "Tint", Color{ glm::vec3(0.25f) })
-           .Field("owner", "Owner", EntityID{});
+    const auto hasMax = [](ConstAnyPtr component) { return component.Type()->FindField("max")->In(component).As<int32_t>() > 0; };
 
-    const TypeInfo* health = builder.Type();
+    const TypeInfo* health = RegisterScriptComponent(Registry, "health", "Health", {
+        { "max", "Max", int32_t{ 3 } },
+        { "regen", "Regen", 0.5f, { .Tooltip = "Per second", .VisibleIf = hasMax } },
+        { "tag", "Tag", std::string("none") },
+        { "tint", "Tint", Color{ glm::vec3(0.25f) } },
+        { "owner", "Owner", EntityID{} } });
     REQUIRE(health);
     CHECK(Registry.Find("health") == health);
     REQUIRE(health->Fields.size() == 5);
 
     const ComponentFacet& facet = *ComponentOf(*health);
 
-    SECTION("A modifier is about the field before it, and sees the component's values")
+    SECTION("A field's hints see the component's values")
     {
         const FieldHints& regen = EditorHintsOf(Field(*health, "regen"));
         CHECK(regen.Tooltip == "Per second");
@@ -506,26 +508,24 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         CHECK(facet.Has(Bare, first));
     }
 
-    SECTION("It has value hooks of its own type")
+    SECTION("It is made, copied and assigned as its own type")
     {
         const entt::entity entity = Bare.create();
         facet.Add(Bare, entity);
         Read(*health, "max", 12, entity);
 
-        const ValueHooks& hooks = *health->Value;
-
-        // Made with its fields' initial values, and of its own type, not the C++ one that holds them
-        AnyValue made = hooks.Construct();
+        // Made with its fields' initial values
+        AnyValue made = AnyValue::New(*health);
         REQUIRE(made);
         CHECK(made.Type() == health);
 
-        AnyValue copy = hooks.Copy(Found(*health, entity));
+        AnyValue copy = AnyValue::CopyOf(Found(*health, entity));
         REQUIRE(copy);
         CHECK(copy.Type() == health);
         CHECK_FALSE(Equal(made.View(), copy.View()));
 
         // Assigned back, they are the same, and a changed field is seen
-        copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });
+        copy.Patch([&](MutAnyPtr target) { health->Object.Assign(target, made.View()); });
         CHECK(Equal(made.View(), copy.View()));
 
         copy.Patch([&](MutAnyPtr target) { Field(*health, "tag").In(target).As<std::string>() = "changed"; });
@@ -572,12 +572,10 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
     {
         const LogCounter errors(LogLevel::Error, "health");
 
-        RuntimeComponentBuilder another = RegisterRuntimeComponent(Registry, "health", "Another");
-        CHECK_FALSE(another.Type());
+        CHECK_FALSE(RegisterScriptComponent(Registry, "health", "Another", { { "max", "Max", int32_t{ 1 } } }));
         CHECK(errors.Count() == 1);
 
-        // Fields given to it go nowhere
-        another.Field("max", "Max", int32_t{ 1 }).Tooltip("None").VisibleIf([](const RuntimeComponent&) { return true; });
+        // The fields given to it went nowhere
         CHECK(Registry.Find("health")->Name == "Health");
         CHECK(Registry.Find("health")->Fields.size() == 5);
     }
@@ -592,7 +590,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
         CHECK(health->Id == "health");
         CHECK(std::ranges::none_of(Components(Registry), [&](const TypeInfo& type) { return &type == health; }));
 
-        const TypeInfo* again = RegisterRuntimeComponent(Registry, "health", "Health").Field("max", "Max", int32_t{ 5 }).Type();
+        const TypeInfo* again = RegisterScriptComponent(Registry, "health", "Health", { { "max", "Max", int32_t{ 5 } } });
         CHECK(again == health);
         CHECK(Registry.Find("health") == health);
         CHECK(health->Fields.size() == 1);
@@ -692,7 +690,7 @@ TEST_CASE_METHOD(Fixture, "A native type is the same TypeInfo as its C++ type's"
     // Described, though not registered here
     CHECK_FALSE(Registry.Contains(TypeOf<Probe>()));
 
-    const TypeInfo* health = RegisterRuntimeComponent(Registry, "health", "Health").Type();
+    const TypeInfo* health = RegisterScriptComponent(Registry, "health", "Health", {});
     REQUIRE(health);
 
     // A type of data only is made by the registry that has it, and is none of the C++ types
@@ -726,10 +724,10 @@ TEST_CASE_METHOD(Fixture, "An id that clashes with a node key is refused", "[com
 {
     const LogCounter errors(LogLevel::Error, "can't be a type's id");
 
-    CHECK_FALSE(RegisterRuntimeComponent(Registry, "position", "Position").Type());
+    CHECK_FALSE(RegisterScriptComponent(Registry, "position", "Position", {}));
     CHECK(errors.Count() == 1);
 
-    CHECK_FALSE(RegisterRuntimeComponent(Registry, "children", "Children").Type());
+    CHECK_FALSE(RegisterScriptComponent(Registry, "children", "Children", {}));
     CHECK(errors.Count() == 2);
 
     CHECK(Registry.IsNodeKey("scale"));

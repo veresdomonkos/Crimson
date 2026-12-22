@@ -24,6 +24,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "scene_internal.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -809,7 +810,7 @@ TEST_CASE("Each write to a component is told once, before it is made", "[scene o
     SECTION("A runtime component")
     {
         BoxFixture fixture;
-        const TypeInfo* health = RegisterRuntimeComponent(fixture.Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+        const TypeInfo* health = crimson::tests::RegisterScriptComponent(fixture.Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
         REQUIRE(health);
 
         lamp.Emplace(*health);

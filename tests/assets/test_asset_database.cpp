@@ -207,7 +207,7 @@ TEST_CASE("The engine's files are read-only and can't be changed", "[assets]")
     CHECK_FALSE(database.WriteFile(id, kMaterial));
     CHECK_FALSE(database.Rename(id, "renamed.mat"));
     CHECK_FALSE(database.DeleteFile(id));
-    CHECK_FALSE(database.SetSettings(id, TypeOf<TextureImporter>().Value->Construct()));
+    CHECK_FALSE(database.SetSettings(id, AnyValue::New(TypeOf<TextureImporter>())));
     CHECK(errors.Count() == 4);
 
     // A scan leaves them alone, and they are never gone
@@ -340,7 +340,7 @@ TEST_CASE("File operations write files with their metas, and keep to the rules",
         CHECK(database.WriteFile(id, "changed"));
         CHECK(ReadFile(temp.Path() / "a.png") == "changed");
 
-        AnyValue settings = TypeOf<TextureImporter>().Value->Construct();
+        AnyValue settings = AnyValue::New(TypeOf<TextureImporter>());
         settings.TryAs<TextureImporter>()->Srgb = false;
         CHECK(database.SetSettings(id, std::move(settings)));
         CHECK_FALSE(database.GetInfo(id)->Settings.TryAs<TextureImporter>()->Srgb);

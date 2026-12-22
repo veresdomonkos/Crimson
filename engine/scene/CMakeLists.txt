@@ -27,7 +27,6 @@ set(SCENE_HEADERS
 )
 
 set(SCENE_SOURCES
-    src/component_builder.cpp
     src/component_types.cpp
     src/entity_copy.cpp
     src/entity_fields.cpp

@@ -22,13 +22,15 @@
 
 #include "scene_internal.hpp"
 #include "support/log_counter.hpp"
-#include "support/runtime_components.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using Catch::Approx;
 using crimson::tests::LogCounter;
-using crimson::tests::RuntimeValues;
+using crimson::tests::RegisterScriptComponent;
+using crimson::tests::ScriptValue;
+using crimson::tests::SetScriptValue;
 using crimson::tests::TempFolder;
 
 namespace
@@ -107,7 +109,7 @@ namespace
 
 TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes right after the original", "[scene fragment]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
     REQUIRE(health);
 
     const Entity before = Level.CreateEntity("Before");
@@ -189,7 +191,7 @@ TEST_CASE_METHOD(Fixture, "Duplicating an instance root gives another instance, 
 
 TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the references among the entities follow", "[scene fragment]")
 {
-    const TypeInfo* follower = RegisterRuntimeComponent(Runtime.Types(), "follower", "Follower").Field("target", "Target", EntityID{}).Type();
+    const TypeInfo* follower = RegisterScriptComponent(Runtime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
     REQUIRE(follower);
 
     const Entity outside = Level.CreateEntity("Outside");
@@ -198,9 +200,10 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
     child.Emplace(*follower);
     parent.Emplace(*follower);
 
-    const auto target = [&](Entity entity) -> EntityID& { return std::get<EntityID>(RuntimeValues(*follower, entity)[0]); };
-    target(child) = IdOf(parent);
-    target(parent) = IdOf(outside);
+    SetScriptValue(child, *follower, "target", IdOf(parent));
+    SetScriptValue(parent, *follower, "target", IdOf(outside));
+
+    const auto target = [&](Entity entity) { return ScriptValue<EntityID>(entity, *follower, "target"); };
 
     const std::vector<Entity> selected{ parent };
     const std::string text = scene_fragments::Write(Level, selected, Assets);
@@ -401,36 +404,34 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
 
 TEST_CASE_METHOD(Fixture, "Pasted values keep an entity reference only where that entity is", "[scene fragment]")
 {
-    const TypeInfo* follower = RegisterRuntimeComponent(Runtime.Types(), "follower", "Follower")
-        .Field("speed", "Speed", 1.0f)
-        .Field("target", "Target", EntityID{})
-        .Type();
+    const TypeInfo* follower = RegisterScriptComponent(Runtime.Types(), "follower", "Follower", {
+        { "speed", "Speed", 1.0f },
+        { "target", "Target", EntityID{} } });
     REQUIRE(follower);
 
     const Entity leader = Level.CreateEntity("Leader");
     const Entity source = Level.CreateEntity("Source");
     source.Emplace(*follower);
 
-    auto& values = RuntimeValues(*follower, source);
-    values[0] = 4.5f;
-    values[1] = IdOf(leader);
+    SetScriptValue(source, *follower, "speed", 4.5f);
+    SetScriptValue(source, *follower, "target", IdOf(leader));
 
     const std::string text = component_values::Write(*follower, source, Assets.Database());
 
-    const auto pasted = [&](Scene& scene) -> const std::vector<RuntimeValue>&
+    const auto pasted = [&](Scene& scene)
     {
         const Entity entity = scene.CreateEntity("Pasted");
         REQUIRE(component_values::Paste(text, entity, scene, Assets));
-        return RuntimeValues(*follower, entity);
+        return entity;
     };
 
-    const std::vector<RuntimeValue>& here = pasted(Level);
-    CHECK(std::get<float>(here[0]) == 4.5f);
-    CHECK(std::get<EntityID>(here[1]) == IdOf(leader));
+    const Entity here = pasted(Level);
+    CHECK(ScriptValue<float>(here, *follower, "speed") == 4.5f);
+    CHECK(ScriptValue<EntityID>(here, *follower, "target") == IdOf(leader));
 
-    const std::vector<RuntimeValue>& elsewhere = pasted(Other);
-    CHECK(std::get<float>(elsewhere[0]) == 4.5f);
-    CHECK_FALSE(std::get<EntityID>(elsewhere[1]));
+    const Entity elsewhere = pasted(Other);
+    CHECK(ScriptValue<float>(elsewhere, *follower, "speed") == 4.5f);
+    CHECK_FALSE(ScriptValue<EntityID>(elsewhere, *follower, "target"));
 }
 
 TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from", "[scene fragment]")

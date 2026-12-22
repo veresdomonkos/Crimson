@@ -9,19 +9,20 @@
 #include "crimson/core/color.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/entity_id.hpp"
+#include "crimson/types/erased_access.hpp"
 
 namespace crimson
 {
     MutAnyPtr FieldInfo::In(MutAnyPtr target) const
     {
-        const void* object = ErasedAccess::Data(target, *Owner);
-        return object ? ErasedAccess::Writable(ErasedAccess::Make(*Type, m_locate(object))) : MutAnyPtr();
+        void* object = ErasedAccess::Data(target, *Owner);
+        return object ? ErasedAccess::Make(*Type, m_find(object)) : MutAnyPtr();
     }
 
     ConstAnyPtr FieldInfo::In(ConstAnyPtr target) const
     {
         const void* object = ErasedAccess::Data(target, *Owner);
-        return object ? ErasedAccess::Make(*Type, m_locate(object)) : ConstAnyPtr();
+        return object ? ConstAnyPtr(ErasedAccess::Make(*Type, m_find(const_cast<void*>(object)))) : ConstAnyPtr();
     }
 
     const FieldInfo* TypeInfo::FindField(std::string_view key) const
@@ -169,11 +170,6 @@ namespace crimson
         {
             LogTypeMismatch(have, expected);
             std::abort();
-        }
-
-        void LogUncopyable(const TypeInfo& type)
-        {
-            LOG_ERROR("[Types] A {} can't be copied", type.Name);
         }
 
         const TypeInfo& Resolve(TypeSlot& slot, void (*describe)(TypeInfo& info))

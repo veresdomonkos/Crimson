@@ -77,9 +77,9 @@ namespace crimson
         {
             using V = detail::FieldValueOf<T, Access>;
 
-            FieldInfo& field = m_type.Fields.emplace_back(std::string(key), m_type, TypeOf<V>(), [access = std::move(access)](const void* object) -> const void*
+            FieldInfo& field = m_type.Fields.emplace_back(std::string(key), m_type, TypeOf<V>(), [access = std::move(access)](void* owner) -> void*
             {
-                return &std::invoke(access, *static_cast<const T*>(object));
+                return const_cast<V*>(&std::invoke(access, *static_cast<const T*>(owner)));
             });
 
             hints.Label = label;
@@ -90,10 +90,9 @@ namespace crimson
         // Whether the field means anything with the target's other values, like a light's range with a directional one
         Self& VisibleIf(std::function<bool(const T&)> visible)
         {
-            const TypeInfo* owner = &m_type;
-            LastHints().VisibleIf = [owner, visible = std::move(visible)](ConstAnyPtr target)
+            LastHints().VisibleIf = [visible = std::move(visible)](ConstAnyPtr target)
             {
-                const T* object = static_cast<const T*>(ErasedAccess::Data(target, *owner));
+                const T* object = target.TryAs<T>();
                 return object && visible(*object);
             };
             return Derived();
@@ -177,6 +176,22 @@ namespace crimson
         }
     };
 
+    // Describes a struct that has no C++ type, like a script's: each field with what finds its value in an object. How one is
+    // made and copied (TypeInfo::Object) is for whoever makes the type to say.
+    class RuntimeStructBuilder
+    {
+    public:
+        explicit RuntimeStructBuilder(TypeInfo& type) : m_type(type) {}
+
+        RuntimeStructBuilder& Field(std::string key, const TypeInfo& type, FieldInfo::FindValue find)
+        {
+            m_type.Fields.emplace_back(std::move(key), m_type, type, std::move(find));
+            return *this;
+        }
+    private:
+        TypeInfo& m_type;
+    };
+
     namespace detail
     {
         template <typename T>
@@ -193,30 +208,20 @@ namespace crimson
             // Whatever can be made and copied as a whole can be edited and undone as one
             if constexpr (std::semiregular<T>)
             {
-                info.Value = ValueHooks{
-                    .Construct = [] { return AnyValue::Of(T()); },
-                    .Copy = [](ConstAnyPtr target)
+                info.Object = ObjectOps{
+                    .New = [] { return AnyValue::Of(T()); },
+                    .Clone = [](ConstAnyPtr object) { return AnyValue::Of(T(object.As<T>())); },
+                    .Assign = [](MutAnyPtr to, ConstAnyPtr from)
                     {
-                        const T* object = target.TryAs<T>();
-                        if (!object)
-                        {
-                            LogTypeMismatch(target.Type(), TypeOf<T>());
-                            return AnyValue();
-                        }
-
-                        return AnyValue::Of(T(*object));
-                    },
-                    .Assign = [](MutAnyPtr target, ConstAnyPtr from)
-                    {
-                        T* to = target.TryAs<T>();
+                        T* target = to.TryAs<T>();
                         const T* source = from.TryAs<T>();
-                        if (!to || !source)
+                        if (!target || !source)
                         {
-                            LogTypeMismatch(to ? from.Type() : target.Type(), TypeOf<T>());
+                            LogTypeMismatch(target ? from.Type() : to.Type(), TypeOf<T>());
                             return;
                         }
 
-                        *to = *source;
+                        *target = *source;
                     } };
             }
 

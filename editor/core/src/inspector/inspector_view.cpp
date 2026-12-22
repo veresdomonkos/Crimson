@@ -105,9 +105,9 @@ namespace crimson::editor
         if (!type)
             return;
 
-        const bool ownObject = !info->Importer && type->Value;
+        const bool ownObject = !info->Importer && type->Object.Clone;
 
-        AnyValue working = ownObject ? type->Value->Copy(stored) : AnyValue();
+        AnyValue working = ownObject ? AnyValue::CopyOf(stored) : AnyValue();
         InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = !assets.CanPatch(m_asset) };
 
         const auto leave = [&](MutAnyPtr target)
@@ -131,7 +131,7 @@ namespace crimson::editor
     {
         AssetManager& assets = m_editor.Session.GetAssets();
 
-        assets.Patch(asset, [&](MutAnyPtr stored) { object.Type()->Value->Assign(stored, object); });
+        assets.Patch(asset, [&](MutAnyPtr stored) { object.Type()->Object.Assign(stored, object); });
         m_editor.Session.GetHistory().Label("Edit " + std::string(object.Type()->Name));
 
         // A drop or a choice from a list is a step right away, a drag only when it is let go
@@ -148,7 +148,7 @@ namespace crimson::editor
         if (!ui::props::BeginTable(type.Id.c_str()))
             return {};
 
-        const AnyValue defaults = type.Value->Construct();
+        const AnyValue defaults = AnyValue::New(type);
         std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View());
 
         // What a model hands out for what its import made, under its other settings
@@ -263,7 +263,7 @@ namespace crimson::editor
     void InspectorView::DrawInHeader()
     {
         const TypeInfo& type = *m_type;
-        const AnyValue defaults = type.Value->Construct();
+        const AnyValue defaults = AnyValue::New(type);
 
         const bool wrote = PatchIfChanged(m_entity, type, [&](MutAnyPtr component)
         {
@@ -341,8 +341,8 @@ namespace crimson::editor
 
         // The asset's own object is edited as a copy, which is handed back whole. An imported one has none to edit, as it is
         // made from its source.
-        const bool ownObject = !info->Importer && type->Value;
-        AnyValue working = ownObject ? type->Value->Copy(stored) : AnyValue();
+        const bool ownObject = !info->Importer && type->Object.Clone;
+        AnyValue working = ownObject ? AnyValue::CopyOf(stored) : AnyValue();
 
         InspectorDraw draw{ .Editor = m_editor, .Type = *type, .Asset = info, .ReadOnly = readOnly };
 
@@ -400,7 +400,7 @@ namespace crimson::editor
         if (m_settingsDraft && !Equal(m_settingsBase.View(), applied))
             m_settingsDraft = {};
 
-        AnyValue settings = importer.Value->Copy(m_settingsDraft ? m_settingsDraft.View() : applied);
+        AnyValue settings = AnyValue::CopyOf(m_settingsDraft ? m_settingsDraft.View() : applied);
 
         {
             const ui::Disabled disabled(readOnly);
@@ -419,7 +419,7 @@ namespace crimson::editor
 
             if (draw.Changed)
             {
-                m_settingsBase = importer.Value->Copy(applied);
+                m_settingsBase = AnyValue::CopyOf(applied);
                 m_settingsDraft = std::move(settings);
             }
         }

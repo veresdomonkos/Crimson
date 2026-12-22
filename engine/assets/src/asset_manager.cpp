@@ -200,7 +200,7 @@ namespace crimson
         const TypeInfo* importer = info.Importer ? m_types.Listed(info.Importer) : nullptr;
         AssetStore* store = type ? StoreFor(*type) : nullptr;
 
-        if (!type || !store || (info.Importer && (!importer || !ImporterOf(*importer) || !importer->Value)))
+        if (!type || !store || (info.Importer && (!importer || !ImporterOf(*importer) || !importer->Object.Clone)))
         {
             LOG_ERROR("[Assets] {} can't be imported: its type isn't registered", info.Path);
             return false;
@@ -686,7 +686,7 @@ namespace crimson
             const TypeInfo* importer = m_types.Listed(source->Importer);
             const SubAssetKind* kind = importer && ImporterOf(*importer) ? ImporterOf(*importer)->SubAssetOf(*info->Type) : nullptr;
 
-            if (source->ReadOnly || !type || !IsDataAsset(*type) || !kind || !importer->Value)
+            if (source->ReadOnly || !type || !IsDataAsset(*type) || !kind || !importer->Object.Clone)
             {
                 LOG_ERROR("[Assets] {} can't be extracted: only what is saved whole, from the project's own files, whose importer declares it", info->Path);
                 continue;
@@ -851,7 +851,7 @@ namespace crimson
         const TypeInfo* type = info ? m_types.Listed(info->Type) : nullptr;
 
         // Only what is copied and compared whole is patched, as undo keeps the value from before
-        return Writable(id) && !info->Importer && type && type->Value && Find(id);
+        return Writable(id) && !info->Importer && type && type->Object.Clone && Find(id);
     }
 
     bool AssetManager::CanSave(AssetID id) const
@@ -865,7 +865,7 @@ namespace crimson
         const AssetInfo* info = m_database.GetInfo(id);
         const TypeInfo* importer = info ? m_types.Listed(info->Importer) : nullptr;
 
-        return Writable(id) && importer && importer->Value && info->Settings;
+        return Writable(id) && importer && importer->Object.Clone && info->Settings;
     }
 
     bool AssetManager::Patch(AssetID id, const std::function<void(MutAnyPtr asset)>& change)

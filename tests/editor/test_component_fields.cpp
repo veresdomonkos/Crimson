@@ -177,7 +177,7 @@ namespace
         // One frame with the fields of the object drawn, which gives the text that was drawn
         std::string Draw(std::span<const FieldInfo> fields, MutAnyPtr target)
         {
-            const AnyValue defaults = target.Type()->Value->Construct();
+            const AnyValue defaults = AnyValue::New(*target.Type());
 
             return Frame([&]
             {
@@ -189,7 +189,7 @@ namespace
         // The same with all of them, as the plugin of its type draws them if it does
         std::string DrawObject(MutAnyPtr target)
         {
-            const AnyValue defaults = target.Type()->Value->Construct();
+            const AnyValue defaults = AnyValue::New(*target.Type());
             return Frame([&] { Changed.assign(DrawFields(*Context, target, defaults.View()).size(), true); });
         }
 

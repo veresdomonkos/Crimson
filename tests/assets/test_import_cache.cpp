@@ -491,7 +491,7 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     // Whether what an import made with the settings is found by one made with the changed ones
     const auto found = [&](const ObjImporter& changed, const ImporterFacet* facet, const ImporterFacet* stored)
     {
-        const auto typed = [](const ObjImporter& value) { return TypeOf<ObjImporter>().Value->Copy(ConstAnyPtr(&value)); };
+        const auto typed = [](const ObjImporter& value) { return AnyValue::CopyOf(ConstAnyPtr(&value)); };
 
         ImportCache cache;
         Import(cache, database, file, "s.fake", nullptr, stored, typed(settings));

@@ -13,12 +13,13 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "scene_internal.hpp"
-#include "support/runtime_fields.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
-using crimson::tests::RuntimeField;
-using crimson::tests::SetRuntimeField;
+using crimson::tests::RegisterScriptComponent;
+using crimson::tests::ScriptValue;
+using crimson::tests::SetScriptValue;
 using crimson::tests::TempFolder;
 
 namespace
@@ -43,8 +44,8 @@ namespace
         }
 
         // The health component's max of an entity
-        static int32_t Max(const TypeInfo& health, Entity entity) { return RuntimeField<int32_t>(entity, health, "max"); }
-        static void SetMax(const TypeInfo& health, Entity entity, int32_t value) { SetRuntimeField<int32_t>(entity, health, "max", value); }
+        static int32_t Max(const TypeInfo& health, Entity entity) { return ScriptValue<int32_t>(entity, health, "max"); }
+        static void SetMax(const TypeInfo& health, Entity entity, int32_t value) { SetScriptValue<int32_t>(entity, health, "max", value); }
 
         Entity Child(Scene& scene, Entity parent, size_t index) { return scene.GetEntity(parent.Get<RelationshipComponent>().Children.at(index)); }
     };
@@ -52,7 +53,7 @@ namespace
 
 TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and children when asked", "[entity copy]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
     REQUIRE(health);
 
     Lamp.Emplace(*health);
@@ -109,7 +110,7 @@ TEST_CASE_METHOD(Fixture, "An entity without a name copies without one, and the 
 
 TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pools to them", "[entity copy]")
 {
-    REQUIRE(RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type());
+    REQUIRE(RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } }));
 
     const Scene& source = Source;
     const auto pools = [&] { return std::ranges::distance(SceneInternal::Registry(source.Entities()).storage()); };

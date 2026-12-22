@@ -17,6 +17,7 @@
 #include <crimson/types/type_builder.hpp>
 
 #include "support/log_counter.hpp"
+#include "support/script_types.hpp"
 
 namespace
 {
@@ -35,7 +36,7 @@ namespace
         bool operator==(const Pinboard&) const = default;
     };
 
-    // Can't be copied, so what it registers has no value hooks
+    // Can't be copied, so what it registers can't be edited as a whole
     struct Opaque
     {
         std::unique_ptr<int> Count;
@@ -240,37 +241,35 @@ TEST_CASE("A field refers to its asset type by its TypeInfo, so the order of reg
     CHECK(types.Find("Note") == note);
 }
 
-TEST_CASE("What can be made and copied whole has value hooks, and what can't has none", "[types]")
+TEST_CASE("What can be made and copied has the functions for it, and what can't has none", "[types]")
 {
     TypeRegistry types;
     RegisterNativeTypes(types);
     types.Register<Opaque>();
 
     // Material is edited as a whole, a scene can't be copied
-    CHECK(TypeOf<Material>().Value);
-    CHECK(TypeOf<TextureImporter>().Value);
-    CHECK_FALSE(TypeOf<SceneAsset>().Value);
-    CHECK_FALSE(TypeOf<Opaque>().Value);
+    CHECK(TypeOf<Material>().Object.Clone);
+    CHECK(TypeOf<TextureImporter>().Object.Clone);
+    CHECK_FALSE(TypeOf<SceneAsset>().Object.Clone);
+    CHECK_FALSE(TypeOf<Opaque>().Object.Clone);
 
     // And so is a type that has no operator== of its own
-    CHECK(TypeOf<Rating>().Value);
+    CHECK(TypeOf<Rating>().Object.Clone);
 
-    SECTION("The hooks make, copy and assign")
+    SECTION("A value is made, copied and assigned")
     {
-        const ValueHooks& hooks = *TypeOf<Material>().Value;
-
-        AnyValue made = hooks.Construct();
+        AnyValue made = AnyValue::New(TypeOf<Material>());
         REQUIRE(made.TryAs<Material>());
         Material& material = *made.TryAs<Material>();
         material.Floats["Amount"] = 0.5f;
 
-        AnyValue copy = hooks.Copy(made.View());
+        AnyValue copy = AnyValue::CopyOf(made.View());
         CHECK(Equal(made.View(), copy.View()));
 
         copy.TryAs<Material>()->Floats["Amount"] = 0.25f;
         CHECK_FALSE(Equal(made.View(), copy.View()));
 
-        copy.Patch([&](MutAnyPtr target) { hooks.Assign(target, made.View()); });
+        copy.Patch([&](MutAnyPtr target) { TypeOf<Material>().Object.Assign(target, made.View()); });
         CHECK(Equal(made.View(), copy.View()));
     }
 
@@ -287,10 +286,8 @@ TEST_CASE("What can be made and copied whole has value hooks, and what can't has
 
 TEST_CASE("A type is compared by its described fields", "[types]")
 {
-    const ValueHooks& hooks = *TypeOf<Rating>().Value;
-
-    AnyValue first = hooks.Construct();
-    AnyValue second = hooks.Copy(first.View());
+    AnyValue first = AnyValue::New(TypeOf<Rating>());
+    AnyValue second = AnyValue::CopyOf(first.View());
     CHECK(Equal(first.View(), second.View()));
 
     SECTION("Any one field that differs makes them different")
@@ -361,7 +358,7 @@ TEST_CASE("A retired id isn't taken by a type of the other kind", "[types]")
         REQUIRE(types.Retire(TypeOf<Note>()));
 
         const LogCounter errors(LogLevel::Error, "already is a type with the id");
-        CHECK_FALSE(RegisterRuntimeComponent(types, "Note", "Script").Type());
+        CHECK_FALSE(crimson::tests::RegisterScriptComponent(types, "Note", "Script", {}));
         CHECK(errors.Count() == 1);
         CHECK_FALSE(types.Find("Note"));
 
@@ -371,7 +368,7 @@ TEST_CASE("A retired id isn't taken by a type of the other kind", "[types]")
 
     SECTION("A C++ type doesn't take a retired script type's id")
     {
-        const TypeInfo* script = RegisterRuntimeComponent(types, "Note", "Script").Type();
+        const TypeInfo* script = crimson::tests::RegisterScriptComponent(types, "Note", "Script", {});
         REQUIRE(script);
         REQUIRE(types.Retire(*script));
 
@@ -381,7 +378,7 @@ TEST_CASE("A retired id isn't taken by a type of the other kind", "[types]")
         CHECK_FALSE(types.Find("Note"));
 
         // Its own script type still has it back, as the same TypeInfo
-        CHECK(RegisterRuntimeComponent(types, "Note", "Script").Type() == script);
+        CHECK(crimson::tests::RegisterScriptComponent(types, "Note", "Script", {}) == script);
     }
 }
 

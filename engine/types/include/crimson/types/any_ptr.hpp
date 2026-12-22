@@ -93,6 +93,7 @@ namespace crimson
 
         bool operator==(const ConstAnyPtr&) const = default;
     private:
+        friend class AnyValue;
         friend class MutAnyPtr;
         friend struct ErasedAccess;
 
@@ -135,48 +136,13 @@ namespace crimson
 
         bool operator==(const MutAnyPtr&) const = default;
     private:
+        friend class AnyValue;
         friend struct ErasedAccess;
 
         MutAnyPtr(const TypeInfo* type, void* object) : m_type(type), m_object(object) {}
 
         const TypeInfo* m_type = nullptr;
         void* m_object = nullptr;
-    };
-
-    // The only way to the raw object, for what registration generates (where a field is, a facet and a hook) and runtime
-    // types, whose identity is a TypeInfo of their own rather than their C++ type's. Data checks the type first, and gives
-    // null and logs for another one.
-    struct ErasedAccess
-    {
-        static ConstAnyPtr Make(const TypeInfo& type, const void* object) { return object ? ConstAnyPtr(&type, object) : ConstAnyPtr(); }
-        static MutAnyPtr Make(const TypeInfo& type, void* object) { return object ? MutAnyPtr(&type, object) : MutAnyPtr(); }
-
-        static const void* Data(ConstAnyPtr pointer, const TypeInfo& expected)
-        {
-            if (pointer.m_object && pointer.m_type == &expected)
-                return pointer.m_object;
-
-            detail::LogTypeMismatch(pointer.m_type, expected);
-            return nullptr;
-        }
-
-        static void* Data(MutAnyPtr pointer, const TypeInfo& expected)
-        {
-            if (pointer.m_object && pointer.m_type == &expected)
-                return pointer.m_object;
-
-            detail::LogTypeMismatch(pointer.m_type, expected);
-            return nullptr;
-        }
-
-        // The same object to change. Only for a part of an object that the caller has a mutable pointer to, which what
-        // finds the part gives as const.
-        static MutAnyPtr Writable(ConstAnyPtr part) { return Make(*part.m_type, const_cast<void*>(part.m_object)); }
-
-        // A value of a runtime type, whose identity is its own TypeInfo and not the one of its C++ type, which AnyValue::Of
-        // would stamp. Defined in any_value.hpp.
-        template <typename T>
-        static AnyValue MakeValue(const TypeInfo& type, T&& value);
     };
 }
 

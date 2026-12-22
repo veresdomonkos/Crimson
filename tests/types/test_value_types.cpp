@@ -24,6 +24,7 @@
 #include <crimson/types/type_builder.hpp>
 
 #include "support/log_counter.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -172,9 +173,6 @@ namespace
             return documents::Read(json, &sample, Assets.Database(), "test");
         }
     };
-
-    template <typename V>
-    concept RuntimeField = requires(RuntimeComponentBuilder& builder, V initial) { builder.Field("a", "A", initial); };
 }
 
 // A field is reached by a reference to a value of a type that says its kind
@@ -187,10 +185,6 @@ static_assert(!FieldValue<LightComponent> && !FieldValue<Material>);
 static_assert(FieldValue<std::vector<int32_t>> && FieldValue<std::map<std::string, bool>>);
 static_assert(!FieldValue<std::vector<Links>> && !FieldValue<std::map<std::string, Links>>);
 static_assert(!FieldValue<std::vector<bool>>);
-
-// A component with no C++ type only has fields of what a RuntimeValue holds
-static_assert(RuntimeField<float> && RuntimeField<EntityID>);
-static_assert(!RuntimeField<double> && !RuntimeField<const char*>);
 
 TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[value types]")
 {
@@ -411,10 +405,9 @@ TEST_CASE_METHOD(Fixture, "Only a field of entity ids retargets", "[value types]
 
 TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a component registered at runtime", "[value types]")
 {
-    const TypeInfo* follower = RegisterRuntimeComponent(Runtime.Types(), "follower", "Follower")
-        .Field("speed", "Speed", 1.0f)
-        .Field("target", "Target", EntityID{})
-        .Type();
+    const TypeInfo* follower = crimson::tests::RegisterScriptComponent(Runtime.Types(), "follower", "Follower", {
+        { "speed", "Speed", 1.0f },
+        { "target", "Target", EntityID{} } });
     REQUIRE(follower);
 
     SceneEntities entities;
@@ -424,20 +417,14 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a componen
     const EntityID before = EntityID::Generate();
     const EntityID after = EntityID::Generate();
 
-    entity.Patch(*follower, [&](MutAnyPtr component)
-    {
-        // Pointers to it say the script's type, which isn't RuntimeComponent's
-        CHECK(component.Type() == follower);
-
-        static_cast<RuntimeComponent*>(ErasedAccess::Data(component, *follower))->Values[1] = before;
-    });
+    crimson::tests::SetScriptValue(entity, *follower, "target", before);
 
     entity.Patch(*follower, [&](MutAnyPtr component)
     {
         RetargetEntities(component, [&](EntityID) { return after; });
     });
 
-    CHECK(Find(follower->Fields, "target").In(entity.Find(*follower)).As<EntityID>() == after);
+    CHECK(crimson::tests::ScriptValue<EntityID>(entity, *follower, "target") == after);
 }
 
 TEST_CASE_METHOD(Fixture, "A field gives its value in the target, and each single value in it is visited", "[value types]")

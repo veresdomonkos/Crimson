@@ -28,14 +28,16 @@
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
-#include "support/runtime_components.hpp"
+#include "support/script_types.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
-using crimson::tests::RuntimeValues;
+using crimson::tests::RegisterScriptComponent;
+using crimson::tests::ScriptValue;
+using crimson::tests::SetScriptValue;
 using crimson::tests::SaveScene;
 using crimson::tests::TempFolder;
 using crimson::tests::WrittenScene;
@@ -478,7 +480,7 @@ TEST_CASE_METHOD(Fixture, "New ids are followed by the entity ids of a component
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    const TypeInfo* follower = RegisterRuntimeComponent(assetsRuntime.Types(), "follower", "Follower").Field("target", "Target", EntityID{}).Type();
+    const TypeInfo* follower = RegisterScriptComponent(assetsRuntime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
     REQUIRE(follower);
 
     SceneAsset scene;
@@ -487,16 +489,15 @@ TEST_CASE_METHOD(Fixture, "New ids are followed by the entity ids of a component
     chaser.Emplace(*follower);
 
     const EntityID elsewhere = EntityID::Generate();
-    auto& values = RuntimeValues(*follower, chaser);
-    values[0] = leader.Get<IdComponent>().Id;
+    SetScriptValue(chaser, *follower, "target", leader.Get<IdComponent>().Id);
 
     scene_files::GiveNewIds(scene, assets.Types());
 
-    CHECK(std::get<EntityID>(values[0]) == leader.Get<IdComponent>().Id);
+    CHECK(ScriptValue<EntityID>(chaser, *follower, "target") == leader.Get<IdComponent>().Id);
 
-    values[0] = elsewhere;
+    SetScriptValue(chaser, *follower, "target", elsewhere);
     scene_files::GiveNewIds(scene, assets.Types());
-    CHECK(std::get<EntityID>(values[0]) == elsewhere);
+    CHECK(ScriptValue<EntityID>(chaser, *follower, "target") == elsewhere);
 }
 
 TEST_CASE_METHOD(Fixture, "A new scene is read from the template without loading it", "[scene files]")
@@ -697,7 +698,7 @@ TEST_CASE_METHOD(Fixture, "A component that isn't registered is kept as it was, 
         ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         REQUIRE_FALSE(assets.Find(assets.Database().Find<SceneAsset>("door.scene")));
-        REQUIRE(RegisterRuntimeComponent(assetsRuntime.Types(), "health", "Health").Field("max", "Max", int32_t{ 1 }).Type());
+        REQUIRE(RegisterScriptComponent(assetsRuntime.Types(), "health", "Health", { { "max", "Max", int32_t{ 1 } } }));
 
         Scene& scene = Open(assets, "door.scene");
         const Entity door = Root(scene, 0);
@@ -714,29 +715,27 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
-    const TypeInfo* everything = RegisterRuntimeComponent(assetsRuntime.Types(), "everything", "Everything")
-        .Field("flag", "Flag", false)
-        .Field("count", "Count", int32_t{ 0 })
-        .Field("amount", "Amount", 0.0f)
-        .Field("offset", "Offset", glm::vec3(0.0f))
-        .Field("tint", "Tint", Color{})
-        .Field("title", "Title", std::string())
-        .Field("target", "Target", EntityID{})
-        .Type();
+    const TypeInfo* everything = RegisterScriptComponent(assetsRuntime.Types(), "everything", "Everything", {
+        { "flag", "Flag", false },
+        { "count", "Count", int32_t{ 0 } },
+        { "amount", "Amount", 0.0f },
+        { "offset", "Offset", glm::vec3(0.0f) },
+        { "tint", "Tint", Color{} },
+        { "title", "Title", std::string() },
+        { "target", "Target", EntityID{} } });
     REQUIRE(everything);
 
     SceneAsset scene;
     const Entity thing = Add(scene, "Thing");
     thing.Emplace(*everything);
 
-    auto& values = RuntimeValues(*everything, thing);
-    values[0] = true;
-    values[1] = int32_t{ 7 };
-    values[2] = 1.25f;
-    values[3] = glm::vec3(1.0f, -2.0f, 3.5f);
-    values[4] = Color{ glm::vec3(0.5f, 0.25f, 0.125f) };
-    values[5] = std::string("hello");
-    values[6] = EntityID::Generate();
+    SetScriptValue(thing, *everything, "flag", true);
+    SetScriptValue(thing, *everything, "count", int32_t{ 7 });
+    SetScriptValue(thing, *everything, "amount", 1.25f);
+    SetScriptValue(thing, *everything, "offset", glm::vec3(1.0f, -2.0f, 3.5f));
+    SetScriptValue(thing, *everything, "tint", Color{ glm::vec3(0.5f, 0.25f, 0.125f) });
+    SetScriptValue(thing, *everything, "title", std::string("hello"));
+    SetScriptValue(thing, *everything, "target", EntityID::Generate());
 
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     CHECK(text.find(R"("everything")") != std::string::npos);
@@ -746,7 +745,7 @@ TEST_CASE_METHOD(Fixture, "A component registered at runtime is saved and loaded
 
     const Entity read = Root(*loaded, 0);
     REQUIRE(read.Has(*everything));
-    CHECK(RuntimeValues(*everything, read) == values);
+    CHECK(Equal(read.Find(*everything), thing.Find(*everything)));
     CHECK(assets.WriteAsset<SceneAsset>(*loaded) == text);
 
     SECTION("Where it isn't registered, the file keeps it as it was")

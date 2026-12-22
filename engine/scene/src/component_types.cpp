@@ -16,15 +16,15 @@ namespace crimson
     bool PatchIfChanged(Entity entity, const TypeInfo& component, const std::function<void(MutAnyPtr)>& edit)
     {
         const ConstAnyPtr current = entity.Find(component);
-        assert(current && component.Value && "Only a component the entity has, which can be copied, is edited as a copy");
+        assert(current && component.Object.Clone && "Only a component the entity has, which can be copied, is edited as a copy");
 
-        AnyValue copy = component.Value->Copy(current);
+        AnyValue copy = AnyValue::CopyOf(current);
         copy.Patch(edit);
 
         if (Equal(current, copy.View()))
             return false;
 
-        entity.Patch(component, [&](MutAnyPtr target) { component.Value->Assign(target, copy.View()); });
+        entity.Patch(component, [&](MutAnyPtr target) { component.Object.Assign(target, copy.View()); });
         return true;
     }
 

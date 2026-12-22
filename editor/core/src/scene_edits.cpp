@@ -29,7 +29,7 @@ namespace crimson::editor
         if (!entity.Has(type))
             entity.Emplace(type);
 
-        entity.Patch(type, [&](MutAnyPtr target) { type.Value->Assign(target, value.Value.View()); });
+        entity.Patch(type, [&](MutAnyPtr target) { type.Object.Assign(target, value.Value.View()); });
     }
 
     // The transform is last, so that putting an entity back in its place before it can't move it from the transform it had
@@ -151,8 +151,7 @@ namespace crimson::editor
         if (pending->What != Kind::Changed || std::ranges::find(pending->Components, &component, &ComponentValue::Type) != pending->Components.end())
             return;
 
-        const ConstAnyPtr current = entity.Find(component);
-        pending->Components.push_back({ &component, current ? component.Value->Copy(current) : AnyValue{} });
+        pending->Components.push_back({ &component, AnyValue::CopyOf(entity.Find(component)) });
     }
 
     void SceneEdits::BeforePlaceWrite(Entity entity)
@@ -335,8 +334,7 @@ namespace crimson::editor
 
         for (ComponentValue& before : pending.Components)
         {
-            const ConstAnyPtr current = entity.Find(*before.Type);
-            AnyValue after = current ? before.Type->Value->Copy(current) : AnyValue{};
+            AnyValue after = AnyValue::CopyOf(entity.Find(*before.Type));
 
             const bool same = before.Value && after ? Equal(before.Value.View(), after.View()) : !before.Value && !after;
             if (same)

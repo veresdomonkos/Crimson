@@ -25,8 +25,8 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
-#include "support/runtime_fields.hpp"
 #include "support/scene_files.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
@@ -37,8 +37,9 @@ using crimson::editor::FindSpawnField;
 using crimson::editor::SceneEdits;
 using crimson::editor::TypePlugins;
 using crimson::tests::LoadAll;
-using crimson::tests::RuntimeField;
-using crimson::tests::SetRuntimeField;
+using crimson::tests::RegisterScriptComponent;
+using crimson::tests::ScriptValue;
+using crimson::tests::SetScriptValue;
 using crimson::tests::TempFolder;
 using crimson::tests::WrittenScene;
 
@@ -164,9 +165,9 @@ TEST_CASE_METHOD(Fixture, "A component patched and changed back in a step makes 
     CHECK_FALSE(History.Commit());
 }
 
-TEST_CASE_METHOD(Fixture, "A component of a runtime type, or one that can't be compared, is undone through its value hooks", "[scene edits]")
+TEST_CASE_METHOD(Fixture, "A component of a runtime type, or one with a list, is undone through a copy of it", "[scene edits]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
     REQUIRE(health);
 
     const Entity guard = World.CreateEntity("Guard");
@@ -174,22 +175,22 @@ TEST_CASE_METHOD(Fixture, "A component of a runtime type, or one that can't be c
     guard.Emplace(TypeOf<MeshRendererComponent>());
     Settle();
 
-    SetRuntimeField<int32_t>(guard, *health, "max", 10);
+    SetScriptValue<int32_t>(guard, *health, "max", 10);
     guard.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MaterialAssets.resize(2); });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(RuntimeField<int32_t>(guard, *health, "max") == 3);
+    CHECK(ScriptValue<int32_t>(guard, *health, "max") == 3);
     CHECK(guard.Get<MeshRendererComponent>().MaterialAssets.empty());
 
     REQUIRE(History.Redo());
-    CHECK(RuntimeField<int32_t>(guard, *health, "max") == 10);
+    CHECK(ScriptValue<int32_t>(guard, *health, "max") == 10);
     CHECK(guard.Get<MeshRendererComponent>().MaterialAssets.size() == 2);
 }
 
 TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", "[scene edits]")
 {
-    const TypeInfo* health = RegisterRuntimeComponent(Runtime.Types(), "health", "Health").Field("max", "Max", int32_t{ 3 }).Type();
+    const TypeInfo* health = RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });
     REQUIRE(health);
 
     World.CreateEntity("First");
@@ -198,7 +199,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     light.Emplace<LightComponent>(LightComponent{ .Type = LightType::Spot, .Intensity = 3.0f });
     const Entity guard = World.CreateEntity("Guard", parent);
     guard.Emplace(*health);
-    SetRuntimeField<int32_t>(guard, *health, "max", 10);
+    SetScriptValue<int32_t>(guard, *health, "max", 10);
     World.CreateEntity("Last");
     Settle();
 
@@ -217,7 +218,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     CHECK(IdOf(restored) == parentId);
     CHECK(Child(restored, 0).Get<LightComponent>().Type == LightType::Spot);
     CHECK(IdOf(Child(restored, 1)) == guardId);
-    CHECK(RuntimeField<int32_t>(Child(restored, 1), *health, "max") == 10);
+    CHECK(ScriptValue<int32_t>(Child(restored, 1), *health, "max") == 10);
 
     REQUIRE(History.Redo());
     CHECK_FALSE(World.FindEntity(parentId));

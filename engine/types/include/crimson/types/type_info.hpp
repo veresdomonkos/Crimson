@@ -75,24 +75,24 @@ namespace crimson
         void (*Erase)(MutAnyPtr map, const std::string& key) = nullptr;
     };
 
-    // What can be done with an object of the type as a whole, which a type that can be made and copied has. The edit history
-    // and the import settings are kept this way.
-    struct ValueHooks
+    // How an object of the type is made, copied and assigned as a whole, which is how the edit history and the import settings
+    // keep one. New and Clone are empty for a type that can't be, like a scene.
+    struct ObjectOps
     {
-        std::function<AnyValue()> Construct; // with its fields' defaults
-        std::function<AnyValue(ConstAnyPtr target)> Copy;
-        std::function<void(MutAnyPtr target, ConstAnyPtr from)> Assign;
+        std::function<AnyValue()> New; // with its fields' defaults
+        std::function<AnyValue(ConstAnyPtr object)> Clone;
+        std::function<void(MutAnyPtr to, ConstAnyPtr from)> Assign;
     };
 
     // One field of a struct: its key, where its value is and which type the value has. Everything else there is to know
     // about the value is its type's. What a library adds to the field itself is a facet.
     struct FieldInfo
     {
-        // Gives the field's value in an object of the owner's type
-        using Locate = std::function<const void*(const void* object)>;
+        // Where the value is in an object of the owner's type. Only In calls it, which gives what it finds in a const owner as const.
+        using FindValue = std::function<void*(void* owner)>;
 
-        FieldInfo(std::string key, const TypeInfo& owner, const TypeInfo& type, Locate locate)
-            : Key(std::move(key)), Owner(&owner), Type(&type), m_locate(std::move(locate))
+        FieldInfo(std::string key, const TypeInfo& owner, const TypeInfo& type, FindValue find)
+            : Key(std::move(key)), Owner(&owner), Type(&type), m_find(std::move(find))
         {
         }
 
@@ -106,7 +106,7 @@ namespace crimson
 
         FacetTable Facets;
     private:
-        Locate m_locate;
+        FindValue m_find;
     };
 
     // Everything about one type, written once: the editor draws any of its kinds from it. What only some kinds have, like a
@@ -123,7 +123,7 @@ namespace crimson
         AssetIdAccess AssetId;
         ListAccess List;
         MapAccess Map;
-        std::optional<ValueHooks> Value;
+        ObjectOps Object;
 
         // Its fields are written in the object of the node that has it in a file, which no type's id can then be the key of
         bool InlineInFile = false;

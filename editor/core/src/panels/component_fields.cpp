@@ -219,7 +219,7 @@ namespace crimson::editor
         if (!ui::props::BeginList(row.Label.c_str(), count))
             return false;
 
-        const AnyValue reset = list.Element->Value->Construct();
+        const AnyValue reset = AnyValue::New(*list.Element);
         bool changed = false;
 
         for (size_t index = 0; index < count; ++index)
@@ -242,7 +242,7 @@ namespace crimson::editor
         if (!ui::props::BeginList(row.Label.c_str(), keys.size()))
             return false;
 
-        const AnyValue reset = map.Element->Value->Construct();
+        const AnyValue reset = AnyValue::New(*map.Element);
         bool changed = false;
 
         for (const std::string& key : keys)

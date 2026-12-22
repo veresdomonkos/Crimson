@@ -91,9 +91,9 @@ namespace crimson
             {
                 const ImporterFacet& importer = *ImporterOf(type);
 
-                if (!m_types.Listed(importer.Main) || !type.Value)
+                if (!m_types.Listed(importer.Main) || !type.Object.Clone)
                 {
-                    LOG_ERROR("[Assets] {} can't be used: it needs to produce a registered asset, and to be copyable and comparable", type.Name);
+                    LOG_ERROR("[Assets] {} can't be used: it needs to produce a registered asset, and to be copyable", type.Name);
                     continue;
                 }
 
@@ -385,7 +385,7 @@ namespace crimson
 
     AnyValue AssetDatabase::DefaultSettings(const FileType& fileType) const
     {
-        return fileType.Importer ? fileType.Importer->Value->Construct() : AnyValue();
+        return fileType.Importer ? AnyValue::New(*fileType.Importer) : AnyValue();
     }
 
     void AssetDatabase::WriteMeta(const AssetInfo& info) const
@@ -424,7 +424,7 @@ namespace crimson
                 LOG_INFO("[Assets] Wrote the missing ids into the meta of {}", info.Path);
             }
 
-            AnyValue settings = importer->Value->Construct();
+            AnyValue settings = AnyValue::New(*importer);
 
             bool read = false;
             settings.Patch([&](MutAnyPtr target) { read = documents::Read(file, target, *this, info.Path); });
