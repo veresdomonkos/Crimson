@@ -4,28 +4,18 @@
 
 namespace crimson
 {
-    bool RetargetEntities(std::span<const FieldInfo> fields, MutAnyPtr target, const TypeRegistry& types, const EntityRetarget& retarget)
+    void RetargetEntities(std::span<const FieldInfo> fields, MutAnyPtr target, const TypeRegistry& types, const EntityRetarget& retarget)
     {
-        bool changed = false;
-
         for (const FieldInfo& field : fields)
         {
             ForEachLeaf(field.In(target), [&](MutAnyPtr leaf, std::string_view)
             {
                 if (EntityID* id = leaf.TryAs<EntityID>(); id && *id)
-                {
-                    const EntityID retargeted = retarget(*id);
-                    changed = retargeted != *id || changed;
-                    *id = retargeted;
-                }
+                    *id = retarget(*id);
                 else if (SceneEntities* entities = leaf.TryAs<SceneEntities>())
-                {
-                    changed = TypeDescription<SceneEntities>::RetargetEntities(*entities, types, retarget) || changed;
-                }
+                    TypeDescription<SceneEntities>::RetargetEntities(*entities, types, retarget);
             });
         }
-
-        return changed;
     }
 
     bool TypeDescription<EntityID>::Read(const nlohmann::ordered_json& j, EntityID& value, const FieldReadContext&)

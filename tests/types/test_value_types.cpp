@@ -428,18 +428,18 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
 
     const EntityRetarget swap = [&](EntityID id) { return id == first ? second : id; };
 
-    CHECK(RetargetEntities(fields, &wrapper, Assets.Types(), swap));
+    RetargetEntities(fields, &wrapper, Assets.Types(), swap);
     CHECK(wrapper.Inner.Target == second);
     CHECK(wrapper.Inner.Targets == std::vector<EntityID>{ second, EntityID{}, other });
     CHECK(wrapper.Inner.Named.at("a") == second);
     CHECK(wrapper.Inner.Named.at("b") == other);
 
-    SECTION("Nothing to change says so, and an unset id is never given to the function")
+    SECTION("An unset id is never given to the function")
     {
         int asked = 0;
         const EntityRetarget count = [&](EntityID id) { ++asked; return id; };
 
-        CHECK_FALSE(RetargetEntities(fields, &wrapper, Assets.Types(), count));
+        RetargetEntities(fields, &wrapper, Assets.Types(), count);
         CHECK(asked == 5);
     }
 
@@ -452,15 +452,17 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches a plain id, a list, a ma
     }
 }
 
-TEST_CASE_METHOD(Fixture, "Only a field of entity ids retargets, and it says so", "[value types]")
+TEST_CASE_METHOD(Fixture, "Only a field of entity ids retargets", "[value types]")
 {
     Sample sample;
     sample.Owner = EntityID::Generate();
+    const EntityID after = EntityID::Generate();
 
     for (const FieldInfo& field : Fields)
         CHECK((&LeafOf(*field.Type) == &TypeOf<EntityID>()) == (field.Key == "owner"));
 
-    CHECK(RetargetEntities(Fields, &sample, Assets.Types(), [](EntityID) { return EntityID::Generate(); }));
+    RetargetEntities(Fields, &sample, Assets.Types(), [&](EntityID) { return after; });
+    CHECK(sample.Owner == after);
 }
 
 TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a component registered at runtime", "[value types]")
@@ -486,13 +488,11 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a componen
         static_cast<RuntimeComponent*>(ErasedAccess::Data(component, *follower))->Values[1] = before;
     });
 
-    bool changed = false;
     entity.Patch(*follower, [&](MutAnyPtr component)
     {
-        changed = RetargetEntities(follower->Fields, component, Assets.Types(), [&](EntityID) { return after; });
+        RetargetEntities(follower->Fields, component, Assets.Types(), [&](EntityID) { return after; });
     });
 
-    CHECK(changed);
     CHECK(Find(follower->Fields, "target").In(entity.Find(*follower)).As<EntityID>() == after);
 }
 

@@ -344,7 +344,7 @@ namespace crimson
         }
     }
 
-    bool TypeDescription<SceneEntities>::RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
+    void TypeDescription<SceneEntities>::RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
     {
         // The types that have a field that refers to an entity, which are the only ones that can change
         std::vector<const TypeInfo*> referring;
@@ -361,8 +361,6 @@ namespace crimson
         const auto view = entities.View<IdComponent>(entt::exclude<InstancedComponent>);
         const std::vector<entt::entity> handles(view.begin(), view.end());
 
-        bool changed = false;
-
         for (const entt::entity handle : handles)
         {
             const Entity entity = entities.GetEntity(handle);
@@ -371,10 +369,8 @@ namespace crimson
             for (const TypeInfo* type : referring)
             {
                 if (entity.Has(*type))
-                    entity.Patch(*type, [&](MutAnyPtr component) { changed = crimson::RetargetEntities(type->Fields, component, types, retarget) || changed; });
+                    entity.Patch(*type, [&](MutAnyPtr component) { crimson::RetargetEntities(type->Fields, component, types, retarget); });
             }
         }
-
-        return changed;
     }
 }

@@ -90,14 +90,6 @@ namespace crimson::editor
         return true;
     }
 
-    // The field's hints of its value type, or that type's defaults
-    template <typename H>
-    static H HintsOn(const FieldInfo& field)
-    {
-        const H* hints = field.Facets.Find<H>();
-        return hints ? *hints : H{};
-    }
-
     static bool DrawVec3(const std::string& label, glm::vec3& value, const Vec3Hints& hints, const glm::vec3& reset)
     {
         const glm::vec3 previous = value;
@@ -284,7 +276,7 @@ namespace crimson::editor
 
         if (int32_t* number = value.TryAs<int32_t>())
         {
-            const NumberHints hints = HintsOn<NumberHints>(field);
+            const NumberHints& hints = field.Facets.GetOrDefault<NumberHints>();
             const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
             const int32_t resetTo = reset.As<int32_t>();
             return ui::props::Int(label.c_str(), *number, hints.Speed, static_cast<int>(min), static_cast<int>(max), &resetTo);
@@ -292,14 +284,14 @@ namespace crimson::editor
 
         if (float* number = value.TryAs<float>())
         {
-            const NumberHints hints = HintsOn<NumberHints>(field);
+            const NumberHints& hints = field.Facets.GetOrDefault<NumberHints>();
             const auto [min, max] = hints.Range.value_or(std::pair{ 0.0f, 0.0f });
             const float resetTo = reset.As<float>();
             return ui::props::Float(label.c_str(), *number, hints.Speed, min, max, &resetTo);
         }
 
         if (glm::vec3* vector = value.TryAs<glm::vec3>())
-            return DrawVec3(label, *vector, HintsOn<Vec3Hints>(field), reset.As<glm::vec3>());
+            return DrawVec3(label, *vector, field.Facets.GetOrDefault<Vec3Hints>(), reset.As<glm::vec3>());
 
         if (Color* color = value.TryAs<Color>())
             return ui::props::Color(label.c_str(), &color->Rgb.x, 3, &reset.As<Color>().Rgb.x);

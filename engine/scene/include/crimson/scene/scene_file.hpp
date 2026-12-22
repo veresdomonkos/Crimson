@@ -43,7 +43,7 @@ namespace crimson
         // The entity ids their components hold, pointed at other entities, which is what a copy of entities does to the ones
         // that name each other. What came from an instance keeps its scene's ids, and the components that aren't registered
         // are left alone, as their ids can't be told from other values.
-        static bool RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget);
+        static void RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget);
 
         // What the components' fields refer to, and the ids their entities need, are the registry's types' to say
         static void Describe(TypeBuilder<SceneEntities>& type)

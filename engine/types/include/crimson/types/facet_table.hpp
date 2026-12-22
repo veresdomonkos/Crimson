@@ -25,6 +25,15 @@ namespace crimson
             return nullptr;
         }
 
+        // The facet of that type, or its defaults if there isn't one
+        template <typename F>
+        [[nodiscard]] const F& GetOrDefault() const
+        {
+            static const F kDefault{};
+            const F* found = Find<F>();
+            return found ? *found : kDefault;
+        }
+
         // The facet of that type, which is made with its defaults if there isn't one. For the builders of the library that owns it.
         template <typename F>
         F& Add()

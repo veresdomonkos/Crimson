@@ -33,17 +33,6 @@ namespace crimson
     };
 
     // The hints of a field or a type, which are the defaults for one that was given none
-    [[nodiscard]] inline const FieldEditorHints& EditorHintsOf(const FieldInfo& field)
-    {
-        static const FieldEditorHints kNone;
-        const FieldEditorHints* hints = field.Facets.Find<FieldEditorHints>();
-        return hints ? *hints : kNone;
-    }
-
-    [[nodiscard]] inline const TypeEditorHints& EditorHintsOf(const TypeInfo& type)
-    {
-        static const TypeEditorHints kNone;
-        const TypeEditorHints* hints = type.Facets.Find<TypeEditorHints>();
-        return hints ? *hints : kNone;
-    }
+    [[nodiscard]] inline const FieldEditorHints& EditorHintsOf(const FieldInfo& field) { return field.Facets.GetOrDefault<FieldEditorHints>(); }
+    [[nodiscard]] inline const TypeEditorHints& EditorHintsOf(const TypeInfo& type) { return type.Facets.GetOrDefault<TypeEditorHints>(); }
 }

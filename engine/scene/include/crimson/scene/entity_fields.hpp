@@ -17,8 +17,8 @@ namespace crimson
     using EntityRetarget = std::function<EntityID(EntityID)>;
 
     // Points the entity ids that the fields' values in the target hold at other entities, a scene's entities' among them.
-    // An unset id stays. Returns whether any changed.
-    bool RetargetEntities(std::span<const FieldInfo> fields, MutAnyPtr target, const TypeRegistry& types, const EntityRetarget& retarget);
+    // An unset id stays.
+    void RetargetEntities(std::span<const FieldInfo> fields, MutAnyPtr target, const TypeRegistry& types, const EntityRetarget& retarget);
 
     // Written as its text, and left out while it is unset
     template <>

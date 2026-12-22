@@ -125,19 +125,8 @@ namespace crimson
     [[nodiscard]] inline const ComponentFacet* ComponentOf(const TypeInfo& type) { return type.Facets.Find<ComponentFacet>(); }
 
     // The hints of a component or one of its fields, which are the defaults for one that was given none
-    [[nodiscard]] inline const ComponentEditorHints& ComponentHintsOf(const TypeInfo& type)
-    {
-        static const ComponentEditorHints kNone;
-        const ComponentEditorHints* hints = type.Facets.Find<ComponentEditorHints>();
-        return hints ? *hints : kNone;
-    }
-
-    [[nodiscard]] inline const ComponentFieldHints& ComponentHintsOf(const FieldInfo& field)
-    {
-        static const ComponentFieldHints kNone;
-        const ComponentFieldHints* hints = field.Facets.Find<ComponentFieldHints>();
-        return hints ? *hints : kNone;
-    }
+    [[nodiscard]] inline const ComponentEditorHints& ComponentHintsOf(const TypeInfo& type) { return type.Facets.GetOrDefault<ComponentEditorHints>(); }
+    [[nodiscard]] inline const ComponentFieldHints& ComponentHintsOf(const FieldInfo& field) { return field.Facets.GetOrDefault<ComponentFieldHints>(); }
 
     // The registered types of components, in the order they were registered, which is the order an entity's are saved and shown in
     [[nodiscard]] inline auto Components(const TypeRegistry& types) { return types.With<ComponentFacet>(); }
