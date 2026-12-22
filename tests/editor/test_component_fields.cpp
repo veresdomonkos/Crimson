@@ -84,7 +84,7 @@ TEST_CASE("Icons are found by their Lucide name", "[component fields]")
 
 namespace
 {
-    // One member of every value type, and one that something else is to draw
+    // One member of every value type
     struct Settings
     {
         bool Flag = true;
@@ -99,7 +99,6 @@ namespace
         EntityID Owner;
         std::map<std::string, TextureID> Textures;
         std::map<std::string, glm::vec4> Values;
-        int32_t Secret = 0;
     };
 }
 
@@ -125,8 +124,7 @@ namespace crimson
                 .Field("materials", "Materials", &Settings::Materials)
                 .Field("owner", "Owner", &Settings::Owner)
                 .Field("textures", "Textures", &Settings::Textures)
-                .Field("values", "Values", &Settings::Values)
-                .Field("secret", "Secret", &Settings::Secret).Hidden();
+                .Field("values", "Values", &Settings::Values);
         }
     };
 }
@@ -142,9 +140,6 @@ namespace
 
         DrawRig()
         {
-            Temp.Write("Game/assets/model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 3\n");
-            Temp.Write("Game/assets/model.mtl", "newmtl stone\nKd 1 1 1\n\nnewmtl wood\nKd 1 0 0\n");
-
             ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
             ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
 
@@ -184,13 +179,6 @@ namespace
                 for (const FieldInfo& field : fields)
                     Changed.push_back(DrawField(*Context, field, target, defaults.View()));
             });
-        }
-
-        // The same with all of them, as the plugin of its type draws them if it does
-        std::string DrawObject(MutAnyPtr target)
-        {
-            const AnyValue defaults = AnyValue::New(*target.Type());
-            return Frame([&] { Changed.assign(DrawFields(*Context, target, defaults.View()).size(), true); });
         }
 
         std::string Frame(const std::function<void()>& drawRows)
@@ -240,25 +228,17 @@ namespace
             return changed;
         }
 
-        // Opens the picker of the last row of a list by its button. A list has its space under it, and then the rows of the
-        // fields after it.
-        void OpenLastEntry(const std::function<void()>& draw, int rowsAfter = 0)
+        // Picks the asset in the last row of a list, which has its space under it
+        bool PickInLastEntry(AssetID asset, const std::function<void()>& draw)
         {
             draw();
             draw();
 
             const float height = ImGui::GetFrameHeight();
             const float padding = ImGui::GetStyle().CellPadding.y;
-            const float bottom = Table.Max.y - static_cast<float>(rowsAfter) * (height + padding * 2.0f);
 
-            Click(ImVec2(ValueRight - height * 0.5f, bottom - padding * 3.0f - height * 0.5f), draw);
+            Click(ImVec2(ValueRight - height * 0.5f, Table.Max.y - padding * 3.0f - height * 0.5f), draw);
             REQUIRE(Context->Picker.IsOpen());
-        }
-
-        // Picks the asset in it
-        bool PickInLastEntry(AssetID asset, const std::function<void()>& draw, int rowsAfter = 0)
-        {
-            OpenLastEntry(draw, rowsAfter);
             Context->Picker.Choose(asset);
 
             draw();
@@ -295,8 +275,6 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
         at = text.find(part, at);
         REQUIRE(at != std::string::npos);
     }
-
-    CHECK(text.find("Secret") == std::string::npos);
 }
 
 TEST_CASE_METHOD(DrawRig, "A field that means nothing with the other values isn't drawn", "[component fields]")
@@ -356,48 +334,6 @@ TEST_CASE_METHOD(DrawRig, "A pick in a row of a list sets its element", "[compon
 
     CHECK(PickInLastEntry(material, [&] { Draw(materials, &Target); }));
     CHECK(Target.Materials == std::vector<MaterialID>{ {}, {}, material });
-}
-
-TEST_CASE_METHOD(DrawRig, "A mesh renderer has a row for each slot of its mesh, and only a pick sizes its list to them", "[component fields]")
-{
-    Open();
-    MeshRendererComponent renderer;
-    const auto draw = [&] { return DrawObject(&renderer); };
-
-    SECTION("Without a mesh, one per material it holds")
-    {
-        renderer.MaterialAssets.resize(2);
-
-        draw();
-        const std::string text = draw();
-        CHECK(text.find("Material 0") != std::string::npos);
-        CHECK(text.find("Material 1") != std::string::npos);
-
-        // An empty one shows what it draws, so its picker starts there
-        OpenLastEntry(draw, 1);
-        CHECK(Context->Picker.Selected() == Session->GetAssets().Database().FindId("engine/materials/M_Default.mat"));
-        CHECK(renderer.MaterialAssets == std::vector<MaterialID>(2));
-    }
-
-    SECTION("With one, named after its slots")
-    {
-        renderer.MeshAsset = Session->GetAssets().Database().Find<Mesh>("model.obj");
-        REQUIRE(Session->GetAssets().Load(renderer.MeshAsset));
-
-        draw();
-        const std::string text = draw();
-        CHECK(text.find("stone") != std::string::npos);
-        CHECK(text.find("wood") != std::string::npos);
-        CHECK(renderer.MaterialAssets.empty());
-
-        const MaterialID material = Session->GetAssets().Database().Find<Material>("engine/materials/M_Default.mat");
-        CHECK(PickInLastEntry(material, draw, 1));
-        CHECK(renderer.MaterialAssets == std::vector<MaterialID>{ {}, material });
-
-        // None empties the slot, and keeps it
-        CHECK(PickInLastEntry(AssetID{}, draw, 1));
-        CHECK(renderer.MaterialAssets == std::vector<MaterialID>(2));
-    }
 }
 
 TEST_CASE_METHOD(DrawRig, "A uniform scale draws its toggle, and leaves the scale alone until it is edited", "[component fields]")

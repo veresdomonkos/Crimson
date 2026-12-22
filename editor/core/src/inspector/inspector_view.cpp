@@ -152,10 +152,18 @@ namespace crimson::editor
             return {};
 
         const AnyValue defaults = AnyValue::New(type);
-        std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View());
+        const ImporterFacet* importer = ImporterOf(type);
+
+        // By a plugin's sections, or below for an importer, which has no sections
+        const auto drawnElsewhere = [&](const FieldInfo& field)
+        {
+            return importer ? std::ranges::contains(importer->SubAssets, field.Key, &SubAssetKind::Field) : m_editor.Plugins.DrawsField(field);
+        };
+
+        std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View(), drawnElsewhere);
 
         // What a model hands out for what its import made, under its other settings
-        if (const ImporterFacet* importer = ImporterOf(type))
+        if (importer)
         {
             for (const SubAssetKind& kind : importer->SubAssets)
             {

@@ -111,13 +111,6 @@ namespace crimson
             LastHints().Resettable = false;
             return Derived();
         }
-
-        // The field has no row of its own in the Inspector, as something else draws it
-        Self& Hidden()
-        {
-            LastHints().Hidden = true;
-            return Derived();
-        }
     protected:
         explicit FacetBuilder(TypeInfo& type) : m_type(type) {}
 

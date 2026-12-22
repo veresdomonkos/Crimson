@@ -85,10 +85,8 @@ namespace crimson::editor
         // What it adds to the view of an object of a type it handles. Null for nothing.
         [[nodiscard]] virtual std::unique_ptr<InspectorAddon> MakeAddon() const { return nullptr; }
 
-        // Whether it draws the fields of an object of the type itself, which DrawFields does with a row for each in the table
-        // that is open. It returns the ones that changed. The defaults are an object with its default values.
-        [[nodiscard]] virtual bool DrawsFields() const { return false; }
-        [[nodiscard]] virtual std::vector<const FieldInfo*> DrawFields(EditorContext& editor, MutAnyPtr owner, ConstAnyPtr defaults) const { (void)editor; (void)owner; (void)defaults; return {}; }
+        // Whether its addon's sections draw the field, so it has no row among the others
+        [[nodiscard]] virtual bool DrawsField(const FieldInfo& field) const { (void)field; return false; }
 
         // After the editor gave a component's field a value, in the Inspector or with an asset dropped in the Scene view, to set
         // what follows from it. Not when a scene is read or on undo, so the defaults it sets are set once.
@@ -120,6 +118,9 @@ namespace crimson::editor
 
         // The addons of every plugin that handles the type
         [[nodiscard]] std::vector<std::unique_ptr<InspectorAddon>> MakeAddons(const TypeInfo& type) const;
+
+        // Whether one of those addons draws the field
+        [[nodiscard]] bool DrawsField(const FieldInfo& field) const;
 
         // These look the asset's type up, and do nothing for one without a plugin
         [[nodiscard]] bool HasOpen(const AssetInfo& asset, const TypeRegistry& types) const;

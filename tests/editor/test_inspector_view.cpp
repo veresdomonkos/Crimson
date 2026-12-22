@@ -991,6 +991,111 @@ TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer fills its material
     CHECK_FALSE(Session.GetHistory().CanUndo());
 }
 
+namespace
+{
+    // The view of a mesh renderer, whose slots are the last rows drawn
+    struct SlotsRig : PanelRig
+    {
+        AssetManager& Assets = Session.GetAssets();
+        Entity Rock = Session.GetScene().CreateEntity("Rock");
+        std::optional<InspectorView> View;
+        std::function<void()> Draw = [this] { View->Draw(); };
+
+        // Gives the text of the view
+        std::string Open(const MeshRendererComponent& renderer)
+        {
+            Rock.Emplace<MeshRendererComponent>(renderer);
+            View.emplace(Context, TypeOf<MeshRendererComponent>(), Rock);
+
+            Frame(Draw);
+            return Frame(Draw);
+        }
+
+        void OpenLastSlot()
+        {
+            const float half = ImGui::GetFrameHeight() * 0.5f;
+            Click(ImVec2(LastTable()->Columns[1].WorkMaxX - half, LastFieldValue().y), Draw);
+            REQUIRE(Context.Picker.IsOpen());
+        }
+
+        void PickInLastSlot(AssetID asset)
+        {
+            OpenLastSlot();
+            Context.Picker.Choose(asset);
+            Frame(Draw);
+        }
+
+        const std::vector<MaterialID>& Materials() { return Rock.Get<MeshRendererComponent>().MaterialAssets; }
+    };
+}
+
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer without a mesh has a row for each material it holds", "[inspector view]")
+{
+    const std::string text = Open({ .MaterialAssets = std::vector<MaterialID>(2) });
+    CHECK(text.contains("Material 0"));
+    CHECK(text.contains("Material 1"));
+
+    // An empty one shows what it draws, so its picker starts there
+    OpenLastSlot();
+    CHECK(Context.Picker.Selected() == Id("engine/materials/M_Default.mat"));
+    CHECK(Materials() == std::vector<MaterialID>(2));
+}
+
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer has a row for each slot of its mesh, and only a pick sizes its list to them", "[inspector view]")
+{
+    Temp.Write("Game/assets/model/two.obj", "mtllib two.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 3\n");
+    Temp.Write("Game/assets/model/two.mtl", "newmtl stone\nKd 1 1 1\n\nnewmtl wood\nKd 1 0 0\n");
+    Assets.Refresh();
+
+    const MeshID mesh = Assets.Database().Find<Mesh>("model/two.obj");
+    REQUIRE(Assets.Load(mesh));
+
+    const std::string text = Open({ .MeshAsset = mesh });
+    CHECK(text.contains("stone"));
+    CHECK(text.contains("wood"));
+    CHECK(Materials().empty());
+
+    const MaterialID material = Assets.Database().Find<Material>("mine.mat");
+    REQUIRE_FALSE(Assets.Find(material));
+
+    PickInLastSlot(material);
+    CHECK(Materials() == std::vector<MaterialID>{ {}, material });
+    CHECK(Assets.Find(material));
+
+    // None empties the slot, and keeps it
+    PickInLastSlot({});
+    CHECK(Materials() == std::vector<MaterialID>(2));
+}
+
+TEST_CASE_METHOD(SlotsRig, "A field that a plugin's section draws is shown once, and the others still are", "[inspector view]")
+{
+    SECTION("The materials of a mesh renderer")
+    {
+        const std::string text = Open({ .MaterialAssets = std::vector<MaterialID>(1) });
+
+        // A section's title isn't in the text, only the row a field would have
+        CHECK_FALSE(text.contains("Materials"));
+        CHECK(Count(text, "Material 0") == 1);
+        CHECK(text.contains("Casts Shadows"));
+        CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+    }
+
+    SECTION("The values of a material")
+    {
+        const AssetID material = Id("mine.mat");
+        REQUIRE(Assets.Load(material));
+        View.emplace(Context, material);
+
+        const std::string text = Frame(Draw);
+        CHECK_FALSE(text.contains("Textures"));
+        CHECK_FALSE(text.contains("Floats"));
+        CHECK_FALSE(text.contains("Vectors"));
+        CHECK(text.contains("Render Mode"));
+        CHECK(text.contains("Cull"));
+        CHECK(View->SectionTitles() == std::vector<std::string>{ "Material", "Properties", "Textures" });
+    }
+}
+
 TEST_CASE_METHOD(PanelRig, "A runtime component draws and edits through its AnyValue copy", "[inspector view]")
 {
     const TypeInfo* health = crimson::tests::RegisterScriptComponent(Session.GetTypes(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });

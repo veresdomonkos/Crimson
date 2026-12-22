@@ -58,6 +58,11 @@ namespace crimson::editor
         return addons;
     }
 
+    bool TypePlugins::DrawsField(const FieldInfo& field) const
+    {
+        return std::ranges::any_of(m_plugins, [&](const std::unique_ptr<TypePlugin>& plugin) { return plugin->Handles(*field.Owner) && plugin->DrawsField(field); });
+    }
+
     bool TypePlugins::HasOpen(const AssetInfo& asset, const TypeRegistry& types) const
     {
         const TypeInfo* type = types.Listed(asset.Type);

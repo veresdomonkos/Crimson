@@ -28,7 +28,6 @@ namespace crimson
         std::function<bool(ConstAnyPtr target)> VisibleIf;
 
         bool Resettable = true; // offers to reset to its default. Off for one that is no good empty, like a material's shader.
-        bool Hidden = false;    // has no row of its own, as something else draws it, like a material's plugin its values
     };
 
     // What the editor shows of a type

@@ -1,3 +1,4 @@
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -5,7 +6,6 @@
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/components.hpp>
-#include <crimson/types/editor_hints.hpp>
 
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -53,59 +53,55 @@ namespace crimson::editor
             }
         }
 
-        // One row per slot, where an empty one shows the default material, as that is what it draws
-        bool DrawMaterials(EditorContext& editor, const std::string& label, MeshRendererComponent& renderer)
-        {
-            const AssetManager& assets = editor.Session.GetAssets();
-            const std::vector<std::string> slots = MaterialSlots(renderer, assets);
-
-            if (!ui::props::BeginList(label.c_str(), slots.size()))
-                return false;
-
-            const MaterialID whenEmpty = engine_materials::Default(assets.Database());
-            bool changed = false;
-
-            for (size_t slot = 0; slot < slots.size(); ++slot)
-            {
-                // The rows' widgets don't share an id
-                const ui::IdScope scope(static_cast<int>(slot));
-                AssetID picked = slot < renderer.MaterialAssets.size() ? renderer.MaterialAssets[slot] : MaterialID{};
-
-                if (!DrawAssetRow(editor, slots[slot], TypeOf<Material>(), picked, { .WhenEmpty = whenEmpty }))
-                    continue;
-
-                // Sized to the slots only now, so looking at them changes nothing
-                renderer.MaterialAssets.resize(slots.size());
-                renderer.MaterialAssets[slot] = assets.Database().As<Material>(picked);
-                changed = true;
-            }
-
-            ui::props::EndList();
-            return changed;
-        }
-
         // The materials of a mesh renderer are one per slot of its mesh, which its fields alone can't tell
+        class MeshRendererAddon final : public InspectorAddon
+        {
+        public:
+            void Sections(SectionList& sections, InspectorDraw& draw) override
+            {
+                const std::vector<std::string> slots = MaterialSlots(draw.Target.As<MeshRendererComponent>(), draw.Editor.Session.GetAssets());
+
+                if (!slots.empty())
+                    sections.Add("Materials", true, [slots, &draw] { DrawMaterials(slots, draw); });
+            }
+        private:
+            // One row per slot, where an empty one shows the default material, as that is what it draws
+            static void DrawMaterials(const std::vector<std::string>& slots, InspectorDraw& draw)
+            {
+                if (!ui::props::BeginTable("##MaterialSlots"))
+                    return;
+
+                AssetManager& assets = draw.Editor.Session.GetAssets();
+                std::vector<MaterialID>& materials = draw.Target.As<MeshRendererComponent>().MaterialAssets;
+                const MaterialID whenEmpty = engine_materials::Default(assets.Database());
+
+                for (size_t slot = 0; slot < slots.size(); ++slot)
+                {
+                    // The rows' widgets don't share an id
+                    const ui::IdScope scope(static_cast<int>(slot));
+                    AssetID picked = slot < materials.size() ? materials[slot] : MaterialID{};
+
+                    if (!DrawAssetRow(draw.Editor, slots[slot], TypeOf<Material>(), picked, { .WhenEmpty = whenEmpty }))
+                        continue;
+
+                    // Sized to the slots only now, so looking at them changes nothing
+                    materials.resize(slots.size());
+                    materials[slot] = assets.Database().As<Material>(picked);
+
+                    assets.Load(picked);
+                    draw.Changed = true;
+                }
+
+                ui::props::EndTable();
+            }
+        };
+
         class MeshRendererPlugin final : public TypePlugin
         {
         public:
             bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<MeshRendererComponent>(); }
-
-            bool DrawsFields() const override { return true; }
-
-            std::vector<const FieldInfo*> DrawFields(EditorContext& editor, MutAnyPtr owner, ConstAnyPtr defaults) const override
-            {
-                std::vector<const FieldInfo*> changed;
-
-                for (const FieldInfo& field : owner.Type()->Fields)
-                {
-                    const bool edited = field.Key == "materials" ? DrawMaterials(editor, EditorHintsOf(field).Label, owner.As<MeshRendererComponent>())
-                                                                 : DrawField(editor, field, owner, defaults);
-                    if (edited)
-                        changed.push_back(&field);
-                }
-
-                return changed;
-            }
+            bool DrawsField(const FieldInfo& field) const override { return field.Key == "materials"; }
+            std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<MeshRendererAddon>(); }
 
             void FieldAssigned(const FieldInfo& field, MutAnyPtr owner, const AssetManager& assets) const override
             {

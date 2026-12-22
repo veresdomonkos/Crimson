@@ -30,13 +30,13 @@ namespace crimson::editor
     // A value's row, by its kind, and one for each element of a list or a map. Returns whether the value changed.
     bool DrawValue(EditorContext& context, MutAnyPtr value, const DrawRow& row);
 
-    // A field's row and its tooltip. Nothing for a field that is hidden, or means nothing with the owner's other values.
-    // Returns whether the value changed. The defaults are an object of the owner's type with its default values.
+    // A field's row and its tooltip. Nothing for a field that means nothing with the owner's other values. Returns
+    // whether the value changed. The defaults are an object of the owner's type with its default values.
     bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr owner, ConstAnyPtr defaults, bool unlabeled = false);
 
-    // The fields of an object that are visible, each a row, or what the plugin of its type draws for them. Returns the ones that
-    // changed.
-    [[nodiscard]] std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults);
+    // The rows of an object's fields, but for those that something else draws. Returns the ones that changed.
+    [[nodiscard]] std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults,
+                                                           const std::function<bool(const FieldInfo&)>& drawnElsewhere = {});
 
     struct AssetRowOptions
     {

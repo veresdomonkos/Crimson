@@ -229,12 +229,12 @@ namespace crimson
 
         // A type of asset that an import can make besides the main one, and the settings member that names the asset the model
         // hands out by default for an output of it, which is a field of the settings like any other: what extracting one fills
-        // in. The Inspector draws it as one row per output, which a map's own rows don't tell, so it is hidden from the fields.
+        // in. The Inspector draws it as one row per output.
         template <typename A>
         ImporterBuilder& SubAssets(std::string id, std::string name, std::map<std::string, TypedAssetID<A>> T::* member)
         {
             this->m_type.Facets.template Add<ImporterFacet>().SubAssets.push_back(SubAssetKind{ .Type = &TypeOf<A>(), .Field = id });
-            return this->Field(id, name, member).Hidden();
+            return this->Field(id, name, member);
         }
 
         // Says that what it makes of the same file and settings changed, which imports every source of it again

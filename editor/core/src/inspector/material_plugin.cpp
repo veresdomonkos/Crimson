@@ -236,6 +236,7 @@ namespace crimson::editor
         {
         public:
             bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<Material>(); }
+            bool DrawsField(const FieldInfo& field) const override { return field.Key == "floats" || field.Key == "vectors" || field.Key == "textures"; }
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<MaterialAddon>(); }
         };
     }

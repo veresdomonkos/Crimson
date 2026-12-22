@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_field.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -280,7 +279,7 @@ namespace crimson::editor
     bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr owner, ConstAnyPtr defaults, bool unlabeled)
     {
         const FieldHints& hints = EditorHintsOf(field);
-        if (hints.Hidden || (hints.VisibleIf && !hints.VisibleIf(owner)))
+        if (hints.VisibleIf && !hints.VisibleIf(owner))
             return false;
 
         const MutAnyPtr value = field.In(owner);
@@ -296,17 +295,16 @@ namespace crimson::editor
         return changed;
     }
 
-    std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults)
+    std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults,
+                                             const std::function<bool(const FieldInfo&)>& drawnElsewhere)
     {
-        const TypeInfo& type = *owner.Type();
-
-        if (const TypePlugin* plugin = context.Plugins.For(type); plugin && plugin->DrawsFields())
-            return plugin->DrawFields(context, owner, defaults);
-
         std::vector<const FieldInfo*> changed;
 
-        for (const FieldInfo& field : type.Fields)
+        for (const FieldInfo& field : owner.Type()->Fields)
         {
+            if (drawnElsewhere && drawnElsewhere(field))
+                continue;
+
             if (DrawField(context, field, owner, defaults))
                 changed.push_back(&field);
         }
