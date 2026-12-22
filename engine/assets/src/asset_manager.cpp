@@ -689,7 +689,7 @@ namespace crimson
             const TypeInfo* importer = m_types.Listed(source->Importer);
             const SubAssetKind* kind = importer && ImporterOf(*importer) ? ImporterOf(*importer)->SubAssetOf(*info->Type) : nullptr;
 
-            if (source->ReadOnly || !type || !IsDataAsset(*type) || !kind || !kind->Remap || !importer->Value)
+            if (source->ReadOnly || !type || !IsDataAsset(*type) || !kind || !importer->Value)
             {
                 LOG_ERROR("[Assets] {} can't be extracted: only what is saved whole, from the project's own files, whose importer declares it", info->Path);
                 continue;
@@ -744,7 +744,7 @@ namespace crimson
             settings.Patch([&](MutAnyPtr target)
             {
                 for (const Item* item : extracted)
-                    item->Kind->Remap(target, item->Name, made[item->Index], m_database);
+                    SetSubAssetRow(group.Importer->FindField(item->Kind->Field)->In(target), item->Name, made[item->Index], m_database);
             });
 
             if (m_database.SetSettings(group.Source, std::move(settings)))

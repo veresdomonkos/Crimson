@@ -209,18 +209,11 @@ namespace crimson::editor
             {
                 map.Erase(value, name);
                 changed = true;
-                continue;
             }
-
-            AnyValue row = map.Element->Value->Construct();
-            row.Patch([&](MutAnyPtr element)
+            else
             {
-                if (reference.Set(element, picked, database))
-                {
-                    map.Insert(value, name, element);
-                    changed = true;
-                }
-            });
+                changed = SetSubAssetRow(value, name, picked, database) || changed;
+            }
         }
 
         ui::props::EndList();

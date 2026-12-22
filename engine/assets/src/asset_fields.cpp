@@ -5,6 +5,20 @@
 
 namespace crimson
 {
+    bool SetSubAssetRow(MutAnyPtr remap, const std::string& output, AssetID asset, const AssetDatabase& assets)
+    {
+        const MapFacet& rows = *remap.Type()->Facets.Find<MapFacet>();
+        AnyValue row = rows.Element->Value->Construct();
+        bool set = false;
+
+        row.Patch([&](MutAnyPtr element) { set = rows.Element->Facets.Find<AssetRefFacet>()->Set(element, asset, assets); });
+
+        if (set)
+            rows.Insert(remap, output, row.View());
+
+        return set;
+    }
+
     const DocumentContext* DocumentOf(ConstAnyPtr document)
     {
         const DocumentContext* context = document.TryAs<DocumentContext>();

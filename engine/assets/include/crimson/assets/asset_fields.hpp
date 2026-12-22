@@ -56,6 +56,10 @@ namespace crimson
     // shows the sub-asset itself while the row has no entry
     struct SubAssetRowsFacet {};
 
+    // Sets the row of an output in a remap to the asset, or to none for an empty id. False, and nothing set, for an asset of
+    // another type.
+    bool SetSubAssetRow(MutAnyPtr remap, const std::string& output, AssetID asset, const AssetDatabase& assets);
+
     // The asset database of an AssetManager and its types, for what only has the manager declared
     [[nodiscard]] DocumentContext ContextOf(const AssetManager& assets);
 

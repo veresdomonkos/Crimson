@@ -818,14 +818,12 @@ namespace crimson
 
         for (const SubAssetKind& kind : importer->SubAssets)
         {
-            if (!kind.Remapped)
-                continue;
+            const ConstAnyPtr remap = importerType->FindField(kind.Field)->In(info->Settings.View());
+            const MapFacet& rows = *remap.Type()->Facets.Find<MapFacet>();
 
-            for (const auto& [output, asset] : kind.Remapped(info->Settings.View()))
-            {
-                if (output == name)
-                    return asset;
-            }
+            // A row with no asset is none, as no row at all is the sub-asset
+            if (const ConstAnyPtr row = rows.Find(remap, std::string(name)))
+                return rows.Element->Facets.Find<AssetRefFacet>()->Get(row);
         }
 
         return std::nullopt;

@@ -56,14 +56,8 @@ namespace crimson
     {
         const TypeInfo* Type = nullptr;
 
-        // The key of the settings field the rows are in
+        // The key of the settings field the rows are in, which is a SubAssetRemap
         std::string Field;
-
-        // The outputs the settings hand out something else for, by the ids in the rows, which are empty for none
-        std::function<std::vector<std::pair<std::string, AssetID>>(ConstAnyPtr settings)> Remapped;
-
-        // Sets the output of that name to hand out the asset, in the settings
-        std::function<void(MutAnyPtr settings, const std::string& name, AssetID asset, const AssetDatabase& assets)> Remap;
     };
 
     // What an importer has: the files it reads, and what it makes of them. Its fields are the import settings.
@@ -217,33 +211,7 @@ namespace crimson
         template <typename A>
         ImporterBuilder& SubAssets(std::string id, std::string name, SubAssetRemap<A> T::* member)
         {
-            this->m_type.Facets.template Add<ImporterFacet>().SubAssets.push_back(SubAssetKind{
-                .Type = &TypeOf<A>(),
-                .Field = id,
-                .Remapped = [member](ConstAnyPtr settings)
-                {
-                    std::vector<std::pair<std::string, AssetID>> remapped;
-
-                    const T* object = static_cast<const T*>(ErasedAccess::Data(settings, TypeOf<T>()));
-                    if (!object)
-                        return remapped;
-
-                    // A row with no asset is none, as no row at all is the sub-asset
-                    for (const auto& [output, asset] : (object->*member).Assets)
-                        remapped.emplace_back(output, AssetID(asset));
-
-                    return remapped;
-                },
-                .Remap = [member](MutAnyPtr settings, const std::string& output, AssetID asset, const AssetDatabase& assets)
-                {
-                    T* object = static_cast<T*>(ErasedAccess::Data(settings, TypeOf<T>()));
-                    if (!object)
-                        return;
-
-                    // The asset is of the type the output is, or none
-                    (object->*member).Assets[output] = asset ? assets.TryAs<A>(asset).value_or(TypedAssetID<A>{}) : TypedAssetID<A>{};
-                } });
-
+            this->m_type.Facets.template Add<ImporterFacet>().SubAssets.push_back(SubAssetKind{ .Type = &TypeOf<A>(), .Field = id });
             return this->Field(id, name, member);
         }
 
