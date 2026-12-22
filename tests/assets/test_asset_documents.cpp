@@ -511,7 +511,8 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
     {
         Material data;
         data.Shader = database.Find<Shader>(kLit);
-        data.Settings = { .RenderMode = MaterialRenderMode::Cutout, .Cull = CullMode::None };
+        data.RenderMode = MaterialRenderMode::Cutout;
+        data.Cull = CullMode::None;
         data.Floats["Single"] = 0.5f;
         data.Vectors["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
         data.Textures["ColorMap"] = database.Find<Texture>("image.bmp");
@@ -559,7 +560,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
             renderer.MaterialAssets = { database.Find<Material>("thing.mat") };
         });
 
-        scene.Settings = SceneSettings{ .Ambient = Color{ glm::vec3(0.2f) }, .PostProcessing = { .Exposure = 1.5f, .Mapper = ToneMapper::None } };
+        scene.Environment = { .Ambient = Color{ glm::vec3(0.2f) }, .Exposure = 1.5f, .ToneMapper = ToneMapper::None };
         const std::string text = assets.WriteAsset<SceneAsset>(scene);
         CHECK(text.find("\"position\": [1.5, -2.25, 3.1]") != std::string::npos);
 
@@ -598,8 +599,44 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
 
         const auto scene = ReadJson<SceneAsset>(assets, nlohmann::ordered_json::object(), "test");
         REQUIRE(scene);
-        CHECK(scene->Settings == SceneSettings{});
+        CHECK(scene->Environment == SceneEnvironment{});
+        CHECK_FALSE(scene->MainCamera);
         CHECK(scene->Entities.GetRoots().empty());
+    }
+
+    SECTION("A key that no field has is warned about, and what is around it is read")
+    {
+        const LogCounter unknown(LogLevel::Warn, "isn't known, and is lost when the file is saved");
+        const LogCounter properties(LogLevel::Warn, "'old.mat': 'properties' isn't known");
+        const LogCounter settings(LogLevel::Warn, "'old.mat': 'settings' isn't known");
+
+        // As materials were once saved
+        const auto material = assets.ParseAsset<Material>(R"({ "shader": "engine/shaders/S_Lit.hlsl", "properties": { "Single": 0.5 }, "settings": {}, "cull": "none" })", "old.mat");
+        REQUIRE(material);
+        CHECK(material->Shader == database.Find<Shader>(kLit));
+        CHECK(material->Cull == CullMode::None);
+        CHECK(properties.Count() == 1);
+        CHECK(settings.Count() == 1);
+        CHECK(unknown.Count() == 2);
+    }
+
+    SECTION("A scene's file has no key that is unknown, its entities included")
+    {
+        const LogCounter unknown(LogLevel::Warn, "isn't known, and is lost when the file is saved");
+
+        SceneAsset scene;
+        scene.MainCamera = scene.Entities.Create("Camera", EntityID::Generate(), Entity{}).Get<IdComponent>().Id;
+
+        CHECK(assets.ParseAsset<SceneAsset>(assets.WriteAsset<SceneAsset>(scene), "test.scene"));
+        CHECK(unknown.Count() == 0);
+    }
+
+    SECTION("An environment that isn't an object fails the scene")
+    {
+        const LogCounter errors(LogLevel::Error, "'environment' isn't an object");
+
+        CHECK_FALSE(assets.ParseAsset<SceneAsset>(R"({ "version": 1, "environment": 3, "entities": [] })", "test.scene"));
+        CHECK(errors.Count() == 1);
     }
 
     SECTION("Text that isn't an object reads as nothing, and says so once")
@@ -683,7 +720,7 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     CHECK(TypeOf<ObjImporter>().Fields.size() == 2);
     CHECK(TypeOf<ShaderImporter>().Fields.empty());
     CHECK(TypeOf<Material>().Fields.size() == 6);
-    CHECK(TypeOf<SceneAsset>().Fields.size() == 5);
+    CHECK(TypeOf<SceneAsset>().Fields.size() == 3);
 
     // What the Inspector shows for an import setting
     const std::vector<FieldInfo>& texture = TypeOf<TextureImporter>().Fields;

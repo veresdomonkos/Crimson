@@ -55,11 +55,19 @@ namespace crimson
             RotationDegrees = glm::degrees(glm::eulerAngles(rotation));
     }
 
+    void Describe(TypeBuilder<SceneEnvironment>& environment)
+    {
+        environment
+            .Field("ambient", &SceneEnvironment::Ambient)
+            .Field("exposure", &SceneEnvironment::Exposure)
+            .Field("toneMapper", &SceneEnvironment::ToneMapper);
+    }
+
     void Scene::Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner)
     {
         // The content comes from the asset and is not an edit, so the observer is told of none of it
         SceneInternal::Clear(m_entities);
-        m_settings = asset.Settings;
+        m_settings = { .Environment = asset.Environment, .MainCamera = asset.MainCamera };
 
         for (const entt::entity root : asset.Entities.GetRoots())
             SceneInternal::CopyEntityDerived(asset.Entities, root, m_entities, Entity{}, assets.Types(), true);
@@ -69,7 +77,8 @@ namespace crimson
 
     void Scene::WriteTo(SceneAsset& asset, const TypeRegistry& types) const
     {
-        asset.Settings = m_settings;
+        asset.Environment = m_settings.Environment;
+        asset.MainCamera = m_settings.MainCamera;
         asset.Entities.Clear();
 
         // What an instance brought is its scene's to say, so a copy leaves it out
@@ -79,10 +88,7 @@ namespace crimson
 
     void Scene::ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const
     {
-        // The settings' fields are the scene asset's, so they are walked on one that holds only them, which is cheap
-        SceneAsset settings;
-        settings.Settings = m_settings;
-        assets.ForEachReference(ConstAnyPtr(&settings), visit);
+        crimson::ForEachReference(ConstAnyPtr(&m_settings.Environment), assets.Types(), visit);
 
         // Leaves out what instances brought, like WriteTo
         scene_entities::VisitValues(m_entities, assets.Types(), [&](ConstAnyPtr value) { crimson::ForEachReference(value, assets.Types(), visit); });

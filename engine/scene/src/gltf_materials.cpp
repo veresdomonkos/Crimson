@@ -204,16 +204,16 @@ namespace crimson
 
         if (material.alpha_mode == cgltf_alpha_mode_mask)
         {
-            data.Settings.RenderMode = MaterialRenderMode::Cutout;
+            data.RenderMode = MaterialRenderMode::Cutout;
             SetProperty(data, shader, "AlphaCutoff", material.alpha_cutoff);
         }
         else if (material.alpha_mode == cgltf_alpha_mode_blend)
         {
-            data.Settings.RenderMode = MaterialRenderMode::Transparent;
+            data.RenderMode = MaterialRenderMode::Transparent;
         }
 
         if (material.double_sided)
-            data.Settings.Cull = CullMode::None;
+            data.Cull = CullMode::None;
 
         return data;
     }

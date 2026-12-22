@@ -52,9 +52,9 @@ namespace crimson
         // exporters give the mask separately even when the color texture has it too.
         const bool transparent = mtl.dissolve > 0.0f && mtl.dissolve < 1.0f;
         if (transparent)
-            data.Settings.RenderMode = MaterialRenderMode::Transparent;
+            data.RenderMode = MaterialRenderMode::Transparent;
         else if (!mtl.alpha_texname.empty())
-            data.Settings.RenderMode = MaterialRenderMode::Cutout;
+            data.RenderMode = MaterialRenderMode::Cutout;
 
         // With a texture, the color is the texture's. Exporters write a gray Kd next to one, which would only darken it.
         if (const TextureID color = texture(mtl.diffuse_texname))

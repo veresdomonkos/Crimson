@@ -18,7 +18,7 @@ namespace crimson::editor
     private:
         // Each edits the copy of the settings that Draw writes back if it changed
         void DrawMainCamera(SceneSettings& settings);
-        void DrawPostProcessing(SceneSettings& settings);
+        void DrawPostProcessing(SceneEnvironment& environment);
     private:
         EditorContext& m_context;
     };

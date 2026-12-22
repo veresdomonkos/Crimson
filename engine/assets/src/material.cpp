@@ -4,9 +4,6 @@
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/renderer/buffer_layout.hpp"
-#include "crimson/types/type_builder.hpp"
-
-#include "crimson/assets/asset_builder.hpp"
 
 namespace crimson
 {
@@ -31,8 +28,8 @@ namespace crimson
             .Color({ 0.66f, 0.42f, 0.52f })
             // Emptied, a material has no shader to draw with
             .Field("shader", &Material::Shader).NotResettable()
-            .Field("renderMode", [](const Material& material) -> const auto& { return material.Settings.RenderMode; })
-            .Field("cull", [](const Material& material) -> const auto& { return material.Settings.Cull; })
+            .Field("renderMode", &Material::RenderMode)
+            .Field("cull", &Material::Cull)
             .Field("floats", &Material::Floats)
             .Field("vectors", &Material::Vectors)
             .Field("textures", &Material::Textures)

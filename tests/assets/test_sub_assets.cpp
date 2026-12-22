@@ -202,7 +202,7 @@ TEST_CASE_METHOD(Fixture, "Importing an .obj makes a sub-asset for each material
         const Material* textured = assets.Find(Sub(assets, mesh, "textured"));
         REQUIRE(textured);
         CHECK(textured->Shader == assets.Database().FindId("engine/shaders/S_Lit.hlsl"));
-        CHECK(textured->Settings.RenderMode == MaterialRenderMode::Opaque);
+        CHECK(textured->RenderMode == MaterialRenderMode::Opaque);
         CHECK(textured->Textures.at("ColorMap") == color);
         CHECK(textured->Textures.at("NormalMap") == normal);
         CHECK_FALSE(textured->Vectors.contains("Color"));
@@ -225,7 +225,7 @@ TEST_CASE_METHOD(Fixture, "Importing an .obj makes a sub-asset for each material
     {
         const Material* glass = assets.Find(Sub(assets, mesh, "glass"));
         REQUIRE(glass);
-        CHECK(glass->Settings.RenderMode == MaterialRenderMode::Transparent);
+        CHECK(glass->RenderMode == MaterialRenderMode::Transparent);
         CHECK(glass->Textures.empty());
     }
 }

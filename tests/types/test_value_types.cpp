@@ -160,9 +160,6 @@ namespace
     };
 }
 
-// A field is reached by a reference to a value
-static_assert(FieldAccess<int32_t Sample::*, Sample>);
-static_assert(!FieldAccess<decltype([](const Sample& sample) { return sample.Count; }), Sample>);
 static_assert(!Serializable<LightComponent> && !Serializable<Material>);
 
 // What isn't described as a value can't be a field: an unmarked type, a component, an asset, an importer, or a list of one

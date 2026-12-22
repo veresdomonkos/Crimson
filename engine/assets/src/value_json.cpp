@@ -212,7 +212,7 @@ namespace crimson
     {
         for (const FieldInfo& field : owner.Type()->Fields)
         {
-            if (const Json* json = documents::FindKey(object, field.Key))
+            if (const auto json = object.find(field.Key); json != object.end())
                 ReadValue(*json, field.In(owner), { at.Assets, at.File, field.Key });
         }
     }
@@ -222,7 +222,7 @@ namespace crimson
         for (const FieldInfo& field : owner.Type()->Fields)
         {
             if (std::optional<Json> json = WriteValue(field.In(owner), assets))
-                documents::SetKey(object, field.Key, std::move(*json));
+                object[field.Key] = std::move(*json);
         }
     }
 
@@ -248,7 +248,7 @@ namespace crimson
             case ValueKind::Struct:
                 for (const FieldInfo& field : type.Fields)
                 {
-                    if (Json* value = documents::FindKey(json, field.Key))
+                    if (const auto value = json.find(field.Key); value != json.end())
                         changed = WalkReferencesIn(*field.Type, *value, place, visit) || changed;
                 }
                 break;

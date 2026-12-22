@@ -61,7 +61,7 @@ namespace crimson
             set(propertyName, { &value.x, 4 }, false);
 
         // Only a cutout material cuts, so the shader's AlphaCutoff is 0 for any other, which nothing is under
-        if (material.Settings.RenderMode != MaterialRenderMode::Cutout)
+        if (material.RenderMode != MaterialRenderMode::Cutout)
         {
             const PropertyId cutoff("AlphaCutoff");
             const auto found = shader.Properties.find(cutoff);

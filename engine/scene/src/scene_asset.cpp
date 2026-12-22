@@ -3,13 +3,11 @@
 #include <unordered_map>
 
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity_fields.hpp"
-#include "crimson/types/type_builder.hpp"
 #include "crimson/scene/scene_file.hpp"
 
 namespace crimson
@@ -35,10 +33,8 @@ namespace crimson
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
             .Field("version", &SceneAsset::Version)
-            .Field("environment.ambient", [](const SceneAsset& scene) -> const auto& { return scene.Settings.Ambient; })
-            .Field("environment.exposure", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Exposure; })
-            .Field("environment.toneMapper", [](const SceneAsset& scene) -> const auto& { return scene.Settings.PostProcessing.Mapper; })
-            .Field("mainCamera", [](const SceneAsset& scene) -> const auto& { return scene.Settings.MainCamera; })
+            .Field("environment", &SceneAsset::Environment)
+            .Field("mainCamera", &SceneAsset::MainCamera)
             .Body({
                 .Key = "entities",
                 .Read = [](const Json& body, MutAnyPtr asset, const ReadPlace& at) { scene_entities::Read(body, asset.As<SceneAsset>().Entities, at); },

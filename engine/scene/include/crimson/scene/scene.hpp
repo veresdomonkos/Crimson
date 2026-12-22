@@ -18,6 +18,7 @@
 #include "crimson/scene/tone_mapper.hpp"
 #include "crimson/types/any_ptr.hpp"
 #include "crimson/types/entity_id.hpp"
+#include "crimson/types/type_builder.hpp"
 
 namespace crimson
 {
@@ -30,21 +31,23 @@ namespace crimson
     // A scene's id, as scenes contain scene instances
     using SceneID = TypedAssetID<SceneAsset>;
 
-    // Post-processing of what the scene's cameras see
-    struct PostProcessSettings
+    // The light that is everywhere in a scene, and how what its cameras see is shown
+    struct SceneEnvironment
     {
+        Color Ambient{ glm::vec3(0.05f) };
         float Exposure = 2.5f; // GT7 takes 1.0 as 100 nits of SDR white's 250, so this brings 1.0 about to where the old ACES curve had it
-        ToneMapper Mapper = ToneMapper::Gt7;
+        crimson::ToneMapper ToneMapper = crimson::ToneMapper::Gt7;
 
-        bool operator==(const PostProcessSettings&) const = default;
+        bool operator==(const SceneEnvironment&) const = default;
     };
+
+    void Describe(TypeBuilder<SceneEnvironment>& environment);
 
     // What a scene saves apart from its entities
     struct SceneSettings
     {
-        Color Ambient{ glm::vec3(0.05f) };
+        SceneEnvironment Environment;
         EntityID MainCamera; // unset means the first active camera (FindMainCamera)
-        PostProcessSettings PostProcessing;
 
         bool operator==(const SceneSettings&) const = default;
     };
@@ -65,7 +68,7 @@ namespace crimson
         // instances brought. What else the asset has, its version, stays.
         void WriteTo(SceneAsset& asset, const TypeRegistry& types) const;
 
-        // Calls visit with each asset what WriteTo writes refers to, as the manager walks it, without writing a copy
+        // Calls visit with each asset what WriteTo writes refers to, without writing a copy
         void ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const;
 
         Entity CreateEntity(std::string name, Entity parent);

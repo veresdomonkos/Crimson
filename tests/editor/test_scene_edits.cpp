@@ -673,14 +673,14 @@ TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an un
 
 TEST_CASE_METHOD(Fixture, "The scene's settings are part of a step", "[scene edits]")
 {
-    World.PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 2.0f; });
+    World.PatchSettings([&](SceneSettings& settings) { settings.Environment.Exposure = 2.0f; });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(World.GetSettings().PostProcessing.Exposure == PostProcessSettings{}.Exposure);
+    CHECK(World.GetSettings().Environment.Exposure == SceneEnvironment{}.Exposure);
 
     REQUIRE(History.Redo());
-    CHECK(World.GetSettings().PostProcessing.Exposure == 2.0f);
+    CHECK(World.GetSettings().Environment.Exposure == 2.0f);
 }
 
 TEST_CASE_METHOD(Fixture, "Undo and redo write to the scene without recording", "[scene edits]")
@@ -689,7 +689,7 @@ TEST_CASE_METHOD(Fixture, "Undo and redo write to the scene without recording", 
     Settle();
 
     entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 0.0f, 0.0f); });
-    World.PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 2.0f; });
+    World.PatchSettings([&](SceneSettings& settings) { settings.Environment.Exposure = 2.0f; });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
@@ -893,7 +893,7 @@ TEST_CASE_METHOD(Fixture, "A step is a change of the scene's document, which is 
 
     SECTION("A change to the settings does too")
     {
-        World.PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 7.0f; });
+        World.PatchSettings([&](SceneSettings& settings) { settings.Environment.Exposure = 7.0f; });
         REQUIRE(History.Commit());
         CHECK(History.IsUnsaved(id));
     }

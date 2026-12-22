@@ -159,7 +159,8 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
 
     Material data;
     data.Shader = assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl");
-    data.Settings = { .RenderMode = MaterialRenderMode::Transparent, .Cull = CullMode::Front };
+    data.RenderMode = MaterialRenderMode::Transparent;
+    data.Cull = CullMode::Front;
     data.Floats["Single"] = 0.5f;
     data.Vectors["Color"] = { 0.25f, 0.5f, 0.75f, 1.0f };
     data.Textures["ColorMap"] = assets.Database().Find<Texture>("image.bmp");
@@ -186,7 +187,8 @@ TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset edit
 
     REQUIRE(data);
     CHECK(data->Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
-    CHECK(data->Settings == MaterialSettings{});
+    CHECK(data->RenderMode == MaterialRenderMode::Opaque);
+    CHECK(data->Cull == CullMode::Back);
     CHECK(data->Floats.at("Number") == 2.0f);
     CHECK(data->Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
     CHECK(data->Textures.at("ColorMap") == assets.Database().Find<Texture>("image.bmp"));
@@ -1091,14 +1093,14 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
 
     SECTION("Settings, properties and textures")
     {
-        data.Settings.Cull = CullMode::None;
+        data.Cull = CullMode::None;
         data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
         data.Textures["ColorMap"] = assets.Database().Find<Texture>("image.bmp");
 
         assets.Patch(id, [&](Material& asset) { asset = data; });
 
         CHECK(assets.Get(id) == data);
-        CHECK(assets.Get(id).Settings.Cull == CullMode::None);
+        CHECK(assets.Get(id).Cull == CullMode::None);
         CHECK(ReadFile(file) == fileBefore);
         CHECK(materialChanges.Take().Changed == std::vector<MaterialID>{ id });
     }
@@ -1199,7 +1201,7 @@ TEST_CASE_METHOD(Fixture, "A cutout material is written back as a cutout", "[ass
     LoadAll(assets);
 
     const MaterialID id = assets.Database().Find<Material>("leaves.mat");
-    CHECK(assets.Get(id).Settings.RenderMode == MaterialRenderMode::Cutout);
+    CHECK(assets.Get(id).RenderMode == MaterialRenderMode::Cutout);
     CHECK(assets.Get(id).Floats.at("AlphaCutoff") == 0.3f);
     CHECK(assets.WriteAsset<Material>(assets.Get(id)).find(R"("renderMode": "cutout")") != std::string::npos);
 }
@@ -1215,6 +1217,6 @@ TEST_CASE_METHOD(SlotFixture, "An .mtl alpha mask makes a cutout material", "[as
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
     REQUIRE(assets.Database().SubAssetsOf(mesh).size() == 4);
 
-    CHECK(assets.Get(MeshMaterial(assets, mesh, "leaves")).Settings.RenderMode == MaterialRenderMode::Cutout);
-    CHECK(assets.Get(MeshMaterial(assets, mesh, "plain")).Settings.RenderMode == MaterialRenderMode::Opaque);
+    CHECK(assets.Get(MeshMaterial(assets, mesh, "leaves")).RenderMode == MaterialRenderMode::Cutout);
+    CHECK(assets.Get(MeshMaterial(assets, mesh, "plain")).RenderMode == MaterialRenderMode::Opaque);
 }

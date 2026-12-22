@@ -19,9 +19,9 @@ namespace crimson::editor
     {
         SceneSettings settings = m_context.Session.GetSettings();
 
-        ui::linear_color::Edit("Ambient", &settings.Ambient.Rgb.x, 3);
+        ui::linear_color::Edit("Ambient", &settings.Environment.Ambient.Rgb.x, 3);
         DrawMainCamera(settings);
-        DrawPostProcessing(settings);
+        DrawPostProcessing(settings.Environment);
 
         // A frame that changes nothing writes nothing
         if (settings != m_context.Session.GetSettings())
@@ -52,17 +52,15 @@ namespace crimson::editor
             settings.MainCamera = camera;
     }
 
-    void SceneSettingsPanel::DrawPostProcessing(SceneSettings& settings)
+    void SceneSettingsPanel::DrawPostProcessing(SceneEnvironment& environment)
     {
         ui::SectionTitle("Post-processing");
-
-        PostProcessSettings& post = settings.PostProcessing;
 
         // The label sits after the widgets, as it does for the other fields of this panel
         ui::NextItemWidth(ui::ItemWidth() - (ui::TextSize("Exposure").x + ui::InnerSpacing().x));
         {
             const ui::IdScope scope("Exposure");
-            ui::props::SliderField(post.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
+            ui::props::SliderField(environment.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
         }
 
         {
@@ -72,7 +70,7 @@ namespace crimson::editor
         }
 
         {
-            const int current = static_cast<int>(post.Mapper);
+            const int current = static_cast<int>(environment.ToneMapper);
             const auto& names = EnumNames<ToneMapper>::Values;
             const ui::Combo combo("Tone Mapper", names[static_cast<size_t>(current)].Label);
 
@@ -82,7 +80,7 @@ namespace crimson::editor
                 {
                     if (ui::Selectable(names[static_cast<size_t>(mapper)].Label, mapper == current))
                     {
-                        post.Mapper = static_cast<ToneMapper>(mapper);
+                        environment.ToneMapper = static_cast<ToneMapper>(mapper);
                     }
                 }
             }

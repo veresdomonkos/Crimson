@@ -245,8 +245,7 @@ namespace crimson
         {
             // The ids first, as they can change where the references are
             const AssetBody* body = BodyOf(type);
-            nlohmann::ordered_json* json = body ? documents::FindKey(file, body->Key) : nullptr;
-            const bool filled = json && body->FillIds(*json);
+            const bool filled = body && file.contains(body->Key) && body->FillIds(file.at(body->Key));
 
             const bool written = documents::WalkReferences(type, file, assets.Types(), [&](nlohmann::ordered_json& ref, const TypeInfo& expected, std::string_view place)
             {
@@ -301,44 +300,16 @@ namespace crimson
             return result + "\n";
         }
 
-        const nlohmann::ordered_json* FindKey(const nlohmann::ordered_json& object, std::string_view key)
+        // Says which keys the object has no place for, before a save writes the file without them
+        static void WarnUnknownKeys(const nlohmann::ordered_json& file, const TypeInfo& type, std::string_view name)
         {
-            const nlohmann::ordered_json* current = &object;
+            const AssetBody* body = BodyOf(type);
 
-            while (true)
+            for (const auto& [key, value] : file.items())
             {
-                if (!current->is_object())
-                    return nullptr;
-
-                const size_t dot = key.find('.');
-                const auto found = current->find(std::string(key.substr(0, dot)));
-                if (found == current->end())
-                    return nullptr;
-
-                if (dot == std::string_view::npos)
-                    return &*found;
-
-                current = &*found;
-                key = key.substr(dot + 1);
+                if (!type.FindField(key) && (!body || body->Key != key))
+                    LOG_WARN("[Assets] '{}': '{}' isn't known, and is lost when the file is saved", name, key);
             }
-        }
-
-        nlohmann::ordered_json* FindKey(nlohmann::ordered_json& object, std::string_view key)
-        {
-            return const_cast<nlohmann::ordered_json*>(FindKey(std::as_const(object), key));
-        }
-
-        void SetKey(nlohmann::ordered_json& object, std::string_view key, nlohmann::ordered_json value)
-        {
-            nlohmann::ordered_json* current = &object;
-
-            for (size_t dot = key.find('.'); dot != std::string_view::npos; dot = key.find('.'))
-            {
-                current = &(*current)[std::string(key.substr(0, dot))];
-                key = key.substr(dot + 1);
-            }
-
-            (*current)[std::string(key)] = std::move(value);
         }
 
         bool Read(const nlohmann::ordered_json& file, MutAnyPtr object, const AssetDatabase& assets, std::string_view name)
@@ -348,9 +319,10 @@ namespace crimson
                 ReadFields(file, object, { assets, name, {} });
 
                 const AssetBody* body = BodyOf(*object.Type());
-                if (const nlohmann::ordered_json* json = body ? FindKey(file, body->Key) : nullptr)
-                    body->Read(*json, object, { assets, name, body->Key });
+                if (body && file.contains(body->Key))
+                    body->Read(file.at(body->Key), object, { assets, name, body->Key });
 
+                WarnUnknownKeys(file, *object.Type(), name);
                 return true;
             }
             catch (const std::exception& e)
@@ -376,9 +348,9 @@ namespace crimson
             bool changed = WalkValueReferences(type, file, visit);
 
             const AssetBody* body = BodyOf(type);
-            if (nlohmann::ordered_json* json = body ? FindKey(file, body->Key) : nullptr)
+            if (body && file.contains(body->Key))
             {
-                body->VisitJson(*json, types, [&](const TypeInfo& part, nlohmann::ordered_json& value)
+                body->VisitJson(file.at(body->Key), types, [&](const TypeInfo& part, nlohmann::ordered_json& value)
                 {
                     changed = WalkValueReferences(part, value, visit) || changed;
                 });

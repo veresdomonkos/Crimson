@@ -538,10 +538,10 @@ namespace
     concept CanGetTag = requires(const SceneEntities& entities, entt::entity handle) { entities.Get<T>(handle); };
 
     template <typename T>
-    concept PatchesSettings = requires(T& scene) { scene.PatchSettings([](SceneSettings& settings) { settings.Ambient = Color{}; }); };
+    concept PatchesSettings = requires(T& scene) { scene.PatchSettings([](SceneSettings& settings) { settings.Environment.Ambient = Color{}; }); };
 
     template <typename T>
-    concept WritesSettings = requires(T& scene) { scene.Settings.Ambient = Color{}; };
+    concept WritesSettings = requires(T& scene) { scene.Environment.Ambient = Color{}; };
 
     int s_updates = 0;
 
@@ -657,8 +657,8 @@ TEST_CASE("The settings change through PatchSettings", "[scene]")
     Scene scene;
     CHECK(scene.GetSettings() == SceneSettings{});
 
-    scene.PatchSettings([](SceneSettings& settings) { settings.PostProcessing.Exposure = 7.0f; });
-    CHECK(scene.GetSettings().PostProcessing.Exposure == 7.0f);
+    scene.PatchSettings([](SceneSettings& settings) { settings.Environment.Exposure = 7.0f; });
+    CHECK(scene.GetSettings().Environment.Exposure == 7.0f);
 }
 
 TEST_CASE("An edit made on a copy is one write, and only when it changed something", "[scene]")
@@ -934,11 +934,11 @@ TEST_CASE("The settings are told before they change", "[scene observer]")
 
     scene.PatchSettings([](SceneSettings& settings)
     {
-        settings.PostProcessing.Exposure = 3.0f;
+        settings.Environment.Exposure = 3.0f;
     });
 
     CHECK(observer.Take() == Told{ "settings" });
-    CHECK(scene.GetSettings().PostProcessing.Exposure == 3.0f);
+    CHECK(scene.GetSettings().Environment.Exposure == 3.0f);
 }
 
 TEST_CASE("Reads, what the engine works out, and a scene with no observer tell nothing", "[scene observer]")
@@ -1010,7 +1010,7 @@ TEST_CASE("Reads, what the engine works out, and a scene with no observer tell n
 
         lamp.Patch<LightComponent>([](LightComponent& c) { c.Intensity = 9.0f; });
         scene.CreateEntity("Other");
-        scene.PatchSettings([](SceneSettings& settings) { settings.PostProcessing.Exposure = 3.0f; });
+        scene.PatchSettings([](SceneSettings& settings) { settings.Environment.Exposure = 3.0f; });
         scene.DestroyEntity(lamp);
 
         CHECK(observer.Take().empty());

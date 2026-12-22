@@ -20,7 +20,8 @@ namespace crimson
     struct Material
     {
         ShaderID Shader;
-        MaterialSettings Settings;
+        MaterialRenderMode RenderMode = MaterialRenderMode::Opaque;
+        CullMode Cull = CullMode::Back;
 
         // The values of the shader's properties by name: those of one number, and those of 2 to 4, whose unused ones are 0
         std::map<std::string, float> Floats;

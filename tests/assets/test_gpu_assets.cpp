@@ -448,7 +448,7 @@ TEST_CASE_METHOD(Fixture, "An edit of a material updates it in place", "[gpu ass
     SECTION("Settings and properties keep the handle")
     {
         Material data = Assets.Get(Plain);
-        data.Settings.Cull = CullMode::None;
+        data.Cull = CullMode::None;
         data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
         Assets.Patch(Plain, [&](Material& asset) { asset = data; });
@@ -785,11 +785,11 @@ TEST_CASE_METHOD(Fixture, "A cutout material cuts by its AlphaCutoff, and only a
 
     SECTION("As an opaque one it doesn't cut, and as a cutout again it does")
     {
-        Assets.Patch(leaves, [&](Material& asset) { asset.Settings.RenderMode = MaterialRenderMode::Opaque; });
+        Assets.Patch(leaves, [&](Material& asset) { asset.RenderMode = MaterialRenderMode::Opaque; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.0f);
 
-        Assets.Patch(leaves, [&](Material& asset) { asset.Settings.RenderMode = MaterialRenderMode::Cutout; });
+        Assets.Patch(leaves, [&](Material& asset) { asset.RenderMode = MaterialRenderMode::Cutout; });
         Resources.Sync();
         CHECK(FloatProperty(Gpu, material, "AlphaCutoff") == 0.3f);
     }

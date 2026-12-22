@@ -146,13 +146,15 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
     const Entity camera = Add(scene, "Camera");
     camera.Emplace<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 45.0f, .NearClip = 0.3f, .FarClip = 250.0f });
 
-    scene.Settings = SceneSettings{ .Ambient = Color{ glm::vec3(0.2f) }, .MainCamera = camera.Get<IdComponent>().Id, .PostProcessing = { .Exposure = 2.5f, .Mapper = ToneMapper::None } };
+    scene.Environment = { .Ambient = Color{ glm::vec3(0.2f) }, .Exposure = 2.5f, .ToneMapper = ToneMapper::None };
+    scene.MainCamera = camera.Get<IdComponent>().Id;
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
 
     auto loaded = assets.ParseAsset<SceneAsset>(text, "test");
     REQUIRE(loaded);
 
-    CHECK(loaded->Settings == scene.Settings);
+    CHECK(loaded->Environment == scene.Environment);
+    CHECK(loaded->MainCamera == scene.MainCamera);
     CHECK(assets.WriteAsset<SceneAsset>(*loaded) == text);
 
     REQUIRE(loaded->Entities.GetRoots().size() == 3);
@@ -217,7 +219,7 @@ TEST_CASE_METHOD(Fixture, "Existing version 1 text reads into a scene and writes
     REQUIRE(scene->Entities.GetRoots().size() == 1);
     const Entity parent = Root(*scene, 0);
     CHECK(parent.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK(scene->Settings.MainCamera == EntityID::FromString("00000000-0000-4000-8000-0000000000a2"));
+    CHECK(scene->MainCamera == EntityID::FromString("00000000-0000-4000-8000-0000000000a2"));
 
     // A component nobody registered is kept as it was
     REQUIRE(parent.Has<UnknownComponents>());
@@ -232,7 +234,7 @@ TEST_CASE_METHOD(Fixture, "Numbers are written the short way", "[scene files]")
     AssetManager& assets = assetsRuntime.Assets();
 
     SceneAsset scene;
-    scene.Settings.PostProcessing.Exposure = 0.1f;
+    scene.Environment.Exposure = 0.1f;
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     CHECK(text.find("\"exposure\": 0.1,") != std::string::npos);
     CHECK(text.find("0.100000") == std::string::npos);
@@ -247,10 +249,10 @@ TEST_CASE_METHOD(Fixture, "Every tone mapper survives a save", "[scene files]")
     for (const ToneMapper mapper : { ToneMapper::Gt7, ToneMapper::None })
     {
         SceneAsset scene;
-        scene.Settings.PostProcessing.Mapper = mapper;
+        scene.Environment.ToneMapper = mapper;
         const auto parsed = assets.ParseAsset<SceneAsset>(assets.WriteAsset<SceneAsset>(scene), "test");
         REQUIRE(parsed);
-        CHECK(parsed->Settings.PostProcessing.Mapper == mapper);
+        CHECK(parsed->Environment.ToneMapper == mapper);
     }
 }
 
@@ -261,7 +263,7 @@ TEST_CASE_METHOD(Fixture, "Scenes saved with ACES, the old tone mapper, load wit
 
     const auto scene = assets.ParseAsset<SceneAsset>(R"({ "version": 1, "environment": { "toneMapper": "aces" } })", "test");
     REQUIRE(scene);
-    CHECK(scene->Settings.PostProcessing.Mapper == ToneMapper::Gt7);
+    CHECK(scene->Environment.ToneMapper == ToneMapper::Gt7);
 }
 
 TEST_CASE_METHOD(Fixture, "Scene files written by hand work", "[scene files]")
@@ -458,7 +460,7 @@ TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows
     SceneAsset scene;
     const Entity root = Add(scene, "Root");
     const Entity child = Add(scene, "Child", root);
-    scene.Settings.MainCamera = child.Get<IdComponent>().Id;
+    scene.MainCamera = child.Get<IdComponent>().Id;
     const EntityID oldRoot = root.Get<IdComponent>().Id;
     const EntityID oldChild = child.Get<IdComponent>().Id;
 
@@ -472,7 +474,7 @@ TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows
     CHECK(newRoot != newChild);
     CHECK(newRoot != oldRoot);
     CHECK(newChild != oldChild);
-    CHECK(scene.Settings.MainCamera == newChild);
+    CHECK(scene.MainCamera == newChild);
 }
 
 TEST_CASE_METHOD(Fixture, "New ids are followed by the entity ids of a component, and an id of no entity stays", "[scene files]")
@@ -842,8 +844,8 @@ TEST_CASE_METHOD(Fixture, "A scene file without a main camera loads it as unset"
     const auto scene = assets.ParseAsset<SceneAsset>(R"({ "version": 1, "environment": { "exposure": 2.0 }, "entities": [ { "id": "00000000-0000-4000-8000-0000000000a1", "name": "A" } ] })", "test");
 
     REQUIRE(scene);
-    CHECK_FALSE(scene->Settings.MainCamera);
-    CHECK(scene->Settings.PostProcessing.Exposure == 2.0f);
+    CHECK_FALSE(scene->MainCamera);
+    CHECK(scene->Environment.Exposure == 2.0f);
     CHECK(assets.WriteAsset<SceneAsset>(*scene).find("mainCamera") == std::string::npos);
 }
 
@@ -853,13 +855,13 @@ TEST_CASE_METHOD(Fixture, "A main camera that isn't there keeps its reference", 
     AssetManager& assets = assetsRuntime.Assets();
 
     SceneAsset scene;
-    scene.Settings.MainCamera = EntityID::Generate();
+    scene.MainCamera = EntityID::Generate();
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     CHECK(text.find("\"mainCamera\"") != std::string::npos);
 
     const auto parsed = assets.ParseAsset<SceneAsset>(text, "test");
     REQUIRE(parsed);
-    CHECK(parsed->Settings.MainCamera == scene.Settings.MainCamera);
+    CHECK(parsed->MainCamera == scene.MainCamera);
     CHECK(assets.WriteAsset<SceneAsset>(*parsed) == text);
 }
 

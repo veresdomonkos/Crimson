@@ -27,8 +27,9 @@ namespace crimson
     // stays where it is while any is in use. It has no observer and no copy or compare of its own.
     struct SceneAsset
     {
-        SceneSettings Settings;
         int32_t Version = scene_files::kVersion; // of the file it was read from
+        SceneEnvironment Environment;
+        EntityID MainCamera; // as in SceneSettings
         SceneEntities Entities;
     };
 

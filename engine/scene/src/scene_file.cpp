@@ -4,7 +4,7 @@
 #include <format>
 #include <stdexcept>
 
-#include "crimson/assets/asset_references.hpp"
+#include "crimson/assets/value_json.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/component_types.hpp"
 #include "crimson/scene/scene_asset.hpp"
@@ -78,7 +78,7 @@ namespace crimson
                 // the twin of the write, which writes an inline component's keys only when the entity has it.
                 if (!entity.Has(type))
                 {
-                    if (std::ranges::none_of(type.Fields, [&](const FieldInfo& field) { return documents::FindKey(j, field.Key) != nullptr; }))
+                    if (std::ranges::none_of(type.Fields, [&](const FieldInfo& field) { return j.contains(field.Key); }))
                         continue;
 
                     entity.Emplace(type);

@@ -143,7 +143,7 @@ namespace crimson
 
         std::optional<NodeFlag> Flag;
 
-        // What it is besides a struct, which the libraries of those say. Null for what it isn't.
+        // What it is in the engine, which the builder of each fills in. Null for what it isn't.
         std::shared_ptr<const ComponentInfo> Component; // scene/component_builder.hpp
         std::shared_ptr<const AssetTypeInfo> Asset;     // assets/asset_builder.hpp
         std::shared_ptr<const ImporterInfo> Importer;

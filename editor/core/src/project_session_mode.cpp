@@ -293,7 +293,7 @@ namespace crimson::editor
         scene.UpdateWorldTransforms();
 
         FrameLighting& lighting = frame.Lighting();
-        lighting.AmbientColor = m_session.GetSettings().Ambient.Rgb;
+        lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
         m_sceneRenderer->BuildLighting(scene, lighting);
 
         const CameraView view = m_sceneView.GetView(scene);
@@ -370,8 +370,8 @@ namespace crimson::editor
 
     void ProjectSessionMode::ApplyToneMapping()
     {
-        const PostProcessSettings& post = m_session.GetSettings().PostProcessing;
-        m_sceneRenderer->SetToneMapping(post.Exposure, post.Mapper);
+        const SceneEnvironment& environment = m_session.GetSettings().Environment;
+        m_sceneRenderer->SetToneMapping(environment.Exposure, environment.ToneMapper);
     }
 
     void ProjectSessionMode::UpdateFrameStats()

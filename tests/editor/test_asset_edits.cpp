@@ -190,7 +190,7 @@ TEST_CASE_METHOD(Fixture, "Edits reach the GPU when the assets are synced", "[as
     REQUIRE(handle);
 
     Material changed = MakeChanged();
-    changed.Settings.Cull = CullMode::None;
+    changed.Cull = CullMode::None;
     Assets.Patch(Id, [&](Material& asset) { asset = changed; });
 
     // Panels make the edit in the middle of a frame, when the GPU's copy has to stay as it is
@@ -263,11 +263,11 @@ TEST_CASE_METHOD(Fixture, "Engine materials can't be edited", "[asset edits]")
     const MaterialID engine = engine_materials::Default(Assets.Database());
 
     Material changed = *Assets.Find(engine);
-    changed.Settings.Cull = CullMode::None;
+    changed.Cull = CullMode::None;
     Assets.Patch(engine, [&](Material& asset) { asset = changed; });
 
     CHECK_FALSE(Assets.IsUnsaved(engine));
-    CHECK(Assets.Find(engine)->Settings.Cull == CullMode::Back);
+    CHECK(Assets.Find(engine)->Cull == CullMode::Back);
     CHECK_FALSE(History.Commit());
 }
 
@@ -278,7 +278,7 @@ TEST_CASE_METHOD(Fixture, "A material property change is undone and redone", "[a
     const Material original = *Assets.Find(Id);
 
     Material changed = MakeChanged();
-    changed.Settings.Cull = CullMode::None;
+    changed.Cull = CullMode::None;
     Assets.Patch(Id, [&](Material& asset) { asset = changed; });
     REQUIRE(History.Commit());
     Resources.Sync();
@@ -303,13 +303,13 @@ TEST_CASE_METHOD(Fixture, "A setting and a texture are undone", "[asset edits]")
     const Material original = *Assets.Find(Id);
 
     Material changed = original;
-    changed.Settings.Cull = CullMode::None;
+    changed.Cull = CullMode::None;
     changed.Textures["ColorMap"] = Assets.Database().Find<Texture>("picture.bmp");
     Assets.Patch(Id, [&](Material& asset) { asset = changed; });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(Assets.Find(Id)->Settings.Cull == original.Settings.Cull);
+    CHECK(Assets.Find(Id)->Cull == original.Cull);
     CHECK_FALSE(Assets.Find(Id)->Textures.contains("ColorMap"));
 
     REQUIRE(History.Redo());

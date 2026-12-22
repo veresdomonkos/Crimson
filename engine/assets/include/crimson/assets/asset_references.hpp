@@ -61,16 +61,8 @@ namespace crimson
         // line, for vectors to read as vectors
         [[nodiscard]] std::string Dump(const nlohmann::ordered_json& file);
 
-        // The value a key finds in an object, where a key with dots in it is nested in objects of those names, like
-        // "environment.ambient". Null if it isn't there.
-        [[nodiscard]] const nlohmann::ordered_json* FindKey(const nlohmann::ordered_json& object, std::string_view key);
-        [[nodiscard]] nlohmann::ordered_json* FindKey(nlohmann::ordered_json& object, std::string_view key);
-
-        // Sets the value under the key, making the objects of a key with dots on the way
-        void SetKey(nlohmann::ordered_json& object, std::string_view key, nlohmann::ordered_json value);
-
         // Reads the file into the object, which is made with its defaults for a key that isn't there to keep. Returns false if
-        // a value is of the wrong type, which is logged under the name.
+        // a value is of the wrong type, which is logged under the name, as is each key that the type doesn't have.
         [[nodiscard]] bool Read(const nlohmann::ordered_json& file, MutAnyPtr object, const AssetDatabase& assets, std::string_view name);
 
         [[nodiscard]] nlohmann::ordered_json Write(ConstAnyPtr object, const AssetDatabase& assets);

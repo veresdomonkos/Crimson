@@ -329,7 +329,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         CHECK_FALSE(Session().IsSceneChanged());
 
         // What a reopened scene is made from
-        CHECK(Assets().SavedAsset(id).Settings.MainCamera == IdOf(camera));
+        CHECK(Assets().SavedAsset(id).MainCamera == IdOf(camera));
     }
 
     SECTION("A step ends on the timer, which is when what was recorded shows as a change")
@@ -599,15 +599,15 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
     SECTION("Undoing a settings change puts the settings back")
     {
-        Session().GetScene().PatchSettings([&](SceneSettings& settings) { settings.PostProcessing.Exposure = 2.0f; });
+        Session().GetScene().PatchSettings([&](SceneSettings& settings) { settings.Environment.Exposure = 2.0f; });
         Session().MarkEdited();
         Session().Update(0.0f);
 
         Session().Undo();
-        CHECK(Session().GetSettings().PostProcessing.Exposure == PostProcessSettings{}.Exposure);
+        CHECK(Session().GetSettings().Environment.Exposure == SceneEnvironment{}.Exposure);
 
         Session().Redo();
-        CHECK(Session().GetSettings().PostProcessing.Exposure == 2.0f);
+        CHECK(Session().GetSettings().Environment.Exposure == 2.0f);
     }
 }
 

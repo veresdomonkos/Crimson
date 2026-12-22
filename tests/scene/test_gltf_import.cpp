@@ -599,9 +599,9 @@ TEST_CASE("A material's shader follows the extras the exporter wrote", "[gltf]")
         // glTF has a material metallic when it doesn't say, and the shader starts at not
         CHECK(plain.Floats.at("Metallic") == 1.0f);
 
-        CHECK(plain.Settings.RenderMode == MaterialRenderMode::Cutout);
+        CHECK(plain.RenderMode == MaterialRenderMode::Cutout);
         CHECK(plain.Floats.at("AlphaCutoff") == 0.3f);
-        CHECK(plain.Settings.Cull == CullMode::None);
+        CHECK(plain.Cull == CullMode::None);
     }
 
     SECTION("With them, and no height map, it is the mask shader, with the textures where the exporter says")
@@ -619,8 +619,8 @@ TEST_CASE("A material's shader follows the extras the exporter wrote", "[gltf]")
         CHECK_FALSE(masked.Floats.contains("Metallic"));
         CHECK_FALSE(masked.Floats.contains("Roughness"));
         CHECK(masked.Vectors.at("EmissiveColor") == glm::vec4(1.0f, 1.0f, 1.0f, 0.0f));
-        CHECK(masked.Settings.RenderMode == MaterialRenderMode::Opaque);
-        CHECK(masked.Settings.Cull == CullMode::Back);
+        CHECK(masked.RenderMode == MaterialRenderMode::Opaque);
+        CHECK(masked.Cull == CullMode::Back);
     }
 
     SECTION("With a height map it is the parallax one")
@@ -634,7 +634,7 @@ TEST_CASE("A material's shader follows the extras the exporter wrote", "[gltf]")
 
     SECTION("Blended is see-through")
     {
-        CHECK(project.Assets.Get(project.Output<Material>("Glass")).Settings.RenderMode == MaterialRenderMode::Transparent);
+        CHECK(project.Assets.Get(project.Output<Material>("Glass")).RenderMode == MaterialRenderMode::Transparent);
     }
 }
 

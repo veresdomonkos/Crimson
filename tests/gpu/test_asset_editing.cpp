@@ -158,11 +158,11 @@ TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset 
 
         const glm::ivec4 noCulling = drawAway();
 
-        data.Settings.Cull = CullMode::Back;
+        data.Cull = CullMode::Back;
         assets.Patch(id, [&](Material& asset) { asset = data; });
         const glm::ivec4 backCulling = drawAway();
 
-        data.Settings.Cull = CullMode::Front;
+        data.Cull = CullMode::Front;
         assets.Patch(id, [&](Material& asset) { asset = data; });
         const glm::ivec4 frontCulling = drawAway();
 

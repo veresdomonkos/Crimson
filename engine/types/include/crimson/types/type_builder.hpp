@@ -23,23 +23,6 @@ namespace crimson
     template <typename T>
     concept Serializable = std::semiregular<T> && requires(TypeBuilder<T>& type) { Describe(type); };
 
-    namespace detail
-    {
-        // The type of the value the accessor reaches in a T: a member pointer or a function that takes a const T&
-        template <typename T, typename Access>
-        using FieldValueOf = std::remove_cvref_t<std::invoke_result_t<const Access&, const T&>>;
-    }
-
-    // A member pointer, or a function of a const T&, that gives a reference to a value in the object, not a copy
-    template <typename Access, typename T>
-    concept ReferenceInto = std::invocable<const Access&, const T&>
-        && std::is_lvalue_reference_v<std::invoke_result_t<const Access&, const T&>>
-        && std::is_const_v<std::remove_reference_t<std::invoke_result_t<const Access&, const T&>>>;
-
-    // How a field is reached in a T: a reference to a value of a type that can be a field's
-    template <typename Access, typename T>
-    concept FieldAccess = ReferenceInto<Access, T> && Serializable<detail::FieldValueOf<T, Access>>;
-
     // What every builder has: a name, fields, and how the editor shows them. What follows a Field is about that field.
     //
     //   void Describe(ComponentBuilder<LightComponent>& light)
@@ -61,16 +44,10 @@ namespace crimson
         }
 
         // The key is what files call it. The editor's label is made from it, so "innerCone" is shown as "Inner Cone".
-        template <FieldAccess<T> Access>
-        Self& Field(std::string_view key, Access access)
+        template <typename Owner, Serializable V> requires std::derived_from<T, Owner>
+        Self& Field(std::string_view key, V Owner::* member)
         {
-            using V = detail::FieldValueOf<T, Access>;
-
-            m_type.Fields.emplace_back(std::string(key), m_type, TypeOf<V>(), [access = std::move(access)](void* owner) -> void*
-            {
-                return const_cast<V*>(&std::invoke(access, *static_cast<const T*>(owner)));
-            });
-
+            m_type.Fields.emplace_back(std::string(key), m_type, TypeOf<V>(), [member](void* owner) -> void* { return &(static_cast<T*>(owner)->*member); });
             return Derived();
         }
 

@@ -334,7 +334,7 @@ TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the s
     const std::string before = assets.WriteAsset<SceneAsset>(assets.Get(id));
 
     scene.CreateEntity("There");
-    scene.PatchSettings([](SceneSettings& settings) { settings.PostProcessing.Exposure = 0.5f; });
+    scene.PatchSettings([](SceneSettings& settings) { settings.Environment.Exposure = 0.5f; });
 
     CHECK(assets.WriteAsset<SceneAsset>(assets.Get(id)) == before);
     CHECK_FALSE(assets.IsUnsaved(id));
@@ -343,7 +343,7 @@ TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the s
 
     CHECK(assets.WriteAsset<SceneAsset>(assets.Get(id)) == WrittenScene(assets, scene));
     CHECK(assets.Get(id).Entities.GetRoots().size() == 2);
-    CHECK(assets.Get(id).Settings.PostProcessing.Exposure == 0.5f);
+    CHECK(assets.Get(id).Environment.Exposure == 0.5f);
     CHECK_FALSE(assets.IsUnsaved(id));
 }
 
@@ -357,7 +357,7 @@ TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open and tells its 
 
     Scene scene;
     scene.CreateEntity("Old");
-    scene.PatchSettings([](SceneSettings& settings) { settings.PostProcessing.Exposure = 0.5f; });
+    scene.PatchSettings([](SceneSettings& settings) { settings.Environment.Exposure = 0.5f; });
 
     CountingObserver observer;
     scene.SetObserver(&observer);

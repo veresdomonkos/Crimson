@@ -449,8 +449,8 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     {
         const Material& material = assets.Get(assets.Load<Material>("mine.mat"));
         CHECK(material.Shader == assets.Database().Find<Shader>("engine/shaders/S_Lit.hlsl"));
-        CHECK(material.Settings.RenderMode == MaterialRenderMode::Transparent);
-        CHECK(material.Settings.Cull == CullMode::None);
+        CHECK(material.RenderMode == MaterialRenderMode::Transparent);
+        CHECK(material.Cull == CullMode::None);
         CHECK(material.Vectors.at("Color") == glm::vec4(0.1f, 0.2f, 0.3f, 1.0f));
         CHECK(material.Textures.at("Albedo") == assets.Database().Find<Texture>("image.bmp"));
     }
@@ -1753,7 +1753,7 @@ TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or impor
     CHECK_FALSE(assets.IsUnsaved(id));
     CHECK_FALSE(assets.HasUnsaved());
 
-    assets.Patch(id, [&](Material& asset) { asset.Settings.Cull = CullMode::None; });
+    assets.Patch(id, [&](Material& asset) { asset.Cull = CullMode::None; });
 
     CHECK(assets.IsUnsaved(id));
     CHECK(assets.HasUnsaved());
@@ -1761,7 +1761,7 @@ TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or impor
 
     SECTION("Editing it back leaves the mark, as it is only a mark")
     {
-        assets.Patch(id, [&](Material& asset) { asset.Settings.Cull = CullMode::Back; });
+        assets.Patch(id, [&](Material& asset) { asset.Cull = CullMode::Back; });
         CHECK(assets.IsUnsaved(id));
     }
 
@@ -1788,7 +1788,7 @@ TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or impor
     {
         REQUIRE(assets.Reimport(id));
         CHECK_FALSE(assets.IsUnsaved(id));
-        CHECK(assets.Get(id).Settings.Cull == CullMode::Back);
+        CHECK(assets.Get(id).Cull == CullMode::Back);
     }
 
     SECTION("An asset that goes isn't unsaved any more")
@@ -2015,7 +2015,7 @@ TEST_CASE_METHOD(UsedFiles, "ReadImports gives every asset the database has as a
     const AssetChanges<Material> first = imports.Take();
     CHECK(std::vector<AssetID>(first.Added.begin(), first.Added.end()) == listed);
 
-    REQUIRE(assets.Patch(material, [](Material& edited) { edited.Settings.Cull = CullMode::None; }));
+    REQUIRE(assets.Patch(material, [](Material& edited) { edited.Cull = CullMode::None; }));
 
     const AssetChanges<Material> next = imports.Take();
     CHECK(next.Added.empty());
@@ -2057,10 +2057,10 @@ TEST_CASE_METHOD(UsedFiles, "Saving to a file that can't be written leaves the a
     fs::create_directory(Temp.Path() / "used.mat.saving");
 
     const LogCounter errors(LogLevel::Error, "Can't write");
-    CHECK_FALSE(assets.Save(id, [](Material& material) { material.Settings.Cull = CullMode::None; }));
+    CHECK_FALSE(assets.Save(id, [](Material& material) { material.Cull = CullMode::None; }));
 
     CHECK(errors.Count() == 1);
-    CHECK(assets.Get(id).Settings.Cull == CullMode::Back);
+    CHECK(assets.Get(id).Cull == CullMode::Back);
     CHECK(changes.Take().Changed.empty());
 }
 
@@ -2100,7 +2100,7 @@ namespace
         void BeforePatch(AssetID asset) override
         {
             Patched.push_back(asset);
-            Cull = Assets.Find(Assets.As<Material>(asset))->Settings.Cull;
+            Cull = Assets.Find(Assets.As<Material>(asset))->Cull;
         }
 
         void BeforePatchSettings(AssetID source) override
@@ -2133,7 +2133,7 @@ TEST_CASE_METHOD(UsedFiles, "The observer is told of each patch before it runs, 
     SECTION("A patch is told once, and the observer sees the value from before")
     {
         bool sawOld = false;
-        REQUIRE(assets.Patch(material, [&](Material& asset) { sawOld = observer.Cull == CullMode::Back && asset.Settings.Cull == CullMode::Back; asset.Settings.Cull = CullMode::None; }));
+        REQUIRE(assets.Patch(material, [&](Material& asset) { sawOld = observer.Cull == CullMode::Back && asset.Cull == CullMode::Back; asset.Cull = CullMode::None; }));
 
         CHECK(sawOld);
         CHECK(observer.Patched == std::vector<AssetID>{ material });
@@ -2158,7 +2158,7 @@ TEST_CASE_METHOD(UsedFiles, "The observer is told of each patch before it runs, 
         CHECK(assets.Reimport(material));
         CHECK(assets.Revert(image));
         CHECK(assets.Save(material));
-        CHECK(assets.Save(material, [](Material& saved) { saved.Settings.Cull = CullMode::Front; }));
+        CHECK(assets.Save(material, [](Material& saved) { saved.Cull = CullMode::Front; }));
 
         const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
         CHECK(assets.Save(level, [](SceneAsset&) {}));

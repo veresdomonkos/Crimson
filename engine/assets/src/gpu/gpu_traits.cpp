@@ -101,6 +101,11 @@ namespace crimson
         gpu.DestroyIndexBuffer(mesh.IndexBuffer);
     }
 
+    static MaterialSettings SettingsOf(const Material& material)
+    {
+        return { .RenderMode = material.RenderMode, .Cull = material.Cull };
+    }
+
     // The values the GPU material takes for the asset
     static MaterialProperties ValuesOf(const GpuAssetContext& context, const Material& material, MaterialID id, const Shader& shader)
     {
@@ -124,7 +129,7 @@ namespace crimson
             return std::nullopt;
         }
 
-        const MaterialHandle handle = context.Gpu.CreateMaterial(shaderHandle, material->Settings, ValuesOf(context, *material, id, *shader));
+        const MaterialHandle handle = context.Gpu.CreateMaterial(shaderHandle, SettingsOf(*material), ValuesOf(context, *material, id, *shader));
         if (!handle)
         {
             LOG_ERROR("[GpuAssets] CreateMaterial failed for '{}'", name);
@@ -153,7 +158,7 @@ namespace crimson
         if (!shader)
             return false;
 
-        context.Gpu.UpdateMaterial(material.Handle, to->Settings, ValuesOf(context, *to, id, *shader));
+        context.Gpu.UpdateMaterial(material.Handle, SettingsOf(*to), ValuesOf(context, *to, id, *shader));
         return true;
     }
 
