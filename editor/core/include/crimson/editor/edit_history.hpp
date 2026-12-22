@@ -49,7 +49,9 @@ namespace crimson::editor
     //   the one after, so what was saved is as saved again when its state comes back.
     // - Saving makes the state it is in the one its file says (MarkSaved).
     // - Reading the file makes a new state, which the file says (MarkRead). No older step knows it, so none leads to it.
-    // - A file that changed and wasn't read says none of the states (MarkUnsaved).
+    // - A file whose change was ignored, to keep an edit, says none of the states (MarkUnsaved).
+    // A changed file that doesn't import changes neither, as the asset stays the last version that did, and saving that would
+    // write over what somebody may still be editing.
     //
     // What a change refers to has to be there while the change is in the history.
     class EditHistory
@@ -71,7 +73,7 @@ namespace crimson::editor
         [[nodiscard]] bool CanUndo() const { return m_done > 0; }
         [[nodiscard]] bool CanRedo() const { return m_done < m_steps.size(); }
 
-        // Which state everything is in, as the id of the last step that is done, or of what came before the first one. A
+        // Where undo stands, as the id of the last step that is done, or of what came before the first one. A
         // position is never given twice, so a step that was cut off with the rest of what could be redone never matches.
         [[nodiscard]] uint64_t Position() const { return m_done > 0 ? m_steps[m_done - 1].Id : m_baseId; }
 
