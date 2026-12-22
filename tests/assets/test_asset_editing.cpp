@@ -36,7 +36,6 @@
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
-using crimson::tests::SaveAsset;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::TempFolder;
 
@@ -226,7 +225,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         shader = assets.Database().Find<Shader>("own.hlsl");
 
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
-        REQUIRE(SaveAsset(assets, material, assets.Get(material)));
+        REQUIRE(assets.Save(material, assets.Get(material)));
     }
 
     const std::string saved = ReadFile(materialFile);
@@ -255,7 +254,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         CHECK(assets.Database().IsMissing(shader));
         CHECK(assets.Database().GetMissing(texture)->Path == "image.bmp");
 
-        REQUIRE(SaveAsset(assets, material, *data));
+        REQUIRE(assets.Save(material, *data));
         CHECK(ReadFile(materialFile) == saved);
     }
 
@@ -287,7 +286,7 @@ TEST_CASE_METHOD(Fixture, "A saved reference survives its file being renamed", "
 
     Material data = assets.Get(material);
     data.Textures["ColorMap"] = texture;
-    REQUIRE(SaveAsset(assets, material, data));
+    REQUIRE(assets.Save(material, data));
 
     REQUIRE(assets.Rename(texture, "folder/new.bmp"));
 
@@ -325,7 +324,7 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
     SECTION("A reference with an id gets the new path too")
     {
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
-        REQUIRE(SaveAsset(assets, material, assets.Get(material)));
+        REQUIRE(assets.Save(material, assets.Get(material)));
         REQUIRE(ReadFile(file).find("\"old.bmp\"") != std::string::npos);
 
         REQUIRE(assets.Rename(texture, "folder/new.bmp"));
@@ -870,7 +869,7 @@ TEST_CASE_METHOD(Fixture, "Only some types can be made as a document", "[asset e
     CHECK_FALSE(fs::exists(Temp.Path() / "x.scene"));
 }
 
-TEST_CASE_METHOD(Fixture, "A scene is saved from what its live copy writes into it, which is a save and no edit", "[asset editing]")
+TEST_CASE_METHOD(Fixture, "A scene is saved from its live copy, which is a save and no edit", "[asset editing]")
 {
     Temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "Old" } ] })");
     Temp.Write("model.glb", crimson::tests::gltf::Glb(crimson::tests::gltf::Triangle()));
@@ -881,15 +880,16 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from what its live copy writes into 
     const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
     REQUIRE(id);
 
-    SECTION("It runs the write, tells the readers, writes the file and leaves the asset saved")
+    SECTION("It writes the file, stores the asset and tells the readers")
     {
         AssetChangeReader<SceneAsset> reader = assets.ReadChanges<SceneAsset>();
         (void)reader.Take();
 
-        const auto write = [](SceneAsset& scene) { scene.Entities.Create("New", EntityID::Generate(), Entity{}); };
-        REQUIRE(assets.Save(id, write));
+        SceneAsset scene;
+        scene.Entities.Create("New", EntityID::Generate(), Entity{});
+        REQUIRE(assets.Save(id, std::move(scene)));
 
-        // What it writes is the whole asset
+        // It is the whole asset
         CHECK(assets.Get(id).Entities.GetRoots().size() == 1);
         CHECK(ReadFile(Temp.Path() / "level.scene").find("New") != std::string::npos);
         CHECK(ReadFile(Temp.Path() / "level.scene").find("Old") == std::string::npos);
@@ -906,8 +906,7 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from what its live copy writes into 
         fs::create_directory(Temp.Path() / "level.scene.saving");
 
         const LogCounter errors(LogLevel::Error, "Can't write");
-        const auto write = [](SceneAsset& scene) { scene.Entities.Create("New", EntityID::Generate(), Entity{}); };
-        CHECK_FALSE(assets.Save(id, write));
+        CHECK_FALSE(assets.Save(id, SceneAsset{}));
 
         CHECK(errors.Count() == 1);
         CHECK(assets.Get(id).Entities.GetRoots().size() == 1);
@@ -915,19 +914,15 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from what its live copy writes into 
         CHECK(ReadFile(Temp.Path() / "level.scene").find("Old") != std::string::npos);
     }
 
-    SECTION("What isn't a file of the project's own is refused, without running the write")
+    SECTION("What isn't a file of the project's own is refused")
     {
-        int ran = 0;
-        const auto write = [&ran](SceneAsset&) { ++ran; };
-
         const LogCounter errors(LogLevel::Error, "can't be saved");
 
         // The engine's, one that is imported by an importer, and an unknown id
-        CHECK_FALSE(assets.Save(assets.Database().Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene"), write));
-        CHECK_FALSE(assets.Save(assets.Database().Find<SceneAsset>("model.glb"), write));
-        CHECK_FALSE(assets.Save(SceneID{}, write));
+        CHECK_FALSE(assets.Save(assets.Database().Find<SceneAsset>("engine/scenes/internal/SC_NewScene.scene"), SceneAsset{}));
+        CHECK_FALSE(assets.Save(assets.Database().Find<SceneAsset>("model.glb"), SceneAsset{}));
+        CHECK_FALSE(assets.Save(SceneID{}, SceneAsset{}));
         CHECK(errors.Count() == 3);
-        CHECK(ran == 0);
     }
 }
 
@@ -958,7 +953,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     SECTION("A material")
     {
         const MaterialID id = assets.Database().Find<Material>("mine.mat");
-        CHECK_FALSE(SaveAsset(assets, id, Material{}));
+        CHECK_FALSE(assets.Save(id, Material{}));
         CHECK(errors.Count() == atStart + 1);
         CHECK(ReadFile(Temp.Path() / "mine.mat") == materialBefore);
     }
@@ -966,7 +961,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     SECTION("A scene")
     {
         const SceneID id = assets.Database().Find<SceneAsset>("level.scene");
-        CHECK_FALSE(assets.Save(id, [](SceneAsset&) {}));
+        CHECK_FALSE(assets.Save(id, SceneAsset{}));
         CHECK(errors.Count() == atStart + 1);
         CHECK(ReadFile(Temp.Path() / "level.scene") == sceneBefore);
     }
@@ -998,7 +993,7 @@ TEST_CASE_METHOD(Fixture, "Saving leaves no temporary file", "[asset editing]")
     Material data = assets.Get(id);
     data.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f };
 
-    REQUIRE(SaveAsset(assets, id, data));
+    REQUIRE(assets.Save(id, data));
     CHECK_FALSE(fs::exists(Temp.Path() / "mine.mat.saving"));
     CHECK(assets.SavedAsset(id).Vectors.at("Color") == data.Vectors.at("Color"));
     CHECK(assets.Get(id).Vectors.at("Color") == data.Vectors.at("Color"));
@@ -1071,7 +1066,7 @@ TEST_CASE_METHOD(Fixture, "Engine assets can't be changed", "[asset editing]")
     CHECK(assets.Database().GetFilePath(id).empty());
     CHECK_FALSE(assets.Rename(id, "mine.mat"));
     CHECK_FALSE(assets.Delete(id));
-    CHECK_FALSE(SaveAsset(assets, id, Material{}));
+    CHECK_FALSE(assets.Save(id, Material{}));
     CHECK_FALSE(assets.Save(id));
     CHECK(assets.Database().GetInfo(id));
 }

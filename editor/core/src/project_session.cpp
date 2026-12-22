@@ -479,12 +479,18 @@ namespace crimson::editor
         const bool isScene = m_sceneAsset && id == m_sceneAsset;
 
         // The open scene is what its asset is made, which is what the file says
-        const bool saved = isScene
-            ? assets.Save(m_sceneAsset, [this](SceneAsset& asset) { m_scene.WriteTo(asset, m_runtime.Types()); })
-            : assets.Save(id);
+        if (isScene)
+        {
+            SceneAsset written;
+            m_scene.WriteTo(written, m_runtime.Types());
 
-        if (!saved)
+            if (!assets.Save(m_sceneAsset, std::move(written)))
+                return false;
+        }
+        else if (!assets.Save(id))
+        {
             return false;
+        }
 
         m_history.MarkSaved(id);
 

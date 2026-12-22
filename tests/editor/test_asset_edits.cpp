@@ -564,7 +564,7 @@ TEST_CASE_METHOD(Fixture, "Saving through the scene's path records no step", "[a
     const SceneID level = Assets.Create<SceneAsset>("level.scene", *created);
     REQUIRE(level);
 
-    REQUIRE(Assets.Save(level, [](SceneAsset& saved) { saved.Entities.Create("Saved", EntityID::Generate(), Entity{}); }));
+    REQUIRE(Assets.Save(level, SceneAsset{}));
     CHECK_FALSE(Assets.IsUnsaved(level));
     CHECK_FALSE(History.Commit());
 }

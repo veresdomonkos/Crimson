@@ -21,7 +21,6 @@ using namespace crimson;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::FakeRenderer;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveAsset;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;

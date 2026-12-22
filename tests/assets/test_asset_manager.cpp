@@ -37,7 +37,6 @@
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
-using crimson::tests::SaveAsset;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::TempFolder;
 
@@ -1455,7 +1454,7 @@ TEST_CASE("Engine assets can't be saved or imported again", "[assets]")
 
     CHECK_FALSE(assets.Save(engine));
     CHECK_FALSE(assets.Reimport(engine));
-    CHECK_FALSE(SaveAsset(assets, engine, assets.Get(engine)));
+    CHECK_FALSE(assets.Save(engine, assets.Get(engine)));
 }
 
 TEST_CASE("An asset that is removed is gone for whoever has its id", "[assets]")
@@ -2057,7 +2056,10 @@ TEST_CASE_METHOD(UsedFiles, "Saving to a file that can't be written leaves the a
     fs::create_directory(Temp.Path() / "used.mat.saving");
 
     const LogCounter errors(LogLevel::Error, "Can't write");
-    CHECK_FALSE(assets.Save(id, [](Material& material) { material.Cull = CullMode::None; }));
+
+    Material changed = assets.Get(id);
+    changed.Cull = CullMode::None;
+    CHECK_FALSE(assets.Save(id, changed));
 
     CHECK(errors.Count() == 1);
     CHECK(assets.Get(id).Cull == CullMode::Back);
@@ -2158,10 +2160,10 @@ TEST_CASE_METHOD(UsedFiles, "The observer is told of each patch before it runs, 
         CHECK(assets.Reimport(material));
         CHECK(assets.Revert(image));
         CHECK(assets.Save(material));
-        CHECK(assets.Save(material, [](Material& saved) { saved.Cull = CullMode::Front; }));
+        CHECK(assets.Save(material, Material{}));
 
         const SceneID level = assets.Database().Find<SceneAsset>("level.scene");
-        CHECK(assets.Save(level, [](SceneAsset&) {}));
+        CHECK(assets.Save(level, SceneAsset{}));
 
         CHECK(observer.Patched.empty());
         CHECK(observer.Applied.empty());

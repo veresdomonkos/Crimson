@@ -61,6 +61,11 @@ namespace crimson::editor
         void Cancel();
 
         [[nodiscard]] bool IsOpen() const { return m_open; }
+
+        // Whether something is still being picked, which lasts until the panels have drawn once after it closed, as that is
+        // when its field takes the choice and does what follows from it
+        [[nodiscard]] bool IsInUse() const { return m_open || m_wasOpen; }
+
         [[nodiscard]] bool IsOpenFor(ui::WidgetId owner) const { return m_open && m_owner == owner; }
 
         // Selects and applies (a click, the arrow keys)
@@ -100,6 +105,7 @@ namespace crimson::editor
         std::string m_search;
         View m_view = View::List;
         bool m_open = false;
+        bool m_wasOpen = false;    // it was open when the panels last finished drawing
         bool m_fieldDrawn = false; // the field that opened it was drawn since the last EndFrame
         bool m_justOpened = false;
         bool m_scrollToSelected = false;

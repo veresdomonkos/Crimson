@@ -20,7 +20,7 @@ namespace crimson
     class GpuAssets
     {
     public:
-        GpuAssets(AssetManager& assets, GpuResourceManager& gpu);
+        GpuAssets(const AssetManager& assets, GpuResourceManager& gpu);
 
         GpuAssets(const GpuAssets&) = delete;
         GpuAssets& operator=(const GpuAssets&) = delete;
@@ -40,7 +40,7 @@ namespace crimson
         // Whether the handle is what Get gives for a material that isn't there, which isn't one to draw with
         [[nodiscard]] bool IsMissing(MaterialHandle handle) const;
     private:
-        AssetManager& m_assets;
+        const AssetManager& m_assets;
 
         MaterialWarnings m_materialWarnings;
         MaterialID m_missingMaterial; // what Get gives for a material that isn't there

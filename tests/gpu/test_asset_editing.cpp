@@ -19,7 +19,6 @@
 
 using namespace crimson;
 using crimson::tests::LoadAll;
-using crimson::tests::SaveAsset;
 using crimson::tests::SaveImportSettings;
 using namespace crimson::tests;
 

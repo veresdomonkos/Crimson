@@ -166,7 +166,7 @@ namespace crimson
         // A reader of the changes of the assets of the type, for whoever keeps something made from them. Each reader takes
         // what happened since it last did, and its first Take gives every asset there is as added. The manager has to outlive it.
         template <typename T>
-        [[nodiscard]] AssetChangeReader<T> ReadChanges() { return StoreOf<T>().Follow(); }
+        [[nodiscard]] AssetChangeReader<T> ReadChanges() const { return StoreOf<T>().Follow(); }
 
         // A reader of which assets of the type were imported again successfully (loaded or not: Load, Reimport, PatchSettings,
         // and a changed file, which ReimportChanged finds for a loaded asset and Refresh for an imported source that isn't
@@ -174,7 +174,7 @@ namespace crimson
         // project, since the last Take. The first gives every asset the database has as added. For what is made from what
         // an asset imports as, such as a preview, rather than from the loaded copy (ReadChanges).
         template <typename T>
-        [[nodiscard]] AssetChangeReader<T> ReadImports()
+        [[nodiscard]] AssetChangeReader<T> ReadImports() const
         {
             std::vector<AssetID> existing;
 
@@ -195,14 +195,12 @@ namespace crimson
         // Writes the asset to its file. Refused for what isn't the project's own file (CanSave).
         bool Save(AssetID id);
 
-        // Saves a data asset that is written to by whoever has the live copy of it, which is what a scene is while it is open:
-        // runs write on a new asset, which it fills whole, and writes that to the file. The asset it makes is the stored one
-        // once it is written, so nothing changes if the file can't be, and its readers see it as changed (ReadChanges), so
-        // what uses the asset, like another scene's instances, follows it. It is a save and not an edit, so the asset is not
-        // marked unsaved, and it is the only change an open scene's asset gets. Refused, without running write, for an asset
-        // that isn't the project's own (CanSave) or isn't imported.
-        template <typename T, std::invocable<T&> F>
-        bool Save(TypedAssetID<T> id, F&& write);
+        // Writes this to the asset's file, and then stores it as the asset, so nothing changes if the file can't be written. It
+        // is for a data asset whose live copy is somewhere else, which is what a scene is while it is open. Its readers see it
+        // as changed (ReadChanges), so what uses the asset, like another scene's instances, follows it. Refused for an asset that
+        // isn't the project's own (CanSave) or isn't imported.
+        template <typename T>
+        bool Save(TypedAssetID<T> id, T asset);
 
         bool SaveAll();
 
@@ -371,8 +369,8 @@ namespace crimson
         std::unordered_map<AssetID, AssetRecord> m_records;
 
         // What each type's assets import as, kept like the stores: never erased, so a reader outlives a type that is retired
-        // and back, and a node keeps its address for the readers that point at it
-        std::unordered_map<const TypeInfo*, AssetChangeLog> m_imports;
+        // and back, and a node keeps its address for the readers that point at it. Mutable, as following it changes no asset.
+        mutable std::unordered_map<const TypeInfo*, AssetChangeLog> m_imports;
 
         AssetObserver* m_observer = nullptr;
     };
@@ -399,12 +397,11 @@ namespace crimson
         return *id;
     }
 
-    template <typename T, std::invocable<T&> F>
-    bool AssetManager::Save(TypedAssetID<T> id, F&& write)
+    template <typename T>
+    bool AssetManager::Save(TypedAssetID<T> id, T asset)
     {
         const AssetInfo* info = m_database.GetInfo(id);
 
-        // The file has to be the asset itself, as what is saved is what write made of it
         if (!CanSave(id))
         {
             LOG_ERROR("[Assets] {} can't be saved", info ? info->Path : "This asset");
@@ -418,13 +415,10 @@ namespace crimson
             return false;
         }
 
-        T saved{};
-        std::forward<F>(write)(saved);
-
-        if (!WriteSaved(id, ConstAnyPtr(&saved)))
+        if (!WriteSaved(id, ConstAnyPtr(&asset)))
             return false;
 
-        store.Put(id, std::move(saved));
+        store.Put(id, std::move(asset));
         return true;
     }
 

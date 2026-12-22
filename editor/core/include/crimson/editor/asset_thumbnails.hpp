@@ -37,7 +37,7 @@ namespace crimson::editor
     class AssetThumbnails
     {
     public:
-        AssetThumbnails(AssetManager& assets, GpuResourceManager& gpu);
+        AssetThumbnails(const AssetManager& assets, GpuResourceManager& gpu);
 
         AssetThumbnails(const AssetThumbnails&) = delete;
         AssetThumbnails& operator=(const AssetThumbnails&) = delete;

@@ -63,7 +63,7 @@ namespace crimson::editor
         gpu.DestroyTexture(texture);
     }
 
-    AssetThumbnails::AssetThumbnails(AssetManager& assets, GpuResourceManager& gpu)
+    AssetThumbnails::AssetThumbnails(const AssetManager& assets, GpuResourceManager& gpu)
         : m_previews(gpu, TexturePreviewContext{ gpu, assets }, assets.ReadImports<Texture>())
     {
     }

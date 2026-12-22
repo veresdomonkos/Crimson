@@ -19,15 +19,6 @@ namespace crimson::tests
             assets.Load(id);
     }
 
-    // Makes the asset what it is given, saves it to its file, and imports it again
-    template <typename T>
-    bool SaveAsset(AssetManager& assets, TypedAssetID<T> id, T asset)
-    {
-        // An asset that can't be patched can't be saved either, which Save says
-        assets.Patch(id, [&](T& stored) { stored = std::move(asset); });
-        return assets.Save(id);
-    }
-
     // Makes the settings the source's, writes them to its meta, and imports it again with them, as applying an asset's import
     // settings does
     template <typename I>

@@ -200,7 +200,7 @@ namespace crimson::editor
 
     bool ProjectSessionMode::IsEditing() const
     {
-        return ui::input::IsEditingItem() || m_context.GizmoInUse || m_context.Picker.IsOpen();
+        return ui::input::IsEditingItem() || m_context.GizmoInUse || m_context.Picker.IsInUse();
     }
 
     bool ProjectSessionMode::SaveAll()

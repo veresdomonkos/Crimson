@@ -309,6 +309,30 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
     }
 }
 
+TEST_CASE("The picker is in use until the panels have drawn once after it closed", "[asset picker]")
+{
+    AssetPicker picker;
+    CHECK_FALSE(picker.IsInUse());
+
+    picker.Open(1, TypeOf<Shader>(), {}, {});
+    CHECK(picker.IsInUse());
+
+    // Drawing the picker comes after the panels, and is what closes it
+    picker.EndFrame();
+    picker.Choose(AssetID::Generate());
+    picker.Confirm();
+
+    CHECK_FALSE(picker.IsOpen());
+    CHECK(picker.IsInUse());
+
+    // The panels draw, and its field takes the choice
+    CHECK(picker.TakeChoice(1));
+    CHECK(picker.IsInUse());
+
+    picker.EndFrame();
+    CHECK_FALSE(picker.IsInUse());
+}
+
 TEST_CASE("A field names its asset, None by type, or what is missing", "[asset picker]")
 {
     const TempFolder temp;
