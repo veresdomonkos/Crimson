@@ -323,14 +323,12 @@ TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the s
     scene.SetSettings({ .Environment = { .Exposure = 0.5f } });
 
     CHECK(assets.WriteAsset<SceneAsset>(assets.Get(id)) == before);
-    CHECK_FALSE(assets.IsUnsaved(id));
 
     REQUIRE(SaveScene(assets, id, scene));
 
     CHECK(assets.WriteAsset<SceneAsset>(assets.Get(id)) == WrittenScene(assets, scene));
     CHECK(assets.Get(id).Entities.GetRoots().size() == 2);
     CHECK(assets.Get(id).Environment.Exposure == 0.5f);
-    CHECK_FALSE(assets.IsUnsaved(id));
 }
 
 TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open", "[scene instances]")

@@ -415,7 +415,6 @@ TEST_CASE_METHOD(Fixture, "A reference to a sub-asset stays on it when it is ext
     SECTION("The scene that is open and its file are as they were")
     {
         CHECK(MaterialsOf(assets, level) == std::vector{ AssetID(plain) });
-        CHECK_FALSE(assets.IsUnsaved(level));
         CHECK(ReadFile(scene) == text);
     }
 
@@ -539,7 +538,6 @@ TEST_CASE_METHOD(Fixture, "Extracting after the settings were changed keeps the 
 
     const AssetID extracted = assets.Extract(plain, "model/plain.mat");
     REQUIRE(extracted);
-    CHECK_FALSE(assets.IsUnsaved(mesh));
 
     const ObjImporter saved = (*assets.FindSettings<ObjImporter>(mesh));
     CHECK_FALSE(saved.FlipV);
@@ -950,7 +948,6 @@ TEST_CASE_METHOD(Fixture, "Extracting many after the settings were changed keeps
     const std::array extractions = { SubAssetExtraction{ plain, "model/plain.mat" }, SubAssetExtraction{ glass, "model/glass.mat" } };
     const std::vector<AssetID> made = assets.Extract(extractions);
     REQUIRE((made[0] && made[1]));
-    CHECK_FALSE(assets.IsUnsaved(mesh));
 
     const ObjImporter saved = (*assets.FindSettings<ObjImporter>(mesh));
     CHECK_FALSE(saved.FlipV);
@@ -990,7 +987,6 @@ TEST_CASE_METHOD(Fixture, "Extracting rewrites nothing that names the sub-assets
 
     // What the manager holds is the same, and is what the files say
     CHECK(MaterialsOf(assets, open) == std::vector{ plain, glass });
-    CHECK_FALSE(assets.IsUnsaved(open));
     CHECK(assets.Find(assets.As<Material>(plain)));
     CHECK(assets.Find(assets.As<Material>(glass)));
 }
@@ -1019,7 +1015,6 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output rewrites nothing that
 
     CHECK(ReadFile(level) == text);
     CHECK(MaterialsOf(assets, open) == std::vector{ plain });
-    CHECK_FALSE(assets.IsUnsaved(open));
 
     // Removing the row changes nothing that names it either
     REQUIRE(assets.PatchSettings<ObjImporter>(mesh, [](ObjImporter& settings) { settings.Materials.clear(); }));

@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/scene_asset.hpp>
@@ -28,8 +29,7 @@ namespace crimson::editor
     //
     // The open scene is a live copy of its scene asset, which only saving changes. What is unsaved the history says: it
     // knows which documents each step changed and where each was saved, so one is unsaved only if a step between the two did
-    // change it. The manager's own mark of an asset, which code without an editor uses, is cleared whenever the history says
-    // the asset is saved.
+    // change it.
     class ProjectSession
     {
     public:
@@ -153,7 +153,8 @@ namespace crimson::editor
         // whether the content is as the file is, which a restored copy isn't.
         void ShowScene(const SceneAsset& content, SceneID id, bool matchesFile);
 
-        // Loads what the open scene refers to, for what was changed to refer to more than what was loaded for it
+        // Loads what the open scene refers to, for what a step that is undone or redone, or an asset that came back, makes it
+        // refer to besides what was loaded for it
         void LoadSceneReferences();
 
         // Reads the settings from the project file, and writes them back if what they point to changed
@@ -167,15 +168,8 @@ namespace crimson::editor
         // Deletes the open scene's copy if this session wrote or restored it
         void ForgetRecovery();
 
-        // Ends the step that was being recorded, which is kept if anything changed
-        void Commit();
-
-        // After a step was undone or redone
-        void FinishUndoRedo();
-
-        // Clears the manager's unsaved mark of each asset the history says is saved, as a patch marks it even when its step
-        // ends with no change
-        void MarkSavedAsHistorySays();
+        // What is unsaved besides the open scene, whose asset is as its file says until it is saved
+        [[nodiscard]] std::vector<AssetID> UnsavedAssets() const;
 
         // Declared so that whatever uses something is destroyed before it
         Project m_project;

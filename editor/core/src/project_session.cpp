@@ -89,14 +89,6 @@ namespace crimson::editor
             m_runtime.Assets().Load(asset);
     }
 
-    void ProjectSession::Commit()
-    {
-        m_history.Commit();
-
-        // A patch that ended where it started left a mark that no step clears
-        MarkSavedAsHistorySays();
-    }
-
     void ProjectSession::Update(float deltaTime)
     {
         if (m_runtime.Assets().Database().Version() != m_seenAssetsVersion)
@@ -115,7 +107,7 @@ namespace crimson::editor
             DoRestoreRecovery();
 
         if (!m_isEditing())
-            Commit();
+            m_history.Commit();
 
         // Not too often, as each copy is serialized on this thread
         m_sinceRecovery += deltaTime;
@@ -378,10 +370,10 @@ namespace crimson::editor
             return;
 
         // An edit that wasn't a step yet is the one to undo
-        Commit();
+        m_history.Commit();
 
         if (m_history.Undo())
-            FinishUndoRedo();
+            LoadSceneReferences();
     }
 
     void ProjectSession::Redo()
@@ -390,35 +382,22 @@ namespace crimson::editor
             return;
 
         // An edit since the last undo makes a step, which leaves nothing to redo
-        Commit();
+        m_history.Commit();
 
         if (m_history.Redo())
-            FinishUndoRedo();
+            LoadSceneReferences();
     }
 
-    void ProjectSession::FinishUndoRedo()
+    std::vector<AssetID> ProjectSession::UnsavedAssets() const
     {
-        // Back at the step something was saved at, it is as its file says again
-        MarkSavedAsHistorySays();
-
-        // What an undone or redone step refers to
-        LoadSceneReferences();
-    }
-
-    void ProjectSession::MarkSavedAsHistorySays()
-    {
-        AssetManager& assets = m_runtime.Assets();
-
-        for (const AssetID id : assets.Unsaved())
-        {
-            if (!m_history.IsUnsaved(id))
-                assets.MarkSaved(id);
-        }
+        std::vector<AssetID> unsaved = m_history.Unsaved();
+        std::erase_if(unsaved, [this](AssetID id) { return m_sceneAsset && id == m_sceneAsset; });
+        return unsaved;
     }
 
     bool ProjectSession::Save(AssetID id)
     {
-        Commit();
+        m_history.Commit();
 
         AssetManager& assets = m_runtime.Assets();
         const bool isScene = m_sceneAsset && id == m_sceneAsset;
@@ -455,7 +434,7 @@ namespace crimson::editor
             LOG_WARN("[Editor] No scene is open, so no scene was saved");
 
         // The edit that is being recorded is in what is saved
-        Commit();
+        m_history.Commit();
 
         bool saved = true;
 
@@ -467,7 +446,8 @@ namespace crimson::editor
 
     void ProjectSession::ReimportChanged()
     {
-        AssetsReimported(m_runtime.Assets().ReimportChanged());
+        // The open scene isn't among them, as its changes are asked about
+        AssetsReimported(m_runtime.Assets().ReimportChanged(UnsavedAssets()));
     }
 
     void ProjectSession::AssetsReimported(std::span<const AssetID> ids)
@@ -511,7 +491,7 @@ namespace crimson::editor
         };
 
         // What was just edited counts
-        Commit();
+        m_history.Commit();
 
         if (!m_history.HasUnsaved())
         {
@@ -538,8 +518,7 @@ namespace crimson::editor
         const bool sceneChanged = IsSceneChanged();
 
         // The scene's asset is as its file says, as only saving changes it, so it is the live scene that is replaced
-        std::vector<AssetID> unsaved = m_history.Unsaved();
-        std::erase_if(unsaved, [this](AssetID id) { return m_sceneAsset && id == m_sceneAsset; });
+        const std::vector<AssetID> unsaved = UnsavedAssets();
 
         for (const AssetID id : unsaved)
             m_runtime.Assets().Revert(id);

@@ -152,23 +152,6 @@ namespace crimson
         return record != m_records.end() && record->second.Kept;
     }
 
-    bool AssetManager::IsUnsaved(AssetID id) const
-    {
-        const auto record = m_records.find(id);
-        return record != m_records.end() && record->second.Unsaved;
-    }
-
-    bool AssetManager::HasUnsaved() const
-    {
-        return std::ranges::any_of(m_records, [](const auto& record) { return record.second.Unsaved; });
-    }
-
-    void AssetManager::ForgetEdit(AssetID id)
-    {
-        if (const auto record = m_records.find(id); record != m_records.end())
-            record->second.Unsaved = false;
-    }
-
     std::optional<nlohmann::ordered_json> AssetManager::ReadStored(AssetID id) const
     {
         const AssetInfo* info = m_database.GetInfo(id);
@@ -328,7 +311,6 @@ namespace crimson
             return true;
 
         store->Insert(id, std::move(main->Value));
-        ForgetEdit(id);
 
         // Each output is the sub-asset its name gives an id to
         std::vector<AssetID> kept;
@@ -344,7 +326,6 @@ namespace crimson
             if (!subStore->Insert(subId, std::move(sub->Value)))
                 continue;
 
-            ForgetEdit(subId);
             kept.push_back(subId);
         }
 
@@ -794,7 +775,7 @@ namespace crimson
         return ImportOne(id);
     }
 
-    std::vector<AssetID> AssetManager::ReimportChanged()
+    std::vector<AssetID> AssetManager::ReimportChanged(std::span<const AssetID> keep)
     {
         SyncTypes();
 
@@ -814,7 +795,7 @@ namespace crimson
 
         for (const AssetID id : changed)
         {
-            if (IsUnsaved(id))
+            if (std::ranges::find(keep, id) != keep.end())
             {
                 // Said once, as the change is taken in, and what was edited here is kept
                 LOG_WARN("[Assets] {} changed, but it has unsaved changes, so it isn't imported again", m_database.GetInfo(id)->Path);
@@ -879,7 +860,6 @@ namespace crimson
 
         const AssetInfo& info = *m_database.GetInfo(id);
         StoreFor(*m_types.Listed(info.Type))->Patch(id, change);
-        m_records[id].Unsaved = true;
         return true;
     }
 
@@ -908,12 +888,11 @@ namespace crimson
         if (!WriteStored(id, documents::Write(asset, m_database)))
             return false;
 
-        ForgetEdit(id);
         AcknowledgeFile(id);
         return true;
     }
 
-    bool AssetManager::SaveOne(AssetID id)
+    bool AssetManager::Save(AssetID id)
     {
         const AssetInfo* info = m_database.GetInfo(id);
         const ConstAnyPtr asset = Find(id);
@@ -925,35 +904,5 @@ namespace crimson
         }
 
         return WriteSaved(id, asset);
-    }
-
-    bool AssetManager::Save(AssetID id)
-    {
-        return SaveOne(id);
-    }
-
-    bool AssetManager::SaveAll()
-    {
-        bool saved = true;
-
-        for (const AssetID id : Unsaved())
-            saved = Save(id) && saved;
-
-        return saved;
-    }
-
-    std::vector<AssetID> AssetManager::Unsaved() const
-    {
-        std::vector<AssetID> unsaved;
-
-        for (const auto& [id, record] : m_records)
-        {
-            if (record.Unsaved)
-                unsaved.push_back(id);
-        }
-
-        // The same order every time
-        std::ranges::sort(unsaved, {}, [this](AssetID id) -> const std::string& { return m_database.GetInfo(id)->Path; });
-        return unsaved;
     }
 }

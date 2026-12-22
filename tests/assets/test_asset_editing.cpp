@@ -455,7 +455,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
         CHECK(text.find("cull") == std::string::npos);
     }
 
-    SECTION("Unsaved changes stay unsaved")
+    SECTION("An edit that wasn't saved stays")
     {
         Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": 0.8 }, "textures": { "ColorMap": "old.bmp" } })");
         ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
@@ -893,7 +893,6 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from its live copy, which is a save 
         CHECK(assets.Get(id).Entities.GetRoots().size() == 1);
         CHECK(ReadFile(Temp.Path() / "level.scene").find("New") != std::string::npos);
         CHECK(ReadFile(Temp.Path() / "level.scene").find("Old") == std::string::npos);
-        CHECK_FALSE(assets.IsUnsaved(id));
         CHECK(reader.Take().Changed.size() == 1);
     }
 
@@ -966,18 +965,13 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
         CHECK(ReadFile(Temp.Path() / "level.scene") == sceneBefore);
     }
 
-    SECTION("An edit that can't be saved stays unsaved")
+    SECTION("An edit that can't be saved stays")
     {
         const MaterialID id = assets.Database().Find<Material>("mine.mat");
         assets.Patch(id, [&](Material& asset) { asset.Vectors["Color"] = { 1.0f, 0.0f, 0.0f, 1.0f }; });
 
         CHECK_FALSE(assets.Save(id));
-        CHECK(assets.IsUnsaved(id));
-
-        // A failed write took the folder away with the temporary file it was in the way as
-        fs::create_directories(Temp.Path() / "mine.mat.saving");
-        CHECK_FALSE(assets.SaveAll());
-        CHECK(assets.HasUnsaved());
+        CHECK(assets.Get(id).Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
         CHECK(ReadFile(Temp.Path() / "mine.mat") == materialBefore);
     }
 }
@@ -1127,7 +1121,6 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
 
         REQUIRE(assets.Revert(id));
         CHECK(assets.Get(id) == assets.SavedAsset(id));
-        CHECK_FALSE(assets.IsUnsaved(id));
     }
 }
 

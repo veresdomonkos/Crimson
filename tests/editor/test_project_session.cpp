@@ -742,7 +742,7 @@ TEST_CASE_METHOD(Fixture, "An asset patched away and back in one step is saved, 
     CHECK_FALSE(Session().IsUnsaved(id));
     CHECK_FALSE(Session().IsUnsaved(id));
 
-    // With no unsaved mark in the way, what another program wrote is read
+    // With no edit in the way, what another program wrote is read
     const fs::path file = Created.AssetsDir() / "materials/floor.mat";
     Temp.Write("Game/assets/materials/floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": 0.25 } })");
     fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(2));

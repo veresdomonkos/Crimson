@@ -196,19 +196,6 @@ namespace crimson
         template <typename T>
         bool Save(TypedAssetID<T> id, T asset);
 
-        bool SaveAll();
-
-        // Whether it was edited since it was saved or imported. It is a mark and nothing is compared, so an edit that is
-        // changed back counts, unless whoever knows it is as stored again says so with MarkSaved.
-        [[nodiscard]] bool IsUnsaved(AssetID id) const;
-        [[nodiscard]] bool HasUnsaved() const;
-
-        // The editor knows it is as its file says again when undo goes back to the step it was saved at, which clears the mark
-        void MarkSaved(AssetID id) { ForgetEdit(id); }
-
-        // Every asset that IsUnsaved, in path order
-        [[nodiscard]] std::vector<AssetID> Unsaved() const;
-
         // A data asset as it is stored, which can differ from what the asset imported as. A key that isn't there has the
         // default. The type's defaults if it can't be read. These are for the types that are saved whole.
         template <typename T>
@@ -266,8 +253,9 @@ namespace crimson
         std::vector<AssetID> Refresh();
 
         // Imports again the assets that are imported and a file they read changed since, appeared or vanished: their own, or
-        // one they include. In path order. One with unsaved changes is left as it is, with a warning. Returns what was imported again.
-        std::vector<AssetID> ReimportChanged();
+        // one they include. In path order. The ones to keep, which is what has edits its file doesn't, are left as they are, with
+        // a warning. Returns what was imported again.
+        std::vector<AssetID> ReimportChanged(std::span<const AssetID> keep = {});
 
         bool Rename(AssetID id, std::string_view newPath);
         bool Delete(AssetID id);
@@ -280,8 +268,7 @@ namespace crimson
         {
             std::vector<std::pair<std::filesystem::path, std::optional<std::filesystem::file_time_type>>> Files;
             bool Failed = false;
-            bool Kept = false;    // imported into memory, as opposed to only looked at to make what it makes known
-            bool Unsaved = false; // edited since it was saved or imported
+            bool Kept = false; // imported into memory, as opposed to only looked at to make what it makes known
 
             // Imported, or looked at, as the files say
             [[nodiscard]] bool WasTried() const { return !Files.empty(); }
@@ -311,10 +298,7 @@ namespace crimson
         // file it read changes.
         void ImportStale(std::span<const AssetID> ids);
 
-        bool SaveOne(AssetID id);
-
-        // Writes the asset, which is of a type that is saved whole, to its file, which leaves it saved. Not for what is
-        // imported.
+        // Writes the asset, which is of a type that is saved whole, to its file. Not for what is imported.
         bool WriteSaved(AssetID id, ConstAnyPtr asset);
 
         // Whether the asset is known and the project's to change: not one of the engine's, and not a part of an import, which is
@@ -323,9 +307,6 @@ namespace crimson
 
         // Loads the asset and what it refers to, except what is in the set, which is where it has been already
         bool LoadWithReferences(AssetID id, std::unordered_set<AssetID>& visited);
-
-        // Forgets that the asset was edited, after it was saved or imported again, or is gone
-        void ForgetEdit(AssetID id);
 
         [[nodiscard]] bool IsKept(AssetID id) const;
 

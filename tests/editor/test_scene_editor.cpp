@@ -893,7 +893,7 @@ TEST_CASE_METHOD(Fixture, "A step is a change of the scene's document, which is 
     }
 
     // What the scene is open from is as its file says until it is saved
-    CHECK_FALSE(Assets.IsUnsaved(id));
+    CHECK(Assets.WriteAsset<SceneAsset>(Assets.Get(id)) == Assets.WriteAsset<SceneAsset>(*fresh));
 }
 
 TEST_CASE("The scene is changed through its editor, which gives entities that can only be read", "[scene editor]")

@@ -175,7 +175,6 @@ TEST_CASE("A data asset of the project's own types is imported, edited, saved an
     CHECK(assets.Get(id).Text == "hello");
 
     assets.Patch(id, [&](Note& asset) { asset.Text = "changed"; });
-    CHECK(assets.IsUnsaved(id));
     REQUIRE(assets.Save(id));
     CHECK(ReadFile(file).find("changed") != std::string::npos);
 
@@ -215,7 +214,6 @@ TEST_CASE("An importer of the project's own reads its files with settings kept i
 
         REQUIRE(assets.PatchSettings(source, [](MutAnyPtr applied) { applied.As<MemoImporter>().Upper = true; }));
         CHECK(assets.Get(id).Text == "HELLO");
-        CHECK_FALSE(assets.IsUnsaved(source));
 
         const std::optional<meta::MetaFile> meta = meta::Read(meta::PathFor(temp.Path() / "a.txtnote"), TypeOf<Memo>(), runtime.Types());
         REQUIRE(meta);

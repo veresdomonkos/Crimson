@@ -1370,7 +1370,7 @@ TEST_CASE("A file that doesn't import any more keeps the last version", "[assets
     CHECK(assets.ReimportChanged() == std::vector<AssetID>{ shader });
 }
 
-TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "[assets]")
+TEST_CASE("An edit marks the asset changed, and its file stays as it was until it is saved", "[assets]")
 {
     const TempFolder temp;
     const fs::path file = temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[1, 0, 0, 1]"));
@@ -1383,14 +1383,9 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
 
     AssetChangeReader<Material> materialChanges = assets.ReadChanges<Material>();
     std::ignore = materialChanges.Take();
-    CHECK_FALSE(assets.IsUnsaved(material));
-    CHECK_FALSE(assets.HasUnsaved());
 
     assets.Patch(material, [&](Material& asset) { asset.Vectors["Color"] = { 0.0f, 0.0f, 1.0f, 1.0f }; });
 
-    CHECK(assets.IsUnsaved(material));
-    CHECK(assets.HasUnsaved());
-    CHECK(assets.Unsaved() == std::vector<AssetID>{ material });
 
     const AssetChanges<Material> changes = materialChanges.Take();
     CHECK(changes.Changed == std::vector<MaterialID>{ material });
@@ -1404,7 +1399,6 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
     {
         REQUIRE(assets.Save(material));
 
-        CHECK_FALSE(assets.IsUnsaved(material));
         CHECK(assets.SavedAsset(material).Vectors.at("Color") == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
         CHECK_THAT(ReadFile(file), Catch::Matchers::ContainsSubstring("[0.0, 0.0, 1.0, 1.0]"));
 
@@ -1412,31 +1406,24 @@ TEST_CASE("An edit marks the asset changed and unsaved, and saving clears it", "
         CHECK(assets.ReimportChanged().empty());
     }
 
-    SECTION("Saving everything does the same")
-    {
-        REQUIRE(assets.SaveAll());
-        CHECK_FALSE(assets.HasUnsaved());
-        CHECK(assets.SavedAsset(material).Vectors.at("Color") == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
-    }
-
     SECTION("Importing it again gives up the edit")
     {
         REQUIRE(assets.Reimport(material));
 
-        CHECK_FALSE(assets.IsUnsaved(material));
         CHECK(assets.Get(material).Vectors.at("Color") == glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
         CHECK(Contains(materialChanges.Take().Changed, material));
     }
 
-    SECTION("An edited asset is not imported again from a file that changed, with a warning")
+    SECTION("One that is to be kept is not imported again from a file that changed, with a warning")
     {
         const LogCounter warnings(LogLevel::Warn, "unsaved changes");
 
         temp.Write("mine.mat", MaterialWith("engine/shaders/S_Lit.hlsl", "[0, 1, 0, 1]"));
         Touch(file);
 
-        CHECK(assets.ReimportChanged().empty());
-        CHECK(assets.ReimportChanged().empty());
+        const std::array keep = { AssetID(material) };
+        CHECK(assets.ReimportChanged(keep).empty());
+        CHECK(assets.ReimportChanged(keep).empty());
         CHECK(warnings.Count() == 1);
         CHECK(assets.Get(material).Vectors.at("Color") == glm::vec4(0.0f, 0.0f, 1.0f, 1.0f));
     }
@@ -1741,61 +1728,6 @@ TEST_CASE_METHOD(UsedFiles, "A failed import isn't tried again by Load until a f
     CHECK(assets.Find(id));
 }
 
-TEST_CASE_METHOD(UsedFiles, "An edit marks an asset unsaved, and saving or importing again clears it", "[assets]")
-{
-    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
-    AssetManager& assets = assetsRuntime.Assets();
-    const MaterialID id = assets.Database().Find<Material>("used.mat");
-    REQUIRE(assets.Load(id));
-
-    CHECK_FALSE(assets.IsUnsaved(id));
-    CHECK_FALSE(assets.HasUnsaved());
-
-    assets.Patch(id, [&](Material& asset) { asset.Cull = CullMode::None; });
-
-    CHECK(assets.IsUnsaved(id));
-    CHECK(assets.HasUnsaved());
-    CHECK(assets.Unsaved() == std::vector<AssetID>{ id });
-
-    SECTION("Editing it back leaves the mark, as it is only a mark")
-    {
-        assets.Patch(id, [&](Material& asset) { asset.Cull = CullMode::Back; });
-        CHECK(assets.IsUnsaved(id));
-    }
-
-    SECTION("Whoever knows it is as saved again says so")
-    {
-        assets.MarkSaved(id);
-        CHECK_FALSE(assets.IsUnsaved(id));
-        CHECK_FALSE(assets.HasUnsaved());
-    }
-
-    SECTION("Saving")
-    {
-        REQUIRE(assets.Save(id));
-        CHECK_FALSE(assets.IsUnsaved(id));
-    }
-
-    SECTION("Saving all")
-    {
-        REQUIRE(assets.SaveAll());
-        CHECK_FALSE(assets.HasUnsaved());
-    }
-
-    SECTION("Importing it again")
-    {
-        REQUIRE(assets.Reimport(id));
-        CHECK_FALSE(assets.IsUnsaved(id));
-        CHECK(assets.Get(id).Cull == CullMode::Back);
-    }
-
-    SECTION("An asset that goes isn't unsaved any more")
-    {
-        REQUIRE(assets.Delete(id));
-        CHECK_FALSE(assets.HasUnsaved());
-    }
-}
-
 TEST_CASE_METHOD(UsedFiles, "Patching a texture's settings applies them to its meta and imports it again", "[assets]")
 {
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
@@ -1812,7 +1744,6 @@ TEST_CASE_METHOD(UsedFiles, "Patching a texture's settings applies them to its m
 
     // Applied, so the meta says so and nothing is left to save
     CHECK(assets.Database().GetInfo(id)->Settings.View().As<TextureImporter>().FlipY == true);
-    CHECK_FALSE(assets.IsUnsaved(id));
 
     // The reimport is a change for whoever draws it
     CHECK(Contains(textureChanges.Take().Changed, id));
@@ -1860,7 +1791,6 @@ TEST_CASE_METHOD(UsedFiles, "Who may patch, patch the settings of and save an as
         CHECK_FALSE(assets.PatchSettings(material, [&](MutAnyPtr) { ++ran; }));
         CHECK_FALSE(assets.PatchSettings<TextureImporter>(engine, [&](TextureImporter&) { ++ran; }));
         CHECK(ran == 0);
-        CHECK_FALSE(assets.HasUnsaved());
     }
 
     SECTION("What the asset is, and what it is imported with, are found by the same id")
@@ -1893,7 +1823,6 @@ TEST_CASE_METHOD(UsedFiles, "Settings that stay the same import nothing, and a s
 
     REQUIRE(assets.PatchSettings<TextureImporter>(image, [](TextureImporter& settings) { settings.FlipY = true; }));
     CHECK(Contains(changes.Take().Changed, assets.As<Texture>(image)));
-    CHECK_FALSE(assets.IsUnsaved(image));
 }
 
 TEST_CASE_METHOD(UsedFiles, "ReadImports reports an import that isn't kept, which the readers of what is stored aren't told", "[assets]")
