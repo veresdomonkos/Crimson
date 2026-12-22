@@ -550,13 +550,19 @@ namespace crimson
             if (!updated)
                 continue;
 
+            // A change from outside that wasn't read yet is still to be, which the write would hide
+            const auto record = m_records.find(id);
+            const bool isRead = record != m_records.end() && record->second.WasTried() && record->second.Files.front().second == TimeOf(file);
+
             if (!WriteFileSafely(file, *updated))
             {
                 LOG_ERROR("[Assets] Can't write {}", info->Path);
                 continue;
             }
 
-            AcknowledgeFile(id);
+            if (isRead)
+                AcknowledgeFile(id);
+
             LOG_INFO("[Assets] Updated the references in {}", info->Path);
         }
     }

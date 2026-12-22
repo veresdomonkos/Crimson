@@ -345,6 +345,53 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
     }
 }
 
+TEST_CASE_METHOD(Fixture, "Updating the references in a file doesn't hide a change made outside", "[asset editing]")
+{
+    Temp.Write("old.bmp", MakeImage());
+    const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
+    ProjectRuntime runtime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = runtime.Assets();
+    LoadAll(assets);
+
+    const TextureID texture = assets.Database().Find<Texture>("old.bmp");
+    const MaterialID material = assets.Database().Find<Material>("mine.mat");
+
+    // As read an hour ago, as the times of writes this close together can be the same
+    Touch(file, -std::chrono::hours(1));
+    REQUIRE(assets.ReimportChanged().Imported == std::vector<AssetID>{ material });
+
+    const auto changeOutside = [&]
+    {
+        Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": 0.25 }, "textures": { "ColorMap": "old.bmp" } })");
+    };
+
+    SECTION("The change is read, with the new path")
+    {
+        changeOutside();
+        REQUIRE(assets.Rename(texture, "new.bmp"));
+
+        CHECK(assets.ReimportChanged().Imported == std::vector<AssetID>{ material });
+        CHECK(assets.Get(material).Floats.at("Roughness") == 0.25f);
+        CHECK(assets.Get(material).Textures.at("ColorMap") == texture);
+        CHECK(ReadFile(file).find("new.bmp") != std::string::npos);
+    }
+
+    SECTION("The change is reported for an asset that is to be kept")
+    {
+        changeOutside();
+        REQUIRE(assets.Rename(texture, "new.bmp"));
+
+        const std::vector<AssetID> keep{ material };
+        CHECK(assets.ReimportChanged(keep).Ignored == keep);
+    }
+
+    SECTION("Without one there is nothing to read")
+    {
+        REQUIRE(assets.Rename(texture, "new.bmp"));
+        CHECK(assets.ReimportChanged().Imported.empty());
+    }
+}
+
 TEST_CASE_METHOD(Fixture, "Moving a shader updates the materials referencing it", "[asset editing]")
 {
     Temp.Write("old.hlsl", "");
