@@ -37,6 +37,7 @@ cmake --build build --target crimson_editor
 | Setting | Does |
 |:--------|:-----|
 | `-DCRIMSON_BUILD_TESTS=OFF` | leaves the tests out |
+| `-DCRIMSON_BUILD_EDITOR=OFF` | leaves out the editor and the tests, which need it, and what the engine's types have only for the editor (see [Libraries](architecture.md#libraries)). `--target crimson_scene` builds the whole engine but for the backends. |
 | `-DCRIMSON_ENABLE_PROFILER=OFF` | compiles the Tracy instrumentation out |
 | `-DCRIMSON_USE_CCACHE=OFF` | builds without ccache, even when it is installed |
 | `-DCRIMSON_USE_LLD=OFF` | links with the compiler's default linker, even when lld is installed |
@@ -73,13 +74,13 @@ Tests use [Catch2](https://github.com/catchorg/Catch2). **A run fails on any log
 This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `renderer`, `backends`, `types`, `assets`, `scene`, `editor_ui` and `editor`), and a test may include its own library's private headers through a directory set on the test target. It covers everything above the graphics APIs:
 
 - **Scene:** hierarchy, transforms and raycasts.
-- **Types:** `TypeOf` and the registry (listing, retiring and reviving a type), the checked pointers (`ConstAnyPtr`, `MutAnyPtr` and `AnyValue`: a wrong type, a copy that can't be made, const never becoming mutable), fields and their facets, and components made from data.
+- **Types:** `TypeOf` and the registry (listing, retiring and reviving a type), the checked pointers (`ConstAnyPtr`, `MutAnyPtr` and `AnyValue`: a wrong type, a copy that can't be made, const never becoming mutable), every kind of value and structs, lists and maps of them, and types made at runtime the way a script engine would (`tests/support/script_types.hpp`).
 - **Assets and projects:** scanning, metas, loading and its failures, shader reloading, and the built-in meshes, using real files in a temporary folder (`tests/support/temp_folder.hpp`).
 - **glTF models:** `.glb` and `.gltf` files generated in memory (`tests/support/gltf_files.hpp`), so no model is kept in the repository: the scene, the meshes, materials and textures they make and their names, the ids of the entities, the files they refuse, and the cache.
 - **Shaders:** every engine shader goes through what the backends do before reaching the GPU: HLSL to SPIR-V, reflection, and translation to GLSL.
 - **Frames:** pass recording, draw sorting (and an overlay pass keeping its order), frame ids and tables, material properties and the rules both backends share for them, shadow views, the frame clock and `SceneRenderer`.
 - **Input:** `Input` is fed events and derives its state from them, and a locked cursor's position (core's `CursorTracker`) is checked, all without a window.
-- **The editor's logic:** the workspace (which shortcut fires in which panel, and when text is typed) and the command menus (their order and separators), how ImGui is fed from a window's events, its clipboard and cursor (with `tests/support/fake_window.hpp`), asset edits, recovery files, texture previews, recent projects, settings, the script editor's arguments, and file URIs. `ProjectSession` holds an open project's document, so its selection, saving, closing, opening and deleting scenes, undo and recovery copies are tested without a window.
+- **The editor's logic:** the workspace (which shortcut fires in which panel, and when text is typed) and the command menus (their order and separators), how ImGui is fed from a window's events, its clipboard and cursor (with `tests/support/fake_window.hpp`), the scene and asset editors, the undo history and what it says is unsaved, recovery files, texture previews, recent projects, settings, the script editor's arguments, and file URIs. `ProjectSession` holds an open project's document, so its selection, saving, closing, opening and deleting scenes, undo and recovery copies are tested without a window.
 
 Code talks to the GPU through `GpuResourceManager` and `Renderer`, which are already interfaces, so `tests/support/fake_gpu.hpp` stands in for them. Testability shouldn't cost anything per frame, so nothing gains a virtual function just to be faked: `BuildDrawOrder` takes its materials as a template parameter, and `Scene`, `Entity` and `Input` stay concrete. `Input` is fed events, so it is tested without a window.
 
@@ -103,8 +104,8 @@ Neither test program includes or links GLFW. The tests that drive the cursor or 
 | `conventions` | Ubuntu 24.04 | checks the branch name, commit messages and whitespace, like the [git hooks](#git-hooks). Only on pull requests. |
 | `windows` | Windows, MinGW | builds Release, runs `crimson_tests`, packages a zip |
 | `linux-package` | Ubuntu 24.04 | packages an AppImage, and checks that it starts |
-| `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs |
-| `linux-asan` | Ubuntu 26.04 | the same, with AddressSanitizer |
+| `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs, and builds the engine without the editor |
+| `linux-asan` | Ubuntu 26.04 | builds Debug with AddressSanitizer, runs both test programs |
 
 - **No GPU on Linux:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan, on an Xvfb display. A bug in a GPU's driver won't show up there, so `crimson_gpu_tests` is still worth running locally.
 - **Caches:** ccache, the Vulkan SDK, the Git LFS files, the downloaded Ubuntu packages and the import cache are kept between runs. The import cache's key is the commit, like ccache's. A run that finds only an older one still works, as an entry made from other inputs has another key and is only a miss. The Ubuntu mirror can be slow, so the package install stops after 15 minutes. Running the job again goes on from what is in the cache.

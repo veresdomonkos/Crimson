@@ -72,6 +72,7 @@ C++23, in the style the code already has:
 - **Code private to a `.cpp`:** functions and variables are `static`, and constants need nothing, as `const` and `constexpr` are already private to the file. If the private code has a type, all of it (types, constants and functions) goes in one unnamed namespace at the top of the file instead. Only that keeps two files' types of the same name apart, and it draws one line between the file's private code and its public functions. Tests too, where a file may have several blocks, each next to the tests that use it, and each follows the same rule: `static` functions when it has no types, an unnamed namespace when it has.
 - **Files:** each library keeps its headers in `include/crimson/<library>/` and its sources in `src/`, which mirrors them. Paths are `snake_case`.
 - **Comments say why,** or what isn't plain from the code, as a short sentence. Not what the next line does.
+- **What a template needs from its parameters is a constraint**, a concept or a `requires`, and not a `static_assert` in its body, so a wrong type is refused where it is given. `static_assert` is for facts that aren't about a caller's type, such as a layout shared with a shader or a table that covers an enum.
 - **No cost for testability:** nothing gets a virtual function, or anything else that costs per frame, only so a test can fake it. See [Testing](docs/development.md#testing).
 - **GPU resources** only change between frames. Panels queue such changes in `EditorContext::Deferred`.
 - **Editor UI:**
@@ -86,9 +87,12 @@ C++23, in the style the code already has:
 
 - **Complex is fine, convoluted is not.** A hard problem may need a big system, but each operation should read straight from the call to its effect. Convoluted means: indirection that decides nothing, flags or modes that change what a function means, special cases where a general rule would do, functions doing several jobs, template tricks where plain code or a concept reads better, state kept in sync by hand in two places, behaviour hidden in constructors, moves or destructors, names that need a comment.
 - **Close gaps, don't work around them.** When a type, hook or API is missing, add it instead of building a detour around it.
-- **Boundaries the build enforces** beat naming conventions: a header private to a library's `src/`, access control, a distinct type. `detail::` is only for template helpers that must live in a public header.
+- **Boundaries the build enforces** beat naming conventions: a header private to a library's `src/`, access control, a distinct type. `detail::` is only for what the templates of its own header need. What another file, library or test uses is an ordinary part of the API, with a name that says what it is, and a helper with one use is better written out where it is used.
+- **A lower library never names something of a higher one,** not even in a forward declaration. When a higher library has more to say about something of a lower one, the lower one has a base for it to derive from, as `TypeRole` is for what a component or an asset type has besides its fields.
+- **A game never pays for the editor.** Undo, labels and other work that only the editor needs stays out of the code that a game runs too: in the editor's libraries, or left out of a build without the editor (`CRIMSON_BUILD_EDITOR=OFF`).
 - **Ready for known future work** (a render thread, scripting, play mode, editing several scenes) even when that costs more now, but no machinery for a future nobody has planned.
 - **Copy conventions, question mechanisms.** Follow the code's conventions (naming, layout, error handling, tests). Before copying a mechanism (how state is stored, who may change it, how changes travel, lifetimes), ask whether it was chosen or just happened, whether a later decision changed the ground under it, whether it works around a gap, and whether we'd build it that way today. Never start a second mechanism beside an existing one.
+- **Rethink what is connected.** When an API changes or a mechanism goes, look at everything that used it and ask what can be simpler now, instead of swapping the old calls for new ones.
 - **When these conflict:** correctness first, then enforced boundaries, then closing gaps, then consistency.
 
 ### Engine assets
