@@ -26,7 +26,7 @@ namespace crimson
 
         // The entities as text, for the clipboard, with each one that isn't under another of them in the world space it is
         // in now, as its parent may not be there when it is pasted
-        [[nodiscard]] std::string Write(const Scene& scene, std::span<const ConstEntity> entities, const AssetManager& assets);
+        [[nodiscard]] std::string Write(std::span<const ConstEntity> entities, const AssetManager& assets);
 
         // Makes the entities of the text under the parent, from the index among its children on (an invalid parent makes them
         // roots), and keeps them where they were in the world. Returns the ones that are made, none for text that isn't

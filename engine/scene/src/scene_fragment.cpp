@@ -11,6 +11,7 @@
 #include "crimson/core/log.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/component_types.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/scene_file.hpp"
 #include "crimson/scene/scene_instances.hpp"
@@ -184,14 +185,14 @@ namespace crimson
             return Place(staging, slots, scene, assets, owner);
         }
 
-        std::string Write(const Scene& scene, std::span<const ConstEntity> entities, const AssetManager& assets)
+        std::string Write(std::span<const ConstEntity> entities, const AssetManager& assets)
         {
             SceneEntities staging;
 
             for (const ConstEntity root : CollectRoots(entities))
             {
                 const Entity copy = CopyEntity(root, staging, Entity{}, assets.Types(), true);
-                copy.Patch<TransformComponent>([&](TransformComponent& transform) { transform.SetFromMatrix(scene.ComputeWorldMatrix(root)); });
+                copy.Patch<TransformComponent>([&](TransformComponent& transform) { transform = staging.ToLocal(copy, root.Get<WorldTransformComponent>().Matrix); });
             }
 
             nlohmann::ordered_json file;
@@ -229,15 +230,15 @@ namespace crimson
 
             for (const entt::entity root : staging.GetRoots())
             {
-                worlds.push_back(staging.Get<TransformComponent>(root).GetLocalMatrix());
+                worlds.push_back(staging.Get<WorldTransformComponent>(root).Matrix);
                 slots.push_back({ .Parent = parent, .Index = index + slots.size() });
             }
 
             const std::vector<Entity> created = Place(staging, slots, scene, assets, owner);
-            const glm::mat4 toLocal = glm::inverse(scene.ComputeWorldMatrix(parent));
 
             for (size_t root = 0; root < created.size(); ++root)
-                created[root].Patch<TransformComponent>([&](TransformComponent& transform) { transform.SetFromMatrix(toLocal * worlds[root]); });
+                created[root].Patch<TransformComponent>([&](TransformComponent& transform) { transform = scene.ToLocal(created[root], worlds[root]); });
+
             return created;
         }
     }

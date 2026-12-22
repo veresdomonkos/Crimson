@@ -5,6 +5,7 @@
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
+#include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -147,10 +148,17 @@ TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by wha
 
     SECTION("The world transform and whether it is active in the hierarchy don't count")
     {
-        copy.Patch<TransformComponent>([&](TransformComponent& c) { c.World = glm::mat4(2.0f); });
-        copy.Patch<TransformComponent>([&](TransformComponent& c) { c.ActiveInHierarchy = false; });
+        STATIC_REQUIRE(!AuthoredComponent<WorldTransformComponent>);
+        STATIC_REQUIRE(!AuthoredComponent<InactiveInHierarchyComponent>);
 
-        CHECK(SameEntity(Lamp, copy, Components));
+        const Entity parent = Target.CreateEntity("Parent");
+        parent.Emplace<InactiveComponent>();
+        parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
+        const Entity under = CopyEntity(Lamp, Target.Entities(), parent, Components, false);
+
+        CHECK(under.Get<WorldTransformComponent>().Matrix != Lamp.Get<WorldTransformComponent>().Matrix);
+        CHECK(under.Has<InactiveInHierarchyComponent>());
+        CHECK(SameEntity(Lamp, under, Components));
     }
 
     SECTION("A field that changed does")

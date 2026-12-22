@@ -120,24 +120,24 @@ TEST_CASE_METHOD(Fixture, "A change to an entity is undone and redone", "[scene 
     CHECK(lamp);
 }
 
-TEST_CASE_METHOD(Fixture, "Undo puts back the component that was patched, and nothing the engine worked out", "[scene editor]")
+TEST_CASE_METHOD(Fixture, "Undo puts back the component that was patched, and what is under the entity follows", "[scene editor]")
 {
     const Entity lamp = World.CreateEntity("Lamp");
     const Entity bulb = World.CreateEntity("Bulb", lamp);
 
     Editor.Edit<TransformComponent>(lamp, [&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
 
-    // The child's world transform is worked out without telling the history, so it isn't part of the step
-    World.UpdateWorldTransforms();
+    const auto position = [&] { return glm::vec3(bulb.Get<WorldTransformComponent>().Matrix[3]); };
+    CHECK(position() == glm::vec3(1.0f, 2.0f, 3.0f));
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
     CHECK(lamp.Get<TransformComponent>().Position == glm::vec3(0.0f));
-    CHECK(glm::vec3(bulb.Get<TransformComponent>().World[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(position() == glm::vec3(0.0f));
 
     REQUIRE(History.Redo());
     CHECK(lamp.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK(glm::vec3(bulb.Get<TransformComponent>().World[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(position() == glm::vec3(1.0f, 2.0f, 3.0f));
 }
 
 TEST_CASE_METHOD(Fixture, "Nothing changed is no step", "[scene editor]")
@@ -976,7 +976,7 @@ TEST_CASE_METHOD(Fixture, "An entity or a parent that is gone makes an edit do n
 {
     const Entity gone = World.CreateEntity("Gone");
     const Entity kept = World.CreateEntity("Kept");
-    const std::string text = scene_fragments::Write(World, std::vector<ConstEntity>{ kept }, Assets);
+    const std::string text = scene_fragments::Write(std::vector<ConstEntity>{ kept }, Assets);
     REQUIRE_FALSE(text.empty());
 
     World.DestroyEntity(gone);

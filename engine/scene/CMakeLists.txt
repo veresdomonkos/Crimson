@@ -3,6 +3,7 @@ set(SCENE_HEADERS
     include/crimson/scene/component_builder.hpp
     include/crimson/scene/component_types.hpp
     include/crimson/scene/components.hpp
+    include/crimson/scene/derived_components.hpp
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
     include/crimson/scene/entity_fields.hpp

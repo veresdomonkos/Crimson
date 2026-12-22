@@ -116,7 +116,6 @@ namespace
         {
             Assets->Resources.Sync();
 
-            World.UpdateWorldTransforms();
             Subject->BuildLighting(World, Lighting);
 
             const PassInfo main{

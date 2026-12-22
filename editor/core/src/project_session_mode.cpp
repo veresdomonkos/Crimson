@@ -280,7 +280,6 @@ namespace crimson::editor
 
     void ProjectSessionMode::Record(FrameRecorder& frame)
     {
-        m_session.UpdateWorldTransforms();
         const Scene& scene = m_session.GetScene();
 
         FrameLighting& lighting = frame.Lighting();

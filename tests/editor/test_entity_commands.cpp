@@ -178,7 +178,7 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
         REQUIRE(ChildCount(Root(1)) == 2);
         const ConstEntity pasted = Child(Root(1), 1);
         CHECK(pasted.Get<NameComponent>().Name == "Floor");
-        CHECK(World().ComputeWorldMatrix(pasted)[3] == glm::vec4(4.0f, 5.0f, 6.0f, 1.0f));
+        CHECK(pasted.Get<WorldTransformComponent>().Matrix[3] == glm::vec4(4.0f, 5.0f, 6.0f, 1.0f));
         CHECK(World().GetRoots().size() == 3);
     }
 
@@ -335,7 +335,7 @@ TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the targe
         Settle();
 
         CHECK(Child(pyramid, 0) == floor);
-        CHECK(World().ComputeWorldMatrix(floor)[3] == glm::vec4(2.0f, 0.0f, 0.0f, 1.0f));
+        CHECK(floor.Get<WorldTransformComponent>().Matrix[3] == glm::vec4(2.0f, 0.0f, 0.0f, 1.0f));
     }
 
     SECTION("Not onto itself or what is under it")

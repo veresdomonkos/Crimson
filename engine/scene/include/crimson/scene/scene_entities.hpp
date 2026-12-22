@@ -4,6 +4,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -12,12 +13,14 @@
 #include <glm/glm.hpp>
 
 #include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {
     class ConstEntity;
     class Entity;
+    struct TransformComponent;
 
     // The entities of a scene: their components and the hierarchy they are in. It is what a scene file's entities read into
     // and are written from, and has nothing else, so entities can be made and compared without a whole Scene. It can't be
@@ -25,12 +28,17 @@ namespace crimson
     //
     // Components are read through const and written only through Patch, Emplace and Remove, and the hierarchy only through
     // SetParent, SetSiblingIndex and Move. The registry is private, so no write goes around them. Call Patch only for a real
-    // change, as it announces one every time. What the engine works out itself (instance content, world transforms) is
-    // written through SceneInternal, which only the scene library can include.
+    // change, as it announces one every time. What came from an instance is written through SceneInternal, which only the
+    // scene library can include.
+    //
+    // World transforms and what is inactive because of its parents (derived_components.hpp) are worked out when they are
+    // read. A change only notes its entity, and the first read after it works out what was noted and what is under it, on
+    // the thread that made the entities. Other threads can read once that is done. After a move, what was moved from can
+    // only be destroyed or assigned to.
     class SceneEntities
     {
     public:
-        SceneEntities() = default;
+        SceneEntities();
 
         // Every entity has an id, a transform and a relationship, and is active. It has no name, like one a runtime spawns. An
         // invalid parent makes it a root.
@@ -68,24 +76,30 @@ namespace crimson
         [[nodiscard]] ConstEntity GetEntity(entt::entity handle) const;
         [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_roots; }
 
-        // Always current, unlike TransformComponent::World. An invalid entity gives the identity.
-        [[nodiscard]] glm::mat4 ComputeWorldMatrix(ConstEntity entity) const;
+        // The transform that puts the entity at the world matrix, under the parent it has now. Shear can't be stored, so it
+        // is lost, and a matrix without scale keeps the entity's rotation.
+        [[nodiscard]] TransformComponent ToLocal(ConstEntity entity, const glm::mat4& world) const;
 
         // Whether the handle is of an entity that is alive here
         [[nodiscard]] bool Valid(entt::entity handle) const { return m_registry.valid(handle); }
 
         // The entities that have all the components, without the ones that have an excluded one, as they are, to be read:
         //
-        //   for (const auto [handle, light, transform] : entities.View<LightComponent, TransformComponent>().each())
+        //   for (const auto [handle, light, world] : entities.View<LightComponent, WorldTransformComponent>().each())
+        //
+        // What is worked out is current when the view is made, so make it where it is looped over. A loop may patch components
+        // and read world transforms after that, unless it is over InactiveInHierarchyComponent itself.
         template <typename... Ts, typename... Ex>
         [[nodiscard]] auto View(entt::exclude_t<Ex...> = entt::exclude_t<Ex...>{}) const
         {
+            WorkOutFor<Ts..., Ex...>();
             return m_registry.template view<const Ts...>(entt::exclude<Ex...>);
         }
 
         template <typename T>
         [[nodiscard]] bool Has(entt::entity handle) const
         {
+            WorkOutFor<T>();
             return m_registry.all_of<T>(handle);
         }
 
@@ -94,12 +108,14 @@ namespace crimson
         [[nodiscard]] const T& Get(entt::entity handle) const
         {
             assert(Has<T>(handle));
+            WorkOutFor<T>();
             return m_registry.get<T>(handle);
         }
 
         template <typename T> requires (!std::is_empty_v<T>)
         [[nodiscard]] const T* TryGet(entt::entity handle) const
         {
+            WorkOutFor<T>();
             return m_registry.try_get<T>(handle);
         }
 
@@ -142,6 +158,26 @@ namespace crimson
     private:
         friend struct SceneInternal;
 
+        // Makes the derived components current if one of the types is one
+        template <typename... Ts>
+        void WorkOutFor() const
+        {
+            if constexpr ((DerivedComponent<Ts> || ...))
+            {
+                if (!m_changed->empty())
+                    WorkOutChanged();
+            }
+        }
+
+        // Works out the derived components of the entities that changed, and of what is under them
+        void WorkOutChanged() const;
+
+        // The same for one entity and what is under it. Those of its parent have to be current.
+        void WorkOutFrom(entt::entity handle) const;
+
+        // Whether an entity above it is noted as changed
+        [[nodiscard]] bool HasChangedAncestor(entt::entity handle) const;
+
         // Whether the entity can go under the parent, or to the top for one that isn't given
         [[nodiscard]] bool CanBeUnder(ConstEntity entity, ConstEntity parent) const;
 
@@ -149,8 +185,22 @@ namespace crimson
         const std::vector<entt::entity>& SiblingsOf(entt::entity handle) const;
         void Detach(entt::entity handle);
         void Attach(entt::entity handle, entt::entity parent);
+
+        // Changes which parent the entity has, and announces it
+        void SetParentHandle(entt::entity handle, entt::entity parent);
     private:
         entt::registry m_registry;
         std::vector<entt::entity> m_roots;
+
+        // Pools of the registry that a read writes to, so they are pointers. They stay where they are when the registry is moved.
+        //
+        // The entities that changed since the last read. It is made first, as the registry empties the pools of an entity
+        // that is destroyed from the last made to the first: losing its InactiveComponent notes the entity, and this has to
+        // forget it after that. (Destroying a range of entities at once goes the other way, so nothing may do that.)
+        entt::registry::storage_for_type<entt::reactive>* m_changed;
+        entt::registry::storage_for_type<WorldTransformComponent>* m_worlds;
+        entt::registry::storage_for_type<InactiveInHierarchyComponent>* m_inactive;
+
+        std::thread::id m_thread = std::this_thread::get_id();
     };
 }

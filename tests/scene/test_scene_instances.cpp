@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_instances.hpp>
@@ -82,6 +83,14 @@ TEST_CASE_METHOD(Fixture, "An instance's entities are copies of its scene's, whi
     CHECK(lid.Get<TransformComponent>().Position == glm::vec3(0.0f, 1.0f, 0.0f));
     CHECK(lid.Has<InstancedComponent>());
     CHECK(Child(scene, lid, 0).Has<InstancedComponent>());
+
+    SECTION("They are where the instance is, and follow it")
+    {
+        CHECK(glm::vec3(lid.Get<WorldTransformComponent>().Matrix[3]) == glm::vec3(5.0f, 1.0f, 0.0f));
+
+        root.Patch<TransformComponent>([](TransformComponent& c) { c.Position = glm::vec3(0.0f, 0.0f, 7.0f); });
+        CHECK(glm::vec3(lid.Get<WorldTransformComponent>().Matrix[3]) == glm::vec3(0.0f, 1.0f, 7.0f));
+    }
 
     SECTION("Expanding again does nothing")
     {

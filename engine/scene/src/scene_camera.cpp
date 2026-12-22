@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/scene.hpp"
 
 namespace crimson
@@ -16,17 +17,6 @@ namespace crimson
         const float length = glm::length(scaled);
         direction = scaled / length;
         return length > kMinAxisLength;
-    }
-
-    static bool IsActiveInHierarchy(ConstEntity entity)
-    {
-        for (entt::entity handle = entity.GetRaw(); handle != entt::null; handle = entity.GetEntities()->Get<RelationshipComponent>(handle).Parent)
-        {
-            if (entity.GetEntities()->Has<InactiveComponent>(handle))
-                return false;
-        }
-
-        return true;
     }
 
     // Depth-first, in the order the Hierarchy shows them. Inactive subtrees are skipped.
@@ -84,7 +74,7 @@ namespace crimson
     ConstEntity FindMainCamera(const Scene& scene, EntityID mainCamera)
     {
         const ConstEntity referenced = scene.FindEntity(mainCamera);
-        if (referenced && referenced.Has<CameraComponent>() && IsActiveInHierarchy(referenced))
+        if (referenced && referenced.Has<CameraComponent>() && !referenced.Has<InactiveInHierarchyComponent>())
             return referenced;
 
         for (const entt::entity root : scene.GetRoots())

@@ -5,9 +5,8 @@
 
 namespace crimson
 {
-    // The registry, for what the engine works out for a scene itself, like what came from an instance or the world
-    // transforms, which SceneEntities has no write for. This header is private to the scene library, so nothing else can
-    // make such a write.
+    // The registry, for what the scene library writes that SceneEntities has no write for, like what came from an instance.
+    // This header is private to the library, so nothing else can make such a write.
     struct SceneInternal
     {
         static entt::registry& Registry(SceneEntities& entities) { return entities.m_registry; }

@@ -180,7 +180,6 @@ namespace crimson::editor
         FrameRecorder frame = renderer.BeginRecording();
         m_mode->Record(frame);
 
-        // After the passes, so the UI sees the world transforms they updated
         m_ui->Build(deltaTime, [&] { m_mode->DrawUI(); });
         m_ui->RecordPass(frame);
 

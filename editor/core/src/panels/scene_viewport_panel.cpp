@@ -294,7 +294,7 @@ namespace crimson::editor
         const Scene& scene = m_context.Session.GetScene();
 
         const CameraView view = m_view.GetView(scene);
-        glm::mat4 world = scene.ComputeWorldMatrix(entity);
+        glm::mat4 world = entity.Get<WorldTransformComponent>().Matrix;
 
         m_context.GizmoInUse = ui::Gizmo(ui::Rect{ position, position + size }, view.View, view.Projection, world, ui::GizmoOptions{
             .Tool = m_tool,
@@ -306,10 +306,9 @@ namespace crimson::editor
 
         if (m_context.GizmoInUse)
         {
-            const glm::mat4 parentWorld = scene.ComputeWorldMatrix(scene.GetEntity(entity.Get<RelationshipComponent>().Parent));
             const char* step = m_tool == ui::GizmoTool::Move ? "Move" : m_tool == ui::GizmoTool::Rotate ? "Rotate" : "Scale";
 
-            m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.SetFromMatrix(glm::inverse(parentWorld) * world); }, step);
+            m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = scene.ToLocal(entity, world); }, step);
         }
     }
 }

@@ -7,6 +7,7 @@
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/assets/gpu/gpu_assets.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
@@ -109,15 +110,12 @@ namespace crimson
     {
         lighting.Lights.clear();
 
-        for (const auto [handle, component, transform] : scene.View<LightComponent, TransformComponent>().each())
+        for (const auto [handle, component, world] : scene.View<LightComponent, WorldTransformComponent>(entt::exclude<InactiveInHierarchyComponent>).each())
         {
-            if (!transform.ActiveInHierarchy)
-                continue;
-
             lighting.Lights.push_back(Light{
                 .Type = component.Type,
-                .Position = glm::vec3(transform.World[3]),
-                .Direction = glm::normalize(glm::mat3(transform.World) * glm::vec3(0.0f, 0.0f, -1.0f)),
+                .Position = glm::vec3(world.Matrix[3]),
+                .Direction = glm::normalize(glm::mat3(world.Matrix) * glm::vec3(0.0f, 0.0f, -1.0f)),
                 .Color = component.Color.Rgb,
                 .Intensity = component.Intensity,
                 .Range = component.Range,
@@ -144,11 +142,8 @@ namespace crimson
         const bool outlining = outlined && m_outlineMaskTarget;
         bool anyOutlined = false;
 
-        for (const auto [handle, renderer, transform] : scene.View<MeshRendererComponent, TransformComponent>().each())
+        for (const auto [handle, renderer, world] : scene.View<MeshRendererComponent, WorldTransformComponent>(entt::exclude<InactiveInHierarchyComponent>).each())
         {
-            if (!transform.ActiveInHierarchy)
-                continue;
-
             // Looked up every frame, so a mesh or material that was made again is the one drawn
             const GpuMesh& mesh = m_assets.Get(renderer.MeshAsset);
             if (mesh.SubMeshes.empty())
@@ -174,7 +169,7 @@ namespace crimson
                 m_materials.push_back(chosen ? m_assets.Get(chosen) : m_assets.Get(m_defaultMaterial));
             }
 
-            m_drawables.push_back({ &mesh, first, static_cast<uint32_t>(m_materials.size()) - first, frame.AddObject(transform.World), renderer.CastsShadows, isOutlined });
+            m_drawables.push_back({ &mesh, first, static_cast<uint32_t>(m_materials.size()) - first, frame.AddObject(world.Matrix), renderer.CastsShadows, isOutlined });
         }
 
         RecordShadows(frame);

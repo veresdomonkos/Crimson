@@ -45,7 +45,7 @@ namespace crimson
 
         [[nodiscard]] TextureHandle GetShadowAtlas() const { return m_shadowAtlas; }
 
-        // Fills the frame's lighting, call before Record with the scene's world transforms up to date
+        // Fills the frame's lighting, call before Record
         void BuildLighting(const Scene& scene, FrameLighting& lighting);
 
         // Records one shadow pass that draws every shadow view of the frame's lighting into its tile of the atlas, if there

@@ -1,16 +1,31 @@
 #include "crimson/scene/scene_entities.hpp"
 
 #include <algorithm>
+#include <cassert>
+#include <thread>
 #include <utility>
 
-#include <glm/gtc/matrix_transform.hpp>
+#include <glm/glm.hpp>
 
 #include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/components.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
+    SceneEntities::SceneEntities()
+        : m_changed(&m_registry.storage<entt::reactive>()),
+          m_worlds(&m_registry.storage<WorldTransformComponent>()),
+          m_inactive(&m_registry.storage<InactiveInHierarchyComponent>())
+    {
+        // The order of children isn't announced, as no transform follows from it
+        m_changed->on_construct<TransformComponent>().on_update<TransformComponent>()
+            .on_update<RelationshipComponent>()
+            .on_construct<InactiveComponent>().on_destroy<InactiveComponent>();
+    }
+
     Entity SceneEntities::Create(EntityID id, ConstEntity parent)
     {
         const entt::entity handle = m_registry.create();
@@ -18,6 +33,7 @@ namespace crimson
         m_registry.emplace<IdComponent>(handle, id);
         m_registry.emplace<TransformComponent>(handle);
         m_registry.emplace<RelationshipComponent>(handle);
+        m_worlds->emplace(handle);
 
         Attach(handle, parent ? parent.GetRaw() : entt::null);
         return { handle, this };
@@ -73,13 +89,12 @@ namespace crimson
         if (entity.Get<RelationshipComponent>().Parent == parent.GetRaw())
             return true;
 
-        const glm::mat4 world = ComputeWorldMatrix(entity);
-        const glm::mat4 parentWorld = ComputeWorldMatrix(parent);
+        const glm::mat4 world = entity.Get<WorldTransformComponent>().Matrix;
 
         Detach(entity.GetRaw());
         Attach(entity.GetRaw(), parent.GetRaw());
 
-        m_registry.get<TransformComponent>(entity.GetRaw()).SetFromMatrix(glm::inverse(parentWorld) * world);
+        Patch<TransformComponent>(entity.GetRaw(), [&](TransformComponent& transform) { transform = ToLocal(entity, world); });
         return true;
     }
 
@@ -165,15 +180,59 @@ namespace crimson
         return { handle, this };
     }
 
-    glm::mat4 SceneEntities::ComputeWorldMatrix(ConstEntity entity) const
+    TransformComponent SceneEntities::ToLocal(ConstEntity entity, const glm::mat4& world) const
     {
-        if (!entity)
-            return glm::mat4(1.0f);
-
         const entt::entity parent = Get<RelationshipComponent>(entity.GetRaw()).Parent;
-        const glm::mat4 local = Get<TransformComponent>(entity.GetRaw()).GetLocalMatrix();
 
-        return parent == entt::null ? local : ComputeWorldMatrix({ parent, this }) * local;
+        TransformComponent transform = Get<TransformComponent>(entity.GetRaw());
+        transform.SetFromMatrix(parent == entt::null ? world : glm::inverse(Get<WorldTransformComponent>(parent).Matrix) * world);
+        return transform;
+    }
+
+    void SceneEntities::WorkOutChanged() const
+    {
+        assert(std::this_thread::get_id() == m_thread && "Only the scene's own thread works out world transforms");
+
+        for (const entt::entity handle : *m_changed)
+        {
+            // What is under a changed entity is worked out with it
+            if (!HasChangedAncestor(handle))
+                WorkOutFrom(handle);
+        }
+
+        m_changed->clear();
+    }
+
+    void SceneEntities::WorkOutFrom(entt::entity handle) const
+    {
+        const RelationshipComponent& relationship = m_registry.get<RelationshipComponent>(handle);
+        const entt::entity parent = relationship.Parent;
+
+        const bool inactive = m_registry.all_of<InactiveComponent>(handle) || (parent != entt::null && m_inactive->contains(parent));
+
+        if (!inactive)
+            m_inactive->remove(handle);
+        else if (!m_inactive->contains(handle))
+            m_inactive->emplace(handle);
+
+        // Announced also when only the active state changed, so whoever follows the world transforms hears of both
+        const glm::mat4 local = m_registry.get<TransformComponent>(handle).GetLocalMatrix();
+        m_worlds->patch(handle, [&](WorldTransformComponent& world) { world.Matrix = parent == entt::null ? local : m_worlds->get(parent).Matrix * local; });
+
+        for (const entt::entity child : relationship.Children)
+            WorkOutFrom(child);
+    }
+
+    bool SceneEntities::HasChangedAncestor(entt::entity handle) const
+    {
+        for (entt::entity ancestor = m_registry.get<RelationshipComponent>(handle).Parent; ancestor != entt::null;
+            ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
+        {
+            if (m_changed->contains(ancestor))
+                return true;
+        }
+
+        return false;
     }
 
     size_t SceneEntities::GetSiblingIndex(ConstEntity entity) const
@@ -197,16 +256,21 @@ namespace crimson
     void SceneEntities::Detach(entt::entity handle)
     {
         std::erase(SiblingsOf(handle), handle);
-        m_registry.get<RelationshipComponent>(handle).Parent = entt::null;
+        SetParentHandle(handle, entt::null);
     }
 
     void SceneEntities::Attach(entt::entity handle, entt::entity parent)
     {
-        m_registry.get<RelationshipComponent>(handle).Parent = parent;
+        SetParentHandle(handle, parent);
 
         if (parent == entt::null)
             m_roots.push_back(handle);
         else
             m_registry.get<RelationshipComponent>(parent).Children.push_back(handle);
+    }
+
+    void SceneEntities::SetParentHandle(entt::entity handle, entt::entity parent)
+    {
+        m_registry.patch<RelationshipComponent>(handle, [&](RelationshipComponent& relationship) { relationship.Parent = parent; });
     }
 }

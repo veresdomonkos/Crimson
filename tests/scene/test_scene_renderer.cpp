@@ -89,7 +89,6 @@ namespace
         std::vector<const PassRecord*> Record(Entity outlined = {})
         {
             Resources.Sync();
-            World.UpdateWorldTransforms();
 
             FrameRecorder frame = Renderer.BeginRecording();
             Subject.BuildLighting(World, frame.Lighting());
