@@ -162,6 +162,13 @@ endif()
 # Our own code is standard C++23, without GNU extensions
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# A switch over an enum that leaves a value out fails the build, unless it has a default
+if (MSVC)
+    add_compile_options(/we4062)
+else()
+    add_compile_options(-Werror=switch)
+endif()
+
 include(cmake/EmbedResources.cmake)
 include(cmake/LinkStatically.cmake)
 include(cmake/PrecompileHeaders.cmake)
