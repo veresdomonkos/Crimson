@@ -54,7 +54,7 @@ namespace crimson
     };
 
     // What an asset type has: the file it is read from when that is the asset itself, and how it is stored
-    struct AssetTypeInfo
+    struct AssetTypeInfo final : TypeRole
     {
         // Of the file that is the asset, like ".mat". Empty for one that an importer makes from its files.
         std::string Extension;
@@ -88,7 +88,7 @@ namespace crimson
     };
 
     // What an importer has: the files it reads, and what it makes of them. Its fields are the import settings.
-    struct ImporterInfo
+    struct ImporterInfo final : TypeRole
     {
         std::vector<std::string> Extensions;
         const TypeInfo* Main = nullptr;
@@ -129,24 +129,33 @@ namespace crimson
         }
     };
 
+    // What the type has as an asset or as an importer, or null if it isn't one
+    [[nodiscard]] inline const AssetTypeInfo* AssetOf(const TypeInfo& type) { return dynamic_cast<const AssetTypeInfo*>(type.Role.get()); }
+    [[nodiscard]] inline const ImporterInfo* ImporterOf(const TypeInfo& type) { return dynamic_cast<const ImporterInfo*>(type.Role.get()); }
+
     // What the type's file holds besides its fields, or null for one that has only those
     [[nodiscard]] inline const AssetBody* BodyOf(const TypeInfo& type)
     {
-        return type.Asset && type.Asset->Body ? &*type.Asset->Body : nullptr;
+        const AssetTypeInfo* asset = AssetOf(type);
+        return asset && asset->Body ? &*asset->Body : nullptr;
     }
 
     // Whether the type is an asset that is saved whole in a file of its own
-    [[nodiscard]] inline bool IsDataAsset(const TypeInfo& type) { return type.Asset && type.Asset->IsData(); }
+    [[nodiscard]] inline bool IsDataAsset(const TypeInfo& type)
+    {
+        const AssetTypeInfo* asset = AssetOf(type);
+        return asset && asset->IsData();
+    }
 
     // The registered types of assets and of importers, in the order they were registered
     [[nodiscard]] inline auto AssetTypes(const TypeRegistry& types)
     {
-        return types.Types() | std::views::filter([](const TypeInfo& type) { return type.Asset != nullptr; });
+        return types.Types() | std::views::filter([](const TypeInfo& type) { return AssetOf(type) != nullptr; });
     }
 
     [[nodiscard]] inline auto Importers(const TypeRegistry& types)
     {
-        return types.Types() | std::views::filter([](const TypeInfo& type) { return type.Importer != nullptr; });
+        return types.Types() | std::views::filter([](const TypeInfo& type) { return ImporterOf(type) != nullptr; });
     }
 
     // Describes an asset. Its fields are what its file says when that is the asset itself, and one that is made from other
@@ -160,18 +169,17 @@ namespace crimson
     class AssetBuilder : public FieldsBuilder<T, AssetBuilder<T>>
     {
     public:
-        explicit AssetBuilder(TypeInfo& type) : FieldsBuilder<T, AssetBuilder<T>>(type)
+        explicit AssetBuilder(TypeInfo& type) : FieldsBuilder<T, AssetBuilder<T>>(type), m_asset(type.MakeRole<AssetTypeInfo>())
         {
-            type.Asset = m_asset;
-            m_asset->MakeStore = [] { return std::make_unique<TypedAssetStore<T>>(); };
+            m_asset.MakeStore = [] { return std::make_unique<TypedAssetStore<T>>(); };
 
-            m_asset->Load = [](const Json& file, ImportSource& source, ImportOutputs& outputs)
+            m_asset.Load = [](const Json& file, ImportSource& source, ImportOutputs& outputs)
             {
                 T asset{};
                 if (!documents::Read(file, &asset, source.Database(), source.Info().Path))
                     return false;
 
-                const AssetTypeInfo& info = *TypeOf<T>().Asset;
+                const AssetTypeInfo& info = *AssetOf(TypeOf<T>());
                 if (info.Check && !info.Check(&asset, source))
                     return false;
 
@@ -183,28 +191,28 @@ namespace crimson
         // It is saved whole, as its fields, in files with the extension
         AssetBuilder& File(std::string extension)
         {
-            m_asset->Extension = std::move(extension);
+            m_asset.Extension = std::move(extension);
             return *this;
         }
 
         // What its file holds besides the fields
         AssetBuilder& Body(AssetBody body)
         {
-            m_asset->Body = std::move(body);
+            m_asset.Body = std::move(body);
             return *this;
         }
 
         // Looks at an asset that was read, and refuses it with false, which is logged by the check. It can also change it.
         AssetBuilder& Check(std::function<bool(T&, ImportSource&)> check)
         {
-            m_asset->Check = [check = std::move(check)](MutAnyPtr asset, ImportSource& source) { return check(asset.As<T>(), source); };
+            m_asset.Check = [check = std::move(check)](MutAnyPtr asset, ImportSource& source) { return check(asset.As<T>(), source); };
             return *this;
         }
 
         // Makes new files of the type: what one starts as, or nothing if it can't be made, which logs why
         AssetBuilder& Creatable(std::function<std::optional<T>(const AssetManager&)> make)
         {
-            m_asset->New = [make = std::move(make)](const AssetManager& assets)
+            m_asset.New = [make = std::move(make)](const AssetManager& assets)
             {
                 std::optional<T> value = make(assets);
                 return value ? AnyValue::Of(std::move(*value)) : AnyValue();
@@ -213,7 +221,7 @@ namespace crimson
             return *this;
         }
     private:
-        const std::shared_ptr<AssetTypeInfo> m_asset = std::make_shared<AssetTypeInfo>();
+        AssetTypeInfo& m_asset;
     };
 
     // Describes an importer, which makes an asset from the files it reads. Its fields are the import settings.
@@ -226,16 +234,15 @@ namespace crimson
     class ImporterBuilder : public FieldsBuilder<T, ImporterBuilder<T>>
     {
     public:
-        explicit ImporterBuilder(TypeInfo& type) : FieldsBuilder<T, ImporterBuilder<T>>(type)
+        explicit ImporterBuilder(TypeInfo& type) : FieldsBuilder<T, ImporterBuilder<T>>(type), m_importer(type.MakeRole<ImporterInfo>())
         {
-            type.Importer = m_importer;
-            m_importer->Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs) { return settings.As<T>().Import(source, outputs); };
+            m_importer.Import = [](ConstAnyPtr settings, ImportSource& source, ImportOutputs& outputs) { return settings.As<T>().Import(source, outputs); };
         }
 
         // The extensions of the files it reads
         ImporterBuilder& Files(std::vector<std::string> extensions)
         {
-            m_importer->Extensions = std::move(extensions);
+            m_importer.Extensions = std::move(extensions);
             return *this;
         }
 
@@ -243,7 +250,7 @@ namespace crimson
         template <typename A>
         ImporterBuilder& Produces()
         {
-            m_importer->Main = &TypeOf<A>();
+            m_importer.Main = &TypeOf<A>();
             return *this;
         }
 
@@ -253,32 +260,32 @@ namespace crimson
         template <typename A>
         ImporterBuilder& SubAssets(std::string_view key, std::map<std::string, TypedAssetID<A>> T::* member)
         {
-            m_importer->SubAssets.push_back(SubAssetKind{ .Type = &TypeOf<A>(), .Field = std::string(key) });
+            m_importer.SubAssets.push_back(SubAssetKind{ .Type = &TypeOf<A>(), .Field = std::string(key) });
             return this->Field(key, member);
         }
 
         // Says that what it makes of the same file and settings changed, which imports every source of it again
         ImporterBuilder& Version(uint32_t version)
         {
-            m_importer->Version = version;
+            m_importer.Version = version;
             return *this;
         }
 
         // Says which version of the outside tools it keeps the output of, for a change of them to import again
         ImporterBuilder& Tools(std::string_view (*version)())
         {
-            m_importer->Tools = version;
+            m_importer.Tools = version;
             return *this;
         }
 
         // Makes new source files, which start as the text
         ImporterBuilder& Creatable(std::string_view source)
         {
-            m_importer->NewFile = std::string(source);
+            m_importer.NewFile = std::string(source);
             return *this;
         }
     private:
-        const std::shared_ptr<ImporterInfo> m_importer = std::make_shared<ImporterInfo>();
+        ImporterInfo& m_importer;
     };
 
     template <typename T> requires requires(AssetBuilder<T>& asset) { Describe(asset); }

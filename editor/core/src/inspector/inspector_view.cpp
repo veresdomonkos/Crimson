@@ -152,7 +152,7 @@ namespace crimson::editor
             return {};
 
         const AnyValue defaults = AnyValue::New(type);
-        const ImporterInfo* importer = type.Importer.get();
+        const ImporterInfo* importer = ImporterOf(type);
 
         // By a plugin's sections, or below for an importer, which has no sections
         const auto drawnElsewhere = [&](const FieldInfo& field)
@@ -224,7 +224,7 @@ namespace crimson::editor
             {
                 DrawValuesMenu(type);
 
-                if (type.Component->Addable)
+                if (ComponentOf(type)->Addable)
                 {
                     ui::Separator();
 
@@ -309,7 +309,7 @@ namespace crimson::editor
         const bool instanceRoot = m_entity.Has<SceneInstanceComponent>();
 
         const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.InlineInFile);
-        const bool canPasteNew = held && held->Component->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
+        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
 
         const auto paste = [&editor, entity = m_entity, text]
         {

@@ -1,5 +1,7 @@
 #pragma once
 #include <atomic>
+#include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -9,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "crimson/core/enum_names.hpp"
@@ -19,9 +22,6 @@
 namespace crimson
 {
     class AssetDatabase;
-    struct AssetTypeInfo;
-    struct ComponentInfo;
-    struct ImporterInfo;
 
     // What a value is. Everything that is done with one (read, written, compared, searched, drawn) is a switch over these.
     enum class ValueKind : uint8_t
@@ -112,6 +112,13 @@ namespace crimson
         FindValue m_find;
     };
 
+    // What a type is in the engine, if it is more than a value. The library that has such types derives what only they have
+    // from it, and gives it back from a TypeInfo, so nothing here knows which there are.
+    struct TypeRole
+    {
+        virtual ~TypeRole() = default;
+    };
+
     // Everything about one type, written once: it is read, saved, compared and drawn from this. There is one for each
     // described C++ type (TypeOf), for the whole program and never freed, and a registry only lists which of them its project
     // knows.
@@ -145,14 +152,23 @@ namespace crimson
 
         std::optional<NodeFlag> Flag;
 
-        // What it is in the engine, which the builder of each fills in. Null for what it isn't.
-        std::shared_ptr<const ComponentInfo> Component; // scene/component_builder.hpp
-        std::shared_ptr<const AssetTypeInfo> Asset;     // assets/asset_builder.hpp
-        std::shared_ptr<const ImporterInfo> Importer;
+        std::unique_ptr<const TypeRole> Role; // null for a value
 
 #ifdef CRIMSON_EDITOR
         TypeHints Hints;
 #endif
+
+        // Gives the type its role, for whoever describes the type to fill in
+        template <std::derived_from<TypeRole> R>
+        R& MakeRole()
+        {
+            assert(!Role && "A type has one role");
+
+            auto made = std::make_unique<R>();
+            R& role = *made;
+            Role = std::move(made);
+            return role;
+        }
 
         // The field with that key, or null
         [[nodiscard]] const FieldInfo* FindField(std::string_view key) const;

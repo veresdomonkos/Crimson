@@ -66,7 +66,7 @@ namespace crimson::meta
                 const std::string id = entry.at("type").get<std::string>();
                 const TypeInfo* outputType = types.Find(id);
 
-                if (!outputType || !outputType->Asset)
+                if (!outputType || !AssetOf(*outputType))
                 {
                     LOG_WARN("[Assets] Skipped the output '{}' in {}, as '{}' isn't a type of asset", name, metaPath.string(), id);
                     return;

@@ -400,7 +400,7 @@ namespace crimson::editor
         std::vector<std::string_view> menus;
         for (const TypeInfo& type : Components(types))
         {
-            for (const ComponentPreset& preset : type.Component->Presets)
+            for (const ComponentPreset& preset : ComponentOf(type)->Presets)
             {
                 if (std::ranges::find(menus, preset.Menu) == menus.end())
                     menus.push_back(preset.Menu);
@@ -411,7 +411,7 @@ namespace crimson::editor
         {
             for (const TypeInfo& type : Components(types))
             {
-                for (const ComponentPreset& preset : type.Component->Presets)
+                for (const ComponentPreset& preset : ComponentOf(type)->Presets)
                 {
                     if (preset.Menu == menu)
                         options.push_back(CreateOption{ .Menu = std::string(menu), .Name = preset.Name, .Type = &type, .Preset = &preset });

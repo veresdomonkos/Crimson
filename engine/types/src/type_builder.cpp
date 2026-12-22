@@ -9,7 +9,7 @@ namespace crimson
         // What Serializable is for a C++ field
         const TypeInfo& held = ElementOf(type);
 
-        if (held.Component || held.Asset || held.Importer)
+        if (held.Role)
         {
             LOG_ERROR("[Types] The field '{}' of {} can't be a {}, which isn't a value", key, m_type.Name, held.Name);
             return *this;

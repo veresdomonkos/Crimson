@@ -60,7 +60,7 @@ namespace crimson::editor
 
     void FinishAssign(const TypePlugins& plugins, const FieldInfo& field, MutAnyPtr component, AssetManager& assets)
     {
-        const ComponentInfo* info = field.Owner->Component.get();
+        const ComponentInfo* info = ComponentOf(*field.Owner);
         if (!info || component.Type() != field.Owner)
             return;
 
@@ -82,7 +82,7 @@ namespace crimson::editor
         const AssetInfo* info = assets.Database().GetInfo(asset);
 
         // Told before anything is changed, as a refused drop on an empty list would leave an element behind
-        if (!type.Component || !entity.Has(type) || !info || !Takes(field, *info->Type))
+        if (!ComponentOf(type) || !entity.Has(type) || !info || !Takes(field, *info->Type))
             return false;
 
         assets.Load(asset);

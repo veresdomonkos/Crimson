@@ -114,6 +114,46 @@ TEST_CASE("Types are listed in the order they were registered, by what they are"
     CHECK(types.Types().front().Id == "Texture");
 }
 
+TEST_CASE("A type has the one role it was described with, and a value has none", "[types]")
+{
+    const TypeInfo& rating = TypeOf<Rating>();
+    CHECK(ComponentOf(rating));
+    CHECK_FALSE(AssetOf(rating));
+    CHECK_FALSE(ImporterOf(rating));
+
+    const TypeInfo& note = TypeOf<Note>();
+    REQUIRE(AssetOf(note));
+    CHECK(AssetOf(note)->Extension == ".note");
+    CHECK_FALSE(ComponentOf(note));
+    CHECK_FALSE(ImporterOf(note));
+
+    const TypeInfo& importer = TypeOf<ObjImporter>();
+    REQUIRE(ImporterOf(importer));
+    CHECK(ImporterOf(importer)->Main == &TypeOf<Mesh>());
+    CHECK_FALSE(ComponentOf(importer));
+    CHECK_FALSE(AssetOf(importer));
+
+    // An asset's id is a value, though what it refers to is an asset
+    CHECK_FALSE(TypeOf<MeshID>().Role);
+    CHECK_FALSE(ComponentOf(TypeOf<float>()));
+    CHECK_FALSE(AssetOf(TypeOf<MeshID>()));
+}
+
+TEST_CASE("A script component that is made again as a struct has no role left", "[types]")
+{
+    TypeRegistry types;
+
+    const TypeInfo* script = crimson::tests::RegisterScriptComponent(types, "script", "Script", {});
+    REQUIRE(script);
+    CHECK(ComponentOf(*script));
+
+    REQUIRE(types.Retire(*script));
+    REQUIRE(crimson::tests::RegisterScriptStruct(types, "script", "Script", {}) == script);
+
+    CHECK_FALSE(script->Role);
+    CHECK(std::ranges::distance(Components(types)) == 0);
+}
+
 TEST_CASE("A type is one TypeInfo for every registry, found by its id", "[types]")
 {
     TypeRegistry types;

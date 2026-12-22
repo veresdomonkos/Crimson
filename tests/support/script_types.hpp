@@ -146,24 +146,23 @@ namespace crimson::tests
         {
             const entt::id_type pool = entt::hashed_string::value(type.Id.c_str());
 
-            const auto component = std::make_shared<ComponentInfo>();
-            type.Component = component;
+            ComponentInfo& component = type.MakeRole<ComponentInfo>();
 
-            component->Add = [pool, &type](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).emplace(entity, AnyValue::New(type)); };
-            component->Remove = [pool](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).remove(entity); };
+            component.Add = [pool, &type](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).emplace(entity, AnyValue::New(type)); };
+            component.Remove = [pool](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).remove(entity); };
 
-            component->Find = [pool](const entt::registry& registry, entt::entity entity)
+            component.Find = [pool](const entt::registry& registry, entt::entity entity)
             {
                 const auto* values = registry.storage<AnyValue>(pool);
                 return values && values->contains(entity) ? values->get(entity).View() : ConstAnyPtr();
             };
 
-            component->Patch = [pool](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
+            component.Patch = [pool](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
             {
                 registry.storage<AnyValue>(pool).patch(entity, [&](AnyValue& value) { value.Patch(change); });
             };
 
-            component->Copy = [pool](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
+            component.Copy = [pool](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
             {
                 const auto* values = from.storage<AnyValue>(pool);
                 if (!values || !values->contains(source))

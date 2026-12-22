@@ -159,7 +159,7 @@ namespace crimson
                 return nullptr;
 
             const TypeInfo* type = types.Find(id->get<std::string>());
-            if (!type || !type->Component)
+            if (!type || !ComponentOf(*type))
                 return nullptr;
 
             values = std::move(*found);
@@ -294,8 +294,9 @@ namespace crimson
 
                 read = true;
 
-                if (type->Component->Constrain)
-                    type->Component->Constrain(component);
+                const ComponentInfo& info = *ComponentOf(*type);
+                if (info.Constrain)
+                    info.Constrain(component);
 
                 // An entity that this scene doesn't have means nothing in it
                 RetargetEntities(component, [&scene](EntityID id) { return scene.FindEntity(id) ? id : EntityID{}; });

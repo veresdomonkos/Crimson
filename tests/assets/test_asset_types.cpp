@@ -453,7 +453,7 @@ TEST_CASE("An importer's sub-asset kind knows its settings field", "[asset types
     types.Register<Memo>();
     types.Register<SplitImporter>();
 
-    const ImporterInfo& importer = *TypeOf<SplitImporter>().Importer;
+    const ImporterInfo& importer = *ImporterOf(TypeOf<SplitImporter>());
 
     const SubAssetKind* kind = importer.SubAssetOf(TypeOf<Note>());
     REQUIRE(kind);

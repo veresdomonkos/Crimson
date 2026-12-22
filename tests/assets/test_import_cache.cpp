@@ -481,7 +481,7 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     RegisterNativeTypes(types);
     const AssetDatabase database(types, temp.Path());
 
-    ImporterInfo importer = *TypeOf<ObjImporter>().Importer;
+    ImporterInfo importer = *ImporterOf(TypeOf<ObjImporter>());
     importer.Tools = +[]() -> std::string_view { return "1"; };
 
     ObjImporter settings;

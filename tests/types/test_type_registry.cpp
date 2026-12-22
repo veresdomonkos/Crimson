@@ -154,11 +154,11 @@ namespace
         }
 
         // The same three for an entity of Bare, through the type's functions
-        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, entt::entity entity) const { return type.Component->Find(Bare, entity); }
+        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, entt::entity entity) const { return ComponentOf(type)->Find(Bare, entity); }
 
         void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, entt::entity entity)
         {
-            type.Component->Patch(Bare, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
+            ComponentOf(type)->Patch(Bare, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
         }
 
         [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, entt::entity entity) const
@@ -184,8 +184,8 @@ TEST_CASE_METHOD(Fixture, "The engine's components are registered in the order t
     CHECK(ids[5] == "meshRenderer");
 
     CHECK(Type("transform").InlineInFile);
-    CHECK_FALSE(Type("transform").Component->Addable);
-    CHECK(Type("light").Component->Addable);
+    CHECK_FALSE(ComponentOf(Type("transform"))->Addable);
+    CHECK(ComponentOf(Type("light"))->Addable);
     CHECK_FALSE(Registry.Find("nothing"));
 }
 
@@ -195,17 +195,17 @@ TEST_CASE_METHOD(Fixture, "The name and the inactive tag are inline components t
     const TypeInfo& inactive = Type("entityInactive");
 
     CHECK(name.InlineInFile);
-    CHECK_FALSE(name.Component->Addable);
-    CHECK(name.Component->Header == HeaderSlot::Title);
+    CHECK_FALSE(ComponentOf(name)->Addable);
+    CHECK(ComponentOf(name)->Header == HeaderSlot::Title);
 
     REQUIRE(inactive.Flag);
     CHECK(inactive.InlineInFile);
     CHECK(inactive.Flag->Key == "active");
     CHECK_FALSE(inactive.Flag->WhenPresent);
-    CHECK_FALSE(inactive.Component->Addable);
-    CHECK(inactive.Component->Header == HeaderSlot::Toggle);
+    CHECK_FALSE(ComponentOf(inactive)->Addable);
+    CHECK(ComponentOf(inactive)->Header == HeaderSlot::Toggle);
 
-    CHECK(Type("transform").Component->Header == HeaderSlot::None);
+    CHECK(ComponentOf(Type("transform"))->Header == HeaderSlot::None);
 
     // Their keys are the node's, whatever the ids of their types are
     CHECK(Registry.IsNodeKey("name"));
@@ -216,7 +216,7 @@ TEST_CASE_METHOD(Fixture, "The name and the inactive tag are inline components t
 TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its type finds and copies", "[components]")
 {
     const TypeInfo& inactive = Type("entityInactive");
-    const ComponentInfo& info = *inactive.Component;
+    const ComponentInfo& info = *ComponentOf(inactive);
     const entt::entity first = Bare.create();
     const entt::entity second = Bare.create();
 
@@ -332,7 +332,7 @@ TEST_CASE_METHOD(Fixture, "Asset fields keep their asset's type", "[components]"
 TEST_CASE_METHOD(Fixture, "A component is added, found and removed through its type", "[components]")
 {
     const TypeInfo& light = Type("light");
-    const ComponentInfo& info = *light.Component;
+    const ComponentInfo& info = *ComponentOf(light);
 
     const entt::entity entity = Bare.create();
 
@@ -352,7 +352,7 @@ TEST_CASE_METHOD(Fixture, "A component is added, found and removed through its t
 TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through its type and through the entity", "[components]")
 {
     const TypeInfo& light = Type("light");
-    const ComponentInfo& info = *light.Component;
+    const ComponentInfo& info = *ComponentOf(light);
 
     SECTION("Its type announces it to the registry")
     {
@@ -395,7 +395,7 @@ TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ 
     CHECK(Registry.Find("health") == health);
     REQUIRE(health->Fields.size() == 5);
 
-    const ComponentInfo& info = *health->Component;
+    const ComponentInfo& info = *ComponentOf(*health);
 
     SECTION("A field's hints see the component's values")
     {

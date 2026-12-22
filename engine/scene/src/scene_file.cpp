@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <stdexcept>
+#include <vector>
 
 #include "crimson/assets/value_json.hpp"
 #include "crimson/scene/component_builder.hpp"
@@ -19,18 +21,27 @@ namespace crimson
         const TypeInfo* FindComponentType(const TypeRegistry& types, std::string_view id)
         {
             const TypeInfo* type = types.Find(id);
-            return type && type->Component && !type->InlineInFile ? type : nullptr;
+            return type && ComponentOf(*type) && !type->InlineInFile ? type : nullptr;
+        }
+
+        // What Components lists, looked up once for a walk over many entities
+        std::vector<std::reference_wrapper<const TypeInfo>> ListComponents(const TypeRegistry& types)
+        {
+            auto components = Components(types);
+            return { components.begin(), components.end() };
         }
 
         // The fields of the component, from the object that has them: its own, or the node's for an inline type
         void ReadComponent(const TypeInfo& type, const Json& json, Entity entity, const ReadPlace& at)
         {
+            const ComponentInfo& info = *ComponentOf(type);
+
             entity.Patch(type, [&](MutAnyPtr component)
             {
                 ReadValue(json, component, at);
 
-                if (type.Component->Constrain)
-                    type.Component->Constrain(component);
+                if (info.Constrain)
+                    info.Constrain(component);
             });
         }
 
@@ -271,9 +282,11 @@ namespace crimson
 
         void VisitValues(const SceneEntities& entities, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit)
         {
+            const auto components = ListComponents(types);
+
             for (const entt::entity handle : entities.View<IdComponent>(entt::exclude<InstancedComponent>))
             {
-                for (const TypeInfo& type : Components(types))
+                for (const TypeInfo& type : components)
                 {
                     if (const ConstAnyPtr component = entities.Find(handle, type))
                         visit(component);
@@ -312,9 +325,11 @@ namespace crimson
             const auto view = entities.View<IdComponent>(entt::exclude<InstancedComponent>);
             const std::vector<entt::entity> handles(view.begin(), view.end());
 
+            const auto components = ListComponents(types);
+
             for (const entt::entity handle : handles)
             {
-                for (const TypeInfo& type : Components(types))
+                for (const TypeInfo& type : components)
                 {
                     bool refers = false;
 

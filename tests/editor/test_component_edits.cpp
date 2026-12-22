@@ -192,7 +192,7 @@ TEST_CASE_METHOD(Fixture, "Presets set up a component", "[component edits]")
 {
     const auto preset = [](const TypeInfo& type, std::string_view name) -> const ComponentPreset&
     {
-        const std::vector<ComponentPreset>& presets = type.Component->Presets;
+        const std::vector<ComponentPreset>& presets = ComponentOf(type)->Presets;
         const auto found = std::ranges::find(presets, name, &ComponentPreset::Name);
         REQUIRE(found != presets.end());
         return *found;

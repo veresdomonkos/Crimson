@@ -111,10 +111,11 @@ namespace crimson
 
         for (const TypeInfo& type : Components(types))
         {
-            if (a.Has(type) != b.Has(type))
-                return false;
+            const ConstAnyPtr inA = a.Find(type);
+            const ConstAnyPtr inB = b.Find(type);
 
-            if (a.Has(type) && !Equal(a.Find(type), b.Find(type)))
+            // Neither having it is the same too, though two empty pointers aren't equal
+            if ((inA || inB) && !Equal(inA, inB))
                 return false;
         }
 

@@ -455,8 +455,8 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     // What the Create menu makes, with the mesh renderer's slots named after the mesh's
     const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
 
-    const auto cube = std::ranges::find(renderer->Component->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != renderer->Component->Presets.end());
+    const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
 
     const Entity cubeEntity = scene.CreateEntity("Cube");
     ApplyPreset(*renderer, *cube, cubeEntity, Assets().Database());
@@ -551,8 +551,8 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
 {
     const TypeInfo* renderer = &TypeOf<MeshRendererComponent>();
 
-    const auto cube = std::ranges::find(renderer->Component->Presets, "Cube", &ComponentPreset::Name);
-    REQUIRE(cube != renderer->Component->Presets.end());
+    const auto cube = std::ranges::find(ComponentOf(*renderer)->Presets, "Cube", &ComponentPreset::Name);
+    REQUIRE(cube != ComponentOf(*renderer)->Presets.end());
 
     Entity created;
     Context().Deferred.emplace_back([&]

@@ -2,7 +2,6 @@
 #include <cassert>
 #include <concepts>
 #include <functional>
-#include <memory>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -41,7 +40,7 @@ namespace crimson
     // What only a component has: how a registry gets, adds and removes one, and how two are copied. These are the raw
     // primitives on registries. Scene code writes through SceneEntities and Entity, which call them and are what can tell
     // an observer, and the editor can't reach a registry to skip that.
-    struct ComponentInfo
+    struct ComponentInfo final : TypeRole
     {
         std::function<void(entt::registry& registry, entt::entity entity)> Add; // with its fields' defaults
         std::function<void(entt::registry& registry, entt::entity entity)> Remove;
@@ -73,10 +72,13 @@ namespace crimson
 #endif
     };
 
+    // What the type has as a component, or null if it isn't one
+    [[nodiscard]] inline const ComponentInfo* ComponentOf(const TypeInfo& type) { return dynamic_cast<const ComponentInfo*>(type.Role.get()); }
+
     // The registered types of components, in the order they were registered, which is the order an entity's are saved and shown in
     [[nodiscard]] inline auto Components(const TypeRegistry& types)
     {
-        return types.Types() | std::views::filter([](const TypeInfo& type) { return type.Component != nullptr; });
+        return types.Types() | std::views::filter([](const TypeInfo& type) { return ComponentOf(type) != nullptr; });
     }
 
     // Describes a component, which an entity has.
@@ -89,14 +91,12 @@ namespace crimson
     class ComponentBuilder : public FieldsBuilder<T, ComponentBuilder<T>>
     {
     public:
-        explicit ComponentBuilder(TypeInfo& type) : FieldsBuilder<T, ComponentBuilder<T>>(type)
+        explicit ComponentBuilder(TypeInfo& type) : FieldsBuilder<T, ComponentBuilder<T>>(type), m_component(type.MakeRole<ComponentInfo>())
         {
-            type.Component = m_component;
+            m_component.Add = [](entt::registry& registry, entt::entity entity) { registry.emplace<T>(entity); };
+            m_component.Remove = [](entt::registry& registry, entt::entity entity) { registry.remove<T>(entity); };
 
-            m_component->Add = [](entt::registry& registry, entt::entity entity) { registry.emplace<T>(entity); };
-            m_component->Remove = [](entt::registry& registry, entt::entity entity) { registry.remove<T>(entity); };
-
-            m_component->Find = [](const entt::registry& registry, entt::entity entity) -> ConstAnyPtr
+            m_component.Find = [](const entt::registry& registry, entt::entity entity) -> ConstAnyPtr
             {
                 if constexpr (std::is_empty_v<T>)
                 {
@@ -110,7 +110,7 @@ namespace crimson
                 }
             };
 
-            m_component->Patch = [](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
+            m_component.Patch = [](entt::registry& registry, entt::entity entity, const std::function<void(MutAnyPtr)>& change)
             {
                 if constexpr (std::is_empty_v<T>)
                 {
@@ -125,7 +125,7 @@ namespace crimson
                 }
             };
 
-            m_component->Copy = [](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
+            m_component.Copy = [](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
             {
                 if constexpr (std::is_empty_v<T>)
                 {
@@ -173,27 +173,27 @@ namespace crimson
         // gives the entities it makes
         ComponentBuilder& NotAddable()
         {
-            return this->ForEditor(*m_component, [](auto& component) { component.Addable = false; });
+            return this->ForEditor(m_component, [](auto& component) { component.Addable = false; });
         }
 
         // Where the Inspector draws it in its header row. This only changes where the editor draws it, like Icon.
         ComponentBuilder& InHeader(HeaderSlot slot)
         {
             assert((slot != HeaderSlot::Toggle || std::is_empty_v<T>) && "A toggle is a tag, which is there or not");
-            return this->ForEditor(*m_component, [&](auto& component) { component.Header = slot; });
+            return this->ForEditor(m_component, [&](auto& component) { component.Header = slot; });
         }
 
         // Runs after its fields are set, to keep them consistent, like a spot light's inner cone inside its outer one
         ComponentBuilder& Constrain(std::function<void(T&)> constrain)
         {
-            m_component->Constrain = [constrain = std::move(constrain)](MutAnyPtr component) { constrain(component.template As<T>()); };
+            m_component.Constrain = [constrain = std::move(constrain)](MutAnyPtr component) { constrain(component.template As<T>()); };
             return *this;
         }
 
         // A way to set it up that the editor offers when creating an entity, in the submenu of the same menu name
         ComponentBuilder& Preset(std::string menu, std::string name, std::function<void(T&, const AssetDatabase&)> apply)
         {
-            return this->ForEditor(*m_component, [&](auto& component)
+            return this->ForEditor(m_component, [&](auto& component)
             {
                 component.Presets.push_back({
                     .Menu = std::move(menu),
@@ -202,7 +202,7 @@ namespace crimson
             });
         }
     private:
-        const std::shared_ptr<ComponentInfo> m_component = std::make_shared<ComponentInfo>();
+        ComponentInfo& m_component;
     };
 
     // A component, which is what the public API of a scene writes. What the scene keeps for itself isn't one: the id, which is

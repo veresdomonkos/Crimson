@@ -59,7 +59,7 @@ namespace crimson::editor
 
         for (const TypeInfo& type : Components(types))
         {
-            if (type.Component->Header != slot)
+            if (ComponentOf(type)->Header != slot)
                 continue;
 
             assert(!found && "Two components are in the same slot of the header");
@@ -130,7 +130,7 @@ namespace crimson::editor
             // What the header draws has no section
             for (const TypeInfo& type : Components(types))
             {
-                if (type.Component->Header == HeaderSlot::None)
+                if (ComponentOf(type)->Header == HeaderSlot::None)
                     m_componentViews.push_back(std::make_unique<InspectorView>(m_context, type, entity));
             }
 
@@ -197,7 +197,7 @@ namespace crimson::editor
         {
             for (const TypeInfo& type : Components(m_context.Session.GetTypes()))
             {
-                if (!type.Component->Addable)
+                if (!ComponentOf(type)->Addable)
                     continue;
 
                 // Between frames, as adding a component can move the others, which this frame's panels still point to
