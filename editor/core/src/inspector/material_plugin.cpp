@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -145,8 +146,8 @@ namespace crimson::editor
                     if (isFloat)
                     {
                         edited = property.Range
-                            ? ui::props::Slider(name.c_str(), values[0], property.Range->first, property.Range->second, &defaults[0])
-                            : ui::props::Float(name.c_str(), values[0], 0.01f, 0.0f, 0.0f, &defaults[0]);
+                            ? ui::props::Slider(name.c_str(), values[0], *property.Range, &defaults[0])
+                            : ui::props::Float(name.c_str(), values[0], 0.01f, {}, &defaults[0]);
                     }
                     else if (isColor && count >= 3)
                     {
@@ -155,8 +156,7 @@ namespace crimson::editor
                     else
                     {
                         // A range clamps every component to it
-                        const auto [min, max] = property.Range.value_or(std::pair{ 0.0f, 0.0f });
-                        edited = ui::props::Floats(name.c_str(), values.data(), channels, 0.01f, min, max, defaults.data());
+                        edited = ui::props::Floats(name.c_str(), std::span(values).first(count), 0.01f, property.Range, defaults.data());
                     }
 
                     if (!edited)

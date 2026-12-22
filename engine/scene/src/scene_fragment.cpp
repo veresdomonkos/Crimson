@@ -112,7 +112,7 @@ namespace crimson
                 const ConstEntity parent = slot.After ? ParentOf(scene, slot.After) : slot.Parent;
                 const size_t position = slot.After ? scene.GetSiblingIndex(slot.After) + 1 : slot.Index;
 
-                const Entity copy = CopyEntity(staging, roots[index], scene.Entities(), parent, types, true);
+                const Entity copy = CopyEntity(staging.GetEntity(roots[index]), scene.Entities(), parent, types, true);
                 scene.SetSiblingIndex(copy, position);
                 created.push_back(copy);
             }

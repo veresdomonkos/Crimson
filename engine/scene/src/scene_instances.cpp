@@ -37,27 +37,27 @@ namespace crimson
                 Chain.push_back(source);
 
                 for (const entt::entity root : asset->Entities.GetRoots())
-                    CopyInstanced(asset->Entities, root, instance);
+                    CopyInstanced(asset->Entities.GetEntity(root), instance);
 
                 Chain.pop_back();
             }
 
             // What is under an instance in the source is its own copy, so only what the source has itself is copied
-            void CopyInstanced(const SceneEntities& source, entt::entity from, ConstEntity parent)
+            void CopyInstanced(ConstEntity source, ConstEntity parent)
             {
-                if (source.Has<InstancedComponent>(from))
+                if (source.Has<InstancedComponent>())
                     return;
 
-                const Entity copy = CopyEntity(source, from, Target.Entities(), parent, Assets.Types(), false);
+                const Entity copy = CopyEntity(source, Target.Entities(), parent, Assets.Types(), false);
                 SceneInternal::Registry(Target.Entities()).emplace<InstancedComponent>(copy.GetRaw());
 
                 if (const auto* nested = copy.TryGet<SceneInstanceComponent>())
                     Expand(copy, nested->Scene);
 
-                const std::vector<entt::entity> children = source.Get<RelationshipComponent>(from).Children;
+                const std::vector<entt::entity> children = source.Get<RelationshipComponent>().Children;
 
                 for (const entt::entity child : children)
-                    CopyInstanced(source, child, copy);
+                    CopyInstanced(source.GetEntities()->GetEntity(child), copy);
             }
         };
 

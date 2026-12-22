@@ -68,7 +68,7 @@ namespace crimson
         m_settings = { .Environment = asset.Environment, .MainCamera = asset.MainCamera };
 
         for (const entt::entity root : asset.Entities.GetRoots())
-            CopyEntity(asset.Entities, root, m_entities, Entity{}, assets.Types(), true);
+            CopyEntity(asset.Entities.GetEntity(root), m_entities, {}, assets.Types(), true);
 
         ExpandSceneInstances(*this, assets, owner);
     }
@@ -81,7 +81,7 @@ namespace crimson
 
         // What an instance brought is its scene's to say, so a copy leaves it out
         for (const entt::entity root : m_entities.GetRoots())
-            CopyEntity(m_entities, root, asset.Entities, Entity{}, types, true);
+            CopyEntity(m_entities.GetEntity(root), asset.Entities, {}, types, true);
     }
 
     void Scene::ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const

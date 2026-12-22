@@ -118,7 +118,7 @@ TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pool
     const auto pools = [&] { return std::ranges::distance(SceneInternal::Registry(source.Entities()).storage()); };
     const auto before = pools();
 
-    const Entity copy = CopyEntity(source.Entities(), Lamp.GetRaw(), Target.Entities(), {}, Components, true);
+    const Entity copy = CopyEntity(source.GetEntity(Lamp.GetRaw()), Target.Entities(), {}, Components, true);
 
     CHECK(copy.Get<LightComponent>() == Lamp.Get<LightComponent>());
     CHECK(pools() == before);

@@ -3,6 +3,7 @@
 #include <array>
 #include <format>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -91,28 +92,19 @@ namespace crimson::editor
         return true;
     }
 
-    // The least and the most a number can be, which are the same without a range
-    static std::pair<float, float> RangeOf(const FieldHints& hints)
-    {
-        return hints.Range.value_or(std::pair{ 0.0f, 0.0f });
-    }
-
     static bool DrawInt(int32_t& value, const DrawRow& row)
     {
-        const auto [min, max] = RangeOf(row.Hints);
-        return ui::props::Int(row.Label.c_str(), value, row.Hints.Speed, static_cast<int>(min), static_cast<int>(max), &row.Reset.As<int32_t>());
+        return ui::props::Int(row.Label.c_str(), value, row.Hints.Speed, row.Hints.Range, &row.Reset.As<int32_t>());
     }
 
     static bool DrawFloat(float& value, const DrawRow& row)
     {
-        const auto [min, max] = RangeOf(row.Hints);
-        return ui::props::Float(row.Label.c_str(), value, row.Hints.Speed, min, max, &row.Reset.As<float>());
+        return ui::props::Float(row.Label.c_str(), value, row.Hints.Speed, row.Hints.Range, &row.Reset.As<float>());
     }
 
     static bool DrawVec4(glm::vec4& value, const DrawRow& row)
     {
-        const auto [min, max] = RangeOf(row.Hints);
-        return ui::props::Floats(row.Label.c_str(), &value.x, 4, row.Hints.Speed, min, max, &row.Reset.As<glm::vec4>().x);
+        return ui::props::Floats(row.Label.c_str(), std::span(&value.x, 4), row.Hints.Speed, row.Hints.Range, &row.Reset.As<glm::vec4>().x);
     }
 
     static bool DrawVec3(glm::vec3& value, const DrawRow& row)

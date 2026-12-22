@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cfloat>
 #include <cmath>
 #include <string>
@@ -273,8 +274,11 @@ namespace crimson::editor::ui::props
         ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetStyle().CellPadding.y * 2.0f);
     }
 
-    bool Float(const char* label, float& value, float speed, float min, float max, const float* reset)
+    bool Float(const char* label, float& value, float speed, std::optional<NumberRange> range, const float* reset)
     {
+        // The same number twice is ImGui's for no range
+        const auto [min, max] = range.value_or(NumberRange{});
+
         BeginRow(label);
         bool changed = ImGui::DragFloat("##Value", &value, speed, min, max);
         ResetTarget();
@@ -283,10 +287,12 @@ namespace crimson::editor::ui::props
         return changed;
     }
 
-    bool Int(const char* label, int& value, float speed, int min, int max, const int* reset)
+    bool Int(const char* label, int& value, float speed, std::optional<NumberRange> range, const int* reset)
     {
+        const auto [min, max] = range.value_or(NumberRange{});
+
         BeginRow(label);
-        bool changed = ImGui::DragInt("##Value", &value, speed, min, max);
+        bool changed = ImGui::DragInt("##Value", &value, speed, static_cast<int>(min), static_cast<int>(max));
         ResetTarget();
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);
@@ -392,21 +398,23 @@ namespace crimson::editor::ui::props
         return changed;
     }
 
-    bool Slider(const char* label, float& value, float min, float max, const float* reset, SliderScale scale)
+    bool Slider(const char* label, float& value, NumberRange range, const float* reset)
     {
         BeginRow(label);
-        bool changed = SliderField(value, min, max, "%.3f", scale);
+        bool changed = SliderField(value, range.first, range.second);
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);
         return changed;
     }
 
-    bool Floats(const char* label, float* values, int count, float speed, float min, float max, const float* reset)
+    bool Floats(const char* label, std::span<float> values, float speed, std::optional<NumberRange> range, const float* reset)
     {
         static constexpr std::array kAxes = { "X", "Y", "Z", "W" };
         static constexpr std::array kColors = { theme::AxisX, theme::AxisY, theme::AxisZ, theme::AxisW };
 
-        count = std::clamp(count, 1, 4);
+        assert(!values.empty() && values.size() <= kAxes.size());
+        const int count = static_cast<int>(values.size());
+        const auto [min, max] = range.value_or(NumberRange{});
 
         BeginRow(label);
 
@@ -434,7 +442,7 @@ namespace crimson::editor::ui::props
             ImGui::SameLine(0.0f, 0.0f);
 
             ImGui::SetNextItemWidth(std::max(1.0f, fieldWidth - stripeWidth));
-            changed |= ImGui::DragFloat("##Value", &values[i], speed, min, max, "%.3f", min < max ? ImGuiSliderFlags_AlwaysClamp : 0);
+            changed |= ImGui::DragFloat("##Value", &values[i], speed, min, max, "%.3f", range ? ImGuiSliderFlags_AlwaysClamp : 0);
             ResetTarget();
             ImGui::SetItemTooltip("%s", kAxes[i]);
 
@@ -455,7 +463,7 @@ namespace crimson::editor::ui::props
 
     bool Vec3(const char* label, glm::vec3& value, float speed, const glm::vec3* reset)
     {
-        return Floats(label, &value.x, 3, speed, 0.0f, 0.0f, reset ? &reset->x : nullptr);
+        return Floats(label, std::span(&value.x, 3), speed, {}, reset ? &reset->x : nullptr);
     }
 
     bool Color(const char* label, float* linearColor, int channels, const float* reset)

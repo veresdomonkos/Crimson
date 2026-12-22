@@ -15,9 +15,6 @@ namespace crimson
     // instance keeps its scene but not what came from it, and neither does what is under it that came from an instance.
     Entity CopyEntity(ConstEntity from, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren);
 
-    // The same from entities that are only read, like a scene an instance is copied from, which this leaves as it was
-    Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren);
-
     // Gives every entity that is not from an instance an id of its own, and returns the new id of each old one. This is the
     // only place ids are renamed, for a copy of entities and for a scene that is made from another.
     [[nodiscard]] std::unordered_map<EntityID, EntityID> RenewEntityIds(SceneEntities& entities);

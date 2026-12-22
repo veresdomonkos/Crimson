@@ -1,7 +1,9 @@
 #pragma once
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
+#include <utility>
 
 #include <glm/vec3.hpp>
 
@@ -41,12 +43,16 @@ namespace crimson::editor::ui::props
     // the field's, and a typed value is clamped to [min, max]. Returns true when either changed the value.
     bool SliderField(float& value, float min, float max, const char* format = "%.3f", SliderScale scale = SliderScale::Linear);
 
-    // Each returns true when the value changed, by editing or by a reset
-    bool Float(const char* label, float& value, float speed, float min = 0.0f, float max = 0.0f, const float* reset = nullptr);
-    bool Int(const char* label, int& value, float speed, int min = 0, int max = 0, const int* reset = nullptr);
+    // The least and the most a number can be
+    using NumberRange = std::pair<float, float>;
+
+    // Each returns true when the value changed, by editing or by a reset. The speed is how much a number moves by for each
+    // pixel it is dragged.
+    bool Float(const char* label, float& value, float speed, std::optional<NumberRange> range = {}, const float* reset = nullptr);
+    bool Int(const char* label, int& value, float speed, std::optional<NumberRange> range = {}, const int* reset = nullptr);
     bool String(const char* label, std::string& value, const std::string* reset = nullptr); // of any length
-    bool Slider(const char* label, float& value, float min, float max, const float* reset = nullptr, SliderScale scale = SliderScale::Linear);
-    bool Floats(const char* label, float* values, int count, float speed, float min = 0.0f, float max = 0.0f, const float* reset = nullptr);
+    bool Slider(const char* label, float& value, NumberRange range, const float* reset = nullptr);
+    bool Floats(const char* label, std::span<float> values, float speed, std::optional<NumberRange> range = {}, const float* reset = nullptr); // up to 4
     bool Vec3(const char* label, glm::vec3& value, float speed, const glm::vec3* reset = nullptr);
     bool Color(const char* label, float* linearColor, int channels, const float* reset = nullptr);
     bool Checkbox(const char* label, bool& value, const bool* reset = nullptr);
