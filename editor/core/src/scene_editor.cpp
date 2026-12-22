@@ -1,5 +1,6 @@
 #include "crimson/editor/scene_editor.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <memory>
 
@@ -289,7 +290,11 @@ namespace crimson::editor
 
     std::vector<ConstEntity> SceneEditor::RecordCreated(std::span<const Entity> created, const std::string& step)
     {
-        for (const Entity entity : created)
+        // Redo puts them back one by one, each at an index that counts the ones before it
+        std::vector<Entity> inPlace(created.begin(), created.end());
+        std::ranges::stable_sort(inPlace, {}, [this](Entity entity) { return m_scene.GetSiblingIndex(entity); });
+
+        for (const Entity entity : inPlace)
             m_history.Record(std::make_unique<ExistenceChange>(m_scene, m_document, m_assets, m_selection, entity, ExistenceChange::Kind::Created), step);
 
         return { created.begin(), created.end() };

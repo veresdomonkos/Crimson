@@ -286,6 +286,30 @@ TEST_CASE_METHOD(Fixture, "A created entity goes on undo and comes back on redo"
     CHECK(World.FindEntity(id).Has<LightComponent>());
 }
 
+TEST_CASE_METHOD(Fixture, "Entities duplicated together come back in their places, whatever order they were given in", "[scene editor]")
+{
+    const Entity floor = World.CreateEntity("Floor");
+    const Entity pyramid = World.CreateEntity("Pyramid");
+    World.CreateEntity("Sun");
+    World.CreateEntity("Sky");
+
+    const std::vector<ConstEntity> copies = Editor.Duplicate(std::vector<ConstEntity>{ pyramid, floor });
+    REQUIRE(History.Commit());
+
+    // In the order they were given
+    REQUIRE(copies.size() == 2);
+    CHECK(copies[0].Get<NameComponent>().Name == "Pyramid");
+    CHECK(copies[1].Get<NameComponent>().Name == "Floor");
+
+    const std::string after = Capture();
+
+    REQUIRE(History.Undo());
+    CHECK(World.GetRoots().size() == 4);
+
+    REQUIRE(History.Redo());
+    CHECK(Capture() == after);
+}
+
 TEST_CASE_METHOD(Fixture, "An entity made and patched in a step is one created entity, which comes back as patched", "[scene editor]")
 {
 
