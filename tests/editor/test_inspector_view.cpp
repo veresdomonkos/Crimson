@@ -1141,6 +1141,13 @@ TEST_CASE_METHOD(SlotsRig, "A mesh renderer without a mesh has a row for each ma
     CHECK(Materials() == std::vector<MaterialID>(2));
 }
 
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer without slots still says that it has materials", "[inspector view]")
+{
+    const std::string text = Open({});
+    CHECK(Count(text, "No material slots") == 1);
+    CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+}
+
 TEST_CASE_METHOD(SlotsRig, "A mesh renderer has a row for each slot of its mesh, and only a pick sizes its list to them", "[inspector view]")
 {
     Temp.Write("Game/assets/model/two.obj", "mtllib two.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 3\n");

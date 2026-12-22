@@ -10,6 +10,7 @@
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 #include "plugins.hpp"
 
 namespace crimson::editor
@@ -60,14 +61,19 @@ namespace crimson::editor
             void Sections(SectionList& sections, InspectorDraw& draw) override
             {
                 const std::vector<std::string> slots = MaterialSlots(draw.Target.As<MeshRendererComponent>(), draw.Editor.Session.GetAssets());
-
-                if (!slots.empty())
-                    sections.Add("Materials", true, [slots, &draw] { DrawMaterials(slots, draw); });
+                sections.Add("Materials", true, [slots, &draw] { DrawMaterials(slots, draw); });
             }
         private:
             // One row per slot, where an empty one shows the default material, as that is what it draws
             static void DrawMaterials(const std::vector<std::string>& slots, InspectorDraw& draw)
             {
+                // The field has no row of its own, so nothing else would say that it is there
+                if (slots.empty())
+                {
+                    ui::Text("No material slots", ui::TextStyle::Muted);
+                    return;
+                }
+
                 if (!ui::props::BeginTable("##MaterialSlots"))
                     return;
 
