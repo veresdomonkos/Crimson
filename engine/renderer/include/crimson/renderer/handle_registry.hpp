@@ -1,7 +1,7 @@
 #pragma once
 
 #include <cassert>
-#include <type_traits>
+#include <concepts>
 #include <vector>
 #include <utility>
 #include <cstdint>
@@ -10,6 +10,7 @@
 namespace crimson
 {
     template <typename Handle, typename T>
+        requires std::constructible_from<Handle, std::uint32_t, std::uint32_t> // its index and generation
     class HandleRegistry
     {
     private:
@@ -20,16 +21,11 @@ namespace crimson
         };
 
     public:
-        static_assert(std::is_constructible_v<Handle, std::uint32_t, std::uint32_t>,
-                      "HandleRegistry requires a handle type constructible from (uint32_t id, uint32_t generation)");
-
         HandleRegistry() = default;
 
-        template <typename U>
+        template <typename U> requires std::constructible_from<T, U&&>
         Handle Register(U&& value)
         {
-            static_assert(std::is_constructible_v<T, U&&>, "Value must be constructible as T");
-
             std::uint32_t index = 0;
 
             if (!m_freeSlots.empty())

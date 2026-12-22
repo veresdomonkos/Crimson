@@ -8,10 +8,9 @@
 
 namespace crimson
 {
-    template <typename T>
+    template <typename T> requires std::is_trivially_copyable_v<T>
     void Append(std::string& bytes, T value)
     {
-        static_assert(std::is_trivially_copyable_v<T>);
         bytes.append(reinterpret_cast<const char*>(&value), sizeof(T));
     }
 
@@ -27,10 +26,9 @@ namespace crimson
     public:
         explicit Reader(std::string_view bytes) : m_bytes(bytes) {}
 
-        template <typename T>
+        template <typename T> requires std::is_trivially_copyable_v<T>
         bool Read(T& value)
         {
-            static_assert(std::is_trivially_copyable_v<T>);
             if (m_bytes.size() < sizeof(T))
                 return Fail();
 

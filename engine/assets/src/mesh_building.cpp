@@ -9,14 +9,13 @@ namespace crimson
 {
     namespace
     {
-        template <typename T>
+        template <typename T> requires std::is_trivially_copyable_v<T>
         void AppendSpan(std::string& bytes, const std::vector<T>& values)
         {
-            static_assert(std::is_trivially_copyable_v<T>);
             AppendString(bytes, std::string_view(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(T)));
         }
 
-        template <typename T>
+        template <typename T> requires std::is_trivially_copyable_v<T>
         bool ReadSpan(Reader& reader, std::vector<T>& values)
         {
             std::string bytes;

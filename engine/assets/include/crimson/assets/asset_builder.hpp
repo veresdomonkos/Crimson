@@ -186,14 +186,12 @@ namespace crimson
     };
 
     // An importer, whose fields are its import settings, and which makes an asset of a type from the files it reads
-    template <typename T>
+    template <NativeImporter T>
     class ImporterBuilder : public FacetBuilder<T, ImporterBuilder<T>>
     {
     public:
         ImporterBuilder(TypeInfo& type, std::vector<std::string> extensions) : FacetBuilder<T, ImporterBuilder<T>>(type)
         {
-            static_assert(NativeImporter<T>, "An importer needs a 'bool Import(ImportSource&, ImportOutputs&) const'");
-
             ImporterFacet& facet = type.Facets.Add<ImporterFacet>();
             facet = ImporterFacet{};
             facet.Extensions = std::move(extensions);
