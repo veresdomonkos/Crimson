@@ -25,7 +25,7 @@ ctest --test-dir <dir> --output-on-failure 2>&1 | tail -30
 git diff --check HEAD -- . ':!external'
 ```
 
-If GPU tests can't open a window, use `ctest --label-exclude gpu` and note it. Read diffs per file, with surrounding code where the change depends on it; batch independent reads.
+If GPU tests can't open a window, use `ctest --label-exclude gpu` and note it. Don't build older revisions or programs of your own to compare with, unless reading the code gives you a concrete suspicion that only this can settle. Never build in Docker or another container. Read diffs per file, with surrounding code where the change depends on it; batch independent reads.
 
 ## Check
 1. **Correctness:** logic errors, lifetime or ownership mistakes, missing null/bounds checks, GPU resources changed mid-frame, Vulkan/OpenGL parity, shader mistakes. A change can break code it doesn't touch: when a signature, return value or behavior changes, grep the callers.
