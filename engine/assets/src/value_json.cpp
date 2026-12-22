@@ -13,6 +13,7 @@
 
 #include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_database.hpp"
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/assets/asset_references.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/core/log.hpp"
@@ -79,11 +80,10 @@ namespace crimson
     // Null is none. A missing asset keeps its id, for the file to keep the reference until it is back.
     static bool ReadAsset(const Json& json, MutAnyPtr value, const ReadPlace& at)
     {
-        const AssetIdAccess& access = value.Type()->AssetId;
         const std::string where = at.Key.empty() ? std::string(at.File) : std::format("{} {}", at.File, at.Key);
 
-        const AssetID id = asset_references::Read(at.Assets, json, *access.Refers, where);
-        access.Set(value, id, at.Assets);
+        const AssetID id = asset_references::Read(at.Assets, json, *value.Type()->AssetId.Refers, where);
+        SetAsset(value, id, at.Assets);
 
         if (id || json.is_null())
             return true;

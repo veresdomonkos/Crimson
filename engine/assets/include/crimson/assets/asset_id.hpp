@@ -10,8 +10,15 @@ namespace crimson
     template <typename T>
     class AssetChangeReader;
 
+    namespace detail
+    {
+        template <typename T>
+        struct AssetIdSetter;
+    }
+
     // An AssetID known to be of one type, so code wanting a shader can't be given a texture by mistake.
-    // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type (As and TryAs). Forgetting the type is always fine.
+    // Only AssetDatabase and AssetManager make one from an AssetID, after checking the type (As and TryAs), and so does what sets
+    // a field to an asset of any type (AssetIdAccess::Set). Forgetting the type is always fine.
     // Being of the right type doesn't make it importable: its file can still be broken.
     template <typename T>
     class TypedAssetID
@@ -32,6 +39,7 @@ namespace crimson
         friend class AssetDatabase;
         friend class AssetManager;
         friend class AssetChangeReader<T>; // the ids it reads were logged for T, by a store or the manager
+        friend struct detail::AssetIdSetter<T>;
         explicit TypedAssetID(AssetID id) : m_id(id) {}
 
         AssetID m_id;

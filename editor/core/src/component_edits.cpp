@@ -100,7 +100,7 @@ namespace crimson::editor
                 value = list.MutableAt(value, 0);
             }
 
-            value.Type()->AssetId.Set(value, asset, assets.Database());
+            SetAsset(value, asset, assets.Database());
             FinishAssign(plugins, field, component, assets);
         });
     }

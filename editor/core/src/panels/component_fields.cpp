@@ -200,7 +200,7 @@ namespace crimson::editor
         AssetID id = access.Get(value);
 
         return DrawAssetRow(context, row.Label, *access.Refers, id, { .Resettable = row.Hints.Resettable })
-            && access.Set(value, id, context.Session.GetAssets().Database());
+            && SetAsset(value, id, context.Session.GetAssets().Database());
     }
 
     static bool DrawEntity(EditorContext& context, EntityID& value, const DrawRow& row)

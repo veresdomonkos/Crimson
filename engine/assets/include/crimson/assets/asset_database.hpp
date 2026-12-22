@@ -107,19 +107,15 @@ namespace crimson
         [[nodiscard]] const MissingAsset* GetMissing(AssetID id) const; // null unless IsMissing
         bool RememberMissing(AssetID id, MissingAsset ref) const; // whether it is new, for a warning only the first time
 
-        // The id with its type, or nothing if it is empty, there is no such asset, or the asset is of another type. A missing
-        // one has the type it was read as, so a material can keep a texture that isn't there, and save it.
+        // The type of an asset, and of a missing one what it was read as, so a material can keep a texture that isn't there, and
+        // save it. Null for an empty id and one that nothing is known of.
+        [[nodiscard]] const TypeInfo* GetType(AssetID id) const;
+
+        // The id with its type, or nothing if GetType is another one or null
         template <typename T>
         [[nodiscard]] std::optional<TypedAssetID<T>> TryAs(AssetID id) const
         {
-            if (!id)
-                return std::nullopt;
-
-            if (const AssetInfo* info = GetInfo(id))
-                return info->Type == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
-
-            const MissingAsset* missing = GetMissing(id);
-            return missing && missing->Type == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
+            return GetType(id) == &TypeOf<T>() ? std::optional(TypedAssetID<T>(id)) : std::nullopt;
         }
 
         // The same for an id that is known to be of the type, which is empty for an empty or unknown id, as a reference to an

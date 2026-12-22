@@ -477,6 +477,49 @@ TEST_CASE_METHOD(Fixture, "An unset entity in a list or a map keeps its place as
     CHECK(readMap == named);
 }
 
+TEST_CASE_METHOD(Fixture, "A value is set to an asset of its type, and to no other", "[value types]")
+{
+    const AssetDatabase& database = Assets.Database();
+    const MaterialID material = database.Find<Material>("engine/materials/M_Default.mat");
+    const AssetID image = database.FindId("image.bmp");
+    MaterialID value;
+
+    CHECK(SetAsset(&value, material, database));
+    CHECK(value == material);
+
+    CHECK_FALSE(SetAsset(&value, image, database));
+    CHECK_FALSE(SetAsset(&value, AssetID::Generate(), database));
+    CHECK(value == material);
+
+    // A missing one is of the type it was read as
+    const AssetID gone = AssetID::Generate();
+    const AssetID goneImage = AssetID::Generate();
+    database.RememberMissing(gone, { .Path = "gone.mat", .Type = &TypeOf<Material>() });
+    database.RememberMissing(goneImage, { .Path = "gone.bmp", .Type = &TypeOf<Texture>() });
+
+    CHECK_FALSE(SetAsset(&value, goneImage, database));
+    CHECK(value == material);
+    CHECK(SetAsset(&value, gone, database));
+    CHECK(AssetID(value) == gone);
+
+    CHECK(SetAsset(&value, {}, database));
+    CHECK_FALSE(value);
+}
+
+TEST_CASE("What sets a value is told the asset's type, which has to be the one it holds", "[value types]")
+{
+    const AssetIdAccess& access = TypeOf<MaterialID>().AssetId;
+    const AssetID asset = AssetID::Generate();
+    MaterialID value;
+
+    CHECK(access.Set(&value, asset, TypeOf<Material>()));
+    CHECK_FALSE(access.Set(&value, AssetID::Generate(), TypeOf<Texture>()));
+    CHECK(access.Get(&value) == asset);
+
+    CHECK(access.Set(&value, {}, TypeOf<Texture>()));
+    CHECK_FALSE(value);
+}
+
 TEST_CASE_METHOD(Fixture, "A row of an import's outputs is set to an asset of its type, and a refused one leaves the rows alone", "[value types]")
 {
     const MaterialID material = Assets.Database().Find<Material>("engine/materials/M_Default.mat");

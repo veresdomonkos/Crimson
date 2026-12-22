@@ -487,10 +487,19 @@ namespace crimson
         return id && m_missing.insert_or_assign(id, std::move(ref)).second;
     }
 
+    const TypeInfo* AssetDatabase::GetType(AssetID id) const
+    {
+        if (const AssetInfo* info = GetInfo(id))
+            return info->Type;
+
+        const MissingAsset* missing = GetMissing(id);
+        return missing ? missing->Type : nullptr;
+    }
+
     void AssetDatabase::AbortNotOfType(AssetID id, const TypeInfo& expected) const
     {
         const AssetInfo* info = GetInfo(id);
-        const TypeInfo* actual = info ? info->Type : GetMissing(id)->Type;
+        const TypeInfo* actual = GetType(id);
 
         LOG_ERROR("[Assets] {} is a {}, not a {}", info ? info->Path : id.ToString(), actual ? actual->Name : std::string("type that is gone"), expected.Name);
         std::abort();

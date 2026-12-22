@@ -197,14 +197,11 @@ namespace crimson
                 return id;
 
             // What AssetDatabase::As checks
-            const AssetInfo* info = assets.GetInfo(id);
-            const MissingAsset* missing = info ? nullptr : assets.GetMissing(id);
-            const TypeInfo* actual = info ? info->Type : missing ? missing->Type : nullptr;
-
-            if (actual == &expected)
+            if (assets.GetType(id) == &expected)
                 return id;
 
             // A broken file rather than one that is away for a while, so it isn't kept
+            const AssetInfo* info = assets.GetInfo(id);
             LOG_WARN("[Assets] {}: {} isn't a {}", context, info ? info->Path : id.ToString(), expected.Name);
             return {};
         }
