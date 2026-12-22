@@ -34,13 +34,13 @@ namespace crimson::vulkan
         DestroyResources();
 
         // The retired objects too: a material's descriptor set goes back to a pool that must still exist
-        ReleaseAllRetired([](auto&) {});
+        FreeRetired(GetFrameNumber(), [](auto&) {});
     }
 
     void VulkanResourceManager::ReleaseFinished(uint64_t submitted)
     {
         // Nothing to run: the vk::raii members free themselves when their entry is dropped
-        ReleaseRetiredBefore(submitted + 2, [](auto&) {});
+        FreeRetired(submitted, [](auto&) {});
     }
 
     template <typename Match>
@@ -659,8 +659,8 @@ namespace crimson::vulkan
             if (VulkanTexture* texture = m_textures.Find(upload.Texture))
                 RecordTextureCopy(commandBuffer, *texture, upload.Region, upload.Staging.Get());
 
-            // This frame reads the buffer, so it is free once the frame is done
-            RetireAfterFrame(GetFrameNumber(), std::move(upload.Staging));
+            // This frame reads the buffer, and is the last that does
+            Retire(std::move(upload.Staging));
         }
 
         m_pendingUploads.clear();
@@ -685,7 +685,7 @@ namespace crimson::vulkan
 
         // The frames still in flight may be writing to it
         m_device.WaitIdle();
-        ReleaseAllRetired([](auto&) {});
+        FreeRetired(GetFrameNumber(), [](auto&) {});
 
         // A read sees every update made before it
         FlushPendingUploads();
@@ -1283,7 +1283,7 @@ namespace crimson::vulkan
             DestroyRenderTarget(handle);
 
         // The GPU is idle, and the image views of the swapchain's targets must go before the swapchain does
-        ReleaseAllRetired([](auto&) {});
+        FreeRetired(GetFrameNumber(), [](auto&) {});
 
         surface.SwapchainTargetHandles.clear();
         surface.RenderFinishedSemaphores.clear();

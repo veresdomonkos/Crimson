@@ -17,7 +17,6 @@ namespace crimson
         {
             std::optional<T> Value;
             std::uint32_t Generation = 1;
-            bool Occupied = false;
         };
 
     public:
@@ -32,28 +31,21 @@ namespace crimson
             static_assert(std::is_constructible_v<T, U&&>, "Value must be constructible as T");
 
             std::uint32_t index = 0;
-            std::uint32_t generation = 1;
 
             if (!m_freeSlots.empty())
             {
                 index = m_freeSlots.back();
                 m_freeSlots.pop_back();
-
-                auto& slot = m_slots[index];
-                slot.Value.emplace(std::forward<U>(value));
-                slot.Occupied = true;
-                generation = slot.Generation;
             }
             else
             {
                 index = static_cast<std::uint32_t>(m_slots.size());
-                auto& slot = m_slots.emplace_back();
-                slot.Value.emplace(std::forward<U>(value));
-                slot.Occupied = true;
-                generation = slot.Generation;
+                m_slots.emplace_back();
             }
 
-            return Handle{index, generation};
+            auto& slot = m_slots[index];
+            slot.Value.emplace(std::forward<U>(value));
+            return Handle{index, slot.Generation};
         }
 
         // Kills the handle at once and hands the value over, so the caller decides when the object itself dies.
@@ -66,7 +58,6 @@ namespace crimson
             auto& slot = m_slots[id];
             std::optional<T> value = std::move(slot.Value);
             slot.Value.reset();
-            slot.Occupied = false;
 
             ++slot.Generation;
             if (slot.Generation == 0) [[unlikely]]
@@ -78,18 +69,13 @@ namespace crimson
             return value;
         }
 
-        void Unregister(const Handle& handle)
-        {
-            (void)Take(handle);
-        }
-
         bool Contains(const Handle& handle) const
         {
             const std::uint32_t id = handle.GetIndex();
             if (id >= m_slots.size()) return false;
 
             const auto& slot = m_slots[id];
-            return slot.Occupied && slot.Generation == handle.GetGeneration();
+            return slot.Value.has_value() && slot.Generation == handle.GetGeneration();
         }
 
         T& Get(const Handle& handle)
@@ -157,7 +143,7 @@ namespace crimson
             {
                 while(
                     m_it != m_end &&
-                    !m_it->Occupied
+                    !m_it->Value.has_value()
                 )
                 {
                     ++m_it;
@@ -180,7 +166,7 @@ namespace crimson
             {
                 const auto& slot = m_slots[id];
 
-                if (!slot.Occupied)
+                if (!slot.Value.has_value())
                     continue;
 
                 handles.emplace_back(id, slot.Generation);

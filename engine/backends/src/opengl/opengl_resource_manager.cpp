@@ -592,11 +592,11 @@ namespace crimson::opengl
             DestroyTexture(texture);
 
         // The backend is destroyed before its window, so the context is still current
-        ReleaseAllRetired(GlRelease{});
+        FreeRetired(GetFrameNumber(), GlRelease{});
     }
 
     void OpenGLResourceManager::ReleaseRetired()
     {
-        ReleaseAllRetired(GlRelease{});
+        FreeRetired(GetFrameNumber(), GlRelease{});
     }
 }

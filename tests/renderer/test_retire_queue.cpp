@@ -2,8 +2,7 @@
 
 #include <cstdint>
 #include <string>
-#include <tuple>
-#include <type_traits>
+#include <variant>
 #include <vector>
 
 #include <crimson/renderer/retire_queue.hpp>
@@ -30,7 +29,7 @@ namespace
         std::string Name;
     };
 
-    using Queue = RetireQueue<Counted, Named>;
+    using Queue = RetireQueue<std::variant<Counted, Named>>;
 
     struct Recorder
     {
@@ -41,47 +40,28 @@ namespace
     };
 }
 
-TEST_CASE("A retire queue frees only the entries stamped below the frame, oldest first", "[retire]")
+TEST_CASE("A retire queue frees an object only once its last frame is finished, oldest first", "[retire]")
 {
     std::vector<std::string> freed;
     Queue queue;
 
-    queue.Push(3, Named{ "late" });
     queue.Push(1, Counted(1));
-    queue.Push(2, Named{ "middle" });
-    queue.Push(1, Named{ "early" });
+    queue.Push(1, Named{ "first" });
+    queue.Push(2, Named{ "second" });
+    queue.Push(3, Named{ "third" });
 
-    queue.ReleaseBefore(1, Recorder{ &freed });
+    queue.FreeThrough(0, Recorder{ &freed });
     CHECK(freed.empty());
 
-    queue.ReleaseBefore(3, Recorder{ &freed });
-    CHECK(freed == std::vector<std::string>{ "counted 1", "middle", "early" });
+    queue.FreeThrough(2, Recorder{ &freed });
+    CHECK(freed == std::vector<std::string>{ "counted 1", "first", "second" });
 
-    // Each entry is freed once
-    queue.ReleaseBefore(3, Recorder{ &freed });
-    CHECK(freed.size() == 3);
-
-    queue.ReleaseBefore(4, Recorder{ &freed });
-    CHECK(freed.back() == "late");
-    CHECK(queue.Empty());
+    // Each object is freed once, and finishing the newest frame frees what is left
+    queue.FreeThrough(3, Recorder{ &freed });
+    CHECK(freed == std::vector<std::string>{ "counted 1", "first", "second", "third" });
 }
 
-TEST_CASE("ReleaseAll empties the queue in order", "[retire]")
-{
-    std::vector<std::string> freed;
-    Queue queue;
-
-    queue.Push(7, Named{ "a" });
-    queue.Push(2, Named{ "b" });
-    CHECK_FALSE(queue.Empty());
-
-    queue.ReleaseAll(Recorder{ &freed });
-
-    CHECK(freed == std::vector<std::string>{ "a", "b" });
-    CHECK(queue.Empty());
-}
-
-TEST_CASE("A retired object lives until it is released", "[retire]")
+TEST_CASE("A retired object lives until it is freed", "[retire]")
 {
     REQUIRE(Counted::Alive == 0);
 
@@ -91,37 +71,14 @@ TEST_CASE("A retired object lives until it is released", "[retire]")
         queue.Push(5, Counted(2));
         CHECK(Counted::Alive == 2);
 
-        queue.ReleaseBefore(2, [](auto&) {});
+        queue.FreeThrough(1, [](auto&) {});
         CHECK(Counted::Alive == 1);
     }
 
     CHECK(Counted::Alive == 0);
 }
 
-TEST_CASE("A release that retires another object leaves it queued", "[retire]")
-{
-    std::vector<std::string> freed;
-    Queue queue;
-
-    queue.Push(1, Named{ "first" });
-    queue.Push(5, Named{ "kept" });
-
-    // What a backend whose free retires something else would do
-    const auto release = [&](const auto& object)
-    {
-        Recorder{ &freed }(object);
-        queue.Push(9, Named{ "late" });
-    };
-
-    queue.ReleaseBefore(2, release);
-    CHECK(freed == std::vector<std::string>{ "first" });
-    REQUIRE(queue.Size() == 2);
-
-    queue.ReleaseAll(Recorder{ &freed });
-    CHECK(freed == std::vector<std::string>{ "first", "kept", "late" });
-}
-
-TEST_CASE("Each object is destroyed right after its own release", "[retire]")
+TEST_CASE("Each retired object is destroyed right after its own free", "[retire]")
 {
     REQUIRE(Counted::Alive == 0);
 
@@ -130,35 +87,9 @@ TEST_CASE("Each object is destroyed right after its own release", "[retire]")
     queue.Push(1, Counted(2));
     queue.Push(1, Counted(3));
 
-    std::vector<int> aliveAtRelease;
-    queue.ReleaseBefore(2, [&](const auto&) { aliveAtRelease.push_back(Counted::Alive); });
+    std::vector<int> aliveAtFree;
+    queue.FreeThrough(1, [&](const auto&) { aliveAtFree.push_back(Counted::Alive); });
 
-    CHECK(aliveAtRelease == std::vector<int>{ 3, 2, 1 });
+    CHECK(aliveAtFree == std::vector<int>{ 3, 2, 1 });
     CHECK(Counted::Alive == 0);
-}
-
-TEST_CASE("Releasing nothing keeps the queue as it was", "[retire]")
-{
-    std::vector<std::string> freed;
-    Queue queue;
-
-    queue.Push(4, Named{ "a" });
-    queue.Push(2, Named{ "b" });
-    queue.Push(3, Named{ "c" });
-
-    queue.ReleaseBefore(2, Recorder{ &freed });
-    CHECK(freed.empty());
-    CHECK(queue.Size() == 3);
-
-    // The order they were pushed in is kept for a later release
-    queue.ReleaseBefore(5, Recorder{ &freed });
-    CHECK(freed == std::vector<std::string>{ "a", "b", "c" });
-    CHECK(queue.Empty());
-}
-
-TEST_CASE("RetireQueueFor puts two type lists in one queue", "[retire]")
-{
-    static_assert(std::is_same_v<RetireQueueFor<std::tuple<int, float>, std::tuple<char>>, RetireQueue<int, float, char>>);
-    static_assert(std::is_same_v<RetireQueueFor<std::tuple<int>, std::tuple<>>, RetireQueue<int>>);
-    SUCCEED();
 }

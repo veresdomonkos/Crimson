@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <tuple>
+#include <variant>
 #include <vector>
 #include <unordered_map>
 
@@ -170,7 +170,8 @@ namespace crimson::vulkan
         using Shader          = VulkanShader;
         using Material        = VulkanMaterial;
 
-        // What is retired without a handle: a pipeline cached for a destroyed shader or target, and a staging buffer of a texture update
-        using ExtraRetired    = std::tuple<VulkanGraphicsPipeline, AllocatedBuffer>;
+        // What waits for the frames in flight before it is freed. A cached pipeline and the staging buffer of a texture
+        // update have no handle.
+        using RetiredObject   = std::variant<RenderTarget, VertexBuffer, IndexBuffer, Shader, Material, Texture, VulkanGraphicsPipeline, AllocatedBuffer>;
     };
 }

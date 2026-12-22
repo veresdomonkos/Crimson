@@ -27,12 +27,12 @@ TEST_CASE("A default handle is invalid, and a registered one isn't", "[handles]"
     CHECK(registry.Get(first) == "first");
 }
 
-TEST_CASE("An unregistered handle stops working, even after its slot is reused", "[handles]")
+TEST_CASE("A taken handle stops working, even after its slot is reused", "[handles]")
 {
     Registry registry;
 
     const TextureHandle old = registry.Register("old");
-    registry.Unregister(old);
+    (void)registry.Take(old);
 
     CHECK_FALSE(registry.Contains(old));
     CHECK(registry.Find(old) == nullptr);
@@ -44,9 +44,9 @@ TEST_CASE("An unregistered handle stops working, even after its slot is reused",
     CHECK_FALSE(registry.Contains(old));
     CHECK(registry.Get(reused) == "new");
 
-    SECTION("Unregistering the stale handle leaves the new value alone")
+    SECTION("Taking the stale handle leaves the new value alone")
     {
-        registry.Unregister(old);
+        CHECK_FALSE(registry.Take(old).has_value());
         CHECK(registry.Contains(reused));
     }
 }
@@ -58,7 +58,7 @@ TEST_CASE("Iterating skips free slots", "[handles]")
     const TextureHandle a = registry.Register("a");
     const TextureHandle b = registry.Register("b");
     const TextureHandle c = registry.Register("c");
-    registry.Unregister(b);
+    (void)registry.Take(b);
 
     std::vector<std::string> values;
     for (const std::string& value : registry)

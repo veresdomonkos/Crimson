@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 #include <new>
 #include <glad/glad.h>
@@ -109,7 +110,7 @@ namespace crimson::opengl
         using Material = OpenGLMaterial;
         using Texture = OpenGLTexture;
 
-        // OpenGL keeps no object that no handle names
-        using ExtraRetired = std::tuple<>;
+        // What waits for the next frame before it is freed
+        using RetiredObject = std::variant<RenderTarget, VertexBuffer, IndexBuffer, Shader, Material, Texture>;
     };
 }
