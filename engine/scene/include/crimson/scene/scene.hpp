@@ -19,13 +19,13 @@
 #include "crimson/types/any_ptr.hpp"
 #include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_builder.hpp"
+#include "crimson/types/type_registry.hpp"
 
 namespace crimson
 {
     class AssetManager;
     class ConstEntity;
     class Entity;
-    class TypeRegistry;
     struct SceneAsset;
 
     // A scene's id, as scenes contain scene instances

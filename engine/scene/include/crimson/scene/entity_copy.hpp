@@ -2,11 +2,10 @@
 #include <unordered_map>
 
 #include "crimson/scene/entity.hpp"
+#include "crimson/types/type_registry.hpp"
 
 namespace crimson
 {
-    class TypeRegistry;
-
     // Copies of entities between scenes' entities, component by component through the registry's types, with no data
     // made in between. A snapshot of an entity, one that is put back by undo, and what an instance has are such copies.
 

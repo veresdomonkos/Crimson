@@ -18,7 +18,6 @@
 namespace crimson
 {
     class AssetDatabase;
-    class AssetManager;
     struct ImporterInfo;
 
     // What an import reads its inputs through. Every file read becomes a dependency of the asset, so a change to it imports

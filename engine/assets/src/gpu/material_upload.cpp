@@ -9,9 +9,9 @@
 
 namespace crimson
 {
-    MaterialProperties gpu_materials::Values(const Material& material, AssetID id, std::string_view name, const ShaderInterface& shader,
-                                            const AssetDatabase& database, const std::function<TextureHandle(TextureID)>& texture,
-                                            MaterialWarnings& warnings)
+    MaterialProperties MaterialValues(const Material& material, AssetID id, std::string_view name, const ShaderInterface& shader,
+                                      const AssetDatabase& database, const std::function<TextureHandle(TextureID)>& texture,
+                                      MaterialWarnings& warnings)
     {
         MaterialProperties values;
 

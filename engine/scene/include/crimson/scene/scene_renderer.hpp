@@ -5,6 +5,7 @@
 #include <utility>
 #include <vector>
 
+#include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/material.hpp"
 #include "crimson/assets/mesh.hpp"
@@ -14,13 +15,12 @@
 #include "crimson/renderer/shadow_atlas.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/entity.hpp"
+#include "crimson/scene/scene.hpp"
 #include "crimson/scene/tone_mapper.hpp"
 
 namespace crimson
 {
-    class AssetDatabase;
     class GpuAssets;
-    class Scene;
 
     // Turns a scene into the frame's lighting data and render passes
     class SceneRenderer

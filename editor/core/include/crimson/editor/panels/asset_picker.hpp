@@ -15,8 +15,6 @@
 
 namespace crimson::editor
 {
-    class AssetThumbnails;
-
     // The picture an asset is shown as, or none for its icon
     using ThumbnailFunction = std::function<TextureHandle(const AssetInfo&)>;
 }

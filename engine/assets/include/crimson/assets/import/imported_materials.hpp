@@ -6,14 +6,13 @@
 
 #include <glm/vec4.hpp>
 
+#include "crimson/assets/asset_database.hpp"
+#include "crimson/assets/import_source.hpp"
 #include "crimson/assets/material.hpp"
 #include "crimson/renderer/shader_compiler.hpp"
 
 namespace crimson
 {
-    class AssetDatabase;
-    class ImportSource;
-
     // The engine's lit shaders that imported materials are made on
     constexpr std::string_view kLitShaderPath = "engine/shaders/S_Lit.hlsl";
     constexpr std::string_view kLitMaskShaderPath = "engine/shaders/S_LitMask.hlsl";

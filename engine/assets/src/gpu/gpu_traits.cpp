@@ -109,8 +109,8 @@ namespace crimson
     // The values the GPU material takes for the asset
     static MaterialProperties ValuesOf(const GpuAssetContext& context, const Material& material, MaterialID id, const Shader& shader)
     {
-        return gpu_materials::Values(material, id, NameOf(context.Assets, id), shader.Interface, context.Assets.Database(),
-                                     [&context](TextureID texture) { return context.Uploaded.Get(texture); }, context.Warnings);
+        return MaterialValues(material, id, NameOf(context.Assets, id), shader.Interface, context.Assets.Database(),
+                              [&context](TextureID texture) { return context.Uploaded.Get(texture); }, context.Warnings);
     }
 
     std::optional<GpuTraits<Material>::Uploaded> GpuTraits<Material>::Upload(const Context& context, const Key& id)

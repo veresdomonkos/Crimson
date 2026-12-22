@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include "crimson/assets/asset_builder.hpp"
+#include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/shader.hpp"
 #include "crimson/assets/texture.hpp"
@@ -14,8 +15,6 @@
 
 namespace crimson
 {
-    class AssetDatabase;
-
     // What a .mat file says, which is the material, saved whole. The GPU's material made from it is GpuAssets'.
     struct Material
     {

@@ -4,16 +4,15 @@
 #include <string_view>
 #include <vector>
 
+#include "crimson/assets/asset_database.hpp"
 #include "crimson/scene/scene_asset.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/types/any_value.hpp"
+#include "crimson/types/type_info.hpp"
+#include "crimson/types/type_registry.hpp"
 
 namespace crimson
 {
-    class AssetDatabase;
-    class TypeRegistry;
-    struct TypeInfo;
-
     // Entities that are made again from other entities, with ids of their own. What is under an entity comes with it, and a
     // reference between the entities that are copied points at the copies. A reference to another entity stays if the scene
     // has that entity, and is cleared if it doesn't. Everything that is made is in the scene's own entities, which a copy of
