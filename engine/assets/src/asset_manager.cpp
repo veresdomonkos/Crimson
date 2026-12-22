@@ -5,6 +5,7 @@
 #include <system_error>
 #include <utility>
 
+#include "crimson/assets/asset_fields.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/file_write.hpp"
 #include "crimson/core/hash.hpp"
@@ -741,11 +742,7 @@ namespace crimson
             settings.Patch([&](MutAnyPtr target)
             {
                 for (const Item* item : extracted)
-                {
-                    const MutAnyPtr rows = group.Importer->FindField(item->Kind->Field)->In(target);
-                    const MutAnyPtr row = rows.Type()->Map.Insert(rows, item->Name);
-                    row.Type()->AssetId.Set(row, made[item->Index], m_database);
-                }
+                    SetSubAssetRow(group.Importer->FindField(item->Kind->Field)->In(target), item->Name, made[item->Index], m_database);
             });
 
             if (m_database.SetSettings(group.Source, std::move(settings)))

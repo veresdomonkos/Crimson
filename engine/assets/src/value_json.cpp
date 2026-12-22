@@ -197,11 +197,9 @@ namespace crimson
 
                 Json object = Json::object();
 
+                // As in a list, for its key to stay
                 for (const std::string& key : keys)
-                {
-                    if (std::optional<Json> element = WriteValue(type.Map.Find(value, key), assets))
-                        object[key] = std::move(*element);
-                }
+                    object[key] = WriteValue(type.Map.Find(value, key), assets).value_or(Json());
 
                 return object;
             }

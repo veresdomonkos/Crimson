@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "crimson/assets/asset_database.hpp"
@@ -11,6 +12,10 @@ namespace crimson
     // The type of asset that can be dropped on a value of the type: the one it holds, or the first element of a list does.
     // Null if that is no asset, and for a map, which has no first one.
     [[nodiscard]] const TypeInfo* DroppedAssetOf(const TypeInfo& type);
+
+    // Sets the row of an import's output in a map of assets by output (SubAssetKind). Returns false for an asset of another
+    // type, which leaves the rows as they are, as an empty one would mean none.
+    bool SetSubAssetRow(MutAnyPtr rows, const std::string& output, AssetID asset, const AssetDatabase& assets);
 
     // A value that holds an asset, like a MaterialID
     template <typename A>

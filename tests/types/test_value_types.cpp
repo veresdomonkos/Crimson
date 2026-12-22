@@ -480,6 +480,30 @@ TEST_CASE_METHOD(Fixture, "An unset entity in a list or a map keeps its place as
     std::vector<EntityID> read;
     REQUIRE(ReadValue(*written, &read, { Assets.Database(), "test", "list" }));
     CHECK(read == list);
+
+    const std::map<std::string, EntityID> named = { { "gone", {} }, { "here", owner } };
+    const std::optional<nlohmann::ordered_json> writtenMap = WriteValue(&named, Assets.Database());
+    REQUIRE(writtenMap);
+    CHECK(*writtenMap == nlohmann::ordered_json{ { "gone", nullptr }, { "here", owner.ToString() } });
+
+    std::map<std::string, EntityID> readMap;
+    REQUIRE(ReadValue(*writtenMap, &readMap, { Assets.Database(), "test", "map" }));
+    CHECK(readMap == named);
+}
+
+TEST_CASE_METHOD(Fixture, "A row of an import's outputs is set to an asset of its type, and a refused one leaves the rows alone", "[value types]")
+{
+    const MaterialID material = Assets.Database().Find<Material>("engine/materials/M_Default.mat");
+    const AssetID image = Assets.Database().FindId("image.bmp");
+    std::map<std::string, MaterialID> rows = { { "stone", material } };
+
+    CHECK_FALSE(SetSubAssetRow(&rows, "wood", image, Assets.Database()));
+    CHECK_FALSE(SetSubAssetRow(&rows, "stone", image, Assets.Database()));
+    CHECK(rows == std::map<std::string, MaterialID>{ { "stone", material } });
+
+    CHECK(SetSubAssetRow(&rows, "wood", {}, Assets.Database()));
+    CHECK(SetSubAssetRow(&rows, "glass", material, Assets.Database()));
+    CHECK(rows == std::map<std::string, MaterialID>{ { "glass", material }, { "stone", material }, { "wood", {} } });
 }
 
 TEST_CASE_METHOD(Fixture, "A map without an order is written by its keys' order, the same as one with", "[value types]")

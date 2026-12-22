@@ -188,6 +188,45 @@ TEST_CASE_METHOD(Fixture, "A component of a runtime type, or one with a list, is
     CHECK(guard.Get<MeshRendererComponent>().MaterialAssets.size() == 2);
 }
 
+TEST_CASE_METHOD(Fixture, "Values inside a script component's own struct and list are undone with it", "[scene edits]")
+{
+    using namespace crimson::tests;
+
+    const TypeInfo* reward = RegisterScriptStruct(Runtime.Types(), "reward", "Reward", { { "amount", "Amount", int32_t{ 1 } } });
+    const TypeInfo* rewards = RegisterScriptList(Runtime.Types(), "rewards", "Rewards", *reward);
+    const TypeInfo* quest = RegisterScriptComponent(Runtime.Types(), "quest", "Quest", {
+        { "title", "Title", std::string("Dig") },
+        { "main", "Main", AnyValue::New(*reward) },
+        { "extra", "Extra", AnyValue::New(*rewards) } });
+    REQUIRE(quest);
+
+    const Entity board = World.CreateEntity("Board");
+    board.Emplace(*quest);
+    Settle();
+
+    const AnyValue before = AnyValue::CopyOf(board.Find(*quest));
+
+    board.Patch(*quest, [&](MutAnyPtr component)
+    {
+        quest->FindField("title")->In(component).As<std::string>() = "Climb";
+        reward->Fields[0].In(quest->FindField("main")->In(component)).As<int32_t>() = 5;
+
+        const MutAnyPtr extra = quest->FindField("extra")->In(component);
+        rewards->List.Resize(extra, 1);
+        reward->Fields[0].In(rewards->List.MutableAt(extra, 0)).As<int32_t>() = 7;
+    });
+
+    const AnyValue after = AnyValue::CopyOf(board.Find(*quest));
+    REQUIRE_FALSE(Equal(before.View(), after.View()));
+    REQUIRE(History.Commit());
+
+    REQUIRE(History.Undo());
+    CHECK(Equal(board.Find(*quest), before.View()));
+
+    REQUIRE(History.Redo());
+    CHECK(Equal(board.Find(*quest), after.View()));
+}
+
 TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", "[scene edits]")
 {
     const TypeInfo* health = RegisterScriptComponent(Runtime.Types(), "health", "Health", { { "max", "Max", int32_t{ 3 } } });

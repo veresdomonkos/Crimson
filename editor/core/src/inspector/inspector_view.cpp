@@ -5,6 +5,7 @@
 #include <string>
 
 #include <crimson/assets/asset_builder.hpp>
+#include <crimson/assets/asset_fields.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_fragment.hpp>
@@ -53,11 +54,13 @@ namespace crimson::editor
             if (!DrawAssetRow(context, name, *asset.Refers, picked, { .Reset = own, .Within = source }))
                 continue;
 
-            if (picked == own)
-                map.Erase(value, name);
-            else
-                asset.Set(map.Insert(value, name), picked, database);
+            if (picked != own)
+            {
+                changed = SetSubAssetRow(value, name, picked, database) || changed;
+                continue;
+            }
 
+            map.Erase(value, name);
             changed = true;
         }
 
