@@ -316,7 +316,7 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
 
     std::vector<std::pair<std::string, std::string>> visits;
 
-    CHECK_FALSE(WalkReferences(TypeOf<Sample>(), file, [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
+    CHECK_FALSE(WalkValueReferences(TypeOf<Sample>(), file, [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
     {
         visits.emplace_back(type.Name, std::string(place));
         return false;
@@ -325,7 +325,7 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
     CHECK(visits == std::vector<std::pair<std::string, std::string>>{
         { "Texture", "" }, { "Material", "" }, { "Material", "" }, { "Texture", "ColorMap" }, { "Texture", "NormalMap" } });
 
-    CHECK(WalkReferences(TypeOf<Sample>(), file, [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return true; }));
+    CHECK(WalkValueReferences(TypeOf<Sample>(), file, [](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { return true; }));
 }
 
 TEST_CASE("The walk goes into the fields of a member struct, and its keys can be nested", "[value types]")
@@ -349,7 +349,7 @@ TEST_CASE("The walk goes into the fields of a member struct, and its keys can be
 
     nlohmann::ordered_json file = { { "settings", { { "image", "x.bmp" } } } };
     int visited = 0;
-    WalkReferences(TypeOf<Wrapper>(), file, [&](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { ++visited; return false; });
+    WalkValueReferences(TypeOf<Wrapper>(), file, [&](nlohmann::ordered_json&, const TypeInfo&, std::string_view) { ++visited; return false; });
     CHECK(visited == 1);
 }
 
@@ -571,7 +571,7 @@ TEST_CASE_METHOD(Fixture, "A map of assets is written as references, with null f
 
     std::vector<std::string> places;
     nlohmann::ordered_json walked = *written;
-    WalkReferences(TypeOf<std::map<std::string, MaterialID>>(), walked, [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
+    WalkValueReferences(TypeOf<std::map<std::string, MaterialID>>(), walked, [&](nlohmann::ordered_json&, const TypeInfo& type, std::string_view place)
     {
         CHECK(&type == &TypeOf<Material>());
         places.emplace_back(place);

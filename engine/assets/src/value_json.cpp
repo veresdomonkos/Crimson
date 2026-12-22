@@ -271,7 +271,7 @@ namespace crimson
         return changed;
     }
 
-    bool WalkReferences(const TypeInfo& type, Json& json, const RefVisitor& visit)
+    bool WalkValueReferences(const TypeInfo& type, Json& json, const RefVisitor& visit)
     {
         return WalkReferencesIn(type, json, {}, visit);
     }

@@ -847,7 +847,7 @@ namespace crimson
         const AssetInfo* info = m_database.GetInfo(id);
         const TypeInfo* type = info ? m_types.Listed(info->Type) : nullptr;
 
-        // Only what is copied and compared whole is patched, as undo keeps the value from before
+        // Only what can be copied whole is patched, as undo keeps the value from before
         return Writable(id) && !info->Importer && type && type->Object.Clone && Find(id);
     }
 

@@ -98,7 +98,7 @@ TEST_CASE_METHOD(Fixture, "A script type is written and read by the same functio
     // What it refers to is found in the JSON too, without making one
     Json walked = *written;
     int references = 0;
-    WalkReferences(Quest, walked, [&](Json&, const TypeInfo& type, std::string_view) { references += &type == &TypeOf<Material>(); return false; });
+    WalkValueReferences(Quest, walked, [&](Json&, const TypeInfo& type, std::string_view) { references += &type == &TypeOf<Material>(); return false; });
     CHECK(references == 3);
 }
 

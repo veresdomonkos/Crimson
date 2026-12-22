@@ -42,9 +42,9 @@ namespace crimson
     // outside one. Returns whether it changed the reference.
     using RefVisitor = std::function<bool(Json& ref, const TypeInfo& expected, std::string_view place)>;
 
-    // Visits the references in the JSON of a value of the type, for a file that isn't loaded. Returns whether any visit did
-    // change one. A list, map or struct that is of another JSON type has nothing in it.
-    bool WalkReferences(const TypeInfo& type, Json& json, const RefVisitor& visit);
+    // Visits the references in the JSON of a value of the type. Returns whether any visit changed one. A list, map or struct
+    // that is of another JSON type has nothing in it. For a whole file, whose entities are no value, documents::WalkReferences.
+    bool WalkValueReferences(const TypeInfo& type, Json& json, const RefVisitor& visit);
 
     // The assets the value refers to. Those of a scene are in its entities too.
     void ForEachReference(ConstAnyPtr value, const TypeRegistry& types, const std::function<void(AssetID)>& visit);

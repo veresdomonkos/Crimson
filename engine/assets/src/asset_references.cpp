@@ -373,14 +373,14 @@ namespace crimson
 
         bool WalkReferences(const TypeInfo& type, nlohmann::ordered_json& file, const TypeRegistry& types, const RefVisitor& visit)
         {
-            bool changed = crimson::WalkReferences(type, file, visit);
+            bool changed = WalkValueReferences(type, file, visit);
 
             const AssetBody* body = BodyOf(type);
             if (nlohmann::ordered_json* json = body ? FindKey(file, body->Key) : nullptr)
             {
                 body->VisitJson(*json, types, [&](const TypeInfo& part, nlohmann::ordered_json& value)
                 {
-                    changed = crimson::WalkReferences(part, value, visit) || changed;
+                    changed = WalkValueReferences(part, value, visit) || changed;
                 });
             }
 
