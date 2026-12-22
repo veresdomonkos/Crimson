@@ -282,9 +282,17 @@ namespace crimson
 
             staged.Patch(*type, [&](MutAnyPtr component)
             {
-                read = documents::Read(values, component, assets.Database(), "the clipboard");
-                if (!read)
+                try
+                {
+                    ReadFields(values, component, { assets.Database(), "the clipboard", {} });
+                }
+                catch (const std::exception& error)
+                {
+                    LOG_ERROR("[Scene] Can't paste what the clipboard holds: {}", error.what());
                     return;
+                }
+
+                read = true;
 
                 if (type->Component->Constrain)
                     type->Component->Constrain(component);

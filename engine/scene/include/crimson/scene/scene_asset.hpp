@@ -29,7 +29,7 @@ namespace crimson
     {
         int32_t Version = scene_files::kVersion; // of the file it was read from
         SceneEnvironment Environment;
-        EntityID MainCamera; // as in SceneSettings
+        EntityID MainCamera; // unset means the first active camera
         SceneEntities Entities;
     };
 

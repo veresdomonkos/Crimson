@@ -388,6 +388,24 @@ TEST_CASE_METHOD(Fixture, "A component's values go from one entity to another, a
         CHECK(bare.Get<LightComponent>() == source.Get<LightComponent>());
     }
 
+    SECTION("A key that no field has is ignored, as nothing is saved over")
+    {
+        const LogCounter warnings(LogLevel::Warn, "");
+
+        REQUIRE(component_values::Paste(R"({ "crimson": "component", "type": "light", "values": { "intensity": 3.0, "nope": 1 } })", target, Level, Assets));
+        CHECK(target.Get<LightComponent>().Intensity == 3.0f);
+        CHECK(warnings.Count() == 0);
+    }
+
+    SECTION("A value of the wrong type pastes nothing")
+    {
+        const LogCounter errors(LogLevel::Error, "Can't paste what the clipboard holds");
+
+        CHECK_FALSE(component_values::Paste(R"({ "crimson": "component", "type": "light", "values": { "intensity": "bright" } })", target, Level, Assets));
+        CHECK(target.Get<LightComponent>().Intensity == 1.0f);
+        CHECK(errors.Count() == 1);
+    }
+
     SECTION("The transform's values are the entity's own")
     {
         source.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });

@@ -41,7 +41,7 @@ namespace crimson
         Struct
     };
 
-    // How the values are reached that no one C++ type stands for, each for the kind of its name
+    // An enum, an asset's id, a list and a map are each many C++ types, so what works on any of them goes through these functions
 
     // An enum, whose value is its index among the names
     struct EnumAccess
@@ -130,7 +130,8 @@ namespace crimson
         MapAccess Map;
         ObjectOps Object;
 
-        // Its fields are written in the object of the node that has it in a file, which no type's id can then be the key of
+        // In a scene file, its fields are keys of the entity's node, next to "id" and "children", instead of in an object under
+        // the type's id. No type can then have one of those keys as its id.
         bool InlineInFile = false;
 
         // A node key that stands for the type itself, for an inline type without fields: the key holds WhenPresent while the

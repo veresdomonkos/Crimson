@@ -10,12 +10,9 @@
 
 namespace crimson
 {
-    // The types of one project, which scene files, the asset manager and the editor know. It is a catalog: what it lists
-    // is the TypeInfo of each described type, which is the same for every registry, and the ones of types that only exist
-    // as data, like a script's, which it owns. Native ones are registered when the project is opened, and others, like a
-    // script's, can be later. A type can be retired, and then it isn't found and what has its data shows it as unknown, but
-    // its TypeInfo is never freed, so what points to one stays valid, and registering the same id again revives it. It
-    // outlives everything that uses it.
+    // The types that one project knows, by the ids its files call them. It lists the C++ types it is given, and owns the ones
+    // that only exist as data, like a script's. A type that is retired isn't found any more, but its TypeInfo stays, so a
+    // pointer to one is good for as long as the registry is.
     class TypeRegistry
     {
     public:
@@ -53,9 +50,8 @@ namespace crimson
         // can be retired since
         [[nodiscard]] const TypeInfo* Listed(const TypeInfo* type) const { return type && Contains(*type) ? type : nullptr; }
 
-        // Changes when a type is registered, retired or revived, for what keeps something worked out from the types. A type's
-        // fields are added by its description, which runs before it is listed, except for a script type's, which is added
-        // right after, so look at them when the registry is used, not when this changed.
+        // Changes when a type is registered, retired or revived, for what keeps something worked out from the types. A script
+        // type gets its fields after that, so read fields when they are needed, not when this changes.
         [[nodiscard]] uint64_t Version() const { return m_version; }
 
         // The types that are not retired, in the order they were registered, which is the order an entity's components are
@@ -80,7 +76,7 @@ namespace crimson
 
         const TypeInfo* Register(const TypeInfo& type);
 
-        // Whether the id is refused, which logs, for a node key and an id that any entry has, except the one of the type
+        // Whether the id can't be used, which is logged: it is empty, a node key, or that of an entry other than except's
         [[nodiscard]] bool Refuses(const std::string& id, const TypeInfo* except) const;
 
         std::vector<Entry> m_entries;
