@@ -47,7 +47,7 @@ namespace crimson::editor
                 // What it shows is the scene's own entities, so it has to be imported to copy them
                 assets.Load(scene);
 
-                const Entity entity = CreateSceneInstance(scene, editor.Session.GetScene(), {}, assets.Types(), assets, editor.Session.GetSceneAsset());
+                const Entity entity = CreateSceneInstance(scene, editor.Session.GetScene(), {}, assets, editor.Session.GetSceneAsset());
                 if (!entity)
                     return;
 

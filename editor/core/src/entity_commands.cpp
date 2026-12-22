@@ -44,7 +44,7 @@ namespace crimson::editor::entity_commands
         if (!CanCopy(session))
             return;
 
-        const std::vector<Entity> selected{ session.GetSelected() };
+        const std::vector<ConstEntity> selected{ session.GetSelected() };
         Adopt(session, scene_fragments::Duplicate(session.GetScene(), selected, session.GetAssets(), session.GetSceneAsset()), "Duplicate");
     }
 
@@ -53,7 +53,7 @@ namespace crimson::editor::entity_commands
         if (!CanCopy(session))
             return {};
 
-        const std::vector<Entity> selected{ session.GetSelected() };
+        const std::vector<ConstEntity> selected{ session.GetSelected() };
         return scene_fragments::Write(session.GetScene(), selected, session.GetAssets());
     }
 

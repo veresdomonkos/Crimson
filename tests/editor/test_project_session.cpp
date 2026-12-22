@@ -903,7 +903,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
         // It shows what is in it, so it is imported
         REQUIRE(Assets().Load(source));
 
-        const Entity instance = CreateSceneInstance(source, World(), {}, Assets().Types(), Assets(), Session().GetSceneAsset());
+        const Entity instance = CreateSceneInstance(source, World(), {}, Assets(), Session().GetSceneAsset());
         REQUIRE(instance);
         REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
 

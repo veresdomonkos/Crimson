@@ -489,7 +489,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     {
         Assets().Refresh();
         Assets().Load<SceneAsset>("scenes/crate.scene");
-        instance = CreateSceneInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), scene, {}, Assets().Types(), Assets(), Context().Session.GetSceneAsset());
+        instance = CreateSceneInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), scene, {}, Assets(), Context().Session.GetSceneAsset());
     });
     RunFrames(App);
 

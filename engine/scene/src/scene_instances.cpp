@@ -21,7 +21,7 @@ namespace crimson
             std::vector<SceneID> Chain;
 
             // Copies the entities of the source under the instance
-            void Expand(Entity instance, SceneID source)
+            void Expand(ConstEntity instance, SceneID source)
             {
                 if (std::ranges::find(Chain, source) != Chain.end())
                 {
@@ -43,7 +43,7 @@ namespace crimson
             }
 
             // What is under an instance in the source is its own copy, so only what the source has itself is copied
-            void CopyInstanced(const SceneEntities& source, entt::entity from, Entity parent)
+            void CopyInstanced(const SceneEntities& source, entt::entity from, ConstEntity parent)
             {
                 if (source.Has<InstancedComponent>(from))
                     return;
@@ -72,7 +72,7 @@ namespace crimson
     void ExpandSceneInstances(Scene& scene, const AssetManager& assets, SceneID owner)
     {
         // Collected first, as expanding adds entities
-        std::vector<Entity> instances;
+        std::vector<ConstEntity> instances;
 
         for (const auto [handle, instance] : scene.View<SceneInstanceComponent>(entt::exclude<InstancedComponent>).each())
         {
@@ -85,11 +85,11 @@ namespace crimson
         if (owner)
             expansion.Chain.push_back(owner);
 
-        for (const Entity instance : instances)
+        for (const ConstEntity instance : instances)
             expansion.Expand(instance, instance.Get<SceneInstanceComponent>().Scene);
     }
 
-    Entity CreateSceneInstance(SceneID source, Scene& scene, Entity parent, const TypeRegistry&, const AssetManager& assets, SceneID owner)
+    Entity CreateSceneInstance(SceneID source, Scene& scene, ConstEntity parent, const AssetManager& assets, SceneID owner)
     {
         const AssetInfo* info = assets.Database().GetInfo(source);
         if (!info || info->Type != &TypeOf<SceneAsset>())
@@ -138,7 +138,7 @@ namespace crimson
         return false;
     }
 
-    void EmptySceneInstance(Entity instance, Scene& scene)
+    void EmptySceneInstance(ConstEntity instance, Scene& scene)
     {
         // Each child removes itself from this list, so it needs a copy
         const std::vector<entt::entity> children = instance.Get<RelationshipComponent>().Children;

@@ -12,7 +12,7 @@
 
 namespace crimson
 {
-    Entity SceneEntities::Create(EntityID id, Entity parent)
+    Entity SceneEntities::Create(EntityID id, ConstEntity parent)
     {
         const Entity entity = DoCreate(id, parent);
 
@@ -22,7 +22,7 @@ namespace crimson
         return entity;
     }
 
-    Entity SceneEntities::Create(std::string name, EntityID id, Entity parent)
+    Entity SceneEntities::Create(std::string name, EntityID id, ConstEntity parent)
     {
         // With its name, which is part of what is made
         const Entity entity = DoCreate(std::move(name), id, parent);
@@ -33,10 +33,10 @@ namespace crimson
         return entity;
     }
 
-    void SceneEntities::Destroy(Entity entity)
+    void SceneEntities::Destroy(ConstEntity entity)
     {
         if (m_observer && entity)
-            m_observer->BeforeDestroy(entity);
+            m_observer->BeforeDestroy(GetEntity(entity.GetRaw()));
 
         DoDestroy(entity);
     }
@@ -52,7 +52,7 @@ namespace crimson
         DoClear();
     }
 
-    bool SceneEntities::SetParent(Entity entity, Entity parent)
+    bool SceneEntities::SetParent(ConstEntity entity, ConstEntity parent)
     {
         const Reparent check = CheckParent(entity, parent);
 
@@ -67,7 +67,7 @@ namespace crimson
         return ApplyReparent(entity, parent, check);
     }
 
-    bool SceneEntities::Move(Entity entity, Entity parent, size_t index)
+    bool SceneEntities::Move(ConstEntity entity, ConstEntity parent, size_t index)
     {
         const Reparent check = CheckParent(entity, parent);
 
@@ -92,7 +92,7 @@ namespace crimson
         return true;
     }
 
-    void SceneEntities::SetSiblingIndex(Entity entity, size_t index)
+    void SceneEntities::SetSiblingIndex(ConstEntity entity, size_t index)
     {
         if (MovesWithin(entity, index))
             NotifyPlaceWrite(entity.GetRaw());
@@ -112,7 +112,7 @@ namespace crimson
             m_observer->BeforePlaceWrite({ handle, this });
     }
 
-    SceneEntities::Reparent SceneEntities::CheckParent(Entity entity, Entity parent) const
+    SceneEntities::Reparent SceneEntities::CheckParent(ConstEntity entity, ConstEntity parent) const
     {
         // A stale handle must not reach the registry, where it would act on whatever entity now holds its slot
         if (!entity || (parent.GetRaw() != entt::null && !parent))
@@ -129,7 +129,7 @@ namespace crimson
         return m_registry.get<RelationshipComponent>(entity.GetRaw()).Parent == newParent ? Reparent::Unchanged : Reparent::Moves;
     }
 
-    bool SceneEntities::MovesWithin(Entity entity, size_t index) const
+    bool SceneEntities::MovesWithin(ConstEntity entity, size_t index) const
     {
         const std::vector<entt::entity>& siblings = SiblingsOf(entity.GetRaw());
         const size_t now = static_cast<size_t>(std::ranges::find(siblings, entity.GetRaw()) - siblings.begin());
@@ -202,7 +202,7 @@ namespace crimson
         ComponentOf(component)->Copy(from.m_registry, source, m_registry, target);
     }
 
-    Entity SceneEntities::DoCreate(EntityID id, Entity parent)
+    Entity SceneEntities::DoCreate(EntityID id, ConstEntity parent)
     {
         const entt::entity handle = m_registry.create();
 
@@ -214,14 +214,14 @@ namespace crimson
         return { handle, this };
     }
 
-    Entity SceneEntities::DoCreate(std::string name, EntityID id, Entity parent)
+    Entity SceneEntities::DoCreate(std::string name, EntityID id, ConstEntity parent)
     {
         const Entity entity = DoCreate(id, parent);
         m_registry.emplace<NameComponent>(entity.GetRaw(), std::move(name));
         return entity;
     }
 
-    void SceneEntities::DoDestroy(Entity entity)
+    void SceneEntities::DoDestroy(ConstEntity entity)
     {
         if (!entity)
             return;
@@ -241,7 +241,7 @@ namespace crimson
         m_roots.clear();
     }
 
-    bool SceneEntities::ApplyReparent(Entity entity, Entity parent, Reparent check)
+    bool SceneEntities::ApplyReparent(ConstEntity entity, ConstEntity parent, Reparent check)
     {
         if (check != Reparent::Moves)
             return check == Reparent::Unchanged;
@@ -258,7 +258,7 @@ namespace crimson
         return true;
     }
 
-    Entity SceneEntities::FindEntity(EntityID id)
+    ConstEntity SceneEntities::FindEntity(EntityID id) const
     {
         // An unset id would match any entity that has none
         if (!id)
@@ -273,12 +273,23 @@ namespace crimson
         return {};
     }
 
+    Entity SceneEntities::FindEntity(EntityID id)
+    {
+        const ConstEntity found = std::as_const(*this).FindEntity(id);
+        return found ? GetEntity(found.GetRaw()) : Entity{};
+    }
+
     Entity SceneEntities::GetEntity(entt::entity handle)
     {
         return { handle, this };
     }
 
-    glm::mat4 SceneEntities::ComputeWorldMatrix(Entity entity)
+    ConstEntity SceneEntities::GetEntity(entt::entity handle) const
+    {
+        return { handle, this };
+    }
+
+    glm::mat4 SceneEntities::ComputeWorldMatrix(ConstEntity entity) const
     {
         if (!entity)
             return glm::mat4(1.0f);
@@ -289,7 +300,7 @@ namespace crimson
         return parent == entt::null ? local : ComputeWorldMatrix({ parent, this }) * local;
     }
 
-    void SceneEntities::DoSetSiblingIndex(Entity entity, size_t index)
+    void SceneEntities::DoSetSiblingIndex(ConstEntity entity, size_t index)
     {
         std::vector<entt::entity>& siblings = SiblingsOf(entity.GetRaw());
 
@@ -297,7 +308,7 @@ namespace crimson
         siblings.insert(siblings.begin() + static_cast<std::ptrdiff_t>(std::min(index, siblings.size())), entity.GetRaw());
     }
 
-    size_t SceneEntities::GetSiblingIndex(Entity entity)
+    size_t SceneEntities::GetSiblingIndex(ConstEntity entity) const
     {
         const std::vector<entt::entity>& siblings = SiblingsOf(entity.GetRaw());
         return static_cast<size_t>(std::ranges::find(siblings, entity.GetRaw()) - siblings.begin());

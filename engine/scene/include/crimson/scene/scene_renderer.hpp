@@ -46,7 +46,7 @@ namespace crimson
         [[nodiscard]] TextureHandle GetShadowAtlas() const { return m_shadowAtlas; }
 
         // Fills the frame's lighting, call before Record with the scene's world transforms up to date
-        void BuildLighting(Scene& scene, FrameLighting& lighting);
+        void BuildLighting(const Scene& scene, FrameLighting& lighting);
 
         // Records one shadow pass that draws every shadow view of the frame's lighting into its tile of the atlas, if there
         // are any, then the main pass described by mainPass, then the tone mapping.
@@ -54,7 +54,7 @@ namespace crimson
         // Clear colors are in linear light when tone mapping is enabled.
         // The outlined entity and its children get an outline, if there is one and outlines are enabled.
         // Looks up each renderer's mesh and materials, and the tone map and outline materials, so changes to them show.
-        void Record(FrameRecorder& frame, Scene& scene, const PassInfo& mainPass, Entity outlined = {});
+        void Record(FrameRecorder& frame, const Scene& scene, const PassInfo& mainPass, ConstEntity outlined = {});
     private:
         // The materials of a drawable are m_materials[FirstMaterial, FirstMaterial + MaterialCount), as offsets since the vector grows meanwhile
         struct Drawable

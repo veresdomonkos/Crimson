@@ -13,10 +13,10 @@ namespace crimson
     // The entity and, with its children, what is under it, made as children of the parent in the other entities, which are
     // a root if it is invalid. It keeps its id and name, whether it is active and the components the registry doesn't know. An
     // instance keeps its scene but not what came from it, and neither does what is under it that came from an instance.
-    Entity CopyEntity(Entity from, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren);
+    Entity CopyEntity(ConstEntity from, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren);
 
     // The same from entities that are only read, like a scene an instance is copied from, which this leaves as it was
-    Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren);
+    Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren);
 
     // Gives every entity that is not from an instance an id of its own, and returns the new id of each old one. This is the
     // only place ids are renamed, for a copy of entities and for a scene that is made from another.
@@ -24,5 +24,5 @@ namespace crimson
 
     // Whether the entities are the same, by the registry's types' fields, its id, name and whether it is active, without
     // their children. What is worked out from them (the world transform) isn't a field, so it never counts.
-    [[nodiscard]] bool SameEntity(Entity a, Entity b, const TypeRegistry& types);
+    [[nodiscard]] bool SameEntity(ConstEntity a, ConstEntity b, const TypeRegistry& types);
 }

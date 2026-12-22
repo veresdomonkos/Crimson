@@ -13,7 +13,7 @@ namespace crimson
         // engine derives, so the observer of the entities that are copied into is told only of the first
         struct AuthoredWrites
         {
-            static Entity Create(SceneEntities& to, EntityID id, Entity parent) { return to.Create(id, parent); }
+            static Entity Create(SceneEntities& to, EntityID id, ConstEntity parent) { return to.Create(id, parent); }
 
             static void CopyComponent(SceneEntities& to, const TypeInfo& type, const SceneEntities& from, entt::entity source, entt::entity target)
             {
@@ -23,7 +23,7 @@ namespace crimson
 
         struct DerivedWrites
         {
-            static Entity Create(SceneEntities& to, EntityID id, Entity parent) { return SceneInternal::Create(to, id, parent); }
+            static Entity Create(SceneEntities& to, EntityID id, ConstEntity parent) { return SceneInternal::Create(to, id, parent); }
 
             static void CopyComponent(SceneEntities& to, const TypeInfo& type, const SceneEntities& from, entt::entity source, entt::entity target)
             {
@@ -50,7 +50,7 @@ namespace crimson
         }
 
         template <typename Writes>
-        Entity CopyEntityWith(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
+        Entity CopyEntityWith(const SceneEntities& from, entt::entity source, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren)
         {
             // The name and whether it is off are components like the others
             const Entity entity = Writes::Create(to, from.Get<IdComponent>(source).Id, parent);
@@ -74,17 +74,17 @@ namespace crimson
         }
     }
 
-    Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
+    Entity CopyEntity(const SceneEntities& from, entt::entity source, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren)
     {
         return CopyEntityWith<AuthoredWrites>(from, source, to, parent, types, withChildren);
     }
 
-    Entity SceneInternal::CopyEntityDerived(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
+    Entity SceneInternal::CopyEntityDerived(const SceneEntities& from, entt::entity source, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren)
     {
         return CopyEntityWith<DerivedWrites>(from, source, to, parent, types, withChildren);
     }
 
-    Entity CopyEntity(Entity from, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren)
+    Entity CopyEntity(ConstEntity from, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren)
     {
         return CopyEntity(*from.GetEntities(), from.GetRaw(), to, parent, types, withChildren);
     }
@@ -104,7 +104,7 @@ namespace crimson
         return renamed;
     }
 
-    bool SameEntity(Entity a, Entity b, const TypeRegistry& types)
+    bool SameEntity(ConstEntity a, ConstEntity b, const TypeRegistry& types)
     {
         if (a.Get<IdComponent>().Id != b.Get<IdComponent>().Id)
             return false;

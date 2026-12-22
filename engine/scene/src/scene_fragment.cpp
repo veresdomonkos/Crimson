@@ -24,23 +24,23 @@ namespace crimson
         // is placed, as the entities before it may have moved it
         struct Slot
         {
-            Entity Parent;
+            ConstEntity Parent;
             size_t Index = 0;
-            Entity After;
+            ConstEntity After;
         };
 
-        Entity ParentOf(Scene& scene, Entity entity)
+        ConstEntity ParentOf(const Scene& scene, ConstEntity entity)
         {
             const entt::entity parent = entity.Get<RelationshipComponent>().Parent;
-            return parent == entt::null ? Entity{} : scene.GetEntity(parent);
+            return parent == entt::null ? ConstEntity{} : scene.GetEntity(parent);
         }
 
         // The entities without an ancestor among them, in the order they were given
-        std::vector<Entity> CollectRoots(std::span<const Entity> entities)
+        std::vector<ConstEntity> CollectRoots(std::span<const ConstEntity> entities)
         {
-            std::vector<Entity> roots;
+            std::vector<ConstEntity> roots;
 
-            for (const Entity entity : entities)
+            for (const ConstEntity entity : entities)
             {
                 if (!entity || std::ranges::find(roots, entity) != roots.end())
                     continue;
@@ -50,7 +50,7 @@ namespace crimson
                 for (entt::entity ancestor = entity.Get<RelationshipComponent>().Parent; ancestor != entt::null && !covered;
                     ancestor = entity.GetEntities()->Get<RelationshipComponent>(ancestor).Parent)
                 {
-                    covered = std::ranges::any_of(entities, [&](Entity other) { return other.GetRaw() == ancestor && other.GetEntities() == entity.GetEntities(); });
+                    covered = std::ranges::any_of(entities, [&](ConstEntity other) { return other.GetRaw() == ancestor && other.GetEntities() == entity.GetEntities(); });
                 }
 
                 if (!covered)
@@ -60,7 +60,7 @@ namespace crimson
             return roots;
         }
 
-        void LoadAssetsUnder(AssetManager& assets, Entity entity)
+        void LoadAssetsUnder(AssetManager& assets, ConstEntity entity)
         {
             LoadComponentAssets(assets, entity);
 
@@ -109,7 +109,7 @@ namespace crimson
             for (size_t index = 0; index < roots.size(); ++index)
             {
                 const Slot& slot = slots[index];
-                const Entity parent = slot.After ? ParentOf(scene, slot.After) : slot.Parent;
+                const ConstEntity parent = slot.After ? ParentOf(scene, slot.After) : slot.Parent;
                 const size_t position = slot.After ? scene.GetSiblingIndex(slot.After) + 1 : slot.Index;
 
                 const Entity copy = CopyEntity(staging, roots[index], scene.Entities(), parent, types, true);
@@ -169,13 +169,13 @@ namespace crimson
 
     namespace scene_fragments
     {
-        std::vector<Entity> Duplicate(Scene& scene, std::span<const Entity> entities, AssetManager& assets, SceneID owner)
+        std::vector<Entity> Duplicate(Scene& scene, std::span<const ConstEntity> entities, AssetManager& assets, SceneID owner)
         {
             // One set for all of them, so that a reference from one copied root to another follows
             SceneEntities staging;
             std::vector<Slot> slots;
 
-            for (const Entity root : CollectRoots(entities))
+            for (const ConstEntity root : CollectRoots(entities))
             {
                 CopyEntity(root, staging, Entity{}, assets.Types(), true);
                 slots.push_back({ .After = root });
@@ -184,11 +184,11 @@ namespace crimson
             return Place(staging, slots, scene, assets, owner);
         }
 
-        std::string Write(Scene& scene, std::span<const Entity> entities, const AssetManager& assets)
+        std::string Write(const Scene& scene, std::span<const ConstEntity> entities, const AssetManager& assets)
         {
             SceneEntities staging;
 
-            for (const Entity root : CollectRoots(entities))
+            for (const ConstEntity root : CollectRoots(entities))
             {
                 const Entity copy = CopyEntity(root, staging, Entity{}, assets.Types(), true);
                 copy.Patch<TransformComponent>([&](TransformComponent& transform) { transform.SetFromMatrix(scene.ComputeWorldMatrix(root)); });
@@ -201,7 +201,7 @@ namespace crimson
             return documents::Dump(file);
         }
 
-        std::vector<Entity> Paste(std::string_view text, Scene& scene, Entity parent, size_t index, AssetManager& assets, SceneID owner)
+        std::vector<Entity> Paste(std::string_view text, Scene& scene, ConstEntity parent, size_t index, AssetManager& assets, SceneID owner)
         {
             const std::optional<nlohmann::ordered_json> file = ParseKind(text, "entities");
             if (!file)
@@ -244,7 +244,7 @@ namespace crimson
 
     namespace component_values
     {
-        std::string Write(const TypeInfo& type, Entity entity, const AssetDatabase& assets)
+        std::string Write(const TypeInfo& type, ConstEntity entity, const AssetDatabase& assets)
         {
             const ConstAnyPtr component = entity.Find(type);
             if (!component)

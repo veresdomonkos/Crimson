@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <concepts>
 #include <filesystem>
 #include <string>
 #include <optional>
@@ -18,6 +19,7 @@
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/entity_copy.hpp>
+#include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/scene/scene_observer.hpp>
@@ -531,6 +533,21 @@ namespace
     template <typename T>
     concept CanPatchOnEntity = requires(Entity entity) { entity.Patch<T>([](T&) {}); };
 
+    // Any write there is, on a handle, a scene or its entities
+    template <typename T>
+    concept WritesComponents = requires(T& handle) { handle.template Patch<TransformComponent>([](TransformComponent&) {}); } ||
+        requires(T& handle) { handle.template Emplace<LightComponent>(); } || requires(T& handle) { handle.template Remove<LightComponent>(); } ||
+        requires(T& handle) { handle.Patch(TypeOf<LightComponent>(), [](MutAnyPtr) {}); } ||
+        requires(T& handle) { handle.Emplace(TypeOf<LightComponent>()); } || requires(T& handle) { handle.Remove(TypeOf<LightComponent>()); };
+
+    template <typename T>
+    concept WritesScene = requires(T& scene) { scene.CreateEntity("Entity"); } ||
+        requires(T& scene, ConstEntity entity) { scene.DestroyEntity(entity); } ||
+        requires(T& scene, ConstEntity entity) { scene.Move(entity, entity, 0); } ||
+        requires(T& scene, ConstEntity entity) { scene.SetParent(entity, entity); } ||
+        requires(T& scene, ConstEntity entity) { scene.SetSiblingIndex(entity, 0); } ||
+        requires(T& scene) { { scene.Entities() } -> std::same_as<SceneEntities&>; };
+
     template <typename T>
     concept HasRegistry = requires(T& scene) { scene.GetRegistry(); };
 
@@ -589,6 +606,44 @@ TEST_CASE("Components are read as const and written only through the scene's own
 
     for (const auto [handle, transform] : entities.View<TransformComponent>().each())
         static_assert(std::is_const_v<std::remove_reference_t<decltype(transform)>>);
+}
+
+TEST_CASE("A const scene gives entities that can only be read", "[scene]")
+{
+    static_assert(std::is_convertible_v<Entity, ConstEntity> && !std::is_constructible_v<Entity, ConstEntity>);
+
+    static_assert(WritesComponents<Entity> && !WritesComponents<ConstEntity>);
+    static_assert(WritesScene<Scene> && !WritesScene<const Scene>);
+    static_assert(!PatchesSettings<const Scene>);
+
+    // Nor do the entities behind a handle give a way around it
+    static_assert(std::is_same_v<decltype(std::declval<ConstEntity>().GetEntities()), const SceneEntities*>);
+
+    static_assert(std::is_same_v<decltype(std::declval<const Scene&>().FindEntity(EntityID{})), ConstEntity>);
+    static_assert(std::is_same_v<decltype(std::declval<const Scene&>().GetEntity(entt::entity{})), ConstEntity>);
+    static_assert(std::is_same_v<decltype(FindMainCamera(std::declval<const Scene&>(), EntityID{})), ConstEntity>);
+    static_assert(std::is_same_v<decltype(FindMainCamera(std::declval<Scene&>(), EntityID{})), Entity>);
+
+    Scene scene;
+    const Entity parent = scene.CreateEntity("Parent");
+    const Entity child = scene.CreateEntity("Child", parent);
+    parent.Patch<TransformComponent>([](TransformComponent& transform) { transform.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
+
+    const Scene& reading = scene;
+    const ConstEntity found = reading.FindEntity(child.Get<IdComponent>().Id);
+
+    REQUIRE(found);
+    CHECK(found == child);
+    CHECK_FALSE(found == parent);
+    CHECK(DisplayName(found) == "Child");
+    CHECK(reading.GetSiblingIndex(parent) == 0);
+    CHECK(glm::vec3(reading.ComputeWorldMatrix(found)[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK_FALSE(reading.FindEntity(EntityID::Generate()));
+
+    // It says which entity is meant, to a scene that can be changed
+    scene.DestroyEntity(found);
+    CHECK_FALSE(found);
+    CHECK_FALSE(child);
 }
 
 TEST_CASE("Patch runs the callback and announces the change every time", "[scene]")
@@ -981,7 +1036,7 @@ TEST_CASE("Reads, what the engine works out, and a scene with no observer tell n
     SECTION("An instance's content, made, emptied and made again, and a copy for it")
     {
         // Authored, so told
-        const Entity instance = CreateSceneInstance(crate, scene, {}, assets.Types(), assets, {});
+        const Entity instance = CreateSceneInstance(crate, scene, {}, assets, {});
         REQUIRE(instance);
         CHECK(observer.Take() == Told{ "create crate" });
         CHECK(instance.Get<RelationshipComponent>().Children.size() == 1);

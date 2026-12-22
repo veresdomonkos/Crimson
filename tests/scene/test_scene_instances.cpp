@@ -158,14 +158,14 @@ TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed und
 
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");
-    const Entity instance = CreateSceneInstance(crate, scene, parent, assets.Types(), assets, {});
+    const Entity instance = CreateSceneInstance(crate, scene, parent, assets, {});
 
     REQUIRE(instance);
     CHECK(instance.Get<NameComponent>().Name == "crate");
     CHECK(instance.Get<RelationshipComponent>().Parent == parent.GetRaw());
     CHECK(instance.Get<RelationshipComponent>().Children.size() == 1);
 
-    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets.Types(), assets, {}));
+    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets, {}));
 }
 
 TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[scene instances]")
@@ -212,9 +212,9 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
 
         Scene scene;
         const LogCounter errors(LogLevel::Error, "contain itself");
-        CHECK_FALSE(CreateSceneInstance(host, scene, {}, assets.Types(), assets, host));
-        CHECK_FALSE(CreateSceneInstance(usesHost, scene, {}, assets.Types(), assets, host));
-        CHECK(CreateSceneInstance(host, scene, {}, assets.Types(), assets, usesHost));
+        CHECK_FALSE(CreateSceneInstance(host, scene, {}, assets, host));
+        CHECK_FALSE(CreateSceneInstance(usesHost, scene, {}, assets, host));
+        CHECK(CreateSceneInstance(host, scene, {}, assets, usesHost));
         CHECK(scene.GetRoots().size() == 1);
         CHECK(errors.Count() == 2);
     }

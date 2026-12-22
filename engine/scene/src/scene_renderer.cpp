@@ -105,7 +105,7 @@ namespace crimson
         CreateScreenTriangle();
     }
 
-    void SceneRenderer::BuildLighting(Scene& scene, FrameLighting& lighting)
+    void SceneRenderer::BuildLighting(const Scene& scene, FrameLighting& lighting)
     {
         lighting.Lights.clear();
 
@@ -136,7 +136,7 @@ namespace crimson
         m_atlasFullLogged = skipped > 0;
     }
 
-    void SceneRenderer::Record(FrameRecorder& frame, Scene& scene, const PassInfo& mainPass, Entity outlined)
+    void SceneRenderer::Record(FrameRecorder& frame, const Scene& scene, const PassInfo& mainPass, ConstEntity outlined)
     {
         m_drawables.clear();
         m_materials.clear();

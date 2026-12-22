@@ -630,7 +630,7 @@ TEST_CASE_METHOD(Fixture, "Where an entity is among its siblings is undone", "[s
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene edits]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets.Types(), Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
     REQUIRE(instance);
     Settle();
 
@@ -649,7 +649,7 @@ TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entiti
 TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an undo shows of it comes from the expansion", "[scene edits]")
 {
     const SceneID crate = Assets.Database().Find<SceneAsset>("crate.scene");
-    const Entity instance = CreateSceneInstance(crate, World, {}, Assets.Types(), Assets, {});
+    const Entity instance = CreateSceneInstance(crate, World, {}, Assets, {});
     REQUIRE(instance);
     Settle();
 
@@ -659,7 +659,7 @@ TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an un
     CHECK_FALSE(History.Commit());
 
     // Created with its content, and undone with it
-    const Entity second = CreateSceneInstance(crate, World, {}, Assets.Types(), Assets, {});
+    const Entity second = CreateSceneInstance(crate, World, {}, Assets, {});
     REQUIRE(second);
     REQUIRE(History.Commit());
 

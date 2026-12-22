@@ -1,5 +1,7 @@
 #include "crimson/scene/scene_camera.hpp"
 
+#include <utility>
+
 #include "crimson/scene/scene.hpp"
 
 namespace crimson
@@ -16,7 +18,7 @@ namespace crimson
         return length > kMinAxisLength;
     }
 
-    static bool IsActiveInHierarchy(Entity entity)
+    static bool IsActiveInHierarchy(ConstEntity entity)
     {
         for (entt::entity handle = entity.GetRaw(); handle != entt::null; handle = entity.GetEntities()->Get<RelationshipComponent>(handle).Parent)
         {
@@ -28,9 +30,9 @@ namespace crimson
     }
 
     // Depth-first, in the order the Hierarchy shows them. Inactive subtrees are skipped.
-    static Entity FirstActiveCamera(Scene& scene, entt::entity handle)
+    static ConstEntity FirstActiveCamera(const Scene& scene, entt::entity handle)
     {
-        const Entity entity = scene.GetEntity(handle);
+        const ConstEntity entity = scene.GetEntity(handle);
 
         if (entity.Has<InactiveComponent>())
             return {};
@@ -40,7 +42,7 @@ namespace crimson
 
         for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
         {
-            if (const Entity found = FirstActiveCamera(scene, child))
+            if (const ConstEntity found = FirstActiveCamera(scene, child))
                 return found;
         }
 
@@ -79,18 +81,24 @@ namespace crimson
         return view;
     }
 
-    Entity FindMainCamera(Scene& scene, EntityID mainCamera)
+    ConstEntity FindMainCamera(const Scene& scene, EntityID mainCamera)
     {
-        const Entity referenced = scene.FindEntity(mainCamera);
+        const ConstEntity referenced = scene.FindEntity(mainCamera);
         if (referenced && referenced.Has<CameraComponent>() && IsActiveInHierarchy(referenced))
             return referenced;
 
         for (const entt::entity root : scene.GetRoots())
         {
-            if (const Entity found = FirstActiveCamera(scene, root))
+            if (const ConstEntity found = FirstActiveCamera(scene, root))
                 return found;
         }
 
         return {};
+    }
+
+    Entity FindMainCamera(Scene& scene, EntityID mainCamera)
+    {
+        const ConstEntity found = FindMainCamera(std::as_const(scene), mainCamera);
+        return found ? scene.GetEntity(found.GetRaw()) : Entity{};
     }
 }

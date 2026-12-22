@@ -260,7 +260,7 @@ namespace crimson::editor
         ui::Tooltip(local ? "Local axes, click for world axes" : "World axes, click for local axes");
 
         const Entity selected = m_context.Session.GetSelected();
-        const Entity looked = m_view.GetLookThrough();
+        const ConstEntity looked = m_view.GetLookThrough();
         const bool looking = m_view.IsLookingThrough();
 
         {

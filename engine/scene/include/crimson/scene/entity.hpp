@@ -10,14 +10,14 @@
 
 namespace crimson
 {
-    // A cheap handle to compare and copy around. It doesn't own the entity and turns invalid when it is destroyed.
-    class Entity
+    // A cheap handle to an entity, to read it and to say which one is meant. It doesn't own the entity and turns invalid when
+    // it is destroyed. A const scene gives only these.
+    class ConstEntity
     {
     public:
-        Entity() = default;
-        Entity(entt::entity handle, SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
+        ConstEntity() = default;
+        ConstEntity(entt::entity handle, const SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
 
-        // Reads, which are all that a const component allows
         template <typename T> requires (!std::is_empty_v<T>)
         [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
 
@@ -28,6 +28,38 @@ namespace crimson
         [[nodiscard]] bool Has() const { return m_entities->Has<T>(m_handle); }
 
         // The same for a component that is only known by its type's TypeInfo, like a script's
+        [[nodiscard]] bool Has(const TypeInfo& component) const { return m_entities->Has(m_handle, component); }
+        [[nodiscard]] ConstAnyPtr Find(const TypeInfo& component) const { return m_entities->Find(m_handle, component); }
+
+        [[nodiscard]] entt::entity GetRaw() const { return m_handle; }
+
+        // The entities it is in, for making a handle to another of them
+        [[nodiscard]] const SceneEntities* GetEntities() const { return m_entities; }
+
+        explicit operator bool() const { return m_entities && m_entities->Valid(m_handle); }
+    private:
+        entt::entity m_handle = entt::null;
+        const SceneEntities* m_entities = nullptr;
+    };
+
+    // The same to change the entity. A mutable one turns into a const one, and not the other way, as with MutAnyPtr.
+    class Entity
+    {
+    public:
+        Entity() = default;
+        Entity(entt::entity handle, SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
+
+        operator ConstEntity() const { return ConstEntity(m_handle, m_entities); }
+
+        template <typename T> requires (!std::is_empty_v<T>)
+        [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
+
+        template <typename T> requires (!std::is_empty_v<T>)
+        [[nodiscard]] const T* TryGet() const { return m_entities->TryGet<T>(m_handle); }
+
+        template <typename T>
+        [[nodiscard]] bool Has() const { return m_entities->Has<T>(m_handle); }
+
         [[nodiscard]] bool Has(const TypeInfo& component) const { return m_entities->Has(m_handle, component); }
         [[nodiscard]] ConstAnyPtr Find(const TypeInfo& component) const { return m_entities->Find(m_handle, component); }
 
@@ -46,19 +78,22 @@ namespace crimson
         void Remove(const TypeInfo& component) const { m_entities->Remove(m_handle, component); }
 
         [[nodiscard]] entt::entity GetRaw() const { return m_handle; }
-
-        // The entities it is in, for making a handle to another of them
         [[nodiscard]] SceneEntities* GetEntities() const { return m_entities; }
 
         explicit operator bool() const { return m_entities && m_entities->Valid(m_handle); }
-        bool operator==(const Entity& other) const { return m_handle == other.m_handle && m_entities == other.m_entities; }
     private:
         entt::entity m_handle = entt::null;
         SceneEntities* m_entities = nullptr;
     };
 
+    // Whether both name the same entity, whichever kind of handle each is
+    [[nodiscard]] inline bool operator==(ConstEntity a, ConstEntity b)
+    {
+        return a.GetRaw() == b.GetRaw() && a.GetEntities() == b.GetEntities();
+    }
+
     // What shows the entity: its name, or "Unnamed" for one without, like an entity a runtime spawned
-    [[nodiscard]] inline std::string_view DisplayName(Entity entity)
+    [[nodiscard]] inline std::string_view DisplayName(ConstEntity entity)
     {
         const NameComponent* name = entity.TryGet<NameComponent>();
         return name ? std::string_view(name->Name) : std::string_view("Unnamed");

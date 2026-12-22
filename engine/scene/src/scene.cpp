@@ -100,7 +100,7 @@ namespace crimson
             observer->BeforeSettingsWrite();
     }
 
-    Entity Scene::CreateEntity(std::string name, Entity parent)
+    Entity Scene::CreateEntity(std::string name, ConstEntity parent)
     {
         return m_entities.Create(std::move(name), EntityID::Generate(), parent);
     }
@@ -110,27 +110,27 @@ namespace crimson
         return CreateEntity(std::move(name), Entity{});
     }
 
-    void Scene::DestroyEntity(Entity entity)
+    void Scene::DestroyEntity(ConstEntity entity)
     {
         m_entities.Destroy(entity);
     }
 
-    bool Scene::SetParent(Entity entity, Entity parent)
+    bool Scene::SetParent(ConstEntity entity, ConstEntity parent)
     {
         return m_entities.SetParent(entity, parent);
     }
 
-    void Scene::SetSiblingIndex(Entity entity, size_t index)
+    void Scene::SetSiblingIndex(ConstEntity entity, size_t index)
     {
         m_entities.SetSiblingIndex(entity, index);
     }
 
-    size_t Scene::GetSiblingIndex(Entity entity)
+    size_t Scene::GetSiblingIndex(ConstEntity entity) const
     {
         return m_entities.GetSiblingIndex(entity);
     }
 
-    bool Scene::Move(Entity entity, Entity parent, size_t index)
+    bool Scene::Move(ConstEntity entity, ConstEntity parent, size_t index)
     {
         return m_entities.Move(entity, parent, index);
     }
@@ -140,12 +140,22 @@ namespace crimson
         return m_entities.GetEntity(handle);
     }
 
-    glm::mat4 Scene::ComputeWorldMatrix(Entity entity)
+    ConstEntity Scene::GetEntity(entt::entity handle) const
+    {
+        return m_entities.GetEntity(handle);
+    }
+
+    glm::mat4 Scene::ComputeWorldMatrix(ConstEntity entity) const
     {
         return m_entities.ComputeWorldMatrix(entity);
     }
 
     Entity Scene::FindEntity(EntityID id)
+    {
+        return m_entities.FindEntity(id);
+    }
+
+    ConstEntity Scene::FindEntity(EntityID id) const
     {
         return m_entities.FindEntity(id);
     }
@@ -184,7 +194,7 @@ namespace crimson
         return startsInside ? exit : enter;
     }
 
-    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
+    ConstEntity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets) const
     {
         entt::entity closest = entt::null;
         float closestDistance = std::numeric_limits<float>::max();
@@ -209,10 +219,16 @@ namespace crimson
             }
         }
 
-        return closest == entt::null ? Entity{} : Entity{ closest, &m_entities };
+        return closest == entt::null ? ConstEntity{} : GetEntity(closest);
     }
 
-    std::optional<MeshBounds> Scene::WorldBounds(Entity entity, const AssetManager& assets) const
+    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
+    {
+        const ConstEntity hit = std::as_const(*this).Raycast(origin, direction, assets);
+        return hit ? GetEntity(hit.GetRaw()) : Entity{};
+    }
+
+    std::optional<MeshBounds> Scene::WorldBounds(ConstEntity entity, const AssetManager& assets) const
     {
         const auto* renderer = entity.TryGet<MeshRendererComponent>();
         const auto* transform = entity.TryGet<TransformComponent>();

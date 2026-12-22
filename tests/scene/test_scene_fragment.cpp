@@ -124,7 +124,7 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
     child.Emplace(*health);
     const Entity grandchild = Level.CreateEntity("Grandchild", child);
 
-    const std::vector<Entity> selected{ parent };
+    const std::vector<ConstEntity> selected{ parent };
     const std::vector<Entity> made = scene_fragments::Duplicate(Level, selected, Assets, SceneID{});
 
     REQUIRE(made.size() == 1);
@@ -145,14 +145,14 @@ TEST_CASE_METHOD(Fixture, "A duplicate is the same but for its ids, and comes ri
 
     SECTION("Entities under another of them are copied with it, once")
     {
-        const std::vector<Entity> both{ child, parent, grandchild };
+        const std::vector<ConstEntity> both{ child, parent, grandchild };
 
         CHECK(scene_fragments::Duplicate(Level, both, Assets, SceneID{}).size() == 1);
     }
 
     SECTION("A child's copy is its parent's next child")
     {
-        const std::vector<Entity> one{ child };
+        const std::vector<ConstEntity> one{ child };
         const std::vector<Entity> again = scene_fragments::Duplicate(Level, one, Assets, SceneID{});
 
         REQUIRE(again.size() == 1);
@@ -171,7 +171,7 @@ TEST_CASE_METHOD(Fixture, "Duplicating an instance root gives another instance, 
     const Entity root = scene.GetEntity(scene.GetRoots()[0]);
     REQUIRE(ChildrenOf(root).size() == 2);
 
-    const std::vector<Entity> selected{ root };
+    const std::vector<ConstEntity> selected{ root };
     const std::vector<Entity> made = scene_fragments::Duplicate(scene, selected, Assets, Assets.Database().Find<SceneAsset>("level.scene"));
 
     REQUIRE(made.size() == 1);
@@ -205,7 +205,7 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
 
     const auto target = [&](Entity entity) { return ScriptValue<EntityID>(entity, *follower, "target"); };
 
-    const std::vector<Entity> selected{ parent };
+    const std::vector<ConstEntity> selected{ parent };
     const std::string text = scene_fragments::Write(Level, selected, Assets);
 
     SECTION("In the same scene")
@@ -257,7 +257,7 @@ TEST_CASE_METHOD(Fixture, "Pasting puts the roots at the index, in order, and ke
     second.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 7.0f, 0.0f); });
     second.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 30.0f, 0.0f); });
 
-    const std::vector<Entity> selected{ first, second };
+    const std::vector<ConstEntity> selected{ first, second };
     const std::string text = scene_fragments::Write(Level, selected, Assets);
 
     const Entity parent = Other.CreateEntity("Parent");
@@ -316,10 +316,10 @@ TEST_CASE_METHOD(Fixture, "A fragment with an instance of the scene it is pasted
     REQUIRE(host);
     REQUIRE(usesHost);
 
-    const Entity instance = CreateSceneInstance(usesHost, Other, {}, Assets.Types(), Assets, SceneID{});
+    const Entity instance = CreateSceneInstance(usesHost, Other, {}, Assets, SceneID{});
     REQUIRE(instance);
 
-    const std::vector<Entity> selected{ instance };
+    const std::vector<ConstEntity> selected{ instance };
     const std::string text = scene_fragments::Write(Other, selected, Assets);
 
     const LogCounter errors(LogLevel::Error, "contain itself");
@@ -470,7 +470,7 @@ TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from
     const LogCounter errors(LogLevel::Error, "");
     CHECK_FALSE(component_values::TypeOfText("", Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText("some text", Assets.Types()));
-    CHECK_FALSE(component_values::TypeOfText(scene_fragments::Write(Level, std::vector<Entity>{ entity }, Assets), Assets.Types()));
+    CHECK_FALSE(component_values::TypeOfText(scene_fragments::Write(Level, std::vector<ConstEntity>{ entity }, Assets), Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "nope", "values": {} })", Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "mesh", "values": {} })", Assets.Types()));
     CHECK_FALSE(component_values::Paste("some text", entity, Level, Assets));

@@ -50,7 +50,7 @@ namespace crimson
             SceneInternal::Registry(*entity.GetEntities()).get_or_emplace<UnknownComponents>(entity.GetRaw()).Components.push_back({ type, value.dump() });
         }
 
-        void ReadNode(const Json& j, SceneEntities& entities, Entity parent, const ReadPlace& at)
+        void ReadNode(const Json& j, SceneEntities& entities, ConstEntity parent, const ReadPlace& at)
         {
             const TypeRegistry& types = at.Assets.Types();
 

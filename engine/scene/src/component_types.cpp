@@ -8,7 +8,7 @@
 
 namespace crimson
 {
-    void CopyComponent(const TypeInfo& type, Entity from, Entity to)
+    void CopyComponent(const TypeInfo& type, ConstEntity from, Entity to)
     {
         to.GetEntities()->CopyComponent(type, *from.GetEntities(), from.GetRaw(), to.GetRaw());
     }
@@ -33,7 +33,7 @@ namespace crimson
         ForEachReference(component, assets.Types(), [&assets](AssetID id) { assets.Load(id); });
     }
 
-    void LoadComponentAssets(AssetManager& assets, Entity entity)
+    void LoadComponentAssets(AssetManager& assets, ConstEntity entity)
     {
         for (const TypeInfo& type : Components(assets.Types()))
             LoadReferences(assets, entity.Find(type));

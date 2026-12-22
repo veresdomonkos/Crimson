@@ -99,7 +99,7 @@ namespace
             REQUIRE(crate);
             assets.Load(crate);
 
-            const Entity instance = CreateSceneInstance(crate, World(), {}, assets.Types(), assets, Session.GetSceneAsset());
+            const Entity instance = CreateSceneInstance(crate, World(), {}, assets, Session.GetSceneAsset());
             REQUIRE(instance);
 
             Session.MarkEdited();

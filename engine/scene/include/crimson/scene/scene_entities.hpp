@@ -16,6 +16,7 @@
 
 namespace crimson
 {
+    class ConstEntity;
     class Entity;
     class SceneObserver;
 
@@ -39,13 +40,13 @@ namespace crimson
 
         // Every entity has an id, a transform and a relationship, and is active. It has no name, like one a runtime spawns. An
         // invalid parent makes it a root.
-        Entity Create(EntityID id, Entity parent);
+        Entity Create(EntityID id, ConstEntity parent);
 
         // The same with a name, which is what the editor gives the entities it makes
-        Entity Create(std::string name, EntityID id, Entity parent);
+        Entity Create(std::string name, EntityID id, ConstEntity parent);
 
         // Also destroys the children
-        void Destroy(Entity entity);
+        void Destroy(ConstEntity entity);
 
         // Destroys every entity
         void Clear();
@@ -53,26 +54,28 @@ namespace crimson
         // An invalid parent makes the entity a root. It stays where it is in the world.
         // Returns false without changing anything if the parent is the entity or one of its children, or if the entity,
         // or the parent it was given, is gone.
-        bool SetParent(Entity entity, Entity parent);
+        bool SetParent(ConstEntity entity, ConstEntity parent);
 
         // Moves it among its siblings, to the end if the index is past it
-        void SetSiblingIndex(Entity entity, size_t index);
+        void SetSiblingIndex(ConstEntity entity, size_t index);
 
         // Where it is among its siblings
-        [[nodiscard]] size_t GetSiblingIndex(Entity entity);
+        [[nodiscard]] size_t GetSiblingIndex(ConstEntity entity) const;
 
         // SetParent, and then at the index among the new parent's children, counted without the entity itself. Returns
         // false, and moves nothing, where SetParent does.
-        bool Move(Entity entity, Entity parent, size_t index);
+        bool Move(ConstEntity entity, ConstEntity parent, size_t index);
 
         // The entity with that id, not counting those that came from an instance, whose ids are their scene's. Invalid if there is none.
         [[nodiscard]] Entity FindEntity(EntityID id);
+        [[nodiscard]] ConstEntity FindEntity(EntityID id) const;
 
         [[nodiscard]] Entity GetEntity(entt::entity handle);
+        [[nodiscard]] ConstEntity GetEntity(entt::entity handle) const;
         [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_roots; }
 
         // Always current, unlike TransformComponent::World. An invalid entity gives the identity.
-        [[nodiscard]] glm::mat4 ComputeWorldMatrix(Entity entity);
+        [[nodiscard]] glm::mat4 ComputeWorldMatrix(ConstEntity entity) const;
 
         // Whether the handle is of an entity that is alive here
         [[nodiscard]] bool Valid(entt::entity handle) const { return m_registry.valid(handle); }
@@ -152,11 +155,11 @@ namespace crimson
         friend struct SceneInternal;
 
         // What the public writes do, which SceneInternal can make without anyone being told
-        Entity DoCreate(EntityID id, Entity parent);
-        Entity DoCreate(std::string name, EntityID id, Entity parent);
-        void DoDestroy(Entity entity);
+        Entity DoCreate(EntityID id, ConstEntity parent);
+        Entity DoCreate(std::string name, EntityID id, ConstEntity parent);
+        void DoDestroy(ConstEntity entity);
         void DoClear();
-        void DoSetSiblingIndex(Entity entity, size_t index);
+        void DoSetSiblingIndex(ConstEntity entity, size_t index);
         void DoPatch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change);
         void DoEmplace(entt::entity handle, const TypeInfo& component);
         void DoRemove(entt::entity handle, const TypeInfo& component);
@@ -164,13 +167,13 @@ namespace crimson
 
         // Whether a SetParent would refuse, change nothing because the parent is already it, or move the entity
         enum class Reparent { Refused, Unchanged, Moves };
-        [[nodiscard]] Reparent CheckParent(Entity entity, Entity parent) const;
+        [[nodiscard]] Reparent CheckParent(ConstEntity entity, ConstEntity parent) const;
 
         // What a SetParent does once the check has said it moves
-        bool ApplyReparent(Entity entity, Entity parent, Reparent check);
+        bool ApplyReparent(ConstEntity entity, ConstEntity parent, Reparent check);
 
         // Whether SetSiblingIndex would put the entity at another place
-        [[nodiscard]] bool MovesWithin(Entity entity, size_t index) const;
+        [[nodiscard]] bool MovesWithin(ConstEntity entity, size_t index) const;
 
         void NotifyComponentWrite(entt::entity handle, const TypeInfo& component);
         void NotifyPlaceWrite(entt::entity handle);

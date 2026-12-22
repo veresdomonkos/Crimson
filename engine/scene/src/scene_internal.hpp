@@ -21,8 +21,8 @@ namespace crimson
         static SceneObserver* Observer(const SceneEntities& entities) { return entities.m_observer; }
 
         // The writes of SceneEntities that don't tell the observer, for what the engine derives, like what an instance made
-        static Entity Create(SceneEntities& entities, EntityID id, Entity parent) { return entities.DoCreate(id, parent); }
-        static void Destroy(SceneEntities& entities, Entity entity) { entities.DoDestroy(entity); }
+        static Entity Create(SceneEntities& entities, EntityID id, ConstEntity parent) { return entities.DoCreate(id, parent); }
+        static void Destroy(SceneEntities& entities, ConstEntity entity) { entities.DoDestroy(entity); }
         static void Clear(SceneEntities& entities) { entities.DoClear(); }
 
         static void CopyComponent(SceneEntities& entities, const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target)
@@ -31,6 +31,6 @@ namespace crimson
         }
 
         // CopyEntity for what the engine derives, which makes the copies and writes their components without telling the observer
-        static Entity CopyEntityDerived(const SceneEntities& from, entt::entity source, SceneEntities& to, Entity parent, const TypeRegistry& types, bool withChildren);
+        static Entity CopyEntityDerived(const SceneEntities& from, entt::entity source, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren);
     };
 }
