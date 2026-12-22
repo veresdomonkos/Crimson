@@ -11,8 +11,8 @@
 #include <entt/entity/registry.hpp>
 #include <glm/glm.hpp>
 
-#include "crimson/scene/entity_id.hpp"
 #include "crimson/types/any_ptr.hpp"
+#include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson

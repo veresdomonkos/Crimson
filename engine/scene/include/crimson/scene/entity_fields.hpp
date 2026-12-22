@@ -6,7 +6,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "crimson/scene/entity_id.hpp"
+#include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_builder.hpp"
 
 namespace crimson

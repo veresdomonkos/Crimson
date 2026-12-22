@@ -3,7 +3,9 @@
 set(TYPES_HEADERS
     include/crimson/types/any_ptr.hpp
     include/crimson/types/any_value.hpp
+    include/crimson/types/asset_id.hpp
     include/crimson/types/editor_hints.hpp
+    include/crimson/types/entity_id.hpp
     include/crimson/types/facet_table.hpp
     include/crimson/types/type_builder.hpp
     include/crimson/types/type_info.hpp
@@ -12,6 +14,7 @@ set(TYPES_HEADERS
 )
 
 set(TYPES_SOURCES
+    src/asset_id.cpp
     src/type_info.cpp
     src/type_registry.cpp
     src/value_types.cpp

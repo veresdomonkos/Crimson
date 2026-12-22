@@ -9,11 +9,11 @@
 #include <utility>
 #include <vector>
 
-#include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/asset_types.hpp"
 #include "crimson/assets/import_cache.hpp"
 #include "crimson/core/embedded_resource.hpp"
 #include "crimson/types/any_value.hpp"
+#include "crimson/types/asset_id.hpp"
 
 namespace crimson
 {

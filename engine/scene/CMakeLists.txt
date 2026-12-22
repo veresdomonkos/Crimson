@@ -6,7 +6,6 @@ set(SCENE_HEADERS
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
     include/crimson/scene/entity_fields.hpp
-    include/crimson/scene/entity_id.hpp
 
     include/crimson/scene/native_types.hpp
 

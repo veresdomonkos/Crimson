@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/assets/asset_database.hpp"
+#include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/asset_references.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_builder.hpp"

@@ -1,9 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <crimson/scene/native_types.hpp>
-#include <crimson/assets/asset_id.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/meta_file.hpp>
+#include <crimson/scene/native_types.hpp>
+#include <crimson/types/asset_id.hpp>
 #include <crimson/types/type_registry.hpp>
 
 #include <cctype>

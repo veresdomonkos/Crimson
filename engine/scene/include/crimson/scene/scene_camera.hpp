@@ -1,10 +1,9 @@
 #pragma once
 #include <glm/glm.hpp>
 
-#include "crimson/assets/asset_id.hpp"
 #include "crimson/renderer/camera_data.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/scene/entity_id.hpp"
+#include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {

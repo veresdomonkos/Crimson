@@ -19,7 +19,7 @@
 #include "crimson/core/color.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/entity_fields.hpp"
-#include "crimson/scene/entity_id.hpp"
+#include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_registry.hpp"
 
 namespace crimson

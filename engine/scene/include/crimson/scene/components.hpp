@@ -9,12 +9,12 @@
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/material.hpp"
 #include "crimson/assets/mesh.hpp"
-#include "crimson/scene/scene_asset.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/core/enum_names.hpp"
 #include "crimson/renderer/light.hpp"
-#include "crimson/scene/entity_id.hpp"
+#include "crimson/scene/scene_asset.hpp"
 #include "crimson/types/any_ptr.hpp"
+#include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {

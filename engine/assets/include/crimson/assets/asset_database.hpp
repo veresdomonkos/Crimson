@@ -12,6 +12,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/asset_types.hpp"
 #include "crimson/core/embedded_resource.hpp"
 

@@ -21,6 +21,7 @@ add_executable(crimson_tests
 
     types/test_any_ptr.cpp
     types/test_any_value.cpp
+    types/test_asset_id.cpp
     types/test_value_types.cpp
     types/test_type_registry.cpp
     types/test_types.cpp
@@ -28,7 +29,6 @@ add_executable(crimson_tests
     assets/test_asset_database.cpp
     assets/test_asset_documents.cpp
     assets/test_asset_editing.cpp
-    assets/test_asset_id.cpp
     assets/test_asset_manager.cpp
     assets/test_asset_store.cpp
     assets/test_asset_types.cpp

@@ -33,7 +33,6 @@ set(ASSETS_HEADERS
 set(ASSETS_SOURCES
     src/asset_database.cpp
     src/asset_fields.cpp
-    src/asset_id.cpp
     src/asset_manager.cpp
     src/asset_references.cpp
     src/engine_renames.hpp

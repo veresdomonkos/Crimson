@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include "crimson/assets/asset_database.hpp"
+#include "crimson/assets/asset_id.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson

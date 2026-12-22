@@ -14,10 +14,10 @@
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/renderer/mesh.hpp"
-#include "crimson/scene/entity_id.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "crimson/scene/tone_mapper.hpp"
 #include "crimson/types/any_ptr.hpp"
+#include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {
