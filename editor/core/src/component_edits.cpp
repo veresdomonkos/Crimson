@@ -2,6 +2,7 @@
 
 #include <crimson/assets/asset_fields.hpp>
 #include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
 
 #include "crimson/editor/asset_editor.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
@@ -44,7 +45,7 @@ namespace crimson::editor
     {
         for (const TypeInfo& type : Components(registry))
         {
-            if (!entity.Has(type))
+            if (!entity.Has(type) || !IsOwn(entity, type))
                 continue;
 
             if (const FieldInfo* field = FindDropField(type, asset))

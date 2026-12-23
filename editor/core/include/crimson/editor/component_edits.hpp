@@ -15,7 +15,7 @@ namespace crimson::editor
     // The first field of the component that a dropped asset of this type is set on, or none
     [[nodiscard]] const FieldInfo* FindDropField(const TypeInfo& component, const TypeInfo& asset);
 
-    // The same in the components the entity has
+    // The same in the components the entity has that can be changed here (IsOwn)
     [[nodiscard]] const FieldInfo* FindDropField(const TypeRegistry& registry, ConstEntity entity, const TypeInfo& asset);
 
     // What follows once the editor gave a field of the component a value, on the copy that is edited: loads what it refers to,

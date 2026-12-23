@@ -4,6 +4,8 @@
 #include <cassert>
 #include <string>
 
+#include <crimson/scene/component_types.hpp>
+
 #include "crimson/editor/panels/asset_drag.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
@@ -29,18 +31,12 @@ namespace crimson::editor
 
             const ui::IdScope scope(entity.Get<IdComponent>().Id.ToString());
 
-            {
-                // What comes from an instance's scene is only changed by opening that scene
-                const ui::Disabled disabled(entity.Has<InstancedComponent>());
+            DrawHeader(entity);
+            DrawComponents(entity);
+            DrawUnknownComponents(entity);
 
-                DrawHeader(entity);
-                DrawComponents(entity);
-                DrawUnknownComponents(entity);
-
-                // An instance's own components wouldn't be saved
-                if (!entity.Has<SceneInstanceComponent>())
-                    DrawAddComponent(entity);
-            }
+            if (CanAddTo(entity))
+                DrawAddComponent(entity);
 
             DrawSceneInstance(entity);
         }
@@ -80,6 +76,7 @@ namespace crimson::editor
         {
             // The toggle is a tag that switches the entity off, so it is checked while the entity doesn't have it
             bool active = !entity.Has(*toggle);
+            const ui::Disabled disabled(!IsOwn(entity, *toggle));
 
             if (ui::Checkbox("##Toggle", active))
             {

@@ -203,6 +203,9 @@ namespace crimson::editor
         if (!m_entity.Has(type))
             return;
 
+        // What comes from an instance's scene is only changed by opening that scene
+        const ui::Disabled disabled(!IsOwn(m_entity, type));
+
         const char* icon = TypeIcon(type, m_entity.Find(type));
 
         // What can be added can be removed, which every entity's own, like the transform, can't
@@ -256,6 +259,7 @@ namespace crimson::editor
     {
         const TypeInfo& type = *m_type;
         const AnyValue defaults = AnyValue::New(type);
+        const ui::Disabled disabled(!IsOwn(m_entity, type));
 
         m_editor.Session.GetSceneEditor().Edit(m_entity, type, [&](MutAnyPtr component)
         {
@@ -279,12 +283,8 @@ namespace crimson::editor
         const std::string text = ui::input::GetClipboard();
         const TypeInfo* held = component_values::TypeOfText(text, editor.Session.GetTypes());
 
-        // What comes from an instance's scene can't change, and an instance only saves its inline fields and no components
-        const bool instanced = m_entity.Has<InstancedComponent>();
-        const bool instanceRoot = m_entity.Has<SceneInstanceComponent>();
-
-        const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.InlineInFile);
-        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
+        const bool canPasteValues = held == &type && IsOwn(m_entity, type);
+        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && CanAddTo(m_entity);
 
         const auto paste = [&editor, entity = m_entity, text]
         {

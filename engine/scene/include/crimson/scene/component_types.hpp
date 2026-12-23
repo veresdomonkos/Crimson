@@ -23,6 +23,14 @@ namespace crimson
         std::vector<UnknownComponent> Components;
     };
 
+    // Whether components can be added to the entity here, and entities put under it. An instance and what is inside one are as
+    // their scene has them.
+    [[nodiscard]] bool CanAddTo(ConstEntity entity);
+
+    // Whether the component is the entity's to change and save here: all of an ordinary entity's, none of one inside an
+    // instance, and of an instance only what is among its own keys in the file: the name, transform and active flag
+    [[nodiscard]] bool IsOwn(ConstEntity entity, const TypeInfo& component);
+
     // Loads the assets the entity's components refer to
     void LoadComponentAssets(AssetManager& assets, ConstEntity entity);
 }

@@ -216,7 +216,7 @@ namespace crimson::editor
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
     {
         const ConstEntity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
-        if (!entity || entity.Has<InstancedComponent>())
+        if (!entity)
             return;
 
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
