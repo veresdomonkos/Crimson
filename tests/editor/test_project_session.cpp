@@ -1626,7 +1626,7 @@ TEST_CASE_METHOD(ModelScene, "What an instance shows stays the sub-asset once it
     {
         std::vector<AssetID> materials;
 
-        for (const auto [handle, renderer, instanced] : World().View<MeshRendererComponent, InstancedComponent>().each())
+        for (const auto [handle, renderer] : World().View<MeshRendererComponent, InstancedComponent>().each())
         {
             for (const MaterialID material : renderer.MaterialAssets)
                 materials.push_back(material);

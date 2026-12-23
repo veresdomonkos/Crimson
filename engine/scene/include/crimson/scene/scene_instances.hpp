@@ -1,6 +1,5 @@
 #pragma once
 #include <span>
-#include <unordered_map>
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/scene/scene_asset.hpp"
@@ -8,16 +7,11 @@
 
 namespace crimson
 {
-    // The id that an entity of an instance has in the scene the instance is in: its id in its own scene's file, with bits
-    // flipped that follow from the id the instance has here. So the same call turns it back, which unpacking an instance and
-    // making a scene of entities need. It is part of the file format and never changes, as references are saved with it. The
-    // nearest instance is what counts, so what is in a nested one keeps its id when the outer one is no instance any more.
-    [[nodiscard]] EntityID InstancedEntityId(EntityID instance, EntityID source);
-
-    // Adds which id each entity under an expanded instance had where the instance's own id was `before`, and the id it has
-    // here. An empty `before` is for the instance's own scene, where its entities have the ids of the file. The instance itself
-    // isn't added: it is the root of its scene, but its id here is its own.
-    void AddIdsUnder(ConstEntity instance, EntityID before, std::unordered_map<EntityID, EntityID>& ids);
+    // How far the entity is from the root of its scene, moved to the instance: the id that `source`, an entity of the file whose
+    // root is `root`, has in an instance of that file with the id `instance`. The same call turns it back. Everything in an
+    // instance, however deep, is moved by the same amount, so making a scene of entities and unpacking one change no id. It is
+    // part of the file format and never changes, as references are saved with it.
+    [[nodiscard]] EntityID InstancedEntityId(EntityID instance, EntityID root, EntityID source);
 
     // Makes each instance at and under the entity what its scene is now. An instance is the root of its scene, but for the
     // name, transform and active flag, which are its own: it gets the root's other components, and copies of what is under the

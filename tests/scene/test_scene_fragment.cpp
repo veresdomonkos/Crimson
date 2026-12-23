@@ -651,17 +651,18 @@ TEST_CASE_METHOD(Fixture, "A copy of the root is pasted as an ordinary entity, w
 TEST_CASE_METHOD(InstanceReferences, "A copied instance keeps what its scene says, also a reference to nothing", "[scene fragment]")
 {
     const std::string nothing = "00000000-0000-4000-8000-0000000000ee";
-    Temp.Write("lost.scene", SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000f1", "follower": { "target": ")" + nothing + R"(" } })"));
+    const std::string root = "00000000-0000-4000-8000-0000000000f1";
+    Temp.Write("lost.scene", SceneOf(R"({ "id": ")" + root + R"(", "follower": { "target": ")" + nothing + R"(" } })"));
     Assets.Refresh();
 
     const SceneID lost = Assets.Load<SceneAsset>("lost.scene");
     const Entity instance = CreateSceneInstance(lost, Level, Level.GetRoot(), Assets, {});
-    REQUIRE(Target(instance) == InstancedEntityId(IdOf(instance), EntityID::FromString(nothing)));
+    REQUIRE(Target(instance) == InstancedEntityId(IdOf(instance), EntityID::FromString(root), EntityID::FromString(nothing)));
 
     const std::vector<ConstEntity> selected{ instance };
     const std::vector<Entity> made = scene_fragments::Duplicate(Level, selected, Assets, SceneID{});
     REQUIRE(made.size() == 1);
 
     // As expanding it when the scene is opened gives
-    CHECK(Target(made[0]) == InstancedEntityId(IdOf(made[0]), EntityID::FromString(nothing)));
+    CHECK(Target(made[0]) == InstancedEntityId(IdOf(made[0]), EntityID::FromString(root), EntityID::FromString(nothing)));
 }

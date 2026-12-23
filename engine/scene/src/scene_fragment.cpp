@@ -65,6 +65,20 @@ namespace crimson
                 LoadAssetsUnder(assets, entity.GetEntities()->GetEntity(child));
         }
 
+        // Adds, for each entity under the copy of an instance, the id it had when the instance's was `before`, and the one it
+        // has now. All of them move with the instance, also what is in a nested one.
+        void AddIdsUnder(ConstEntity entity, EntityID before, EntityID now, std::unordered_map<EntityID, EntityID>& ids)
+        {
+            for (const entt::entity handle : entity.Get<RelationshipComponent>().Children)
+            {
+                const ConstEntity child = entity.GetEntities()->GetEntity(handle);
+                const EntityID id = child.Get<IdComponent>().Id;
+
+                ids.emplace(InstancedEntityId(before, now, id), id);
+                AddIdsUnder(child, before, now, ids);
+            }
+        }
+
         // Points what the copies of the staged entities refer to at the copies, also at what is in the instances among them. What
         // the scene doesn't have is cleared.
         void FollowCopies(const std::unordered_map<EntityID, EntityID>& renewed, Scene& scene, const TypeRegistry& types)
@@ -83,7 +97,7 @@ namespace crimson
                 copies.push_back(copy);
 
                 if (copy.Has<SceneInstanceComponent>())
-                    AddIdsUnder(copy, before, ids);
+                    AddIdsUnder(copy, before, id, ids);
             }
 
             RetargetOwnComponents(copies, types, [&](EntityID id)

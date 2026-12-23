@@ -20,21 +20,41 @@ namespace crimson
         // What the ids in the file of a scene are here, where the scene's root is the instance
         EntityRetarget IntoInstance(ConstEntity root, ConstEntity instance)
         {
-            const EntityID rootId = root.Get<IdComponent>().Id;
-            const EntityID id = instance.Get<IdComponent>().Id;
-
-            // In the file of a scene whose root is an instance too, what is under the root has its ids from that one's
-            const EntityID before = root.Has<SceneInstanceComponent>() ? rootId : EntityID{};
-
-            std::unordered_map<EntityID, EntityID> ids{ { rootId, id } };
-            AddIdsUnder(instance, before, ids);
-
-            return [ids = std::move(ids), id, before](EntityID named)
+            return [id = instance.Get<IdComponent>().Id, rootId = root.Get<IdComponent>().Id](EntityID named)
             {
-                // One that names nothing in its scene has to name nothing here, and not an entity that happens to have its id
-                const auto found = ids.find(named);
-                return found != ids.end() ? found->second : InstancedEntityId(id, before ? InstancedEntityId(before, named) : named);
+                return InstancedEntityId(id, rootId, named);
             };
+        }
+
+        std::string NameOf(ConstEntity entity)
+        {
+            const auto* name = entity.TryGet<NameComponent>();
+            return name ? name->Name : "an unnamed entity";
+        }
+
+        // "Lid in First": the name with that of the nearest instance above the entity, if it is in one
+        std::string NameInInstance(ConstEntity entity)
+        {
+            for (entt::entity above = entity.Get<RelationshipComponent>().Parent; above != entt::null;
+                above = entity.GetEntities()->Get<RelationshipComponent>(above).Parent)
+            {
+                if (const ConstEntity instance = entity.GetEntities()->GetEntity(above); instance.Has<SceneInstanceComponent>())
+                    return NameOf(entity) + " in " + NameOf(instance);
+            }
+
+            return NameOf(entity);
+        }
+
+        // Only ids written by hand can meet, as the editor makes random ones
+        void WarnIfTaken(EntityID id, ConstEntity source, ConstEntity instance)
+        {
+            const std::string name = NameOf(source) + " in " + NameOf(instance);
+
+            if (!id)
+                LOG_WARN("[Scene] {} gets an empty id, so no reference can name it. Give it another id in its file, or take its id out to get a new one", name);
+            else if (const ConstEntity taken = instance.GetEntities()->FindEntity(id))
+                LOG_WARN("[Scene] {} and {} have the same id, so a reference to it only finds the first. Give one of them another id in its file, or take its id out to get a new one",
+                    NameInInstance(taken), name);
         }
 
         // Expanding the instances of one scene, with the chain of scenes it is inside of
@@ -78,28 +98,28 @@ namespace crimson
 
             void CopyRoot(ConstEntity root, Entity instance)
             {
-                const EntityID id = instance.Get<IdComponent>().Id;
+                const EntityRetarget follow = IntoInstance(root, instance);
                 std::vector<Entity> copies;
 
                 CopySceneComponents(root, instance, Assets.Types());
 
                 for (const entt::entity child : root.Get<RelationshipComponent>().Children)
-                    CopyInstanced(root.GetEntities()->GetEntity(child), instance, id, copies);
+                    CopyInstanced(root.GetEntities()->GetEntity(child), instance, instance, follow, copies);
 
                 // Once all of them are there, as they can refer to a later one, and to one in a nested instance
-                const EntityRetarget follow = IntoInstance(root, instance);
                 RetargetSceneComponents(instance, Assets.Types(), follow);
                 RetargetOwnComponents(copies, Assets.Types(), follow);
             }
 
-            // Makes the source's copy, with what is under it, for the instance with the id, and adds each to the copies. Not what
-            // is in a nested instance, which is of another scene, and has its references followed with that one's ids.
-            void CopyInstanced(ConstEntity source, Entity parent, EntityID instance, std::vector<Entity>& copies)
+            // Makes the source's copy, with what is under it, for the instance, and adds each to the copies. Not what is in a
+            // nested instance, which is of another scene, and has its references followed with that one's ids.
+            void CopyInstanced(ConstEntity source, Entity parent, ConstEntity instance, const EntityRetarget& follow, std::vector<Entity>& copies)
             {
-                const EntityID sourceId = source.Get<IdComponent>().Id;
+                const EntityID id = follow(source.Get<IdComponent>().Id);
+                WarnIfTaken(id, source, instance);
 
-                const Entity copy = CopyEntityAlone(source, InstancedEntityId(instance, sourceId), *parent.GetEntities(), parent, Assets.Types());
-                SceneInternal::Registry(*parent.GetEntities()).emplace<InstancedComponent>(copy.GetRaw(), sourceId);
+                const Entity copy = CopyEntityAlone(source, id, *parent.GetEntities(), parent, Assets.Types());
+                SceneInternal::Registry(*parent.GetEntities()).emplace<InstancedComponent>(copy.GetRaw());
 
                 copies.push_back(copy);
 
@@ -110,7 +130,7 @@ namespace crimson
                 }
 
                 for (const entt::entity child : source.Get<RelationshipComponent>().Children)
-                    CopyInstanced(source.GetEntities()->GetEntity(child), copy, instance, copies);
+                    CopyInstanced(source.GetEntities()->GetEntity(child), copy, instance, follow, copies);
             }
         };
 
@@ -149,38 +169,12 @@ namespace crimson
         }
     }
 
-    EntityID InstancedEntityId(EntityID instance, EntityID source)
+    EntityID InstancedEntityId(EntityID instance, EntityID root, EntityID source)
     {
-        // Hashed, as two instances and their entities can have ids that are alike
-        AssetID mask = AssetID::FromName(instance.Uuid, "entities");
-
-        // The version and the variant of the source's UUID stay
-        mask.Bytes[6] &= 0x0f;
-        mask.Bytes[8] &= 0x3f;
-
-        for (size_t i = 0; i < mask.Bytes.size(); ++i)
-            source.Uuid.Bytes[i] ^= mask.Bytes[i];
+        for (size_t i = 0; i < source.Uuid.Bytes.size(); ++i)
+            source.Uuid.Bytes[i] ^= instance.Uuid.Bytes[i] ^ root.Uuid.Bytes[i];
 
         return source;
-    }
-
-    void AddIdsUnder(ConstEntity instance, EntityID before, std::unordered_map<EntityID, EntityID>& ids)
-    {
-        for (const entt::entity handle : instance.Get<RelationshipComponent>().Children)
-        {
-            const ConstEntity child = instance.GetEntities()->GetEntity(handle);
-
-            // What a game put there has no id in the file
-            const auto* instanced = child.TryGet<InstancedComponent>();
-            if (!instanced)
-                continue;
-
-            const EntityID old = before ? InstancedEntityId(before, instanced->Source) : instanced->Source;
-            ids.emplace(old, child.Get<IdComponent>().Id);
-
-            // What is in a nested instance has its ids from that one's
-            AddIdsUnder(child, child.Has<SceneInstanceComponent>() ? old : before, ids);
-        }
     }
 
     void ExpandSceneInstances(Entity under, const AssetManager& assets, SceneID owner)

@@ -242,11 +242,11 @@ namespace
     // scene had
     struct OldProject
     {
-        static constexpr const char* kEyes = "00000000-0000-4000-8000-000000000c02";
-        static constexpr const char* kHero = "00000000-0000-4000-8000-000000000d05";
-        static constexpr const char* kFirst = "00000000-0000-4000-8000-000000000d01";
-        static constexpr const char* kLid = "00000000-0000-4000-8000-000000000a01";
-        static constexpr const char* kKnob = "00000000-0000-4000-8000-000000000a02";
+        static constexpr const char* kEyes = "c37be064-0902-477e-ade5-332ee537e4b7";
+        static constexpr const char* kHero = "e11a1253-e3ad-4260-b39b-c38f4b3ac7e0";
+        static constexpr const char* kFirst = "c3763880-68eb-4651-9cef-eab4ddbbfc81";
+        static constexpr const char* kLid = "3e381744-5f82-476e-8673-1149b74c6d65";
+        static constexpr const char* kKnob = "d3ad87dd-1ec0-4131-b048-e80972d70cfb";
 
         TempFolder Temp;
         std::map<std::string, OldScene> Scenes;
@@ -269,17 +269,17 @@ namespace
 
             // Several entities, with a model among them, and one that names another
             AddScene("room.scene", { .Entities = {
-                { .Name = "Wall", .Id = "00000000-0000-4000-8000-000000000b01", .Position = { 3.3f, 0.0f, 1.7f }, .More = R"({ "follower": { "target": "00000000-0000-4000-8000-000000000b03" } })" },
-                { .Name = "Bench", .Id = "00000000-0000-4000-8000-000000000b02", .Position = { -4.78f, 0.004f, 6.41f }, .Rotation = turned, .Instance = "bench.glb" },
-                { .Name = "Lamp", .Id = "00000000-0000-4000-8000-000000000b03", .Scale = { 0.9f, 0.8f, 0.7f }, .Active = false } } });
+                { .Name = "Wall", .Id = "35763d80-fb6f-4a54-85ef-772df76ecbca", .Position = { 3.3f, 0.0f, 1.7f }, .More = R"({ "follower": { "target": "f582c35c-b680-4b44-b8fe-6ea0eef44346" } })" },
+                { .Name = "Bench", .Id = "0a071f81-434f-4962-b552-ae280722261b", .Position = { -4.78f, 0.004f, 6.41f }, .Rotation = turned, .Instance = "bench.glb" },
+                { .Name = "Lamp", .Id = "f582c35c-b680-4b44-b8fe-6ea0eef44346", .Scale = { 0.9f, 0.8f, 0.7f }, .Active = false } } });
 
             AddScene("empty.scene", {});
 
             // Its only entity is an instance
-            AddScene("wrap.scene", { .Entities = { { .Name = "Wrapped", .Id = "00000000-0000-4000-8000-000000000e01", .Position = { 0.7f, 0.0f, 0.3f }, .Rotation = tilted, .Scale = glm::vec3(1.7f), .Instance = "lid.scene" } } });
+            AddScene("wrap.scene", { .Entities = { { .Name = "Wrapped", .Id = "fa95aa64-71a8-4c69-975e-0f7f31b39e13", .Position = { 0.7f, 0.0f, 0.3f }, .Rotation = tilted, .Scale = glm::vec3(1.7f), .Instance = "lid.scene" } } });
 
             // Version 1, with angles
-            AddScene("hero.scene", { .Version = 1, .Entities = { { .Name = "Head", .Id = "00000000-0000-4000-8000-000000000c01", .Position = { 0.0f, 1.7f, 0.1f }, .Degrees = glm::vec3(-59.753746f, 59.036243f, -3.318875e-06f),
+            AddScene("hero.scene", { .Version = 1, .Entities = { { .Name = "Head", .Id = "8200a5ed-8259-44b5-b670-2c91c18db538", .Position = { 0.0f, 1.7f, 0.1f }, .Degrees = glm::vec3(-59.753746f, 59.036243f, -3.318875e-06f),
                 .Children = { { .Name = "Eyes", .Id = kEyes, .Position = { 0.0f, 0.1f, 0.2f }, .Degrees = glm::vec3(12.3f, 90.0f, -45.0f), .More = R"({ "camera": {} })" } } } } });
 
             // Everything is placed with a transform of its own, and the lid twice
@@ -290,29 +290,40 @@ namespace
 
             OldScene level{ .Entities = {
                 place("First", kFirst, "lid.scene", 1.1f),
-                { .Name = "Second", .Id = "00000000-0000-4000-8000-000000000d02", .Scale = glm::vec3(3.3f), .Instance = "lid.scene" },
-                place("Room", "00000000-0000-4000-8000-000000000d03", "room.scene", 2.3f),
-                place("Nothing", "00000000-0000-4000-8000-000000000d04", "empty.scene", 3.7f),
+                { .Name = "Second", .Id = "f5b33a97-41a4-4f38-af6e-602dba11ef2d", .Scale = glm::vec3(3.3f), .Instance = "lid.scene" },
+                place("Room", "8f6d611d-abda-465e-9460-16fbd642643c", "room.scene", 2.3f),
+                place("Nothing", "0c499768-084d-4c3c-bb2c-055f3a9593b4", "empty.scene", 3.7f),
                 place("Hero", kHero, "hero.scene", 4.1f),
-                place("Wrap", "00000000-0000-4000-8000-000000000d06", "wrap.scene", 5.9f),
-                { .Name = "bench", .Id = "00000000-0000-4000-8000-000000000d07", .Position = { -4.78f, 0.004f, 6.41f }, .Instance = "bench.glb" },
-                place("Statue", "00000000-0000-4000-8000-000000000d08", "statue.glb", 7.7f),
-                { .Name = "Group", .Id = "00000000-0000-4000-8000-000000000d09", .Position = { 0.1f, 0.2f, 0.3f }, .Rotation = tilted, .Active = false,
-                  .Children = { place("Set", "00000000-0000-4000-8000-000000000d0a", "set.glb", 8.3f) } } } };
+                place("Wrap", "109af781-59c6-479e-a259-d5e1f86c5fc1", "wrap.scene", 5.9f),
+                { .Name = "bench", .Id = "1a166800-2a10-48df-a99f-99ef4553ca3c", .Position = { -4.78f, 0.004f, 6.41f }, .Instance = "bench.glb" },
+                place("Statue", "47dea799-8f8c-494f-a4eb-7e3ccbd796f8", "statue.glb", 7.7f),
+                { .Name = "Group", .Id = "4460fd40-931b-4e2a-bc5a-11fde89e30f5", .Position = { 0.1f, 0.2f, 0.3f }, .Rotation = tilted, .Active = false,
+                  .Children = { place("Set", "54193e30-f6a4-43e2-9f57-1d350ac8cc23", "set.glb", 8.3f) } } } };
 
-            level.MainCamera = IdIn(kHero, kEyes).ToString();
-            level.Entities.push_back({ .Name = "Watcher", .Id = "00000000-0000-4000-8000-000000000d0b", .More = R"({ "follower": { "target": ")" + IdIn(kFirst, kKnob).ToString() + R"(" } })" });
+            level.MainCamera = IdIn(kHero, "hero.scene", kEyes).ToString();
+            level.Entities.push_back({ .Name = "Watcher", .Id = "e9888051-f70f-4ab4-9289-6ada0680c1db", .More = R"({ "follower": { "target": ")" + IdIn(kFirst, "lid.scene", kKnob).ToString() + R"(" } })" });
             AddScene("level.scene", std::move(level));
 
             // The same level of version 1, which has no quaternions
             AddScene("old_level.scene", { .Version = 1, .Entities = {
-                { .Name = "Bench", .Id = "00000000-0000-4000-8000-000000000f01", .Position = { 1.1f, 2.2f, 3.3f }, .Scale = { 2.0f, 3.0f, 0.5f }, .Degrees = glm::vec3(190.0f, -45.5f, 370.0f), .Instance = "bench.glb" },
-                { .Name = "Lid", .Id = "00000000-0000-4000-8000-000000000f02", .Position = { 0.1f, 0.0f, 0.0f }, .Degrees = glm::vec3(12.3f, 90.0f, -45.0f), .Instance = "lid.scene" } } });
+                { .Name = "Bench", .Id = "85829520-3c52-4dbd-8591-af756be9a4b7", .Position = { 1.1f, 2.2f, 3.3f }, .Scale = { 2.0f, 3.0f, 0.5f }, .Degrees = glm::vec3(190.0f, -45.5f, 370.0f), .Instance = "bench.glb" },
+                { .Name = "Lid", .Id = "d671b121-0c90-4b80-a741-71376cea2381", .Position = { 0.1f, 0.0f, 0.0f }, .Degrees = glm::vec3(12.3f, 90.0f, -45.0f), .Instance = "lid.scene" } } });
         }
 
-        static EntityID IdIn(const std::string& instance, const std::string& entity)
+        // The id of the root of the scene: the one the upgrade gives an old file, and the one a model's import gives
+        EntityID RootOf(const std::string& path) const
         {
-            return InstancedEntityId(EntityID::FromString(instance), EntityID::FromString(entity));
+            if (path.ends_with(".glb"))
+                return { AssetID::FromName(IdOfFile(path), "root") };
+
+            const std::vector<OldEntity>& entities = Scenes.at(path).Entities;
+            const AssetID upgrades = AssetID::FromString("6f0c1b52-8f0e-4b57-9d5c-0a3f5d2e7c41");
+            return { AssetID::FromName(upgrades, entities.empty() ? "" : entities[0].Id) };
+        }
+
+        EntityID IdIn(const std::string& instance, const std::string& scene, const std::string& entity) const
+        {
+            return InstancedEntityId(EntityID::FromString(instance), RootOf(scene), EntityID::FromString(entity));
         }
 
         void AddScene(const std::string& path, OldScene scene)
@@ -350,20 +361,20 @@ namespace
             Scenes[path] = { .Entities = std::move(nodes) };
         }
 
-        void See(const std::vector<OldEntity>& entities, const std::string& path, const std::optional<glm::mat4>& parent, bool active, EntityID instance, std::unordered_map<EntityID, Seen>& seen) const
+        void See(const std::vector<OldEntity>& entities, const std::string& path, const std::optional<glm::mat4>& parent, bool active, EntityID instance, EntityID root, std::unordered_map<EntityID, Seen>& seen) const
         {
             for (const OldEntity& entity : entities)
             {
                 const EntityID own = EntityID::FromString(entity.Id);
-                const EntityID id = instance ? InstancedEntityId(instance, own) : own;
+                const EntityID id = instance ? InstancedEntityId(instance, root, own) : own;
                 const Seen here{ path + "/" + entity.Name, parent ? *parent * entity.Local() : entity.Local(), active && entity.Active };
 
                 REQUIRE(seen.emplace(id, here).second);
 
                 if (!entity.Instance.empty())
-                    See(Scenes.at(entity.Instance).Entities, here.Path, here.World, here.Active, id, seen);
+                    See(Scenes.at(entity.Instance).Entities, here.Path, here.World, here.Active, id, RootOf(entity.Instance), seen);
 
-                See(entity.Children, here.Path, here.World, here.Active, instance, seen);
+                See(entity.Children, here.Path, here.World, here.Active, instance, root, seen);
             }
         }
 
@@ -371,7 +382,7 @@ namespace
         std::unordered_map<EntityID, Seen> Before(const std::string& path) const
         {
             std::unordered_map<EntityID, Seen> seen;
-            See(Scenes.at(path).Entities, path, std::nullopt, true, {}, seen);
+            See(Scenes.at(path).Entities, path, std::nullopt, true, {}, {}, seen);
             return seen;
         }
     };
@@ -463,7 +474,7 @@ TEST_CASE_METHOD(OldProject, "A placed model whose node has a scale keeps it", "
     OpenProject project(*this);
     project.Open("level.scene");
 
-    const ConstEntity bench = project.Live.FindEntity(EntityID::FromString("00000000-0000-4000-8000-000000000d07"));
+    const ConstEntity bench = project.Live.FindEntity(EntityID::FromString("1a166800-2a10-48df-a99f-99ef4553ca3c"));
     REQUIRE(bench);
 
     const ConstEntity mesh = project.Live.GetEntity(bench.Get<RelationshipComponent>().Children.at(0));
@@ -482,17 +493,17 @@ TEST_CASE_METHOD(OldProject, "References and the main camera of scenes made befo
         project.Open("level.scene");
         Scene& scene = project.Live;
 
-        const ConstEntity eyes = scene.FindEntity(IdIn(kHero, kEyes));
+        const ConstEntity eyes = scene.FindEntity(IdIn(kHero, "hero.scene", kEyes));
         REQUIRE(eyes);
         CHECK(FindMainCamera(std::as_const(scene), scene.GetSettings().MainCamera) == eyes);
 
         const auto target = [&](EntityID id) { return crimson::tests::ScriptValue<EntityID>(scene.FindEntity(id), *project.Follower, "target"); };
 
         // From the level into an instance, and from an instance to its own
-        CHECK(target(EntityID::FromString("00000000-0000-4000-8000-000000000d0b")) == IdIn(kFirst, kKnob));
+        CHECK(target(EntityID::FromString("e9888051-f70f-4ab4-9289-6ada0680c1db")) == IdIn(kFirst, "lid.scene", kKnob));
 
-        const std::string room = "00000000-0000-4000-8000-000000000d03";
-        CHECK(target(IdIn(room, "00000000-0000-4000-8000-000000000b01")) == IdIn(room, "00000000-0000-4000-8000-000000000b03"));
+        const std::string room = "8f6d611d-abda-465e-9460-16fbd642643c";
+        CHECK(target(IdIn(room, "room.scene", "35763d80-fb6f-4a54-85ef-772df76ecbca")) == IdIn(room, "room.scene", "f582c35c-b680-4b44-b8fe-6ea0eef44346"));
 
         if (start == 0)
             project.Save("level.scene");

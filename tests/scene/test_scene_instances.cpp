@@ -374,11 +374,12 @@ namespace
     // A crate with a lid, and a knob in an instance of its own. The lid comes first and names what `target` says.
     struct Crates : Fixture
     {
-        static constexpr std::string_view kKnob = "00000000-0000-4000-8000-0000000000a1";
-        static constexpr std::string_view kLid = "00000000-0000-4000-8000-0000000000b1";
-        static constexpr std::string_view kHandle = "00000000-0000-4000-8000-0000000000b2";
-        static constexpr std::string_view kFirst = "00000000-0000-4000-8000-0000000000c1";
-        static constexpr std::string_view kSecond = "00000000-0000-4000-8000-0000000000c2";
+        static constexpr std::string_view kKnob = "d7e11b1b-7aa6-440d-8800-7596a28f5b37";
+        static constexpr std::string_view kLid = "c9d4d020-3c6e-4096-870d-6796814d31e8";
+        static constexpr std::string_view kHandle = "eeca8c28-5efc-4a76-839d-74ed00d0722d";
+        static constexpr std::string_view kFirst = "25199d60-11bb-45f8-ad9d-eeee95da5109";
+        static constexpr std::string_view kSecond = "ebe718df-3b74-49fb-8056-855fcb33444b";
+        static constexpr std::string_view kSceneRoot = "00000000-0000-4000-8000-00000000f00d"; // the one SceneWith writes
 
         ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
@@ -440,9 +441,9 @@ TEST_CASE_METHOD(Crates, "Each entity of an instance has an id of its own in the
     CHECK_FALSE(scene.FindEntity(Id(kKnob)));
 
     // Worked out by another program, as references are saved with these: they may never change
-    CHECK(first[0].ToString() == "21c5d115-9c60-4bd3-9e79-53279d4c6946");
-    CHECK(first[1].ToString() == "21c5d115-9c60-4bd3-9e79-53279d4c6945");
-    CHECK(first[2].ToString() == "0ce23f9f-5dfb-44f6-b3a0-d6d423625acc");
+    CHECK(first[0].ToString() == "eccd4d40-2dd5-456e-aa90-8978149790ec");
+    CHECK(first[1].ToString() == "cbd31148-4f47-4f8e-ae00-9a03950ad329");
+    CHECK(first[2].ToString() == "1c320a53-35e1-4b83-a600-ef9537857813");
 
     Open(Assets, "level.scene");
     CHECK(ids() == first);
@@ -451,15 +452,44 @@ TEST_CASE_METHOD(Crates, "Each entity of an instance has an id of its own in the
 TEST_CASE("The id of an entity in an instance can be turned back into the one it has in its own scene", "[scene instances]")
 {
     const EntityID instance = EntityID::Generate();
+    const EntityID root = EntityID::Generate();
     const EntityID source = EntityID::Generate();
 
-    const EntityID here = InstancedEntityId(instance, source);
+    const EntityID here = InstancedEntityId(instance, root, source);
     CHECK(here != source);
-    CHECK(InstancedEntityId(instance, here) == source);
+    CHECK(InstancedEntityId(instance, root, here) == source);
 
-    // Alike ids stay apart, and so does an entity that has the id of the instance itself
-    CHECK(InstancedEntityId(instance, instance));
-    CHECK(InstancedEntityId(source, instance) != InstancedEntityId(instance, source));
+    // The root of the scene is the instance
+    CHECK(InstancedEntityId(instance, root, root) == instance);
+}
+
+TEST_CASE_METHOD(Crates, "Ids that two entities of instances would share are warned about", "[scene instances]")
+{
+    const LogCounter warnings(LogLevel::Warn, "have the same id");
+
+    SECTION("Random ones don't")
+    {
+        OpenLevel(TwoCrates(), std::string(kHandle));
+        CHECK(warnings.Count() == 0);
+    }
+
+    SECTION("Ones numbered by hand can")
+    {
+        const auto numbered = [](int number) { return "00000000-0000-4000-8000-00000000000" + std::to_string(number); };
+
+        // First and Second are as far apart as Lid and Handle, so each entity of the one meets one of the other
+        Temp.Write("pair.scene", SceneWith(Node(numbered(2), "Lid") + ", " + Node(numbered(3), "Handle")));
+        Temp.Write("level.scene", SceneWith(Node(numbered(4), "First", R"(, "instance": "pair.scene")") + ", " + Node(numbered(5), "Second", R"(, "instance": "pair.scene")")));
+        Assets.Refresh();
+
+        const LogCounter handle(LogLevel::Warn, "Handle in First and Lid in Second have the same id");
+        const LogCounter lid(LogLevel::Warn, "Lid in First and Handle in Second have the same id");
+        Open(Assets, "level.scene");
+
+        CHECK(warnings.Count() == 2);
+        CHECK(handle.Count() == 1);
+        CHECK(lid.Count() == 1);
+    }
 }
 
 TEST_CASE_METHOD(Crates, "A reference inside an instance names the entity of the same instance", "[scene instances]")
@@ -479,7 +509,7 @@ TEST_CASE_METHOD(Crates, "A reference inside an instance names the entity of the
     SECTION("Into an instance that is in it")
     {
         // What the knob is called while the crate itself is open
-        Scene& scene = OpenLevel(TwoCrates(), InstancedEntityId(Id(kHandle), Id(kKnob)).ToString());
+        Scene& scene = OpenLevel(TwoCrates(), InstancedEntityId(Id(kHandle), Id(kSceneRoot), Id(kKnob)).ToString());
 
         CHECK(scene.FindEntity(Target(Lid(Crate(0)))) == Knob(Crate(0)));
         CHECK(scene.FindEntity(Target(Lid(Crate(1)))) == Knob(Crate(1)));
@@ -488,7 +518,7 @@ TEST_CASE_METHOD(Crates, "A reference inside an instance names the entity of the
     SECTION("Two instances deep")
     {
         Temp.Write("room.scene", SceneWith(TwoCrates()));
-        Scene& scene = OpenLevel(Node("00000000-0000-4000-8000-0000000000d1", "Room", R"(, "instance": "room.scene")"), InstancedEntityId(Id(kHandle), Id(kKnob)).ToString());
+        Scene& scene = OpenLevel(Node("6fd5ca04-0ad6-4e72-b1a4-a4f93b91e572", "Room", R"(, "instance": "room.scene")"), InstancedEntityId(Id(kHandle), Id(kSceneRoot), Id(kKnob)).ToString());
 
         const Entity second = Child(scene, Crate(0), 1);
         CHECK(scene.FindEntity(Target(Lid(second))) == Knob(second));
@@ -498,7 +528,7 @@ TEST_CASE_METHOD(Crates, "A reference inside an instance names the entity of the
 TEST_CASE_METHOD(Crates, "A reference in an instance that names nothing in its scene names nothing in the level", "[scene instances]")
 {
     // The level has an entity with the id that the crate has none for
-    const std::string stray = "00000000-0000-4000-8000-0000000000ee";
+    const std::string stray = "711c718a-9daa-4919-a822-04bbe0029715";
     Scene& scene = OpenLevel(TwoCrates() + ", " + Node(stray, "Stray"), stray);
 
     REQUIRE(scene.FindEntity(Id(stray)));
@@ -539,7 +569,7 @@ namespace
         size_t EntityCount() const { return static_cast<size_t>(std::ranges::distance(Live.View<IdComponent>())); }
     };
 
-    constexpr std::string_view kRoot = "00000000-0000-4000-8000-0000000000a0";
+    constexpr std::string_view kRoot = "6b0404f2-b094-40b8-ab01-a1c12a3a2107";
 }
 
 TEST_CASE_METHOD(Placed, "An instance has the components of its scene's root, and its own name, transform and active flag", "[scene instances]")
@@ -686,12 +716,12 @@ TEST_CASE_METHOD(Placed, "A nested instance whose scene is gone keeps its name a
 
 TEST_CASE_METHOD(Placed, "A scene whose root is an instance is placed as one entity, with what the last of them has", "[scene instances]")
 {
-    constexpr std::string_view kEye = "00000000-0000-4000-8000-0000000000e1";
-    constexpr std::string_view kBoss = "00000000-0000-4000-8000-0000000000d1";
+    constexpr std::string_view kEye = "c54cb0e4-bd1a-43f1-bed0-c435ff602bda";
+    constexpr std::string_view kBoss = "6fd5ca04-0ad6-4e72-b1a4-a4f93b91e572";
 
     Temp.Write("creature.scene", RootWith(kRoot, R"(, "light": { "intensity": 6.0 })" + Naming(std::string(kEye)) + Under(Node(kEye, "Eye", Naming(std::string(kRoot))))));
-    Temp.Write("enemy.scene", RootWith("00000000-0000-4000-8000-0000000000a5", Placing("creature.scene")));
-    Temp.Write("boss.scene", RootWith("00000000-0000-4000-8000-0000000000a6", Placing("enemy.scene")));
+    Temp.Write("enemy.scene", RootWith("79827b7a-caea-4518-bd5e-5ee3374cb756", Placing("creature.scene")));
+    Temp.Write("boss.scene", RootWith("2eff2f12-8330-450f-b695-42b8cecf8a17", Placing("enemy.scene")));
     Temp.Write("level.scene", SceneWith(Node(kBoss, "Boss", Placing("boss.scene"))));
     Scene& scene = OpenFiles("level.scene");
 
@@ -702,8 +732,8 @@ TEST_CASE_METHOD(Placed, "A scene whose root is an instance is placed as one ent
     // As if the creature was placed itself, so one scene more or less between them changes no id. Worked out by another
     // program, as references are saved with these.
     const Entity eye = Child(scene, boss, 0);
-    CHECK(IdOf(eye).ToString() == "4be1dba6-b410-4d89-9b7c-998bf0d5be9f");
-    CHECK(IdOf(eye) == InstancedEntityId(Id(kBoss), Id(kEye)));
+    CHECK(IdOf(eye).ToString() == "c19d7e12-0758-4d3b-a475-c10deecbefaf");
+    CHECK(IdOf(eye) == InstancedEntityId(Id(kBoss), Id(kRoot), Id(kEye)));
 
     CHECK(Target(boss) == IdOf(eye));
     CHECK(Target(eye) == IdOf(boss));
@@ -712,11 +742,11 @@ TEST_CASE_METHOD(Placed, "A scene whose root is an instance is placed as one ent
     {
         REQUIRE(SaveScene(Assets, SceneAt("level.scene"), scene));
         Open(Assets, "level.scene");
-        CHECK(IdOf(Child(scene, Crate(0), 0)).ToString() == "4be1dba6-b410-4d89-9b7c-998bf0d5be9f");
+        CHECK(IdOf(Child(scene, Crate(0), 0)).ToString() == "c19d7e12-0758-4d3b-a475-c10deecbefaf");
 
         Temp.Write("less.scene", SceneWith(Node(kBoss, "Boss", Placing("enemy.scene"))));
         OpenFiles("less.scene");
-        CHECK(IdOf(Child(scene, Crate(0), 0)).ToString() == "4be1dba6-b410-4d89-9b7c-998bf0d5be9f");
+        CHECK(IdOf(Child(scene, Crate(0), 0)).ToString() == "c19d7e12-0758-4d3b-a475-c10deecbefaf");
     }
 
     SECTION("A scene in the middle that goes away takes what came through it")
@@ -763,7 +793,7 @@ namespace
     // Placed scenes with orders of their own, which name entities. A knob and a rock can be guarded.
     struct Orders : Placed
     {
-        static constexpr std::string_view kRock = "00000000-0000-4000-8000-0000000000d1";
+        static constexpr std::string_view kRock = "6fd5ca04-0ad6-4e72-b1a4-a4f93b91e572";
 
         Orders()
         {
@@ -793,7 +823,7 @@ namespace
 TEST_CASE_METHOD(Orders, "What a placed scene names itself is an entity of the scene it is placed in", "[scene instances]")
 {
     // The first names one next to it, and the second one that is in the first
-    const EntityID knob = InstancedEntityId(Id(kFirst), Id(kKnob));
+    const EntityID knob = InstancedEntityId(Id(kFirst), Id(kSceneRoot), Id(kKnob));
     Temp.Write("level.scene", SceneWith(Node(kFirst, "First", Placing("knob.scene") + Ordered(Id(kRock))) + ", " +
         Node(kSecond, "Second", Placing("knob.scene") + Ordered(knob)) + ", " + Rock()));
     Scene& scene = OpenFiles("level.scene");
@@ -852,7 +882,7 @@ TEST_CASE_METHOD(Orders, "What a placed scene names itself is followed to what i
 {
     Temp.Write("crate.scene", SceneWith(Node(kHandle, "Handle", Placing("knob.scene") + Ordered(Id(kRock))) + ", " + Rock()));
     Temp.Write("level.scene", SceneWith(Node(kFirst, "First", Placing("knob.scene") + Ordered(Id(kRock))) + ", " + Rock() + ", " +
-        Node(kSecond, "Second", Placing("crate.scene") + Ordered(InstancedEntityId(Id(kFirst), Id(kKnob))))));
+        Node(kSecond, "Second", Placing("crate.scene") + Ordered(InstancedEntityId(Id(kFirst), Id(kSceneRoot), Id(kKnob))))));
     Scene& scene = OpenFiles("level.scene");
     const Entity first = Crate(0);
     const Entity rock = Crate(1);
@@ -902,11 +932,11 @@ TEST_CASE_METHOD(Orders, "What a placed scene names itself is followed to what i
 
 TEST_CASE_METHOD(Orders, "What a new instance starts with names the entity in it that its scene's root does", "[scene instances]")
 {
-    constexpr std::string_view kBoss = "00000000-0000-4000-8000-0000000000e1";
+    constexpr std::string_view kBoss = "c54cb0e4-bd1a-43f1-bed0-c435ff602bda";
     Temp.Write("guard.scene", RootWith(kRoot, Ordered(Id(kRock)) + Under(Rock())));
 
     // Whose root is an instance itself, in which the rock has another id
-    Temp.Write("boss.scene", RootWith(kBoss, Placing("guard.scene") + Ordered(InstancedEntityId(Id(kBoss), Id(kRock)))));
+    Temp.Write("boss.scene", RootWith(kBoss, Placing("guard.scene") + Ordered(InstancedEntityId(Id(kBoss), Id(kRoot), Id(kRock)))));
     Temp.Write("level.scene", SceneWith(""));
     Scene& scene = OpenFiles("level.scene");
 
