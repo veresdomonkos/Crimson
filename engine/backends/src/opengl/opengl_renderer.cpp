@@ -342,8 +342,8 @@ namespace crimson::opengl
             m_boundIndexBuffer = info.IndexBuffer;
         }
 
-        const GLsizei total = static_cast<GLsizei>(indexBuffer.Size / Index::Size(indexBuffer.Type));
-        const GLsizei count = info.IndexCount ? info.IndexCount : total;
+        const uint32_t total = static_cast<uint32_t>(indexBuffer.Size / Index::Size(indexBuffer.Type));
+        const GLsizei count = static_cast<GLsizei>(info.CountIndices(total));
         const auto offset = reinterpret_cast<const void*>(static_cast<uintptr_t>(info.FirstIndex) * Index::Size(indexBuffer.Type));
 
         glDrawElementsBaseVertex(GL_TRIANGLES, count, utils::GetGLIndexType(indexBuffer.Type), offset, info.BaseVertex);

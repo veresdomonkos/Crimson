@@ -878,6 +878,48 @@ TEST_CASE_METHOD(Fixture, "A stream buffer updated every frame draws what it was
     gpu.DestroyIndexBuffer(indices);
 }
 
+TEST_CASE_METHOD(Fixture, "A draw of 0 indices draws nothing, and one without a count draws the rest of the buffer", "[rendering]")
+{
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    ProjectAssets assets(gpu, Project.Path());
+
+    const MaterialHandle red = assets.GetMaterial("red.mat");
+    REQUIRE(red);
+
+    // The whole target, as the triangle under its diagonal and then the one over it
+    const std::array<glm::vec3, 4> corners = { glm::vec3{ -1.0f, -1.0f, 0.5f }, { 1.0f, -1.0f, 0.5f }, { 1.0f, 1.0f, 0.5f }, { -1.0f, 1.0f, 0.5f } };
+    const std::array<uint16_t, 6> quad = { 0, 1, 2, 0, 2, 3 };
+    const VertexBufferHandle vertices = gpu.CreateVertexBuffer({ .Layout = { ShaderDataType::Float3 }, .Size = sizeof(corners), .Usage = BufferUsage::Static }, corners.data());
+    const IndexBufferHandle indices = gpu.CreateIndexBuffer({ .Size = sizeof(quad), .Usage = BufferUsage::Static, .Type = IndexType::UInt16 }, quad.data());
+    REQUIRE(vertices);
+    REQUIRE(indices);
+
+    const auto draw = [&](std::uint32_t firstIndex, std::optional<std::uint32_t> indexCount)
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).Draw({ .VertexBuffer = vertices, .IndexBuffer = indices, .Material = red, .FirstIndex = firstIndex, .IndexCount = indexCount });
+        });
+
+        return Target.Read();
+    };
+
+    const Image none = draw(0, 0);
+    CHECK(IsNear(none.AtClip(0.5f, -0.5f), kBlack));
+    CHECK(IsNear(none.AtClip(-0.5f, 0.5f), kBlack));
+
+    const Image whole = draw(0, std::nullopt);
+    CHECK(IsNear(whole.AtClip(0.5f, -0.5f), kRed));
+    CHECK(IsNear(whole.AtClip(-0.5f, 0.5f), kRed));
+
+    const Image rest = draw(3, std::nullopt);
+    CHECK(IsNear(rest.AtClip(0.5f, -0.5f), kBlack));
+    CHECK(IsNear(rest.AtClip(-0.5f, 0.5f), kRed));
+
+    gpu.DestroyVertexBuffer(vertices);
+    gpu.DestroyIndexBuffer(indices);
+}
+
 TEST_CASE_METHOD(Fixture, "Updating a region of a texture changes only that region", "[rendering]")
 {
     Project.Write("point.hlsl", kPointSampledShader);

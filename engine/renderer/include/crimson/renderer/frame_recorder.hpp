@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -45,7 +46,8 @@ namespace crimson
         MaterialPropertiesId Properties;
 
         uint32_t FirstIndex = 0;
-        uint32_t IndexCount = 0;
+        // Unset is every index from FirstIndex to the end of the buffer, 0 draws nothing
+        std::optional<uint32_t> IndexCount;
         // None is drawn with the identity transform
         ObjectId Object;
         ShaderVariant Variant = ShaderVariant::Main;
@@ -62,6 +64,12 @@ namespace crimson
 
         // Added to each index to find its vertex, so many meshes can share one vertex buffer
         int32_t BaseVertex = 0;
+
+        // How many indices it draws from an index buffer that holds this many
+        [[nodiscard]] uint32_t CountIndices(uint32_t bufferIndices) const
+        {
+            return IndexCount.value_or(bufferIndices - std::min(FirstIndex, bufferIndices));
+        }
     };
 
     struct DrawOptions
@@ -214,11 +222,12 @@ namespace crimson
     public:
         PassBuilder(FramePacket& packet, uint32_t index) : m_packet(&packet), m_index(index) {}
 
-        // A draw without a material is skipped, so a shader that failed to compile leaves the object out of the frame.
+        // A draw without a material is skipped, so a shader that failed to compile leaves the object out of the frame, and
+        // so is one of 0 indices, which has nothing to draw.
         // The recorded draw has the object and the view it ends up with, the identity and the pass's in place of none.
         void Draw(const DrawItem& item)
         {
-            if (!item.Material)
+            if (!item.Material || item.IndexCount == 0u)
                 return;
 
             DrawItem& draw = Record().m_draws.emplace_back(item);
