@@ -44,6 +44,7 @@
 
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
+#include "support/health_components.hpp"
 #include "support/imgui_context.hpp"
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
@@ -1658,6 +1659,94 @@ TEST_CASE_METHOD(FollowRig, "An entity of an instance is dragged from the Hierar
         CHECK(other.Get<RelationshipComponent>().Parent == Follower.GetRaw());
         CHECK(Step());
     }
+}
+
+namespace
+{
+    // A bar that shows a health, which a placed player has itself
+    struct HealthRig : FollowRig
+    {
+        ConstEntity Player;
+        ConstEntity Bar;
+
+        HealthRig()
+        {
+            Session.GetTypes().Register<crimson::tests::HealthComponent>();
+            Session.GetTypes().Register<crimson::tests::HealthBarComponent>();
+            Temp.Write("Game/assets/player.scene", R"({ "version": 3, "root": { "health": { "max": 5 } } })");
+            Session.GetAssetEditor().Refresh();
+
+            Player = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("player.scene"), Session.GetScene().GetRoot());
+            Step();
+
+            Bar = Make("Bar", AnyValue::Of(crimson::tests::HealthBarComponent{}));
+            Session.SelectEntity(Bar);
+            Step();
+        }
+
+        [[nodiscard]] EntityID Shows() const { return Bar.Get<crimson::tests::HealthBarComponent>().Shows; }
+
+        // Right-clicks the field's button and takes the menu's only entry
+        void Reset(const std::function<void()>& draw)
+        {
+            const ImVec2 button = FirstFieldPicker();
+            ImGui::GetIO().AddMousePosEvent(button.x, button.y);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(1, true);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(1, false);
+            Frame(draw);
+            Frame(draw);
+
+            const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+            REQUIRE(popups.Size == 1);
+            Click(popups.back().Window->Rect().GetCenter(), draw);
+        }
+    };
+}
+
+TEST_CASE_METHOD(HealthRig, "A placed scene is picked for its component, and reset, each as one step", "[inspector view]")
+{
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    Click(FirstFieldPicker(), draw);
+    REQUIRE(Context.Picker.IsOpen());
+    Context.Picker.Choose(Player.Get<IdComponent>().Id);
+    Context.Picker.Confirm();
+    DrawInspector();
+
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+    REQUIRE(Step());
+
+    Reset(draw);
+    CHECK_FALSE(Shows());
+    REQUIRE(Step());
+
+    Session.Undo();
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+    Session.Undo();
+    CHECK_FALSE(Shows());
+    Session.Redo();
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+}
+
+TEST_CASE_METHOD(HealthRig, "Only an entity with the component is dragged into its field", "[inspector view]")
+{
+    const auto draw = [this] { DrawBoth(); };
+    Frame(draw);
+    const std::optional<ImVec2> player = FindRow(Player, draw);
+    const std::optional<ImVec2> follower = FindRow(Follower, draw);
+    REQUIRE(player);
+    REQUIRE(follower);
+
+    Drag(*follower, FieldName(), draw);
+    CHECK_FALSE(Shows());
+
+    Drag(*player, FieldName(), draw);
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+    CHECK(Step());
 }
 
 TEST_CASE_METHOD(FollowRig, "Pinging an entity opens what it is under and leaves the selection alone", "[inspector view]")

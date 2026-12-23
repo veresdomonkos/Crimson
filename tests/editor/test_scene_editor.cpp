@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <concepts>
 #include <optional>
@@ -29,6 +30,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"
+#include "support/health_components.hpp"
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
@@ -43,8 +45,11 @@ using crimson::editor::FindSpawnField;
 using crimson::editor::SceneEditor;
 using crimson::editor::Selection;
 using crimson::editor::TypePlugins;
+using crimson::tests::HealthBarComponent;
+using crimson::tests::HealthComponent;
 using crimson::tests::LoadAll;
 using crimson::tests::RegisterScriptComponent;
+using crimson::tests::SceneOf;
 using crimson::tests::ScriptValue;
 using crimson::tests::SetScriptValue;
 using crimson::tests::TempFolder;
@@ -693,6 +698,46 @@ TEST_CASE_METHOD(Fixture, "What named an entity in a deleted instance names it a
         REQUIRE(named());
         CHECK(named().Get<NameComponent>().Name == "Knob");
         CHECK(Selected.GetEntity() == named());
+
+        REQUIRE(History.Redo());
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A reference to a component of a placed scene, or of what is in it, is undone, and works again once the scene is back", "[scene editor]")
+{
+    Runtime.Types().Register<HealthComponent>();
+    Runtime.Types().Register<HealthBarComponent>();
+    Temp.Write("player.scene", SceneOf(R"({ "health": { "max": 5 }, "children": [ { "name": "Head", "health": { "max": 2 } } ] })"));
+    Assets.Refresh();
+
+    const ConstEntity player = Editor.CreateInstance(Assets.Load<SceneAsset>("player.scene"), World.GetRoot());
+    const Entity bar = World.CreateEntity("Bar");
+    bar.Emplace<HealthBarComponent>();
+    History.Commit();
+
+    const bool itself = GENERATE(true, false);
+    const EntityID part = IdOf(itself ? player : Child(player, 0));
+    const auto shown = [&] { return World.FindEntity(bar.Get<HealthBarComponent>().Shows); };
+
+    Editor.Edit<HealthBarComponent>(bar, [&](HealthBarComponent& c) { c.Shows = ComponentID<HealthComponent>(part); });
+    REQUIRE(History.Commit());
+    REQUIRE(History.Undo());
+    CHECK_FALSE(bar.Get<HealthBarComponent>().Shows);
+    REQUIRE(History.Redo());
+    REQUIRE(shown());
+
+    Editor.Destroy(player);
+    REQUIRE(History.Commit());
+
+    for (int round = 0; round < 2; ++round)
+    {
+        CHECK_FALSE(shown());
+        CHECK(bar.Get<HealthBarComponent>().Shows == part);
+
+        REQUIRE(History.Undo());
+        REQUIRE(shown());
+        CHECK(IdOf(shown()) == part);
+        CHECK(shown().Get<HealthComponent>().Max == (itself ? 5 : 2));
 
         REQUIRE(History.Redo());
     }

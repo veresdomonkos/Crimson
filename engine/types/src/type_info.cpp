@@ -10,7 +10,6 @@
 
 #include "crimson/core/color.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/types/entity_id.hpp"
 #include "crimson/types/erased_access.hpp"
 #include "crimson/types/value_types.hpp"
 
@@ -91,7 +90,7 @@ namespace crimson
             case ValueKind::String:   return a.As<std::string>() == b.As<std::string>();
             case ValueKind::Enum:     return type.Enum.Get(a) == type.Enum.Get(b);
             case ValueKind::Asset:    return type.AssetId.Get(a) == type.AssetId.Get(b);
-            case ValueKind::Entity:   return a.As<EntityID>() == b.As<EntityID>();
+            case ValueKind::Entity:   return type.EntityId.Get(a) == type.EntityId.Get(b);
             case ValueKind::Struct:
                 return std::ranges::all_of(type.Fields, [&](const FieldInfo& field) { return Equal(field.In(a), field.In(b)); });
             case ValueKind::List:

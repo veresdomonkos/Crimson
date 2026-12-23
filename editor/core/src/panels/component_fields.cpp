@@ -168,20 +168,24 @@ namespace crimson::editor
             && SetAsset(value, id, context.Session.GetAssets().Database());
     }
 
-    static bool DrawEntity(EditorContext& context, EntityID& value, const DrawRow& row)
+    static bool DrawEntity(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
+        const EntityIdAccess& access = value.Type()->EntityId;
+        const EntityID before = access.Get(value);
+        EntityID id = before;
+
         ui::props::BeginRow(row.Label.c_str());
-        bool changed = EntityField("##Entity", context, value);
+        EntityField("##Entity", context, id, { .Component = access.Refers });
         ui::props::ResetTarget();
 
-        const EntityID reset = row.Reset.As<EntityID>();
-        if (ui::props::EndRow(row.Hints.Resettable) && value != reset)
-        {
-            value = reset;
-            changed = true;
-        }
+        if (ui::props::EndRow(row.Hints.Resettable))
+            id = access.Get(row.Reset);
 
-        return changed;
+        if (id == before)
+            return false;
+
+        access.Set(value, id);
+        return true;
     }
 
     static bool DrawList(EditorContext& context, MutAnyPtr value, const DrawRow& row)
@@ -255,7 +259,7 @@ namespace crimson::editor
             case ValueKind::String:   return DrawText(value.As<std::string>(), row);
             case ValueKind::Enum:     return DrawEnum(value, row);
             case ValueKind::Asset:    return DrawAsset(context, value, row);
-            case ValueKind::Entity:   return DrawEntity(context, value.As<EntityID>(), row);
+            case ValueKind::Entity:   return DrawEntity(context, value, row);
             case ValueKind::List:     return DrawList(context, value, row);
             case ValueKind::Map:      return DrawMap(context, value, row);
             case ValueKind::Struct:   return DrawStruct(context, value, row);

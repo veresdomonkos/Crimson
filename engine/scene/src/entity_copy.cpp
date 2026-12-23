@@ -100,8 +100,8 @@ namespace crimson
 
                 ForEachSingle(entity.Find(type), [&](ConstAnyPtr single)
                 {
-                    const EntityID* id = single.TryAs<EntityID>();
-                    refers = refers || (id && *id);
+                    const TypeInfo& value = *single.Type();
+                    refers = refers || (value.Kind == ValueKind::Entity && value.EntityId.Get(single));
                 });
 
                 if (refers)

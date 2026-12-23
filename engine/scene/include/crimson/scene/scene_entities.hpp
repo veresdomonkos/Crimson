@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 
 #include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/component_id.hpp"
 #include "crimson/scene/derived_component_updater.hpp"
 #include "crimson/scene/derived_components.hpp"
 #include "crimson/types/entity_id.hpp"
@@ -79,6 +80,13 @@ namespace crimson
         // The entity with that id, also one that came from an instance. Invalid if there is none.
         [[nodiscard]] Entity FindEntity(EntityID id);
         [[nodiscard]] ConstEntity FindEntity(EntityID id) const;
+
+        // The entity whose component it names. Invalid too while the entity doesn't have it. In entity.hpp, as Entity is.
+        template <typename T>
+        [[nodiscard]] Entity FindEntity(ComponentID<T> id);
+
+        template <typename T>
+        [[nodiscard]] ConstEntity FindEntity(ComponentID<T> id) const;
 
         [[nodiscard]] Entity GetEntity(entt::entity handle);
         [[nodiscard]] ConstEntity GetEntity(entt::entity handle) const;

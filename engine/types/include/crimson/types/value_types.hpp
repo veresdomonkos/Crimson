@@ -30,7 +30,14 @@ namespace crimson
     inline void Describe(TypeBuilder<glm::quat>& type) { type.Named("Rotation").Is(ValueKind::Rotation); }
     inline void Describe(TypeBuilder<Color>& type) { type.Named("Color").Is(ValueKind::Color); }
     inline void Describe(TypeBuilder<std::string>& type) { type.Named("Text").Is(ValueKind::String); }
-    inline void Describe(TypeBuilder<EntityID>& type) { type.Named("Entity").Is(ValueKind::Entity); }
+
+    // Any entity. One that has to have a component is described with the scene (ComponentID).
+    inline void Describe(TypeBuilder<EntityID>& type)
+    {
+        type.Named("Entity").Is(EntityIdAccess{
+            .Get = [](ConstAnyPtr value) { return value.As<EntityID>(); },
+            .Set = [](MutAnyPtr value, EntityID entity) { value.As<EntityID>() = entity; } });
+    }
 
     // The names are in the order of the enum's values, which count up from 0
     template <typename E> requires std::is_enum_v<E> && requires { EnumNames<E>::Values; }

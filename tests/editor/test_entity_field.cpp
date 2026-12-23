@@ -13,6 +13,7 @@
 #include <crimson/editor/recent_projects.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
+#include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 #include "support/under_root.hpp"
 
@@ -110,6 +111,19 @@ TEST_CASE_METHOD(Players, "A field for a component lists only what has it, and t
     CHECK(cameras[1].Key == PickerKey(IdOf(Child(Child(Root(0))))));
     CHECK(cameras[2].Key == PickerKey(IdOf(Child(Child(Root(2))))));
     CHECK(cameras[1].Key != cameras[2].Key);
+}
+
+TEST_CASE_METHOD(Players, "A field for a component lists a placed scene itself when it has it, and what is in it", "[entity field]")
+{
+    Temp.Write("Game/assets/lamp.scene", crimson::tests::SceneOf(R"({ "light": {}, "children": [ { "name": "Bulb", "light": {} }, { "name": "Stand" } ] })"));
+    Temp.Write("Game/assets/room.scene", crimson::tests::SceneWith(R"({ "name": "Desk Lamp", "instance": "lamp.scene" }, { "name": "Desk" })"));
+    Session.GetAssetEditor().Refresh();
+    Session.OpenScene(Session.GetAssets().Database().Find<SceneAsset>("room.scene"));
+    Session.Update(0.0f);
+
+    CHECK(Labels(List(&TypeOf<LightComponent>())) == std::vector<std::string>{ "None", "Desk Lamp", "Bulb in Desk Lamp" });
+    CHECK(entity_drag::Fits(Root(0), &TypeOf<LightComponent>()));
+    CHECK_FALSE(entity_drag::Fits(Root(1), &TypeOf<LightComponent>()));
 }
 
 TEST_CASE_METHOD(Players, "Entities are found by their name and by what they are under", "[entity field]")

@@ -14,6 +14,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
+#include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/entity_fields.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
@@ -178,4 +179,55 @@ TEST_CASE_METHOD(Fixture, "A field of a script type can't be a component, an ass
     add("material", TypeOf<MaterialID>());
     CHECK(errors.Count() == 5);
     CHECK(bag->Fields.size() == 3);
+}
+
+TEST_CASE_METHOD(Fixture, "A script's reference to a component works like a C++ one, and says which component it is to", "[script types]")
+{
+    const TypeInfo& health = *RegisterScriptComponent(Types, "health", "Health", { { "max", "Max", int32_t{ 3 } } });
+    const TypeInfo& toHealth = *RegisterScriptReference(Types, "healthRef", "Health Reference", health);
+    const TypeInfo& toHealths = *RegisterScriptList(Types, "healthRefs", "Health References", toHealth);
+    const TypeInfo& bar = *RegisterScriptComponent(Types, "healthBar", "Health Bar", {
+        { "shows", "Shows", AnyValue::New(toHealth) },
+        { "others", "Others", AnyValue::New(toHealths) } });
+
+    // What a script engine reads of a field to give it the right object
+    const FieldInfo& shows = *bar.FindField("shows");
+    CHECK(shows.Type->Kind == ValueKind::Entity);
+    CHECK(shows.Type->EntityId.Refers == &health);
+
+    SceneEntities entities;
+    const Entity guard = entities.Create("Guard", EntityID::Generate(), entities.GetRoot());
+    guard.Emplace(health);
+    const EntityID guardId = guard.Get<IdComponent>().Id;
+
+    const Entity shown = entities.Create("Bar", EntityID::Generate(), entities.GetRoot());
+    shown.Emplace(bar);
+    CHECK_FALSE(WriteValue(shown.Find(bar), Assets.Database())->contains("shows"));
+
+    shown.Patch(bar, [&](MutAnyPtr component)
+    {
+        shows.Type->EntityId.Set(shows.In(component), guardId);
+        toHealths.List.Resize(In(component, { "others" }), 2);
+        toHealth.EntityId.Set(toHealths.List.MutableAt(In(component, { "others" }), 1), guardId);
+    });
+
+    const auto named = [&](Entity entity) { return shows.Type->EntityId.Get(shows.In(entity.Find(bar))); };
+    CHECK(entities.FindEntity(named(shown)).Has(*shows.Type->EntityId.Refers));
+
+    const std::optional<Json> written = WriteValue(shown.Find(bar), Assets.Database());
+    REQUIRE(written);
+    CHECK(*written == Json{ { "shows", guardId.ToString() }, { "others", { nullptr, guardId.ToString() } } });
+
+    AnyValue read = AnyValue::New(bar);
+    CHECK_FALSE(Equal(read.View(), shown.Find(bar)));
+    read.Patch([&](MutAnyPtr object) { CHECK(ReadValue(*written, object, { Assets.Database(), "test", "healthBar" })); });
+    CHECK(Equal(read.View(), shown.Find(bar)));
+
+    // A copy of its entity can be pointed at another one, which leaves the original alone
+    const Entity copy = CopyEntityAlone(shown, EntityID::Generate(), entities, entities.GetRoot(), Types);
+    const EntityID after = EntityID::Generate();
+    RetargetEntities(std::vector<Entity>{ copy }, Types, [&](EntityID id) { return id == guardId ? after : id; });
+    CHECK(named(copy) == after);
+    CHECK(toHealth.EntityId.Get(toHealths.List.At(bar.FindField("others")->In(copy.Find(bar)), 1)) == after);
+    CHECK(named(shown) == guardId);
 }

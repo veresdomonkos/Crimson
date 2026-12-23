@@ -42,6 +42,7 @@ add_executable(crimson_tests
     assets/test_shader_cache.cpp
     assets/test_sub_assets.cpp
 
+    scene/test_component_id.cpp
     scene/test_entity_copy.cpp
     scene/test_gltf_import.cpp
     scene/test_project.cpp

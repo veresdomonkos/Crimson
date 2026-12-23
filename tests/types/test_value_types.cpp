@@ -24,6 +24,7 @@
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/types/type_builder.hpp>
 
+#include "support/health_components.hpp"
 #include "support/log_counter.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
@@ -81,6 +82,16 @@ namespace
     {
         links.Field("target", &Links::Target).Field("targets", &Links::Targets).Field("named", &Links::Named);
     }
+
+    // References to a component, in each place a value can be
+    struct Shown
+    {
+        ComponentID<crimson::tests::HealthComponent> One;
+        std::vector<ComponentID<crimson::tests::HealthComponent>> List;
+        std::map<std::string, ComponentID<crimson::tests::HealthComponent>> Named;
+    };
+
+    void Describe(TypeBuilder<Shown>& shown) { shown.Field("one", &Shown::One).Field("list", &Shown::List).Field("named", &Shown::Named); }
 
     // Rotations that nobody set, as a game's component can have
     struct Turns
@@ -527,6 +538,47 @@ TEST_CASE_METHOD(Fixture, "An unset entity in a list or a map keeps its place as
     std::map<std::string, EntityID> readMap;
     REQUIRE(ReadValue(*writtenMap, &readMap, { Assets.Database(), "test", "map" }));
     CHECK(readMap == named);
+}
+
+TEST_CASE_METHOD(Fixture, "A reference to a component is an entity's id, wherever it is", "[value types]")
+{
+    using HealthID = ComponentID<crimson::tests::HealthComponent>;
+    const EntityID first = EntityID::Generate();
+    const EntityID second = EntityID::Generate();
+
+    Shown shown{ .One = HealthID(first), .List = { HealthID(), HealthID(first) }, .Named = { { "a", HealthID(first) } } };
+
+    // The file doesn't say which component it is, as the field does
+    const std::optional<nlohmann::ordered_json> written = WriteValue(&shown, Assets.Database());
+    REQUIRE(written);
+    CHECK(*written == nlohmann::ordered_json{ { "one", first.ToString() }, { "list", { nullptr, first.ToString() } }, { "named", { { "a", first.ToString() } } } });
+
+    Shown read;
+    CHECK_FALSE(WriteValue(&read, Assets.Database())->contains("one"));
+    CHECK_FALSE(Equal(&read, &shown));
+    REQUIRE(ReadValue(*written, &read, { Assets.Database(), "test", "shown" }));
+    CHECK(Equal(&read, &shown));
+
+    int asked = 0;
+    RetargetEntities(&read, [&](EntityID id) { ++asked; return id == first ? second : id; });
+    CHECK(asked == 3);
+    CHECK(read.One == second);
+    CHECK(read.List == std::vector{ HealthID(), HealthID(second) });
+    CHECK(read.Named.at("a") == second);
+    CHECK_FALSE(Equal(&read, &shown));
+}
+
+TEST_CASE("A field says which component its entity has to have, also when two components name each other", "[value types]")
+{
+    using crimson::tests::HealthBarComponent;
+    using crimson::tests::HealthComponent;
+
+    const auto refers = [](const TypeInfo& type, std::string_view key) { return type.FindField(key)->Type->EntityId.Refers; };
+    CHECK(refers(TypeOf<HealthBarComponent>(), "shows") == &TypeOf<HealthComponent>());
+    CHECK(refers(TypeOf<HealthComponent>(), "shownBy") == &TypeOf<HealthBarComponent>());
+
+    // Any entity
+    CHECK_FALSE(refers(TypeOf<Sample>(), "owner"));
 }
 
 TEST_CASE_METHOD(Fixture, "A value is set to an asset of its type, and to no other", "[value types]")

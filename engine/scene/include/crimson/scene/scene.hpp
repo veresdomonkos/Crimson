@@ -13,6 +13,7 @@
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/renderer/mesh.hpp"
+#include "crimson/scene/component_id.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "crimson/scene/tone_mapper.hpp"
 #include "crimson/types/any_ptr.hpp"
@@ -105,6 +106,13 @@ namespace crimson
         // The entity with that id, also one inside an instance. Invalid if there is none.
         [[nodiscard]] Entity FindEntity(EntityID id);
         [[nodiscard]] ConstEntity FindEntity(EntityID id) const;
+
+        // The entity whose component it names (see SceneEntities)
+        template <typename T>
+        [[nodiscard]] Entity FindEntity(ComponentID<T> id);
+
+        template <typename T>
+        [[nodiscard]] ConstEntity FindEntity(ComponentID<T> id) const;
 
         // The transform that puts the entity at the world matrix, under the parent it has now (see SceneEntities::ToLocal)
         [[nodiscard]] TransformComponent ToLocal(ConstEntity entity, const glm::mat4& world) const;
