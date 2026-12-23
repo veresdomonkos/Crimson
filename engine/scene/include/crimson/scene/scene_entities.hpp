@@ -87,8 +87,9 @@ namespace crimson
         //
         //   for (const auto [handle, light, world] : entities.View<LightComponent, WorldTransformComponent>().each())
         //
-        // What is worked out is current when the view is made, so make it where it is looped over. A loop may patch components
-        // and read world transforms after that, unless it is over InactiveInHierarchyComponent itself.
+        // What is worked out is current when the view is made, so make it where it is looped over. A loop may patch components,
+        // and after that reads world transforms with Get, as the ones the view hands out can be old. One over
+        // InactiveInHierarchyComponent itself may not.
         template <typename... Ts, typename... Ex>
         [[nodiscard]] auto View(entt::exclude_t<Ex...> = entt::exclude_t<Ex...>{}) const
         {
