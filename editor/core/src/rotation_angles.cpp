@@ -77,7 +77,7 @@ namespace crimson::editor
     }
 
     // The same rotation but for the rounding, with a round X or Z. Nothing if neither is round.
-    static std::optional<glm::dvec3> CleanAngles(const glm::dquat& rotation, const glm::dvec3& angles, double rounding)
+    static std::optional<glm::dvec3> CleanWithin(const glm::dquat& rotation, const glm::dvec3& angles, double rounding)
     {
         const double y = Clean(angles.y, rounding);
 
@@ -106,20 +106,26 @@ namespace crimson::editor
         return std::nullopt;
     }
 
+    // To a tenth of a degree, as most angles that are typed or snapped to are
+    static bool HasRoundXZ(const glm::dvec3& degrees)
+    {
+        constexpr double kSteps = 10.0;
+        return RoundTo(degrees.x, kSteps) == degrees.x && RoundTo(degrees.z, kSteps) == degrees.z;
+    }
+
     // The same rotation in the roundest angles
     static glm::dvec3 CleanAngles(const glm::dquat& rotation)
     {
         const glm::dvec3 angles = AnglesOf(rotation);
-        const auto stored = CleanAngles(rotation, angles, kFloatRounding);
-        const auto fromMatrix = CleanAngles(rotation, angles, kMatrixRounding);
 
-        // More rounding is only allowed for when it makes both angles round, which hardly happens by accident
-        const auto isRound = [](const std::optional<glm::dvec3>& clean)
-        {
-            return clean && RoundTo(clean->x, 10.0) == clean->x && RoundTo(clean->z, 10.0) == clean->z;
-        };
+        const auto stored = CleanWithin(rotation, angles, kFloatRounding);
+        if (stored && HasRoundXZ(*stored))
+            return *stored;
 
-        if (!isRound(stored) && isRound(fromMatrix))
+        // More rounding is only allowed for when it makes both X and Z round. Within about 1.5 degrees of 90 around Y, that also
+        // happens to angles with more decimals: (12.31, 89, 56.71) shows as (12.3, 89, 56.7), which turns by almost the same.
+        const auto fromMatrix = CleanWithin(rotation, angles, kMatrixRounding);
+        if (fromMatrix && HasRoundXZ(*fromMatrix))
             return *fromMatrix;
 
         return stored ? *stored : fromMatrix.value_or(angles);
