@@ -100,6 +100,7 @@ TEST_CASE("A missing copy is nothing", "[recovery files]")
 
     CHECK_FALSE(files.Read("a.scene").has_value());
     CHECK_FALSE(files.WrittenAt("a.scene").has_value());
+    CHECK_FALSE(files.SetAside("a.scene").has_value());
 
     files.Remove("a.scene");
 }

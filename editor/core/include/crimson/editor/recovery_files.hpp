@@ -29,6 +29,9 @@ namespace crimson::editor
         // A file that isn't there is fine
         void Remove(const std::string& name);
 
+        // Moves the file to a name that is free, which no write uses, and gives where it is now. Nothing if it can't be moved.
+        std::optional<std::filesystem::path> SetAside(const std::string& name);
+
         // When the file was last written, or nothing if it isn't there
         [[nodiscard]] std::optional<std::filesystem::file_time_type> WrittenAt(const std::string& name);
 

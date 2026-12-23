@@ -284,7 +284,8 @@ namespace crimson::editor
 
     void ProjectSession::WriteRecovery()
     {
-        if (!m_sceneAsset)
+        // A copy that is offered may be the only trace of lost work, so it isn't written over
+        if (!m_sceneAsset || m_offeredRecovery)
             return;
 
         // Undoing back to the saved state leaves a copy of this session out of date
@@ -339,9 +340,14 @@ namespace crimson::editor
 
         if (!restored)
         {
-            LOG_WARN("[Recovery] The copy of the scene can't be read, so it is deleted");
-            m_recovery.Remove(name);
-            m_offeredRecovery.reset();
+            // It can be of a newer version, for that editor to read
+            if (const std::optional<std::filesystem::path> aside = m_recovery.SetAside(name))
+                LOG_WARN("[Recovery] The copy of the scene can't be read, and is kept as {}", aside->string());
+            else
+                LOG_WARN("[Recovery] The copy of the scene can't be read");
+
+            // Still offered if it couldn't be moved
+            m_offeredRecovery = m_recovery.WrittenAt(name);
             return;
         }
 
