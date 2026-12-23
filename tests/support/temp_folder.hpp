@@ -17,10 +17,14 @@ namespace crimson::tests
         TempFolder()
         {
             static std::atomic<int> s_counter = 0;
-            const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
 
-            m_path = std::filesystem::temp_directory_path() / ("crimson_test_" + std::to_string(stamp) + "_" + std::to_string(s_counter++));
-            std::filesystem::create_directories(m_path);
+            // Another process running the same tests can have made one with that name, which is then its own
+            do
+            {
+                const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+                m_path = std::filesystem::temp_directory_path() / ("crimson_test_" + std::to_string(stamp) + "_" + std::to_string(s_counter++));
+            }
+            while (!std::filesystem::create_directory(m_path));
         }
 
         ~TempFolder()
