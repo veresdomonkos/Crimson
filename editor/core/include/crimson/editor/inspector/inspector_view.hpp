@@ -36,8 +36,8 @@ namespace crimson::editor
         void Draw();
 
         // A component of the Inspector's header slot instead of a section: its fields without labels, filling the rest of the
-        // row the caller made. An entity without the component shows the value it is given, which it only gets once that is
-        // changed.
+        // row the caller made. An entity without the component shows the value it is given, and only gets the component
+        // for another one, not when the edit goes back to what was shown.
         void DrawInHeader(const AnyValue& whenNone);
 
         // Call when it won't be drawn anymore, for the plugins to finish what is pending
@@ -73,6 +73,9 @@ namespace crimson::editor
         // The import settings as they are being edited, and as they were applied when it began, which it is dropped on a change of
         AnyValue m_settingsDraft;
         AnyValue m_settingsBase;
+
+        // What the header showed for the missing component when the field that is being edited was first changed
+        AnyValue m_shownForNone;
 
         std::vector<std::unique_ptr<InspectorAddon>> m_addons;
         std::vector<std::string> m_titles;

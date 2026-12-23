@@ -265,6 +265,7 @@ namespace crimson::editor
         const ConstAnyPtr own = m_entity.Find(type);
         AnyValue value = AnyValue::CopyOf(own ? own : whenNone.View());
         bool changed = false;
+        bool finished = false;
 
         const AnyValue defaults = AnyValue::New(type);
         const ui::Disabled disabled(!IsOwn(m_entity, type));
@@ -273,7 +274,10 @@ namespace crimson::editor
         {
             for (const FieldInfo& field : type.Fields)
             {
-                if (!DrawField(m_editor, field, component, defaults.View(), true))
+                const bool edited = DrawField(m_editor, field, component, defaults.View(), true);
+                finished = ui::item::Deactivated() || finished;
+
+                if (!edited)
                     continue;
 
                 FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssetEditor());
@@ -281,9 +285,22 @@ namespace crimson::editor
             }
         });
 
-        // One step for all that is typed, also when the first letter adds the component
         if (changed)
-            m_editor.Session.GetSceneEditor().Put(m_entity, std::move(value), "Edit " + type.Name);
+        {
+            SceneEditor& scene = m_editor.Session.GetSceneEditor();
+            const std::string step = "Edit " + type.Name; // one for all that is typed, also when the first letter adds it
+
+            if (!own)
+                m_shownForNone = AnyValue::CopyOf(whenNone.View());
+
+            if (m_shownForNone && Equal(m_shownForNone.View(), value.View()))
+                scene.Remove(m_entity, type, step);
+            else
+                scene.Put(m_entity, std::move(value), step);
+        }
+
+        if (finished)
+            m_shownForNone = {};
     }
 
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The

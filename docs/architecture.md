@@ -451,7 +451,7 @@ flowchart TD
 What a data asset's file says can change, like the rotations of a scene, which were angles in degrees before version 2. Its type lists the steps that make an older file the newest version, each a function that changes the JSON from one version to the next:
 
 ```cpp
-scene.Named("Scene", "Scene").File(".scene").Upgrades({ SceneRotationToQuaternion })
+scene.Named("Scene", "Scene").File(".scene").Upgrades({ SceneRotationToQuaternion, SceneEntitiesUnderRoot })
 ```
 
 - **The newest version is the number of steps + 1.** It is written at the top of the file, as `"version"`, which no field can be called. A file without one is version 1. A type without steps, like a material, doesn't write it.

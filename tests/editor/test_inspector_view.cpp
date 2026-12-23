@@ -29,6 +29,7 @@
 #include <crimson/types/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
+#include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/hierarchy_panel.hpp"
@@ -854,6 +855,20 @@ TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is o
         CHECK_FALSE(Step());
         CHECK_FALSE(root.Has<NameComponent>());
 
+        // Typed in and taken back, or typed as it was shown
+        Click(field, draw);
+        ImGui::GetIO().AddInputCharactersUTF8("x");
+        Frame(draw);
+        CHECK(root.Has<NameComponent>());
+        Key(ImGuiKey_Escape, draw);
+        CHECK_FALSE(root.Has<NameComponent>());
+        CHECK_FALSE(Step());
+
+        Click(field, draw);
+        Type(file.c_str(), draw);
+        CHECK_FALSE(root.Has<NameComponent>());
+        CHECK_FALSE(Step());
+
         Click(field, draw);
         Type("Everything", draw);
         REQUIRE(root.Has<NameComponent>());
@@ -863,6 +878,13 @@ TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is o
         REQUIRE(Step());
         Session.Undo();
         CHECK_FALSE(root.Has<NameComponent>());
+        Session.Redo();
+
+        // Once it has a name, the file's is a name like any other
+        Click(field, draw);
+        Type(file.c_str(), draw);
+        REQUIRE(root.Has<NameComponent>());
+        CHECK(root.Get<NameComponent>().Name == file);
     }
 
     SECTION("In the Hierarchy")
@@ -891,7 +913,7 @@ TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is o
 
 TEST_CASE_METHOD(PanelRig, "On an instance only its own values can be changed in the Inspector", "[inspector view]")
 {
-    Temp.Write("Game/assets/lamp.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000c1", "light": { "intensity": 4.0 } })"));
+    Temp.Write("Game/assets/lamp.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000c1", "light": { "intensity": 4.0 }, "meshRenderer": {} })"));
     Session.GetAssetEditor().Refresh();
 
     const ConstEntity instance = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("lamp.scene"), Session.GetScene().GetRoot());
@@ -908,6 +930,11 @@ TEST_CASE_METHOD(PanelRig, "On an instance only its own values can be changed in
     CHECK(text.contains("Intensity"));
     CHECK(text.contains("Instance of"));
     CHECK_FALSE(text.contains("Add Component"));
+
+    // Nor by a material that is dropped on it, which an entity with the same component takes
+    const ConstEntity ordinary = Make("Ordinary", AnyValue::Of(MeshRendererComponent{}));
+    CHECK(FindDropField(Session.GetTypes(), ordinary, TypeOf<Material>()));
+    CHECK_FALSE(FindDropField(Session.GetTypes(), instance, TypeOf<Material>()));
 
     const auto draw = [this] { Inspector.Draw(); };
 
