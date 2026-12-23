@@ -10,9 +10,11 @@ namespace crimson::editor
     // Fields show three decimals
     constexpr double kShownDegrees = 0.001;
 
-    // What storing a rotation as floats, or taking it out of a matrix, can turn it by. More would take angles for rounder ones
-    // than they are: near 90 degrees around Y, a wrong X and Z together turn it by very little.
-    constexpr double kRoundingDegrees = 0.00005;
+    // What storing a rotation as floats can turn it by, and what taking it out of matrices many times can, as each new parent
+    // does. Near 90 degrees around Y the second is enough to take angles for rounder ones than they are, as a wrong X and Z
+    // together turn it by very little.
+    constexpr double kFloatRounding = 0.00005;
+    constexpr double kMatrixRounding = 0.0003;
 
     // Of the steps that angles are rounded to, from the roundest
     constexpr std::array kStepsPerDegree = { 1.0, 10.0, 100.0, 1000.0 };
@@ -40,12 +42,12 @@ namespace crimson::editor
         return std::round(degrees * stepsPerDegree) / stepsPerDegree;
     }
 
-    // The roundest angle that only rounding tells from this one, or the angle itself
-    static double Clean(double degrees)
+    // The roundest angle that is no further from this one than the rounding, or the angle itself
+    static double Clean(double degrees, double rounding)
     {
         for (const double steps : kStepsPerDegree)
         {
-            if (const double round = RoundTo(degrees, steps); std::abs(round - degrees) <= kRoundingDegrees)
+            if (const double round = RoundTo(degrees, steps); std::abs(round - degrees) <= rounding)
                 return round;
         }
 
@@ -74,11 +76,10 @@ namespace crimson::editor
         return glm::degrees(glm::dvec3(halfSum + halfDifference, y, halfSum - halfDifference)) - glm::dvec3(0.0, 90.0, 0.0);
     }
 
-    // The same rotation in the roundest angles
-    static glm::dvec3 CleanAngles(const glm::dquat& rotation)
+    // The same rotation but for the rounding, with a round X or Z. Nothing if neither is round.
+    static std::optional<glm::dvec3> CleanAngles(const glm::dquat& rotation, const glm::dvec3& angles, double rounding)
     {
-        const glm::dvec3 angles = AnglesOf(rotation);
-        const double y = Clean(angles.y);
+        const double y = Clean(angles.y, rounding);
 
         // Near 90 degrees around Y, X and Z are only known together: turning both changes almost nothing. So when one is
         // rounded, the other goes along.
@@ -86,23 +87,42 @@ namespace crimson::editor
 
         const auto turned = [&](double x) -> std::optional<glm::dvec3>
         {
-            const glm::dvec3 clean(Clean(angles.x + x), y, Clean(angles.z + together * x));
-            return DegreesBetween(RotationOf(clean), rotation) <= kRoundingDegrees ? std::optional(clean) : std::nullopt;
+            const glm::dvec3 clean(Clean(angles.x + x, rounding), y, Clean(angles.z + together * x, rounding));
+            return DegreesBetween(RotationOf(clean), rotation) <= rounding ? std::optional(clean) : std::nullopt;
         };
 
         if (const auto withoutZ = turned(-together * angles.z))
-            return *withoutZ;
+            return withoutZ;
 
         for (const double steps : kStepsPerDegree)
         {
             if (const auto roundX = turned(RoundTo(angles.x, steps) - angles.x))
-                return *roundX;
+                return roundX;
 
             if (const auto roundZ = turned(together * (RoundTo(angles.z, steps) - angles.z)))
-                return *roundZ;
+                return roundZ;
         }
 
-        return { Clean(angles.x), y, Clean(angles.z) };
+        return std::nullopt;
+    }
+
+    // The same rotation in the roundest angles
+    static glm::dvec3 CleanAngles(const glm::dquat& rotation)
+    {
+        const glm::dvec3 angles = AnglesOf(rotation);
+        const auto stored = CleanAngles(rotation, angles, kFloatRounding);
+        const auto fromMatrix = CleanAngles(rotation, angles, kMatrixRounding);
+
+        // More rounding is only allowed for when it makes both angles round, which hardly happens by accident
+        const auto isRound = [](const std::optional<glm::dvec3>& clean)
+        {
+            return clean && RoundTo(clean->x, 10.0) == clean->x && RoundTo(clean->z, 10.0) == clean->z;
+        };
+
+        if (!isRound(stored) && isRound(fromMatrix))
+            return *fromMatrix;
+
+        return stored ? *stored : fromMatrix.value_or(angles);
     }
 
     namespace rotation_angles

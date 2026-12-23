@@ -3,6 +3,7 @@
 #include <cmath>
 #include <format>
 #include <random>
+#include <sstream>
 #include <string>
 
 #include <glm/glm.hpp>
@@ -100,6 +101,7 @@ TEST_CASE("Angles that are the smallest of their rotation are shown as they were
     }
 
     CHECK(different == 0);
+    CHECK(Shown(rotation_angles::FromDegrees({ 12.34f, 89.0f, 56.78f })) == "12.340 89.000 56.780");
 }
 
 TEST_CASE("Of a rotation's angles, the small ones are shown", "[rotation angles]")
@@ -154,6 +156,43 @@ TEST_CASE("Any rotation is shown as its own angles, and never with a minus on a 
 
     CHECK(wrong == 0);
     CHECK(negativeZeros == 0);
+}
+
+TEST_CASE("Clean angles stay clean through many matrices", "[rotation angles]")
+{
+    int notClean = 0;
+    std::string first;
+
+    for (const float y : { 0.0f, 45.0f, 89.0f, 90.0f, 120.0f, -89.5f, -90.0f })
+    {
+        for (float x = -180.0f; x <= 180.0f; x += 7.5f)
+        {
+            for (float z = -180.0f; z <= 180.0f; z += 7.5f)
+            {
+                // As a file of version 1 gives it, and then after new parents
+                glm::quat rotation(glm::radians(glm::vec3(x, y, z)));
+
+                for (int trip = 1; trip <= 10; ++trip)
+                {
+                    rotation = ThroughMatrix(rotation);
+
+                    const std::string shown = Shown(rotation);
+                    float degrees[3] = {};
+                    std::istringstream(shown) >> degrees[0] >> degrees[1] >> degrees[2];
+
+                    if (IsOnSteps({ degrees[0], degrees[1], degrees[2] }, 2.0f) && !shown.contains("-0.000"))
+                        continue;
+
+                    ++notClean;
+                    if (first.empty())
+                        first = std::format("{} as {} after {}", Shown(glm::vec3(x, y, z)), shown, trip);
+                }
+            }
+        }
+    }
+
+    INFO(first);
+    CHECK(notClean == 0);
 }
 
 TEST_CASE("Turning in steps stays on them", "[rotation angles]")
