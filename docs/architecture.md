@@ -53,11 +53,12 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | types | `engine/types/` | `crimson::types` | `TypeInfo`, the registry, the kinds of value and the fields made of them, asset and entity ids, and the checked pointers `ConstAnyPtr`, `MutAnyPtr` and `AnyValue` |
 | assets | `engine/assets/` | `crimson::assets` | typed asset ids, the database, how values are read and written as JSON, importing and its cache, loading, the assets on the GPU, and the engine's materials and meshes |
 | scene | `engine/scene/` | `crimson::scene` | scenes and entities, projects, the scene asset, the glTF importer, and the engine's scenes |
+| runtime | `engine/runtime/` | `crimson::runtime` | what runs a scene: `Game`, scopes, systems and the changes of components |
 | engine resources | `engine/engine_resources/` | `crimson::engine_resources` | `GetEngineResources()`, the one embedded table of the resource folders above. Only the programs link it |
 | editor ui | `editor/ui/` | `crimson::editor_ui` | the theme, the widgets, the panel framework and the ImGui glue |
 | editor core | `editor/core/` | `crimson::editor_core` | the editor application, its modes, the panels and the project session |
 
-- **Dependencies:** core < renderer < backends, core < types, types and renderer < assets < scene < editor core. Types depends on core only, so it knows nothing of assets or scenes: they derive what only their types have from its `TypeRole`. A lower library names nothing of a higher one, not even in a forward declaration. The editor's UI layer depends on core and the renderer only, and editor core on it.
+- **Dependencies:** core < renderer < backends, core < types, types and renderer < assets < scene < runtime, and scene < editor core. The editor doesn't link the runtime until it has a play mode (#35). Types depends on core only, so it knows nothing of assets or scenes: they derive what only their types have from its `TypeRole`. A lower library names nothing of a higher one, not even in a forward declaration. The editor's UI layer depends on core and the renderer only, and editor core on it.
 - **Backends are linked only by the executables that open a window:** the editor's `main.cpp` and the GPU tests open the `backends::Display` and pass its `Window&` and `GraphicsBackend&` to `EditorApplication`, so the editor core doesn't link them. `crimson_tests` links them too, for the GLSL translation tests in `tests/backends/`. Nothing else sees GLFW, Vulkan or OpenGL.
 - **With and without the editor:** `CRIMSON_BUILD_EDITOR=OFF` builds the engine alone, as a game has it. What only the editor needs of a type (labels, ranges, icons, presets) is declared next to the type and is inside `#ifdef CRIMSON_EDITOR` in the headers, so a build without the editor doesn't have it. The definition changes the layout of `TypeInfo`, so it is one setting for the whole build.
 - **`src/` mirrors `include/crimson/<library>/`.** A `src/` subfolder with no header folder holds code for one backend or one OS: `glfw`, `opengl` and `vulkan`, and `os/windows` and `os/posix`. What the other folders hold is private to the library, and a test includes only its own library's, through directories set on the test target.
@@ -271,13 +272,13 @@ bar.Shows = ComponentID<HealthComponent>(player.Get<IdComponent>().Id);
 - **In the editor**, `NotAddable` leaves it out of **Add Component** and **Remove Component**, as for the transform, which every entity has. `InHeader(HeaderSlot)` has the Inspector draw it in the entity's header instead of a section: the `Toggle` slot is the checkbox left of the name, and the `Title` slot the name's field, in that order whatever was registered first. `Preset` adds a way to set it up to the Create menu, under the menu name it is given. `SpawnsFrom`, after a field with an asset, makes an asset dropped in the Scene view an entity with the component, and `DropTarget` sets it on the entity under the mouse.
 - **A tag**, a component with no members like `InactiveComponent`, is a registered type like any other. It has no value to change, so it is added and removed.
 - `native_components.cpp` describes Name, Inactive, Transform, Light, Camera and Mesh Renderer. Id, Relationship, Scene Instance and Instanced are part of what a node is rather than components a file lists, so they have no `Describe` and no public write.
-- **A component made at runtime**, like one a script will define (#36), has a `TypeInfo` from the registry and a `ComponentInfo` that whoever makes it fills in, and everything here works on it the same way (see [Types](#types)). Runtime state, such as physics or a script's VM, never lives in an asset or in a scene: whatever runs the scene owns it and follows the components, as `GpuAssets` does.
+- **A component made at runtime**, like one a script will define (#36), has a `TypeInfo` from the registry and a `ComponentInfo` that whoever makes it fills in, and everything here works on it the same way (see [Types](#types)). Runtime state, such as physics or a script's VM, never lives in an asset or in a scene: whatever runs the scene owns it and follows the components (see [Running a scene](#running-a-scene)).
 
 **Reads and writes are different calls, and the registry is private.**
 
 - `Get`, `TryGet`, `Has`, `Find` and `View` give a `const` component, and a component is changed only through `Patch` (for one that is there), `Emplace` and `Remove`, on `Entity` and `SceneEntities`. One known only by its `TypeInfo` is changed the same way: `Patch(type, fn)` hands the callback a `MutAnyPtr` for the call. The hierarchy changes only through `SetParent`, `SetSiblingIndex` and `Move`, and the settings through `SetSettings`.
 - **What is const can only be read.** A `const Scene&` gives `ConstEntity`, which has no writes. An `Entity` turns into one by itself, and never the other way, like `MutAnyPtr` and `ConstAnyPtr`. A parameter that only says which entity is meant, such as a parent or the source of a copy, is a `ConstEntity`. The two are plain classes that each forward to `SceneEntities`, with no base in common.
-- **Nothing outside watches a scene.** A write only notes the entity for its [world transform](#world-transforms), so a game pays nothing for undo. The editor changes the open scene through its `SceneEditor`, which records what it does (see [Undo](#undo)), and its panels only get a `const Scene&`.
+- **Nothing of the editor watches a scene.** A write notes the entity for its [world transform](#world-transforms) and tells whoever follows the component (`SceneEntities::Follow`), which is only what runs the scene, so a game pays nothing for undo and an edited scene nothing for a game. The editor changes the open scene through its `SceneEditor`, which records what it does (see [Undo](#undo)), and its panels only get a `const Scene&`.
 - **What the engine writes for a scene itself**, like which entities came from an instance, is written through `SceneInternal` (`engine/scene/src/scene_internal.hpp`), whose header is private to `crimson_scene`, so nothing else can make such a write. A preview that shouldn't touch the scene is a live copy of it, as play mode will be.
 
 ### World transforms
@@ -360,6 +361,120 @@ The scene of a `.gltf` or `.glb` model is used the same way, as an instance (see
 Each component is a key of its entity, by its type's id, with its fields by their keys. A field the file doesn't have gets its default. The transform is a component like the others, but is inline (`InlineInFile`), which puts its fields among the node's own keys (`position`, `rotation`, `scale`). The ids of components can't be one of those keys, or `id`, `instance` or `children`. A component whose type isn't registered, such as one from a script that isn't loaded, is kept as it was: on the entity in `UnknownComponents`, and written back the same when the scene is saved. A scene is read when it is loaded, so a component that is registered before then is read as registered. When a referenced asset moves, the references in the registered components are updated, also in the files of scenes that aren't loaded.
 
 Hand-written references can be plain paths. Saving writes both the id and the path, and an empty material slot stays empty in the file and draws the default material. A reference that can't be found is logged, and is gone once the scene is saved again. A file that can't be read, including one from a newer version, imports as nothing and opens no scene at all, so that saving can't overwrite it. That goes for a value of the wrong JSON type too, like text where a number belongs. A key at the top of the file that isn't known is warned about, as it is lost when the scene is saved. One inside a component is lost without a warning.
+
+## Running a scene
+
+A `Game` (`crimson/runtime/game.hpp`) runs a `Scene` from Play to Stop. A running game has one scene. Loading another while it runs places it under an entity with `CreateSceneInstance`, as the editor does, and unloading it is destroying that entity, so placed and loaded scenes behave the same. `RunFrame(seconds)` is all that drives it: it has no window, input or clock, so a game's own loop and play mode (#35) use it alike.
+
+```cpp
+// A component and two services
+struct BulletComponent { glm::vec3 Speed{ 0.0f, 0.0f, -20.0f }; };
+struct Score { int Gone = 0; };
+struct Levels { SceneID Next; Entity Current; };
+
+void Describe(ComponentBuilder<BulletComponent>& bullet) { bullet.Named("bullet", "Bullet").Field("speed", &BulletComponent::Speed); }
+void Describe(TypeBuilder<Score>& score) { score.Named("Score"); } // what an error calls it
+void Describe(TypeBuilder<Levels>& levels) { levels.Named("Levels"); }
+
+// Systems
+void MoveBullets(ScenePart& scene, const Time& time)
+{
+    for (const auto [bullet, flight, transform] : scene.Each<BulletComponent, TransformComponent>())
+    {
+        if (transform.Position.z < -100.0f)
+            scene.DestroyEntity(bullet);
+        else
+            bullet.Patch<TransformComponent>([&](TransformComponent& value) { value.Position += flight.Speed * time.Delta; });
+    }
+}
+
+void CountBullets(const Changes<BulletComponent>& bullets, Score& score)
+{
+    score.Gone += static_cast<int>(bullets.Removed().size());
+}
+
+void StreamLevels(ScenePart& scene, AssetManager& assets, Levels& levels)
+{
+    if (!levels.Next)
+        return;
+
+    if (levels.Current)
+        scene.DestroyEntity(levels.Current);
+
+    assets.Load(levels.Next);
+    levels.Current = CreateSceneInstance(levels.Next, scene.Top(), assets, {});
+    levels.Next = {};
+}
+
+inline const System kStreamLevels{ "StreamLevels", Stage::PreUpdate, StreamLevels };
+inline const System kMoveBullets{ "MoveBullets", Stage::Fixed, MoveBullets };
+inline const System kCountBullets{ "CountBullets", Stage::Update, CountBullets };
+
+// Play
+Game game(scene);
+game.Engine().LendService(assets);      // someone else's, which outlives the game
+game.Engine().AddSystem(kMoveBullets);  // for the whole scene
+
+const Entity gameplay = CreateSceneInstance(gameplayScene, scene.GetRoot(), assets, {});
+Scope& scope = game.AddScope(gameplay);
+scope.AddService<Score>();
+scope.AddService<Levels>().Next = cave;
+scope.AddSystem(kStreamLevels);
+scope.AddSystem(kCountBullets);         // only what is under gameplay
+
+while (running)
+    game.RunFrame(secondsSinceLastFrame);
+```
+
+`tests/runtime/test_streaming.cpp` runs this one.
+
+### Scopes
+
+A `Scope` has **services**, which are objects found by their type, and **systems**, which are functions that run. The engine's is at the scene's root and lives as long as the `Game`. Any other belongs to an entity (`AddScope`), usually the top of a placed scene, and goes away with it.
+
+- **A scope is above another** when its entity is. `FindService` looks in the scope and then in those above it, so the nearest one wins, and scopes next to each other can't see each other's. When an entity with a scope is moved, what its systems use is looked up again before the next stage. One that misses a service then is logged and waits until it is found.
+- **The end:** when a scope's entity is destroyed, its systems stop, and then its services go, the last added first. A scope further down goes before the ones above it. If a system does this while it runs, the services stay until the stage is over, as the system still has references to them. A service can't use the scene in its destructor.
+- **`AddService<T>`** makes one that the scope owns, and `LendService` takes someone else's. A service needs a `Describe` with its name. The engine's scope has the `Time` and the `Game`. A type made at runtime works too, as services are found by `TypeInfo`.
+- **Nothing of this is in the scene.** The `Game` has a `ScopeTree`, private to the library, with each entity's nearest scope and each scope's list of entities, which it keeps right by following the hierarchy.
+
+### Systems
+
+A `System` is a constant made from a name, a `Stage` and a function. The function's parameters say what it needs, always by reference, and one that isn't allowed doesn't compile:
+
+| Parameter | What it gets |
+|:----------|:-------------|
+| `ScenePart&` | what is at and under the scope's entity, in the scopes further down too. The engine's is everything. A `const` one gives only `ConstEntity`. |
+| `const Changes<T>&` | what is new of a component in that part since the system last ran |
+| any other described type | the service of that type. A missing one is an error when the system is turned on, which says what is missing, and `AddSystem` returns false. |
+
+- **Which system it is, is the address of the constant,** so it can't be copied. If a scope above has the same one on, that covers the scopes under it, and it runs once for all of them, with the services of the scope above.
+- **`Each` may create and destroy** any entity of the part, at once. It goes through the entities there were when the loop began, each at most once, and leaves out one that is gone or lost a component by its turn. After anything was destroyed, the loop may not use the component references it has, not even another entity's: EnTT moves another entity's component into the gap. Copy what is needed after that, or get it again with `Get`.
+- **A system that keeps a service in step with the scene is turned on where the service is.** If a level turned on `SyncBodies` for the engine's `Physics`, unloading the level would stop it before it hears of the bodies that went, and they would stay.
+- **`SystemRegistry`** lists systems by name, for scripts to turn one on (#36). C++ doesn't need it.
+
+### Changes
+
+`Changes<T>` has three lists: `Removed()`, `Added()` and `Changed()`. Each system sees everything once, however rarely it runs, and also what it wrote itself, the next time.
+
+| Since the last run | It is in |
+|:-------------------|:---------|
+| added, then changed | `Added` |
+| added, then removed | nothing |
+| changed, then removed | `Removed` |
+| removed, then added again | `Removed` and `Added`, so go through `Removed` first |
+| changed five times | `Changed`, once |
+
+- **`Removed` has only handles,** as the entity may be gone. They are keys to find what was kept for it, and an entity that got the same slot has another one.
+- **Coming into the system's part is added, and leaving it is removed,** also when the entity only moved. The first run has all there are as added.
+- **The derived components work too.** `Changes<WorldTransformComponent>` has a body whose parent moved, and `Changes<InactiveInHierarchyComponent>` what was switched off and on. `RelationshipComponent` doesn't.
+- A `ChangeTracker` notes this, one for each system and component, which all scopes with the system share. So a write costs the same with one scope as with a thousand, and a component that no system asks about costs nothing.
+
+### A frame
+
+`RunFrame` runs `PreUpdate`, then `PreFixed`, `Fixed` and `PostFixed` once for each step that is due, which can be none, then `Update` and `PostUpdate`. In a stage, a scope's systems run in the order they were added, before those of the scopes under it.
+
+- **`Time`** is what this run covers: the step in a fixed stage and the frame in another. `StepFraction` is how far the frame is into the next step, to draw between two of them.
+- **`GameTiming`** sets the step (1/60 s) and the longest a frame counts as (0.25 s), so that a slow frame doesn't cause so many steps that the next one is slow too.
 
 ## Types
 

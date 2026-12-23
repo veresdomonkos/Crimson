@@ -55,6 +55,10 @@ add_executable(crimson_tests
     scene/test_scene_upgrades.cpp
 
     runtime/test_changes.cpp
+    runtime/test_fake_physics.cpp
+    runtime/test_game.cpp
+    runtime/test_scopes.cpp
+    runtime/test_streaming.cpp
 
     editor_ui/test_command_menu.cpp
     editor_ui/test_drag_drop.cpp

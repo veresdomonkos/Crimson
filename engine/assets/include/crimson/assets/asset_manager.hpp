@@ -26,6 +26,7 @@
 #include "crimson/assets/shader.hpp"
 #include "crimson/assets/texture.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/types/type_builder.hpp"
 #include "crimson/types/type_registry.hpp"
 
 namespace crimson
@@ -354,6 +355,9 @@ namespace crimson
         // and back, and a node keeps its address for the readers that point at it. Mutable, as following it changes no asset.
         mutable std::unordered_map<const TypeInfo*, AssetChangeLog> m_imports;
     };
+
+    // Only its name, for it to be a service of a running game
+    inline void Describe(TypeBuilder<AssetManager>& assets) { assets.Named("Asset Manager"); }
 
     template <typename T>
     TypedAssetID<T> AssetManager::Load(std::string_view path)

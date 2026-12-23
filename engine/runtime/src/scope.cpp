@@ -1,0 +1,56 @@
+#include "crimson/runtime/scope.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <utility>
+
+#include "crimson/core/log.hpp"
+#include "crimson/runtime/game.hpp"
+#include "system_run.hpp"
+
+namespace crimson
+{
+    Scope::Scope(Game& game, Scope* above, entt::entity top)
+        : m_game(game), m_above(above), m_top(top)
+    {
+    }
+
+    Scope::~Scope()
+    {
+        m_below.clear();
+        m_systems.clear();
+
+        while (!m_services.empty())
+            m_services.pop_back();
+    }
+
+    void Scope::AddService(const TypeInfo& type, std::shared_ptr<void> service)
+    {
+        assert(service && "A service is an object");
+
+        if (std::ranges::contains(m_services, &type, &Service::Type))
+        {
+            LOG_ERROR("[Game] A scope has a {} already, so it doesn't get another", type.Name);
+            return;
+        }
+
+        m_services.push_back({ &type, std::move(service) });
+        m_game.m_arranged = false;
+    }
+
+    void* Scope::FindService(const TypeInfo& type) const
+    {
+        for (const Scope* scope = this; scope; scope = scope->m_above)
+        {
+            if (const auto found = std::ranges::find(scope->m_services, &type, &Service::Type); found != scope->m_services.end())
+                return found->Object.get();
+        }
+
+        return nullptr;
+    }
+
+    bool Scope::AddSystem(const System& system)
+    {
+        return m_game.AddSystem(*this, system);
+    }
+}

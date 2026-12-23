@@ -1,10 +1,23 @@
-# What runs a scene: the changes of its components, for each who asks. The editor doesn't need it to edit one.
+# What runs a scene: the scopes in it, and the systems that run in them. An edited scene has nothing of it.
 set(RUNTIME_HEADERS
     include/crimson/runtime/changes.hpp
+    include/crimson/runtime/game.hpp
+    include/crimson/runtime/scene_part.hpp
+    include/crimson/runtime/scope.hpp
+    include/crimson/runtime/system.hpp
+    include/crimson/runtime/system_registry.hpp
+    include/crimson/runtime/time.hpp
 )
 
 set(RUNTIME_SOURCES
     src/changes.cpp
+    src/game.cpp
+    src/scene_part.cpp
+    src/scope.cpp
+    src/scope_tree.cpp
+    src/scope_tree.hpp
+    src/system_registry.cpp
+    src/system_run.hpp
 )
 
 add_library(crimson_runtime STATIC ${RUNTIME_HEADERS} ${RUNTIME_SOURCES})
