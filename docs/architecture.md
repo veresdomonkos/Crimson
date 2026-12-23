@@ -339,7 +339,7 @@ Every component, asset type and importer, and every value that is a field of one
 | Kind | C++ |
 |:-----|:----|
 | `Bool`, `Int`, `Float`, `Vec3`, `Vec4`, `Color`, `String` | `bool`, `int32_t`, `float`, `glm::vec3`, `glm::vec4`, `Color` (linear RGB, as distinct from a vector), `std::string` |
-| `Rotation` | `glm::quat`. It is saved as `[x, y, z, w]`, and the Inspector shows it as [angles](#rotations-in-the-inspector). |
+| `Rotation` | `glm::quat`. One that nothing was given is the identity (`GLM_FORCE_CTOR_INIT`). It is saved as `[x, y, z, w]`, and the Inspector shows it as [angles](#rotations-in-the-inspector). |
 | `Enum` | an enum with `EnumNames<E>`, which lists its keys and labels next to it. It is saved as the key. |
 | `Asset` | `TypedAssetID<T>`, the id of an asset of one type |
 | `Entity` | `EntityID`, the saved id of an entity |

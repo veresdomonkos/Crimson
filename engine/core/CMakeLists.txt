@@ -35,6 +35,10 @@ add_library(crimson::core ALIAS crimson_core)
 target_compile_features(crimson_core PUBLIC cxx_std_23)
 target_include_directories(crimson_core PUBLIC include PRIVATE src)
 
+# A vector, matrix or quaternion that nothing was given is zeros or the identity, and never a rotation of all zeros, which
+# is none. For every file that includes glm, as its types have to be the same everywhere.
+target_compile_definitions(crimson_core PUBLIC GLM_FORCE_CTOR_INIT)
+
 # windows.h without the min and max macros and the rarely used APIs, for every file that includes it, here and in
 # what uses the engine
 if(WIN32)

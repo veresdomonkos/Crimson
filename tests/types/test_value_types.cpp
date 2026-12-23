@@ -82,6 +82,16 @@ namespace
         links.Field("target", &Links::Target).Field("targets", &Links::Targets).Field("named", &Links::Named);
     }
 
+    // Rotations that nobody set, as a game's component can have
+    struct Turns
+    {
+        glm::quat One;
+        std::vector<glm::quat> List;
+        std::map<std::string, glm::quat> Named;
+    };
+
+    void Describe(TypeBuilder<Turns>& turns) { turns.Field("one", &Turns::One).Field("list", &Turns::List).Field("named", &Turns::Named); }
+
     // A struct in a struct
     struct LinksWrapper
     {
@@ -313,6 +323,24 @@ TEST_CASE_METHOD(Fixture, "A rotation is x, y, z, w in a file, and one that isn'
     CHECK_FALSE(Read({ { "turn", { 0, 90, 0 } } }, read));
     CHECK(zeros.Count() == 1);
     CHECK(angles.Count() == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "A rotation that was never set is no turn, and what is written of it can be read", "[value types]")
+{
+    AnyValue made = AnyValue::New(TypeOf<Turns>());
+    Turns& turns = *made.TryAs<Turns>();
+
+    const FieldInfo& list = *TypeOf<Turns>().FindField("list");
+    list.Type->List.Resize(list.In(MutAnyPtr(&turns)), 1);
+    const FieldInfo& named = *TypeOf<Turns>().FindField("named");
+    named.Type->Map.Insert(named.In(MutAnyPtr(&turns)), "a");
+
+    const nlohmann::ordered_json written = documents::Write(&turns, Assets.Database());
+    CHECK(written.dump() == R"({"one":[0.0,0.0,0.0,1.0],"list":[[0.0,0.0,0.0,1.0]],"named":{"a":[0.0,0.0,0.0,1.0]}})");
+
+    Turns read;
+    REQUIRE(documents::Read(written, &read, Assets.Database(), "test"));
+    CHECK(read.List == turns.List);
 }
 
 TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot as the place", "[value types]")
