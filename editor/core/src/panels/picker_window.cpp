@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 #include "crimson/editor/ui/editor_theme.hpp"
@@ -43,14 +44,19 @@ namespace crimson::editor
 
     namespace picker_entries
     {
-        std::vector<PickerEntry> Matching(std::vector<PickerEntry> entries, std::string_view search)
+        std::vector<PickerEntry> Matching(const std::vector<PickerEntry>& entries, std::string_view search)
         {
             const std::string needle = Lowered(search);
+            if (needle.empty())
+                return entries;
 
-            if (!needle.empty())
-                std::erase_if(entries, [&](const PickerEntry& entry) { return !IsNone(entry) && !Lowered(entry.Name).contains(needle) && !Lowered(entry.Within).contains(needle); });
+            std::vector<PickerEntry> matching;
+            std::ranges::copy_if(entries, std::back_inserter(matching), [&](const PickerEntry& entry)
+            {
+                return IsNone(entry) || Lowered(entry.Name).contains(needle) || Lowered(entry.Within).contains(needle);
+            });
 
-            return entries;
+            return matching;
         }
 
         int MoveSelection(int index, int count, int dx, int dy, int columns)
@@ -73,7 +79,7 @@ namespace crimson::editor
         m_original = current;
         m_pending.reset();
         m_changed = false;
-        m_search.clear();
+        SetSearch({});
         m_open = true;
         m_fieldDrawn = true;
         m_justOpened = true;
@@ -123,6 +129,7 @@ namespace crimson::editor
     void PickerWindow::SetSearch(std::string_view search)
     {
         m_search = search;
+        m_matching = picker_entries::Matching(m_content.Entries, m_search);
     }
 
     std::optional<PickerKey> PickerWindow::TakeChoice(ui::WidgetId owner)
@@ -206,7 +213,9 @@ namespace crimson::editor
 
         const std::string hint = std::string(ui::icons::kSearch) + " Search";
         ui::NextItemWidth(bodyWidth - buttonsWidth);
-        ui::InputText("##Search", m_search, ui::InputOptions{ .Hint = hint, .Focus = popup.IsAppearing() });
+        if (std::string search = m_search; ui::InputText("##Search", search, ui::InputOptions{ .Hint = hint, .Focus = popup.IsAppearing() }))
+            SetSearch(search);
+
         const bool typing = ui::item::Active() && !m_search.empty();
 
         if (m_content.Picture)
@@ -220,8 +229,7 @@ namespace crimson::editor
                 m_view = View::Grid;
         }
 
-        const std::vector<PickerEntry> entries = picker_entries::Matching(m_content.Entries(), m_search);
-        int selectedIndex = IndexOf(entries, m_selected);
+        int selectedIndex = IndexOf(m_matching, m_selected);
 
         const bool grid = IsGrid();
         const int columns = grid ? kGridColumns : 1;
@@ -236,9 +244,9 @@ namespace crimson::editor
 
         if (dx != 0 || dy != 0)
         {
-            if (const int moved = picker_entries::MoveSelection(selectedIndex, static_cast<int>(entries.size()), dx, dy, columns); moved >= 0)
+            if (const int moved = picker_entries::MoveSelection(selectedIndex, static_cast<int>(m_matching.size()), dx, dy, columns); moved >= 0)
             {
-                Choose(entries[moved].Key);
+                Choose(m_matching[moved].Key);
                 selectedIndex = moved;
                 m_scrollToSelected = true;
             }
@@ -248,97 +256,114 @@ namespace crimson::editor
             Confirm();
 
         if (m_open)
-            DrawEntries(entries, selectedIndex);
+            DrawEntries(selectedIndex);
 
         if (!m_open)
             popup.Close();
     }
 
-    void PickerWindow::DrawEntries(const std::vector<PickerEntry>& entries, int selectedIndex)
+    void PickerWindow::DrawEntries(int selectedIndex)
     {
         const float width = std::round(ui::FontSize() * kBodyWidthEms);
         const float height = std::round(ui::FontSize() * kBodyHeightEms);
-        const bool grid = IsGrid();
 
-        const float tileSize = std::floor((width - ui::ScrollbarSize() - ui::ItemSpacing().x * (kGridColumns - 1)) / kGridColumns);
+        const float rowWidth = width - ui::ScrollbarSize();
+        const float tileSize = std::floor((rowWidth - ui::ItemSpacing().x * (kGridColumns - 1)) / kGridColumns);
+
+        const bool grid = IsGrid();
+        const int columns = grid ? kGridColumns : 1;
+        const int count = static_cast<int>(m_matching.size());
 
         const ui::Region region("##Entries", glm::vec2(width, height));
-        const ui::TileGrid tiles(tileSize);
 
-        for (int index = 0; index < static_cast<int>(entries.size()); ++index)
+        const auto drawLine = [&](int line)
         {
-            const PickerEntry& entry = entries[index];
-            const bool selected = index == selectedIndex;
-            const ui::Color nameColor = ui::theme::Text;
+            const ui::Row row;
 
-            const ui::IdScope scope(index);
-            ui::Painter painter;
-
-            if (grid)
+            for (int index = line * columns; index < std::min((line + 1) * columns, count); ++index)
             {
-                const ui::TileLayout tile = ui::Tile("##Tile", tileSize, selected);
-                if (tile.Clicked)
-                    Choose(entry.Key);
+                const ui::IdScope scope(index);
+                const bool selected = index == selectedIndex;
 
-                if (ui::item::DoubleClicked())
-                    Confirm();
+                if (grid)
+                    DrawTile(m_matching[index], selected, tileSize);
+                else
+                    DrawRow(m_matching[index], selected, rowWidth);
 
-                if (!entry.Tooltip.empty())
-                    ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
-
-                // Only pictures that are on screen get loaded
-                if (entry.Icon)
-                    painter.Picture(tile.Icon, ui::item::Visible() ? m_content.Picture(entry) : TextureHandle{}, entry.Icon, entry.IconColor);
-
-                painter.ClippedText(tile.LabelPosition, tile.LabelWidth, entry.Name, nameColor);
+                if (selected && m_scrollToSelected)
+                    ui::ScrollHere(0.5f);
             }
-            else
-            {
-                // Drawn rather than a Selectable, whose highlight is square and reaches past the row into the spacing, where
-                // the child cuts it off at the top and on the left
-                const float rowHeight = ui::LineHeight() + ui::FramePadding().y * 2.0f;
-                const bool clicked = ui::HitArea("##Row", glm::vec2(width - ui::ScrollbarSize(), rowHeight));
-                const ui::Rect row = ui::item::Bounds();
+        };
 
-                if (clicked)
-                    Choose(entry.Key);
-
-                if (ui::item::DoubleClicked())
-                    Confirm();
-
-                if (!entry.Tooltip.empty())
-                    ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
-
-                if (selected)
-                    painter.FillRect(row, ui::theme::Selection, ui::FrameRounding());
-                else if (ui::item::Hovered())
-                    painter.FillRect(row, ui::theme::Hover, ui::FrameRounding());
-
-                float x = row.Min.x + ui::FramePadding().x;
-                const float y = row.Min.y + ui::FramePadding().y;
-
-                if (entry.Icon)
-                {
-                    painter.Text(glm::vec2(x, y), entry.IconColor, entry.Icon);
-                    x += ui::TextSize(entry.Icon).x + ui::InnerSpacing().x;
-                }
-
-                painter.Text(glm::vec2(x, y), nameColor, entry.Name);
-
-                // What the name doesn't say, small and muted beside it
-                if (!entry.Context.empty())
-                {
-                    x += ui::TextSize(entry.Name).x + ui::InnerSpacing().x;
-
-                    const float size = ui::theme::Scaled(ui::theme::FontSmall);
-                    painter.Text(glm::vec2(x, row.Min.y + (rowHeight - size) * 0.5f), ui::theme::TextMuted, entry.Context, ui::Font::Regular, size);
-                }
-            }
-
-            if (selected && m_scrollToSelected)
-                ui::ScrollHere(0.5f);
-        }
+        const bool scrolls = m_scrollToSelected && selectedIndex >= 0;
+        ui::ForVisibleRows((count + columns - 1) / columns, drawLine, scrolls ? std::optional(selectedIndex / columns) : std::nullopt);
 
         m_scrollToSelected = false;
+    }
+
+    void PickerWindow::DrawTile(const PickerEntry& entry, bool selected, float size)
+    {
+        const ui::TileLayout tile = ui::Tile("##Tile", size, selected);
+        if (tile.Clicked)
+            Choose(entry.Key);
+
+        if (ui::item::DoubleClicked())
+            Confirm();
+
+        if (!entry.Tooltip.empty())
+            ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
+
+        ui::Painter painter;
+
+        // Only pictures that are on screen get loaded
+        if (entry.Icon)
+            painter.Picture(tile.Icon, ui::item::Visible() ? m_content.Picture(entry) : TextureHandle{}, entry.Icon, entry.IconColor);
+
+        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, entry.Name, ui::theme::Text);
+    }
+
+    void PickerWindow::DrawRow(const PickerEntry& entry, bool selected, float width)
+    {
+        // Drawn rather than a Selectable, whose highlight is square and reaches past the row into the spacing, where
+        // the child cuts it off at the top and on the left
+        const float rowHeight = ui::LineHeight() + ui::FramePadding().y * 2.0f;
+        const bool clicked = ui::HitArea("##Row", glm::vec2(width, rowHeight));
+        const ui::Rect row = ui::item::Bounds();
+
+        if (clicked)
+            Choose(entry.Key);
+
+        if (ui::item::DoubleClicked())
+            Confirm();
+
+        if (!entry.Tooltip.empty())
+            ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
+
+        ui::Painter painter;
+
+        if (selected)
+            painter.FillRect(row, ui::theme::Selection, ui::FrameRounding());
+        else if (ui::item::Hovered())
+            painter.FillRect(row, ui::theme::Hover, ui::FrameRounding());
+
+        float x = row.Min.x + ui::FramePadding().x;
+        const float y = row.Min.y + ui::FramePadding().y;
+
+        if (entry.Icon)
+        {
+            painter.Text(glm::vec2(x, y), entry.IconColor, entry.Icon);
+            x += ui::TextSize(entry.Icon).x + ui::InnerSpacing().x;
+        }
+
+        painter.Text(glm::vec2(x, y), ui::theme::Text, entry.Name);
+
+        // What the name doesn't say, small and muted beside it
+        if (!entry.Context.empty())
+        {
+            x += ui::TextSize(entry.Name).x + ui::InnerSpacing().x;
+
+            const float size = ui::theme::Scaled(ui::theme::FontSmall);
+            painter.Text(glm::vec2(x, row.Min.y + (rowHeight - size) * 0.5f), ui::theme::TextMuted, entry.Context, ui::Font::Regular, size);
+        }
     }
 }

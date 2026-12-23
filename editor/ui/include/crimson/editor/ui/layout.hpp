@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -106,8 +107,9 @@ namespace crimson::editor::ui
         bool m_visible;
     };
 
-    // Calls draw for each row of count that is on screen, so a long list costs what is shown
-    void ForVisibleRows(int count, const std::function<void(int)>& draw);
+    // Calls draw for each row of count that is on screen, so a long list costs what is shown. Also for the row that is to be
+    // scrolled to, if any, as ScrollHere needs it to be drawn. All rows have to be of the same height.
+    void ForVisibleRows(int count, const std::function<void(int)>& draw, std::optional<int> scrollTo = std::nullopt);
 
     // What is left of the window, from the cursor
     [[nodiscard]] glm::vec2 Available();

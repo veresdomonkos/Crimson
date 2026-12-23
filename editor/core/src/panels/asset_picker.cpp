@@ -48,13 +48,11 @@ namespace crimson::editor::asset_picker
 
     PickerContent Content(EditorContext& context, const TypeInfo& type)
     {
+        const AssetDatabase& assets = context.Session.GetAssets().Database();
+
         return {
             .Title = "Select " + type.Name,
-            .Entries = [&context, &type]
-            {
-                const AssetDatabase& assets = context.Session.GetAssets().Database();
-                return Entries(assets.Types(), assets.List(type));
-            },
+            .Entries = Entries(assets.Types(), assets.List(type)),
             .Picture = [&context](const PickerEntry& entry)
             {
                 const AssetInfo* info = context.Session.GetAssets().Database().GetInfo(std::get<AssetID>(entry.Key));

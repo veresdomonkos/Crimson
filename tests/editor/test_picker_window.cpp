@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -392,49 +393,148 @@ TEST_CASE("A field names a sub-asset by its own name, and marks the imported one
     CHECK(AssetFieldText(database, stone, TypeOf<Material>(), mesh) == "stone (imported)");
 }
 
-TEST_CASE("Content without pictures is a list, and the view chosen for the rest is kept", "[picker window]")
+namespace
 {
-    crimson::tests::ImGuiContextGuard imgui;
-    crimson::editor::ui::theme::Apply();
-    ImGui::GetIO().DisplaySize = ImVec2(800.0f, 600.0f);
-    ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+    // The picker's window drawn in frames, for the field 1
+    struct DrawnPicker
+    {
+        crimson::tests::ImGuiContextGuard Imgui;
+        PickerWindow Picker;
 
-    PickerWindow picker;
-    picker.SetView(PickerWindow::View::Grid);
+        DrawnPicker()
+        {
+            crimson::editor::ui::theme::Apply();
+            ImGui::GetIO().DisplaySize = ImVec2(800.0f, 600.0f);
+            ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+        }
 
-    const auto entries = [] { return std::vector<PickerEntry>{ { .Key = EntityID{}, .Name = "None" }, { .Key = EntityID::Generate(), .Name = "Rock", .Icon = "R" } }; };
+        void Draw(int frames = 3)
+        {
+            for (int frame = 0; frame < frames; ++frame)
+            {
+                (void)Picker.TakeChoice(1); // the field is still there
+                ImGui::NewFrame();
+                Picker.Draw();
+                ImGui::EndFrame();
+            }
+        }
+
+        void Press(ImGuiKey key)
+        {
+            ImGui::GetIO().AddKeyEvent(key, true);
+            Draw(1);
+            ImGui::GetIO().AddKeyEvent(key, false);
+            Draw(1);
+        }
+    };
+
+    // None, and that many things
+    std::vector<PickerEntry> Things(int count)
+    {
+        std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = "None" } };
+        for (int i = 1; i <= count; ++i)
+            entries.push_back({ .Key = EntityID::Generate(), .Name = "Thing " + std::to_string(i), .Icon = "T" });
+
+        return entries;
+    }
+}
+
+TEST_CASE_METHOD(DrawnPicker, "Content without pictures is a list, and the view chosen for the rest is kept", "[picker window]")
+{
+    Picker.SetView(PickerWindow::View::Grid);
+
     int pictures = 0;
     bool askedForNone = false;
 
     const auto draw = [&]
     {
-        std::string text;
-        for (int frame = 0; frame < 3; ++frame)
-        {
-            (void)picker.TakeChoice(1); // the field is still there
-            ImGui::NewFrame();
-            ImGui::LogToBuffer();
-            picker.Draw();
-            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-            ImGui::LogFinish();
-            ImGui::EndFrame();
-        }
+        Draw(2);
+        (void)Picker.TakeChoice(1);
+        ImGui::NewFrame();
+        ImGui::LogToBuffer();
+        Picker.Draw();
+        const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+        ImGui::LogFinish();
+        ImGui::EndFrame();
         return text;
     };
 
-    picker.Open(1, { .Title = "Select Entity", .Entries = entries }, EntityID{}, {});
+    Picker.Open(1, { .Title = "Select Entity", .Entries = Things(1) }, EntityID{}, {});
     CHECK_FALSE(draw().contains("Grid"));
 
-    picker.Open(1, { .Title = "Select Mesh", .Entries = entries, .Picture = [&](const PickerEntry& entry)
+    Picker.Open(1, { .Title = "Select Mesh", .Entries = Things(1), .Picture = [&](const PickerEntry& entry)
     {
         ++pictures;
         askedForNone |= entry.Name == "None";
         return TextureHandle{};
     } }, EntityID{}, {});
     CHECK(draw().contains("Grid"));
-    CHECK(picker.GetView() == PickerWindow::View::Grid);
+    CHECK(Picker.GetView() == PickerWindow::View::Grid);
 
     // Not asked for None, which has none
     CHECK(pictures > 0);
     CHECK_FALSE(askedForNone);
+}
+
+TEST_CASE_METHOD(DrawnPicker, "The picker opens at what the field has, and draws only what is on screen", "[picker window]")
+{
+    std::vector<std::string> drawn;
+
+    const std::vector<PickerEntry> things = Things(1000);
+    Picker.SetView(PickerWindow::View::Grid);
+    Picker.Open(1, { .Title = "Select Mesh", .Entries = things, .Picture = [&](const PickerEntry& entry)
+    {
+        drawn.push_back(entry.Name);
+        return TextureHandle{};
+    } }, things.at(900).Key, {});
+
+    const auto shows = [&](const std::string& name) { return std::ranges::find(drawn, name) != drawn.end(); };
+
+    Draw(5);
+    drawn.clear();
+    Draw(1);
+    CHECK(shows("Thing 900"));
+    CHECK_FALSE(shows("Thing 1"));
+    CHECK(drawn.size() < 50);
+
+    // The arrow keys scroll along
+    for (int i = 0; i < 20; ++i)
+        Press(ImGuiKey_DownArrow);
+
+    Draw(2);
+    drawn.clear();
+    Draw(1);
+    CHECK(Picker.Selected() == things.at(980).Key);
+    CHECK(shows("Thing 980"));
+}
+
+TEST_CASE_METHOD(DrawnPicker, "The arrow keys go through what the search finds", "[picker window]")
+{
+    const std::vector<PickerEntry> things = Things(20);
+    Picker.Open(1, { .Title = "Select Entity", .Entries = things }, EntityID{}, {});
+    Draw();
+
+    // Typed in the box, which has the keyboard
+    ImGui::GetIO().AddInputCharactersUTF8("thing 1");
+    Draw(1);
+    Press(ImGuiKey_DownArrow);
+    CHECK(Picker.Selected() == things.at(1).Key);
+    Press(ImGuiKey_DownArrow);
+    CHECK(Picker.Selected() == things.at(10).Key);
+
+    ImGui::GetIO().AddInputCharacter('9');
+    Draw(1);
+    Press(ImGuiKey_DownArrow);
+    CHECK(Picker.Selected() == PickerKey(EntityID{}));
+    Press(ImGuiKey_DownArrow);
+    CHECK(Picker.Selected() == things.at(19).Key);
+
+    // Opening it again starts without a search
+    Picker.Close();
+    Draw();
+    Picker.Open(1, { .Title = "Select Entity", .Entries = things }, EntityID{}, {});
+    Draw();
+    Press(ImGuiKey_DownArrow);
+    Press(ImGuiKey_DownArrow);
+    CHECK(Picker.Selected() == things.at(2).Key);
 }

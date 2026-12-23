@@ -35,7 +35,7 @@ namespace crimson::editor
         // in the order of the Hierarchy, each with where it is
         [[nodiscard]] std::vector<PickerEntry> Entries(const Scene& scene, const TypeRegistry& types, const TypeInfo* component, std::string_view none);
 
-        // For a field that asks for the component. The context has to outlive it, as it does the window it has.
-        [[nodiscard]] PickerContent Content(EditorContext& context, const TypeInfo* component, std::string none);
+        // For a field that asks for the component
+        [[nodiscard]] PickerContent Content(const EditorContext& context, const TypeInfo* component, std::string_view none);
     }
 }

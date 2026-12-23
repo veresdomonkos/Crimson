@@ -56,6 +56,7 @@ Inter stays, in Regular and Bold, at its 18 pt optical size, the smallest that i
 - `ui::WithAlpha` for a status color as a tint.
 - `AssetField` for any reference to an asset, never a combo. Its picker marks the engine's assets with an `Engine` label, and the field has the accent border while its picker is open. With `ReadOnly` it is greyed, takes no drop and has no picker, and clicking it still shows the asset.
 - `EntityField` for any reference to an entity, never a combo. It has the same frame and picker window, shows where the entity is in muted text, and takes one dragged from the Hierarchy. `Component` limits it to entities that have one, and `WhenEmpty` is the entity an empty field stands for, shown as `Automatic (Main)`. Missing ones are in the warning color, as missing assets are.
+- `PickerWindow` lists what there is when it opens, so what is made or imported meanwhile shows the next time. It draws only the rows on screen, with `ForVisibleRows`, which any long list should use.
 - `ui::props` for the Inspector's rows (`BeginTable`, `BeginRow`, `BeginList`...).
 
 

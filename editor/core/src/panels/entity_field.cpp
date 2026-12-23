@@ -1,7 +1,6 @@
 #include "crimson/editor/panels/entity_field.hpp"
 
 #include <optional>
-#include <utility>
 #include <variant>
 
 #include "crimson/editor/panels/entity_drag.hpp"
@@ -109,11 +108,11 @@ namespace crimson::editor
             return entries;
         }
 
-        PickerContent Content(EditorContext& context, const TypeInfo* component, std::string none)
+        PickerContent Content(const EditorContext& context, const TypeInfo* component, std::string_view none)
         {
             return {
                 .Title = "Select " + (component ? component->Name : std::string("Entity")),
-                .Entries = [&context, component, none = std::move(none)] { return Entries(context.Session.GetScene(), context.Session.GetTypes(), component, none); } };
+                .Entries = Entries(context.Session.GetScene(), context.Session.GetTypes(), component, none) };
         }
     }
 }
