@@ -164,7 +164,7 @@ namespace crimson
         void UpdateDerived() const
         {
             if constexpr ((DerivedComponent<Ts> || ...))
-                m_derived.Update(m_registry);
+                m_derived.Update();
         }
 
         // Whether the entity can go under the parent, or to the top for one that isn't given

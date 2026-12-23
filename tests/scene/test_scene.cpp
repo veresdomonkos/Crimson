@@ -463,10 +463,12 @@ TEST_CASE("A slot that an inactive entity left is used again", "[scene]")
 
 TEST_CASE("Entities that were moved to another place still follow their parents", "[scene]")
 {
-    SceneEntities first;
-    const Entity made = first.Create("Parent", EntityID::Generate(), Entity{});
-    first.Create("Child", EntityID::Generate(), made);
-    Place(made, glm::vec3(1.0f, 0.0f, 0.0f));
+    const auto fill = [](SceneEntities& entities)
+    {
+        const Entity parent = entities.Create("Parent", EntityID::Generate(), Entity{});
+        entities.Create("Child", EntityID::Generate(), parent);
+        Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
+    };
 
     const auto check = [](SceneEntities& entities)
     {
@@ -478,11 +480,29 @@ TEST_CASE("Entities that were moved to another place still follow their parents"
         Place(parent, glm::vec3(2.0f, 0.0f, 0.0f));
         CHECK(WorldPosition(child).x == 2.0f);
 
+        child.Emplace<InactiveComponent>();
+        CHECK(child.Has<InactiveInHierarchyComponent>());
+        entities.Destroy(child);
+
+        const Entity reused = entities.Create("Child", EntityID::Generate(), parent);
+        REQUIRE(entt::to_entity(reused.GetRaw()) == entt::to_entity(child.GetRaw()));
+        CHECK(WorldPosition(reused).x == 2.0f);
+        CHECK_FALSE(reused.Has<InactiveInHierarchyComponent>());
+
+        // Not read before the next move
         Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
     };
 
+    SceneEntities first;
+    fill(first);
     SceneEntities constructed = std::move(first);
+
+    // The same handles where it was moved from, so an update of the wrong registry would find them there
+    first = SceneEntities{};
+    fill(first);
+
     check(constructed);
+    check(first);
 
     SceneEntities assigned;
     assigned.Create("Replaced", EntityID::Generate(), Entity{});

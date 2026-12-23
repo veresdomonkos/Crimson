@@ -82,8 +82,7 @@ namespace crimson
         Detach(entity.GetRaw());
         Attach(entity.GetRaw(), parent.GetRaw());
 
-        const TransformComponent local = ToLocal(entity, world);
-        Patch<TransformComponent>(entity.GetRaw(), [&](TransformComponent& transform) { transform = local; });
+        m_registry.replace<TransformComponent>(entity.GetRaw(), ToLocal(entity, world));
         return true;
     }
 
