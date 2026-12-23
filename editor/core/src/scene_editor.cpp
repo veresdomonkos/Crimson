@@ -263,6 +263,8 @@ namespace crimson::editor
 
             void SetAfter(ConstEntity after) { CopyAsRoot(after, m_after, m_assets.Types()); }
 
+            bool CanUndo() override { return CanPut(m_before); }
+            bool CanRedo() override { return CanPut(m_after); }
             bool Undo() override { return Apply(m_before); }
             bool Redo() override { return Apply(m_after); }
 
@@ -270,15 +272,19 @@ namespace crimson::editor
             bool SetsValue() const override { return false; }
             bool IsNoOp() const override { return false; }
         private:
+            // Putting back an instance needs its scene
+            bool CanPut(const SceneEntities& content)
+            {
+                const ConstEntity wanted = content.GetRoot();
+                const auto* instance = wanted.TryGet<SceneInstanceComponent>();
+                return !instance || CanInstance(m_assets, instance->Scene, m_document, wanted);
+            }
+
             bool Apply(const SceneEntities& content)
             {
                 const ConstEntity wanted = content.GetRoot();
                 const Entity entity = m_scene.FindEntity(wanted.Get<IdComponent>().Id);
                 if (!entity)
-                    return false;
-
-                const auto* instance = wanted.TryGet<SceneInstanceComponent>();
-                if (instance && !CanInstance(m_assets, instance->Scene, m_document, entity))
                     return false;
 
                 // What is nested in it, and its meshes and materials, can have come and gone meanwhile

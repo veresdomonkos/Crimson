@@ -740,25 +740,6 @@ TEST_CASE_METHOD(DoorFixture, "Undo and redo of making a scene and unpacking put
         CHECK(Written() == unpacked);
     }
 
-    SECTION("Deleted")
-    {
-        REQUIRE(Session.GetAssetEditor().Delete(made));
-
-        // Undo of unpack and redo of make would be an instance of it
-        const LogCounter errors(LogLevel::Error, "is gone or can't be read");
-        Session.Undo();
-        CHECK(errors.Count() == 1);
-        CHECK(Written() == unpacked);
-
-        Session.Undo();
-        CHECK(Written() == before);
-
-        Session.Redo();
-        CHECK(errors.Count() == 2);
-        CHECK(Written() == before);
-        CHECK(std::filesystem::exists(Temp.Path() / "Game/assets/scenes/Door.scene") == false);
-    }
-
     SECTION("Deleted while it is an instance")
     {
         Session.Undo();
@@ -781,6 +762,108 @@ TEST_CASE_METHOD(DoorFixture, "Undo and redo of making a scene and unpacking put
         Session.Undo();
         CHECK(errors.Count() == 1);
         CHECK(Written() == unpacked);
+    }
+}
+
+TEST_CASE_METHOD(DoorFixture, "A refused undo or redo is tried again, and the scene doesn't count as saved meanwhile", "[entity commands]")
+{
+    const SceneID level = Session.GetSceneAsset();
+    const SceneID made = Make(Door);
+    REQUIRE(made);
+    REQUIRE(Session.SaveAll());
+    const std::string saved = Written();
+
+    Editor().Edit<TransformComponent>(Sun, [](TransformComponent& transform) { transform.Position.x = 5.0f; });
+    Settle();
+    const std::string moved = Written();
+
+    std::string file;
+    std::string meta;
+
+    // The file and its meta, so it comes back with the same id
+    const auto deleteScene = [&]
+    {
+        file = FileText("Door.scene");
+        meta = FileText("Door.scene.meta");
+        REQUIRE_FALSE(meta.empty());
+        REQUIRE(Session.GetAssetEditor().Delete(made));
+    };
+
+    const auto bringBack = [&]
+    {
+        Temp.Write("Game/assets/scenes/Door.scene", file);
+        Temp.Write("Game/assets/scenes/Door.scene.meta", meta);
+        Session.GetAssetEditor().Refresh();
+        Settle();
+        REQUIRE(Session.GetAssets().Database().GetInfo(made));
+    };
+
+    const LogCounter errors(LogLevel::Error, "is gone or can't be read");
+
+    SECTION("Undo")
+    {
+        Unpack(Door);
+        const std::string unpacked = Written();
+        deleteScene();
+
+        for (size_t attempt = 1; attempt <= 2; ++attempt)
+        {
+            const uint64_t position = Session.GetHistory().Position();
+            Session.Undo();
+            CHECK(errors.Count() == attempt);
+            CHECK(Session.GetHistory().Position() == position);
+            CHECK(Written() == unpacked);
+            CHECK(Session.IsUnsaved(level));
+        }
+
+        bringBack();
+        Session.Undo();
+        CHECK(Written() == moved);
+        Session.Undo();
+        CHECK(Written() == saved);
+        CHECK_FALSE(Session.IsUnsaved(level));
+    }
+
+    SECTION("Saved while it is refused")
+    {
+        Unpack(Door);
+        deleteScene();
+        Session.Undo();
+        REQUIRE(Session.SaveAll());
+        bringBack();
+
+        Session.Undo();
+        CHECK(Written() == moved);
+        CHECK(Session.IsUnsaved(level));
+        Session.Undo();
+        CHECK(Written() == saved);
+        CHECK(Session.IsUnsaved(level));
+    }
+
+    SECTION("Redo")
+    {
+        REQUIRE(Session.SaveAll());
+        deleteScene();
+
+        // The scene is made before what is saved, so both are undone and redone
+        Session.Undo();
+        Session.Undo();
+        const std::string plain = Written();
+
+        for (size_t attempt = 1; attempt <= 2; ++attempt)
+        {
+            Session.Redo();
+            CHECK(errors.Count() == attempt);
+            CHECK(Written() == plain);
+            CHECK(Session.IsUnsaved(level));
+        }
+
+        bringBack();
+        Session.Redo();
+        CHECK(Written() == saved);
+        Session.Redo();
+        CHECK(Written() == moved);
+        CHECK_FALSE(Session.IsUnsaved(level));
     }
 }
 
