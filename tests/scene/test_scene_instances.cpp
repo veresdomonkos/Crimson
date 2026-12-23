@@ -9,6 +9,7 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/derived_components.hpp>
+#include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_fragment.hpp>
@@ -955,4 +956,94 @@ TEST_CASE_METHOD(Orders, "What a new instance starts with names the entity in it
 
     for (const size_t index : { 0, 1 })
         CHECK(Named(Crate(index)) == Child(scene, Crate(index), 0));
+}
+
+TEST_CASE_METHOD(Crates, "An unpacked instance is ordinary entities with the ids they had, and what is nested stays an instance", "[scene instances]")
+{
+    Scene& scene = OpenLevel(TwoCrates(), std::string(kHandle));
+    const Entity crate = Crate(0);
+    const Entity lid = Lid(crate);
+    const Entity handle = Handle(crate);
+    const Entity knob = Knob(crate);
+    const std::vector<EntityID> ids{ IdOf(crate), IdOf(lid), IdOf(handle), IdOf(knob) };
+
+    UnpackSceneInstance(crate, Assets);
+
+    CHECK_FALSE(crate.Has<SceneInstanceComponent>());
+    CHECK(CanAddTo(crate));
+    CHECK(CanAddTo(lid));
+    CHECK_FALSE(lid.Has<InstancedComponent>());
+    CHECK_FALSE(handle.Has<InstancedComponent>());
+    CHECK(handle.Has<SceneInstanceComponent>());
+    CHECK(knob.Has<InstancedComponent>());
+    CHECK(std::vector{ IdOf(crate), IdOf(lid), IdOf(handle), IdOf(knob) } == ids);
+    CHECK(scene.FindEntity(Target(lid)) == handle);
+
+    // And the other crate is as it was
+    CHECK(Lid(Crate(1)).Has<InstancedComponent>());
+}
+
+TEST_CASE_METHOD(Placed, "Unpacking an instance of a scene whose root is an instance leaves an instance of that one", "[scene instances]")
+{
+    Temp.Write("lamp.scene", RootWith(kRoot, R"(, "light": { "intensity": 4.0 })" + Under(Node(kKnob, "Bulb"))));
+    Temp.Write("post.scene", RootWith(kHandle, Placing("lamp.scene")));
+    Temp.Write("level.scene", SceneWith(Node(kFirst, "Here", Placing("post.scene"))));
+    Scene& scene = OpenFiles("level.scene");
+
+    const Entity here = Crate(0);
+    const EntityID bulb = IdOf(Child(scene, here, 0));
+
+    UnpackSceneInstance(here, Assets);
+
+    REQUIRE(here.Has<SceneInstanceComponent>());
+    CHECK(here.Get<SceneInstanceComponent>().Scene == SceneAt("lamp.scene"));
+    CHECK(Child(scene, here, 0).Has<InstancedComponent>());
+
+    ExpandSceneInstances(scene.GetRoot(), Assets, SceneAt("level.scene"));
+    CHECK(IdOf(Child(scene, here, 0)) == bulb);
+}
+
+TEST_CASE_METHOD(Placed, "Making an entity an instance of a scene and unpacking it are opposites", "[scene instances]")
+{
+    Temp.Write("lamp.scene", RootWith(kRoot, R"(, "light": { "intensity": 4.0 })" + Under(Node(kKnob, "Bulb"))));
+    Temp.Write("level.scene", SceneWith(Node(kFirst, "Here", R"(, "position": [5, 0, 0], "lock": { "code": 1 })" + Under(Node(kSecond, "Lost")))));
+    Scene& scene = OpenFiles("level.scene");
+    Assets.Load<SceneAsset>("lamp.scene");
+
+    const Entity here = Crate(0);
+
+    MakeSceneInstance(here, SceneAt("lamp.scene"), Assets, SceneAt("level.scene"));
+
+    // What it had is replaced by what the scene has, and it keeps what is its own
+    CHECK(here.Get<NameComponent>().Name == "Here");
+    CHECK(here.Get<TransformComponent>().Position == glm::vec3(5.0f, 0.0f, 0.0f));
+    CHECK(here.Get<LightComponent>().Intensity == 4.0f);
+    CHECK_FALSE(here.Has<UnknownComponents>());
+    CHECK_FALSE(scene.FindEntity(Id(kSecond)));
+    REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
+    const EntityID bulb = IdOf(Child(scene, here, 0));
+
+    SECTION("Unpacking it")
+    {
+        UnpackSceneInstance(here, Assets);
+
+        CHECK_FALSE(here.Has<SceneInstanceComponent>());
+        CHECK(here.Get<LightComponent>().Intensity == 4.0f);
+        CHECK_FALSE(Child(scene, here, 0).Has<InstancedComponent>());
+        CHECK(IdOf(Child(scene, here, 0)) == bulb);
+    }
+
+    SECTION("Putting back what it had")
+    {
+        SceneAsset before;
+        CopyAsRoot(Assets.Get(SceneAt("level.scene")).Entities.GetEntity(UnderRoot(Assets.Get(SceneAt("level.scene")).Entities)[0]), before.Entities, Assets.Types());
+
+        ReplaceContent(here, before.Entities.GetRoot(), Assets, SceneAt("level.scene"));
+
+        CHECK_FALSE(here.Has<SceneInstanceComponent>());
+        CHECK_FALSE(here.Has<LightComponent>());
+        CHECK(here.Has<UnknownComponents>());
+        REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
+        CHECK(IdOf(Child(scene, here, 0)) == Id(kSecond));
+    }
 }

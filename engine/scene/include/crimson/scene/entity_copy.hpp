@@ -18,6 +18,10 @@ namespace crimson
     // The same with the entity as the root of the other entities, in place of all they had
     void CopyAsRoot(ConstEntity from, SceneEntities& to, const TypeRegistry& types);
 
+    // What the other entity has besides its inline values, added to the entity: the scene of an instance, or else the
+    // other components, and copies of what is under it. The entity has neither yet.
+    void CopyContent(ConstEntity from, Entity to, const TypeRegistry& types);
+
     // Only the entity itself, with the id it is given
     Entity CopyEntityAlone(ConstEntity from, EntityID id, SceneEntities& to, ConstEntity parent, const TypeRegistry& types);
 

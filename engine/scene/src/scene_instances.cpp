@@ -147,6 +147,38 @@ namespace crimson
                 CollectInstances(under.GetEntities()->GetEntity(child), instances);
         }
 
+        // Takes away what is under the entity, and its components besides the inline ones
+        void RemoveContent(Entity entity, const TypeRegistry& types)
+        {
+            SceneEntities& entities = *entity.GetEntities();
+
+            // Each child removes itself from this list, so it needs a copy
+            const std::vector<entt::entity> children = entity.Get<RelationshipComponent>().Children;
+            for (const entt::entity child : children)
+                entities.Destroy(entities.GetEntity(child));
+
+            for (const TypeInfo& type : Components(types))
+            {
+                if (!type.InlineInFile)
+                    entity.Remove(type);
+            }
+
+            SceneInternal::Registry(entities).remove<UnknownComponents>(entity.GetRaw());
+        }
+
+        void RemoveInstancedMarks(Entity under)
+        {
+            for (const entt::entity handle : under.Get<RelationshipComponent>().Children)
+            {
+                const Entity child = under.GetEntities()->GetEntity(handle);
+                SceneInternal::Registry(*under.GetEntities()).remove<InstancedComponent>(handle);
+
+                // What is in a nested instance stays its scene's
+                if (!child.Has<SceneInstanceComponent>())
+                    RemoveInstancedMarks(child);
+            }
+        }
+
         // Whether an instance of the scene has what it has from one of the scenes, which is the scene itself, or what its root is
         // an instance of
         bool ComesFrom(SceneID scene, std::span<const AssetID> sources, const AssetManager& assets)
@@ -206,9 +238,7 @@ namespace crimson
 
         const std::string name = std::filesystem::path(info->Path).stem().string();
         const Entity entity = scene.CreateEntity(name, parent);
-        SceneInternal::Registry(scene.Entities()).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
-
-        Expansion(assets, owner).Expand(entity, source);
+        MakeSceneInstance(entity, source, assets, owner);
 
         if (const SceneAsset* asset = assets.Find(source))
         {
@@ -222,6 +252,36 @@ namespace crimson
         }
 
         return entity;
+    }
+
+    void MakeSceneInstance(Entity entity, SceneID source, const AssetManager& assets, SceneID owner)
+    {
+        SceneInternal::Registry(*entity.GetEntities()).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
+        ExpandSceneInstances(entity, assets, owner); // which empties it first
+    }
+
+    void UnpackSceneInstance(Entity instance, const AssetManager& assets)
+    {
+        auto& registry = SceneInternal::Registry(*instance.GetEntities());
+        const SceneAsset& source = assets.Get(instance.Get<SceneInstanceComponent>().Scene);
+
+        if (const auto* placed = source.Entities.GetRoot().TryGet<SceneInstanceComponent>())
+        {
+            registry.replace<SceneInstanceComponent>(instance.GetRaw(), *placed);
+            return;
+        }
+
+        registry.remove<SceneInstanceComponent>(instance.GetRaw());
+        RemoveInstancedMarks(instance);
+    }
+
+    void ReplaceContent(Entity entity, ConstEntity with, const AssetManager& assets, SceneID owner)
+    {
+        RemoveContent(entity, assets.Types());
+        SceneInternal::Registry(*entity.GetEntities()).remove<SceneInstanceComponent>(entity.GetRaw());
+
+        CopyContent(with, entity, assets.Types());
+        ExpandSceneInstances(entity, assets, owner);
     }
 
     bool SceneUses(SceneID scene, SceneID used, const AssetManager& assets)
@@ -254,20 +314,7 @@ namespace crimson
 
     void EmptySceneInstance(Entity instance, const TypeRegistry& types)
     {
-        SceneEntities& entities = *instance.GetEntities();
-
-        // Each child removes itself from this list, so it needs a copy
-        const std::vector<entt::entity> children = instance.Get<RelationshipComponent>().Children;
-        for (const entt::entity child : children)
-            entities.Destroy(entities.GetEntity(child));
-
-        for (const TypeInfo& type : Components(types))
-        {
-            if (IsFromItsScene(instance, type))
-                instance.Remove(type);
-        }
-
-        SceneInternal::Registry(entities).remove<UnknownComponents>(instance.GetRaw());
+        RemoveContent(instance, types);
     }
 
     void EmptySceneInstancesOf(Scene& scene, std::span<const AssetID> removed, const AssetManager& assets)

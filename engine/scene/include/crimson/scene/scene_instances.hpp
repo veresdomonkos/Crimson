@@ -26,6 +26,18 @@ namespace crimson
     // scene's root, whose references are to the entities in it. Invalid if the source uses the owner, as that would be a loop.
     Entity CreateSceneInstance(SceneID source, Scene& scene, ConstEntity parent, const AssetManager& assets, SceneID owner);
 
+    // An ordinary entity becomes an instance of the scene, which has to be loaded. It keeps its id, place, name, transform
+    // and active flag, and what else it had is replaced by what the scene has.
+    void MakeSceneInstance(Entity entity, SceneID source, const AssetManager& assets, SceneID owner);
+
+    // The opposite, for an expanded instance: what came from its scene is the entity's own, with the ids it has. Only one
+    // level is unpacked, so a nested instance stays one, and an instance of a scene whose root is an instance becomes one of
+    // that scene.
+    void UnpackSceneInstance(Entity instance, const AssetManager& assets);
+
+    // Puts in what another entity has besides its inline values, in place of what the entity had, with the instances expanded
+    void ReplaceContent(Entity entity, ConstEntity with, const AssetManager& assets, SceneID owner);
+
     // Whether a scene has an instance of another one, at any depth, or is that one. Only scenes that are loaded are looked into.
     [[nodiscard]] bool SceneUses(SceneID scene, SceneID used, const AssetManager& assets);
 
