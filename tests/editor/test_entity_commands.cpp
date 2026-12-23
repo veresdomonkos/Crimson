@@ -723,6 +723,9 @@ TEST_CASE_METHOD(DoorFixture, "Undo and redo of making a scene and unpacking put
         Temp.Write("Game/assets/scenes/Door.scene", file.dump());
         REQUIRE(Session.GetAssetEditor().Reimport(made));
 
+        // What was unpacked is the open scene's, which changes to the file don't reach
+        CHECK(Written() == unpacked);
+
         // An instance of the file as it is now
         Session.Undo();
         CHECK(World().FindEntity(knob).Get<NameComponent>().Name == "Handle");

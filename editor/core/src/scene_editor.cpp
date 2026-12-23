@@ -4,9 +4,8 @@
 #include <cassert>
 #include <memory>
 
-#include <crimson/core/log.hpp>
-
 #include <crimson/assets/asset_manager.hpp>
+#include <crimson/core/log.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/scene_asset.hpp>

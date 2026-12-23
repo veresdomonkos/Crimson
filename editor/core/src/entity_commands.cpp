@@ -120,7 +120,7 @@ namespace crimson::editor::entity_commands
         if (!created || !session.GetAssets().Find(created) || !session.GetSceneEditor().MakeInstance(entity, created))
             return {};
 
-        // The open scene still has what the file doesn't
+        // Only once the scene was made. The entities it names are still found by their ids.
         WarnAboutLeftOut(session, made, path);
         return created;
     }

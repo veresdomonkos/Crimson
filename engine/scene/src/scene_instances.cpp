@@ -48,11 +48,17 @@ namespace crimson
         // Only ids written by hand can meet, as the editor makes random ones
         void WarnIfTaken(EntityID id, ConstEntity source, ConstEntity instance)
         {
+            const ConstEntity taken = id ? instance.GetEntities()->FindEntity(id) : ConstEntity{};
+
+            // Before the names are put together, as this runs for every entity of an instance, in a game too
+            if (id && !taken)
+                return;
+
             const std::string name = NameOf(source) + " in " + NameOf(instance);
 
             if (!id)
                 LOG_WARN("[Scene] {} gets an empty id, so no reference can name it. Give it another id in its file, or take its id out to get a new one", name);
-            else if (const ConstEntity taken = instance.GetEntities()->FindEntity(id))
+            else
                 LOG_WARN("[Scene] {} and {} have the same id, so a reference to it only finds the first. Give one of them another id in its file, or take its id out to get a new one",
                     NameInInstance(taken), name);
         }
