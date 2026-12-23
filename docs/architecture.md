@@ -243,7 +243,28 @@ void Describe(ComponentBuilder<LightComponent>& light)
 types.Register<LightComponent>();
 ```
 
-That is all a new component needs: it is saved, copied, undone, searched for assets and drawn in the Inspector from it. What a field is comes from the C++ type of its member, and a member of a type with no `Describe` doesn't compile as a field. A component can't be a field either, as it is on its entity and never inside something else: refer to the entity.
+That is all a new component needs: it is saved, copied, undone, searched for assets and drawn in the Inspector from it. What a field is comes from the C++ type of its member, and a member of a type with no `Describe` doesn't compile as a field. A component can't be a field either, as it is on its entity and never inside something else: refer to it with a `ComponentID`.
+
+**Referring to an entity or its component.** A field that names any entity is an `EntityID`, and one that needs a component of it is a `ComponentID<T>` (`component_id.hpp`):
+
+```cpp
+struct HealthBarComponent
+{
+    ComponentID<HealthComponent> Shows; // an entity's Health
+};
+
+// Looked up each time it is used, as components move in memory
+if (const Entity shown = scene.FindEntity(bar.Shows))
+    shown.Patch<HealthComponent>([](HealthComponent& health) { health.Current -= 1; });
+
+bar.Shows = ComponentID<HealthComponent>(player.Get<IdComponent>().Id);
+```
+
+- It is the entity's id, and the file has only that. `FindEntity` gives an invalid entity while nothing is set, the entity is gone or it has no such component. Nothing is logged and the id is kept, so it works again once an undo brings the component back.
+- It can name a placed scene, which has its root's components, and what is inside one.
+- It turns into an `EntityID` by itself, and the other way only when that is written out. Those of two components don't compare.
+- In the Inspector only entities with the component can be picked or dropped.
+- Two components can name each other, as a header only has to declare the one it names (`struct HealthComponent;`).
 
 - **What a component has besides its fields** is its `ComponentInfo` (`component_builder.hpp`), which `ComponentOf(type)` gives: how an EnTT registry adds, finds, patches, copies and removes one. `Constrain` runs after its fields were set, to keep them consistent, like a spot light's inner cone inside its outer one.
 - **In a scene file**, `InlineInFile` puts its fields among the node's own keys, as `position` is, and `InlineFlag` makes a tag one key of the node, as `"active": false` is the inactive tag.
@@ -279,7 +300,7 @@ for (const auto [handle, light, world] : scene.View<LightComponent, WorldTransfo
 - **`ToLocal(entity, world)`** gives the `TransformComponent` that puts an entity at a world matrix under the parent it has. The caller gets it first, and then writes it like any other value, through `Patch` or the editor's `Edit`. The gizmo, `SetParent` and pasting all use it. To place several entities where one is under another, write the parents first.
 - **Threads:** only the thread that made the entities may update them, which Debug builds check. Others may read a scene that nothing changes meanwhile, once that thread has read a world transform after the last change.
 
-A camera looks along its -Z axis from its entity's position, like a light, and is either perspective (a vertical field of view) or orthographic (a size, which is half the height of the view in world units). `ComputeCameraView` (`scene_camera.hpp`) gives its view, projection and position for an aspect ratio and the entity's world matrix, with the scale left out, using the same clip space as the editor camera. `FindMainCamera` resolves the scene's main camera: the one its settings refer to while it is active and has a camera, otherwise the first active one in hierarchy order, otherwise none.
+A camera looks along its -Z axis from its entity's position, like a light, and is either perspective (a vertical field of view) or orthographic (a size, which is half the height of the view in world units). `ComputeCameraView` (`scene_camera.hpp`) gives its view, projection and position for an aspect ratio and the entity's world matrix, with the scale left out, using the same clip space as the editor camera. `FindMainCamera` resolves the scene's main camera: the one its settings refer to (a `CameraID`, which is a `ComponentID<CameraComponent>`) while it is there and active, otherwise the first active one in hierarchy order, otherwise none.
 
 The renderer, picking and the camera still use the C++ types directly, as they are what the components are for rather than ways to edit or save them.
 
@@ -350,7 +371,7 @@ Every component, asset type and importer, and every value that is a field of one
 | `Rotation` | `glm::quat`. One that nothing was given is the identity (`GLM_FORCE_CTOR_INIT`). It is saved as `[x, y, z, w]`, and the Inspector shows it as [angles](#rotations-in-the-inspector). |
 | `Enum` | an enum with `EnumNames<E>`, which lists its keys and labels next to it. It is saved as the key. |
 | `Asset` | `TypedAssetID<T>`, the id of an asset of one type |
-| `Entity` | `EntityID`, the saved id of an entity |
+| `Entity` | `EntityID`, the saved id of an entity, and `ComponentID<T>`, the same for one that has to have the component |
 | `List` | `std::vector<V>` |
 | `Map` | `std::map<std::string, V>` and `std::unordered_map<std::string, V>`, saved in the order of the keys |
 | `Struct` | a type with fields, each of which is again any of these |
@@ -362,7 +383,7 @@ Every component, asset type and importer, and every value that is a field of one
 | compare two, or visit what is in one | `Equal` and `ForEachSingle` (`types/type_info.hpp`) |
 | draw one in the Inspector | `DrawValue` (`editor/core/src/panels/component_fields.cpp`) |
 
-A `switch` that leaves a kind out fails the build, as it does for every enum (`-Werror=switch`, and `/we4062` with MSVC), so a new kind can't be forgotten in one of them. An enum, an asset's id, a list and a map are each many C++ types, so a `TypeInfo` has the few functions that reach one (`EnumAccess`, `AssetIdAccess`, `ListAccess`, `MapAccess`), and `ObjectOps` to make, copy and assign a whole object.
+A `switch` that leaves a kind out fails the build, as it does for every enum (`-Werror=switch`, and `/we4062` with MSVC), so a new kind can't be forgotten in one of them. An enum, the id of an asset or an entity, a list and a map are each many C++ types, so a `TypeInfo` has the few functions that reach one (`EnumAccess`, `AssetIdAccess`, `EntityIdAccess`, `ListAccess`, `MapAccess`), and `ObjectOps` to make, copy and assign a whole object.
 
 **Declaring.** A type is described by one function next to it, `Describe`, which takes the builder of what the type is, and having one is what marks the type. A struct that is only a value needs its fields:
 
@@ -400,7 +421,7 @@ It can then be a member of a component, an asset, a list or another struct, and 
 
 An importer is a class with `bool Import(ImportSource&, ImportOutputs&) const`. Its members are its **import settings**, declared as its fields: they are stored in the source's `.meta`, read into the class when the source is imported, and drawn by the Inspector under "Import Settings". `SubAssets<A>(key, &T::member)` declares a type of sub-asset it can make, and with it the field, a map from the name of an output to the asset used in place of it.
 
-**Types made at runtime** have no C++ type, like those a script will define. The registry owns their `TypeInfo` (`RegisterRuntimeType`), and `RuntimeStructBuilder` gives it fields, each with a function that finds its value in an object, wherever that is. Whoever makes the type says how an object is made and copied, and gives it a role if it has one. Everything then goes through the same functions as for a C++ type. A field of a component, an asset or an importer is refused, as it is for a C++ type. `tests/support/script_types.hpp` does this the way a script engine would, with every value behind a pointer and a list class of its own.
+**Types made at runtime** have no C++ type, like those a script will define. The registry owns their `TypeInfo` (`RegisterRuntimeType`), and `RuntimeStructBuilder` gives it fields, each with a function that finds its value in an object, wherever that is. Whoever makes the type says how an object is made and copied, and gives it a role if it has one. Everything then goes through the same functions as for a C++ type. A field of a component, an asset or an importer is refused, as it is for a C++ type. A script's own handle to a component is a type of the kind `Entity`, whose `EntityId` has the functions that get and set the id in it, and says in `Refers` which component it is to, one of a script or of C++. That is null for any entity. `tests/support/script_types.hpp` does this the way a script engine would, with every value behind a pointer and a list class of its own.
 
 **Pointers to values that have a type.** Where code doesn't know the type, it holds a pointer that says it. No API of assets, scene or the editor core has a `void*`, and in `types` they are for finding a field's value and for what makes and frees objects:
 
@@ -410,7 +431,7 @@ An importer is a class with `bool Import(ImportSource&, ImportOutputs&) const`. 
 - **A value that holds an asset is set by `SetAsset(value, id, database)`** (`asset_fields.hpp`), which looks up the asset's type and refuses one of another type. An empty id empties it.
 - `ErasedAccess` (`erased_access.hpp`) is the only way to a raw object, for the types library and for what makes types at runtime. Nothing else includes it.
 
-**Names.** A name says what it holds: `Typed...` carries a C++ type in its own type (`TypedAssetID<T>`), `Any...` is erased and says its type at runtime (`AnyValue`, `ConstAnyPtr`), and the bare name is one thing of a known type. An **Id** is what files and records name something by (`AssetID`, `EntityID`, a type's `Id`), a **Key** is a name inside one object (a field's key), a **Type** is a `TypeInfo`, a **Handle** is a renderer's index to a GPU resource and has no way back from a raw number, a **Ptr** is a pointer that is checked, and a **Value** is data held by value. The same goes for asking a type of an id: `TryAs<T>(id)` is for an id that comes from outside (a picker, a drop, a file read by path) and gives nothing for another type, and `As<T>(id)` is for an id that is known to be a `T`: it gives an empty id for one that is empty or unknown, and logs and aborts for an asset of another type.
+**Names.** A name says what it holds: `Typed...` carries a C++ type in its own type (`TypedAssetID<T>`), `Any...` is erased and says its type at runtime (`AnyValue`, `ConstAnyPtr`), and the bare name is one thing of a known type. `ComponentID<T>` isn't `Typed...`, as it isn't an entity's id with a type: an entity has many components, and it names one of them. An **Id** is what files and records name something by (`AssetID`, `EntityID`, a type's `Id`), a **Key** is a name inside one object (a field's key), a **Type** is a `TypeInfo`, a **Handle** is a renderer's index to a GPU resource and has no way back from a raw number, a **Ptr** is a pointer that is checked, and a **Value** is data held by value. The same goes for asking a type of an id: `TryAs<T>(id)` is for an id that comes from outside (a picker, a drop, a file read by path) and gives nothing for another type, and `As<T>(id)` is for an id that is known to be a `T`: it gives an empty id for one that is empty or unknown, and logs and aborts for an asset of another type.
 
 The engine's own types are the asset types `Texture`, `Mesh`, `Shader`, `Material` and `SceneAsset` (the only one with an `Asset` suffix, as it is the only one with a live twin, `Scene`), the importers `TextureImporter`, `ObjImporter`, `GltfImporter` and `ShaderImporter`, and the native components, each described by the file that has it and listed by `RegisterNativeTypes` (`scene/native_types.hpp`). Material and `SceneAsset` are data assets (`.mat`, `.scene`); an image, a model and a shader are imported (a `.glb` makes a `SceneAsset` too), so a `Texture` carries what it was imported as (`Srgb`, `Mips`) and not its settings, which are the importer's and are kept by the manager.
 
