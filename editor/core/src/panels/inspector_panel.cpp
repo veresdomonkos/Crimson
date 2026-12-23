@@ -98,7 +98,7 @@ namespace crimson::editor
                 m_titleView = std::make_unique<InspectorView>(m_context, *title, entity);
             }
 
-            m_titleView->DrawInHeader(AnyValue::Of(NameComponent{ EntityName(m_context.Session, entity) }));
+            m_titleView->DrawInHeader(AnyValue::Of(NameComponent{ NameWhenNone(m_context.Session, entity) }));
         }
     }
 

@@ -394,8 +394,13 @@ namespace crimson::editor
         if (!name.empty())
             m_deferred.emplace_back([this, entity, name = std::move(name)]
             {
-                // Keeping what was shown is no edit, also for an entity without a name
-                if (entity && name != EntityName(m_context.Session, entity))
+                if (!entity)
+                    return;
+
+                // What it is called without a name isn't one
+                if (name == NameWhenNone(m_context.Session, entity))
+                    m_context.Session.GetSceneEditor().Remove(entity, TypeOf<NameComponent>(), "Rename");
+                else
                     m_context.Session.GetSceneEditor().Put(entity, AnyValue::Of(NameComponent{ name }), "Rename");
             });
     }

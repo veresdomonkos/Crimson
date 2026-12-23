@@ -38,15 +38,20 @@ namespace crimson::editor
         return name ? name->Name : std::move(whenNone);
     }
 
-    std::string EntityName(const ProjectSession& session, ConstEntity entity)
+    std::string NameWhenNone(const ProjectSession& session, ConstEntity entity)
     {
         if (entity == session.GetScene().GetRoot())
         {
             if (const AssetInfo* info = session.GetAssets().Database().GetInfo(session.GetSceneAsset()))
-                return NameOr(entity, std::filesystem::path(info->Path).stem().string());
+                return std::filesystem::path(info->Path).stem().string();
         }
 
-        return NameOr(entity, "Unnamed");
+        return "Unnamed";
+    }
+
+    std::string EntityName(const ProjectSession& session, ConstEntity entity)
+    {
+        return NameOr(entity, NameWhenNone(session, entity));
     }
 
     std::string EntityPath(ConstEntity entity)

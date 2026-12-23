@@ -881,11 +881,10 @@ TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is o
         CHECK_FALSE(root.Has<NameComponent>());
         Session.Redo();
 
-        // Once it has a name, the file's is a name like any other
+        // The file's name means that it follows the file, also once it had another
         Click(field, draw);
         Type(file.c_str(), draw);
-        REQUIRE(root.Has<NameComponent>());
-        CHECK(root.Get<NameComponent>().Name == file);
+        CHECK_FALSE(root.Has<NameComponent>());
     }
 
     SECTION("In the Hierarchy")
@@ -908,6 +907,12 @@ TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is o
         Type("Everything", draw);
         REQUIRE(root.Has<NameComponent>());
         CHECK(root.Get<NameComponent>().Name == "Everything");
+        CHECK(Step());
+
+        rename->Run();
+        Frame(draw);
+        Type(file.c_str(), draw);
+        CHECK_FALSE(root.Has<NameComponent>());
         CHECK(Step());
     }
 }

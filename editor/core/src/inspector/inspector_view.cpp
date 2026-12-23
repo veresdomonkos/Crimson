@@ -265,7 +265,6 @@ namespace crimson::editor
         const ConstAnyPtr own = m_entity.Find(type);
         AnyValue value = AnyValue::CopyOf(own ? own : whenNone.View());
         bool changed = false;
-        bool finished = false;
 
         const AnyValue defaults = AnyValue::New(type);
         const ui::Disabled disabled(!IsOwn(m_entity, type));
@@ -274,10 +273,7 @@ namespace crimson::editor
         {
             for (const FieldInfo& field : type.Fields)
             {
-                const bool edited = DrawField(m_editor, field, component, defaults.View(), true);
-                finished = ui::item::Deactivated() || finished;
-
-                if (!edited)
+                if (!DrawField(m_editor, field, component, defaults.View(), true))
                     continue;
 
                 FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssetEditor());
@@ -285,22 +281,16 @@ namespace crimson::editor
             }
         });
 
-        if (changed)
-        {
-            SceneEditor& scene = m_editor.Session.GetSceneEditor();
-            const std::string step = "Edit " + type.Name; // one for all that is typed, also when the first letter adds it
+        if (!changed)
+            return;
 
-            if (!own)
-                m_shownForNone = AnyValue::CopyOf(whenNone.View());
+        SceneEditor& scene = m_editor.Session.GetSceneEditor();
+        const std::string step = "Edit " + type.Name; // one for all that is typed, also when the first letter adds it
 
-            if (m_shownForNone && Equal(m_shownForNone.View(), value.View()))
-                scene.Remove(m_entity, type, step);
-            else
-                scene.Put(m_entity, std::move(value), step);
-        }
-
-        if (finished)
-            m_shownForNone = {};
+        if (Equal(value.View(), whenNone.View()))
+            scene.Remove(m_entity, type, step);
+        else
+            scene.Put(m_entity, std::move(value), step);
     }
 
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The
