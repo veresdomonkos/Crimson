@@ -142,16 +142,18 @@ namespace crimson::editor
             const glm::dvec3 other(WithinHalfTurn(angles.x + 180.0), (angles.y < 0.0 ? -180.0 : 180.0) - angles.y, WithinHalfTurn(angles.z + 180.0));
 
             const auto size = [](const glm::dvec3& degrees) { return std::abs(degrees.x) + std::abs(degrees.y) + std::abs(degrees.z); };
-            glm::vec3 shown(size(other) < size(angles) - kShownDegrees ? other : angles);
+            return CleanZeros(size(other) < size(angles) - kShownDegrees ? other : angles);
+        }
 
-            // What shows as 0 is 0, as it could have a minus sign
+        glm::vec3 CleanZeros(glm::vec3 degrees)
+        {
             for (int axis = 0; axis < 3; ++axis)
             {
-                if (std::abs(shown[axis]) < kShownDegrees * 0.5)
-                    shown[axis] = 0.0f;
+                if (std::abs(degrees[axis]) < kShownDegrees * 0.5)
+                    degrees[axis] = 0.0f;
             }
 
-            return shown;
+            return degrees;
         }
 
         glm::quat FromDegrees(const glm::vec3& degrees)

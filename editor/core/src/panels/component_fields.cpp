@@ -139,21 +139,31 @@ namespace crimson::editor
         return changed;
     }
 
-    // As angles, which stay as they were typed while they give the rotation the value has
-    static bool DrawRotation(EditorContext& context, glm::quat& value, const DrawRow& row)
+    // As angles, which stay as they were typed while they give exactly the rotation the value has. The rotation alone doesn't say
+    // them: 270 would turn into -90, and an angle that is dragged could jump to the other angles of the same rotation.
+    static bool DrawRotation(glm::quat& value, const DrawRow& row)
     {
-        const bool typed = context.Angles && rotation_angles::Same(context.Angles->Rotation, value);
-        glm::vec3 degrees = typed ? context.Angles->Degrees : rotation_angles::ToDegrees(value);
-        const glm::vec3 reset = rotation_angles::ToDegrees(row.Reset.As<glm::quat>());
+        // Each rotation of a component has its own
+        const ui::IdScope scope(row.Label);
+        static constexpr std::array kTypedIds = { "##TypedX", "##TypedY", "##TypedZ" };
 
+        glm::vec3 degrees;
+        for (int axis = 0; axis < 3; ++axis)
+            degrees[axis] = ui::stored::GetFloat(kTypedIds[axis]);
+
+        if (rotation_angles::FromDegrees(degrees) != value)
+            degrees = rotation_angles::ToDegrees(value);
+
+        const glm::vec3 reset = rotation_angles::ToDegrees(row.Reset.As<glm::quat>());
         if (!ui::props::Vec3(row.Label.c_str(), degrees, row.Hints.Speed, &reset))
             return false;
 
-        // Dragging down to 0 gives -0
-        degrees += 0.0f;
+        degrees = rotation_angles::CleanZeros(degrees);
+
+        for (int axis = 0; axis < 3; ++axis)
+            ui::stored::SetFloat(kTypedIds[axis], degrees[axis]);
 
         value = rotation_angles::FromDegrees(degrees);
-        context.Angles = TypedAngles{ value, degrees };
         return true;
     }
 
@@ -288,7 +298,7 @@ namespace crimson::editor
             case ValueKind::Float:    return DrawFloat(value.As<float>(), row);
             case ValueKind::Vec3:     return DrawVec3(value.As<glm::vec3>(), row);
             case ValueKind::Vec4:     return DrawVec4(value.As<glm::vec4>(), row);
-            case ValueKind::Rotation: return DrawRotation(context, value.As<glm::quat>(), row);
+            case ValueKind::Rotation: return DrawRotation(value.As<glm::quat>(), row);
             case ValueKind::Color:    return ui::props::Color(row.Label.c_str(), &value.As<Color>().Rgb.x, 3, &row.Reset.As<Color>().Rgb.x);
             case ValueKind::String:   return DrawText(value.As<std::string>(), row);
             case ValueKind::Enum:     return DrawEnum(value, row);

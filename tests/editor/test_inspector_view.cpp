@@ -674,44 +674,6 @@ TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving 
     }
 }
 
-TEST_CASE_METHOD(PanelRig, "Typed angles are forgotten once something else is selected", "[inspector view]")
-{
-    const ConstEntity entity = Make("Turned");
-    const ConstEntity other = Make("Other");
-    const glm::quat turned = rotation_angles::FromDegrees({ 270.0f, 0.0f, 0.0f });
-    Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Rotation = turned; });
-
-    Session.SelectEntity(entity);
-    DrawInspector();
-    Context.Angles = TypedAngles{ turned, { 270.0f, 0.0f, 0.0f } };
-    CHECK(DrawInspector().contains(" 270.000 "));
-
-    // Moved, it is still the same rotation
-    Session.GetSceneEditor().Edit<TransformComponent>(entity, [](TransformComponent& c) { c.Position.x = 5.0f; });
-    CHECK(DrawInspector().contains(" 270.000 "));
-
-    SECTION("Another entity")
-    {
-        Session.SelectEntity(other);
-    }
-
-    SECTION("An asset")
-    {
-        Session.SelectAsset(Id("thing.note"));
-    }
-
-    SECTION("Nothing")
-    {
-        Session.SelectEntity({});
-    }
-
-    DrawInspector();
-    Session.SelectEntity(entity);
-    const std::string text = DrawInspector();
-    CHECK(text.contains(" -90.000 "));
-    CHECK_FALSE(text.contains(" 270.000 "));
-}
-
 TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a second click on again", "[inspector view]")
 {
     const ConstEntity entity = Make("Guard");

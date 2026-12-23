@@ -66,7 +66,7 @@ TEST_CASE("Clean angles are shown as clean angles, on every axis and also near 9
                 const glm::quat rotation = rotation_angles::FromDegrees({ x, y, z });
 
                 // The negative is the same rotation, and the last is how files of version 1 are read
-                for (const glm::quat& same : { rotation, -rotation, ThroughMatrix(rotation), glm::quat(glm::radians(glm::vec3(x, y, z))) })
+                for (const glm::quat& same : { rotation, -rotation, glm::quat(glm::radians(glm::vec3(x, y, z))) })
                 {
                     const glm::vec3 degrees = rotation_angles::ToDegrees(same);
                     const bool clean = IsOnSteps(degrees, 2.0f) && !Shown(degrees).contains("-0.000");
@@ -163,7 +163,7 @@ TEST_CASE("Clean angles stay clean through many matrices", "[rotation angles]")
     int notClean = 0;
     std::string first;
 
-    for (const float y : { 0.0f, 45.0f, 89.0f, 90.0f, 120.0f, -89.5f, -90.0f })
+    for (const float y : { 0.0f, 15.0f, 30.0f, 45.0f, 60.0f, 89.0f, 89.5f, 90.0f, 90.5f, 120.0f, 180.0f, -45.0f, -89.5f, -90.0f, -91.0f, -135.0f })
     {
         for (float x = -180.0f; x <= 180.0f; x += 7.5f)
         {

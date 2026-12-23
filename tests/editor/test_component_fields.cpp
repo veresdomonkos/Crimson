@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -122,6 +123,33 @@ namespace
             .Field("values", &Settings::Values);
     }
 
+    // Two rotations beside each other
+    struct Joint
+    {
+        glm::quat First;
+        glm::quat Second;
+    };
+
+    void Describe(ComponentBuilder<Joint>& joint)
+    {
+        joint.Named("test.joint", "Joint").Field("first", &Joint::First).Field("second", &Joint::Second);
+    }
+
+    // The numbers with decimals in the text that was drawn, in order
+    std::vector<float> NumbersIn(const std::string& text)
+    {
+        std::vector<float> numbers;
+        std::istringstream stream(text);
+
+        for (std::string word; stream >> word;)
+        {
+            if (word.contains('.'))
+                numbers.push_back(std::stof(word));
+        }
+
+        return numbers;
+    }
+
     // A project to draw fields in, and a frame of ImGui without a GPU
     struct DrawRig
     {
@@ -219,6 +247,31 @@ namespace
             ImGui::GetIO().AddMouseButtonEvent(0, false);
             frame();
             return changed;
+        }
+
+        // The middle of an axis's field, in a table where each row has one for each axis
+        [[nodiscard]] ImVec2 AxisField(int axis, int row = 0, int rows = 1) const
+        {
+            return ImVec2(ValueLeft + (ValueRight - ValueLeft) * (static_cast<float>(axis) + 0.5f) / 3.0f,
+                          Table.Min.y + Table.GetHeight() * (static_cast<float>(row) + 0.5f) / static_cast<float>(rows));
+        }
+
+        // Types the number in the field at the point
+        void Type(const ImVec2& at, const char* number, const std::function<void()>& draw)
+        {
+            // Ctrl and a click make it take text
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+            Click(at, draw);
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+            draw();
+
+            ImGui::GetIO().AddInputCharactersUTF8(number);
+            draw();
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+            draw();
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+            draw();
+            draw();
         }
 
         // Picks the asset in the last row of a list, which has its space under it
@@ -353,31 +406,9 @@ TEST_CASE_METHOD(DrawRig, "A rotation is drawn as its angles, and drawing it cha
 
     CHECK_FALSE(std::ranges::contains(Changed, true));
     CHECK(Target.Turn == turn);
-    CHECK_FALSE(Context->Angles);
 }
 
-TEST_CASE_METHOD(DrawRig, "Typed angles are drawn while they give the rotation, and its own when it is another", "[component fields]")
-{
-    Open();
-    const std::span<const FieldInfo> turn = Only(TypeOf<Settings>(), "turn");
-    const auto draws = [&](std::string_view angle) { return Draw(turn, &Target).find(angle) != std::string::npos; };
-
-    Target.Turn = rotation_angles::FromDegrees({ 270.0f, 0.0f, 0.0f });
-    CHECK(draws(" -90.000"));
-
-    Context->Angles = TypedAngles{ Target.Turn, { 270.0f, 0.0f, 0.0f } };
-    CHECK(draws(" 270.000"));
-
-    // The same but for rounding, as after a move with the gizmo
-    Target.Turn = glm::normalize(-Target.Turn * 1.0000001f);
-    CHECK(draws(" 270.000"));
-
-    Target.Turn = rotation_angles::FromDegrees({ 0.0f, 45.0f, 0.0f });
-    CHECK(draws(" 45.000"));
-    CHECK_FALSE(draws(" 270.000"));
-}
-
-TEST_CASE_METHOD(DrawRig, "An angle typed in a rotation's field stays as it was typed", "[component fields]")
+TEST_CASE_METHOD(DrawRig, "A typed angle stays as it was typed, until the rotation is another", "[component fields]")
 {
     Open();
     const std::span<const FieldInfo> turn = Only(TypeOf<Settings>(), "turn");
@@ -387,21 +418,87 @@ TEST_CASE_METHOD(DrawRig, "An angle typed in a rotation's field stays as it was 
     draw();
     draw();
 
-    // Ctrl and a click in the X field make it take text
-    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
-    Click(ImVec2(ValueLeft + ImGui::GetFontSize(), Table.GetCenter().y), draw);
-    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
-    draw();
+    Type(AxisField(0), "270", draw);
+    CHECK(NumbersIn(text) == std::vector{ 270.0f, 0.0f, 0.0f });
+    CHECK(Target.Turn == rotation_angles::FromDegrees({ 270.0f, 0.0f, 0.0f }));
 
-    ImGui::GetIO().AddInputCharactersUTF8("270");
+    Target.Turn = rotation_angles::FromDegrees({ 0.0f, 45.0f, 0.0f });
     draw();
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
-    draw();
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
-    draw();
-    draw();
+    CHECK(NumbersIn(text) == std::vector{ 0.0f, 45.0f, 0.0f });
 
+    // The same turn as none, and an undo back to none still shows
+    Target.Turn = glm::identity<glm::quat>();
+    draw();
+    Type(AxisField(0), "360", draw);
+    CHECK(NumbersIn(text) == std::vector{ 360.0f, 0.0f, 0.0f });
+    Target.Turn = glm::identity<glm::quat>();
+    draw();
+    CHECK(NumbersIn(text) == std::vector{ 0.0f, 0.0f, 0.0f });
+
+    Type(AxisField(0), "-0.0001", draw);
     INFO(text);
-    CHECK(text.find(" 270.000") != std::string::npos);
-    CHECK(rotation_angles::Same(Target.Turn, rotation_angles::FromDegrees({ -90.0f, 0.0f, 0.0f })));
+    CHECK_FALSE(text.contains("-0.000"));
+}
+
+TEST_CASE_METHOD(DrawRig, "Two rotations of a component each keep what was typed", "[component fields]")
+{
+    Open();
+    Joint joint;
+
+    std::string text;
+    const auto draw = [&] { text = Draw(TypeOf<Joint>().Fields, &joint); };
+    draw();
+    draw();
+
+    Type(AxisField(0, 0, 2), "270", draw);
+    Type(AxisField(2, 1, 2), "400", draw);
+
+    CHECK(NumbersIn(text) == std::vector{ 270.0f, 0.0f, 0.0f, 0.0f, 0.0f, 400.0f });
+
+    // What was typed in the one isn't shown for the other
+    joint.Second = joint.First;
+    draw();
+    CHECK(NumbersIn(text) == std::vector{ 270.0f, 0.0f, 0.0f, -90.0f, 0.0f, 0.0f });
+}
+
+TEST_CASE_METHOD(DrawRig, "Dragging Y goes on past the point where other angles of the rotation are smaller", "[component fields]")
+{
+    Open();
+    const std::span<const FieldInfo> turn = Only(TypeOf<Settings>(), "turn");
+    Target.Turn = rotation_angles::FromDegrees({ 80.0f, 85.0f, 80.0f });
+
+    std::string text;
+    const auto draw = [&] { text = Draw(turn, &Target); };
+    draw();
+    draw();
+
+    ImVec2 mouse = AxisField(1);
+    ImGui::GetIO().AddMousePosEvent(mouse.x, mouse.y);
+    draw();
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    draw();
+
+    float y = 85.0f;
+
+    for (int frame = 0; frame < 20; ++frame)
+    {
+        mouse.x += 5.0f;
+        ImGui::GetIO().AddMousePosEvent(mouse.x, mouse.y);
+        draw();
+
+        INFO("frame " << frame << ": " << text);
+        const std::vector<float> shown = NumbersIn(text);
+        REQUIRE(shown.size() == 3);
+        CHECK(shown[0] == 80.0f);
+        CHECK(shown[1] >= y);
+        CHECK(shown[2] == 80.0f);
+        y = shown[1];
+    }
+
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    draw();
+
+    // The rotation alone would show the others by now
+    CHECK(y > 115.0f);
+    CHECK(rotation_angles::ToDegrees(Target.Turn).y < 70.0f);
 }

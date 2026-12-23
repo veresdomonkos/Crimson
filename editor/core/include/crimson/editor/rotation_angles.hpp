@@ -12,16 +12,12 @@ namespace crimson::editor
         // was made from, as a rotation has several, and at 90 degrees around Y any number of them.
         [[nodiscard]] glm::vec3 ToDegrees(const glm::quat& rotation);
 
+        // With 0 for what shows as 0, which could show with a minus sign
+        [[nodiscard]] glm::vec3 CleanZeros(glm::vec3 degrees);
+
         [[nodiscard]] glm::quat FromDegrees(const glm::vec3& degrees);
 
         // Whether they are closer than what the angles show, so that only rounding tells them apart
         [[nodiscard]] bool Same(const glm::quat& a, const glm::quat& b);
     }
-
-    // Angles as they were typed, which their rotation doesn't say, like 270 or 360, and the rotation they gave
-    struct TypedAngles
-    {
-        glm::quat Rotation;
-        glm::vec3 Degrees;
-    };
 }
