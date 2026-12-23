@@ -55,7 +55,7 @@ namespace crimson
             for (const entt::entity handle : scene.Entities.View<IdComponent>())
                 entities.push_back(scene.Entities.GetEntity(handle));
 
-            RetargetEntities(entities, types, follow);
+            RetargetOwnComponents(entities, types, follow);
         }
 
         std::optional<SceneAsset> New(const AssetManager& assets)

@@ -47,6 +47,7 @@ using crimson::editor::Selection;
 using crimson::editor::TypePlugins;
 using crimson::tests::HealthBarComponent;
 using crimson::tests::HealthComponent;
+using crimson::tests::OrdersComponent;
 using crimson::tests::LoadAll;
 using crimson::tests::RegisterScriptComponent;
 using crimson::tests::SceneOf;
@@ -741,6 +742,26 @@ TEST_CASE_METHOD(Fixture, "A reference to a component of a placed scene, or of w
 
         REQUIRE(History.Redo());
     }
+}
+
+TEST_CASE_METHOD(Fixture, "What a placed scene names itself is the same once it was deleted and is back", "[scene editor]")
+{
+    Runtime.Types().Register<HealthComponent>();
+    Runtime.Types().Register<OrdersComponent>();
+
+    const EntityID rock = IdOf(World.CreateEntity("Rock"));
+    const ConstEntity crate = Editor.CreateInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World.GetRoot());
+    REQUIRE(crate);
+    const EntityID id = IdOf(crate);
+
+    Editor.Put(crate, AnyValue::Of(OrdersComponent{ .Follows = rock }));
+    REQUIRE(History.Commit());
+    Editor.Destroy(crate);
+    REQUIRE(History.Commit());
+    REQUIRE(History.Undo());
+
+    REQUIRE(World.FindEntity(id));
+    CHECK(World.FindEntity(id).Get<OrdersComponent>().Follows == rock);
 }
 
 TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an undo shows of it comes from the expansion", "[scene editor]")

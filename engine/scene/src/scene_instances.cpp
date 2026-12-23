@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "crimson/core/log.hpp"
@@ -16,6 +17,26 @@ namespace crimson
 {
     namespace
     {
+        // What the ids in the file of a scene are here, where the scene's root is the instance
+        EntityRetarget IntoInstance(ConstEntity root, ConstEntity instance)
+        {
+            const EntityID rootId = root.Get<IdComponent>().Id;
+            const EntityID id = instance.Get<IdComponent>().Id;
+
+            // In the file of a scene whose root is an instance too, what is under the root has its ids from that one's
+            const EntityID before = root.Has<SceneInstanceComponent>() ? rootId : EntityID{};
+
+            std::unordered_map<EntityID, EntityID> ids{ { rootId, id } };
+            AddIdsUnder(instance, before, ids);
+
+            return [ids = std::move(ids), id, before](EntityID named)
+            {
+                // One that names nothing in its scene has to name nothing here, and not an entity that happens to have its id
+                const auto found = ids.find(named);
+                return found != ids.end() ? found->second : InstancedEntityId(id, before ? InstancedEntityId(before, named) : named);
+            };
+        }
+
         // Expanding the instances of one scene, with the chain of scenes it is inside of
         struct Expansion
         {
@@ -58,7 +79,7 @@ namespace crimson
             void CopyRoot(ConstEntity root, Entity instance)
             {
                 const EntityID id = instance.Get<IdComponent>().Id;
-                std::vector<Entity> copies{ instance };
+                std::vector<Entity> copies;
 
                 CopySceneComponents(root, instance, Assets.Types());
 
@@ -66,19 +87,13 @@ namespace crimson
                     CopyInstanced(root.GetEntities()->GetEntity(child), instance, id, copies);
 
                 // Once all of them are there, as they can refer to a later one, and to one in a nested instance
-                std::unordered_map<EntityID, EntityID> ids{ { root.Get<IdComponent>().Id, id } };
-                AddIdsUnder(instance, {}, ids);
-
-                RetargetEntities(copies, Assets.Types(), [&](EntityID named)
-                {
-                    // One that names nothing in its scene has to name nothing here, and not an entity that happens to have its id
-                    const auto found = ids.find(named);
-                    return found != ids.end() ? found->second : InstancedEntityId(id, named);
-                });
+                const EntityRetarget follow = IntoInstance(root, instance);
+                RetargetSceneComponents(instance, Assets.Types(), follow);
+                RetargetOwnComponents(copies, Assets.Types(), follow);
             }
 
-            // Makes the source's copy, with what is under it, for the instance with the id, and adds each to the copies. Not a
-            // nested instance, whose components are of another scene, which has their references followed already.
+            // Makes the source's copy, with what is under it, for the instance with the id, and adds each to the copies. Not what
+            // is in a nested instance, which is of another scene, and has its references followed with that one's ids.
             void CopyInstanced(ConstEntity source, Entity parent, EntityID instance, std::vector<Entity>& copies)
             {
                 const EntityID sourceId = source.Get<IdComponent>().Id;
@@ -86,13 +101,13 @@ namespace crimson
                 const Entity copy = CopyEntityAlone(source, InstancedEntityId(instance, sourceId), *parent.GetEntities(), parent, Assets.Types());
                 SceneInternal::Registry(*parent.GetEntities()).emplace<InstancedComponent>(copy.GetRaw(), sourceId);
 
+                copies.push_back(copy);
+
                 if (const auto* nested = copy.TryGet<SceneInstanceComponent>())
                 {
                     Expand(copy, nested->Scene);
                     return;
                 }
-
-                copies.push_back(copy);
 
                 for (const entt::entity child : source.Get<RelationshipComponent>().Children)
                     CopyInstanced(source.GetEntities()->GetEntity(child), copy, instance, copies);
@@ -199,13 +214,19 @@ namespace crimson
         const Entity entity = scene.CreateEntity(name, parent);
         SceneInternal::Registry(scene.Entities()).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
 
+        Expansion(assets, owner).Expand(entity, source);
+
         if (const SceneAsset* asset = assets.Find(source))
         {
-            CopyInlineComponents(asset->Entities.GetRoot(), entity, assets.Types());
+            const ConstEntity root = asset->Entities.GetRoot();
+
+            CopyInlineComponents(root, entity, assets.Types());
             entity.Patch<NameComponent>([&](NameComponent& component) { component.Name = name; });
+
+            // They were written in its scene, and are of this one from now on
+            RetargetOwnComponents({ &entity, 1 }, assets.Types(), IntoInstance(root, entity));
         }
 
-        Expansion(assets, owner).Expand(entity, source);
         return entity;
     }
 
@@ -248,7 +269,7 @@ namespace crimson
 
         for (const TypeInfo& type : Components(types))
         {
-            if (!type.InlineInFile)
+            if (IsFromItsScene(instance, type))
                 instance.Remove(type);
         }
 

@@ -86,7 +86,7 @@ namespace crimson
         CopyChildren(from, to.GetRoot(), types);
     }
 
-    void RetargetEntities(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget)
+    static void RetargetComponents(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget, bool fromItsScene)
     {
         // Looked up once for all of the entities
         auto registered = Components(types);
@@ -96,6 +96,9 @@ namespace crimson
         {
             for (const TypeInfo& type : components)
             {
+                if (IsFromItsScene(entity, type) != fromItsScene)
+                    continue;
+
                 bool refers = false;
 
                 ForEachSingle(entity.Find(type), [&](ConstAnyPtr single)
@@ -108,5 +111,15 @@ namespace crimson
                     entity.Patch(type, [&](MutAnyPtr component) { RetargetEntities(component, retarget); });
             }
         }
+    }
+
+    void RetargetOwnComponents(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget)
+    {
+        RetargetComponents(entities, types, retarget, false);
+    }
+
+    void RetargetSceneComponents(Entity instance, const TypeRegistry& types, const EntityRetarget& retarget)
+    {
+        RetargetComponents({ &instance, 1 }, types, retarget, true);
     }
 }

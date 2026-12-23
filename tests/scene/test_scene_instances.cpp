@@ -11,10 +11,12 @@
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_fragment.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <nlohmann/json.hpp>
 
+#include "support/health_components.hpp"
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
@@ -22,7 +24,9 @@
 #include "support/under_root.hpp"
 
 using namespace crimson;
+using crimson::tests::HealthComponent;
 using crimson::tests::LogCounter;
+using crimson::tests::OrdersComponent;
 using crimson::tests::RegisterScriptComponent;
 using crimson::tests::SaveScene;
 using crimson::tests::SceneOf;
@@ -752,4 +756,173 @@ TEST_CASE_METHOD(Placed, "A scene whose root is the scene itself stays empty", "
     const std::vector<AssetID> removed{ AssetID::Generate() };
     EmptySceneInstancesOf(Live, removed, Assets);
     CHECK(EntityCount() == 1);
+}
+
+namespace
+{
+    // Placed scenes with orders of their own, which name entities. A knob and a rock can be guarded.
+    struct Orders : Placed
+    {
+        static constexpr std::string_view kRock = "00000000-0000-4000-8000-0000000000d1";
+
+        Orders()
+        {
+            Runtime.Types().Register<HealthComponent>();
+            Runtime.Types().Register<OrdersComponent>();
+            Temp.Write("knob.scene", SceneWith(Node(kKnob, "Knob", R"(, "health": {})")));
+        }
+
+        static std::string Ordered(const EntityID& named)
+        {
+            return R"(, "follows": ")" + named.ToString() + R"(", "guards": ")" + named.ToString() + '"';
+        }
+
+        static std::string Rock() { return Node(kRock, "Rock", R"(, "health": {})"); }
+
+        // The entity that both of the orders name in the scene it is in
+        static ConstEntity Named(ConstEntity entity)
+        {
+            const auto& orders = entity.Get<OrdersComponent>();
+            const ConstEntity followed = entity.GetEntities()->FindEntity(orders.Follows);
+            CHECK(entity.GetEntities()->FindEntity(orders.Guards) == followed);
+            return followed;
+        }
+    };
+}
+
+TEST_CASE_METHOD(Orders, "What a placed scene names itself is an entity of the scene it is placed in", "[scene instances]")
+{
+    // The first names one next to it, and the second one that is in the first
+    const EntityID knob = InstancedEntityId(Id(kFirst), Id(kKnob));
+    Temp.Write("level.scene", SceneWith(Node(kFirst, "First", Placing("knob.scene") + Ordered(Id(kRock))) + ", " +
+        Node(kSecond, "Second", Placing("knob.scene") + Ordered(knob)) + ", " + Rock()));
+    Scene& scene = OpenFiles("level.scene");
+
+    const auto check = [&]
+    {
+        CHECK(Named(Crate(0)) == Crate(2));
+        CHECK(Named(Crate(1)) == Child(scene, Crate(0), 0));
+
+        const nlohmann::json saved = nlohmann::json::parse(WrittenScene(Assets, scene)).at("root").at("children");
+        for (const char* key : { "follows", "guards" })
+        {
+            CHECK(saved.at(0).at(key) == kRock);
+            CHECK(saved.at(1).at(key) == knob.ToString());
+        }
+    };
+
+    check();
+
+    SECTION("Saved and opened again")
+    {
+        for (int round = 0; round < 2; ++round)
+        {
+            REQUIRE(SaveScene(Assets, SceneAt("level.scene"), scene));
+            Open(Assets, "level.scene");
+            check();
+        }
+    }
+
+    SECTION("Expanded again, as when its scene was changed")
+    {
+        ExpandSceneInstances(scene.GetRoot(), Assets, SceneAt("level.scene"));
+        check();
+    }
+}
+
+TEST_CASE_METHOD(Orders, "What a nested placed scene names itself is an entity of the scene around it", "[scene instances]")
+{
+    const std::string rock = Rock();
+    Temp.Write("crate.scene", SceneWith(Node(kHandle, "Handle", Placing("knob.scene") + Ordered(Id(kRock))) + ", " + rock));
+    Temp.Write("room.scene", SceneWith(TwoCrates()));
+    Temp.Write("level.scene", SceneWith(TwoCrates() + ", " + Node(kLid, "Room", Placing("room.scene")) + ", " + rock));
+    Scene& scene = OpenFiles("level.scene");
+
+    for (int round = 0; round < 2; ++round)
+    {
+        for (const Entity crate : { Crate(0), Crate(1), Child(scene, Crate(2), 0), Child(scene, Crate(2), 1) })
+            CHECK(Named(Child(scene, crate, 0)) == Child(scene, crate, 1));
+
+        REQUIRE(SaveScene(Assets, SceneAt("level.scene"), scene));
+        Open(Assets, "level.scene");
+    }
+}
+
+TEST_CASE_METHOD(Orders, "What a placed scene names itself is followed to what is copied with it", "[scene instances]")
+{
+    Temp.Write("crate.scene", SceneWith(Node(kHandle, "Handle", Placing("knob.scene") + Ordered(Id(kRock))) + ", " + Rock()));
+    Temp.Write("level.scene", SceneWith(Node(kFirst, "First", Placing("knob.scene") + Ordered(Id(kRock))) + ", " + Rock() + ", " +
+        Node(kSecond, "Second", Placing("crate.scene") + Ordered(InstancedEntityId(Id(kFirst), Id(kKnob))))));
+    Scene& scene = OpenFiles("level.scene");
+    const Entity first = Crate(0);
+    const Entity rock = Crate(1);
+    const Entity second = Crate(2);
+
+    const auto checkCopies = [](const std::vector<Entity>& made)
+    {
+        const auto inside = [](Entity parent, size_t index) { return parent.GetEntities()->GetEntity(parent.Get<RelationshipComponent>().Children.at(index)); };
+
+        REQUIRE(made.size() == 3);
+        CHECK(Named(made[0]) == made[1]);
+        CHECK(Named(made[2]) == inside(made[0], 0));
+
+        // And what is nested in one still names its neighbour there
+        CHECK(Named(inside(made[2], 0)) == inside(made[2], 1));
+    };
+
+    const std::vector<ConstEntity> all{ first, rock, second };
+
+    SECTION("Duplicated")
+    {
+        checkCopies(scene_fragments::Duplicate(scene, all, Assets, {}));
+        CHECK(Named(first) == rock);
+        CHECK(Named(second) == Child(scene, first, 0));
+    }
+
+    SECTION("Pasted in another scene")
+    {
+        Scene other;
+        checkCopies(scene_fragments::Paste(scene_fragments::Write(all, Assets), other, other.GetRoot(), 0, Assets, {}));
+    }
+
+    SECTION("On its own it names what it did, where that is")
+    {
+        const std::vector<ConstEntity> alone{ first };
+        const std::vector<Entity> made = scene_fragments::Duplicate(scene, alone, Assets, {});
+        REQUIRE(made.size() == 1);
+        CHECK(Named(made[0]) == rock);
+
+        Scene other;
+        const std::vector<Entity> lost = scene_fragments::Paste(scene_fragments::Write(alone, Assets), other, other.GetRoot(), 0, Assets, {});
+        REQUIRE(lost.size() == 1);
+        CHECK_FALSE(lost[0].Get<OrdersComponent>().Follows);
+        CHECK_FALSE(lost[0].Get<OrdersComponent>().Guards);
+    }
+}
+
+TEST_CASE_METHOD(Orders, "What a new instance starts with names the entity in it that its scene's root does", "[scene instances]")
+{
+    constexpr std::string_view kBoss = "00000000-0000-4000-8000-0000000000e1";
+    Temp.Write("guard.scene", RootWith(kRoot, Ordered(Id(kRock)) + Under(Rock())));
+
+    // Whose root is an instance itself, in which the rock has another id
+    Temp.Write("boss.scene", RootWith(kBoss, Placing("guard.scene") + Ordered(InstancedEntityId(Id(kBoss), Id(kRock)))));
+    Temp.Write("level.scene", SceneWith(""));
+    Scene& scene = OpenFiles("level.scene");
+
+    for (const char* path : { "guard.scene", "boss.scene" })
+    {
+        INFO(path);
+        const SceneID source = Assets.Load<SceneAsset>(path);
+        const Entity made = CreateSceneInstance(source, scene, scene.GetRoot(), Assets, SceneAt("level.scene"));
+        REQUIRE(made);
+        CHECK(Named(made) == Child(scene, made, 0));
+    }
+
+    // They are the level's own from then on
+    REQUIRE(SaveScene(Assets, SceneAt("level.scene"), scene));
+    Open(Assets, "level.scene");
+
+    for (const size_t index : { 0, 1 })
+        CHECK(Named(Crate(index)) == Child(scene, Crate(index), 0));
 }

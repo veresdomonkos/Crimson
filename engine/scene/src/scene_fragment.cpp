@@ -67,26 +67,26 @@ namespace crimson
 
         // Points what the copies of the staged entities refer to at the copies, also at what is in the instances among them. What
         // the scene doesn't have is cleared.
-        void FollowCopies(const SceneEntities& staging, const std::unordered_map<EntityID, EntityID>& renewed, Scene& scene, const TypeRegistry& types)
+        void FollowCopies(const std::unordered_map<EntityID, EntityID>& renewed, Scene& scene, const TypeRegistry& types)
         {
             std::unordered_map<EntityID, EntityID> ids = renewed;
+            std::vector<Entity> copies;
 
             for (const auto& [before, id] : renewed)
             {
-                if (const ConstEntity copy = scene.FindEntity(id); copy && copy.Has<SceneInstanceComponent>())
+                const Entity copy = scene.FindEntity(id);
+
+                // The staging's own root isn't copied
+                if (!copy)
+                    continue;
+
+                copies.push_back(copy);
+
+                if (copy.Has<SceneInstanceComponent>())
                     AddIdsUnder(copy, before, ids);
             }
 
-            std::vector<Entity> copies;
-
-            for (const auto [handle, identity] : staging.View<IdComponent>().each())
-            {
-                // Not the staging's own root, and not an instance, whose components are its scene's and were followed with it
-                if (const Entity copy = scene.FindEntity(identity.Id); copy && !copy.Has<SceneInstanceComponent>())
-                    copies.push_back(copy);
-            }
-
-            RetargetEntities(copies, types, [&](EntityID id)
+            RetargetOwnComponents(copies, types, [&](EntityID id)
             {
                 if (const auto found = ids.find(id); found != ids.end())
                     return found->second;
@@ -137,7 +137,7 @@ namespace crimson
             for (const Entity entity : created)
                 ExpandSceneInstances(entity, assets, owner);
 
-            FollowCopies(staging, renewed, scene, types);
+            FollowCopies(renewed, scene, types);
 
             for (const Entity entity : created)
                 LoadAssetsUnder(assets, entity);

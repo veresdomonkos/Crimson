@@ -21,14 +21,15 @@ namespace crimson
 
     // Makes each instance at and under the entity what its scene is now. An instance is the root of its scene, but for the
     // name, transform and active flag, which are its own: it gets the root's other components, and copies of what is under the
-    // root, marked as instanced, with the instances in those expanded the same way. A reference in them to an entity of their
-    // own scene is to the copy in the same instance. The scenes the instances use have to be loaded (Load of the scene loads
-    // them, as instances are references). The owner is the scene being expanded, if it has a file, so that a scene containing
-    // itself stops instead of going on forever.
+    // root, marked as instanced, with the instances in those expanded the same way. A reference is followed with the ids of the
+    // file it is written in. So one that comes from the scene is to the copy in the same instance, also one among a nested
+    // instance's own values, and one among this instance's own stays, as it names an entity of the scene it is placed in. The
+    // scenes the instances use have to be loaded (Load of the scene loads them, as instances are references). The owner is the
+    // scene being expanded, if it has a file, so that a scene containing itself stops instead of going on forever.
     void ExpandSceneInstances(Entity under, const AssetManager& assets, SceneID owner);
 
     // A new instance of a scene, expanded. It is named after its file, and starts with the transform and active flag of its
-    // scene's root. Invalid if the source uses the owner, as that would be a loop.
+    // scene's root, whose references are to the entities in it. Invalid if the source uses the owner, as that would be a loop.
     Entity CreateSceneInstance(SceneID source, Scene& scene, ConstEntity parent, const AssetManager& assets, SceneID owner);
 
     // Whether a scene has an instance of another one, at any depth, or is that one. Only scenes that are loaded are looked into.

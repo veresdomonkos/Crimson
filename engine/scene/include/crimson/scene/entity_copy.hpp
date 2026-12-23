@@ -29,6 +29,11 @@ namespace crimson
     void CopySceneComponents(ConstEntity from, Entity to, const TypeRegistry& types);
 
     // Points the entity ids that the components of the entities hold at other entities, as a copy needs for those that name
-    // each other. The components that aren't registered are left alone, as their ids can't be told from other values.
-    void RetargetEntities(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget);
+    // each other. The ids in a component are those of the file it is written in, so what an instance has from its scene
+    // (IsFromItsScene) isn't touched. The components that aren't registered are left alone, as their ids can't be told from
+    // other values.
+    void RetargetOwnComponents(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget);
+
+    // The same for the rest, which is what the instance has from its scene
+    void RetargetSceneComponents(Entity instance, const TypeRegistry& types, const EntityRetarget& retarget);
 }

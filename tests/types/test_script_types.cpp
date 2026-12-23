@@ -226,7 +226,7 @@ TEST_CASE_METHOD(Fixture, "A script's reference to a component works like a C++ 
     // A copy of its entity can be pointed at another one, which leaves the original alone
     const Entity copy = CopyEntityAlone(shown, EntityID::Generate(), entities, entities.GetRoot(), Types);
     const EntityID after = EntityID::Generate();
-    RetargetEntities(std::vector<Entity>{ copy }, Types, [&](EntityID id) { return id == guardId ? after : id; });
+    RetargetOwnComponents(std::vector<Entity>{ copy }, Types, [&](EntityID id) { return id == guardId ? after : id; });
     CHECK(named(copy) == after);
     CHECK(toHealth.EntityId.Get(toHealths.List.At(bar.FindField("others")->In(copy.Find(bar)), 1)) == after);
     CHECK(named(shown) == guardId);
