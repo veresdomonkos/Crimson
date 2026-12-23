@@ -6,17 +6,40 @@
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/panels/reference_field.hpp"
+#include "crimson/editor/ui/drag_drop.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
 
 namespace crimson::editor
 {
+    // Whether the entity can be named by a field that asks for the component, or for any entity without one
+    static bool Fits(ConstEntity entity, const TypeInfo* component)
+    {
+        return entity && (!component || entity.Has(*component));
+    }
+
     // The entity with the id, if a field that asks for the component can name it
     static ConstEntity FindFitting(const Scene& scene, EntityID id, const TypeInfo* component)
     {
         const ConstEntity entity = scene.FindEntity(id);
-        return entity_drag::Fits(entity, component) ? entity : ConstEntity{};
+        return Fits(entity, component) ? entity : ConstEntity{};
+    }
+
+    // Makes the last item accept dropped entities that fit. Returns the entity on the frame it is dropped, and an invalid one
+    // otherwise. It draws no highlight, which is DrawDropHighlight's.
+    static ConstEntity AcceptOnLastItem(const Scene& scene, const TypeInfo* component)
+    {
+        const auto dropped = ui::drag_drop::Accept<entt::entity>(entity_drag::kPayload, [&](entt::entity handle) { return Fits(scene.GetEntity(handle), component); }, ui::drag_drop::DropLook::None);
+        return dropped ? scene.GetEntity(*dropped) : ConstEntity{};
+    }
+
+    // While an entity that fits is dragged over the field
+    static void DrawDropHighlight(const Scene& scene, const TypeInfo* component, const ui::Rect& rect)
+    {
+        const auto dragged = ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload);
+        if (dragged && Fits(scene.GetEntity(*dragged), component))
+            ui::drag_drop::Highlight(rect, ui::FrameRounding());
     }
 
     std::string EntityFieldText(const ProjectSession& session, EntityID id, const EntityFieldOptions& options)
@@ -36,9 +59,9 @@ namespace crimson::editor
     bool EntityField(const char* id, EditorContext& context, EntityID& current, const EntityFieldOptions& options)
     {
         const Scene& scene = context.Session.GetScene();
-        const ReferenceFrame frame(id, false);
+        const ReferenceFrame frame(id);
 
-        const ConstEntity dropped = entity_drag::AcceptOnLastItem(scene, options.Component);
+        const ConstEntity dropped = AcceptOnLastItem(scene, options.Component);
 
         const ConstEntity shown = FindFitting(scene, current ? current : options.WhenEmpty, options.Component);
 
@@ -66,7 +89,7 @@ namespace crimson::editor
         if (frame.Draw(look))
             context.Picker.Open(frame.Owner(), entity_picker::Content(context, options.Component, options.None), current, frame.Below());
 
-        entity_drag::DrawDropHighlight(scene, options.Component, frame.Bounds(), ui::FrameRounding());
+        DrawDropHighlight(scene, options.Component, frame.Bounds());
 
         const EntityID before = current;
 
@@ -83,7 +106,7 @@ namespace crimson::editor
     {
         static void AddEntries(const ProjectSession& session, ConstEntity entity, const TypeInfo* component, std::vector<PickerEntry>& entries)
         {
-            if (entity_drag::Fits(entity, component))
+            if (Fits(entity, component))
             {
                 entries.push_back({
                     .Key = entity.Get<IdComponent>().Id,

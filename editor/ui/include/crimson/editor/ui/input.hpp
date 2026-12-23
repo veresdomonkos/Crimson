@@ -45,6 +45,10 @@ namespace crimson::editor::ui
         [[nodiscard]] bool Hovered(bool whenDisabled = false);
         [[nodiscard]] bool Clicked(MouseButton button = MouseButton::Left);
 
+        // The left button was pressed on it and is let go there, as a button is clicked. When it is disabled too, for a click
+        // that only shows something.
+        [[nodiscard]] bool PressedAndReleased(bool whenDisabled = false);
+
         // Hovered, with a double click of the left button
         [[nodiscard]] bool DoubleClicked();
         [[nodiscard]] bool Active();

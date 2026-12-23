@@ -44,9 +44,9 @@ namespace crimson::editor
     bool AssetField(const char* id, EditorContext& context, const TypeInfo& type, AssetID& current, AssetID whenEmpty, AssetFieldOptions options)
     {
         const AssetDatabase& assets = context.Session.GetAssets().Database();
-        const ReferenceFrame frame(id, options.ReadOnly);
+        const ReferenceFrame frame(id);
 
-        const AssetID dropped = options.ReadOnly ? AssetID{} : asset_drag::AcceptOnLastItem(assets, type, ui::drag_drop::DropLook::None);
+        const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type, ui::drag_drop::DropLook::None);
 
         // What it shows, which is what an empty one uses if it says so. Choices are compared with what is stored.
         const bool showsFallback = !current && whenEmpty;
@@ -79,23 +79,16 @@ namespace crimson::editor
         if (frame.Draw(look))
             context.Picker.Open(frame.Owner(), asset_picker::Content(context, type), shown, frame.Below());
 
-        if (!options.ReadOnly)
-            asset_drag::DrawDropHighlight(assets, type, frame.Bounds(), ui::FrameRounding());
+        asset_drag::DrawDropHighlight(assets, type, frame.Bounds(), ui::FrameRounding());
 
-        bool changed = false;
+        const AssetID before = current;
 
-        if (dropped && dropped != current)
-        {
+        if (dropped)
             current = dropped;
-            changed = true;
-        }
 
-        if (const std::optional<PickerKey> picked = context.Picker.TakeChoice(frame.Owner()); picked && std::get<AssetID>(*picked) != current)
-        {
+        if (const std::optional<PickerKey> picked = context.Picker.TakeChoice(frame.Owner()))
             current = std::get<AssetID>(*picked);
-            changed = true;
-        }
 
-        return changed;
+        return current != before;
     }
 }

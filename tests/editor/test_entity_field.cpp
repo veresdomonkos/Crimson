@@ -6,7 +6,6 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/scene.hpp>
 #include <crimson/scene/scene_asset.hpp>
-#include <crimson/editor/panels/entity_drag.hpp>
 #include <crimson/editor/panels/entity_field.hpp>
 #include <crimson/editor/panels/entity_look.hpp>
 #include <crimson/editor/project_session.hpp>
@@ -29,7 +28,6 @@ using crimson::editor::RecentProjects;
 using crimson::tests::TempFolder;
 using crimson::tests::UnderRoot;
 
-namespace entity_drag = crimson::editor::entity_drag;
 namespace entity_picker = crimson::editor::entity_picker;
 namespace picker_entries = crimson::editor::picker_entries;
 
@@ -122,8 +120,6 @@ TEST_CASE_METHOD(Players, "A field for a component lists a placed scene itself w
     Session.Update(0.0f);
 
     CHECK(Labels(List(&TypeOf<LightComponent>())) == std::vector<std::string>{ "None", "Desk Lamp", "Bulb in Desk Lamp" });
-    CHECK(entity_drag::Fits(Root(0), &TypeOf<LightComponent>()));
-    CHECK_FALSE(entity_drag::Fits(Root(1), &TypeOf<LightComponent>()));
 }
 
 TEST_CASE_METHOD(Players, "Entities are found by their name and by what they are under", "[entity field]")
@@ -133,14 +129,6 @@ TEST_CASE_METHOD(Players, "Entities are found by their name and by what they are
 
     // Not by the "in" that is shown before it
     CHECK(Labels(List(nullptr, "in")) == std::vector<std::string>{ "None" });
-}
-
-TEST_CASE_METHOD(Players, "A field takes only entities that have its component", "[entity field]")
-{
-    CHECK(entity_drag::Fits(Root(1), nullptr));
-    CHECK_FALSE(entity_drag::Fits(Root(1), &TypeOf<CameraComponent>()));
-    CHECK(entity_drag::Fits(Child(Child(Root(0))), &TypeOf<CameraComponent>()));
-    CHECK_FALSE(entity_drag::Fits(ConstEntity{}, nullptr));
 }
 
 TEST_CASE_METHOD(Players, "A field says what it names, what an empty one stands for, and what is missing", "[entity field]")

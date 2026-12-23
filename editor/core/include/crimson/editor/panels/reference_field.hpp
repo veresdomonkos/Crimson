@@ -23,11 +23,12 @@ namespace crimson::editor
 
     // The frame of a field that names something, such as an asset or an entity: an icon, a name, and a button at the right end
     // that opens a picker. It knows nothing of what is named, so the field makes it, then asks for drops on it, and draws it.
+    // Drawn disabled it is greyed and can't be changed, but its name can still be clicked, which only shows what it names.
     class ReferenceFrame
     {
     public:
-        // Makes the item, which stays the last one until Draw. One that is read-only is greyed and has no button.
-        ReferenceFrame(std::string_view id, bool readOnly);
+        // Makes the item, which stays the last one until Draw. In a row of ui::props, right-clicking it offers the reset.
+        explicit ReferenceFrame(std::string_view id);
 
         // The field's own id, by which the picker knows it
         [[nodiscard]] ui::WidgetId Owner() const { return m_owner; }
@@ -42,7 +43,6 @@ namespace crimson::editor
         [[nodiscard]] bool Draw(const ReferenceLook& look) const;
     private:
         ui::WidgetId m_owner;
-        bool m_readOnly;
         ui::Rect m_bounds;
         float m_nameRight = 0.0f; // where the name ends and the button starts
         bool m_hovered = false;   // the name, and not the button

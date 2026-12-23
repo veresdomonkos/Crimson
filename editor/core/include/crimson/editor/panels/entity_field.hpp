@@ -26,7 +26,8 @@ namespace crimson::editor
 
     // A field that names an entity of the open scene, also one inside an instance: its icon, its name, then in muted text
     // where it is, and a button that opens the picker. An entity can be dropped on it from the Hierarchy, and clicking the name
-    // shows it there. Returns true when another was picked or dropped. The picker's choice arrives on the frame after it was made.
+    // shows it there, also while the field is disabled. Returns true when another was picked or dropped. The picker's choice
+    // arrives on the frame after it was made.
     bool EntityField(const char* id, EditorContext& context, EntityID& current, const EntityFieldOptions& options = {});
 
     namespace entity_picker

@@ -58,6 +58,7 @@ add_executable(crimson_tests
     editor_ui/test_drag_drop.cpp
     editor_ui/test_editor_theme.cpp
     editor_ui/test_imgui_platform.cpp
+    editor_ui/test_item_click.cpp
     editor_ui/test_linear_color.cpp
     editor_ui/test_property_fields.cpp
     editor_ui/test_tree_row.cpp

@@ -1686,11 +1686,10 @@ namespace
 
         [[nodiscard]] EntityID Shows() const { return Bar.Get<crimson::tests::HealthBarComponent>().Shows; }
 
-        // Right-clicks the field's button and takes the menu's only entry
-        void Reset(const std::function<void()>& draw)
+        // Right-clicks there and takes the menu's only entry
+        void Reset(const ImVec2& at, const std::function<void()>& draw)
         {
-            const ImVec2 button = FirstFieldPicker();
-            ImGui::GetIO().AddMousePosEvent(button.x, button.y);
+            ImGui::GetIO().AddMousePosEvent(at.x, at.y);
             Frame(draw);
             ImGui::GetIO().AddMouseButtonEvent(1, true);
             Frame(draw);
@@ -1720,7 +1719,14 @@ TEST_CASE_METHOD(HealthRig, "A placed scene is picked for its component, and res
     CHECK(Shows() == Player.Get<IdComponent>().Id);
     REQUIRE(Step());
 
-    Reset(draw);
+    Reset(FirstFieldPicker(), draw);
+    CHECK_FALSE(Shows());
+    REQUIRE(Step());
+
+    // On its name too
+    Session.Undo();
+    DrawInspector();
+    Reset(FieldName(), draw);
     CHECK_FALSE(Shows());
     REQUIRE(Step());
 
@@ -1747,6 +1753,74 @@ TEST_CASE_METHOD(HealthRig, "Only an entity with the component is dragged into i
     Drag(*player, FieldName(), draw);
     CHECK(Shows() == Player.Get<IdComponent>().Id);
     CHECK(Step());
+}
+
+namespace
+{
+    // A component that names an asset
+    struct Banner
+    {
+        TextureID Picture;
+    };
+
+    void Describe(ComponentBuilder<Banner>& banner) { banner.Named("banner", "Banner").Field("picture", &Banner::Picture); }
+}
+
+TEST_CASE_METHOD(HealthRig, "A field of a placed scene can't be changed, but clicking its name still shows what it names", "[inspector view]")
+{
+    Session.GetTypes().Register<Banner>();
+    std::vector<AssetID> shownAssets;
+    Context.ShowAsset = [&](AssetID asset) { shownAssets.push_back(asset); };
+
+    const auto place = [&](const std::string& component)
+    {
+        Temp.Write("Game/assets/sign.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000c1", "health": {}, )" + component + " }"));
+        Session.GetAssetEditor().Refresh();
+        const ConstEntity sign = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("sign.scene"), Session.GetScene().GetRoot());
+        REQUIRE(sign);
+        Session.SelectEntity(sign);
+        Step();
+        return sign;
+    };
+
+    const auto draw = [this] { DrawBoth(); };
+
+    SECTION("An entity")
+    {
+        const ConstEntity sign = place(R"("healthBar": { "shows": "00000000-0000-4000-8000-0000000000c1" })");
+        const std::optional<ImVec2> player = FindRow(Player, draw);
+        REQUIRE(player);
+
+        // Neither a drop, which is no click, nor the picker
+        Drag(*player, FieldName(), draw);
+        CHECK(Shown.empty());
+        Drag(ImVec2(First.x + 10.0f, FieldName().y), FieldName(), draw);
+        CHECK(Shown.empty());
+        Click(FirstFieldPicker(), draw);
+        CHECK_FALSE(Context.Picker.IsOpen());
+        CHECK(Shown.empty());
+
+        Click(FieldName(), draw);
+        REQUIRE(Shown.size() == 1);
+        CHECK(Shown[0] == sign);
+        CHECK(sign.Get<crimson::tests::HealthBarComponent>().Shows == sign.Get<IdComponent>().Id);
+    }
+
+    SECTION("An asset")
+    {
+        place(R"("banner": { "picture": "picture.bmp" })");
+        Frame(draw);
+        Frame(draw);
+
+        Click(FirstFieldPicker(), draw);
+        CHECK_FALSE(Context.Picker.IsOpen());
+        CHECK(shownAssets.empty());
+
+        Click(FieldName(), draw);
+        CHECK(shownAssets == std::vector{ Id("picture.bmp") });
+    }
+
+    CHECK_FALSE(Step());
 }
 
 TEST_CASE_METHOD(FollowRig, "Pinging an entity opens what it is under and leaves the selection alone", "[inspector view]")

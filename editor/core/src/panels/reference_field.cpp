@@ -8,24 +8,27 @@
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/painter.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace crimson::editor
 {
-    ReferenceFrame::ReferenceFrame(std::string_view id, bool readOnly)
-        : m_owner(ui::IdOf(id)), m_readOnly(readOnly)
+    ReferenceFrame::ReferenceFrame(std::string_view id)
+        : m_owner(ui::IdOf(id))
     {
         // One frame holds the icon, the name and the picker button, which is drawn over its right end. The frame is the
         // drop target, so its highlight covers all of it.
         const float height = ui::FrameHeight();
-        const bool clicked = ui::HitArea(id, glm::vec2(std::max(ui::ItemWidth(), height * 2.0f), height), true);
+        ui::HitArea(id, glm::vec2(std::max(ui::ItemWidth(), height * 2.0f), height), true);
 
         m_bounds = ui::item::Bounds();
-        m_nameRight = readOnly ? m_bounds.Max.x : m_bounds.Max.x - height;
+        m_nameRight = m_bounds.Max.x - height;
 
         const bool overName = ui::input::MousePosition().x < m_nameRight;
         m_hovered = ui::item::Hovered() && overName;
-        m_clicked = clicked && overName;
+        m_clicked = ui::item::PressedAndReleased(true) && overName;
+
+        ui::props::ResetTarget();
     }
 
     bool ReferenceFrame::Draw(const ReferenceLook& look) const
@@ -50,24 +53,20 @@ namespace crimson::editor
             painter.Icon(ui::Rect{ center - glm::vec2(iconSize * 0.5f), center + glm::vec2(iconSize * 0.5f) }, icon, color);
         };
 
+        // The picker button, a square at the right end whose icon is centered by what it draws
+        const ui::Rect button{ glm::vec2(m_nameRight, m_bounds.Min.y), m_bounds.Max };
         bool picked = false;
 
-        if (!m_readOnly)
+        ui::SetCursor(button.Min);
         {
-            // The picker button, a square at the right end whose icon is centered by what it draws
-            const ui::Rect button{ glm::vec2(m_nameRight, m_bounds.Min.y), m_bounds.Max };
-
-            ui::SetCursor(button.Min);
-            {
-                const ui::IdScope scope(static_cast<int>(m_owner));
-                picked = ui::HitArea("##Pick", glm::vec2(height, height));
-            }
-
-            if (ui::item::Hovered())
-                painter.FillRect(button, ui::item::Active() ? ui::theme::Pressed : ui::theme::Hover, rounding, ui::Corners::Right);
-
-            drawIcon(m_nameRight, ui::icons::kPicker, ui::theme::Text);
+            const ui::IdScope scope(static_cast<int>(m_owner));
+            picked = ui::HitArea("##Pick", glm::vec2(height, height));
         }
+
+        if (ui::item::Hovered())
+            painter.FillRect(button, ui::item::Active() ? ui::theme::Pressed : ui::theme::Hover, rounding, ui::Corners::Right);
+
+        drawIcon(m_nameRight, ui::icons::kPicker, ui::theme::Text);
 
         if (look.Picture)
         {
@@ -81,7 +80,7 @@ namespace crimson::editor
         }
 
         // Grey is for what can't be changed, so an empty field or an engine asset is plain text
-        const ui::Color textColor = look.Missing ? ui::theme::Warning : m_readOnly ? ui::theme::TextMuted : ui::theme::Text;
+        const ui::Color textColor = look.Missing ? ui::theme::Warning : ui::theme::Text;
 
         const ui::ClipScope clip(ui::Rect{ m_bounds.Min, glm::vec2(m_nameRight, m_bounds.Max.y) });
         const glm::vec2 textPosition(m_bounds.Min.x + height, m_bounds.Min.y + ui::FramePadding().y);
