@@ -65,7 +65,7 @@ namespace
         for (const auto [bullet, transform] : scene.Each<BulletComponent, TransformComponent>())
         {
             shots.Bullets.push_back(bullet.GetRaw());
-            scene.CreateEntity("Next", scene.Top()).Emplace<BulletComponent>();
+            scene.CreateEntity(scene.Top()).Emplace<BulletComponent>();
 
             if (!shots.Targets.empty())
             {

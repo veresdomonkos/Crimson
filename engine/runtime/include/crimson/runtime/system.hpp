@@ -46,7 +46,7 @@ namespace crimson
             static ScenePart& From(void* address) { return *static_cast<ScenePart*>(address); }
         };
 
-        template <typename T>
+        template <TrackedComponent T>
         struct SystemArgument<Changes<T>>
         {
             static constexpr SystemInput kInput = kTrackedType<T>;

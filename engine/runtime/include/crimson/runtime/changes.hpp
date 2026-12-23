@@ -10,16 +10,19 @@
 
 #include <entt/entity/registry.hpp>
 
+#include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/components.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/scene_entities.hpp"
 
 namespace crimson
 {
-    // Not the parent, which the scopes are kept with: a system could hear of a new one before they do. Moving to another part
-    // of the scene is told as leaving the one and coming into the other.
+    // Any component but the parent, which the scopes are kept with: a system could hear of a new one before they do. Moving to
+    // another part of the scene is told as leaving the one and coming into the other.
     template <typename T>
-    concept TrackedComponent = !std::same_as<std::remove_const_t<T>, RelationshipComponent>;
+    concept TrackedComponent = AuthoredComponent<T> || DerivedComponent<T> || std::same_as<T, IdComponent> ||
+        std::same_as<T, SceneInstanceComponent> || std::same_as<T, InstancedComponent>;
 
     // What is new of one component since its reader last looked, in the reader's part of the scene. A ChangeTracker fills it.
     class ComponentChanges
@@ -46,11 +49,13 @@ namespace crimson
     // As a parameter of a system, what is new since the system last ran, so what it wrote itself is in here the next time:
     //
     //   void SyncBodies(const Changes<BodyComponent>& bodies, Physics& physics);
+    //
+    // Its entities are to be read. A system that writes to one asks for its ScenePart too (ScenePart::GetEntity).
     template <TrackedComponent T>
     class Changes final : public ComponentChanges
     {
     public:
-        explicit Changes(SceneEntities& entities) : m_entities(entities) {}
+        explicit Changes(const SceneEntities& entities) : m_entities(entities) {}
 
         // The ones that got it or came into the part, which the first time is all of them
         [[nodiscard]] auto Added() const { return ThatHaveIt(m_added); }
@@ -63,10 +68,10 @@ namespace crimson
         {
             return handles
                 | std::views::transform([&entities = m_entities](entt::entity handle) { return entities.GetEntity(handle); })
-                | std::views::filter([](const Entity& entity) { return entity && entity.Has<T>(); });
+                | std::views::filter([](ConstEntity entity) { return entity && entity.Has<T>(); });
         }
 
-        SceneEntities& m_entities;
+        const SceneEntities& m_entities;
     };
 
     class ChangeTracker;
@@ -77,7 +82,7 @@ namespace crimson
         void (*Follow)(SceneEntities& entities, ChangeTracker& tracker);
         void (*Unfollow)(SceneEntities& entities, ChangeTracker& tracker);
         void (*BringUpToDate)(const SceneEntities& entities);
-        std::unique_ptr<ComponentChanges> (*MakeChanges)(SceneEntities& entities);
+        std::unique_ptr<ComponentChanges> (*MakeChanges)(const SceneEntities& entities);
     };
 
     // Follows one component, and notes what is new of it for whoever reads its changes. Any number of readers share one, as long
@@ -136,6 +141,6 @@ namespace crimson
         },
         .Unfollow = [](SceneEntities& entities, ChangeTracker& tracker) { entities.template Unfollow<T>(tracker); },
         .BringUpToDate = [](const SceneEntities& entities) { static_cast<void>(entities.template View<T>()); },
-        .MakeChanges = [](SceneEntities& entities) -> std::unique_ptr<ComponentChanges> { return std::make_unique<Changes<T>>(entities); }
+        .MakeChanges = [](const SceneEntities& entities) -> std::unique_ptr<ComponentChanges> { return std::make_unique<Changes<T>>(entities); }
     };
 }

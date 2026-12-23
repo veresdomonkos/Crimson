@@ -443,8 +443,8 @@ A `System` is a constant made from a name, a `Stage` and a function. The functio
 
 | Parameter | What it gets |
 |:----------|:-------------|
-| `ScenePart&` | what is at and under the scope's entity, in the scopes further down too. The engine's is everything. A `const` one gives only `ConstEntity`. |
-| `const Changes<T>&` | what is new of a component in that part since the system last ran |
+| `ScenePart&` | what is at and under the scope's entity, in the scopes further down too. The engine's is everything. A `const` one gives only `ConstEntity`. An `Entity` knows the whole scene, so a system finds, creates, moves and destroys through its part. |
+| `const Changes<T>&` | what is new of a component in that part since the system last ran, as `ConstEntity`. `ScenePart::GetEntity` gives one to be written. |
 | any other described type | the service of that type. A missing one is an error when the system is turned on, which says what is missing, and `AddSystem` returns false. |
 
 - **Which system it is, is the address of the constant,** so it can't be copied. If a scope above has the same one on, that covers the scopes under it, and it runs once for all of them, with the services of the scope above.

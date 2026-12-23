@@ -8,6 +8,7 @@
 #include <entt/entity/registry.hpp>
 #include <glm/glm.hpp>
 
+#include "crimson/scene/component_id.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/scene_entities.hpp"
 
@@ -16,8 +17,9 @@ namespace crimson
     class Scope;
     class ScopeTree;
 
-    // What a system can reach of the scene: what is at and under the top of its scope, also in the scopes further down. Nothing
-    // any more once the top is destroyed.
+    // The part of the scene a system works on: what is at and under the top of its scope, also in the scopes further down.
+    // Nothing any more once the top is destroyed. An Entity knows the whole scene, so a system goes through this and not
+    // through Entity::GetEntities.
     class ScenePart
     {
     public:
@@ -46,8 +48,27 @@ namespace crimson
 
         [[nodiscard]] bool Contains(ConstEntity entity) const;
 
-        // The parent has to be in the part
+        // The same entity, to be written. It has to be in the part, or gone.
+        [[nodiscard]] Entity GetEntity(ConstEntity entity);
+
+        // The entity whose component it names. Invalid if it isn't in the part, or doesn't have the component.
+        template <typename T>
+        [[nodiscard]] Entity FindEntity(ComponentID<T> id) { return GetEntity(std::as_const(*this).FindEntity(id)); }
+
+        template <typename T>
+        [[nodiscard]] ConstEntity FindEntity(ComponentID<T> id) const
+        {
+            const ConstEntity found = std::as_const(m_entities).FindEntity(id);
+            return Contains(found) ? found : ConstEntity{};
+        }
+
+        // The parent has to be in the part. What a game spawns seldom needs a name.
+        Entity CreateEntity(ConstEntity parent);
         Entity CreateEntity(std::string name, ConstEntity parent);
+
+        // Both have to be in the part, or gone. The entity stays where it is in the world. Returns false, and moves nothing,
+        // where SceneEntities::SetParent does.
+        bool SetParent(ConstEntity entity, ConstEntity parent);
 
         // At once, with what is under it. It has to be in the part, and nothing happens if it is gone already. No component
         // reference from before may be used after it (see Each).

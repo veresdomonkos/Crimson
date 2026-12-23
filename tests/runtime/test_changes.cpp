@@ -51,7 +51,7 @@ namespace
         static Handles HandlesOf(auto entities)
         {
             Handles handles;
-            for (const Entity entity : entities)
+            for (const ConstEntity entity : entities)
                 handles.push_back(entity.GetRaw());
             return handles;
         }

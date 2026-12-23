@@ -51,16 +51,16 @@ namespace
         for (const entt::entity gone : bodies.Removed())
             physics.Bodies.erase(gone);
 
-        for (const Entity body : bodies.Added())
+        for (const ConstEntity body : bodies.Added())
         {
             const glm::mat4& world = body.Get<WorldTransformComponent>().Matrix;
             physics.Bodies.emplace(body.GetRaw(), FakePhysics::Body{ body.Get<BodyComponent>().Fall, world, world });
         }
 
-        for (const Entity body : bodies.Changed())
+        for (const ConstEntity body : bodies.Changed())
             physics.Bodies.at(body.GetRaw()).Fall = body.Get<BodyComponent>().Fall;
 
-        for (const Entity moved : worlds.Changed())
+        for (const ConstEntity moved : worlds.Changed())
         {
             const auto body = physics.Bodies.find(moved.GetRaw());
             const glm::mat4& world = moved.Get<WorldTransformComponent>().Matrix;
@@ -84,18 +84,31 @@ namespace
     {
         for (const auto [entity, body] : scene.Each<BodyComponent>())
         {
-            const TransformComponent local = scene.ToLocal(entity, physics.Bodies.at(entity.GetRaw()).World);
+            // One that was made in this step gets its body in the next
+            const auto made = physics.Bodies.find(entity.GetRaw());
+            if (made == physics.Bodies.end())
+                continue;
+
+            const TransformComponent local = scene.ToLocal(entity, made->second.World);
             entity.Patch<TransformComponent>([&](TransformComponent& transform) { transform = local; });
         }
 
         // Rounding makes this a little different from what was written
         for (const auto [entity, body, world] : scene.Each<BodyComponent, WorldTransformComponent>())
-            physics.Bodies.at(entity.GetRaw()).Written = world.Matrix;
+        {
+            if (const auto made = physics.Bodies.find(entity.GetRaw()); made != physics.Bodies.end())
+                made->second.Written = world.Matrix;
+        }
     }
 
     const System kSyncBodies{ "SyncBodies", Stage::PreFixed, SyncBodies };
     const System kStepPhysics{ "StepPhysics", Stage::Fixed, StepPhysics };
     const System kWriteBodies{ "WriteBodies", Stage::PostFixed, WriteBodies };
+
+    // Makes a body in every step, after the bodies of that step were made
+    void Fire(ScenePart& scene) { scene.CreateEntity("Shot", scene.Top()).Emplace<BodyComponent>(); }
+
+    const System kFire{ "Fire", Stage::Fixed, Fire };
 
     struct Fixture
     {
@@ -151,6 +164,21 @@ TEST_CASE_METHOD(Fixture, "Bodies are made, step at a fixed rate and are written
     body.Patch<BodyComponent>([](BodyComponent& value) { value.Fall = 16.0f; });
     Running.RunFrame(0.0625);
     CHECK(PositionOf(body).y == Approx(start.y - 2.0f).margin(0.001));
+}
+
+TEST_CASE_METHOD(Fixture, "A body that is made in a step is in the physics from the next one on", "[runtime]")
+{
+    const Entity gun = World.CreateEntity("Gun");
+    Running.AddScope(gun).AddSystem(kFire);
+
+    Running.RunFrame(0.0625);
+    const Entity shot = BodyIn(gun);
+    CHECK(Physics.Bodies.empty());
+    CHECK(PositionOf(shot).y == 0.0f);
+
+    Running.RunFrame(0.0625);
+    CHECK(Physics.Bodies.size() == 1);
+    CHECK(PositionOf(shot).y == Approx(-0.0625f).margin(0.001));
 }
 
 TEST_CASE_METHOD(Fixture, "A body that something else moved goes on from there", "[runtime]")

@@ -23,10 +23,28 @@ namespace crimson
         return entity && entity.GetEntities() == &m_entities && m_scopes.IsWithin(entity.GetRaw(), m_scope);
     }
 
+    Entity ScenePart::GetEntity(ConstEntity entity)
+    {
+        assert((!entity || Contains(entity)) && "A system only writes to entities of its part of the scene");
+        return m_entities.GetEntity(entity.GetRaw());
+    }
+
+    Entity ScenePart::CreateEntity(ConstEntity parent)
+    {
+        assert(Contains(parent) && "A system only makes entities in its part of the scene");
+        return m_entities.Create(EntityID::Generate(), parent);
+    }
+
     Entity ScenePart::CreateEntity(std::string name, ConstEntity parent)
     {
         assert(Contains(parent) && "A system only makes entities in its part of the scene");
         return m_entities.Create(std::move(name), EntityID::Generate(), parent);
+    }
+
+    bool ScenePart::SetParent(ConstEntity entity, ConstEntity parent)
+    {
+        assert((!entity || Contains(entity)) && (!parent || Contains(parent)) && "A system only moves entities within its part of the scene");
+        return m_entities.SetParent(entity, parent);
     }
 
     void ScenePart::DestroyEntity(ConstEntity entity)

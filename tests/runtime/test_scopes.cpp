@@ -8,6 +8,7 @@
 #include <crimson/runtime/scene_part.hpp>
 #include <crimson/runtime/system_registry.hpp>
 #include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_id.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene.hpp>
 
@@ -45,7 +46,7 @@ namespace
 
     void CountTraffic(const Changes<VisitsComponent>& entities, Traffic& traffic)
     {
-        for ([[maybe_unused]] const Entity entity : entities.Added())
+        for ([[maybe_unused]] const ConstEntity entity : entities.Added())
             ++traffic.Came;
         traffic.Went += static_cast<int>(entities.Removed().size());
     }
@@ -85,6 +86,27 @@ namespace
     }
 
     const System kUnloadItself{ "UnloadItself", Stage::Update, UnloadItself };
+
+    // Wants to hold another entity
+    struct HandComponent
+    {
+        ComponentID<VisitsComponent> Wants;
+    };
+
+    void Describe(ComponentBuilder<HandComponent>& hand) { hand.Named("hand", "Hand"); }
+
+    void PickUp(ScenePart& scene, const Changes<HandComponent>& hands)
+    {
+        for (const ConstEntity hand : hands.Added())
+        {
+            if (const Entity wanted = scene.FindEntity(hand.Get<HandComponent>().Wants))
+                CHECK(scene.SetParent(wanted, hand));
+            else
+                scene.GetEntity(hand).Remove<HandComponent>();
+        }
+    }
+
+    const System kPickUp{ "PickUp", Stage::Update, PickUp };
 
     void FollowTransforms(const Changes<TransformComponent>&, const Changes<IdComponent>&) {}
 
@@ -250,6 +272,23 @@ TEST_CASE_METHOD(Fixture, "A system that is turned on again after every scope wi
     CHECK(traffic.Went == 0);
 }
 
+TEST_CASE_METHOD(Fixture, "A system finds what a component refers to in its part of the scene, and not next to it", "[runtime]")
+{
+    Running.AddScope(Left).AddSystem(kPickUp);
+    const Entity near = World.CreateEntity("Near", Left);
+    const Entity wanted = World.CreateEntity("Wanted", Left);
+    wanted.Emplace<VisitsComponent>();
+    near.Emplace<HandComponent>(ComponentID<VisitsComponent>(wanted.Get<IdComponent>().Id));
+
+    const Entity far = World.CreateEntity("Far", Left);
+    far.Emplace<HandComponent>(ComponentID<VisitsComponent>(Right.Get<IdComponent>().Id));
+
+    Running.RunFrame(0.0);
+    CHECK(wanted.Get<RelationshipComponent>().Parent == near.GetRaw());
+    CHECK(Right.Get<RelationshipComponent>().Parent == World.GetRoot().GetRaw());
+    CHECK_FALSE(far.Has<HandComponent>());
+}
+
 TEST_CASE("Services go the last added first, and the deepest scope's before those above it", "[runtime]")
 {
     std::vector<int> gone;
@@ -335,4 +374,6 @@ static_assert(SystemParameter<ScenePart&> && SystemParameter<const Changes<Visit
 static_assert(!SystemParameter<Traffic>);                   // a copy of a service
 static_assert(!SystemParameter<Changes<VisitsComponent>&>); // changes are only read
 static_assert(!SystemParameter<const VisitsComponent&>);    // a component is an entity's
+static_assert(!TrackedComponent<Traffic>);                  // only a component has changes
+static_assert(!TrackedComponent<RelationshipComponent>);
 static_assert(!SystemParameter<std::vector<Entity>&>);      // not described
