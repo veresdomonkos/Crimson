@@ -1,5 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -7,12 +9,17 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/entity_commands.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <nlohmann/json.hpp>
 
+#include "support/health_components.hpp"
+#include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 #include "support/under_root.hpp"
 
@@ -20,7 +27,15 @@ using namespace crimson;
 using crimson::editor::ProjectSession;
 using crimson::editor::RecentProjects;
 using crimson::editor::SceneEditor;
+using crimson::tests::HealthComponent;
+using crimson::tests::HealthBarComponent;
+using crimson::tests::LogCounter;
+using crimson::tests::RegisterScriptComponent;
 using crimson::tests::SceneOf;
+using crimson::tests::SceneWith;
+using crimson::tests::ScriptValue;
+using crimson::tests::SetScriptValue;
+using crimson::tests::WrittenScene;
 using crimson::tests::TempFolder;
 using crimson::tests::UnderRoot;
 namespace entity_commands = crimson::editor::entity_commands;
@@ -527,4 +542,327 @@ TEST_CASE_METHOD(Fixture, "Nothing can be put in a scene whose root is an instan
     CHECK(Editor().Edit<TransformComponent>(root, [](TransformComponent& c) { c.Position.x = 3.0f; }));
     Settle();
     CHECK(Session.GetHistory().CanUndo());
+}
+
+namespace
+{
+    // A door with a knob and a lamp, which is a placed scene, under it, and a bar next to it that names the knob. The knob
+    // names the lamp's bulb, and the door names an entity that isn't there.
+    struct DoorFixture : Fixture
+    {
+        static constexpr std::string_view kBulb = "0d5bd5b6-7c0e-4b55-9a3a-2a7b0f1c9e11";
+        static constexpr std::string_view kLampRoot = "6a2f0c3e-94b1-4f7d-8c55-1e0d3b9a7f42";
+
+        const TypeInfo* Follower = nullptr;
+        ConstEntity Door;
+        ConstEntity Knob;
+        ConstEntity Lamp;
+        ConstEntity Sun;
+        ConstEntity Bar;
+        EntityID Nothing = EntityID::Generate();
+
+        DoorFixture()
+        {
+            Session.GetTypes().Register<HealthComponent>();
+            Session.GetTypes().Register<HealthBarComponent>();
+            Follower = RegisterScriptComponent(Session.GetTypes(), "follower", "Follower", { { "target", "Target", EntityID{} } });
+            Temp.Write("Game/assets/scenes/lamp.scene", SceneOf(R"({ "id": ")" + std::string(kLampRoot) + R"(", "children": [ { "id": ")" + std::string(kBulb) + R"(", "name": "Bulb" } ] })"));
+            Session.GetAssetEditor().Refresh();
+
+            Door = Editor().Create("Door", World().GetRoot());
+            Editor().Put(Door, AnyValue::Of(LightComponent{ .Intensity = 4.0f }));
+            Editor().Edit<TransformComponent>(Door, [](TransformComponent& transform) { transform.Position = glm::vec3(3.0f, 0.0f, 0.0f); });
+            Knob = Editor().Create("Knob", Door);
+            Lamp = Editor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("scenes/lamp.scene"), Door);
+            REQUIRE(Lamp);
+            Sun = Editor().Create("Sun", World().GetRoot());
+            Bar = Editor().Create("Bar", World().GetRoot());
+
+            Follow(Knob, IdOf(Bulb()));
+            Follow(Door, Nothing);
+            Follow(Bar, IdOf(Knob));
+            Settle();
+        }
+
+        static EntityID IdOf(ConstEntity entity) { return entity.Get<IdComponent>().Id; }
+
+        ConstEntity Bulb() { return Child(Lamp, 0); }
+
+        void Follow(ConstEntity entity, EntityID target)
+        {
+            AnyValue follower = AnyValue::New(*Follower);
+            follower.Patch([&](MutAnyPtr value)
+            {
+                Follower->Fields[0].In(value).As<EntityID>() = target;
+            });
+            Editor().Put(entity, std::move(follower));
+        }
+
+        // What the entity of the open scene with the id names
+        EntityID Target(EntityID id) { return ScriptValue<EntityID>(World().FindEntity(id), *Follower, "target"); }
+
+        SceneID Make(ConstEntity entity, std::string_view folder = "scenes")
+        {
+            const SceneID made = entity_commands::MakeScene(Session, entity, folder);
+            Settle();
+            return made;
+        }
+
+        void Unpack(ConstEntity entity)
+        {
+            entity_commands::Unpack(Session, entity);
+            Settle();
+        }
+
+        std::string Written() { return WrittenScene(Session.GetAssets(), World()); }
+
+        std::string FileText(std::string_view name) const
+        {
+            std::ifstream stream(Temp.Path() / "Game/assets/scenes" / name, std::ios::binary);
+            return { std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>() };
+        }
+
+        nlohmann::json FileRoot(std::string_view name)
+        {
+            return nlohmann::json::parse(FileText(name)).at("root");
+        }
+    };
+}
+
+TEST_CASE_METHOD(DoorFixture, "An entity made into a scene is an instance in the same place, and unpacking gives back the same entities", "[entity commands]")
+{
+    const EntityID door = IdOf(Door);
+    const EntityID knob = IdOf(Knob);
+    const EntityID lamp = IdOf(Lamp);
+    const EntityID bulb = IdOf(Bulb());
+    const std::string before = Written();
+
+    const SceneID made = Make(Door);
+    REQUIRE(made);
+    CHECK(Session.GetAssets().Database().GetInfo(made)->Path == "scenes/Door.scene");
+
+    REQUIRE(Door.Get<SceneInstanceComponent>().Scene == made);
+    CHECK(Door.Get<NameComponent>().Name == "Door");
+    CHECK(Door.Get<TransformComponent>().Position == glm::vec3(3.0f, 0.0f, 0.0f));
+    CHECK(Door.Get<LightComponent>().Intensity == 4.0f);
+    CHECK(World().FindEntity(knob).Has<InstancedComponent>());
+    CHECK(World().FindEntity(lamp).Has<InstancedComponent>());
+    CHECK(World().FindEntity(bulb));
+    CHECK(Target(knob) == bulb);
+    CHECK(Target(door) == Nothing);
+    CHECK(Target(IdOf(Bar)) == knob);
+
+    const nlohmann::json file = FileRoot("Door.scene");
+    CHECK(file.at("id") == door.ToString());
+    CHECK_FALSE(file.contains("name"));
+    CHECK(file.at("position") == nlohmann::json::array({ 0.0f, 0.0f, 0.0f }));
+    CHECK(file.at("children").at(0).at("id") == knob.ToString());
+    CHECK(file.at("children").at(0).at("follower").at("target") == bulb.ToString());
+    CHECK(file.at("follower").at("target") == Nothing.ToString());
+
+    Unpack(Door);
+    CHECK_FALSE(Door.Has<SceneInstanceComponent>());
+    CHECK(Written() == before);
+}
+
+TEST_CASE_METHOD(DoorFixture, "A reference to something outside is empty in the new scene, is named in a warning, and comes back with undo", "[entity commands]")
+{
+    const EntityID knob = IdOf(Knob);
+    Editor().Put(Knob, AnyValue::Of(HealthComponent{ .ShownBy = ComponentID<HealthBarComponent>(IdOf(Sun)) }));
+    Settle();
+    const std::string before = Written();
+
+    const LogCounter warnings(LogLevel::Warn, "Shown By of Knob's Health named Sun, which isn't in Door.scene, so it is empty there");
+    const LogCounter all(LogLevel::Warn, "so it is empty there");
+    REQUIRE(Make(Door));
+
+    CHECK(warnings.Count() == 1);
+    CHECK(all.Count() == 1);
+    CHECK_FALSE(FileRoot("Door.scene").at("children").at(0).at("health").contains("shownBy"));
+    CHECK_FALSE(World().FindEntity(knob).Get<HealthComponent>().ShownBy);
+
+    Session.Undo();
+    CHECK(Written() == before);
+    CHECK(std::filesystem::exists(Temp.Path() / "Game/assets/scenes/Door.scene"));
+}
+
+TEST_CASE_METHOD(DoorFixture, "Undo and redo of making a scene and unpacking put back what was there, with the file as it was, changed and deleted", "[entity commands]")
+{
+    const EntityID knob = IdOf(Knob);
+    Editor().Put(Knob, AnyValue::Of(HealthComponent{ .ShownBy = ComponentID<HealthBarComponent>(IdOf(Sun)) }));
+    Settle();
+    const std::string before = Written();
+
+    const SceneID made = Make(Door);
+    REQUIRE(made);
+    const std::string instance = Written();
+
+    Unpack(Door);
+    const std::string unpacked = Written();
+
+    SECTION("As it was")
+    {
+        for (int round = 0; round < 2; ++round)
+        {
+            Session.Undo();
+            CHECK(Written() == instance);
+            CHECK(World().FindEntity(knob).Has<InstancedComponent>());
+            Session.Undo();
+            CHECK(Written() == before);
+            Session.Redo();
+            CHECK(Written() == instance);
+            Session.Redo();
+            CHECK(Written() == unpacked);
+        }
+    }
+
+    SECTION("Changed")
+    {
+        nlohmann::json file = nlohmann::json::parse(FileText("Door.scene"));
+        file["root"]["children"][0]["name"] = "Handle";
+        Temp.Write("Game/assets/scenes/Door.scene", file.dump());
+        REQUIRE(Session.GetAssetEditor().Reimport(made));
+
+        // An instance of the file as it is now
+        Session.Undo();
+        CHECK(World().FindEntity(knob).Get<NameComponent>().Name == "Handle");
+
+        // The exact entities
+        Session.Undo();
+        CHECK(Written() == before);
+
+        Session.Redo();
+        CHECK(World().FindEntity(knob).Get<NameComponent>().Name == "Handle");
+        Session.Redo();
+        CHECK(Written() == unpacked);
+    }
+
+    SECTION("Deleted")
+    {
+        REQUIRE(Session.GetAssetEditor().Delete(made));
+
+        // Undo of unpack and redo of make would be an instance of it
+        const LogCounter errors(LogLevel::Error, "is gone or can't be read");
+        Session.Undo();
+        CHECK(errors.Count() == 1);
+        CHECK(Written() == unpacked);
+
+        Session.Undo();
+        CHECK(Written() == before);
+
+        Session.Redo();
+        CHECK(errors.Count() == 2);
+        CHECK(Written() == before);
+        CHECK(std::filesystem::exists(Temp.Path() / "Game/assets/scenes/Door.scene") == false);
+    }
+
+    SECTION("Deleted while it is an instance")
+    {
+        Session.Undo();
+        REQUIRE(Session.GetAssetEditor().Delete(made));
+        CHECK_FALSE(World().FindEntity(knob));
+
+        Session.Undo();
+        CHECK(Written() == before);
+    }
+
+    SECTION("It contains the open scene")
+    {
+        const std::string level = Session.GetAssets().Database().GetInfo(Session.GetSceneAsset())->Path;
+        nlohmann::json file = nlohmann::json::parse(FileText("Door.scene"));
+        file["root"]["children"].push_back({ { "id", EntityID::Generate().ToString() }, { "instance", level } });
+        Temp.Write("Game/assets/scenes/Door.scene", file.dump());
+        REQUIRE(Session.GetAssetEditor().Reimport(made));
+
+        const LogCounter errors(LogLevel::Error, "would contain itself");
+        Session.Undo();
+        CHECK(errors.Count() == 1);
+        CHECK(Written() == unpacked);
+    }
+}
+
+TEST_CASE_METHOD(DoorFixture, "An instance, what is in one, the root and a name no file can have are refused", "[entity commands]")
+{
+    const ConstEntity slashed = Editor().Create("Door/Left", World().GetRoot());
+    Settle();
+    const size_t scenes = Session.GetAssets().Database().List(TypeOf<SceneAsset>()).size();
+    const std::string before = Written();
+    const uint64_t position = Session.GetHistory().Position();
+
+    const LogCounter errors(LogLevel::Error, "");
+    CHECK_FALSE(Make(Lamp));
+    CHECK_FALSE(Make(Bulb()));
+    CHECK_FALSE(Make(World().GetRoot()));
+    CHECK_FALSE(Make(slashed));
+
+    CHECK(errors.Count() == 4);
+    CHECK(Session.GetAssets().Database().List(TypeOf<SceneAsset>()).size() == scenes);
+    CHECK(Written() == before);
+    CHECK(Session.GetHistory().Position() == position);
+}
+
+TEST_CASE_METHOD(DoorFixture, "A scene whose file can't be written leaves the open scene as it was", "[entity commands]")
+{
+    const std::string before = Written();
+    const uint64_t position = Session.GetHistory().Position();
+
+    const LogCounter errors(LogLevel::Error, "");
+    CHECK_FALSE(Make(Door, "scenes/main.scene"));
+
+    CHECK(errors.Count() > 0);
+    CHECK(Written() == before);
+    CHECK(Session.GetHistory().Position() == position);
+}
+
+TEST_CASE_METHOD(DoorFixture, "A scene whose name is taken gets a number", "[entity commands]")
+{
+    Temp.Write("Game/assets/scenes/Door.scene", SceneWith(""));
+    Session.GetAssetEditor().Refresh();
+    const std::string other = FileText("Door.scene");
+
+    const SceneID made = Make(Door);
+
+    REQUIRE(made);
+    CHECK(Session.GetAssets().Database().GetInfo(made)->Path == "scenes/Door_2.scene");
+    CHECK(FileText("Door.scene") == other);
+}
+
+TEST_CASE_METHOD(DoorFixture, "A level that names an entity in a placed scene still does once a scene is made of its parent there, and unpacked", "[entity commands]")
+{
+    const std::string knob = "7f3a9c21-5b0d-4e8a-b6c4-d92f1a07e583";
+    Temp.Write("Game/assets/scenes/room.scene", SceneWith(R"({ "name": "Door", "children": [ { "id": ")" + knob + R"(", "name": "Knob" } ] })"));
+    Session.GetAssetEditor().Refresh();
+    const SceneID level = Session.GetSceneAsset();
+    const SceneID room = Session.GetAssets().Database().Find<SceneAsset>("scenes/room.scene");
+
+    const ConstEntity placed = Editor().CreateInstance(room, World().GetRoot());
+    const EntityID here = IdOf(Child(Child(placed, 0), 0));
+    Follow(Bar, here);
+    Settle();
+    const EntityID bar = IdOf(Bar);
+
+    const auto open = [&](SceneID scene)
+    {
+        REQUIRE(Session.SaveAll());
+        Session.OpenScene(scene);
+        Settle();
+        REQUIRE(Session.GetSceneAsset() == scene);
+    };
+
+    const auto checkLevel = [&]
+    {
+        open(level);
+        CHECK(Target(bar) == here);
+        REQUIRE(World().FindEntity(here));
+        CHECK(World().FindEntity(here).Get<NameComponent>().Name == "Knob");
+    };
+
+    open(room);
+    REQUIRE(Make(Root(0)));
+    checkLevel();
+
+    open(room);
+    Unpack(Root(0));
+    CHECK_FALSE(Root(0).Has<SceneInstanceComponent>());
+    checkLevel();
 }

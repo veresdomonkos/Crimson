@@ -51,6 +51,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/rotation_angles.hpp
     include/crimson/editor/scene_camera_controller.hpp
     include/crimson/editor/scene_editor.hpp
+    include/crimson/editor/scene_of_entity.hpp
     include/crimson/editor/scene_view.hpp
     include/crimson/editor/script_editor.hpp
     include/crimson/editor/selection.hpp
@@ -109,6 +110,7 @@ set(EDITOR_CORE_SOURCES
     src/rotation_angles.cpp
     src/scene_camera_controller.cpp
     src/scene_editor.cpp
+    src/scene_of_entity.cpp
     src/scene_view.cpp
     src/script_editor.cpp
     src/system_shell.cpp

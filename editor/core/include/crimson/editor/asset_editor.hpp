@@ -52,6 +52,9 @@ namespace crimson::editor
         void LoadReferences(ConstAnyPtr value) { m_assets.LoadReferences(value); }
 
         AssetID CreateNew(const TypeInfo& type, std::string_view path) { return m_assets.CreateNew(type, path); }
+
+        template <typename T>
+        TypedAssetID<T> Create(std::string_view path, const T& asset) { return m_assets.Create<T>(path, asset); }
         AssetID Extract(AssetID subAsset, std::string_view path) { return m_assets.Extract(subAsset, path); }
         std::vector<AssetID> Extract(std::span<const SubAssetExtraction> extractions) { return m_assets.Extract(extractions); }
         bool Rename(AssetID id, std::string_view newPath) { return m_assets.Rename(id, newPath); }

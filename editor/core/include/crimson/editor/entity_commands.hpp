@@ -45,6 +45,17 @@ namespace crimson::editor
         // into an instance, or beside the root.
         bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen);
 
+        // Writes the entity and what is under it to a new scene file in the folder, named after it, and makes it an instance of
+        // that scene. The new scene is returned, or an empty id for what is refused or fails, which is logged and leaves the
+        // open scene as it was. A reference to something outside is empty in the new file, which is warned about.
+        SceneID MakeScene(ProjectSession& session, ConstEntity entity, std::string_view folder);
+
+        // An instance whose scene can be used. It loads nothing, as menus ask every frame.
+        [[nodiscard]] bool CanUnpack(const ProjectSession& session, ConstEntity entity);
+
+        // Makes what the instance's scene has the open scene's own
+        void Unpack(ProjectSession& session, ConstEntity entity);
+
         // Puts an entity that was just made at a position in the world. It keeps its rotation and scale, under its parent's.
         void PutAt(ProjectSession& session, ConstEntity entity, const glm::vec3& position);
     }
