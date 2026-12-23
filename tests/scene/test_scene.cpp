@@ -359,6 +359,20 @@ TEST_CASE("A world transform is current right after every kind of change", "[sce
         const Scene& reading = scene;
         CHECK(WorldPosition(reading.GetEntity(grandchild.GetRaw())) == glm::vec3(1.0f, 0.0f, 1.0f));
     }
+
+    SECTION("Named with const, as EnTT code often does")
+    {
+        // Moved before each read, as any one of them works it out for the others
+        Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
+        CHECK(grandchild.Get<const WorldTransformComponent>().Matrix[3].x == 1.0f);
+
+        Place(parent, glm::vec3(2.0f, 0.0f, 0.0f));
+        CHECK(grandchild.TryGet<const WorldTransformComponent>()->Matrix[3].x == 2.0f);
+
+        Place(parent, glm::vec3(3.0f, 0.0f, 0.0f));
+        for (const auto [handle, world] : scene.View<const WorldTransformComponent>().each())
+            CHECK(world.Matrix[3].x == 3.0f);
+    }
 }
 
 TEST_CASE("World transforms can be read while a loop over them changes the scene", "[scene]")
@@ -551,6 +565,18 @@ TEST_CASE("An inactive entity also disables its children", "[scene]")
         REQUIRE(scene.SetParent(child, Entity{}));
         CHECK(parent.Has<InactiveInHierarchyComponent>());
         CHECK_FALSE(child.Has<InactiveInHierarchyComponent>());
+    }
+
+    SECTION("Also when the tag is named with const")
+    {
+        parent.Remove<InactiveComponent>();
+        CHECK_FALSE(child.Has<const InactiveInHierarchyComponent>());
+
+        // Off and on again, so that the view is the first to read the change
+        parent.Emplace<InactiveComponent>();
+        CHECK(child.Has<InactiveInHierarchyComponent>());
+        parent.Remove<InactiveComponent>();
+        CHECK(std::ranges::distance(scene.View<TransformComponent>(entt::exclude<const InactiveInHierarchyComponent>)) == 2);
     }
 }
 

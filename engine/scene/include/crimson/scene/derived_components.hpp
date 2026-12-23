@@ -1,5 +1,6 @@
 #pragma once
 #include <concepts>
+#include <type_traits>
 
 #include <glm/glm.hpp>
 
@@ -17,6 +18,8 @@ namespace crimson
     // The entity, or one it is under, has an InactiveComponent. A view leaves those out with entt::exclude.
     struct InactiveInHierarchyComponent {};
 
+    // Also when it is named with const, as a view of what is only read often does
     template <typename T>
-    concept DerivedComponent = std::same_as<T, WorldTransformComponent> || std::same_as<T, InactiveInHierarchyComponent>;
+    concept DerivedComponent = std::same_as<std::remove_const_t<T>, WorldTransformComponent> ||
+        std::same_as<std::remove_const_t<T>, InactiveInHierarchyComponent>;
 }
