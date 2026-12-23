@@ -58,8 +58,8 @@ namespace crimson
         return m_entities.ToLocal(entity, world);
     }
 
-    std::vector<entt::entity> ScenePart::List(const entt::sparse_set* component) const
+    std::vector<entt::entity> ScenePart::List(const entt::sparse_set& component) const
     {
-        return component ? m_scopes.List(m_scope, *component) : std::vector<entt::entity>{};
+        return m_scopes.List(m_scope, component);
     }
 }

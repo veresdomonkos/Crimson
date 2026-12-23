@@ -7,7 +7,6 @@
 #include <variant>
 
 #include "crimson/core/log.hpp"
-#include "crimson/scene/components.hpp"
 #include "scope_tree.hpp"
 #include "system_run.hpp"
 

@@ -83,13 +83,13 @@ namespace crimson
             // Not of const entities, as that doesn't see an excluded component that nobody had yet
             const auto view = m_entities.View<Ts...>(excluded);
 
-            return List(view.handle())
+            return List(*view.handle())
                 | std::views::filter([view](entt::entity entity) { return view.contains(entity); })
                 | std::views::transform([&entities, view](entt::entity entity) { return std::tuple_cat(std::tuple(entities.GetEntity(entity)), view.get(entity)); });
         }
 
-        // The entities of the part to look for a component in, which is null if none has it
-        [[nodiscard]] std::vector<entt::entity> List(const entt::sparse_set* component) const;
+        // The entities of the part to look for a component in
+        [[nodiscard]] std::vector<entt::entity> List(const entt::sparse_set& component) const;
     private:
         SceneEntities& m_entities;
         ScopeTree& m_scopes;
