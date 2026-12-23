@@ -115,6 +115,28 @@ TEST_CASE("A draw without a material is left out", "[frame]")
     CHECK(pass.GetDraws().size() == 1);
 }
 
+TEST_CASE("A draw of 0 indices is left out, and one without a count is not", "[frame]")
+{
+    FramePacket packet;
+    FrameRecorder frame(packet);
+    PassBuilder pass = frame.AddPass({});
+
+    pass.Draw(DrawItem{ .Material = kMaterial, .IndexCount = 0 });
+    CHECK(pass.GetDraws().empty());
+
+    pass.Draw(DrawItem{ .Material = kMaterial });
+    REQUIRE(pass.GetDraws().size() == 1);
+    CHECK_FALSE(pass.GetDraws()[0].IndexCount.has_value());
+}
+
+TEST_CASE("A draw without a count takes the rest of the index buffer", "[frame]")
+{
+    CHECK(DrawItem{}.CountIndices(6) == 6);
+    CHECK(DrawItem{ .FirstIndex = 3 }.CountIndices(6) == 3);
+    CHECK(DrawItem{ .FirstIndex = 9 }.CountIndices(6) == 0);
+    CHECK(DrawItem{ .FirstIndex = 3, .IndexCount = 2 }.CountIndices(6) == 2);
+}
+
 TEST_CASE("Drawing a mesh makes one draw per submesh", "[frame]")
 {
     GpuMesh mesh;
@@ -421,7 +443,7 @@ TEST_CASE("A mesh's draws sort by the distance from the camera to its center", "
 {
     GpuMesh mesh;
     const std::array materials = { kMaterial, kOverride };
-    mesh.SubMeshes = { { .MaterialSlot = 0 }, { .MaterialSlot = 1 } };
+    mesh.SubMeshes = { { .IndexCount = 3, .MaterialSlot = 0 }, { .IndexCount = 3, .MaterialSlot = 1 } };
     mesh.Bounds = { glm::vec3(-1.0f), glm::vec3(3.0f) }; // centered on (1, 1, 1)
 
     FramePacket packet;
@@ -486,7 +508,7 @@ TEST_CASE("A mesh drawn with a view of its own sorts by the distance from that v
 {
     GpuMesh mesh;
     const std::array materials = { kMaterial };
-    mesh.SubMeshes = { { .MaterialSlot = 0 } };
+    mesh.SubMeshes = { { .IndexCount = 3, .MaterialSlot = 0 } };
     mesh.Bounds = { glm::vec3(-1.0f), glm::vec3(1.0f) };
 
     FramePacket packet;
