@@ -1,6 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -82,7 +81,7 @@ namespace
         unloading.GoneAfterDestroying = unloading.Gone->size();
 
         CHECK_FALSE(scene.Top());
-        CHECK(scene.Each<VisitsComponent>().begin() == std::default_sentinel);
+        CHECK(scene.Each<VisitsComponent>().empty());
     }
 
     const System kUnloadItself{ "UnloadItself", Stage::Update, UnloadItself };

@@ -87,6 +87,26 @@ namespace
     }
 
     const System kFindEnemies{ "FindEnemies", Stage::Update, FindEnemies };
+
+    struct DeadComponent {};
+
+    void Describe(ComponentBuilder<DeadComponent>& dead) { dead.Named("dead", "Dead"); }
+
+    // The first enemy takes all others with it
+    void Explode(const ScenePart& scene, Shots& shots)
+    {
+        for (const auto [enemy, transform] : scene.Each<EnemyComponent, TransformComponent>(entt::exclude<DeadComponent>))
+        {
+            shots.Bullets.push_back(enemy.GetRaw());
+            for (const Entity target : shots.Targets)
+            {
+                if (target != enemy && !target.Has<DeadComponent>())
+                    target.Emplace<DeadComponent>();
+            }
+        }
+    }
+
+    const System kExplode{ "Explode", Stage::Update, Explode };
 }
 
 TEST_CASE("The stages of a frame run in order, and in each the engine's scope before those under it", "[runtime]")
@@ -212,6 +232,23 @@ TEST_CASE("A loop creates and destroys any entity at once, and goes through none
     CHECK(shots.Bullets.size() >= 5);
     CHECK(std::ranges::includes(bullets, shots.Bullets));
     CHECK_FALSE(shot);
+}
+
+TEST_CASE("A loop leaves out what got an excluded component in it, also the first time there is one", "[runtime]")
+{
+    Scene scene;
+    Game game(scene);
+    Shots& shots = game.Engine().AddService<Shots>();
+    game.Engine().AddSystem(kExplode);
+
+    for (int i = 0; i < 3; ++i)
+    {
+        shots.Targets.push_back(scene.CreateEntity("Enemy"));
+        shots.Targets.back().Emplace<EnemyComponent>();
+    }
+
+    game.RunFrame(0.0);
+    CHECK(shots.Bullets.size() == 1);
 }
 
 TEST_CASE("Each gives the same entities whether the scope or the component has fewer", "[runtime]")

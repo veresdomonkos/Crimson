@@ -126,6 +126,14 @@ namespace crimson
             return m_registry.template view<const Ts...>(entt::exclude<Ex...>);
         }
 
+        // The same, and it also sees a component that nobody had yet when the view was made, as a loop that writes can need
+        template <typename... Ts, typename... Ex>
+        [[nodiscard]] auto View(entt::exclude_t<Ex...> = entt::exclude_t<Ex...>{})
+        {
+            UpdateDerived<Ts..., Ex...>();
+            return m_registry.template view<const Ts...>(entt::exclude<Ex...>);
+        }
+
         template <typename T>
         [[nodiscard]] bool Has(entt::entity handle) const
         {
