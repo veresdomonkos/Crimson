@@ -307,8 +307,9 @@ namespace crimson::editor
         if (m_context.GizmoInUse)
         {
             const char* step = m_tool == ui::GizmoTool::Move ? "Move" : m_tool == ui::GizmoTool::Rotate ? "Rotate" : "Scale";
+            const TransformComponent local = scene.ToLocal(entity, world);
 
-            m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = scene.ToLocal(entity, world); }, step);
+            m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = local; }, step);
         }
     }
 }

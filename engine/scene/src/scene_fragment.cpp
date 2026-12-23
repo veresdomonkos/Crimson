@@ -192,7 +192,8 @@ namespace crimson
             for (const ConstEntity root : CollectRoots(entities))
             {
                 const Entity copy = CopyEntity(root, staging, Entity{}, assets.Types(), true);
-                copy.Patch<TransformComponent>([&](TransformComponent& transform) { transform = staging.ToLocal(copy, root.Get<WorldTransformComponent>().Matrix); });
+                const TransformComponent local = staging.ToLocal(copy, root.Get<WorldTransformComponent>().Matrix);
+                copy.Patch<TransformComponent>([&](TransformComponent& transform) { transform = local; });
             }
 
             nlohmann::ordered_json file;
@@ -237,7 +238,10 @@ namespace crimson
             const std::vector<Entity> created = Place(staging, slots, scene, assets, owner);
 
             for (size_t root = 0; root < created.size(); ++root)
-                created[root].Patch<TransformComponent>([&](TransformComponent& transform) { transform = scene.ToLocal(created[root], worlds[root]); });
+            {
+                const TransformComponent local = scene.ToLocal(created[root], worlds[root]);
+                created[root].Patch<TransformComponent>([&](TransformComponent& transform) { transform = local; });
+            }
 
             return created;
         }
