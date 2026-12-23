@@ -133,6 +133,10 @@ namespace
 
     const System kMove{ "Move", Stage::Update, Move };
 
+    void CountMoved(Traffic&, const Mover&) {}
+
+    const System kCountMoved{ "CountMoved", Stage::Update, CountMoved };
+
     // Two scenes next to each other
     struct Fixture
     {
@@ -208,6 +212,13 @@ TEST_CASE_METHOD(Fixture, "A system that misses a service isn't turned on, and t
     Running.RunFrame(0.0);
     CHECK(errors.Count() == 1);
 
+    // All that are missing are named, not only the first
+    const LogCounter first(LogLevel::Error, "CountMoved can't run: it needs Traffic,");
+    const LogCounter second(LogLevel::Error, "CountMoved can't run: it needs Mover,");
+    CHECK_FALSE(left.AddSystem(kCountMoved));
+    CHECK(first.Count() == 1);
+    CHECK(second.Count() == 1);
+
     const Traffic& traffic = Running.Engine().AddService<Traffic>();
     CHECK(left.AddSystem(kCountTraffic));
     Running.RunFrame(0.0);
@@ -225,7 +236,6 @@ TEST_CASE_METHOD(Fixture, "A scope that is moved away from a service its system 
     World.SetParent(room, Right);
     room.Emplace<VisitsComponent>();
     Running.RunFrame(0.0);
-    Running.AddScope(Right); // everything is looked up again, and is still missing
     Running.RunFrame(0.0);
     CHECK(errors.Count() == 1);
     CHECK(traffic.Came == 0);

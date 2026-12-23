@@ -1,7 +1,6 @@
 #pragma once
 #include <cstdint>
 #include <memory>
-#include <utility>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
@@ -82,8 +81,8 @@ namespace crimson
             : ChangeTracker(entities, scopes, system, entt::type_hash<T>::value())
         {
             // Made before it follows: this brings a derived component up to date, which announces entities it doesn't know yet
-            const auto existing = std::as_const(m_entities).template View<T>();
-            m_entities.template Follow<T>(*this);
+            const auto existing = m_entities.View<T>();
+            m_entities.Follow<T>(*this);
 
             for (const entt::entity entity : existing)
                 OnAdded(entity);
@@ -94,8 +93,8 @@ namespace crimson
             return std::make_unique<ComponentTracker>(entities, scopes, system);
         }
 
-        ~ComponentTracker() override { m_entities.template Unfollow<T>(*this); }
+        ~ComponentTracker() override { m_entities.Unfollow<T>(*this); }
     private:
-        void BringUpToDate() override { static_cast<void>(std::as_const(m_entities).template View<T>()); }
+        void BringUpToDate() override { static_cast<void>(m_entities.View<T>()); }
     };
 }

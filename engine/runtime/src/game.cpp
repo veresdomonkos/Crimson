@@ -75,6 +75,7 @@ namespace crimson
 
     bool Game::HasServices(SystemRun& run)
     {
+        bool hasAll = true;
         for (const System::ServiceType service : run.What.m_services)
         {
             const TypeInfo& type = service();
@@ -83,13 +84,11 @@ namespace crimson
 
             if (!run.Waits)
                 LOG_ERROR("[Game] {} can't run: it needs {}, which neither its scope nor one above has", run.What.Name(), type.Name);
-
-            run.Waits = true;
-            return false;
+            hasAll = false;
         }
 
-        run.Waits = false;
-        return true;
+        run.Waits = !hasAll;
+        return hasAll;
     }
 
     void Game::RunFrame(double seconds)

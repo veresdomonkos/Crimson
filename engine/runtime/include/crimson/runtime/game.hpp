@@ -59,7 +59,7 @@ namespace crimson
 
         bool AddSystem(Scope& scope, const System& system);
 
-        // False if one is missing, which is logged once
+        // False if one is missing. The missing ones are logged, and not again before all were found
         static bool HasServices(SystemRun& run);
 
         void Run(Stage stage, const Time& time);
