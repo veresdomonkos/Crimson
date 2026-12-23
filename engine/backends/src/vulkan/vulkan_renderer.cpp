@@ -667,7 +667,7 @@ namespace crimson::vulkan
         }
 
         const uint32_t total = static_cast<uint32_t>(indexBuffer.Size / Index::Size(indexBuffer.Type));
-        const uint32_t indexCount = draw.IndexCount ? draw.IndexCount : total;
+        const uint32_t indexCount = draw.CountIndices(total);
         cmdBuffer.drawIndexed(indexCount, 1, draw.FirstIndex, draw.BaseVertex, 0);
 
         ++m_stats.DrawCalls;
