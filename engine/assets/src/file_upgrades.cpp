@@ -2,45 +2,45 @@
 
 #include <cassert>
 #include <cstdint>
+#include <format>
+#include <stdexcept>
 #include <utility>
 
 #include "crimson/assets/asset_builder.hpp"
 
-namespace crimson::file_upgrades
+namespace crimson
 {
     // At the top, where a file that is saved has it too
     static void SetVersion(Json& file, int version)
     {
-        if (file.contains(kVersionKey))
+        if (file.contains(kFileVersionKey))
         {
-            file[kVersionKey] = version;
+            file[kFileVersionKey] = version;
             return;
         }
 
-        Json versioned = { { kVersionKey, version } };
+        Json versioned = { { kFileVersionKey, version } };
         versioned.update(file);
         file = std::move(versioned);
     }
 
-    int NewestVersion(const TypeInfo& type)
+    int NewestFileVersion(const TypeInfo& type)
     {
         const AssetTypeInfo* asset = AssetOf(type);
         return asset ? static_cast<int>(asset->Upgrades.size()) + 1 : 1;
     }
 
-    std::optional<int> Upgrade(const TypeInfo& type, Json& file)
+    int UpgradeFile(const TypeInfo& type, Json& file)
     {
-        assert(!type.FindField(kVersionKey) && "The version of the file is under this key");
+        assert(!type.FindField(kFileVersionKey) && "The version of the file is under this key");
 
-        const int newest = NewestVersion(type);
-        const auto written = file.find(kVersionKey);
+        const int newest = NewestFileVersion(type);
+        const auto written = file.find(kFileVersionKey);
 
-        if (written != file.end() && !written->is_number_integer())
-            return std::nullopt;
-
-        const int64_t version = written != file.end() ? written->get<int64_t>() : 1;
+        // One that isn't a whole number is no version either
+        const int64_t version = written == file.end() ? 1 : written->is_number_integer() ? written->get<int64_t>() : 0;
         if (version < 1 || version > newest)
-            return std::nullopt;
+            throw std::runtime_error(std::format("it has version {}, and this editor reads up to {}", written->dump(), newest));
 
         const int had = static_cast<int>(version);
         if (had == newest)

@@ -62,6 +62,21 @@ namespace
             .Field("image", &Recipe::Image);
     }
 
+    // An asset with a step that takes for granted what a file says
+    struct Parcel
+    {
+        float Weight = 0.0f;
+        TextureID Image;
+    };
+
+    void Describe(AssetBuilder<Parcel>& parcel)
+    {
+        parcel.Named("test.parcel", "Parcel").File(".parcel")
+            .Upgrades({ [](Json& file) { file["weight"] = file.at("weight").get<double>() / 1000.0; } })
+            .Field("weight", &Parcel::Weight)
+            .Field("image", &Parcel::Image);
+    }
+
     std::string ReadFile(const fs::path& file)
     {
         std::ifstream stream(file, std::ios::binary);
@@ -78,7 +93,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path(), {}, [](TypeRegistry& types) { types.Register<Recipe>(); } };
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path(), {}, [](TypeRegistry& types) { types.Register<Recipe>(); types.Register<Parcel>(); } };
         AssetManager& Assets = Runtime.Assets();
 
         // Loads the recipe that was written to the file since
@@ -147,9 +162,25 @@ TEST_CASE_METHOD(Fixture, "A type whose files never changed has version 1, which
     CHECK(unknown.Count() == 0);
 
     // From an editor in which they did
-    const LogCounter errors(LogLevel::Error, "'test' has version 2, and this editor reads up to 1");
+    const LogCounter errors(LogLevel::Error, "'test': it has version 2, and this editor reads up to 1");
     CHECK_FALSE(Assets.ParseAsset<Material>(R"({ "version": 2 })", "test"));
     CHECK(errors.Count() == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "A file that a step fails on is refused by name, and left as it is", "[file upgrades]")
+{
+    constexpr std::string_view kBroken = R"({ "weight": "heavy", "image": "image.bmp" })";
+    const LogCounter errors(LogLevel::Error, "Can't read 'broken.parcel'");
+    const LogCounter failed(LogLevel::Error, "Failed to load"); // expected
+
+    const fs::path file = Temp.Write("broken.parcel", kBroken);
+    Assets.Refresh();
+    CHECK_FALSE(Assets.Find(Assets.Load<Parcel>("broken.parcel")));
+    CHECK(errors.Count() == 1);
+
+    // Nor when what it refers to moves
+    REQUIRE(Assets.Rename(Assets.Database().FindId("image.bmp"), "moved.bmp"));
+    CHECK(ReadFile(file) == kBroken);
 }
 
 TEST_CASE_METHOD(Fixture, "Loading an old file says once that it is one, and writes nothing until it is saved", "[file upgrades]")

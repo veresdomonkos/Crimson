@@ -5,7 +5,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-namespace crimson::scene_upgrades
+namespace crimson
 {
     static bool StartsWithThreeNumbers(const Json& json)
     {
@@ -37,7 +37,7 @@ namespace crimson::scene_upgrades
         }
     }
 
-    void RotationToQuaternion(Json& file)
+    void SceneRotationToQuaternion(Json& file)
     {
         if (const auto entities = file.find("entities"); entities != file.end())
             ConvertRotations(*entities);

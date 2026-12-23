@@ -18,7 +18,7 @@ namespace crimson
     {
         scene.Named("Scene", "Scene")
             .File(".scene")
-            .Upgrades({ scene_upgrades::RotationToQuaternion })
+            .Upgrades({ SceneRotationToQuaternion })
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
             .Field("environment", &SceneAsset::Environment)

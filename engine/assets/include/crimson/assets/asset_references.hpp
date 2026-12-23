@@ -58,8 +58,8 @@ namespace crimson
         // line, for vectors to read as vectors
         [[nodiscard]] std::string Dump(const nlohmann::ordered_json& file);
 
-        // The JSON of an asset's file, in the newest version of its type's files. Nothing if the text isn't an object or is from
-        // a newer version, which is logged under the name, as is that an older one was upgraded.
+        // The JSON of an asset's file, in the newest version of its type's files. Nothing if the text isn't an object, is
+        // from a newer version or can't be upgraded, which is logged under the name, as is that an older one was upgraded.
         [[nodiscard]] std::optional<nlohmann::ordered_json> Parse(const TypeInfo& type, std::string_view text, std::string_view name);
 
         // Reads the file into the object, which is made with its defaults for a key that isn't there to keep. Returns false if

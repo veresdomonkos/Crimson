@@ -652,15 +652,6 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         CHECK_FALSE(assets.ParseAsset<SceneAsset>("5", "test"));
         CHECK(notObject.Count() == 2);
     }
-
-    SECTION("A scene without a version is read, and one of a newer version isn't")
-    {
-        const LogCounter errors(LogLevel::Error, "reads up to");
-
-        CHECK(assets.ParseAsset<SceneAsset>(R"({})", "test"));
-        CHECK_FALSE(assets.ParseAsset<SceneAsset>(R"({ "version": 999 })", "test"));
-        CHECK(errors.Count() == 1);
-    }
 }
 
 TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset documents]")

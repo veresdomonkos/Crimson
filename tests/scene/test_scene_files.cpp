@@ -416,21 +416,6 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
     }
 }
 
-TEST_CASE_METHOD(Fixture, "A scene saved by a newer version is refused", "[scene files]")
-{
-    Temp.Write("newer.scene", R"({ "version": 999, "entities": [] })");
-
-    const LogCounter errors(LogLevel::Error, "reads up to");
-    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
-    AssetManager& assets = assetsRuntime.Assets();
-    const SceneID id = assets.Database().Find<SceneAsset>("newer.scene");
-    REQUIRE(id);
-
-    CHECK_FALSE(assets.Load(id));
-    CHECK_FALSE(assets.Find(id));
-    CHECK(errors.Count() == 1);
-}
-
 TEST_CASE_METHOD(Fixture, "Entities that came from an instance aren't written", "[scene files]")
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "children": [ { "name": "Knob" } ] }, { "name": "Base" })"));

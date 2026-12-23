@@ -443,12 +443,12 @@ flowchart TD
 What a data asset's file says can change, like the rotations of a scene, which were angles in degrees before version 2. Its type lists the steps that make an older file the newest version, each a function that changes the JSON from one version to the next:
 
 ```cpp
-scene.Named("Scene", "Scene").File(".scene").Upgrades({ scene_upgrades::RotationToQuaternion })
+scene.Named("Scene", "Scene").File(".scene").Upgrades({ SceneRotationToQuaternion })
 ```
 
 - **The newest version is the number of steps + 1.** It is written at the top of the file, as `"version"`, which no field can be called. A file without one is version 1. A type without steps, like a material, doesn't write it.
 - **The steps run before anything else looks at the file:** loading it, filling in ids, and updating references in files that aren't loaded. The rest of the code only knows the newest form, so no other code asks for a version.
-- **A file from a newer version is refused** and left as it is.
+- **A file from a newer version is refused** and left as it is, and so is one that a step fails on. The log names it.
 - **An upgraded file is written the next time it is saved.** Opening it doesn't make it unsaved, and the log says that it is an older one. It is also written when it gets missing ids or a reference in it moved.
 
 To change what the files of a type say:
