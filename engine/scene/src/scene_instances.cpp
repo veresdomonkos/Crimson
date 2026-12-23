@@ -84,7 +84,17 @@ namespace crimson
 
     EntityID InstancedEntityId(EntityID instance, EntityID source)
     {
-        return { AssetID::FromName(instance.Uuid, source.ToString()) };
+        // Hashed, as two instances and their entities can have ids that are alike
+        AssetID mask = AssetID::FromName(instance.Uuid, "entities");
+
+        // The version and the variant of the source's UUID stay
+        mask.Bytes[6] &= 0x0f;
+        mask.Bytes[8] &= 0x3f;
+
+        for (size_t i = 0; i < mask.Bytes.size(); ++i)
+            source.Uuid.Bytes[i] ^= mask.Bytes[i];
+
+        return source;
     }
 
     void AddIdsUnder(ConstEntity instance, EntityID before, std::unordered_map<EntityID, EntityID>& ids)

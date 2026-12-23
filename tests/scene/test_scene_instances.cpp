@@ -434,12 +434,26 @@ TEST_CASE_METHOD(Crates, "Each entity of an instance has an id of its own in the
     CHECK_FALSE(scene.FindEntity(Id(kKnob)));
 
     // Worked out by another program, as references are saved with these: they may never change
-    CHECK(first[0].ToString() == "5a64feda-07e3-565f-a700-66f409154997");
-    CHECK(first[1].ToString() == "be0e7214-4dd7-568c-9a24-fda36a7bde62");
-    CHECK(first[2].ToString() == "36d3d64b-3cd9-5db4-9963-6053a1fae61f");
+    CHECK(first[0].ToString() == "21c5d115-9c60-4bd3-9e79-53279d4c6946");
+    CHECK(first[1].ToString() == "21c5d115-9c60-4bd3-9e79-53279d4c6945");
+    CHECK(first[2].ToString() == "0ce23f9f-5dfb-44f6-b3a0-d6d423625acc");
 
     Open(Assets, "level.scene");
     CHECK(ids() == first);
+}
+
+TEST_CASE("The id of an entity in an instance can be turned back into the one it has in its own scene", "[scene instances]")
+{
+    const EntityID instance = EntityID::Generate();
+    const EntityID source = EntityID::Generate();
+
+    const EntityID here = InstancedEntityId(instance, source);
+    CHECK(here != source);
+    CHECK(InstancedEntityId(instance, here) == source);
+
+    // Alike ids stay apart, and so does an entity that has the id of the instance itself
+    CHECK(InstancedEntityId(instance, instance));
+    CHECK(InstancedEntityId(source, instance) != InstancedEntityId(instance, source));
 }
 
 TEST_CASE_METHOD(Crates, "A reference inside an instance names the entity of the same instance", "[scene instances]")

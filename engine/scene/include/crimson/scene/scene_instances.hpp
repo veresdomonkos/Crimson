@@ -7,10 +7,10 @@
 
 namespace crimson
 {
-    // The id that an entity of an instance has in the scene the instance is in: the version 5 UUID of its id in its own
-    // scene's file, in the namespace of the id the instance has here. It is part of the file format and never changes, as
-    // references are saved with it. The nearest instance is what counts, so what is in a nested one keeps its id when the
-    // outer one is no instance any more.
+    // The id that an entity of an instance has in the scene the instance is in: its id in its own scene's file, with bits
+    // flipped that follow from the id the instance has here. So the same call turns it back, which unpacking an instance and
+    // making a scene of entities need. It is part of the file format and never changes, as references are saved with it. The
+    // nearest instance is what counts, so what is in a nested one keeps its id when the outer one is no instance any more.
     [[nodiscard]] EntityID InstancedEntityId(EntityID instance, EntityID source);
 
     // Adds which id each entity under an expanded instance had where the instance's own id was `before`, and the id it has
