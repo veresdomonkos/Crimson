@@ -21,8 +21,6 @@ namespace crimson
     class Scope
     {
     public:
-        Scope(Game& game, Scope* above, entt::entity top);
-
         // What is below goes first, then its systems stop, and then its services go, the last added first. A service can't use
         // the scene in its destructor, as the entities are gone or going.
         ~Scope();
@@ -75,6 +73,8 @@ namespace crimson
             const TypeInfo* Type;
             std::shared_ptr<void> Object;
         };
+
+        Scope(Game& game, Scope* above, entt::entity top);
 
         // Whether it has a service of the type already, which is an error
         [[nodiscard]] bool Refuses(const TypeInfo& type) const;

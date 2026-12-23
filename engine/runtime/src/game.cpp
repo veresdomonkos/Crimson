@@ -15,9 +15,7 @@ namespace crimson
 {
     Game::Game(Scene& scene, GameTiming timing)
         : m_entities(scene.Entities()), m_timing(timing),
-          m_scopes(std::make_unique<ScopeTree>(*this, m_entities,
-              [this](entt::entity entity) { OnMoved(entity); },
-              [this](std::unique_ptr<Scope> scope) { OnGone(std::move(scope)); }))
+          m_scopes(std::make_unique<ScopeTree>(*this, m_entities))
     {
         Engine().LendService(m_time);
         Engine().LendService(*this);

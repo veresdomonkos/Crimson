@@ -1,6 +1,5 @@
 #pragma once
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <vector>
 
@@ -18,13 +17,7 @@ namespace crimson
     class ScopeTree
     {
     public:
-        // Told of an entity that is in another scope now, or whose own scope is under another one, with all that is under it
-        using MovedFunction = std::function<void(entt::entity entity)>;
-
-        // Given a scope whose top is being destroyed, when nothing is in it any more
-        using GoneFunction = std::function<void(std::unique_ptr<Scope> scope)>;
-
-        ScopeTree(Game& game, SceneEntities& entities, MovedFunction onMoved, GoneFunction onGone);
+        ScopeTree(Game& game, SceneEntities& entities);
         ~ScopeTree();
 
         ScopeTree(const ScopeTree&) = delete;
@@ -38,7 +31,7 @@ namespace crimson
 
         [[nodiscard]] Scope& ScopeOf(entt::entity entity);
 
-        // Each before those under it, which are in the order they were added. Numbers them too.
+        // Each before those under it, which are in no order to rely on. Numbers them too.
         const std::vector<Scope*>& InOrder();
 
         // Whether the entity is in the scope or in one under it. Nothing is in one that is gone.
@@ -71,9 +64,8 @@ namespace crimson
 
         void AddToOrder(Scope& scope);
     private:
+        Game& m_game;
         SceneEntities& m_entities;
-        MovedFunction m_onMoved;
-        GoneFunction m_onGone;
 
         Scope m_engine;
         entt::storage<Place> m_places; // on its own and not in the scene's registry, which an edited scene has too

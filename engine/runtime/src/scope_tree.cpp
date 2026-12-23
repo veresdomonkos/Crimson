@@ -6,13 +6,14 @@
 #include <span>
 #include <utility>
 
+#include "crimson/runtime/game.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
 {
-    ScopeTree::ScopeTree(Game& game, SceneEntities& entities, MovedFunction onMoved, GoneFunction onGone)
-        : m_entities(entities), m_onMoved(std::move(onMoved)), m_onGone(std::move(onGone)), m_engine(game, nullptr, entities.GetRoot().GetRaw())
+    ScopeTree::ScopeTree(Game& game, SceneEntities& entities)
+        : m_game(game), m_entities(entities), m_engine(game, nullptr, entities.GetRoot().GetRaw())
     {
         m_entities.Follow<RelationshipComponent>(*this);
     }
@@ -27,7 +28,7 @@ namespace crimson
         Scope& above = ScopeOf(top);
         assert(above.m_top != top && "An entity has one scope");
 
-        auto made = std::make_unique<Scope>(above.m_game, &above, top);
+        std::unique_ptr<Scope> made(new Scope(m_game, &above, top)); // which make_unique can't, as only a tree makes scopes
         Scope& scope = *made;
 
         Link(std::move(made), above);
@@ -115,7 +116,7 @@ namespace crimson
             return;
 
         PutSubtreeIn(entity, now);
-        m_onMoved(entity);
+        m_game.OnMoved(entity);
     }
 
     void ScopeTree::OnRemoved(entt::entity entity)
@@ -126,7 +127,7 @@ namespace crimson
         TakeOut(entity);
 
         if (scope.m_top == entity)
-            m_onGone(Unlink(scope));
+            m_game.OnGone(Unlink(scope));
     }
 
     void ScopeTree::PutIn(entt::entity entity, Scope& scope)

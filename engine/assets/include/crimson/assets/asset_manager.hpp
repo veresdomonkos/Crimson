@@ -356,7 +356,7 @@ namespace crimson
         mutable std::unordered_map<const TypeInfo*, AssetChangeLog> m_imports;
     };
 
-    // Only its name, for it to be a service of a running game
+    // Only its name, for it to be found by its type
     inline void Describe(TypeBuilder<AssetManager>& assets) { assets.Named("Asset Manager"); }
 
     template <typename T>

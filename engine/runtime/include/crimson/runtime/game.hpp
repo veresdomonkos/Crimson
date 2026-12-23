@@ -57,6 +57,7 @@ namespace crimson
         void RunFrame(double seconds);
     private:
         friend class Scope;
+        friend class ScopeTree;
 
         using SystemTrackers = std::vector<std::unique_ptr<ChangeTracker>>; // one for each Changes the system asks for
 
@@ -75,7 +76,10 @@ namespace crimson
 
         void Run(Stage stage, const Time& time);
 
+        // From the ScopeTree: the entity is in another scope now, or its own is under another one, with all that is under it
         void OnMoved(entt::entity entity);
+
+        // From the ScopeTree: the scope's top is being destroyed, and nothing is in it any more
         void OnGone(std::unique_ptr<Scope> scope);
     private:
         SceneEntities& m_entities;
