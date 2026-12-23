@@ -1,74 +1,43 @@
 #pragma once
 #include <concepts>
-#include <cstddef>
 #include <functional>
-#include <span>
+#include <memory>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
-#include <variant>
 #include <vector>
 
+#include <entt/core/type_info.hpp>
+
+#include "crimson/runtime/change_tracker.hpp"
 #include "crimson/runtime/changes.hpp"
+#include "crimson/runtime/scene_part.hpp"
+#include "crimson/runtime/system_run.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
-    class ScenePart;
-
     // When a system runs in a frame, in this order. The fixed ones run once for each step that is due, which can be none.
     enum class Stage { PreUpdate, PreFixed, Fixed, PostFixed, Update, PostUpdate };
 
-    inline constexpr size_t kStageCount = static_cast<size_t>(Stage::PostUpdate) + 1;
-
-    // What a parameter of a system is filled in with
-    struct PartInput {};
-
-    struct ServiceInput
-    {
-        const TypeInfo& (*Type)(); // asked for when it is looked up, as systems are made before main and types aren't described then
-    };
-
-    using SystemInput = std::variant<PartInput, ServiceInput, TrackedType>;
-
-    namespace detail
-    {
-        // What a parameter of the type is filled in with, and the object behind the address it is passed by. Only the types a
-        // system can ask for have one.
-        template <typename T>
-        struct SystemArgument;
-
-        template <>
-        struct SystemArgument<ScenePart>
-        {
-            static constexpr SystemInput kInput = PartInput{};
-            static ScenePart& From(void* address) { return *static_cast<ScenePart*>(address); }
-        };
-
-        template <TrackedComponent T>
-        struct SystemArgument<Changes<T>>
-        {
-            static constexpr SystemInput kInput = kTrackedType<T>;
-            static const Changes<T>& From(void* address) { return static_cast<const Changes<T>&>(*static_cast<ComponentChanges*>(address)); }
-        };
-
-        // Any other described type is a service, but for a component, which is an entity's
-        template <Described T> requires (!AuthoredComponent<T>)
-        struct SystemArgument<T>
-        {
-            static constexpr SystemInput kInput = ServiceInput{ &TypeOf<T> };
-            static T& From(void* address) { return *static_cast<T*>(address); }
-        };
-    }
-
-    // What a system can ask for, by reference: its ScenePart, a const Changes of a component, or a service, which is any other
-    // type with a Describe
+    // A system asks for what it works on by reference. This is its part of the scene.
     template <typename P>
-    concept SystemParameter = std::is_lvalue_reference_v<P> && requires(void* address)
-    {
-        { detail::SystemArgument<std::remove_cvref_t<P>>::From(address) } -> std::convertible_to<P>;
-    };
+    concept PartParameter = std::same_as<P, ScenePart&> || std::same_as<P, const ScenePart&>;
+
+    // What is new of a component in that part
+    template <typename P>
+    concept ChangesParameter = std::same_as<P, const Changes<typename std::remove_cvref_t<P>::Component>&>;
+
+    // A service is any other type with a Describe, as the scope finds it when the system is called. A component isn't one, as it
+    // is an entity's.
+    template <typename P>
+    concept ServiceParameter =
+        std::is_lvalue_reference_v<P> && Described<std::remove_cvref_t<P>> && !AuthoredComponent<std::remove_cvref_t<P>>;
+
+    template <typename P>
+    concept SystemParameter = PartParameter<P> || ChangesParameter<P> || ServiceParameter<P>;
 
     // A function that runs in a scope, which fills in its parameters. It is a constant, below the function's declaration:
     //
@@ -82,15 +51,9 @@ namespace crimson
         // The name is for logs, and for finding it in a SystemRegistry
         template <SystemParameter... Ps>
         System(std::string name, Stage when, void (*function)(Ps...))
-            : m_name(std::move(name)), m_when(when), m_inputs{ detail::SystemArgument<std::remove_cvref_t<Ps>>::kInput... }
+            : m_name(std::move(name)), m_when(when), m_call([function](SystemRun& run) { function(Argument<Ps>(run)...); })
         {
-            m_call = [function](std::span<void* const> arguments)
-            {
-                [&]<size_t... I>(std::index_sequence<I...>)
-                {
-                    function(detail::SystemArgument<std::remove_cvref_t<Ps>>::From(arguments[I])...);
-                }(std::index_sequence_for<Ps...>{});
-            };
+            (Need<Ps>(), ...);
         }
 
         System(const System&) = delete;
@@ -98,16 +61,45 @@ namespace crimson
 
         [[nodiscard]] const std::string& Name() const { return m_name; }
         [[nodiscard]] Stage When() const { return m_when; }
+    private:
+        friend class Game;
 
-        // One for each parameter, in order
-        [[nodiscard]] std::span<const SystemInput> Inputs() const { return m_inputs; }
+        // Functions, as systems are made before main, when types aren't described yet
+        using ServiceType = const TypeInfo& (*)();
+        using MakeTracker = std::unique_ptr<ChangeTracker> (*)(SceneEntities& entities, ScopeTree& scopes, const System& system);
 
-        // With the address of what each input stands for
-        void Call(std::span<void* const> arguments) const { m_call(arguments); }
+        // What each kind of parameter needs before the system can run
+        template <PartParameter P>
+        void Need() {}
+
+        template <ChangesParameter P>
+        void Need()
+        {
+            using T = typename std::remove_cvref_t<P>::Component;
+            m_makeTrackers.emplace(entt::type_hash<T>::value(), &ComponentTracker<T>::Make);
+        }
+
+        template <ServiceParameter P>
+        void Need() { m_services.push_back(&TypeOf<std::remove_cvref_t<P>>); }
+
+        // What each kind of parameter gets in a run
+        template <PartParameter P>
+        static P Argument(SystemRun& run) { return run.Part; }
+
+        template <ChangesParameter P>
+        static auto Argument(SystemRun& run)
+        {
+            using T = typename std::remove_cvref_t<P>::Component;
+            return Changes<T>(run.Entities, run.Readers[entt::type_hash<T>::value()].New);
+        }
+
+        template <ServiceParameter P>
+        static P Argument(SystemRun& run) { return *run.In.FindService<std::remove_cvref_t<P>>(); }
     private:
         std::string m_name;
         Stage m_when;
-        std::vector<SystemInput> m_inputs;
-        std::function<void(std::span<void* const> arguments)> m_call;
+        std::vector<ServiceType> m_services; // which all have to be there when it is called
+        std::unordered_map<entt::id_type, MakeTracker> m_makeTrackers; // by the component, as it can ask for the same Changes twice
+        std::function<void(SystemRun& run)> m_call;
     };
 }

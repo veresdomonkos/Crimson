@@ -6,7 +6,7 @@
 
 #include "crimson/core/log.hpp"
 #include "crimson/runtime/game.hpp"
-#include "system_run.hpp"
+#include "crimson/runtime/system_run.hpp"
 
 namespace crimson
 {
@@ -32,7 +32,6 @@ namespace crimson
             return;
 
         m_services.push_back({ &type, std::move(service) });
-        m_game.m_arranged = false;
     }
 
     bool Scope::Refuses(const TypeInfo& type) const
@@ -64,5 +63,18 @@ namespace crimson
     {
         const auto run = std::ranges::find(m_systems, &system, [](const std::unique_ptr<SystemRun>& on) { return &on->What; });
         return run != m_systems.end() ? run->get() : nullptr;
+    }
+
+    SystemRun* Scope::HighestRun(const System& system) const
+    {
+        SystemRun* highest = nullptr;
+
+        for (const Scope* at = this; at; at = at->m_above)
+        {
+            if (SystemRun* run = at->FindRun(system))
+                highest = run;
+        }
+
+        return highest;
     }
 }

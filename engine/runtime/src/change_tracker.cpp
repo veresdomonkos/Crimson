@@ -1,24 +1,15 @@
-#include "crimson/runtime/changes.hpp"
+#include "crimson/runtime/change_tracker.hpp"
 
-#include <cassert>
 #include <utility>
+
+#include "crimson/runtime/system_run.hpp"
+#include "scope_tree.hpp"
 
 namespace crimson
 {
-    ChangeTracker::ChangeTracker(SceneEntities& entities, const TrackedType& type, FindReader findReader)
-        : m_entities(entities), m_type(type), m_findReader(std::move(findReader))
-    {
-        m_type.Follow(m_entities, *this);
-    }
-
-    ChangeTracker::~ChangeTracker()
-    {
-        m_type.Unfollow(m_entities, *this);
-    }
-
     void ChangeTracker::OnAdded(entt::entity entity)
     {
-        GiveTo(m_findReader(entity), entity, m_records.emplace(entity));
+        GiveTo(ReaderOf(entity), entity, m_records.emplace(entity));
     }
 
     void ChangeTracker::OnChanged(entt::entity entity)
@@ -28,7 +19,7 @@ namespace crimson
             return;
 
         record.Unread = News::Changed;
-        record.Reader->m_noted.push_back(entity);
+        record.Reader->Noted.push_back(entity);
     }
 
     void ChangeTracker::OnRemoved(entt::entity entity)
@@ -40,49 +31,56 @@ namespace crimson
     void ChangeTracker::FindReaders(entt::entity entity)
     {
         if (m_records.contains(entity))
-            GiveTo(m_findReader(entity), entity, m_records.get(entity));
+            GiveTo(ReaderOf(entity), entity, m_records.get(entity));
 
         for (const entt::entity child : m_entities.Get<RelationshipComponent>(entity).Children)
             FindReaders(child);
     }
 
-    void ChangeTracker::GiveTo(ComponentChanges* reader, entt::entity entity, Record& record)
+    ChangeReader* ChangeTracker::ReaderOf(entt::entity entity)
+    {
+        SystemRun* run = m_scopes.RunOf(m_system, entity);
+        return run ? &run->Readers[m_component] : nullptr;
+    }
+
+    void ChangeTracker::GiveTo(ChangeReader* reader, entt::entity entity, Record& record)
     {
         if (record.Reader == reader)
             return;
 
         // One that its reader hasn't seen yet was never there for it
         if (record.Reader && record.Unread != News::Added)
-            record.Reader->m_left.push_back(entity);
+            record.Reader->Left.push_back(entity);
 
         record = { reader, reader ? News::Added : News::None };
         if (reader)
-            reader->m_noted.push_back(entity);
+            reader->Noted.push_back(entity);
     }
 
-    void ChangeTracker::Take(ComponentChanges& changes)
+    void ChangeTracker::Update(SystemRun& run)
     {
-        m_type.BringUpToDate(m_entities);
+        BringUpToDate();
 
-        changes.m_added.clear();
-        changes.m_changed.clear();
-        changes.m_removed.clear();
-        std::swap(changes.m_removed, changes.m_left);
+        ChangeReader& reader = run.Readers[m_component];
+        reader.New.Added.clear();
+        reader.New.Changed.clear();
+        reader.New.Removed.clear();
+        std::swap(reader.New.Removed, reader.Left);
 
-        for (const entt::entity entity : changes.m_noted)
+        for (const entt::entity entity : reader.Noted)
         {
             // It can be gone or someone else's by now, or be the second note of one that came back
             if (!m_records.contains(entity))
                 continue;
 
             Record& record = m_records.get(entity);
-            if (record.Reader != &changes || record.Unread == News::None)
+            if (record.Reader != &reader || record.Unread == News::None)
                 continue;
 
-            (record.Unread == News::Added ? changes.m_added : changes.m_changed).push_back(entity);
+            (record.Unread == News::Added ? reader.New.Added : reader.New.Changed).push_back(entity);
             record.Unread = News::None;
         }
 
-        changes.m_noted.clear();
+        reader.Noted.clear();
     }
 }

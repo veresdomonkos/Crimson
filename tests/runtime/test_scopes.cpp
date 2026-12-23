@@ -112,6 +112,27 @@ namespace
 
     const System kFollowTransforms{ "FollowTransforms", Stage::Update, FollowTransforms };
 
+    // Both of its Changes are of one component, so both have the same entities
+    void CountTwice(const Changes<VisitsComponent>& first, const Changes<VisitsComponent>& second, Traffic& traffic)
+    {
+        CountTraffic(first, traffic);
+        CountTraffic(second, traffic);
+    }
+
+    const System kCountTwice{ "CountTwice", Stage::Update, CountTwice };
+
+    struct Mover
+    {
+        Entity What;
+        Entity To;
+    };
+
+    void Describe(TypeBuilder<Mover>& mover) { mover.Named("Mover"); }
+
+    void Move(ScenePart& scene, const Mover& mover) { scene.SetParent(mover.What, mover.To); }
+
+    const System kMove{ "Move", Stage::Update, Move };
+
     // Two scenes next to each other
     struct Fixture
     {
@@ -215,6 +236,22 @@ TEST_CASE_METHOD(Fixture, "A scope that is moved away from a service its system 
     CHECK(errors.Count() == 1);
 }
 
+TEST_CASE_METHOD(Fixture, "A system whose scope is moved away from a service in the same stage doesn't run in it", "[runtime]")
+{
+    const LogCounter errors(LogLevel::Error, "CountTraffic can't run");
+    const Traffic& traffic = Running.AddScope(Left).AddService<Traffic>();
+
+    const Entity room = World.CreateEntity("Room", Left);
+    room.Emplace<VisitsComponent>();
+    Running.AddScope(room).AddSystem(kCountTraffic);
+
+    Running.Engine().AddService<Mover>(room, Right);
+    Running.Engine().AddSystem(kMove);
+    Running.RunFrame(0.0);
+    CHECK(traffic.Came == 0);
+    CHECK(errors.Count() == 1);
+}
+
 TEST_CASE_METHOD(Fixture, "A scope inside another with the same system is covered while it is there", "[runtime]")
 {
     const Entity room = World.CreateEntity("Room", Left);
@@ -237,6 +274,14 @@ TEST_CASE_METHOD(Fixture, "A scope inside another with the same system is covere
     CHECK(ofLeft.Went == 1);
     CHECK(ofRoom.Went == 1);
     CHECK(ofRoom.Came == 2);
+}
+
+TEST_CASE_METHOD(Fixture, "A system that asks for the same changes twice gets them twice", "[runtime]")
+{
+    const Traffic& traffic = Running.Engine().AddService<Traffic>();
+    Running.Engine().AddSystem(kCountTwice);
+    Running.RunFrame(0.0);
+    CHECK(traffic.Came == 8);
 }
 
 TEST_CASE_METHOD(Fixture, "A system that is turned on in another scope later only hears of what is in that", "[runtime]")

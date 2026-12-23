@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -31,10 +32,10 @@ namespace crimson
 
         [[nodiscard]] Scope& ScopeOf(entt::entity entity);
 
-        // Each before those under it, which are in no order to rely on. Numbers them too.
-        const std::vector<Scope*>& InOrder();
+        // The one of the system that works on the entity, or null
+        [[nodiscard]] SystemRun* RunOf(const System& system, entt::entity entity) { return ScopeOf(entity).HighestRun(system); }
 
-        // Whether the entity is in the scope or in one under it. Nothing is in one that is gone.
+        // Whether the entity is in the scope or in one under it
         [[nodiscard]] bool IsWithin(entt::entity entity, const Scope& scope);
 
         // The entities in the scope and those under it to look for the component in: all of them, or only the ones that have it,
@@ -53,6 +54,10 @@ namespace crimson
             uint32_t Index; // in the scope's list
         };
 
+        // Of the scope and those under it
+        [[nodiscard]] static size_t CountEntities(const Scope& scope);
+        static void AddEntities(const Scope& scope, std::vector<entt::entity>& list);
+
         void PutIn(entt::entity entity, Scope& scope);
         void TakeOut(entt::entity entity);
 
@@ -61,14 +66,11 @@ namespace crimson
 
         void Link(std::unique_ptr<Scope> scope, Scope& above);
         std::unique_ptr<Scope> Unlink(Scope& scope);
-
-        void AddToOrder(Scope& scope);
     private:
         Game& m_game;
         SceneEntities& m_entities;
 
         Scope m_engine;
         entt::storage<Place> m_places; // on its own and not in the scene's registry, which an edited scene has too
-        std::vector<Scope*> m_order;   // empty after a scope was linked or unlinked
     };
 }

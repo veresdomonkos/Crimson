@@ -1,17 +1,16 @@
 #pragma once
-#include <cstddef>
 #include <memory>
 #include <utility>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
 
-#include "crimson/runtime/system.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson
 {
     class Game;
+    class System;
     struct SystemRun;
 
     // What there is and what runs at one place of a running scene: services, which are objects found by their type, and
@@ -82,8 +81,8 @@ namespace crimson
         // The one of the system that is on in this scope itself, or null
         [[nodiscard]] SystemRun* FindRun(const System& system) const;
 
-        // Whether the other one is this or under it, while the tree's order is current
-        [[nodiscard]] bool Covers(const Scope& other) const { return m_first <= other.m_first && other.m_first < m_end; }
+        // The one that is on here or above, the highest if there are more, as it covers the others. Null if none is.
+        [[nodiscard]] SystemRun* HighestRun(const System& system) const;
     private:
         Game& m_game;
         Scope* m_above; // null for the engine's
@@ -95,9 +94,5 @@ namespace crimson
         // The rest is the ScopeTree's
         std::vector<std::unique_ptr<Scope>> m_below;
         std::vector<entt::entity> m_entities; // the ones it is the nearest scope of, but for the engine's
-
-        // The scopes at and under it are these in the tree's order
-        size_t m_first = 0;
-        size_t m_end = 0;
     };
 }

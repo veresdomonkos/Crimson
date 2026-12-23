@@ -41,64 +41,45 @@ namespace crimson
         return m_places.contains(entity) ? *m_places.get(entity).Nearest : m_engine;
     }
 
-    const std::vector<Scope*>& ScopeTree::InOrder()
-    {
-        if (m_order.empty())
-            AddToOrder(m_engine);
-
-        return m_order;
-    }
-
-    void ScopeTree::AddToOrder(Scope& scope)
-    {
-        scope.m_first = m_order.size();
-        m_order.push_back(&scope);
-
-        for (const std::unique_ptr<Scope>& below : scope.m_below)
-            AddToOrder(*below);
-
-        scope.m_end = m_order.size();
-    }
-
     bool ScopeTree::IsWithin(entt::entity entity, const Scope& scope)
     {
-        InOrder(); // for their numbers
-        return m_entities.Valid(scope.m_top) && scope.Covers(ScopeOf(entity));
+        const Scope* at = &ScopeOf(entity);
+        while (at && at != &scope)
+            at = at->m_above;
+
+        return at != nullptr;
     }
 
     std::vector<entt::entity> ScopeTree::List(const Scope& scope, const entt::sparse_set& component)
     {
-        if (!m_entities.Valid(scope.m_top))
-            return {};
-
         const std::span having(component.data(), component.size());
         if (&scope == &m_engine)
             return { having.begin(), having.end() };
 
-        const std::span scopes = std::span(InOrder()).subspan(scope.m_first, scope.m_end - scope.m_first);
-
-        size_t inScopes = 0;
-        for (const Scope* in : scopes)
-        {
-            inScopes += in->m_entities.size();
-            if (inScopes >= having.size())
-                break;
-        }
-
         std::vector<entt::entity> list;
 
-        if (inScopes < having.size())
-        {
-            list.reserve(inScopes);
-            for (const Scope* in : scopes)
-                list.insert(list.end(), in->m_entities.begin(), in->m_entities.end());
-        }
+        if (CountEntities(scope) < having.size())
+            AddEntities(scope, list);
         else
-        {
-            std::ranges::copy_if(having, std::back_inserter(list), [&](entt::entity entity) { return scope.Covers(ScopeOf(entity)); });
-        }
+            std::ranges::copy_if(having, std::back_inserter(list), [&](entt::entity entity) { return IsWithin(entity, scope); });
 
         return list;
+    }
+
+    size_t ScopeTree::CountEntities(const Scope& scope)
+    {
+        size_t count = scope.m_entities.size();
+        for (const std::unique_ptr<Scope>& below : scope.m_below)
+            count += CountEntities(*below);
+
+        return count;
+    }
+
+    void ScopeTree::AddEntities(const Scope& scope, std::vector<entt::entity>& list)
+    {
+        list.insert(list.end(), scope.m_entities.begin(), scope.m_entities.end());
+        for (const std::unique_ptr<Scope>& below : scope.m_below)
+            AddEntities(*below, list);
     }
 
     void ScopeTree::OnAdded(entt::entity entity)
@@ -173,7 +154,6 @@ namespace crimson
     {
         scope->m_above = &above;
         above.m_below.push_back(std::move(scope));
-        m_order.clear();
     }
 
     std::unique_ptr<Scope> ScopeTree::Unlink(Scope& scope)
@@ -183,7 +163,6 @@ namespace crimson
 
         std::unique_ptr<Scope> unlinked = std::move(*place);
         siblings.erase(place);
-        m_order.clear();
         return unlinked;
     }
 }

@@ -1,11 +1,9 @@
 #pragma once
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
-#include "crimson/runtime/changes.hpp"
 #include "crimson/runtime/scope.hpp"
 #include "crimson/runtime/system.hpp"
 #include "crimson/runtime/time.hpp"
@@ -46,7 +44,7 @@ namespace crimson
         [[nodiscard]] Scope& Engine();
 
         // A scope for the entity and what is under it, until the entity is destroyed. An entity that has one keeps it, with an
-        // error. What a system adds to it while it runs starts with the next stage.
+        // error.
         Scope& AddScope(ConstEntity top);
 
         // The nearest one at or above the entity
@@ -59,22 +57,15 @@ namespace crimson
         friend class Scope;
         friend class ScopeTree;
 
-        using SystemTrackers = std::vector<std::unique_ptr<ChangeTracker>>; // one for each Changes the system asks for
-
         bool AddSystem(Scope& scope, const System& system);
-        void AddTrackers(const System& system, SystemTrackers& trackers);
 
-        // The one that is on in the scope or above it, the highest if there are more, as it covers the others. Null if none is.
-        [[nodiscard]] static SystemRun* RunOf(const Scope& scope, const System& system);
-
-        // Works out what runs in each stage and with what, if anything in the scopes changed, and lets go of the trackers of
-        // systems that are on nowhere any more
-        void Arrange();
-
-        // Looks up what the system is called with. False if a service is missing, which is logged once.
-        bool FillIn(SystemRun& run);
+        // False if one is missing, which is logged once
+        static bool HasServices(SystemRun& run);
 
         void Run(Stage stage, const Time& time);
+
+        // The systems of the stage in the scope and those under it, without the covered ones
+        static void AddRunsOf(const Scope& scope, Stage stage, std::vector<SystemRun*>& runs);
 
         // From the ScopeTree: the entity is in another scope now, or its own is under another one, with all that is under it
         void OnMoved(entt::entity entity);
@@ -91,10 +82,9 @@ namespace crimson
         uint64_t m_steps = 0;
 
         std::unique_ptr<ScopeTree> m_scopes;
-        std::unordered_map<const System*, SystemTrackers> m_trackers; // of the systems that are on somewhere
 
-        std::array<std::vector<SystemRun*>, kStageCount> m_runs;
-        bool m_arranged = false;
+        // Of each system that is on somewhere, which its runs share
+        std::unordered_map<const System*, std::shared_ptr<SystemTrackers>> m_trackers;
 
         bool m_running = false;
         std::vector<std::unique_ptr<Scope>> m_gone; // in the stage that runs, whose systems may still use their services

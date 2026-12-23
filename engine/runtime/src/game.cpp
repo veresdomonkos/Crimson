@@ -4,11 +4,9 @@
 #include <cassert>
 #include <cmath>
 #include <utility>
-#include <variant>
 
 #include "crimson/core/log.hpp"
 #include "scope_tree.hpp"
-#include "system_run.hpp"
 
 namespace crimson
 {
@@ -36,7 +34,6 @@ namespace crimson
             return scope;
         }
 
-        m_arranged = false;
         return m_scopes->Add(top.GetRaw());
     }
 
@@ -51,122 +48,48 @@ namespace crimson
         if (scope.FindRun(system))
             return true;
 
-        SystemTrackers& trackers = m_trackers[&system];
-        auto run = std::make_unique<SystemRun>(system, scope, ScenePart(m_entities, *m_scopes, scope), trackers);
-
-        for (const SystemInput& input : system.Inputs())
-        {
-            if (const auto* tracked = std::get_if<TrackedType>(&input))
-                run->Changes.push_back(tracked->MakeChanges(m_entities));
-        }
-
-        if (!FillIn(*run))
+        auto made = std::make_unique<SystemRun>(system, scope, m_entities, ScenePart(m_entities, *m_scopes, scope));
+        SystemRun& run = *made;
+        if (!HasServices(run))
             return false;
 
-        scope.m_systems.push_back(std::move(run));
-        m_arranged = false;
-
         // From here on, the changes of what is in the scope are this run's, unless one above covers it
-        if (trackers.empty())
+        scope.m_systems.push_back(std::move(made));
+
+        std::shared_ptr<SystemTrackers>& trackers = m_trackers[&system];
+        if (trackers)
         {
-            AddTrackers(system, trackers);
-            return true;
+            for (const std::unique_ptr<ChangeTracker>& tracker : *trackers)
+                tracker->FindReaders(scope.m_top);
+        }
+        else
+        {
+            trackers = std::make_shared<SystemTrackers>();
+            for (const auto& [component, make] : system.m_makeTrackers)
+                trackers->push_back(make(m_entities, *m_scopes, system));
         }
 
-        for (const std::unique_ptr<ChangeTracker>& tracker : trackers)
-            tracker->FindReaders(scope.m_top);
-
+        run.Trackers = trackers;
         return true;
     }
 
-    void Game::AddTrackers(const System& system, SystemTrackers& trackers)
+    bool Game::HasServices(SystemRun& run)
     {
-        for (const SystemInput& input : system.Inputs())
+        for (const System::ServiceType service : run.What.m_services)
         {
-            const auto* tracked = std::get_if<TrackedType>(&input);
-            if (!tracked)
+            const TypeInfo& type = service();
+            if (run.In.FindService(type))
                 continue;
 
-            trackers.push_back(std::make_unique<ChangeTracker>(m_entities, *tracked, [this, &system, index = trackers.size()](entt::entity entity) -> ComponentChanges*
-            {
-                const SystemRun* run = RunOf(m_scopes->ScopeOf(entity), system);
-                return run ? run->Changes[index].get() : nullptr;
-            }));
-        }
-    }
+            if (!run.Waits)
+                LOG_ERROR("[Game] {} can't run: it needs {}, which neither its scope nor one above has", run.What.Name(), type.Name);
 
-    SystemRun* Game::RunOf(const Scope& scope, const System& system)
-    {
-        SystemRun* highest = nullptr;
-
-        for (const Scope* at = &scope; at; at = at->m_above)
-        {
-            if (SystemRun* run = at->FindRun(system))
-                highest = run;
+            run.Waits = true;
+            return false;
         }
 
-        return highest;
-    }
-
-    void Game::Arrange()
-    {
-        if (m_arranged)
-            return;
-
-        for (std::vector<SystemRun*>& runs : m_runs)
-            runs.clear();
-
-        for (const Scope* scope : m_scopes->InOrder())
-        {
-            for (const std::unique_ptr<SystemRun>& run : scope->m_systems)
-            {
-                if (RunOf(*scope, run->What) == run.get() && FillIn(*run))
-                    m_runs[static_cast<size_t>(run->What.When())].push_back(run.get());
-            }
-        }
-
-        // Here and not when a scope goes, as the next level often has the same systems on, and new trackers would go through the
-        // whole scene
-        std::erase_if(m_trackers, [this](const auto& entry)
-        {
-            return std::ranges::none_of(m_scopes->InOrder(), [&](const Scope* scope) { return scope->FindRun(*entry.first); });
-        });
-
-        m_arranged = true;
-    }
-
-    bool Game::FillIn(SystemRun& run)
-    {
-        run.Arguments.clear();
-
-        auto changes = run.Changes.begin();
-        bool hasServices = true;
-
-        for (const SystemInput& input : run.What.Inputs())
-        {
-            if (const auto* service = std::get_if<ServiceInput>(&input))
-            {
-                const TypeInfo& type = service->Type();
-                void* found = run.In.FindService(type);
-
-                if (!found && run.HasServices)
-                    LOG_ERROR("[Game] {} can't run: it needs {}, which neither its scope nor one above has", run.What.Name(), type.Name);
-
-                hasServices = hasServices && found;
-                run.Arguments.push_back(found);
-            }
-            else if (std::holds_alternative<TrackedType>(input))
-            {
-                run.Arguments.push_back((changes++)->get());
-            }
-            else
-            {
-                run.Arguments.push_back(&run.Part);
-            }
-        }
-
-        run.HasServices = hasServices;
-        return hasServices;
+        run.Waits = false;
+        return true;
     }
 
     void Game::RunFrame(double seconds)
@@ -201,20 +124,27 @@ namespace crimson
     {
         assert(!m_running && "A system can't run a frame");
 
-        Arrange();
+        // The trackers no run has any more. Not when a scope goes, as the next level often has the same systems on, and new
+        // trackers would go through the whole scene.
+        std::erase_if(m_trackers, [](const auto& shared) { return shared.second.use_count() == 1; });
+
+        // All of them first, as what a system turns on starts with the next stage
+        std::vector<SystemRun*> runs;
+        AddRunsOf(Engine(), stage, runs);
+
         m_time = time;
         m_running = true;
 
-        for (const SystemRun* run : m_runs[static_cast<size_t>(stage)])
+        for (SystemRun* run : runs)
         {
-            // One before it can have destroyed its scope
-            if (!m_entities.Valid(run->In.m_top))
+            // One before it can have destroyed its scope, or moved it away from a service
+            if (!m_entities.Valid(run->In.m_top) || !HasServices(*run))
                 continue;
 
-            for (size_t i = 0; i < run->Changes.size(); ++i)
-                run->Trackers[i]->Take(*run->Changes[i]);
+            for (const std::unique_ptr<ChangeTracker>& tracker : *run->Trackers)
+                tracker->Update(*run);
 
-            run->What.Call(run->Arguments);
+            run->What.m_call(*run);
         }
 
         m_running = false;
@@ -225,21 +155,29 @@ namespace crimson
         m_gone.clear();
     }
 
+    void Game::AddRunsOf(const Scope& scope, Stage stage, std::vector<SystemRun*>& runs)
+    {
+        for (const std::unique_ptr<SystemRun>& run : scope.m_systems)
+        {
+            if (run->What.When() == stage && scope.HighestRun(run->What) == run.get())
+                runs.push_back(run.get());
+        }
+
+        for (const std::unique_ptr<Scope>& below : scope.m_below)
+            AddRunsOf(*below, stage, runs);
+    }
+
     void Game::OnMoved(entt::entity entity)
     {
         for (const auto& [system, trackers] : m_trackers)
         {
-            for (const std::unique_ptr<ChangeTracker>& tracker : trackers)
+            for (const std::unique_ptr<ChangeTracker>& tracker : *trackers)
                 tracker->FindReaders(entity);
         }
-
-        m_arranged = false; // a scope can be under another one now, where other services are found
     }
 
     void Game::OnGone(std::unique_ptr<Scope> scope)
     {
-        m_arranged = false;
-
         if (m_running)
             m_gone.push_back(std::move(scope));
     }
