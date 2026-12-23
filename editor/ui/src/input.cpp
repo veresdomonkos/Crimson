@@ -50,15 +50,11 @@ namespace crimson::editor::ui
         bool Hovered(bool whenDisabled) { return ImGui::IsItemHovered(whenDisabled ? ImGuiHoveredFlags_AllowWhenDisabled : ImGuiHoveredFlags_None); }
         bool Clicked(MouseButton button) { return ImGui::IsItemClicked(ToImGuiMouseButton(button)); }
 
-        bool PressedAndReleased(bool whenDisabled)
+        bool ClickedWhileDisabled()
         {
-            // A disabled item is never the active one, so where the button was pressed says whether it was on it
-            const ImVec2 pressed = ImGui::GetIO().MouseClickedPos[ImGuiMouseButton_Left];
-            const ImVec2 min = ImGui::GetItemRectMin();
-            const ImVec2 max = ImGui::GetItemRectMax();
-            const bool pressedOnIt = pressed.x >= min.x && pressed.y >= min.y && pressed.x < max.x && pressed.y < max.y;
-
-            return Hovered(whenDisabled) && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && pressedOnIt;
+            // On the press, as a disabled item is never the active one, which is how a button knows that a release is its own
+            const bool disabled = (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0;
+            return disabled && Hovered(true) && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
         }
 
         bool DoubleClicked() { return ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left); }

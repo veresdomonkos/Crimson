@@ -19,14 +19,14 @@ namespace crimson::editor
         // One frame holds the icon, the name and the picker button, which is drawn over its right end. The frame is the
         // drop target, so its highlight covers all of it.
         const float height = ui::FrameHeight();
-        ui::HitArea(id, glm::vec2(std::max(ui::ItemWidth(), height * 2.0f), height), true);
+        const bool clicked = ui::HitArea(id, glm::vec2(std::max(ui::ItemWidth(), height * 2.0f), height), true);
 
         m_bounds = ui::item::Bounds();
         m_nameRight = m_bounds.Max.x - height;
 
         const bool overName = ui::input::MousePosition().x < m_nameRight;
         m_hovered = ui::item::Hovered() && overName;
-        m_clicked = ui::item::PressedAndReleased(true) && overName;
+        m_clicked = (clicked || ui::item::ClickedWhileDisabled()) && overName;
 
         ui::props::ResetTarget();
     }
