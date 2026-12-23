@@ -122,8 +122,9 @@ namespace crimson::editor
         if (stored && HasRoundXZ(*stored))
             return *stored;
 
-        // More rounding is only allowed for when it makes both X and Z round. Within about 1.5 degrees of 90 around Y, that also
-        // happens to angles with more decimals: (12.31, 89, 56.71) shows as (12.3, 89, 56.7), which turns by almost the same.
+        // More rounding is only allowed for when it makes both X and Z round. Near 90 degrees around Y, that also
+        // happens to angles with more decimals, as both turn by almost the same: a third decimal can be lost from about 75 degrees
+        // on, and a second from about 88.5, where (12.31, 89, 56.71) shows as (12.3, 89, 56.7).
         const auto fromMatrix = CleanWithin(rotation, angles, kMatrixRounding);
         if (fromMatrix && HasRoundXZ(*fromMatrix))
             return *fromMatrix;
