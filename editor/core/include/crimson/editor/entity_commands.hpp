@@ -38,10 +38,11 @@ namespace crimson::editor
         // they were in the world.
         void Paste(ProjectSession& session, std::string_view text, ConstEntity target, bool asChild);
 
-        // Puts the entity where it was dropped on the target's row, which is last under the target for into, and beside it
-        // for before and after, in the target's parent. One that is under it already keeps its place. After an open row with children is first among them. The entity stays
-        // where it is in the world. Returns false, and changes nothing, for what can't be done: an entity that can't be moved,
-        // onto itself or what is under it, into an instance, or beside the root.
+        // Puts the entity where it was dropped on the target's row, which is under the target for into, last unless it is
+        // there already, and beside it for before and after, in the target's parent. After an open row with children is
+        // first among them, unless nothing can be added to it. The entity stays where it is in the world. Returns false,
+        // and changes nothing, for what can't be done: an entity that can't be moved, onto itself or what is under it,
+        // into an instance, or beside the root.
         bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen);
 
         // Puts an entity that was just made at a position in the world. It keeps its rotation and scale, under its parent's.

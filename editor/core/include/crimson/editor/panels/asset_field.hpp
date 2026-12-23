@@ -21,9 +21,9 @@ namespace crimson::editor
 
     // An object field: the asset's icon or thumbnail, its name, then in muted text the source of a sub-asset, and a button
     // that opens the picker. Assets of the type can be dropped on it, and clicking the name shows the asset in the Assets
-    // panel, also while the field is disabled. Returns true when another was picked or dropped, even the one that an empty field shows. The picker's choice
-    // arrives on the frame after it was made, when the field takes it. whenEmpty is what an empty field uses, which it shows
-    // as it would a chosen one.
+    // panel, also while the field is disabled. Returns true when another was picked or dropped, even the one that an
+    // empty field shows. The picker's choice arrives on the frame after it was made, when the field takes it. whenEmpty
+    // is what an empty field uses, which it shows as it would a chosen one.
     bool AssetField(const char* id, EditorContext& context, const TypeInfo& type, AssetID& current, AssetID whenEmpty = {}, AssetFieldOptions options = {});
 
     // The same, for when the type is known when compiling
