@@ -256,6 +256,13 @@ namespace crimson::editor
             ui::drag_drop::Highlight(ui::item::Bounds(), ui::theme::Scaled(ui::theme::Radius));
     }
 
+    // Everything a folder takes
+    void AssetBrowserPanel::AcceptIntoFolder(const std::string& folder, ui::drag_drop::DropLook look)
+    {
+        AcceptMovedAsset(folder, look);
+        AcceptEntity(folder, look);
+    }
+
     void AssetBrowserPanel::DrawFolderRoots()
     {
         // The project's folders, without the engine's
@@ -268,8 +275,7 @@ namespace crimson::editor
             if (root.Clicked())
                 m_currentFolder.clear();
 
-            AcceptMovedAsset({}, ui::drag_drop::DropLook::Default);
-            AcceptEntity({}, ui::drag_drop::DropLook::Default);
+            AcceptIntoFolder({}, ui::drag_drop::DropLook::Default);
 
             if (root.IsOpen())
                 DrawFolderTree({});
@@ -318,8 +324,7 @@ namespace crimson::editor
 
             if (!IsEngineFolder(folder))
             {
-                AcceptMovedAsset(folder, ui::drag_drop::DropLook::Default);
-                AcceptEntity(folder, ui::drag_drop::DropLook::Default);
+                AcceptIntoFolder(folder, ui::drag_drop::DropLook::Default);
                 DrawFolderMenu(folder);
             }
 
@@ -387,8 +392,7 @@ namespace crimson::editor
 
         if (!IsEngineFolder(folder))
         {
-            AcceptMovedAsset(folder, ui::drag_drop::DropLook::None);
-            AcceptEntity(folder, ui::drag_drop::DropLook::None);
+            AcceptIntoFolder(folder, ui::drag_drop::DropLook::None);
             DrawFolderMenu(folder);
         }
     }

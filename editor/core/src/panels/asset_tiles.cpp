@@ -140,6 +140,13 @@ namespace crimson::editor
             return folder.empty() ? file : std::string(folder) + "/" + file;
         }
 
+        // The folder of the source a sub-asset is part of
+        static std::string SourceFolder(const AssetDatabase& assets, const AssetInfo& sub)
+        {
+            const AssetInfo* source = assets.GetInfo(sub.Source);
+            return source ? ParentOf(source->Path) : std::string();
+        }
+
         std::string FreePath(const AssetDatabase& assets, std::string_view folder, std::string_view name, std::string_view extension, const std::unordered_set<std::string>& taken)
         {
             const auto isTaken = [&](const std::string& path)
@@ -158,9 +165,8 @@ namespace crimson::editor
         std::string ExtractPath(const AssetDatabase& assets, const TypeRegistry& types, AssetID subAsset, std::string_view name)
         {
             const AssetInfo* info = assets.GetInfo(subAsset);
-            const AssetInfo* source = info ? assets.GetInfo(info->Source) : nullptr;
 
-            const std::string folder = source ? ParentOf(source->Path) : std::string();
+            const std::string folder = info ? SourceFolder(assets, *info) : std::string();
             return PathIn(folder, std::string(name) + (info ? NewFileExtension(types, info->Type) : std::string()));
         }
 
@@ -175,9 +181,7 @@ namespace crimson::editor
                 if (!info)
                     continue;
 
-                const AssetInfo* source = assets.GetInfo(info->Source);
-                const std::string folder = source ? ParentOf(source->Path) : std::string();
-                std::string path = FreePath(assets, folder, info->SubName, NewFileExtension(types, info->Type), taken);
+                std::string path = FreePath(assets, SourceFolder(assets, *info), info->SubName, NewFileExtension(types, info->Type), taken);
 
                 taken.insert(path);
                 extractions.push_back({ sub, std::move(path) });
