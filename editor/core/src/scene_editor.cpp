@@ -254,14 +254,8 @@ namespace crimson::editor
         class ContentChange final : public SceneChange
         {
         public:
-            // Constructed before the change, and told what came of it
-            ContentChange(Scene& scene, SceneID document, AssetManager& assets, Selection& selection, ConstEntity before)
-                : SceneChange(scene, document), m_assets(assets), m_selection(selection)
-            {
-                CopyAsRoot(before, m_before, assets.Types());
-            }
-
-            void SetAfter(ConstEntity after) { CopyAsRoot(after, m_after, m_assets.Types()); }
+            ContentChange(Scene& scene, SceneID document, AssetManager& assets, Selection& selection, SceneEntities before, SceneEntities after)
+                : SceneChange(scene, document), m_assets(assets), m_selection(selection), m_before(std::move(before)), m_after(std::move(after)) {}
 
             bool CanUndo() override { return CanPut(m_before); }
             bool CanRedo() override { return CanPut(m_after); }
@@ -405,14 +399,17 @@ namespace crimson::editor
 
     void SceneEditor::ChangeContent(Entity entity, const std::function<void()>& change, std::string step)
     {
-        auto record = std::make_unique<ContentChange>(m_scene, m_document, m_assets, m_selection, entity);
+        SceneEntities before;
+        CopyAsRoot(entity, before, m_assets.Types());
         const EntityID selected = SelectedId(m_selection);
 
         change();
 
-        record->SetAfter(entity);
         SelectAgain(m_scene, m_selection, selected);
-        m_history.Record(std::move(record), std::move(step));
+
+        SceneEntities after;
+        CopyAsRoot(entity, after, m_assets.Types());
+        m_history.Record(std::make_unique<ContentChange>(m_scene, m_document, m_assets, m_selection, std::move(before), std::move(after)), std::move(step));
     }
 
     bool SceneEditor::MakeInstance(ConstEntity entity, SceneID source)
