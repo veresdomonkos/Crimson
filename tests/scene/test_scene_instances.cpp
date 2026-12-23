@@ -164,14 +164,14 @@ TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed und
 
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");
-    const Entity instance = CreateSceneInstance(crate, scene, parent, assets, {});
+    const Entity instance = CreateSceneInstance(crate, parent, assets, {});
 
     REQUIRE(instance);
     CHECK(instance.Get<NameComponent>().Name == "crate");
     CHECK(instance.Get<RelationshipComponent>().Parent == parent.GetRaw());
     CHECK(instance.Get<RelationshipComponent>().Children.size() == 1);
 
-    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, scene.GetRoot(), assets, {}));
+    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene.GetRoot(), assets, {}));
 }
 
 TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[scene instances]")
@@ -218,9 +218,9 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
 
         Scene scene;
         const LogCounter errors(LogLevel::Error, "contain itself");
-        CHECK_FALSE(CreateSceneInstance(host, scene, scene.GetRoot(), assets, host));
-        CHECK_FALSE(CreateSceneInstance(usesHost, scene, scene.GetRoot(), assets, host));
-        CHECK(CreateSceneInstance(host, scene, scene.GetRoot(), assets, usesHost));
+        CHECK_FALSE(CreateSceneInstance(host, scene.GetRoot(), assets, host));
+        CHECK_FALSE(CreateSceneInstance(usesHost, scene.GetRoot(), assets, host));
+        CHECK(CreateSceneInstance(host, scene.GetRoot(), assets, usesHost));
         CHECK(UnderRoot(scene).size() == 1);
         CHECK(errors.Count() == 2);
     }
@@ -616,7 +616,7 @@ TEST_CASE_METHOD(Placed, "An instance has the components of its scene's root, an
 
     SECTION("A new one starts with the root's transform and active flag, and the name of the file")
     {
-        const Entity made = CreateSceneInstance(SceneAt("lamp.scene"), scene, here.GetEntities()->GetRoot(), Assets, {});
+        const Entity made = CreateSceneInstance(SceneAt("lamp.scene"), here.GetEntities()->GetRoot(), Assets, {});
         REQUIRE(made);
         CHECK(made.Get<NameComponent>().Name == "lamp");
         CHECK(made.Get<TransformComponent>().Position == glm::vec3(7.0f));
@@ -932,7 +932,7 @@ TEST_CASE_METHOD(Orders, "What a new instance starts with names the entity in it
     {
         INFO(path);
         const SceneID source = Assets.Load<SceneAsset>(path);
-        const Entity made = CreateSceneInstance(source, scene, scene.GetRoot(), Assets, SceneAt("level.scene"));
+        const Entity made = CreateSceneInstance(source, scene.GetRoot(), Assets, SceneAt("level.scene"));
         REQUIRE(made);
         CHECK(Named(made) == Child(scene, made, 0));
     }

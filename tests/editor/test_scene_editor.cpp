@@ -654,7 +654,7 @@ TEST_CASE_METHOD(Fixture, "Where an entity is among its siblings is undone", "[s
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene editor]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, World.GetRoot(), Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World.GetRoot(), Assets, {});
     REQUIRE(instance);
 
     Editor.Destroy(instance);
@@ -737,7 +737,7 @@ TEST_CASE_METHOD(Fixture, "What a placed scene names itself is the same once it 
 TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an undo shows of it comes from the expansion", "[scene editor]")
 {
     const SceneID crate = Assets.Database().Find<SceneAsset>("crate.scene");
-    const Entity instance = CreateSceneInstance(crate, World, World.GetRoot(), Assets, {});
+    const Entity instance = CreateSceneInstance(crate, World.GetRoot(), Assets, {});
     REQUIRE(instance);
 
     // Emptied and expanded again, as when what the instance shows was imported again

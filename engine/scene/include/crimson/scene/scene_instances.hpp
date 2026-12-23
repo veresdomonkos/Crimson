@@ -22,9 +22,10 @@ namespace crimson
     // scene being expanded, if it has a file, so that a scene containing itself stops instead of going on forever.
     void ExpandSceneInstances(Entity under, const AssetManager& assets, SceneID owner);
 
-    // A new instance of a scene, expanded. It is named after its file, and starts with the transform and active flag of its
-    // scene's root, whose references are to the entities in it. Invalid if the source uses the owner, as that would be a loop.
-    Entity CreateSceneInstance(SceneID source, Scene& scene, ConstEntity parent, const AssetManager& assets, SceneID owner);
+    // A new instance of a scene under the parent, expanded. It is named after its file, and starts with the transform and active
+    // flag of its scene's root, whose references are to the entities in it. Invalid if the source uses the owner, as that would
+    // be a loop.
+    Entity CreateSceneInstance(SceneID source, Entity parent, const AssetManager& assets, SceneID owner);
 
     // An ordinary entity becomes an instance of the scene, which has to be loaded. It keeps its id, place, name, transform
     // and active flag, and what else it had is replaced by what the scene has.

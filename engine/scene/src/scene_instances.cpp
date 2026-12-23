@@ -205,7 +205,7 @@ namespace crimson
         }
     }
 
-    Entity CreateSceneInstance(SceneID source, Scene& scene, ConstEntity parent, const AssetManager& assets, SceneID owner)
+    Entity CreateSceneInstance(SceneID source, Entity parent, const AssetManager& assets, SceneID owner)
     {
         const AssetInfo* info = assets.Database().GetInfo(source);
         if (!info || info->Type != &TypeOf<SceneAsset>())
@@ -218,7 +218,7 @@ namespace crimson
         }
 
         const std::string name = std::filesystem::path(info->Path).stem().string();
-        const Entity entity = scene.CreateEntity(name, parent);
+        const Entity entity = parent.GetEntities()->Create(name, EntityID::Generate(), parent);
         MakeSceneInstance(entity, source, assets, owner);
 
         if (const SceneAsset* asset = assets.Find(source))

@@ -1,0 +1,31 @@
+# What runs a scene: the scopes in it, and the systems that run in them. An edited scene has nothing of it.
+set(RUNTIME_HEADERS
+    include/crimson/runtime/change_tracker.hpp
+    include/crimson/runtime/changes.hpp
+    include/crimson/runtime/game.hpp
+    include/crimson/runtime/scene_part.hpp
+    include/crimson/runtime/scope.hpp
+    include/crimson/runtime/system.hpp
+    include/crimson/runtime/system_registry.hpp
+    include/crimson/runtime/system_run.hpp
+    include/crimson/runtime/time.hpp
+)
+
+set(RUNTIME_SOURCES
+    src/change_tracker.cpp
+    src/game.cpp
+    src/scene_part.cpp
+    src/scope.cpp
+    src/scope_tree.cpp
+    src/scope_tree.hpp
+    src/system_registry.cpp
+)
+
+add_library(crimson_runtime STATIC ${RUNTIME_HEADERS} ${RUNTIME_SOURCES})
+add_library(crimson::runtime ALIAS crimson_runtime)
+
+target_include_directories(crimson_runtime PUBLIC include PRIVATE src)
+
+target_link_libraries(crimson_runtime PUBLIC crimson::scene)
+
+crimson_precompile_headers(crimson_runtime ${CRIMSON_PRECOMPILED_ENGINE_DEPS})

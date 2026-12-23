@@ -54,6 +54,12 @@ add_executable(crimson_tests
     scene/test_scene_renderer.cpp
     scene/test_scene_upgrades.cpp
 
+    runtime/test_changes.cpp
+    runtime/test_fake_physics.cpp
+    runtime/test_game.cpp
+    runtime/test_scopes.cpp
+    runtime/test_streaming.cpp
+
     editor_ui/test_command_menu.cpp
     editor_ui/test_drag_drop.cpp
     editor_ui/test_editor_theme.cpp
@@ -104,7 +110,7 @@ target_compile_definitions(crimson_tests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_S
 
 target_link_libraries(crimson_tests
     PRIVATE
-        crimson::scene
+        crimson::runtime
         crimson::backends
         crimson::editor_core
         crimson::engine_resources

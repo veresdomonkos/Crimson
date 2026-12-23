@@ -15,20 +15,24 @@
 namespace crimson
 {
     SceneEntities::SceneEntities()
-        : m_root(Make(EntityID::Generate()))
+        : m_root(Make(EntityID::Generate(), entt::null))
     {
     }
 
-    entt::entity SceneEntities::Make(EntityID id)
+    entt::entity SceneEntities::Make(EntityID id, entt::entity parent)
     {
         const entt::entity handle = m_registry.create();
+
+        // Before the other components, for a follower of those to know where the entity is
+        if (parent != entt::null)
+            m_registry.get<RelationshipComponent>(parent).Children.push_back(handle);
+        m_registry.emplace<RelationshipComponent>(handle, parent);
 
         m_registry.emplace<IdComponent>(handle, id);
         if (id)
             m_byId.try_emplace(id, handle);
 
         m_registry.emplace<TransformComponent>(handle);
-        m_registry.emplace<RelationshipComponent>(handle);
         m_registry.emplace<WorldTransformComponent>(handle);
         return handle;
     }
@@ -37,9 +41,7 @@ namespace crimson
     {
         assert(parent && parent.GetEntities() == this && "Everything but the root is under another entity");
 
-        const entt::entity handle = Make(id);
-        Attach(handle, parent.GetRaw());
-        return { handle, this };
+        return { Make(id, parent.GetRaw()), this };
     }
 
     Entity SceneEntities::Create(std::string name, EntityID id, ConstEntity parent)
@@ -55,23 +57,27 @@ namespace crimson
         if (!entity || entity.GetRaw() == m_root)
             return;
 
-        // Each child removes itself from this list, so it needs a copy
-        const std::vector<entt::entity> children = Get<RelationshipComponent>(entity.GetRaw()).Children;
-        for (const entt::entity child : children)
-            Destroy({ child, this });
+        std::erase(SiblingsOf(entity.GetRaw()), entity.GetRaw());
+        DestroySubtree(entity.GetRaw());
+    }
 
-        if (const auto found = m_byId.find(Get<IdComponent>(entity.GetRaw()).Id); found != m_byId.end() && found->second == entity.GetRaw())
+    void SceneEntities::DestroySubtree(entt::entity handle)
+    {
+        // Taken out first, so no list names an entity that is gone
+        for (const entt::entity child : std::exchange(m_registry.get<RelationshipComponent>(handle).Children, {}))
+            DestroySubtree(child);
+
+        if (const auto found = m_byId.find(Get<IdComponent>(handle).Id); found != m_byId.end() && found->second == handle)
             m_byId.erase(found);
 
-        Detach(entity.GetRaw());
-        m_registry.destroy(entity.GetRaw());
+        m_registry.destroy(handle);
     }
 
     void SceneEntities::Clear(EntityID root)
     {
         m_registry.clear();
         m_byId.clear();
-        m_root = Make(root);
+        m_root = Make(root, entt::null);
     }
 
     bool SceneEntities::IsWithin(ConstEntity entity, ConstEntity other) const
@@ -104,8 +110,9 @@ namespace crimson
 
         const glm::mat4 world = entity.Get<WorldTransformComponent>().Matrix;
 
-        Detach(entity.GetRaw());
-        Attach(entity.GetRaw(), parent.GetRaw());
+        std::erase(SiblingsOf(entity.GetRaw()), entity.GetRaw());
+        m_registry.get<RelationshipComponent>(parent.GetRaw()).Children.push_back(entity.GetRaw());
+        m_registry.patch<RelationshipComponent>(entity.GetRaw(), [&](RelationshipComponent& relationship) { relationship.Parent = parent.GetRaw(); });
 
         m_registry.replace<TransformComponent>(entity.GetRaw(), ToLocal(entity, world));
         return true;
@@ -236,17 +243,5 @@ namespace crimson
     std::vector<entt::entity>& SceneEntities::SiblingsOf(entt::entity handle)
     {
         return const_cast<std::vector<entt::entity>&>(std::as_const(*this).SiblingsOf(handle));
-    }
-
-    void SceneEntities::Detach(entt::entity handle)
-    {
-        std::erase(SiblingsOf(handle), handle);
-        m_registry.patch<RelationshipComponent>(handle, [](RelationshipComponent& relationship) { relationship.Parent = entt::null; });
-    }
-
-    void SceneEntities::Attach(entt::entity handle, entt::entity parent)
-    {
-        m_registry.patch<RelationshipComponent>(handle, [&](RelationshipComponent& relationship) { relationship.Parent = parent; });
-        m_registry.get<RelationshipComponent>(parent).Children.push_back(handle);
     }
 }
