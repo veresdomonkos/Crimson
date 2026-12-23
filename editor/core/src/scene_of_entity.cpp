@@ -9,15 +9,8 @@ namespace crimson::editor
     // Whether the id is of an entity of the scene that is neither the entity nor under it. One that names nothing isn't.
     static bool IsOutside(const Scene& scene, ConstEntity entity, EntityID id)
     {
-        ConstEntity named = scene.FindEntity(id);
-        if (!named)
-            return false;
-
-        // What is in a nested instance is under it too
-        while (named && named != entity)
-            named = scene.GetEntity(named.Get<RelationshipComponent>().Parent);
-
-        return !named;
+        const ConstEntity named = scene.FindEntity(id);
+        return named && !scene.Entities().IsWithin(named, entity);
     }
 
     static void CollectOutside(const Scene& scene, ConstEntity entity, ConstEntity copy, const TypeRegistry& types, std::vector<OutsideReference>& found)

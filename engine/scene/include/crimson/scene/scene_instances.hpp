@@ -35,15 +35,15 @@ namespace crimson
     // that scene.
     void UnpackSceneInstance(Entity instance, const AssetManager& assets);
 
+    // Takes away what the entity has besides its inline values, with everything under it. An instance keeps its reference,
+    // for it to be back when it is expanded again, and its name, transform and active flag.
+    void RemoveContent(Entity entity, const TypeRegistry& types);
+
     // Puts in what another entity has besides its inline values, in place of what the entity had, with the instances expanded
     void ReplaceContent(Entity entity, ConstEntity with, const AssetManager& assets, SceneID owner);
 
     // Whether a scene has an instance of another one, at any depth, or is that one. Only scenes that are loaded are looked into.
     [[nodiscard]] bool SceneUses(SceneID scene, SceneID used, const AssetManager& assets);
-
-    // Takes away what came from its source. The entity keeps the reference, for the instance to be back when it is expanded
-    // again, and its name, transform and active flag.
-    void EmptySceneInstance(Entity instance, const TypeRegistry& types);
 
     // Empties the instances of the scenes that went away, and those of a scene whose root is one of these instances, at any
     // depth, as what they have comes from there too

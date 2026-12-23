@@ -741,7 +741,7 @@ TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an un
     REQUIRE(instance);
 
     // Emptied and expanded again, as when what the instance shows was imported again
-    EmptySceneInstance(instance, Assets.Types());
+    RemoveContent(instance, Assets.Types());
     ExpandSceneInstances(World.GetRoot(), Assets, {});
     CHECK_FALSE(History.Commit());
 

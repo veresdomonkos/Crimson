@@ -74,19 +74,24 @@ namespace crimson
         m_root = Make(root);
     }
 
-    bool SceneEntities::CanBeUnder(ConstEntity entity, ConstEntity parent) const
+    bool SceneEntities::IsWithin(ConstEntity entity, ConstEntity other) const
     {
         // A stale handle must not reach the registry, where it would act on whatever entity now holds its slot
-        if (!entity || !parent)
+        if (!entity || !other)
             return false;
 
-        for (entt::entity ancestor = parent.GetRaw(); ancestor != entt::null; ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
+        for (entt::entity ancestor = entity.GetRaw(); ancestor != entt::null; ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
         {
-            if (ancestor == entity.GetRaw())
-                return false;
+            if (ancestor == other.GetRaw())
+                return true;
         }
 
-        return true;
+        return false;
+    }
+
+    bool SceneEntities::CanBeUnder(ConstEntity entity, ConstEntity parent) const
+    {
+        return entity && parent && !IsWithin(parent, entity);
     }
 
     bool SceneEntities::SetParent(ConstEntity entity, ConstEntity parent)

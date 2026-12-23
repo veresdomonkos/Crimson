@@ -121,7 +121,7 @@ TEST_CASE_METHOD(Fixture, "An instance's entities are copies of its scene's, whi
 
     SECTION("Emptying it leaves the entity with its reference")
     {
-        EmptySceneInstance(root, assets.Types());
+        RemoveContent(root, assets.Types());
 
         CHECK(root.Get<RelationshipComponent>().Children.empty());
         CHECK(root.Has<SceneInstanceComponent>());
@@ -279,7 +279,7 @@ TEST_CASE_METHOD(Fixture, "A changed source shows when the instance is expanded 
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Only" }, { "name": "Other" })"));
     REQUIRE(assets.Reimport(assets.Database().Find<SceneAsset>("crate.scene")));
 
-    EmptySceneInstance(root, assets.Types());
+    RemoveContent(root, assets.Types());
     ExpandSceneInstances(scene.GetRoot(), assets, assets.Database().Find<SceneAsset>("level.scene"));
 
     REQUIRE(root.Get<RelationshipComponent>().Children.size() == 2);
@@ -537,19 +537,6 @@ TEST_CASE_METHOD(Crates, "A reference in an instance that names nothing in its s
     CHECK_FALSE(scene.FindEntity(Target(Lid(Crate(0)))));
 }
 
-TEST_CASE_METHOD(Crates, "What is in a nested instance keeps its id when the instance around it is unpacked", "[scene instances]")
-{
-    OpenLevel(TwoCrates(), std::string(kHandle));
-    const EntityID handle = IdOf(Handle(Crate(0)));
-    const EntityID knob = IdOf(Knob(Crate(0)));
-
-    // As unpacking leaves the crate: its handle is an instance of the level itself, with the id it had
-    Scene& scene = OpenLevel(Node(kFirst, "First", R"(, "children": [ )" + Node(handle.ToString(), "Handle", R"(, "instance": "knob.scene")") + " ]"), std::string(kHandle));
-
-    REQUIRE(scene.FindEntity(knob));
-    CHECK(scene.FindEntity(knob).Get<NameComponent>().Name == "Knob");
-}
-
 namespace
 {
     // Scenes whose root has something itself
@@ -617,7 +604,7 @@ TEST_CASE_METHOD(Placed, "An instance has the components of its scene's root, an
 
     SECTION("Without its scene it keeps what is its own")
     {
-        EmptySceneInstance(here, Assets.Types());
+        RemoveContent(here, Assets.Types());
 
         CHECK(EntityCount() == 2);
         CHECK_FALSE(here.Has<LightComponent>());
@@ -981,6 +968,11 @@ TEST_CASE_METHOD(Crates, "An unpacked instance is ordinary entities with the ids
 
     // And the other crate is as it was
     CHECK(Lid(Crate(1)).Has<InstancedComponent>());
+
+    // They keep their ids once the level says what they are
+    REQUIRE(SaveScene(Assets, Assets.Database().Find<SceneAsset>("level.scene"), scene));
+    Open(Assets, "level.scene");
+    CHECK(scene.FindEntity(ids[3]).Get<NameComponent>().Name == "Knob");
 }
 
 TEST_CASE_METHOD(Placed, "Unpacking an instance of a scene whose root is an instance leaves an instance of that one", "[scene instances]")
@@ -1003,7 +995,7 @@ TEST_CASE_METHOD(Placed, "Unpacking an instance of a scene whose root is an inst
     CHECK(IdOf(Child(scene, here, 0)) == bulb);
 }
 
-TEST_CASE_METHOD(Placed, "Making an entity an instance of a scene and unpacking it are opposites", "[scene instances]")
+TEST_CASE_METHOD(Placed, "What an entity has is replaced by the scene's when it is made an instance, and can be put back", "[scene instances]")
 {
     Temp.Write("lamp.scene", RootWith(kRoot, R"(, "light": { "intensity": 4.0 })" + Under(Node(kKnob, "Bulb"))));
     Temp.Write("level.scene", SceneWith(Node(kFirst, "Here", R"(, "position": [5, 0, 0], "lock": { "code": 1 })" + Under(Node(kSecond, "Lost")))));
@@ -1021,29 +1013,15 @@ TEST_CASE_METHOD(Placed, "Making an entity an instance of a scene and unpacking 
     CHECK_FALSE(here.Has<UnknownComponents>());
     CHECK_FALSE(scene.FindEntity(Id(kSecond)));
     REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
-    const EntityID bulb = IdOf(Child(scene, here, 0));
 
-    SECTION("Unpacking it")
-    {
-        UnpackSceneInstance(here, Assets);
+    SceneAsset before;
+    CopyAsRoot(Assets.Get(SceneAt("level.scene")).Entities.GetEntity(UnderRoot(Assets.Get(SceneAt("level.scene")).Entities)[0]), before.Entities, Assets.Types());
 
-        CHECK_FALSE(here.Has<SceneInstanceComponent>());
-        CHECK(here.Get<LightComponent>().Intensity == 4.0f);
-        CHECK_FALSE(Child(scene, here, 0).Has<InstancedComponent>());
-        CHECK(IdOf(Child(scene, here, 0)) == bulb);
-    }
+    ReplaceContent(here, before.Entities.GetRoot(), Assets, SceneAt("level.scene"));
 
-    SECTION("Putting back what it had")
-    {
-        SceneAsset before;
-        CopyAsRoot(Assets.Get(SceneAt("level.scene")).Entities.GetEntity(UnderRoot(Assets.Get(SceneAt("level.scene")).Entities)[0]), before.Entities, Assets.Types());
-
-        ReplaceContent(here, before.Entities.GetRoot(), Assets, SceneAt("level.scene"));
-
-        CHECK_FALSE(here.Has<SceneInstanceComponent>());
-        CHECK_FALSE(here.Has<LightComponent>());
-        CHECK(here.Has<UnknownComponents>());
-        REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
-        CHECK(IdOf(Child(scene, here, 0)) == Id(kSecond));
-    }
+    CHECK_FALSE(here.Has<SceneInstanceComponent>());
+    CHECK_FALSE(here.Has<LightComponent>());
+    CHECK(here.Has<UnknownComponents>());
+    REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
+    CHECK(IdOf(Child(scene, here, 0)) == Id(kSecond));
 }

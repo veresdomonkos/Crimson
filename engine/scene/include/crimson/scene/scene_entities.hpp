@@ -63,6 +63,9 @@ namespace crimson
         // root, or if either is gone.
         bool SetParent(ConstEntity entity, ConstEntity parent);
 
+        // Whether the entity is the other one or under it, at any depth. False if either is gone.
+        [[nodiscard]] bool IsWithin(ConstEntity entity, ConstEntity other) const;
+
         // Moves it among its siblings, to the end if the index is past it
         void SetSiblingIndex(ConstEntity entity, size_t index);
 
