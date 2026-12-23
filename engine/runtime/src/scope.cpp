@@ -28,14 +28,20 @@ namespace crimson
     {
         assert(service && "A service is an object");
 
-        if (std::ranges::contains(m_services, &type, &Service::Type))
-        {
-            LOG_ERROR("[Game] A scope has a {} already, so it doesn't get another", type.Name);
+        if (Refuses(type))
             return;
-        }
 
         m_services.push_back({ &type, std::move(service) });
         m_game.m_arranged = false;
+    }
+
+    bool Scope::Refuses(const TypeInfo& type) const
+    {
+        if (!std::ranges::contains(m_services, &type, &Service::Type))
+            return false;
+
+        LOG_ERROR("[Game] A scope has a {} already, so it doesn't get another", type.Name);
+        return true;
     }
 
     void* Scope::FindService(const TypeInfo& type) const

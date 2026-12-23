@@ -30,12 +30,14 @@ namespace crimson
         Scope(const Scope&) = delete;
         Scope& operator=(const Scope&) = delete;
 
-        // Makes a service, which goes away with the scope. If the scope has one of the type already, that one stays, with an
-        // error, and is given back.
+        // Makes a service, which goes away with the scope. If the scope has one of the type already, none is made, with an error,
+        // and that one is given back.
         template <Described T, typename... Args>
         T& AddService(Args&&... args)
         {
-            AddService(TypeOf<T>(), std::make_shared<T>(std::forward<Args>(args)...));
+            if (!Refuses(TypeOf<T>()))
+                AddService(TypeOf<T>(), std::make_shared<T>(std::forward<Args>(args)...));
+
             return *FindService<T>();
         }
 
@@ -55,6 +57,9 @@ namespace crimson
         // Runs the system in this scope from the next stage on. If a scope above has the same one on, that covers this scope,
         // and it runs there only. False, with an error, if a service it needs is missing.
         //
+        // What is covered is worked out when a stage begins. So what a system moves to another scope can be gone through twice in
+        // that stage by one after it, or not at all.
+        //
         // One that keeps a service in step with the scene belongs where the service is: in a scope below, it would stop before
         // it hears what went away with that.
         bool AddSystem(const System& system);
@@ -70,6 +75,9 @@ namespace crimson
             const TypeInfo* Type;
             std::shared_ptr<void> Object;
         };
+
+        // Whether it has a service of the type already, which is an error
+        [[nodiscard]] bool Refuses(const TypeInfo& type) const;
 
         // The one of the system that is on in this scope itself, or null
         [[nodiscard]] SystemRun* FindRun(const System& system) const;

@@ -80,6 +80,7 @@ namespace crimson
         template <typename... Ts, typename Entities, typename... Ex>
         [[nodiscard]] auto EachOf(Entities& entities, entt::exclude_t<Ex...> excluded) const
         {
+            // Not of const entities, as that doesn't see an excluded component that nobody had yet
             const auto view = m_entities.View<Ts...>(excluded);
 
             return List(view.handle())

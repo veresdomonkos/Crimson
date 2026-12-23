@@ -324,6 +324,20 @@ TEST_CASE("Services go the last added first, and the deepest scope's before thos
     }
 }
 
+TEST_CASE("A second service of a type isn't made at all", "[runtime]")
+{
+    std::vector<int> gone;
+    std::vector<int> ofSecond;
+    const LogCounter errors(LogLevel::Error, "has a Goes already");
+
+    Scene scene;
+    Game game(scene);
+    const Goes<1>& first = game.Engine().AddService<Goes<1>>(gone);
+    CHECK(&game.Engine().AddService<Goes<1>>(ofSecond) == &first);
+    CHECK(ofSecond.empty());
+    CHECK(errors.Count() == 1);
+}
+
 TEST_CASE_METHOD(Fixture, "A system that destroys its own scene finishes with its services, and the others stop", "[runtime]")
 {
     std::vector<int> gone;
