@@ -69,6 +69,14 @@ namespace crimson::editor
         bool Place(ConstEntity entity, ConstEntity parent, size_t index);
 
         void SetSettings(const SceneSettings& settings);
+
+        // An ordinary entity becomes an instance of the scene, and what it had and had under it is replaced by what the scene
+        // has. False for the root, an instance, what is inside one, and a scene that can't be used, which is logged.
+        bool MakeInstance(ConstEntity entity, SceneID source);
+
+        // The opposite: what the instance's scene has becomes the scene's own, with the ids it has. False for what is no
+        // instance of this scene, and a scene that can't be used, which is logged.
+        bool Unpack(ConstEntity instance);
     private:
         // The scene's own entity for one that was given
         [[nodiscard]] Entity Own(ConstEntity entity);
@@ -77,6 +85,9 @@ namespace crimson::editor
         [[nodiscard]] Entity OwnParent(ConstEntity parent);
 
         void Write(Entity entity, const TypeInfo& component, AnyValue after, std::string step);
+
+        // Records what the change does to what the entity has besides its inline values, to put either back
+        void ChangeContent(Entity entity, const std::function<void()>& change, std::string step);
         std::vector<ConstEntity> RecordCreated(std::span<const Entity> created, const std::string& step);
 
         Scene& m_scene;

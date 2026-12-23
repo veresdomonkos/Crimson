@@ -758,6 +758,45 @@ TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an un
     CHECK(Child(World.GetEntity(UnderRoot(World)[1]), 0).Has<InstancedComponent>());
 }
 
+TEST_CASE_METHOD(Fixture, "What was selected inside stays selected through unpacking, making an instance, and undo", "[scene editor]")
+{
+    const SceneID crate = Assets.Database().Find<SceneAsset>("crate.scene");
+    const ConstEntity instance = Editor.CreateInstance(crate, World.GetRoot());
+    REQUIRE(instance);
+    History.Commit();
+
+    const EntityID knob = IdOf(Child(Child(instance, 0), 0));
+    Selected.Select(World.FindEntity(knob));
+
+    const auto checkSelected = [&]
+    {
+        REQUIRE(Selected.GetEntity());
+        CHECK(Selected.GetEntity() == World.FindEntity(knob));
+    };
+
+    REQUIRE(Editor.Unpack(instance));
+    REQUIRE(History.Commit());
+    CHECK_FALSE(World.FindEntity(knob).Has<InstancedComponent>());
+    checkSelected();
+
+    REQUIRE(Editor.MakeInstance(instance, crate));
+    REQUIRE(History.Commit());
+    CHECK(World.FindEntity(knob).Has<InstancedComponent>());
+    checkSelected();
+
+    for (int step = 0; step < 2; ++step)
+    {
+        REQUIRE(History.Undo());
+        checkSelected();
+    }
+
+    for (int step = 0; step < 2; ++step)
+    {
+        REQUIRE(History.Redo());
+        checkSelected();
+    }
+}
+
 TEST_CASE_METHOD(Fixture, "The scene's settings are part of a step", "[scene editor]")
 {
     Change([&](SceneSettings& settings) { settings.Environment.Exposure = 2.0f; });

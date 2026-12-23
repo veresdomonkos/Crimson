@@ -4,10 +4,13 @@
 #include <cassert>
 #include <memory>
 
+#include <crimson/core/log.hpp>
+
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_file.hpp>
 #include <crimson/scene/scene_fragment.hpp>
 #include <crimson/scene/scene_instances.hpp>
 
@@ -146,6 +149,45 @@ namespace crimson::editor
             Placement m_after;
         };
 
+        // Whether an entity of the open scene can be an instance of the scene: it imports, and has no instance of the open one.
+        // Loaded here, as nothing in the open scene may refer to its file, which can have gone and come back.
+        bool CanInstance(AssetManager& assets, SceneID scene, SceneID open, ConstEntity entity)
+        {
+            const auto* name = entity.TryGet<NameComponent>();
+            const std::string what = name ? name->Name : "the entity";
+
+            if (!assets.Load(scene))
+            {
+                LOG_ERROR("[Scene] The scene that {} is an instance of is gone or can't be read, so nothing changed", what);
+                return false;
+            }
+
+            if (open && SceneUses(scene, open, assets))
+            {
+                const AssetInfo* info = assets.Database().GetInfo(scene);
+                LOG_ERROR("[Scene] {} would contain itself with {} as an instance of it, so nothing changed", info ? info->Path : "That scene", what);
+                return false;
+            }
+
+            return true;
+        }
+
+        EntityID SelectedId(const Selection& selection)
+        {
+            const ConstEntity selected = selection.GetEntity();
+            return selected ? selected.Get<IdComponent>().Id : EntityID{};
+        }
+
+        // An entity that comes back is a new one, so what was selected is found again by its id
+        void SelectAgain(const Scene& scene, Selection& selection, EntityID selected)
+        {
+            if (selection.IsEmpty())
+            {
+                if (const ConstEntity entity = scene.FindEntity(selected))
+                    selection.Select(entity);
+            }
+        }
+
         // An entity that was made or destroyed, as it is with what is under it when this is constructed
         class ExistenceChange final : public SceneChange
         {
@@ -157,8 +199,7 @@ namespace crimson::editor
             {
                 CopyAsRoot(entity, m_snapshot, assets.Types());
 
-                if (const ConstEntity selected = selection.GetEntity())
-                    m_selected = selected.Get<IdComponent>().Id;
+                m_selected = SelectedId(selection);
             }
 
             bool Undo() override { return Apply(m_kind == Kind::Destroyed); }
@@ -173,13 +214,7 @@ namespace crimson::editor
                 if (!(exists ? Restore() : Destroy()))
                     return false;
 
-                // An entity that comes back is a new one, so what was selected is found again by its id
-                if (m_selection.IsEmpty())
-                {
-                    if (const ConstEntity selected = m_scene.FindEntity(m_selected))
-                        m_selection.Select(selected);
-                }
-
+                SelectAgain(m_scene, m_selection, m_selected);
                 return true;
             }
 
@@ -213,6 +248,53 @@ namespace crimson::editor
             SceneEntities m_snapshot; // the entity as its root
             EntityPlace m_place;
             EntityID m_selected; // when it was made or destroyed
+        };
+
+        // What an entity had besides its inline values before and after it was made an instance or unpacked, each with the
+        // entity as its root. It is put into the same entity, which keeps what is its own.
+        class ContentChange final : public SceneChange
+        {
+        public:
+            // Constructed before the change, and told what came of it
+            ContentChange(Scene& scene, SceneID document, AssetManager& assets, Selection& selection, ConstEntity before)
+                : SceneChange(scene, document), m_assets(assets), m_selection(selection)
+            {
+                CopyAsRoot(before, m_before, assets.Types());
+            }
+
+            void SetAfter(ConstEntity after) { CopyAsRoot(after, m_after, m_assets.Types()); }
+
+            bool Undo() override { return Apply(m_before); }
+            bool Redo() override { return Apply(m_after); }
+
+            bool Merge(EditChange&) override { return false; }
+            bool SetsValue() const override { return false; }
+            bool IsNoOp() const override { return false; }
+        private:
+            bool Apply(const SceneEntities& content)
+            {
+                const ConstEntity wanted = content.GetRoot();
+                const Entity entity = m_scene.FindEntity(wanted.Get<IdComponent>().Id);
+                if (!entity)
+                    return false;
+
+                const auto* instance = wanted.TryGet<SceneInstanceComponent>();
+                if (instance && !CanInstance(m_assets, instance->Scene, m_document, entity))
+                    return false;
+
+                // What is nested in it, and its meshes and materials, can have come and gone meanwhile
+                scene_entities::VisitValues(content, m_assets.Types(), [this](ConstAnyPtr value) { m_assets.LoadReferences(value); });
+
+                const EntityID selected = SelectedId(m_selection);
+                ReplaceContent(entity, wanted, m_assets, m_document);
+                SelectAgain(m_scene, m_selection, selected);
+                return true;
+            }
+
+            AssetManager& m_assets;
+            Selection& m_selection;
+            SceneEntities m_before;
+            SceneEntities m_after;
         };
 
         class SettingsChange final : public SceneChange
@@ -314,6 +396,47 @@ namespace crimson::editor
 
         if (own && own.Has(component))
             Write(own, component, {}, NameOf(step, "Remove", component.Name));
+    }
+
+    void SceneEditor::ChangeContent(Entity entity, const std::function<void()>& change, std::string step)
+    {
+        auto record = std::make_unique<ContentChange>(m_scene, m_document, m_assets, m_selection, entity);
+        const EntityID selected = SelectedId(m_selection);
+
+        change();
+
+        record->SetAfter(entity);
+        SelectAgain(m_scene, m_selection, selected);
+        m_history.Record(std::move(record), std::move(step));
+    }
+
+    bool SceneEditor::MakeInstance(ConstEntity entity, SceneID source)
+    {
+        const Entity own = Own(entity);
+        if (!own || own == m_scene.GetRoot() || !CanAddTo(own) || !CanInstance(m_assets, source, m_document, own))
+            return false;
+
+        ChangeContent(own, [&] { MakeSceneInstance(own, source, m_assets, m_document); }, "Make Scene");
+        return true;
+    }
+
+    bool SceneEditor::Unpack(ConstEntity instance)
+    {
+        const Entity own = Own(instance);
+        if (!own || own.Has<InstancedComponent>() || !own.Has<SceneInstanceComponent>())
+            return false;
+
+        const SceneID source = own.Get<SceneInstanceComponent>().Scene;
+        if (!CanInstance(m_assets, source, m_document, own))
+            return false;
+
+        ChangeContent(own, [&]
+        {
+            // One whose file went and came back is still empty
+            ExpandSceneInstances(own, m_assets, m_document);
+            UnpackSceneInstance(own, m_assets);
+        }, "Unpack");
+        return true;
     }
 
     std::vector<ConstEntity> SceneEditor::RecordCreated(std::span<const Entity> created, const std::string& step)
