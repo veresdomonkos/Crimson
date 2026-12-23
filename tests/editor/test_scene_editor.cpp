@@ -524,10 +524,10 @@ TEST_CASE_METHOD(Fixture, "Moving and reparenting an entity gives back the exact
     const Entity first = World.CreateEntity("First");
     first.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(10.0f, 3.0f, 0.0f); c.Scale = glm::vec3(2.0f); });
     const Entity moved = World.CreateEntity("Moved");
-    moved.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); c.RotationDegrees = glm::vec3(0.0f, 33.0f, 0.0f); });
+    moved.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); c.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 33.0f, 0.0f))); });
 
     const glm::vec3 position = moved.Get<TransformComponent>().Position;
-    const glm::vec3 rotation = moved.Get<TransformComponent>().RotationDegrees;
+    const glm::quat rotation = moved.Get<TransformComponent>().Rotation;
     const glm::vec3 scale = moved.Get<TransformComponent>().Scale;
 
     Editor.Place(moved, first, 0);
@@ -540,7 +540,7 @@ TEST_CASE_METHOD(Fixture, "Moving and reparenting an entity gives back the exact
     {
         REQUIRE(History.Undo());
         CHECK(moved.Get<TransformComponent>().Position == position);
-        CHECK(moved.Get<TransformComponent>().RotationDegrees == rotation);
+        CHECK(moved.Get<TransformComponent>().Rotation == rotation);
         CHECK(moved.Get<TransformComponent>().Scale == scale);
         CHECK(moved.Get<RelationshipComponent>().Parent == static_cast<entt::entity>(entt::null));
 

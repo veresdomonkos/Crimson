@@ -199,7 +199,7 @@ TEST_CASE("Lighting comes from the active lights' transforms", "[scene renderer]
         const Entity light = fixture.World.CreateEntity("Light", parent);
         light.Emplace<LightComponent>();
         light.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 0.0f); });
-        light.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(-90.0f, 0.0f, 0.0f); });
+        light.Patch<TransformComponent>([&](TransformComponent& c) { c.Rotation = glm::quat(glm::radians(glm::vec3(-90.0f, 0.0f, 0.0f))); });
 
         fixture.Record();
 

@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "environment": {
     "ambient": [0.05, 0.05, 0.05],
     "exposure": 2.5,
@@ -10,7 +10,7 @@
       "id": "7b092620-3db1-4e8c-a428-26490e319db1",
       "name": "Floor",
       "position": [0.0, -0.5, 0.0],
-      "rotation": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
       "scale": [1.0, 1.0, 1.0],
       "meshRenderer": {
         "mesh": {
@@ -30,7 +30,7 @@
       "id": "3bb17ef1-ec83-46e8-a046-80327c9f9258",
       "name": "Pyramid",
       "position": [-1.6747603, -0.5, 0.0],
-      "rotation": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
       "scale": [1.0, 1.0, 1.0],
       "meshRenderer": {
         "mesh": {
@@ -50,7 +50,7 @@
       "id": "8797a90a-7aa7-4c26-9df6-03d513b76dd9",
       "name": "Bunny",
       "position": [2.2985759, -0.8206066, 2.6433892],
-      "rotation": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
       "scale": [9.71918, 9.71918, 9.71918],
       "meshRenderer": {
         "mesh": {
@@ -70,14 +70,14 @@
       "id": "ba0361ec-56a4-4635-9feb-5bace69fad84",
       "name": "Lights",
       "position": [0.0, 0.0, 0.0],
-      "rotation": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
       "scale": [1.0, 1.0, 1.0],
       "children": [
         {
           "id": "4535c352-1f38-4358-b97e-21f287abc0e1",
           "name": "Sun",
           "position": [0.0, 8.0, 0.0],
-          "rotation": [-59.753746, 59.036243, -3.318875e-06],
+          "rotation": [-0.43347946, 0.42721808, 0.24543186, 0.75454855],
           "scale": [1.0, 1.0, 1.0],
           "light": {
             "type": "directional",
@@ -93,7 +93,7 @@
           "id": "2bcc2e2c-5c2b-4c2a-8ce0-053c518b6338",
           "name": "Orange Point",
           "position": [2.0, 3.0, 0.0],
-          "rotation": [0.0, -0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
           "scale": [1.0, 1.0, 1.0],
           "light": {
             "type": "point",
@@ -109,7 +109,7 @@
           "id": "65df81ba-311a-4af3-8f5f-6b3f575b9086",
           "name": "Red Point",
           "position": [-2.0, 3.0, 0.0],
-          "rotation": [0.0, -0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
           "scale": [1.0, 1.0, 1.0],
           "light": {
             "type": "point",
@@ -125,7 +125,7 @@
           "id": "6c5fd77e-bbc1-49ad-99c4-06d7abc6c3eb",
           "name": "Blue Spot",
           "position": [0.0, 4.0, 3.0],
-          "rotation": [-51.340187, 0.0, 0.0],
+          "rotation": [-0.43318868, 0.0, 0.0, 0.90130323],
           "scale": [1.0, 1.0, 1.0],
           "light": {
             "type": "spot",

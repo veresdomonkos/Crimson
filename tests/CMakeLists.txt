@@ -51,6 +51,7 @@ add_executable(crimson_tests
     scene/test_scene_fragment.cpp
     scene/test_scene_instances.cpp
     scene/test_scene_renderer.cpp
+    scene/test_scene_upgrades.cpp
 
     editor_ui/test_command_menu.cpp
     editor_ui/test_drag_drop.cpp

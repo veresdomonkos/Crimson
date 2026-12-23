@@ -52,6 +52,8 @@ set(SCENE_SOURCES
     src/scene_instances.cpp
     src/scene_internal.hpp
     src/scene_renderer.cpp
+    src/scene_upgrades.cpp
+    src/scene_upgrades.hpp
 )
 
 add_library(crimson_scene STATIC ${SCENE_HEADERS} ${SCENE_SOURCES})

@@ -53,7 +53,7 @@ TEST_CASE("A camera looks along its -Z axis from its position", "[scene camera]"
     entity.Patch<TransformComponent>([&](TransformComponent& transform)
     {
         transform.Position = glm::vec3(1.0f, 2.0f, 3.0f);
-        transform.RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f);
+        transform.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 90.0f, 0.0f)));
     });
 
     const glm::mat4 world = entity.Get<WorldTransformComponent>().Matrix;
@@ -76,7 +76,7 @@ TEST_CASE("A camera's view leaves out the scale", "[scene camera]")
         entity.Patch<TransformComponent>([&](TransformComponent& transform)
         {
             transform.Position = glm::vec3(4.0f, -1.0f, 2.0f);
-            transform.RotationDegrees = glm::vec3(20.0f, 35.0f, 10.0f);
+            transform.Rotation = glm::quat(glm::radians(glm::vec3(20.0f, 35.0f, 10.0f)));
             transform.Scale = scale;
         });
     };
@@ -239,7 +239,7 @@ TEST_CASE("A camera squashed along one axis still has a view", "[scene camera]")
     {
         entity.Patch<TransformComponent>([&](TransformComponent& transform)
         {
-            transform.RotationDegrees = rotation;
+            transform.Rotation = glm::quat(glm::radians(rotation));
             transform.Scale = scale;
         });
     };

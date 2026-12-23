@@ -10,6 +10,7 @@
 #include "crimson/editor/entity_commands.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/gizmo.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
@@ -307,7 +308,12 @@ namespace crimson::editor
         if (m_context.GizmoInUse)
         {
             const char* step = m_tool == ui::GizmoTool::Move ? "Move" : m_tool == ui::GizmoTool::Rotate ? "Rotate" : "Scale";
-            const TransformComponent local = scene.ToLocal(entity, world);
+            TransformComponent local = scene.ToLocal(entity, world);
+
+            // Each frame of a drag takes the matrix apart, which rounds, and that would add up in a rotation that isn't changed
+            const glm::quat before = entity.Get<TransformComponent>().Rotation;
+            if (rotation_angles::Same(before, local.Rotation))
+                local.Rotation = before;
 
             m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = local; }, step);
         }

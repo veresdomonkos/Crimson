@@ -11,7 +11,7 @@ namespace crimson
     // from them. They are what a SceneAsset's file holds besides its fields (AssetBody), and what the clipboard does. A
     // component is a value like any other, and one that isn't registered is kept as it was in UnknownComponents.
     //
-    // The nesting is version 1 of the format, and the same text as it has always been.
+    // What they have been in older files is up to scene_upgrades, so this only knows the newest version.
     namespace scene_entities
     {
         // A broken one throws, which makes the file fail to read. Every entity needs an id.

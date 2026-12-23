@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -34,6 +35,7 @@
 #include "crimson/editor/panels/inspector_panel.hpp"
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/recent_projects.hpp"
+#include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 
@@ -610,6 +612,104 @@ TEST_CASE_METHOD(PanelRig, "Drawing an entity's components for many frames write
     CHECK(entity.Get<NameComponent>().Name == "Guard");
     CHECK(entity.Get<LightComponent>() == LightComponent{});
     CHECK(entity.Get<CameraComponent>() == CameraComponent{});
+}
+
+TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving and opening, and when selected again", "[inspector view]")
+{
+    const ConstEntity other = Make("Other");
+
+    for (const glm::vec3& degrees : { glm::vec3(0.0f, 0.0f, 90.0f), glm::vec3(30.0f, 90.0f, 0.0f), glm::vec3(-45.0f, 89.9f, 15.0f), glm::vec3(0.0f, 120.0f, 0.0f) })
+    {
+        const std::string x = std::format(" {:.3f} ", degrees.x);
+        const std::string y = std::format(" {:.3f} ", degrees.y);
+        const std::string z = std::format(" {:.3f} ", degrees.z);
+
+        const auto checkShown = [&](const std::string& text)
+        {
+            INFO(text);
+            const size_t row = text.find("Rotation");
+            REQUIRE(row != std::string::npos);
+
+            const size_t atX = text.find(x, row);
+            REQUIRE(atX != std::string::npos);
+            const size_t atY = text.find(y, atX + 1);
+            REQUIRE(atY != std::string::npos);
+            CHECK(text.find(z, atY + 1) < text.find("Scale", row));
+            CHECK_FALSE(text.contains("-0.000"));
+        };
+
+        const ConstEntity entity = Make("Turned");
+        const EntityID id = entity.Get<IdComponent>().Id;
+        const auto turn = [&](const glm::vec3& to)
+        {
+            Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Rotation = rotation_angles::FromDegrees(to); });
+            REQUIRE(Step());
+        };
+
+        turn(degrees);
+        Session.SelectEntity(entity);
+        checkShown(DrawInspector());
+
+        turn({ 11.0f, 22.0f, 33.0f });
+        DrawInspector();
+        Session.Undo();
+        checkShown(DrawInspector());
+
+        Session.SelectEntity(other);
+        DrawInspector();
+        Session.SelectEntity(entity);
+        checkShown(DrawInspector());
+
+        REQUIRE(Session.SaveAll());
+        ProjectSession reopened(Created, GetEngineResources(), Recents, [] { return false; });
+        AssetThumbnails thumbnails(reopened.GetAssets(), Gpu);
+        EditorContext context{ .Session = reopened, .Thumbnails = thumbnails, .Plugins = Plugins };
+        DrawnInspector inspector(context);
+
+        const ConstEntity loaded = reopened.GetScene().FindEntity(id);
+        REQUIRE(loaded);
+        CHECK(loaded.Get<TransformComponent>() == entity.Get<TransformComponent>());
+        reopened.SelectEntity(loaded);
+        checkShown(Frame([&] { inspector.Draw(); }));
+    }
+}
+
+TEST_CASE_METHOD(PanelRig, "Typed angles are forgotten once something else is selected", "[inspector view]")
+{
+    const ConstEntity entity = Make("Turned");
+    const ConstEntity other = Make("Other");
+    const glm::quat turned = rotation_angles::FromDegrees({ 270.0f, 0.0f, 0.0f });
+    Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Rotation = turned; });
+
+    Session.SelectEntity(entity);
+    DrawInspector();
+    Context.Angles = TypedAngles{ turned, { 270.0f, 0.0f, 0.0f } };
+    CHECK(DrawInspector().contains(" 270.000 "));
+
+    // Moved, it is still the same rotation
+    Session.GetSceneEditor().Edit<TransformComponent>(entity, [](TransformComponent& c) { c.Position.x = 5.0f; });
+    CHECK(DrawInspector().contains(" 270.000 "));
+
+    SECTION("Another entity")
+    {
+        Session.SelectEntity(other);
+    }
+
+    SECTION("An asset")
+    {
+        Session.SelectAsset(Id("thing.note"));
+    }
+
+    SECTION("Nothing")
+    {
+        Session.SelectEntity({});
+    }
+
+    DrawInspector();
+    Session.SelectEntity(entity);
+    const std::string text = DrawInspector();
+    CHECK(text.contains(" -90.000 "));
+    CHECK_FALSE(text.contains(" 270.000 "));
 }
 
 TEST_CASE_METHOD(PanelRig, "The header's checkbox switches the entity off, and a second click on again", "[inspector view]")

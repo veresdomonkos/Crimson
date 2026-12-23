@@ -1,5 +1,6 @@
 #include "file_upgrades.hpp"
 
+#include <cassert>
 #include <cstdint>
 #include <utility>
 
@@ -29,6 +30,8 @@ namespace crimson::file_upgrades
 
     std::optional<int> Upgrade(const TypeInfo& type, Json& file)
     {
+        assert(!type.FindField(kVersionKey) && "The version of the file is under this key");
+
         const int newest = NewestVersion(type);
         const auto written = file.find(kVersionKey);
 

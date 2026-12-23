@@ -243,7 +243,7 @@ TEST_CASE("Reparenting keeps the entity where it is in the world", "[scene]")
     parent.Patch<TransformComponent>([&](TransformComponent& parentTransform)
     {
         parentTransform.Position = glm::vec3(10.0f, 0.0f, 0.0f);
-        parentTransform.RotationDegrees = glm::vec3(0.0f, 40.0f, 0.0f);
+        parentTransform.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 40.0f, 0.0f)));
         parentTransform.Scale = glm::vec3(2.0f);
     });
 
@@ -251,7 +251,7 @@ TEST_CASE("Reparenting keeps the entity where it is in the world", "[scene]")
     entity.Patch<TransformComponent>([&](TransformComponent& transform)
     {
         transform.Position = glm::vec3(1.0f, 2.0f, 3.0f);
-        transform.RotationDegrees = glm::vec3(30.0f, 0.0f, 0.0f);
+        transform.Rotation = glm::quat(glm::radians(glm::vec3(30.0f, 0.0f, 0.0f)));
     });
 
     const glm::mat4 before = entity.Get<WorldTransformComponent>().Matrix;
@@ -269,21 +269,20 @@ TEST_CASE("Reparenting keeps the entity where it is in the world", "[scene]")
     }
 }
 
-// Converting to angles at gimbal lock loses precision in float, about 0.02 degrees. This pins that it stays that small.
-TEST_CASE("Reparenting under a parent turned exactly 90 degrees stays close", "[scene]")
+TEST_CASE("Reparenting under a parent turned exactly 90 degrees is as exact as under any other", "[scene]")
 {
     Scene scene;
 
     const Entity parent = scene.CreateEntity("Parent");
-    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f); });
+    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 90.0f, 0.0f))); });
 
     const Entity entity = scene.CreateEntity("Entity");
-    entity.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(30.0f, 0.0f, 0.0f); });
+    entity.Patch<TransformComponent>([&](TransformComponent& c) { c.Rotation = glm::quat(glm::radians(glm::vec3(30.0f, 0.0f, 0.0f))); });
 
     const glm::mat4 before = entity.Get<WorldTransformComponent>().Matrix;
 
     REQUIRE(scene.SetParent(entity, parent));
-    CheckNear(entity.Get<WorldTransformComponent>().Matrix, before, 0.001f);
+    CheckNear(entity.Get<WorldTransformComponent>().Matrix, before);
 }
 
 TEST_CASE("World transforms combine the parents", "[scene]")
@@ -517,13 +516,13 @@ TEST_CASE("ToLocal gives the transform that puts an entity at a world matrix", "
     parent.Patch<TransformComponent>([](TransformComponent& c)
     {
         c.Position = glm::vec3(10.0f, 0.0f, 0.0f);
-        c.RotationDegrees = glm::vec3(0.0f, 40.0f, 0.0f);
+        c.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 40.0f, 0.0f)));
         c.Scale = glm::vec3(2.0f);
     });
 
     TransformComponent target;
     target.Position = glm::vec3(1.0f, 2.0f, 3.0f);
-    target.RotationDegrees = glm::vec3(30.0f, 0.0f, 10.0f);
+    target.Rotation = glm::quat(glm::radians(glm::vec3(30.0f, 0.0f, 10.0f)));
     target.Scale = glm::vec3(1.0f, 2.0f, 3.0f);
 
     const Entity child = scene.CreateEntity("Child", parent);
@@ -542,11 +541,11 @@ TEST_CASE("ToLocal gives the transform that puts an entity at a world matrix", "
 
     SECTION("A matrix without scale keeps the rotation the entity has")
     {
-        child.Patch<TransformComponent>([](TransformComponent& c) { c.RotationDegrees = glm::vec3(10.0f, 20.0f, 30.0f); });
+        child.Patch<TransformComponent>([](TransformComponent& c) { c.Rotation = glm::quat(glm::radians(glm::vec3(10.0f, 20.0f, 30.0f))); });
         target.Scale = glm::vec3(0.0f);
 
         const TransformComponent local = scene.ToLocal(child, target.GetLocalMatrix());
-        CHECK(local.RotationDegrees == glm::vec3(10.0f, 20.0f, 30.0f));
+        CHECK(local.Rotation == child.Get<TransformComponent>().Rotation);
         CHECK(local.Scale == glm::vec3(0.0f));
     }
 }
@@ -608,7 +607,7 @@ TEST_CASE("A transform survives a trip through a matrix", "[scene]")
 
     SECTION("Rotated")
     {
-        original.RotationDegrees = glm::vec3(30.0f, 45.0f, 60.0f);
+        original.Rotation = glm::quat(glm::radians(glm::vec3(30.0f, 45.0f, 60.0f)));
     }
 
     SECTION("Mirrored, which a rotation alone can't express")
@@ -622,28 +621,16 @@ TEST_CASE("A transform survives a trip through a matrix", "[scene]")
     CheckNear(copy.GetLocalMatrix(), original.GetLocalMatrix());
 }
 
-TEST_CASE("The stored angles don't jump when the rotation stays the same", "[scene]")
-{
-    // These angles would come back as different ones for the same rotation, which makes a gizmo's values jump
-    TransformComponent transform;
-    transform.RotationDegrees = glm::vec3(170.0f, 80.0f, -120.0f);
-    const glm::vec3 before = transform.RotationDegrees;
-
-    transform.SetFromMatrix(transform.GetLocalMatrix());
-
-    CHECK(transform.RotationDegrees == before);
-}
-
 TEST_CASE("A transform with no scale keeps its rotation", "[scene]")
 {
     TransformComponent transform;
-    transform.RotationDegrees = glm::vec3(10.0f, 20.0f, 30.0f);
+    transform.Rotation = glm::quat(glm::radians(glm::vec3(10.0f, 20.0f, 30.0f)));
     transform.Scale = glm::vec3(0.0f);
-    const glm::vec3 before = transform.RotationDegrees;
+    const glm::quat before = transform.Rotation;
 
     transform.SetFromMatrix(transform.GetLocalMatrix());
 
-    CHECK(transform.RotationDegrees == before);
+    CHECK(transform.Rotation == before);
 }
 
 TEST_CASE("A raycast finds the nearest box", "[scene]")
