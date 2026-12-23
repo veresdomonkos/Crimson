@@ -307,6 +307,17 @@ namespace crimson::editor
                 if (ui::MenuItem("Duplicate", ToText(kDuplicate), canMove))
                     DuplicateEntity(entity);
 
+                if (isInstance)
+                {
+                    const bool canUnpack = entity_commands::CanUnpack(m_context.Session, entity);
+
+                    if (ui::MenuItem("Unpack", {}, canUnpack))
+                        m_context.Deferred.emplace_back([this, entity] { entity_commands::Unpack(m_context.Session, entity); });
+
+                    if (!canUnpack)
+                        ui::Tooltip("Its scene is missing, can't be read or contains this one, so there is nothing to unpack");
+                }
+
                 ui::Separator();
 
                 if (ui::MenuItem("Rename", ToText(kRename)))
