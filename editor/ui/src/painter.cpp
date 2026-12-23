@@ -116,6 +116,18 @@ namespace crimson::editor::ui
         List(m_list)->AddImage(ToImTextureID(texture), ToImVec2(rect.Min), ToImVec2(rect.Max));
     }
 
+    void Painter::Picture(const Rect& rect, TextureHandle picture, std::string_view icon, Color iconColor)
+    {
+        if (!picture)
+        {
+            Icon(rect, icon, iconColor);
+            return;
+        }
+
+        const glm::vec2 half(std::min(rect.Size().x, rect.Size().y) * 0.5f);
+        Image(picture, Rect{ rect.Center() - half, rect.Center() + half });
+    }
+
     ClipScope::ClipScope(const Rect& rect)
     {
         ImGui::GetWindowDrawList()->PushClipRect(ToImVec2(rect.Min), ToImVec2(rect.Max), true);

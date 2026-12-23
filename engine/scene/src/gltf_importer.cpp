@@ -483,7 +483,8 @@ namespace crimson
             return escaped;
         }
 
-        // The scene of the model's node tree
+        // The scene of the model's node tree, which is under a root of its own. A node can't be the root, as an instance of the
+        // model has a transform of its own, which would take the place of the node's.
         class SceneBuilder
         {
         public:
@@ -498,10 +499,14 @@ namespace crimson
                 SceneAsset scene;
                 m_scene = &scene;
 
+                // The same in each import, as the ids of the nodes are
+                scene.Entities.Clear({ AssetID::FromName(m_source, "root") });
+                const Entity top = scene.Entities.GetRoot();
+
                 // The model's default scene, else its first, else all there is
                 if (const cgltf_scene* root = m_data.scene ? m_data.scene : m_data.scenes_count ? &m_data.scenes[0] : nullptr)
                 {
-                    AddNodes(std::span<cgltf_node* const>(root->nodes, root->nodes_count), Entity{}, {});
+                    AddNodes(std::span<cgltf_node* const>(root->nodes, root->nodes_count), top, {});
                 }
                 else
                 {
@@ -512,7 +517,7 @@ namespace crimson
                             roots.push_back(&m_data.nodes[i]);
                     }
 
-                    AddNodes(roots, Entity{}, {});
+                    AddNodes(roots, top, {});
                 }
 
                 m_scene = nullptr;

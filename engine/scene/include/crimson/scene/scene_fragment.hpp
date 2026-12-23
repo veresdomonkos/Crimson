@@ -21,15 +21,16 @@ namespace crimson
     {
         // Copies each entity, which is put right after the original, under the same parent, with its local values as they
         // are. An entity that is under another one in the list is only copied with it. The copies are the ones that were made,
-        // in the order of the list, or none for a scene that would contain itself. The owner is the scene, if it has a file.
+        // in the order of the list, or none for a scene that would contain itself, and for the root, which nothing goes next to.
+        // The owner is the scene, if it has a file.
         std::vector<Entity> Duplicate(Scene& scene, std::span<const ConstEntity> entities, AssetManager& assets, SceneID owner);
 
         // The entities as text, for the clipboard, with each one that isn't under another of them in the world space it is
         // in now, as its parent may not be there when it is pasted
         [[nodiscard]] std::string Write(std::span<const ConstEntity> entities, const AssetManager& assets);
 
-        // Makes the entities of the text under the parent, from the index among its children on (an invalid parent makes them
-        // roots), and keeps them where they were in the world. Returns the ones that are made, none for text that isn't
+        // Makes the entities of the text under the parent, from the index among its children on, and keeps them where they were
+        // in the world. Returns the ones that are made, none for text that isn't
         // entities, which the clipboard may well hold and which isn't an error. A broken fragment, and one that would make the
         // scene contain itself, are logged, and make nothing.
         std::vector<Entity> Paste(std::string_view text, Scene& scene, ConstEntity parent, size_t index, AssetManager& assets, SceneID owner);

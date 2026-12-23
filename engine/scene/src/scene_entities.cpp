@@ -14,16 +14,31 @@
 
 namespace crimson
 {
-    Entity SceneEntities::Create(EntityID id, ConstEntity parent)
+    SceneEntities::SceneEntities()
+        : m_root(Make(EntityID::Generate()))
+    {
+    }
+
+    entt::entity SceneEntities::Make(EntityID id)
     {
         const entt::entity handle = m_registry.create();
 
         m_registry.emplace<IdComponent>(handle, id);
+        if (id)
+            m_byId.try_emplace(id, handle);
+
         m_registry.emplace<TransformComponent>(handle);
         m_registry.emplace<RelationshipComponent>(handle);
         m_registry.emplace<WorldTransformComponent>(handle);
+        return handle;
+    }
 
-        Attach(handle, parent ? parent.GetRaw() : entt::null);
+    Entity SceneEntities::Create(EntityID id, ConstEntity parent)
+    {
+        assert(parent && parent.GetEntities() == this && "Everything but the root is under another entity");
+
+        const entt::entity handle = Make(id);
+        Attach(handle, parent.GetRaw());
         return { handle, this };
     }
 
@@ -36,7 +51,8 @@ namespace crimson
 
     void SceneEntities::Destroy(ConstEntity entity)
     {
-        if (!entity)
+        assert(entity.GetRaw() != m_root && "The root can't be destroyed");
+        if (!entity || entity.GetRaw() == m_root)
             return;
 
         // Each child removes itself from this list, so it needs a copy
@@ -44,20 +60,24 @@ namespace crimson
         for (const entt::entity child : children)
             Destroy({ child, this });
 
+        if (const auto found = m_byId.find(Get<IdComponent>(entity.GetRaw()).Id); found != m_byId.end() && found->second == entity.GetRaw())
+            m_byId.erase(found);
+
         Detach(entity.GetRaw());
         m_registry.destroy(entity.GetRaw());
     }
 
-    void SceneEntities::Clear()
+    void SceneEntities::Clear(EntityID root)
     {
         m_registry.clear();
-        m_roots.clear();
+        m_byId.clear();
+        m_root = Make(root);
     }
 
     bool SceneEntities::CanBeUnder(ConstEntity entity, ConstEntity parent) const
     {
         // A stale handle must not reach the registry, where it would act on whatever entity now holds its slot
-        if (!entity || (parent.GetRaw() != entt::null && !parent))
+        if (!entity || !parent)
             return false;
 
         for (entt::entity ancestor = parent.GetRaw(); ancestor != entt::null; ancestor = m_registry.get<RelationshipComponent>(ancestor).Parent)
@@ -137,19 +157,28 @@ namespace crimson
         ComponentOf(component)->Copy(from.m_registry, source, m_registry, target);
     }
 
-    ConstEntity SceneEntities::FindEntity(EntityID id) const
+    std::unordered_map<EntityID, EntityID> SceneEntities::RenewIds()
     {
-        // An unset id would match any entity that has none
-        if (!id)
-            return {};
+        assert(View<InstancedComponent>().empty() && "The ids of what is in an instance follow from its own");
 
-        for (const auto [handle, identity] : View<IdComponent>(entt::exclude<InstancedComponent>).each())
+        std::unordered_map<EntityID, EntityID> renewed;
+        m_byId.clear();
+
+        for (const auto [handle, identity] : m_registry.view<IdComponent>().each())
         {
-            if (identity.Id == id)
-                return GetEntity(handle);
+            const EntityID id = EntityID::Generate();
+            renewed.emplace(identity.Id, id);
+            m_byId.emplace(id, handle);
+            identity.Id = id;
         }
 
-        return {};
+        return renewed;
+    }
+
+    ConstEntity SceneEntities::FindEntity(EntityID id) const
+    {
+        const auto found = m_byId.find(id);
+        return found != m_byId.end() ? GetEntity(found->second) : ConstEntity{};
     }
 
     Entity SceneEntities::FindEntity(EntityID id)
@@ -166,6 +195,16 @@ namespace crimson
     ConstEntity SceneEntities::GetEntity(entt::entity handle) const
     {
         return { handle, this };
+    }
+
+    Entity SceneEntities::GetRoot()
+    {
+        return { m_root, this };
+    }
+
+    ConstEntity SceneEntities::GetRoot() const
+    {
+        return { m_root, this };
     }
 
     TransformComponent SceneEntities::ToLocal(ConstEntity entity, const glm::mat4& world) const
@@ -185,14 +224,13 @@ namespace crimson
 
     const std::vector<entt::entity>& SceneEntities::SiblingsOf(entt::entity handle) const
     {
-        const entt::entity parent = m_registry.get<RelationshipComponent>(handle).Parent;
-        return parent == entt::null ? m_roots : m_registry.get<RelationshipComponent>(parent).Children;
+        assert(handle != m_root && "Nothing is next to the root");
+        return m_registry.get<RelationshipComponent>(m_registry.get<RelationshipComponent>(handle).Parent).Children;
     }
 
     std::vector<entt::entity>& SceneEntities::SiblingsOf(entt::entity handle)
     {
-        const entt::entity parent = m_registry.get<RelationshipComponent>(handle).Parent;
-        return parent == entt::null ? m_roots : m_registry.get<RelationshipComponent>(parent).Children;
+        return const_cast<std::vector<entt::entity>&>(std::as_const(*this).SiblingsOf(handle));
     }
 
     void SceneEntities::Detach(entt::entity handle)
@@ -204,10 +242,6 @@ namespace crimson
     void SceneEntities::Attach(entt::entity handle, entt::entity parent)
     {
         m_registry.patch<RelationshipComponent>(handle, [&](RelationshipComponent& relationship) { relationship.Parent = parent; });
-
-        if (parent == entt::null)
-            m_roots.push_back(handle);
-        else
-            m_registry.get<RelationshipComponent>(parent).Children.push_back(handle);
+        m_registry.get<RelationshipComponent>(parent).Children.push_back(handle);
     }
 }

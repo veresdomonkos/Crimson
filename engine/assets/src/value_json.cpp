@@ -117,7 +117,7 @@ namespace crimson
     // Null is none here too, as a list writes it for an unset one
     static bool ReadEntity(const Json& json, MutAnyPtr value)
     {
-        value.As<EntityID>() = json.is_null() ? EntityID{} : EntityID::FromString(json.get<std::string>());
+        value.Type()->EntityId.Set(value, json.is_null() ? EntityID{} : EntityID::FromString(json.get<std::string>()));
         return true;
     }
 
@@ -193,10 +193,13 @@ namespace crimson
             case ValueKind::Enum:     return WriteEnum(value);
             case ValueKind::Asset:    return asset_references::Write(assets, type.AssetId.Get(value));
             case ValueKind::Entity:
-                if (!value.As<EntityID>())
+            {
+                const EntityID entity = type.EntityId.Get(value);
+                if (!entity)
                     return std::nullopt;
 
-                return value.As<EntityID>().ToString();
+                return entity.ToString();
+            }
             case ValueKind::Struct:
             {
                 Json object = Json::object();

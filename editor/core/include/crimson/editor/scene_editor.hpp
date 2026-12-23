@@ -26,7 +26,8 @@ namespace crimson::editor
     // makes the change and records how to undo it. What the change refers to is loaded, to be there when it is drawn.
     //
     // An entity that is given only says which one is meant. One that is gone makes the call do nothing. What is inside an
-    // instance is its scene's, so nothing here changes it. A step is called what the call says, or by what it does.
+    // instance is its scene's, and so is what an instance has besides its own values (IsOwn), so nothing here changes it, and
+    // nothing can be made there or put there. A step is called what the call says, or by what it does.
     class SceneEditor
     {
     public:
@@ -53,24 +54,27 @@ namespace crimson::editor
         void Put(ConstEntity entity, AnyValue component, std::string_view step = {});
         void Remove(ConstEntity entity, const TypeInfo& component, std::string_view step = {});
 
-        // These give what they made, which is nothing if the parent is gone or the scene would contain itself. Making something
-        // doesn't select it.
+        // These give what they made, which is nothing if the parent is gone or can have nothing added (CanAddTo), or the scene
+        // would contain itself. Making something doesn't select it.
         ConstEntity Create(std::string name, ConstEntity parent);
         ConstEntity CreateInstance(SceneID source, ConstEntity parent);
         std::vector<ConstEntity> Duplicate(std::span<const ConstEntity> entities);
         std::vector<ConstEntity> Paste(std::string_view text, ConstEntity parent, size_t index);
 
-        // What is under it goes with it
+        // What is under it goes with it. Nothing for the scene's root.
         void Destroy(ConstEntity entity);
 
-        // Puts the entity under the parent, or at the top for none, at the index among its children counted without the entity
-        // itself. It stays where it is in the world. Returns false, and changes nothing, where Scene::Move does.
+        // Puts the entity under the parent, at the index among its children counted without the entity itself. It stays where it
+        // is in the world. Returns false, and changes nothing, where Scene::Move does, and for a parent nothing can be added to.
         bool Place(ConstEntity entity, ConstEntity parent, size_t index);
 
         void SetSettings(const SceneSettings& settings);
     private:
         // The scene's own entity for one that was given
         [[nodiscard]] Entity Own(ConstEntity entity);
+
+        // The same for one that something is put under, which is invalid if nothing can be
+        [[nodiscard]] Entity OwnParent(ConstEntity parent);
 
         void Write(Entity entity, const TypeInfo& component, AnyValue after, std::string step);
         std::vector<ConstEntity> RecordCreated(std::span<const Entity> created, const std::string& step);

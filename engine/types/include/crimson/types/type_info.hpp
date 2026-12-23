@@ -17,6 +17,7 @@
 #include "crimson/core/enum_names.hpp"
 #include "crimson/types/any_value.hpp"
 #include "crimson/types/asset_id.hpp"
+#include "crimson/types/entity_id.hpp"
 #include "crimson/types/hints.hpp"
 
 namespace crimson
@@ -34,13 +35,14 @@ namespace crimson
         String,
         Enum,
         Asset,  // the id of an asset of one type
-        Entity, // the id of an entity
+        Entity, // the id of an entity, any or one that has a component
         List,
         Map,
         Struct
     };
 
-    // An enum, an asset's id, a list and a map are each many C++ types, so what works on any of them goes through these functions
+    // An enum, the id of an asset or an entity, a list and a map are each many C++ types, so what works on any of them goes
+    // through these functions
 
     // An enum, whose value is its index among the names
     struct EnumAccess
@@ -58,6 +60,13 @@ namespace crimson
         // Told the asset's type, as an id doesn't say it, which has to be Refers for an empty id too. False, and nothing set, for
         // another one.
         bool (*Set)(MutAnyPtr value, AssetID asset, const TypeInfo& assetType) = nullptr;
+    };
+
+    struct EntityIdAccess
+    {
+        const TypeInfo* Refers = nullptr; // the component the entity has to have, or null for any entity
+        EntityID (*Get)(ConstAnyPtr value) = nullptr;
+        void (*Set)(MutAnyPtr value, EntityID entity) = nullptr;
     };
 
     struct ListAccess
@@ -134,6 +143,7 @@ namespace crimson
         std::vector<FieldInfo> Fields; // of a struct
         EnumAccess Enum;               // and each of these for its kind only
         AssetIdAccess AssetId;
+        EntityIdAccess EntityId;
         ListAccess List;
         MapAccess Map;
         ObjectOps Object;

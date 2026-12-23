@@ -10,6 +10,9 @@
 
 namespace crimson::editor::ui::drag_drop
 {
+    // ImGui lets a disabled item take a drop, which would change what can't be changed
+    static bool IsLastItemDisabled() { return (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0; }
+
     namespace detail
     {
         void Source(std::string_view type, const void* data, std::size_t size, std::string_view label)
@@ -24,7 +27,7 @@ namespace crimson::editor::ui::drag_drop
 
         bool Accept(std::string_view type, void* out, std::size_t size, DropLook look, const std::function<bool(const void*)>& accepts)
         {
-            if (!ImGui::BeginDragDropTarget())
+            if (IsLastItemDisabled() || !ImGui::BeginDragDropTarget())
                 return false;
 
             const std::string name(type);
@@ -47,7 +50,7 @@ namespace crimson::editor::ui::drag_drop
 
         bool AcceptRow(std::string_view type, void* out, std::size_t size, bool into, RowZone& zone, const std::function<bool(const void*)>& accepts)
         {
-            if (!ImGui::BeginDragDropTarget())
+            if (IsLastItemDisabled() || !ImGui::BeginDragDropTarget())
                 return false;
 
             const std::string name(type);
@@ -106,7 +109,7 @@ namespace crimson::editor::ui::drag_drop
 
     void Highlight(const Rect& rect, float rounding)
     {
-        if (!ImGui::IsMouseHoveringRect(ToImVec2(rect.Min), ToImVec2(rect.Max)))
+        if (IsLastItemDisabled() || !ImGui::IsMouseHoveringRect(ToImVec2(rect.Min), ToImVec2(rect.Max)))
             return;
 
         ImDrawList* drawList = ImGui::GetWindowDrawList();

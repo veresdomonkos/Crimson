@@ -29,6 +29,7 @@
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::editor::AssetEditor;
@@ -43,6 +44,7 @@ using crimson::editor::TypePlugins;
 using crimson::tests::FakeGpuResourceManager;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 using crimson::tests::WrittenScene;
 
 namespace fs = std::filesystem;
@@ -105,7 +107,7 @@ namespace
     // The name of the scene's last root
     std::string LastRootName(const SceneAsset& scene)
     {
-        return scene.Entities.Get<NameComponent>(scene.Entities.GetRoots().back()).Name;
+        return scene.Entities.Get<NameComponent>(UnderRoot(scene.Entities).back()).Name;
     }
 
     // Apart from the fixture, so the files are there before the asset manager looks
@@ -168,12 +170,12 @@ namespace
             SceneEdits().SetSettings(settings);
         }
 
-        ConstEntity Root(size_t index) { return World().GetEntity(World().GetRoots()[index]); }
+        ConstEntity Root(size_t index) { return World().GetEntity(UnderRoot(World())[index]); }
 
         // A change to the scene the way the editor makes one: recorded, and a step once the session has seen it
         ConstEntity AddEntity(std::string_view name)
         {
-            const ConstEntity entity = SceneEdits().Create(std::string(name), {});
+            const ConstEntity entity = SceneEdits().Create(std::string(name), World().GetRoot());
             Session().Update(0.0f);
             return entity;
         }
@@ -266,7 +268,7 @@ TEST_CASE_METHOD(Fixture, "A broken scene isn't saved over", "[project session]"
     CHECK_FALSE(Session().GetSceneAsset());
     CHECK(errors.Count() > 0);
 
-    SceneEdits().Create("Would be lost", {});
+    SceneEdits().Create("Would be lost", World().GetRoot());
     Session().Update(0.0f);
     CHECK_FALSE(Session().IsSceneChanged());
     CHECK(Session().SaveAll());
@@ -287,7 +289,7 @@ TEST_CASE_METHOD(Fixture, "A scene with missing assets says how many, once", "[p
 
 TEST_CASE_METHOD(Fixture, "Selecting an entity and an asset replace each other", "[project session]")
 {
-    const ConstEntity entity = SceneEdits().Create("Thing", {});
+    const ConstEntity entity = SceneEdits().Create("Thing", World().GetRoot());
     const MaterialID material = Assets().Database().Find<Material>("materials/floor.mat");
 
     Session().SelectEntity(entity);
@@ -329,7 +331,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         REQUIRE(Session().SaveAll());
         REQUIRE_FALSE(Session().IsSceneChanged());
 
-        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
+        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = CameraID(IdOf(camera)); });
         Session().Update(0.0f);
         CHECK(Session().IsSceneChanged());
 
@@ -346,7 +348,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         REQUIRE_FALSE(Session().IsSceneChanged());
         const uint64_t position = Session().GetHistory().Position();
 
-        SceneEdits().Create("Later", {});
+        SceneEdits().Create("Later", World().GetRoot());
         CHECK(Session().IsSceneChanged());
         CHECK(Session().GetHistory().Position() == position);
 
@@ -362,7 +364,7 @@ TEST_CASE_METHOD(Fixture, "A new order of the entities is saved, and comes back 
     {
         std::vector<std::string> order;
 
-        for (const entt::entity root : World().GetRoots())
+        for (const entt::entity root : UnderRoot(World()))
             order.push_back(World().Entities().Get<NameComponent>(root).Name);
 
         return order;
@@ -370,7 +372,7 @@ TEST_CASE_METHOD(Fixture, "A new order of the entities is saved, and comes back 
 
     REQUIRE(names() == std::vector<std::string>{ "Floor", "Pyramid", "Sun" });
 
-    REQUIRE(SceneEdits().Place(Root(2), {}, 0));
+    REQUIRE(SceneEdits().Place(Root(2), World().GetRoot(), 0));
     Session().Update(0.0f);
 
     REQUIRE(Session().IsSceneChanged());
@@ -450,7 +452,7 @@ TEST_CASE_METHOD(Fixture, "Opening another scene asks first, and replaces the on
 
     CHECK(Session().GetSceneAsset() == other);
     CHECK_FALSE(Session().GetSelected());
-    REQUIRE(World().GetRoots().size() == 1);
+    REQUIRE(UnderRoot(World()).size() == 1);
     CHECK(Root(0).Get<NameComponent>().Name == "Sun");
     CHECK_FALSE(Session().GetHistory().CanUndo());
     CHECK_FALSE(Session().GetHistory().CanRedo());
@@ -467,10 +469,10 @@ TEST_CASE_METHOD(Fixture, "Opening another scene asks first, and replaces the on
 TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project session]")
 {
     const Scene& scene = World();
-    REQUIRE(scene.GetRoots().size() >= 2);
+    REQUIRE(UnderRoot(scene).size() >= 2);
     CHECK_FALSE(Session().GetHistory().CanUndo());
 
-    const size_t roots = scene.GetRoots().size();
+    const size_t roots = UnderRoot(scene).size();
     const EntityID firstId = IdOf(Root(0));
 
     SECTION("A deleted entity comes back where it was, with its id, and the scene is as saved again")
@@ -481,13 +483,13 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
         Session().Undo();
 
-        REQUIRE(scene.GetRoots().size() == roots);
+        REQUIRE(UnderRoot(scene).size() == roots);
         CHECK(IdOf(Root(0)) == firstId);
         CHECK_FALSE(Session().IsSceneChanged());
 
         Session().Redo();
 
-        CHECK(scene.GetRoots().size() == roots - 1);
+        CHECK(UnderRoot(scene).size() == roots - 1);
         CHECK(Session().IsSceneChanged());
     }
 
@@ -547,10 +549,10 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
         AddEntity("Second");
 
         Session().Undo();
-        CHECK(scene.GetRoots().size() == roots + 1);
+        CHECK(UnderRoot(scene).size() == roots + 1);
 
         Session().Undo();
-        CHECK(scene.GetRoots().size() == roots);
+        CHECK(UnderRoot(scene).size() == roots);
     }
 
     SECTION("Nothing is undone while something is being edited")
@@ -559,11 +561,11 @@ TEST_CASE_METHOD(Fixture, "Scene edits can be undone and redone", "[project sess
 
         Editing = true;
         Session().Undo();
-        CHECK(scene.GetRoots().size() == roots + 1);
+        CHECK(UnderRoot(scene).size() == roots + 1);
 
         Editing = false;
         Session().Undo();
-        CHECK(scene.GetRoots().size() == roots);
+        CHECK(UnderRoot(scene).size() == roots);
     }
 
     SECTION("A step ends once editing stops")
@@ -889,7 +891,7 @@ TEST_CASE_METHOD(Fixture, "Deleting assets", "[project session]")
         const SceneID source = Assets().Database().Find<SceneAsset>("scenes/crate.scene");
         REQUIRE(source);
 
-        const ConstEntity instance = SceneEdits().CreateInstance(source, {});
+        const ConstEntity instance = SceneEdits().CreateInstance(source, World().GetRoot());
         REQUIRE(instance);
         REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
 
@@ -1025,7 +1027,7 @@ TEST_CASE_METHOD(Fixture, "A scene file without ids keeps the ids it is given", 
     {
         const ConstEntity camera = AddEntity("Camera");
         SceneEdits().Put(camera, AnyValue::Of(CameraComponent{}));
-        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
+        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = CameraID(IdOf(camera)); });
         Session().Update(0.0f);
         REQUIRE(Session().SaveAll());
 
@@ -1388,7 +1390,7 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
         CHECK_FALSE(Session().IsSceneChanged());
         CHECK(Assets().Find(crate));
 
-        REQUIRE(World().GetRoots().size() == 1);
+        REQUIRE(UnderRoot(World()).size() == 1);
         const ConstEntity instance = Root(0);
         REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
         CHECK(World().GetEntity(instance.Get<RelationshipComponent>().Children[0]).Has<InstancedComponent>());
@@ -1412,6 +1414,44 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
         REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
         CHECK(World().GetEntity(instance.Get<RelationshipComponent>().Children[0]).Get<NameComponent>().Name == "Changed");
     }
+}
+
+TEST_CASE_METHOD(Fixture, "A camera inside an instance can be the main camera", "[project session]")
+{
+    Temp.Write("Game/assets/scenes/player.scene", R"({ "version": 1, "entities": [
+            { "id": "00000000-0000-4000-8000-0000000000c1", "name": "Head", "children": [ { "id": "00000000-0000-4000-8000-0000000000c2", "name": "Eyes", "camera": {} } ] } ] })");
+    Temp.Write("Game/assets/scenes/level.scene", R"({ "version": 1, "entities": [
+            { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Fallback", "camera": {} },
+            { "id": "00000000-0000-4000-8000-0000000000d2", "name": "Player 1", "instance": "scenes/player.scene" },
+            { "id": "00000000-0000-4000-8000-0000000000d3", "name": "Player 2", "instance": "scenes/player.scene" } ] })");
+    Reopen();
+
+    const SceneID level = Assets().Database().Find<SceneAsset>("scenes/level.scene");
+    Session().OpenScene(level);
+    Session().Update(0.0f);
+
+    const auto child = [&](ConstEntity entity) { return World().GetEntity(entity.Get<RelationshipComponent>().Children.at(0)); };
+    const auto eyes = [&](size_t player) { return child(child(Root(player))); };
+    const auto main = [&] { return FindMainCamera(World(), Session().GetSettings().MainCamera); };
+
+    CHECK(main() == Root(0));
+
+    ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = CameraID(IdOf(eyes(2))); });
+    CHECK(main() == eyes(2));
+
+    REQUIRE(Session().SaveAll());
+    Reopen();
+    Session().OpenScene(level);
+    Session().Update(0.0f);
+    CHECK(main() == eyes(2));
+
+    // Without the instance it is the first camera, as when the camera itself is deleted
+    SceneEdits().Destroy(Root(2));
+    Session().Update(0.0f);
+    CHECK(main() == Root(0));
+
+    Session().Undo();
+    CHECK(main() == eyes(2));
 }
 
 TEST_CASE_METHOD(Fixture, "Selecting an asset loads it", "[project session]")
@@ -1458,7 +1498,7 @@ TEST_CASE_METHOD(Fixture, "The open scene changed on disk shows the file, with a
     CHECK(HasEntityNamed(World(), "Barrel"));
     CHECK_FALSE(HasEntityNamed(World(), "Added"));
 
-    REQUIRE(World().GetRoots().size() == 2);
+    REQUIRE(UnderRoot(World()).size() == 2);
     const ConstEntity instance = Root(1);
     REQUIRE(instance.Get<RelationshipComponent>().Children.size() == 1);
     CHECK(World().GetEntity(instance.Get<RelationshipComponent>().Children[0]).Has<InstancedComponent>());
@@ -1586,7 +1626,7 @@ TEST_CASE_METHOD(ModelScene, "What an instance shows stays the sub-asset once it
     {
         std::vector<AssetID> materials;
 
-        for (const auto [handle, renderer] : World().View<MeshRendererComponent, InstancedComponent>().each())
+        for (const auto [handle, renderer, instanced] : World().View<MeshRendererComponent, InstancedComponent>().each())
         {
             for (const MaterialID material : renderer.MaterialAssets)
                 materials.push_back(material);

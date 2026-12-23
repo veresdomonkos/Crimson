@@ -168,10 +168,13 @@ namespace crimson::editor::ui
         ImGui::TableNextColumn();
     }
 
-    void ForVisibleRows(int count, const std::function<void(int)>& draw)
+    void ForVisibleRows(int count, const std::function<void(int)>& draw, std::optional<int> scrollTo)
     {
         ImGuiListClipper clipper;
         clipper.Begin(count);
+
+        if (scrollTo)
+            clipper.IncludeItemByIndex(*scrollTo);
 
         while (clipper.Step())
         {

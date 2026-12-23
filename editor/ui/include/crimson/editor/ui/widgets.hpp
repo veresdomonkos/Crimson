@@ -147,7 +147,8 @@ namespace crimson::editor::ui
 
         [[nodiscard]] bool IsOpen() const { return m_open; }
 
-        // The row was clicked, other than on its arrow
+        // The mouse was pressed on the row, other than on its arrow, and let go there without dragging it. Not on the press, so
+        // that dragging a row doesn't select it.
         [[nodiscard]] bool Clicked() const { return m_clicked; }
     private:
         bool m_open;

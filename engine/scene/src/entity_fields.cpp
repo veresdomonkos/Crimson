@@ -8,8 +8,12 @@ namespace crimson
     {
         ForEachSingle(value, [&](MutAnyPtr single)
         {
-            if (EntityID* id = single.TryAs<EntityID>(); id && *id)
-                *id = retarget(*id);
+            const TypeInfo& type = *single.Type();
+            if (type.Kind != ValueKind::Entity)
+                return;
+
+            if (const EntityID id = type.EntityId.Get(single))
+                type.EntityId.Set(single, retarget(id));
         });
     }
 }

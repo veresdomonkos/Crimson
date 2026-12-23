@@ -147,20 +147,7 @@ namespace crimson::editor
             return;
         }
 
-        std::vector<ConstEntity> emptied;
-
-        for (auto [handle, instance] : m_scene.View<SceneInstanceComponent>().each())
-        {
-            if (isRemoved(instance.Scene))
-                emptied.push_back(m_scene.GetEntity(handle));
-        }
-
-        for (const ConstEntity instance : emptied)
-        {
-            // It can be inside of another one that just went
-            if (instance)
-                EmptySceneInstance(instance, m_scene);
-        }
+        EmptySceneInstancesOf(m_scene, removed, m_runtime.Assets());
     }
 
     SceneID ProjectSession::ChooseScene(AssetID preferred)

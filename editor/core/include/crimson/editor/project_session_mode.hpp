@@ -16,6 +16,7 @@
 #include "crimson/editor/scene_view.hpp"
 #include "crimson/editor/panels/asset_browser_panel.hpp"
 #include "crimson/editor/panels/console_panel.hpp"
+#include "crimson/editor/panels/hierarchy_panel.hpp"
 #include "crimson/editor/panels/notifications.hpp"
 #include "crimson/editor/panels/preferences_panel.hpp"
 #include "crimson/editor/panels/project_settings_panel.hpp"
@@ -63,7 +64,7 @@ namespace crimson::editor
         // Saves everything, and says so if it worked
         bool SaveAll();
 
-        // A field, the gizmo, the asset picker or anything else in the middle of being changed, which is one step once it is done
+        // A field, the gizmo, the picker or anything else in the middle of being changed, which is one step once it is done
         [[nodiscard]] bool IsEditing() const;
 
         // --- Utils ---
@@ -95,6 +96,7 @@ namespace crimson::editor
         ui::Workspace m_workspace;
         const ViewportPanel* m_sceneViewport = nullptr;
         AssetBrowserPanel* m_assetBrowser = nullptr;
+        HierarchyPanel* m_hierarchy = nullptr;
         ConsolePanel* m_console = nullptr;
         PreferencesPanel* m_preferences = nullptr;
         ProjectSettingsPanel* m_projectSettings = nullptr;

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "crimson/editor/panels/asset_field.hpp"
+#include "crimson/editor/panels/entity_field.hpp"
 #include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -16,20 +17,6 @@
 
 namespace crimson::editor
 {
-    // The entities that are accepted, in the order the Hierarchy shows them. What is inside an instance can't be referenced.
-    static void CollectEntities(const Scene& scene, entt::entity handle, const std::function<bool(ConstEntity)>& accepts, std::vector<ConstEntity>& entities)
-    {
-        const ConstEntity entity = scene.GetEntity(handle);
-        if (entity.Has<InstancedComponent>())
-            return;
-
-        if (accepts(entity))
-            entities.push_back(entity);
-
-        for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
-            CollectEntities(scene, child, accepts, entities);
-    }
-
     const char* TypeIcon(const TypeInfo& type, ConstAnyPtr target)
     {
         const auto& icon = type.Hints.Icon;
@@ -48,49 +35,6 @@ namespace crimson::editor
         }
 
         return edited;
-    }
-
-    bool EntityField(std::string_view label, EditorContext& context, EntityID& id, const EntityFieldText& text, const std::function<bool(ConstEntity)>& accepts)
-    {
-        const Scene& scene = context.Session.GetScene();
-
-        const auto nameOf = [](ConstEntity entity) { return std::string(DisplayName(entity)); };
-
-        std::string preview;
-        if (!id)
-            preview = text.Unset;
-        else if (const ConstEntity referenced = scene.FindEntity(id); referenced && accepts(referenced))
-            preview = nameOf(referenced);
-        else
-            preview = text.Missing;
-
-        const ui::Combo combo(label, preview);
-        if (!combo)
-            return false;
-
-        EntityID chosen = id;
-
-        if (ui::Selectable(text.None, !id))
-            chosen = {};
-
-        std::vector<ConstEntity> entities;
-        for (const entt::entity root : scene.GetRoots())
-            CollectEntities(scene, root, accepts, entities);
-
-        for (const ConstEntity entity : entities)
-        {
-            const EntityID entityId = entity.Get<IdComponent>().Id;
-
-            const ui::IdScope scope(entityId.ToString());
-            if (ui::Selectable(nameOf(entity), entityId == id))
-                chosen = entityId;
-        }
-
-        if (chosen == id)
-            return false;
-
-        id = chosen;
-        return true;
     }
 
     static bool DrawInt(int32_t& value, const DrawRow& row)
@@ -224,12 +168,24 @@ namespace crimson::editor
             && SetAsset(value, id, context.Session.GetAssets().Database());
     }
 
-    static bool DrawEntity(EditorContext& context, EntityID& value, const DrawRow& row)
+    static bool DrawEntity(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
+        const EntityIdAccess& access = value.Type()->EntityId;
+        const EntityID before = access.Get(value);
+        EntityID id = before;
+
         ui::props::BeginRow(row.Label.c_str());
-        const bool changed = EntityField("##Value", context, value, { .None = "None", .Unset = "None", .Missing = "Missing entity" }, [](ConstEntity) { return true; });
-        ui::props::EndRow(false);
-        return changed;
+        EntityField("##Entity", context, id, { .Component = access.Refers });
+        ui::props::ResetTarget();
+
+        if (ui::props::EndRow(row.Hints.Resettable))
+            id = access.Get(row.Reset);
+
+        if (id == before)
+            return false;
+
+        access.Set(value, id);
+        return true;
     }
 
     static bool DrawList(EditorContext& context, MutAnyPtr value, const DrawRow& row)
@@ -303,7 +259,7 @@ namespace crimson::editor
             case ValueKind::String:   return DrawText(value.As<std::string>(), row);
             case ValueKind::Enum:     return DrawEnum(value, row);
             case ValueKind::Asset:    return DrawAsset(context, value, row);
-            case ValueKind::Entity:   return DrawEntity(context, value.As<EntityID>(), row);
+            case ValueKind::Entity:   return DrawEntity(context, value, row);
             case ValueKind::List:     return DrawList(context, value, row);
             case ValueKind::Map:      return DrawMap(context, value, row);
             case ValueKind::Struct:   return DrawStruct(context, value, row);

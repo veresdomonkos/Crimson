@@ -206,6 +206,12 @@ namespace crimson
             return Is(ValueKind::Asset);
         }
 
+        TypeBuilder& Is(EntityIdAccess access)
+        {
+            this->m_type.EntityId = access;
+            return Is(ValueKind::Entity);
+        }
+
         TypeBuilder& Is(ListAccess access)
         {
             this->m_type.List = access;

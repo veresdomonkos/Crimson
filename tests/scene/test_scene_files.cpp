@@ -31,6 +31,7 @@
 #include "support/script_types.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::tests::LoadAll;
@@ -39,7 +40,9 @@ using crimson::tests::RegisterScriptComponent;
 using crimson::tests::ScriptValue;
 using crimson::tests::SetScriptValue;
 using crimson::tests::SaveScene;
+using crimson::tests::SceneWith;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 using crimson::tests::WrittenScene;
 
 namespace fs = std::filesystem;
@@ -53,11 +56,6 @@ namespace
     {
         std::ifstream stream(file, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
-    }
-
-    std::string SceneWith(std::string_view entities)
-    {
-        return R"({ "version": 1, "entities": [ )" + std::string(entities) + " ] }";
     }
 
     // Parse wants ids, which hand-written text in a test leaves out. Filling them looks at no file.
@@ -78,18 +76,18 @@ namespace
 
     Entity Root(Scene& scene, size_t index)
     {
-        return scene.GetEntity(scene.GetRoots()[index]);
+        return scene.GetEntity(UnderRoot(scene)[index]);
     }
 
     Entity Root(SceneAsset& scene, size_t index)
     {
-        return scene.Entities.GetEntity(scene.Entities.GetRoots()[index]);
+        return scene.Entities.GetEntity(UnderRoot(scene.Entities)[index]);
     }
 
     // An entity of the scene file's own entities, with an id of its own
     Entity Add(SceneAsset& scene, std::string name, Entity parent = {})
     {
-        return scene.Entities.Create(std::move(name), EntityID::Generate(), parent);
+        return scene.Entities.Create(std::move(name), EntityID::Generate(), parent ? parent : scene.Entities.GetRoot());
     }
 
     struct Fixture
@@ -147,7 +145,7 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
     camera.Emplace<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 45.0f, .NearClip = 0.3f, .FarClip = 250.0f });
 
     scene.Environment = { .Ambient = Color{ glm::vec3(0.2f) }, .Exposure = 2.5f, .ToneMapper = ToneMapper::None };
-    scene.MainCamera = camera.Get<IdComponent>().Id;
+    scene.MainCamera = CameraID(camera.Get<IdComponent>().Id);
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
 
     auto loaded = assets.ParseAsset<SceneAsset>(text, "test");
@@ -157,7 +155,7 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
     CHECK(loaded->MainCamera == scene.MainCamera);
     CHECK(assets.WriteAsset<SceneAsset>(*loaded) == text);
 
-    REQUIRE(loaded->Entities.GetRoots().size() == 3);
+    REQUIRE(UnderRoot(loaded->Entities).size() == 3);
     const Entity loadedMesh = Root(*loaded, 1);
     CHECK(loadedMesh.Get<IdComponent>().Id == mesh.Get<IdComponent>().Id);
     CHECK(loadedMesh.Get<MeshRendererComponent>().MeshAsset == mesh.Get<MeshRendererComponent>().MeshAsset);
@@ -175,48 +173,54 @@ TEST_CASE_METHOD(Fixture, "Existing text reads into a scene and writes back the 
     AssetManager& assets = assetsRuntime.Assets();
 
     const std::string text = R"({
-  "version": 2,
+  "version": 3,
   "environment": {
     "ambient": [0.05, 0.05, 0.05],
     "exposure": 2.5,
     "toneMapper": "gt7"
   },
   "mainCamera": "00000000-0000-4000-8000-0000000000a2",
-  "entities": [
-    {
-      "id": "00000000-0000-4000-8000-0000000000a1",
-      "name": "Parent",
-      "position": [1.0, 2.0, 3.0],
-      "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
-      "scale": [1.0, 1.0, 1.0],
-      "health": {
-        "max": 3
-      },
-      "children": [
-        {
-          "id": "00000000-0000-4000-8000-0000000000a2",
-          "name": "Camera",
-          "position": [0.0, 0.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0, 1.0],
-          "scale": [1.0, 1.0, 1.0],
-          "camera": {
-            "projection": "perspective",
-            "fov": 60.0,
-            "orthographicSize": 5.0,
-            "near": 0.1,
-            "far": 1000.0
+  "root": {
+    "id": "00000000-0000-4000-8000-0000000000a0",
+    "position": [0.0, 0.0, 0.0],
+    "rotation": [0.0, 0.0, 0.0, 1.0],
+    "scale": [1.0, 1.0, 1.0],
+    "children": [
+      {
+        "id": "00000000-0000-4000-8000-0000000000a1",
+        "name": "Parent",
+        "position": [1.0, 2.0, 3.0],
+        "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
+        "scale": [1.0, 1.0, 1.0],
+        "health": {
+          "max": 3
+        },
+        "children": [
+          {
+            "id": "00000000-0000-4000-8000-0000000000a2",
+            "name": "Camera",
+            "position": [0.0, 0.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0, 1.0],
+            "scale": [1.0, 1.0, 1.0],
+            "camera": {
+              "projection": "perspective",
+              "fov": 60.0,
+              "orthographicSize": 5.0,
+              "near": 0.1,
+              "far": 1000.0
+            }
           }
-        }
-      ]
-    }
-  ]
+        ]
+      }
+    ]
+  }
 }
 )";
 
     auto scene = assets.ParseAsset<SceneAsset>(text, "test");
     REQUIRE(scene);
 
-    REQUIRE(scene->Entities.GetRoots().size() == 1);
+    REQUIRE(UnderRoot(scene->Entities).size() == 1);
     const Entity parent = Root(*scene, 0);
     CHECK(parent.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK(scene->MainCamera == EntityID::FromString("00000000-0000-4000-8000-0000000000a2"));
@@ -275,7 +279,7 @@ TEST_CASE_METHOD(Fixture, "Scene files written by hand work", "[scene files]")
     auto scene = assets.ParseAsset<SceneAsset>(WithIds(SceneWith(R"({ "name": "A", "meshRenderer": { "mesh": "thing.obj" } })")), "test");
 
     REQUIRE(scene);
-    REQUIRE(scene->Entities.GetRoots().size() == 1);
+    REQUIRE(UnderRoot(scene->Entities).size() == 1);
 
     const Entity root = Root(*scene, 0);
     CHECK(root.Get<IdComponent>().Id);
@@ -293,7 +297,7 @@ TEST_CASE_METHOD(Fixture, "An entity is off only while its file says \"active\":
     {
         auto scene = assets.ParseAsset<SceneAsset>(WithIds(SceneWith(node)), "test");
         REQUIRE(scene);
-        REQUIRE(scene->Entities.GetRoots().size() == 1);
+        REQUIRE(UnderRoot(scene->Entities).size() == 1);
         return std::move(*scene);
     };
 
@@ -306,7 +310,7 @@ TEST_CASE_METHOD(Fixture, "An entity is off only while its file says \"active\":
         const std::vector<std::string> keys = [&]
         {
             std::vector<std::string> result;
-            for (const auto& [key, value] : j.at("entities")[0].items())
+            for (const auto& [key, value] : j.at("root").at("children")[0].items())
                 result.push_back(key);
             return result;
         }();
@@ -316,7 +320,7 @@ TEST_CASE_METHOD(Fixture, "An entity is off only while its file says \"active\":
         CHECK(keys[1] == "name");
         CHECK(keys[2] == "active");
         CHECK(keys[3] == "position");
-        CHECK(j.at("entities")[0].at("active") == false);
+        CHECK(j.at("root").at("children")[0].at("active") == false);
     }
 
     SECTION("True, as older files have it, and no key are active, and no key is written")
@@ -327,7 +331,7 @@ TEST_CASE_METHOD(Fixture, "An entity is off only while its file says \"active\":
             CHECK_FALSE(Root(scene, 0).Has<InactiveComponent>());
 
             const nlohmann::ordered_json j = nlohmann::ordered_json::parse(assets.WriteAsset<SceneAsset>(scene));
-            CHECK_FALSE(j.at("entities")[0].contains("active"));
+            CHECK_FALSE(j.at("root").at("children")[0].contains("active"));
         }
     }
 
@@ -352,16 +356,16 @@ TEST_CASE_METHOD(Fixture, "An entity without a name in its file has none, and is
     CHECK(root.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
 
     nlohmann::ordered_json j = nlohmann::ordered_json::parse(assets.WriteAsset<SceneAsset>(*scene));
-    CHECK_FALSE(j.at("entities")[0].contains("name"));
+    CHECK_FALSE(j.at("root").at("children")[0].contains("name"));
 
     // One made by Create(id, parent) saves without the name and without active
-    const Entity made = scene->Entities.Create(EntityID::Generate(), Entity{});
+    const Entity made = scene->Entities.Create(EntityID::Generate(), scene->Entities.GetRoot());
     CHECK(made);
 
     j = nlohmann::ordered_json::parse(assets.WriteAsset<SceneAsset>(*scene));
-    REQUIRE(j.at("entities").size() == 2);
-    CHECK_FALSE(j.at("entities")[1].contains("name"));
-    CHECK_FALSE(j.at("entities")[1].contains("active"));
+    REQUIRE(j.at("root").at("children").size() == 2);
+    CHECK_FALSE(j.at("root").at("children")[1].contains("name"));
+    CHECK_FALSE(j.at("root").at("children")[1].contains("active"));
 
     // And one with a name has it back
     auto named = assets.ParseAsset<SceneAsset>(WithIds(SceneWith(R"({ "name": "Here" })")), "test");
@@ -393,7 +397,7 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
     REQUIRE(filled);
 
     const nlohmann::ordered_json j = nlohmann::ordered_json::parse(*filled);
-    const auto& entities = j.at("entities");
+    const auto& entities = j.at("root").at("children");
     const auto& child = entities[0].at("children")[0];
 
     CHECK(EntityID::FromString(entities[0].at("id").get<std::string>()));
@@ -416,6 +420,33 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
     }
 }
 
+TEST_CASE_METHOD(Fixture, "Of two entities with the same id in a file, the first keeps it and the second gets another", "[scene files]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
+    // The same id in either case, with the second one under another entity
+    const std::string text = SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000aa", "name": "First" },
+        { "id": "00000000-0000-4000-8000-0000000000bb", "name": "Parent", "children": [ { "id": "00000000-0000-4000-8000-0000000000AA", "name": "Second" } ] })");
+
+    const LogCounter warnings(LogLevel::Warn, "Two entities have the id 00000000-0000-4000-8000-0000000000aa");
+    const auto filled = asset_references::FillMissing(TypeOf<SceneAsset>(), text, assets.Database(), "test");
+    REQUIRE(filled);
+    CHECK(warnings.Count() == 1);
+
+    auto scene = assets.ParseAsset<SceneAsset>(*filled, "test");
+    REQUIRE(scene);
+
+    const Entity first = Root(*scene, 0);
+    const Entity second = scene->Entities.GetEntity(Root(*scene, 1).Get<RelationshipComponent>().Children.at(0));
+
+    CHECK(scene->Entities.FindEntity(EntityID::FromString("00000000-0000-4000-8000-0000000000aa")) == first);
+    CHECK(second.Get<NameComponent>().Name == "Second");
+    CHECK(second.Get<IdComponent>().Id != first.Get<IdComponent>().Id);
+
+    CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), *filled, assets.Database(), "test"));
+}
+
 TEST_CASE_METHOD(Fixture, "Entities that came from an instance aren't written", "[scene files]")
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "children": [ { "name": "Knob" } ] }, { "name": "Base" })"));
@@ -429,7 +460,7 @@ TEST_CASE_METHOD(Fixture, "Entities that came from an instance aren't written", 
     Root(scene, 0).Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(9.0f); });
 
     const nlohmann::ordered_json written = nlohmann::ordered_json::parse(WrittenScene(assets, scene));
-    const auto& entities = written.at("entities");
+    const auto& entities = written.at("root").at("children");
 
     REQUIRE(entities.size() == 1);
     CHECK(entities[0].at("position") == nlohmann::ordered_json::array({ 9.0, 9.0, 9.0 }));
@@ -445,7 +476,7 @@ TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows
     SceneAsset scene;
     const Entity root = Add(scene, "Root");
     const Entity child = Add(scene, "Child", root);
-    scene.MainCamera = child.Get<IdComponent>().Id;
+    scene.MainCamera = CameraID(child.Get<IdComponent>().Id);
     const EntityID oldRoot = root.Get<IdComponent>().Id;
     const EntityID oldChild = child.Get<IdComponent>().Id;
 
@@ -497,7 +528,7 @@ TEST_CASE_METHOD(Fixture, "A new scene is read from the template without loading
     const std::optional<SceneAsset> fresh = scene_files::New(assets);
     REQUIRE(fresh);
     CHECK_FALSE(assets.Find(templateId));
-    CHECK_FALSE(fresh->Entities.GetRoots().empty());
+    CHECK_FALSE(UnderRoot(fresh->Entities).empty());
 
     SECTION("It is a scene with a light, and each one has ids of its own")
     {
@@ -575,7 +606,7 @@ TEST_CASE_METHOD(Fixture, "A scene keeps its references to missing files", "[sce
         AssetManager& assets = assetsRuntime.Assets();
         Scene& scene = Open(assets, "level.scene");
 
-        REQUIRE(scene.GetRoots().size() == 2);
+        REQUIRE(UnderRoot(scene).size() == 2);
         const auto& renderer = Root(scene, 0).Get<MeshRendererComponent>();
         CHECK(assets.Database().GetMissing(renderer.MeshAsset)->Path == "thing.obj");
         CHECK(assets.Database().GetMissing(renderer.MaterialAssets.at(0))->Path == "thing.mat");
@@ -799,7 +830,7 @@ TEST_CASE_METHOD(Fixture, "A file saved before reads and writes back the same", 
 
     const auto scene = assets.ParseAsset<SceneAsset>(text, "demo.scene");
     REQUIRE(scene);
-    CHECK_FALSE(scene->Entities.GetRoots().empty());
+    CHECK_FALSE(UnderRoot(scene->Entities).empty());
     CHECK(assets.WriteAsset<SceneAsset>(*scene) == text);
 }
 
@@ -840,7 +871,7 @@ TEST_CASE_METHOD(Fixture, "A main camera that isn't there keeps its reference", 
     AssetManager& assets = assetsRuntime.Assets();
 
     SceneAsset scene;
-    scene.MainCamera = EntityID::Generate();
+    scene.MainCamera = CameraID(EntityID::Generate());
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     CHECK(text.find("\"mainCamera\"") != std::string::npos);
 
@@ -881,8 +912,8 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
         REQUIRE(filled);
 
         const nlohmann::ordered_json j = nlohmann::ordered_json::parse(*filled);
-        CHECK(j.at("entities")[0].at("instance") == refTo(crate, "crate.scene"));
-        CHECK(j.at("entities")[1].at("meshRenderer").at("materials")[0] == refTo(material, "materials/thing.mat"));
+        CHECK(j.at("root").at("children")[0].at("instance") == refTo(crate, "crate.scene"));
+        CHECK(j.at("root").at("children")[1].at("meshRenderer").at("materials")[0] == refTo(material, "materials/thing.mat"));
         CHECK_FALSE(fillGuids(*filled));
     }
 
@@ -892,7 +923,7 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
         const auto filled = fillGuids(SceneWith(R"({ "instance": { "guid": ")" + AssetID::Generate().ToString() + R"(", "path": "crate.scene" } })"));
 
         REQUIRE(filled);
-        CHECK(nlohmann::ordered_json::parse(*filled).at("entities")[0].at("instance") == refTo(crate, "crate.scene"));
+        CHECK(nlohmann::ordered_json::parse(*filled).at("root").at("children")[0].at("instance") == refTo(crate, "crate.scene"));
         CHECK(warnings.Count() == 1);
     }
 
@@ -913,7 +944,7 @@ TEST_CASE_METHOD(Fixture, "References found by path get their guids", "[scene fi
         REQUIRE(filled);
 
         const nlohmann::ordered_json file = nlohmann::ordered_json::parse(*filled);
-        const nlohmann::ordered_json& entity = file.at("entities")[0];
+        const nlohmann::ordered_json& entity = file.at("root").at("children")[0];
         CHECK(entity.at("meshRenderer").at("mesh").contains("guid"));
         CHECK(entity.at("children")[0].at("instance").contains("guid"));
 

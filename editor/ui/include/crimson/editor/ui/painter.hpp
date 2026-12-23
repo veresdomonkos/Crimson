@@ -39,6 +39,9 @@ namespace crimson::editor::ui
         void Icon(const Rect& rect, std::string_view icon, Color color);
 
         void Image(TextureHandle texture, const Rect& rect);
+
+        // A picture as a square centered in the rect, or the icon in its color where there is none
+        void Picture(const Rect& rect, TextureHandle picture, std::string_view icon, Color iconColor);
     private:
         void* m_list;
     };

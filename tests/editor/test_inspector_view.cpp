@@ -29,6 +29,7 @@
 #include <crimson/types/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
+#include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/hierarchy_panel.hpp"
@@ -43,13 +44,17 @@
 
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
+#include "support/health_components.hpp"
 #include "support/imgui_context.hpp"
+#include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using namespace crimson::editor;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 namespace
 {
@@ -79,6 +84,14 @@ namespace
     };
 
     void Describe(ComponentBuilder<Armory>& armory) { armory.Named("armory", "Armory").Field("spares", &Armory::Spares).Field("main", &Armory::Main); }
+
+    // A component that names an entity
+    struct Follow
+    {
+        EntityID Target;
+    };
+
+    void Describe(ComponentBuilder<Follow>& follow) { follow.Named("follow", "Follow").Field("target", &Follow::Target); }
 
     // Components for the slots of the header
     struct Caption
@@ -176,7 +189,7 @@ namespace
         // An entity to be looked at, with the component if there is one, which is a step of its own
         ConstEntity Make(const char* name, AnyValue component = {})
         {
-            const ConstEntity entity = Session.GetSceneEditor().Create(name, {});
+            const ConstEntity entity = Session.GetSceneEditor().Create(name, Session.GetScene().GetRoot());
             Session.GetSceneEditor().Put(entity, std::move(component));
             Step();
             return entity;
@@ -292,7 +305,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
     {
         const auto addon = make();
         addon->FieldChanged(draw, shaderField);
-        Context.Picker.Open(1, TypeOf<Shader>(), {}, glm::vec2(0.0f));
+        Context.Picker.Open(1, {}, AssetID{}, glm::vec2(0.0f));
 
         SectionList sections;
         addon->Sections(sections, draw);
@@ -414,13 +427,17 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
     const AssetInfo& prop = *Session.GetAssets().Database().GetInfo(Id("scenes/prop.scene"));
     REQUIRE(Plugins.DropsInViewport(*prop.Type, Session.GetTypes()));
 
+    // The mouse is somewhere in the world, whatever the root's transform is
+    Session.GetSceneEditor().Edit<TransformComponent>(Session.GetScene().GetRoot(), [](TransformComponent& c) { c.Position.x = 10.0f; });
+    Step();
+
     Plugins.DropInViewport(prop, Context, glm::vec3(1.0f, 2.0f, 3.0f));
 
     const ConstEntity entity = Session.GetSelected();
     REQUIRE(entity);
     REQUIRE(entity.Has<SceneInstanceComponent>());
     CHECK(AssetID(entity.Get<SceneInstanceComponent>().Scene) == prop.Id);
-    CHECK(entity.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(glm::vec3(entity.Get<WorldTransformComponent>().Matrix[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
 
     // One step, which takes it away again
     const EntityID id = entity.Get<IdComponent>().Id;
@@ -455,7 +472,7 @@ TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and noth
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2(380.0f, 580.0f));
     ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    view.DrawInHeader();
+    view.DrawInHeader(AnyValue::Of(NameComponent{ "Shown" }));
     ImGui::End();
     ImGui::EndFrame();
 
@@ -817,6 +834,127 @@ TEST_CASE_METHOD(PanelRig, "Confirming the rename of an entity without a name as
     CHECK_FALSE(Step());
 }
 
+TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is only saved once it is another", "[inspector view]")
+{
+    const ConstEntity root = Session.GetScene().GetRoot();
+    REQUIRE_FALSE(root.Has<NameComponent>());
+
+    Session.SelectEntity(root);
+    Step();
+
+    const std::string file = std::filesystem::path(Session.GetAssets().Database().GetInfo(Session.GetSceneAsset())->Path).stem().string();
+    CHECK(DrawInspector().contains(file));
+
+    SECTION("In the Inspector")
+    {
+        const auto draw = [this] { Inspector.Draw(); };
+        const ImVec2 field(First.x + 200.0f, ToggleCentre().y);
+
+        // Left as it was
+        Click(field, draw);
+        Key(ImGuiKey_Enter, draw);
+        CHECK_FALSE(Step());
+        CHECK_FALSE(root.Has<NameComponent>());
+
+        // Typed in and taken back, or typed as it was shown
+        Click(field, draw);
+        ImGui::GetIO().AddInputCharactersUTF8("x");
+        Frame(draw);
+        CHECK(root.Has<NameComponent>());
+        Key(ImGuiKey_Escape, draw);
+        CHECK_FALSE(root.Has<NameComponent>());
+        CHECK_FALSE(Step());
+
+        Click(field, draw);
+        Type(file.c_str(), draw);
+        CHECK_FALSE(root.Has<NameComponent>());
+        CHECK_FALSE(Step());
+
+        Click(field, draw);
+        Type("Everything", draw);
+        REQUIRE(root.Has<NameComponent>());
+        CHECK(root.Get<NameComponent>().Name == "Everything");
+
+        // One step, which leaves it without a name again
+        REQUIRE(Step());
+        Session.Undo();
+        CHECK_FALSE(root.Has<NameComponent>());
+        Session.Redo();
+
+        // The file's name means that it follows the file, also once it had another
+        Click(field, draw);
+        Type(file.c_str(), draw);
+        CHECK_FALSE(root.Has<NameComponent>());
+    }
+
+    SECTION("In the Hierarchy")
+    {
+        DrawnHierarchy hierarchy(Context);
+        const auto draw = [&] { hierarchy.Draw(); };
+        Frame(draw);
+
+        const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
+        REQUIRE(rename != hierarchy.Commands().end());
+
+        rename->Run();
+        Frame(draw);
+        Key(ImGuiKey_Enter, draw);
+        CHECK_FALSE(Step());
+        CHECK_FALSE(root.Has<NameComponent>());
+
+        rename->Run();
+        Frame(draw);
+        Type("Everything", draw);
+        REQUIRE(root.Has<NameComponent>());
+        CHECK(root.Get<NameComponent>().Name == "Everything");
+        CHECK(Step());
+
+        rename->Run();
+        Frame(draw);
+        Type(file.c_str(), draw);
+        CHECK_FALSE(root.Has<NameComponent>());
+        CHECK(Step());
+    }
+}
+
+TEST_CASE_METHOD(PanelRig, "On an instance only its own values can be changed in the Inspector", "[inspector view]")
+{
+    Temp.Write("Game/assets/lamp.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000c1", "light": { "intensity": 4.0 }, "meshRenderer": {} })"));
+    Session.GetAssetEditor().Refresh();
+
+    const ConstEntity instance = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("lamp.scene"), Session.GetScene().GetRoot());
+    REQUIRE(instance);
+    REQUIRE(instance.Has<LightComponent>());
+    Step();
+
+    CHECK(IsOwn(instance, TypeOf<TransformComponent>()));
+    CHECK(IsOwn(instance, TypeOf<NameComponent>()));
+    CHECK_FALSE(IsOwn(instance, TypeOf<LightComponent>()));
+
+    Session.SelectEntity(instance);
+    const std::string text = DrawInspector();
+    CHECK(text.contains("Intensity"));
+    CHECK(text.contains("Instance of"));
+    CHECK_FALSE(text.contains("Add Component"));
+
+    // Nor by a material that is dropped on it, which an entity with the same component takes
+    const ConstEntity ordinary = Make("Ordinary", AnyValue::Of(MeshRendererComponent{}));
+    CHECK(FindDropField(Session.GetTypes(), ordinary, TypeOf<Material>()));
+    CHECK_FALSE(FindDropField(Session.GetTypes(), instance, TypeOf<Material>()));
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // Clicking anywhere never changes what comes from the lamp's scene, while its name can be typed
+    Click(ImVec2(First.x + 200.0f, ToggleCentre().y), draw);
+    Type("Porch", draw);
+    CHECK(instance.Get<NameComponent>().Name == "Porch");
+
+    for (float y = First.y + ImGui::GetFrameHeight() * 2.0f; y < Size.y; y += 6.0f)
+        Click(ImVec2(First.x + 250.0f, y), draw);
+
+    CHECK(instance.Get<LightComponent>() == LightComponent{ .Intensity = 4.0f });
+}
+
 namespace
 {
     const ImGuiTable* LastTable()
@@ -1058,9 +1196,9 @@ TEST_CASE_METHOD(ImportRig, "A model's settings have a row for each material its
         const float half = ImGui::GetFrameHeight() * 0.5f;
         Click(ImVec2(table->Columns[1].WorkMaxX - half, table->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f - half), Draw);
         REQUIRE(Context.Picker.IsOpen());
-        CHECK(Context.Picker.Selected() == shown);
+        CHECK(Context.Picker.Selected() == PickerKey(shown));
 
-        Context.Picker.Choose(asset);
+        Context.Picker.Choose(AssetID(asset));
         Frame(Draw);
         Frame(Draw);
         ClickApply();
@@ -1092,7 +1230,7 @@ TEST_CASE_METHOD(PanelRig, "Picking a mesh in a Mesh Renderer fills its material
 
     Click(FirstFieldPicker(), draw);
     REQUIRE(Context.Picker.IsOpen());
-    Context.Picker.Choose(mesh);
+    Context.Picker.Choose(AssetID(mesh));
     DrawInspector();
 
     // The slots were filled on the copy before it was written, so the mesh and its materials are one change
@@ -1117,7 +1255,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     Session.OpenScene(assets.Database().Find<SceneAsset>("armed.scene"));
     Session.Update(0.0f);
 
-    const ConstEntity guard = Session.GetScene().GetEntity(Session.GetScene().GetRoots()[0]);
+    const ConstEntity guard = Session.GetScene().GetEntity(UnderRoot(Session.GetScene())[0]);
     const TextureID picture = assets.Database().Find<Texture>("picture.bmp");
     Session.GetSceneEditor().Put(guard, AnyValue::Of(Armory{ .Spares = { { .Damage = 2.0f }, { .Icon = picture } }, .Main = { .Damage = 5.0f } }));
     REQUIRE(Session.SaveAll());
@@ -1125,7 +1263,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     const auto saved = [&]
     {
         std::ifstream file(Temp.Path() / "Game/assets/armed.scene");
-        return nlohmann::ordered_json::parse(file).at("entities").at(0).at("armory").dump();
+        return nlohmann::ordered_json::parse(file).at("root").at("children").at(0).at("armory").dump();
     };
 
     const std::string guid = picture.ToString();
@@ -1200,7 +1338,7 @@ namespace
         void PickInLastSlot(AssetID asset)
         {
             OpenLastSlot();
-            Context.Picker.Choose(asset);
+            Context.Picker.Choose(AssetID(asset));
             Frame(Draw);
         }
 
@@ -1216,7 +1354,7 @@ TEST_CASE_METHOD(SlotsRig, "A mesh renderer without a mesh has a row for each ma
 
     // An empty one shows what it draws, so its picker starts there
     OpenLastSlot();
-    CHECK(Context.Picker.Selected() == Id("engine/materials/M_Default.mat"));
+    CHECK(Context.Picker.Selected() == PickerKey(Id("engine/materials/M_Default.mat")));
     CHECK(Materials() == std::vector<MaterialID>(2));
 }
 
@@ -1327,7 +1465,7 @@ TEST_CASE_METHOD(TilingRig, "Another shader picked for a material, and the prope
     REQUIRE(Context.Picker.IsOpen());
 
     const AssetID lit = Id("engine/shaders/S_Lit.hlsl");
-    Context.Picker.Choose(lit);
+    Context.Picker.Choose(AssetID(lit));
 
     // As the editor does, where a step doesn't end while something is still being picked
     const auto update = [&]
@@ -1353,4 +1491,362 @@ TEST_CASE_METHOD(TilingRig, "Another shader picked for a material, and the prope
     Session.Undo();
     CHECK(Assets.Get(Tiled) == original);
     CHECK(Position() == before);
+}
+
+namespace
+{
+    // An entity that follows another, and an instance of a scene to pick or drag from
+    struct FollowRig : PanelRig
+    {
+        ConstEntity Instance;
+        ConstEntity Inside;   // directly under the instance
+        ConstEntity Follower;
+        DrawnHierarchy Hierarchy{ Context };
+        std::vector<ConstEntity> Shown;
+
+        FollowRig()
+        {
+            ImGui::GetIO().MouseDoubleClickTime = 0.0f; // the clicks of a test are close together
+            ImGui::GetCurrentContext()->LogDepthToExpandDefault = 0; // logging the text of a frame opens trees otherwise
+            Session.GetTypes().Register<Follow>();
+            Temp.Write("Game/assets/crate.scene", R"({ "version": 1, "entities": [ { "name": "Lid" } ] })");
+            Session.GetAssetEditor().Refresh();
+
+            Instance = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("crate.scene"), Session.GetScene().GetRoot());
+            Inside = Session.GetScene().GetEntity(Instance.Get<RelationshipComponent>().Children.at(0));
+            Step();
+
+            Follower = Make("Follower", AnyValue::Of(Follow{}));
+            Context.ShowEntity = [this](ConstEntity entity) { Shown.push_back(entity); };
+        }
+
+        [[nodiscard]] EntityID Target() const { return Follower.Get<Follow>().Target; }
+
+        // The Hierarchy over the Inspector, in one window
+        void DrawBoth()
+        {
+            if (ImGui::BeginChild("Hierarchy", ImVec2(0.0f, 200.0f)))
+                Hierarchy.Draw();
+            ImGui::EndChild();
+            Inspector.Draw();
+        }
+
+        // The middle of the row of the entity, or nothing if it isn't shown. Rows draw their names themselves, which isn't in
+        // the text of the frame, so it is found by what clicking selects.
+        std::optional<ImVec2> FindRow(ConstEntity entity, const std::function<void()>& draw)
+        {
+            constexpr float kStep = 4.0f;
+            const ConstEntity selected = Session.GetSelected();
+            std::optional<float> top;
+            float bottom = 0.0f;
+
+            for (float y = First.y; y < First.y + 195.0f; y += kStep)
+            {
+                Session.SelectEntity({});
+                Click(ImVec2(150.0f, y), draw);
+
+                if (Session.GetSelected() == entity)
+                {
+                    top = top.value_or(y);
+                    bottom = y;
+                }
+            }
+
+            Session.SelectEntity(selected);
+            Frame(draw);
+            Frame(draw);
+            return top ? std::optional(ImVec2(150.0f, (*top + bottom) * 0.5f)) : std::nullopt;
+        }
+
+        // On the name in the field, left of its button
+        [[nodiscard]] ImVec2 FieldName() const
+        {
+            const ImVec2 button = FirstFieldPicker();
+            return ImVec2(button.x - 60.0f, button.y);
+        }
+
+        void Drag(const ImVec2& from, const ImVec2& to, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddMousePosEvent(from.x, from.y);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(0, true);
+            Frame(draw);
+
+            for (int step = 1; step <= 8; ++step)
+            {
+                const float t = static_cast<float>(step) / 8.0f;
+                ImGui::GetIO().AddMousePosEvent(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+                Frame(draw);
+            }
+
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+            Frame(draw);
+            Frame(draw);
+        }
+    };
+}
+
+TEST_CASE_METHOD(FollowRig, "An entity in an instance is picked for a component, as one step", "[inspector view]")
+{
+    Session.SelectEntity(Follower);
+    Step();
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    Click(FirstFieldPicker(), draw);
+    REQUIRE(Context.Picker.IsOpen());
+    Context.Picker.Choose(Inside.Get<IdComponent>().Id);
+    DrawInspector();
+
+    CHECK(Target() == Inside.Get<IdComponent>().Id);
+
+    REQUIRE(Step());
+    Session.Undo();
+    CHECK_FALSE(Target());
+
+    Session.Redo();
+    CHECK(Target() == Inside.Get<IdComponent>().Id);
+}
+
+TEST_CASE_METHOD(FollowRig, "Clicking the name in an entity field shows the entity, and an empty one shows nothing", "[inspector view]")
+{
+    Session.SelectEntity(Follower);
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    const ImVec2 name = FieldName();
+    Click(name, draw);
+    CHECK(Shown.empty());
+
+    Session.GetSceneEditor().Put(Follower, AnyValue::Of(Follow{ Inside.Get<IdComponent>().Id }));
+    Click(name, draw);
+
+    REQUIRE(Shown.size() == 1);
+    CHECK(Shown[0].GetRaw() == Inside.GetRaw());
+    CHECK(Session.GetSelected() == Follower);
+}
+
+TEST_CASE_METHOD(FollowRig, "An entity of an instance is dragged from the Hierarchy into a field, and stays where it is", "[inspector view]")
+{
+    Session.SelectEntity(Follower);
+    Step();
+
+    const auto draw = [this] { DrawBoth(); };
+    Frame(draw);
+    const std::optional<ImVec2> inside = FindRow(Inside, draw);
+    const std::optional<ImVec2> follower = FindRow(Follower, draw);
+    REQUIRE(inside);
+    REQUIRE(follower);
+
+    SECTION("Into the field")
+    {
+        Drag(*inside, FieldName(), draw);
+
+        CHECK(Target() == Inside.Get<IdComponent>().Id);
+        CHECK(Session.GetSelected() == Follower);
+        CHECK(Step());
+    }
+
+    SECTION("Onto another row, which would move one of the scene's own")
+    {
+        const ConstEntity other = Make("Other");
+        Frame(draw);
+        const std::optional<ImVec2> row = FindRow(other, draw);
+        REQUIRE(row);
+
+        Drag(*inside, *follower, draw);
+        CHECK(Inside.Get<RelationshipComponent>().Parent == Instance.GetRaw());
+        CHECK_FALSE(Step());
+
+        Drag(*row, *follower, draw);
+        CHECK(other.Get<RelationshipComponent>().Parent == Follower.GetRaw());
+        CHECK(Step());
+    }
+}
+
+namespace
+{
+    // A bar that shows a health, which a placed player has itself
+    struct HealthRig : FollowRig
+    {
+        ConstEntity Player;
+        ConstEntity Bar;
+
+        HealthRig()
+        {
+            Session.GetTypes().Register<crimson::tests::HealthComponent>();
+            Session.GetTypes().Register<crimson::tests::HealthBarComponent>();
+            Temp.Write("Game/assets/player.scene", R"({ "version": 3, "root": { "health": { "max": 5 } } })");
+            Session.GetAssetEditor().Refresh();
+
+            Player = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("player.scene"), Session.GetScene().GetRoot());
+            Step();
+
+            Bar = Make("Bar", AnyValue::Of(crimson::tests::HealthBarComponent{}));
+            Session.SelectEntity(Bar);
+            Step();
+        }
+
+        [[nodiscard]] EntityID Shows() const { return Bar.Get<crimson::tests::HealthBarComponent>().Shows; }
+
+        // Right-clicks there and takes the menu's only entry
+        void Reset(const ImVec2& at, const std::function<void()>& draw)
+        {
+            ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(1, true);
+            Frame(draw);
+            ImGui::GetIO().AddMouseButtonEvent(1, false);
+            Frame(draw);
+            Frame(draw);
+
+            const auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+            REQUIRE(popups.Size == 1);
+            Click(popups.back().Window->Rect().GetCenter(), draw);
+        }
+    };
+}
+
+TEST_CASE_METHOD(HealthRig, "A placed scene is picked for its component, and reset, each as one step", "[inspector view]")
+{
+    const auto draw = [this] { Inspector.Draw(); };
+    DrawInspector();
+    DrawInspector();
+
+    Click(FirstFieldPicker(), draw);
+    REQUIRE(Context.Picker.IsOpen());
+    Context.Picker.Choose(Player.Get<IdComponent>().Id);
+    Context.Picker.Confirm();
+    DrawInspector();
+
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+    REQUIRE(Step());
+
+    Reset(FirstFieldPicker(), draw);
+    CHECK_FALSE(Shows());
+    REQUIRE(Step());
+
+    // On its name too
+    Session.Undo();
+    DrawInspector();
+    Reset(FieldName(), draw);
+    CHECK_FALSE(Shows());
+    REQUIRE(Step());
+
+    Session.Undo();
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+    Session.Undo();
+    CHECK_FALSE(Shows());
+    Session.Redo();
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+}
+
+TEST_CASE_METHOD(HealthRig, "Only an entity with the component is dragged into its field", "[inspector view]")
+{
+    const auto draw = [this] { DrawBoth(); };
+    Frame(draw);
+    const std::optional<ImVec2> player = FindRow(Player, draw);
+    const std::optional<ImVec2> follower = FindRow(Follower, draw);
+    REQUIRE(player);
+    REQUIRE(follower);
+
+    Drag(*follower, FieldName(), draw);
+    CHECK_FALSE(Shows());
+
+    Drag(*player, FieldName(), draw);
+    CHECK(Shows() == Player.Get<IdComponent>().Id);
+    CHECK(Step());
+}
+
+namespace
+{
+    // A component that names an asset
+    struct Banner
+    {
+        TextureID Picture;
+    };
+
+    void Describe(ComponentBuilder<Banner>& banner) { banner.Named("banner", "Banner").Field("picture", &Banner::Picture); }
+}
+
+TEST_CASE_METHOD(HealthRig, "A field of a placed scene can't be changed, but clicking its name still shows what it names", "[inspector view]")
+{
+    Session.GetTypes().Register<Banner>();
+    std::vector<AssetID> shownAssets;
+    Context.ShowAsset = [&](AssetID asset) { shownAssets.push_back(asset); };
+
+    const auto place = [&](const std::string& component)
+    {
+        Temp.Write("Game/assets/sign.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000c1", "health": {}, )" + component + " }"));
+        Session.GetAssetEditor().Refresh();
+        const ConstEntity sign = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("sign.scene"), Session.GetScene().GetRoot());
+        REQUIRE(sign);
+        Session.SelectEntity(sign);
+        Step();
+        return sign;
+    };
+
+    const auto draw = [this] { DrawBoth(); };
+
+    SECTION("An entity")
+    {
+        const ConstEntity sign = place(R"("healthBar": { "shows": "00000000-0000-4000-8000-0000000000c1" })");
+        const std::optional<ImVec2> player = FindRow(Player, draw);
+        REQUIRE(player);
+
+        // Neither a drop, which is no click, nor the picker
+        Drag(*player, FieldName(), draw);
+        CHECK(Shown.empty());
+        Drag(ImVec2(First.x + 10.0f, FieldName().y), FieldName(), draw);
+        CHECK(Shown.empty());
+        Click(FirstFieldPicker(), draw);
+        CHECK_FALSE(Context.Picker.IsOpen());
+        CHECK(Shown.empty());
+
+        Click(FieldName(), draw);
+        REQUIRE(Shown.size() == 1);
+        CHECK(Shown[0] == sign);
+        CHECK(sign.Get<crimson::tests::HealthBarComponent>().Shows == sign.Get<IdComponent>().Id);
+    }
+
+    SECTION("An asset")
+    {
+        place(R"("banner": { "picture": "picture.bmp" })");
+        Frame(draw);
+        Frame(draw);
+
+        Click(FirstFieldPicker(), draw);
+        CHECK_FALSE(Context.Picker.IsOpen());
+        CHECK(shownAssets.empty());
+
+        Click(FieldName(), draw);
+        CHECK(shownAssets == std::vector{ Id("picture.bmp") });
+    }
+
+    CHECK_FALSE(Step());
+}
+
+TEST_CASE_METHOD(FollowRig, "Pinging an entity opens what it is under and leaves the selection alone", "[inspector view]")
+{
+    Session.SelectEntity(Follower);
+    const auto draw = [this] { Hierarchy.Draw(); };
+    Frame(draw);
+
+    const std::optional<ImVec2> instance = FindRow(Instance, draw);
+    REQUIRE(instance);
+    const ImVec2 arrow(First.x + ImGui::GetStyle().IndentSpacing + ImGui::GetFontSize() * 0.5f, instance->y);
+
+    Click(arrow, draw);
+    REQUIRE_FALSE(FindRow(Inside, draw));
+
+    Hierarchy.Ping(Inside);
+    Frame(draw);
+    CHECK(Session.GetSelected() == Follower);
+    CHECK(FindRow(Inside, draw));
+
+    // Opened once, so it can be closed again
+    Click(arrow, draw);
+    CHECK_FALSE(FindRow(Inside, draw));
 }

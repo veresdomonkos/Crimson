@@ -1,7 +1,6 @@
 #include "crimson/assets/asset_database.hpp"
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -10,6 +9,7 @@
 #include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/meta_file.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/core/lowercase.hpp"
 #include "crimson/types/type_registry.hpp"
 
 #include "engine_renames.hpp"
@@ -29,9 +29,7 @@ namespace crimson
 
     static std::string NormalizeExt(const fs::path& p)
     {
-        std::string e = p.extension().string();
-        std::ranges::transform(e, e.begin(),[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return e;
+        return Lowercase(p.extension().string());
     }
 
     static bool IsUsableAssetPath(std::string_view path)

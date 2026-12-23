@@ -27,11 +27,15 @@
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
+#include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::tests::LogCounter;
+using crimson::tests::SceneWith;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 namespace
 {
@@ -82,12 +86,6 @@ namespace
             });
 
             return visits;
-        }
-
-        // A scene file's text, with the ids its entities need
-        static std::string SceneWith(std::string_view entities)
-        {
-            return R"({ "version": 1, "entities": [ )" + std::string(entities) + " ] }";
         }
     };
 
@@ -193,13 +191,13 @@ TEST_CASE_METHOD(Fixture, "The scene walk visits the asset fields of the registe
         }
     }
 
-    SECTION("Not in what isn't an array")
+    SECTION("Not in a list or an object where the other belongs")
     {
         nlohmann::ordered_json notList = Parsed(SceneWith(R"({ "prop": { "materials": "a.mat" } })"));
         CHECK(Visits<SceneAsset>(assets, notList).empty());
 
-        nlohmann::ordered_json notEntities = Parsed(R"({ "entities": { "prop": { "mesh": "a.obj" } } })");
-        CHECK(Visits<SceneAsset>(assets, notEntities).empty());
+        nlohmann::ordered_json notRoot = Parsed(R"({ "root": [ { "prop": { "mesh": "a.obj" } } ] })");
+        CHECK(Visits<SceneAsset>(assets, notRoot).empty());
 
         nlohmann::ordered_json notChildren = Parsed(SceneWith(R"({ "children": { "prop": { "mesh": "a.obj" } } })"));
         CHECK(Visits<SceneAsset>(assets, notChildren).empty());
@@ -365,7 +363,7 @@ TEST_CASE_METHOD(Fixture, "What moved is followed in a scene's components, insta
     {
         REQUIRE(text);
         const nlohmann::ordered_json file = Parsed(*text);
-        const nlohmann::ordered_json& entity = file.at("entities")[0];
+        const nlohmann::ordered_json& entity = file.at("root").at("children")[0];
         const nlohmann::ordered_json& child = entity.at("children")[0];
 
         CHECK(entity.at("prop").at("mesh") == asset_references::Write(database, mesh));
@@ -395,7 +393,7 @@ TEST_CASE_METHOD(Fixture, "FillMissing gives entities their ids and references t
         REQUIRE(filled);
 
         const nlohmann::ordered_json j = Parsed(*filled);
-        const nlohmann::ordered_json& entity = j.at("entities")[0];
+        const nlohmann::ordered_json& entity = j.at("root").at("children")[0];
         const nlohmann::ordered_json& child = entity.at("children")[0];
 
         CHECK(AssetID::FromString(entity.at("id").get<std::string>()));
@@ -547,7 +545,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
     SECTION("A scene, whose lists of numbers stay on one line")
     {
         SceneAsset scene;
-        const auto add = [&](std::string name, Entity parent = {}) { return scene.Entities.Create(std::move(name), EntityID::Generate(), parent); };
+        const auto add = [&](std::string name, Entity parent = {}) { return scene.Entities.Create(std::move(name), EntityID::Generate(), parent ? parent : scene.Entities.GetRoot()); };
         const Entity parent = add("Parent");
         parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.5f, -2.25f, 3.1f); });
         add("Child", parent);
@@ -574,7 +572,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
 
         // And the scene's own keys as they were: the settings under "environment", and the camera only when there is one
         const nlohmann::ordered_json written = Parsed(text);
-        CHECK(written.at("version") == 2);
+        CHECK(written.at("version") == 3);
         CHECK(written.at("environment").at("toneMapper") == "none");
         CHECK(written.at("environment").at("exposure") == 1.5);
         CHECK_FALSE(written.contains("mainCamera"));
@@ -601,7 +599,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         REQUIRE(scene);
         CHECK(scene->Environment == SceneEnvironment{});
         CHECK_FALSE(scene->MainCamera);
-        CHECK(scene->Entities.GetRoots().empty());
+        CHECK(UnderRoot(scene->Entities).empty());
     }
 
     SECTION("A key that no field has is warned about, and what is around it is read")
@@ -625,7 +623,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         const LogCounter unknown(LogLevel::Warn, "isn't known, and is lost when the file is saved");
 
         SceneAsset scene;
-        scene.MainCamera = scene.Entities.Create("Camera", EntityID::Generate(), Entity{}).Get<IdComponent>().Id;
+        scene.MainCamera = CameraID(scene.Entities.Create("Camera", EntityID::Generate(), scene.Entities.GetRoot()).Get<IdComponent>().Id);
 
         CHECK(assets.ParseAsset<SceneAsset>(assets.WriteAsset<SceneAsset>(scene), "test.scene"));
         CHECK(unknown.Count() == 0);
@@ -685,11 +683,11 @@ TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset do
         // It is read from its file, so it stays as unloaded as it was
         CHECK_FALSE(assets.Find(templateId));
 
-        REQUIRE(one->Entities.GetRoots().size() == 1);
-        REQUIRE(two->Entities.GetRoots().size() == 1);
+        REQUIRE(UnderRoot(one->Entities).size() == 1);
+        REQUIRE(UnderRoot(two->Entities).size() == 1);
 
-        const auto idOf = [](const SceneAsset& scene) { return scene.Entities.Get<IdComponent>(scene.Entities.GetRoots()[0]).Id; };
-        const auto nameOf = [](const SceneAsset& scene) { return scene.Entities.Get<NameComponent>(scene.Entities.GetRoots()[0]).Name; };
+        const auto idOf = [](const SceneAsset& scene) { return scene.Entities.Get<IdComponent>(UnderRoot(scene.Entities)[0]).Id; };
+        const auto nameOf = [](const SceneAsset& scene) { return scene.Entities.Get<NameComponent>(UnderRoot(scene.Entities)[0]).Name; };
 
         CHECK(idOf(*one));
         CHECK(idOf(*two));

@@ -22,8 +22,9 @@ namespace crimson
     // Every entity has an id, a transform and a relationship, which can't be added or removed. The name and the inactive tag
     // are optional, and the editor gives every entity it makes a name.
 
-    // Which entity it is, written only when the entity is made. It stays the same through saving and loading, and isn't a
-    // registered component, as it is identity and not something to author.
+    // Which entity it is in its scene, given when the entity is made and only changed for a copy (SceneEntities::RenewIds). It
+    // stays the same through saving and loading, and isn't a registered component, as it is identity and not something to
+    // author. An entity of an instance has one of its own in every scene the instance is in (InstancedEntityId).
     struct IdComponent
     {
         EntityID Id;
@@ -120,12 +121,17 @@ namespace crimson
 
     void Describe(ComponentBuilder<MeshRendererComponent>& renderer);
 
-    // Everything below this entity comes from a scene's file, and is created when this is loaded
+    // This entity is the root of another scene, which is placed here: it has its name, transform and active flag itself, and
+    // what else it has and what is under it come from that scene's file, and are made when this is loaded
     struct SceneInstanceComponent
     {
         SceneID Scene;
     };
 
-    // This entity came from an instance's scene, so it can't be changed here and isn't saved here
-    struct InstancedComponent {};
+    // This entity came from the scene of the nearest instance above it, or the one that scene's root is an instance of, so it
+    // can't be changed here and isn't saved here
+    struct InstancedComponent
+    {
+        EntityID Source; // the id it has in the file it is written in
+    };
 }

@@ -352,7 +352,15 @@ namespace crimson::editor::ui
         if (options.Muted)
             ImGui::PopStyleColor();
 
-        m_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen();
+        // A row that something else took the focus from while it was pressed, like a rename field, isn't deactivated by this
+        const ImGuiIO& io = ImGui::GetIO();
+        const bool released = ImGui::IsMouseReleased(ImGuiMouseButton_Left) && ImGui::IsItemDeactivated() && ImGui::IsItemHovered();
+        const bool dragged = io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= io.MouseDragThreshold * io.MouseDragThreshold;
+
+        // The arrow worked when it was pressed, so by now only where that was tells
+        const bool onArrow = !options.Leaf && io.MouseClickedPos[ImGuiMouseButton_Left].x < ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing();
+
+        m_clicked = released && !dragged && !onArrow;
     }
 
     TreeRow::~TreeRow()

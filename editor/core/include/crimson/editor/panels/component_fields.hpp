@@ -1,7 +1,6 @@
 #pragma once
 #include <functional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <crimson/assets/asset_fields.hpp>
@@ -54,16 +53,4 @@ namespace crimson::editor
     // The edited one if none changed, or the one that changed was zero, as there is no ratio to keep then. A vector
     // scaled down to all zeros has lost its proportions, so it grows back with shape's, the last ones it had.
     [[nodiscard]] glm::vec3 ScaleUniformly(glm::vec3 previous, glm::vec3 edited, glm::vec3 shape);
-
-    // What a row that picks an entity says
-    struct EntityFieldText
-    {
-        std::string None;    // for none, in the list and when nothing is chosen
-        std::string Unset;   // shown while nothing is chosen
-        std::string Missing; // shown while what was chosen isn't there or isn't accepted
-    };
-
-    // A row that picks one of the open scene's entities, not counting those inside instances, which can't be referenced.
-    // Only the ones that are accepted are in the list. Returns true when another was chosen.
-    bool EntityField(std::string_view label, EditorContext& context, EntityID& id, const EntityFieldText& text, const std::function<bool(ConstEntity)>& accepts);
 }

@@ -3,7 +3,7 @@
 
 #include "crimson/renderer/camera_data.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/types/entity_id.hpp"
+#include "crimson/scene/scene.hpp"
 
 namespace crimson
 {
@@ -12,7 +12,7 @@ namespace crimson
     [[nodiscard]] CameraView ComputeCameraView(const CameraComponent& camera, const glm::mat4& world, float aspect);
 
     // The scene's main camera: the referenced entity while it has a camera and is active, otherwise the first active
-    // camera in hierarchy order, otherwise an invalid entity. Cameras inside instances only count for the second.
-    [[nodiscard]] ConstEntity FindMainCamera(const Scene& scene, EntityID mainCamera);
-    [[nodiscard]] Entity FindMainCamera(Scene& scene, EntityID mainCamera);
+    // camera in hierarchy order, otherwise an invalid entity.
+    [[nodiscard]] ConstEntity FindMainCamera(const Scene& scene, CameraID mainCamera);
+    [[nodiscard]] Entity FindMainCamera(Scene& scene, CameraID mainCamera);
 }

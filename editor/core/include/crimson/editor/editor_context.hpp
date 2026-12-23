@@ -8,7 +8,7 @@
 
 #include "crimson/editor/asset_thumbnails.hpp"
 #include "crimson/editor/project_session.hpp"
-#include "crimson/editor/panels/asset_picker.hpp"
+#include "crimson/editor/panels/picker_window.hpp"
 
 namespace crimson::editor
 {
@@ -32,10 +32,13 @@ namespace crimson::editor
         bool GizmoInUse = false;
 
         // The one picker that can be open: fields open it and take what it chose the next frame
-        AssetPicker Picker;
+        PickerWindow Picker;
 
         // Called by a field to show an asset in the Assets panel
         std::function<void(AssetID)> ShowAsset;
+
+        // The same for an entity, in the Hierarchy
+        std::function<void(ConstEntity)> ShowEntity;
 
         // Panels draw in the middle of a frame, when GPU resources can't change. These run right after it.
         std::vector<std::function<void()>> Deferred;

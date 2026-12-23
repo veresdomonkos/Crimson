@@ -36,7 +36,7 @@ static glm::vec3 ToNdc(const glm::mat4& projection, const glm::vec3& viewSpace)
 
 static Entity AddCamera(Scene& scene, const char* name, Entity parent = {})
 {
-    const Entity entity = scene.CreateEntity(name, parent);
+    const Entity entity = scene.CreateEntity(name, parent ? parent : scene.GetRoot());
     entity.Emplace<CameraComponent>();
     return entity;
 }
@@ -166,8 +166,8 @@ TEST_CASE("The main camera is the referenced one while it can be used", "[scene 
     const Entity first = AddCamera(scene, "First");
     const Entity second = AddCamera(scene, "Second");
 
-    CHECK(FindMainCamera(scene, IdOf(second)) == second);
-    CHECK(FindMainCamera(scene, IdOf(first)) == first);
+    CHECK(FindMainCamera(scene, CameraID(IdOf(second))) == second);
+    CHECK(FindMainCamera(scene, CameraID(IdOf(first))) == first);
 }
 
 TEST_CASE("The main camera falls back to the first active camera in hierarchy order", "[scene camera]")
@@ -185,24 +185,24 @@ TEST_CASE("The main camera falls back to the first active camera in hierarchy or
 
     SECTION("A reference to nothing")
     {
-        CHECK(FindMainCamera(scene, EntityID::Generate()) == child);
+        CHECK(FindMainCamera(scene, CameraID(EntityID::Generate())) == child);
     }
 
     SECTION("A reference to an entity without a camera")
     {
-        CHECK(FindMainCamera(scene, IdOf(firstRoot)) == child);
+        CHECK(FindMainCamera(scene, CameraID(IdOf(firstRoot))) == child);
     }
 
     SECTION("A reference to an inactive camera")
     {
         referenced.Emplace<InactiveComponent>();
-        CHECK(FindMainCamera(scene, IdOf(referenced)) == child);
+        CHECK(FindMainCamera(scene, CameraID(IdOf(referenced))) == child);
     }
 
     SECTION("A reference under an inactive parent")
     {
         secondRoot.Emplace<InactiveComponent>();
-        CHECK(FindMainCamera(scene, IdOf(referenced)) == child);
+        CHECK(FindMainCamera(scene, CameraID(IdOf(referenced))) == child);
     }
 
     SECTION("The first camera is inactive")
@@ -227,7 +227,7 @@ TEST_CASE("There is no main camera without an active camera", "[scene camera]")
     camera.Emplace<InactiveComponent>();
 
     CHECK_FALSE(FindMainCamera(scene, {}));
-    CHECK_FALSE(FindMainCamera(scene, IdOf(camera)));
+    CHECK_FALSE(FindMainCamera(scene, CameraID(IdOf(camera))));
 }
 
 TEST_CASE("A camera squashed along one axis still has a view", "[scene camera]")

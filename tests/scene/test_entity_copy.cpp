@@ -68,11 +68,13 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
     const Entity bulb = Source.CreateEntity("Bulb", Lamp);
     bulb.Emplace<CameraComponent>();
 
-    SECTION("Without its children")
+    SECTION("Alone, with the id it is given")
     {
-        const Entity copy = CopyEntity(Lamp, Target.Entities(), {}, Components, false);
+        const EntityID id = EntityID::Generate();
+        CHECK(CopyEntityAlone(Lamp, id, Target.Entities(), Target.GetRoot(), Components).Get<IdComponent>().Id == id);
 
-        CHECK(copy.Get<IdComponent>().Id == Lamp.Get<IdComponent>().Id);
+        const Entity copy = CopyEntityAlone(Lamp, Lamp.Get<IdComponent>().Id, Target.Entities(), Target.GetRoot(), Components);
+
         CHECK(copy.Get<NameComponent>().Name == "Lamp");
         CHECK(copy.Has<InactiveComponent>());
         CHECK(copy.Get<LightComponent>() == Lamp.Get<LightComponent>());
@@ -84,10 +86,10 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
         CHECK(SameEntity(Lamp, copy, Components));
     }
 
-    SECTION("With them, under a parent of the other scene")
+    SECTION("With its children, under a parent of the other scene")
     {
         const Entity parent = Target.CreateEntity("Parent");
-        const Entity copy = CopyEntity(Lamp, Target.Entities(), parent, Components, true);
+        const Entity copy = CopyEntity(Lamp, Target.Entities(), parent, Components);
 
         CHECK(copy.Get<RelationshipComponent>().Parent == parent.GetRaw());
         REQUIRE(copy.Get<RelationshipComponent>().Children.size() == 1);
@@ -100,10 +102,10 @@ TEST_CASE_METHOD(Fixture, "A copy keeps the id, name, active and components, and
 
 TEST_CASE_METHOD(Fixture, "An entity without a name copies without one, and the id of a copy is the source's", "[entity copy]")
 {
-    const Entity unnamed = Source.Entities().Create(EntityID::Generate(), Entity{});
+    const Entity unnamed = Source.Entities().Create(EntityID::Generate(), Source.Entities().GetRoot());
     unnamed.Emplace<InactiveComponent>();
 
-    const Entity copy = CopyEntity(unnamed, Target.Entities(), {}, Components, false);
+    const Entity copy = CopyEntity(unnamed, Target.Entities(), Target.GetRoot(), Components);
 
     CHECK(copy.Get<IdComponent>().Id == unnamed.Get<IdComponent>().Id);
     CHECK_FALSE(copy.Has<NameComponent>());
@@ -119,21 +121,25 @@ TEST_CASE_METHOD(Fixture, "Copying from entities that are only read adds no pool
     const auto pools = [&] { return std::ranges::distance(SceneInternal::Registry(source.Entities()).storage()); };
     const auto before = pools();
 
-    const Entity copy = CopyEntity(source.GetEntity(Lamp.GetRaw()), Target.Entities(), {}, Components, true);
+    const Entity copy = CopyEntity(source.GetEntity(Lamp.GetRaw()), Target.Entities(), Target.GetRoot(), Components);
 
     CHECK(copy.Get<LightComponent>() == Lamp.Get<LightComponent>());
     CHECK(pools() == before);
 }
 
-TEST_CASE_METHOD(Fixture, "Renewing ids gives every entity one of its own, and says which was which", "[entity copy]")
+TEST_CASE_METHOD(Fixture, "Renewing ids gives every entity one of its own, says which was which, and entities are found by the new ones", "[entity copy]")
 {
     const Entity bulb = Source.CreateEntity("Bulb", Lamp);
     const EntityID lampId = Lamp.Get<IdComponent>().Id;
     const EntityID bulbId = bulb.Get<IdComponent>().Id;
 
-    const auto renamed = RenewEntityIds(Source.Entities());
+    const auto renamed = Source.Entities().RenewIds();
 
-    REQUIRE(renamed.size() == 2);
+    CHECK_FALSE(Source.FindEntity(lampId));
+    CHECK(Source.FindEntity(Lamp.Get<IdComponent>().Id) == Lamp);
+    CHECK(Source.FindEntity(bulb.Get<IdComponent>().Id) == bulb);
+
+    REQUIRE(renamed.size() == 3); // with the root
     CHECK(Lamp.Get<IdComponent>().Id == renamed.at(lampId));
     CHECK(bulb.Get<IdComponent>().Id == renamed.at(bulbId));
     CHECK(renamed.at(lampId) != lampId);
@@ -143,7 +149,7 @@ TEST_CASE_METHOD(Fixture, "Renewing ids gives every entity one of its own, and s
 
 TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by what is worked out from them", "[entity copy]")
 {
-    const Entity copy = CopyEntity(Lamp, Target.Entities(), {}, Components, false);
+    const Entity copy = CopyEntity(Lamp, Target.Entities(), Target.GetRoot(), Components);
     REQUIRE(SameEntity(Lamp, copy, Components));
 
     SECTION("The world transform and whether it is active in the hierarchy don't count")
@@ -154,7 +160,7 @@ TEST_CASE_METHOD(Fixture, "Entities are the same by their fields, and not by wha
         const Entity parent = Target.CreateEntity("Parent");
         parent.Emplace<InactiveComponent>();
         parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
-        const Entity under = CopyEntity(Lamp, Target.Entities(), parent, Components, false);
+        const Entity under = CopyEntity(Lamp, Target.Entities(), parent, Components);
 
         CHECK(under.Get<WorldTransformComponent>().Matrix != Lamp.Get<WorldTransformComponent>().Matrix);
         CHECK(under.Has<InactiveInHierarchyComponent>());

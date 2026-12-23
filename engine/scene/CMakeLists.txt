@@ -1,6 +1,7 @@
 # Scenes, entities and projects, and the scene and glTF assets.. It depends on the assets.
 set(SCENE_HEADERS
     include/crimson/scene/component_builder.hpp
+    include/crimson/scene/component_id.hpp
     include/crimson/scene/component_types.hpp
     include/crimson/scene/components.hpp
     include/crimson/scene/derived_component_updater.hpp

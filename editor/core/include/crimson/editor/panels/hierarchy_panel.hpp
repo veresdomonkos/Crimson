@@ -17,6 +17,9 @@ namespace crimson::editor
     {
     public:
         explicit HierarchyPanel(EditorContext& context);
+
+        // Opens what the entity is under, scrolls to it and marks it for a moment. What is selected stays so.
+        void Ping(ConstEntity entity);
     protected:
         void Draw() override;
     private:
@@ -33,12 +36,17 @@ namespace crimson::editor
         [[nodiscard]] std::vector<CreateOption> ListCreateOptions() const;
         void Create(const CreateOption& option, ConstEntity parent);
 
-        // What comes from an instance's scene can only be looked at
-        [[nodiscard]] bool IsSelectionEditable() const;
-
         void DrawSearch();
         bool CollectMatches(entt::entity handle);
         void DrawEntity(entt::entity handle);
+
+        // Makes the row that was drawn last take entities that are dropped on it
+        void AcceptOnRow(ConstEntity entity, bool isOpen);
+
+        // Makes the last item take entities that are dropped on it, which go last under the root, but for one that is
+        // there already, which keeps its place
+        void AcceptIntoRoot();
+        void DrawPing(entt::entity handle);
         void DrawCreateMenu(ConstEntity parent);
         void BeginRename(ConstEntity entity);
         void DrawRenameField(ConstEntity entity);
@@ -60,5 +68,10 @@ namespace crimson::editor
         // While searching, what matches and what has a match under it, as only those are shown
         ui::SearchFilter m_filter;
         std::unordered_set<entt::entity> m_shown;
+
+        entt::entity m_pinged = entt::null;
+        double m_pingStart = 0.0;
+        bool m_scrollToPinged = false;
+        std::unordered_set<entt::entity> m_openOnce; // what the pinged entity is under, opened when it is drawn next
     };
 }

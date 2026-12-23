@@ -21,7 +21,7 @@ namespace crimson
     struct SceneAsset
     {
         SceneEnvironment Environment;
-        EntityID MainCamera; // unset means the first active camera
+        CameraID MainCamera; // unset means the first active camera
         SceneEntities Entities;
     };
 
@@ -48,7 +48,8 @@ namespace crimson
     namespace scene_files
     {
         // An id of its own for every entity, with every reference to one (the main camera, and what the components hold)
-        // following its entity
+        // following its entity. The scene isn't open, so its instances hold nothing yet, and a reference to an entity in one
+        // stays as it is. The template of a new scene, which this is for, has none.
         void GiveNewIds(SceneAsset& scene, const TypeRegistry& types);
 
         // A copy of the engine's template scene, for a new scene to start from, with ids of its own. It is read from its

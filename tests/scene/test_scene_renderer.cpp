@@ -121,7 +121,7 @@ namespace
     // Draws the triangle with the project material "mine", unless told otherwise
     Entity AddMesh(Fixture& fixture, const char* name, Entity parent = {}, bool castsShadows = true)
     {
-        const Entity entity = fixture.World.CreateEntity(name, parent);
+        const Entity entity = fixture.World.CreateEntity(name, parent ? parent : fixture.World.GetRoot());
         entity.Emplace<MeshRendererComponent>();
         entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
         {

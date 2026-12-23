@@ -36,6 +36,12 @@ namespace crimson::tests
         std::vector<std::unique_ptr<AnyValue>> Items;
     };
 
+    // The script engine's own handle to a component, which finds it by its entity's id
+    struct ScriptReference
+    {
+        EntityID Entity;
+    };
+
     // A field of a script class, with the value it starts as, which also says its type
     struct ScriptField
     {
@@ -141,6 +147,22 @@ namespace crimson::tests
                 .Assign = [assign](MutAnyPtr to, ConstAnyPtr from) { assign(Get<ScriptList>(to), Get<ScriptList>(from)); } };
         }
 
+        // The type as a script handle to the component, which can be one of a script too
+        inline void DescribeReference(TypeInfo& type, const TypeInfo& component)
+        {
+            type.Kind = ValueKind::Entity;
+
+            type.EntityId = EntityIdAccess{
+                .Refers = &component,
+                .Get = [](ConstAnyPtr value) { return Get<ScriptReference>(value).Entity; },
+                .Set = [](MutAnyPtr value, EntityID entity) { Get<ScriptReference>(value).Entity = entity; } };
+
+            type.Object = ObjectOps{
+                .New = [&type] { return ErasedAccess::Own(type, new ScriptReference, Free<ScriptReference>); },
+                .Clone = [&type](ConstAnyPtr object) { return ErasedAccess::Own(type, new ScriptReference(Get<ScriptReference>(object)), Free<ScriptReference>); },
+                .Assign = [](MutAnyPtr to, ConstAnyPtr from) { Get<ScriptReference>(to) = Get<ScriptReference>(from); } };
+        }
+
         // Makes the type a component, which an entity has a value of in a pool that is named after the type's id
         inline void MakeComponent(TypeInfo& type)
         {
@@ -194,6 +216,15 @@ namespace crimson::tests
         TypeInfo* type = types.RegisterRuntimeType(std::move(id), std::move(name));
         if (type)
             script::DescribeList(*type, element);
+
+        return type;
+    }
+
+    inline const TypeInfo* RegisterScriptReference(TypeRegistry& types, std::string id, std::string name, const TypeInfo& component)
+    {
+        TypeInfo* type = types.RegisterRuntimeType(std::move(id), std::move(name));
+        if (type)
+            script::DescribeReference(*type, component);
 
         return type;
     }

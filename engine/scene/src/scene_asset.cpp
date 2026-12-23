@@ -1,10 +1,12 @@
 #include "crimson/scene/scene_asset.hpp"
 
 #include <unordered_map>
+#include <vector>
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/scene/components.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity_fields.hpp"
 #include "crimson/scene/scene_file.hpp"
@@ -18,13 +20,13 @@ namespace crimson
     {
         scene.Named("Scene", "Scene")
             .File(".scene")
-            .Upgrades({ SceneRotationToQuaternion })
+            .Upgrades({ SceneRotationToQuaternion, SceneEntitiesUnderRoot })
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
             .Field("environment", &SceneAsset::Environment)
             .Field("mainCamera", &SceneAsset::MainCamera)
             .Body({
-                .Key = "entities",
+                .Key = "root",
                 .Read = [](const Json& body, MutAnyPtr asset, const ReadPlace& at) { scene_entities::Read(body, asset.As<SceneAsset>().Entities, at); },
                 .Write = [](ConstAnyPtr asset, const AssetDatabase& assets) { return scene_entities::Write(asset.As<SceneAsset>().Entities, assets); },
                 .VisitValues = [](ConstAnyPtr asset, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit) { scene_entities::VisitValues(asset.As<SceneAsset>().Entities, types, visit); },
@@ -37,7 +39,7 @@ namespace crimson
     {
         void GiveNewIds(SceneAsset& scene, const TypeRegistry& types)
         {
-            const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(scene.Entities);
+            const std::unordered_map<EntityID, EntityID> renamed = scene.Entities.RenewIds();
 
             // An id that names no entity of the scene stays as it is
             const EntityRetarget follow = [&renamed](EntityID id)
@@ -48,7 +50,12 @@ namespace crimson
 
             // The main camera, which is a field, and then what the entities name
             RetargetEntities(MutAnyPtr(&scene), follow);
-            scene_entities::RetargetEntities(scene.Entities, types, follow);
+
+            std::vector<Entity> entities;
+            for (const entt::entity handle : scene.Entities.View<IdComponent>())
+                entities.push_back(scene.Entities.GetEntity(handle));
+
+            RetargetOwnComponents(entities, types, follow);
         }
 
         std::optional<SceneAsset> New(const AssetManager& assets)

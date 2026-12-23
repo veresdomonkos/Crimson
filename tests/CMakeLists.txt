@@ -42,6 +42,7 @@ add_executable(crimson_tests
     assets/test_shader_cache.cpp
     assets/test_sub_assets.cpp
 
+    scene/test_component_id.cpp
     scene/test_entity_copy.cpp
     scene/test_gltf_import.cpp
     scene/test_project.cpp
@@ -57,19 +58,22 @@ add_executable(crimson_tests
     editor_ui/test_drag_drop.cpp
     editor_ui/test_editor_theme.cpp
     editor_ui/test_imgui_platform.cpp
+    editor_ui/test_item_click.cpp
     editor_ui/test_linear_color.cpp
     editor_ui/test_property_fields.cpp
+    editor_ui/test_tree_row.cpp
     editor_ui/test_workspace.cpp
 
     editor/test_asset_browser.cpp
     editor/test_asset_editor.cpp
-    editor/test_asset_picker.cpp
     editor/test_asset_thumbnails.cpp
     editor/test_component_edits.cpp
     editor/test_component_fields.cpp
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp
+    editor/test_entity_field.cpp
     editor/test_inspector_view.cpp
+    editor/test_picker_window.cpp
     editor/test_platform.cpp
     editor/test_project_session.cpp
     editor/test_recent_projects.cpp

@@ -10,6 +10,7 @@
 #include "crimson/editor/entity_commands.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/gizmo.hpp"
 #include "crimson/editor/ui/icons.hpp"
@@ -51,13 +52,8 @@ namespace crimson::editor
         AddCommand({ .Shortcuts = { { Key::E } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Rotate; } });
         AddCommand({ .Shortcuts = { { Key::R } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Scale; } });
 
-        // What is inside an instance can't be changed here
         AddCommand({ .Shortcuts = { { Key::Delete } },
-                     .Enabled = [this, notFlying]
-                     {
-                         const ConstEntity selected = m_context.Session.GetSelected();
-                         return notFlying() && selected && !selected.Has<InstancedComponent>();
-                     },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
                      .Run = [this]
                      {
                          const ConstEntity selected = m_context.Session.GetSelected();
@@ -68,20 +64,20 @@ namespace crimson::editor
         constexpr KeyModifiers kControl = KeyModifiers::Control;
 
         AddCommand({ .Shortcuts = { { Key::D, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session); },
-                     .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session); }); } });
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
+                     .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session, m_context.Session.GetSelected()); }); } });
 
         AddCommand({ .Shortcuts = { { Key::C, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session.GetSelected()); },
                      .Run = [this]
                      {
-                         const std::string text = entity_commands::Copy(m_context.Session);
+                         const std::string text = entity_commands::Copy(m_context.Session, m_context.Session.GetSelected());
                          if (!text.empty())
                              ui::input::SetClipboard(text);
                      } });
 
         AddCommand({ .Shortcuts = { { Key::V, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), false); },
                      .Run = [this]
                      {
                          m_context.Deferred.emplace_back([this]
@@ -91,7 +87,7 @@ namespace crimson::editor
                      } });
 
         AddCommand({ .Shortcuts = { { Key::V, kControl | KeyModifiers::Shift } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPasteAsChild(m_context.Session); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), true); },
                      .Run = [this]
                      {
                          m_context.Deferred.emplace_back([this]
@@ -205,8 +201,11 @@ namespace crimson::editor
 
         SceneEditor& editor = m_context.Session.GetSceneEditor();
 
-        const ConstEntity entity = editor.Create(std::filesystem::path(info->Path).stem().string(), {});
-        editor.Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Position = GetDropPosition(origin, direction); });
+        const ConstEntity entity = editor.Create(std::filesystem::path(info->Path).stem().string(), m_context.Session.GetScene().GetRoot());
+        if (!entity)
+            return;
+
+        entity_commands::PutAt(m_context.Session, entity, GetDropPosition(origin, direction));
         editor.Put(entity, AnyValue::New(*spawn.Owner));
         AssignAsset(m_context.Plugins, spawn, entity, asset, editor, m_context.Session.GetAssetEditor());
 
@@ -216,7 +215,7 @@ namespace crimson::editor
     void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
     {
         const ConstEntity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
-        if (!entity || entity.Has<InstancedComponent>())
+        if (!entity)
             return;
 
         if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
@@ -268,7 +267,7 @@ namespace crimson::editor
         }
 
         if (looking)
-            ui::Tooltip("Stop looking through " + std::string(DisplayName(looked)));
+            ui::Tooltip("Stop looking through " + EntityName(m_context.Session, looked));
         else
             ui::Tooltip("Look through the selected camera");
     }

@@ -32,12 +32,14 @@
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 namespace fs = std::filesystem;
 
@@ -87,7 +89,7 @@ static std::string MaterialWith(std::string_view shader, std::string_view color)
 // The id of a scene's first root entity
 static EntityID FirstRootId(const SceneAsset& scene)
 {
-    return scene.Entities.Get<IdComponent>(scene.Entities.GetRoots().front()).Id;
+    return scene.Entities.Get<IdComponent>(UnderRoot(scene.Entities).front()).Id;
 }
 
 static std::string ReadFile(const fs::path& file)
@@ -864,9 +866,9 @@ TEST_CASE("Engine assets saved under their old names still import", "[assets]")
 
         auto data = assets.ParseAsset<SceneAsset>(text, "test");
         REQUIRE(data);
-        REQUIRE(data->Entities.GetRoots().size() == 1);
+        REQUIRE(UnderRoot(data->Entities).size() == 1);
 
-        const auto& renderer = data->Entities.GetEntity(data->Entities.GetRoots()[0]).Get<MeshRendererComponent>();
+        const auto& renderer = data->Entities.GetEntity(UnderRoot(data->Entities)[0]).Get<MeshRendererComponent>();
         CHECK(AssetID(renderer.MeshAsset) == cube);
         CHECK(renderer.MaterialAssets.at(0) == engine_materials::Default(assets.Database()));
 
@@ -1667,7 +1669,7 @@ TEST_CASE_METHOD(UsedFiles, "Loading a scene loads what it uses, and nothing els
         // The scene is opened, changed and saved, as the editor does
         Scene live;
         live.Open(assets.Get(level), assets, level);
-        live.GetEntity(live.Entities().GetRoots()[0]).Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
+        live.GetEntity(UnderRoot(live.Entities())[0]).Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer)
         {
             renderer.MaterialAssets.push_back(database.Find<Material>("unused.mat"));
         });

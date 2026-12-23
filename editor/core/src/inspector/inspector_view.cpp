@@ -1,11 +1,13 @@
 #include "crimson/editor/inspector/inspector_view.hpp"
 
 #include <algorithm>
-#include <cctype>
+#include <cassert>
 #include <string>
+#include <utility>
 
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/asset_fields.hpp>
+#include <crimson/core/lowercase.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_fragment.hpp>
@@ -203,6 +205,9 @@ namespace crimson::editor
         if (!m_entity.Has(type))
             return;
 
+        // What comes from an instance's scene is only changed by opening that scene
+        const ui::Disabled disabled(!IsOwn(m_entity, type));
+
         const char* icon = TypeIcon(type, m_entity.Find(type));
 
         // What can be added can be removed, which every entity's own, like the transform, can't
@@ -252,19 +257,40 @@ namespace crimson::editor
             m_editor.Session.GetSceneEditor().Remove(m_entity, type);
     }
 
-    void InspectorView::DrawInHeader()
+    void InspectorView::DrawInHeader(const AnyValue& whenNone)
     {
         const TypeInfo& type = *m_type;
-        const AnyValue defaults = AnyValue::New(type);
+        assert(whenNone.Type() == &type);
 
-        m_editor.Session.GetSceneEditor().Edit(m_entity, type, [&](MutAnyPtr component)
+        const ConstAnyPtr own = m_entity.Find(type);
+        AnyValue value = AnyValue::CopyOf(own ? own : whenNone.View());
+        bool changed = false;
+
+        const AnyValue defaults = AnyValue::New(type);
+        const ui::Disabled disabled(!IsOwn(m_entity, type));
+
+        value.Patch([&](MutAnyPtr component)
         {
             for (const FieldInfo& field : type.Fields)
             {
-                if (DrawField(m_editor, field, component, defaults.View(), true))
-                    FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssetEditor());
+                if (!DrawField(m_editor, field, component, defaults.View(), true))
+                    continue;
+
+                FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssetEditor());
+                changed = true;
             }
         });
+
+        if (!changed)
+            return;
+
+        SceneEditor& scene = m_editor.Session.GetSceneEditor();
+        const std::string step = "Edit " + type.Name; // one for all that is typed, also when the first letter adds it
+
+        if (Equal(value.View(), whenNone.View()))
+            scene.Remove(m_entity, type, step);
+        else
+            scene.Put(m_entity, std::move(value), step);
     }
 
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The
@@ -279,12 +305,8 @@ namespace crimson::editor
         const std::string text = ui::input::GetClipboard();
         const TypeInfo* held = component_values::TypeOfText(text, editor.Session.GetTypes());
 
-        // What comes from an instance's scene can't change, and an instance only saves its inline fields and no components
-        const bool instanced = m_entity.Has<InstancedComponent>();
-        const bool instanceRoot = m_entity.Has<SceneInstanceComponent>();
-
-        const bool canPasteValues = held == &type && !instanced && (!instanceRoot || type.InlineInFile);
-        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && !instanced && !instanceRoot;
+        const bool canPasteValues = held == &type && IsOwn(m_entity, type);
+        const bool canPasteNew = held && ComponentOf(*held)->Addable && !m_entity.Has(*held) && CanAddTo(m_entity);
 
         const auto paste = [&editor, entity = m_entity, text]
         {
@@ -314,10 +336,7 @@ namespace crimson::editor
 
         if (!stored)
         {
-            std::string name(type->Name);
-            std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-            ui::Text("This " + name + " can't be read, see the console", ui::TextStyle::Muted);
+            ui::Text("This " + Lowercase(type->Name) + " can't be read, see the console", ui::TextStyle::Muted);
             return;
         }
 

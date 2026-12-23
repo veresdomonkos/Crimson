@@ -5,7 +5,9 @@
 #include <type_traits>
 #include <utility>
 
+#include "crimson/scene/component_id.hpp"
 #include "crimson/scene/components.hpp"
+#include "crimson/scene/scene.hpp"
 #include "crimson/scene/scene_entities.hpp"
 
 namespace crimson
@@ -92,10 +94,23 @@ namespace crimson
         return a.GetRaw() == b.GetRaw() && a.GetEntities() == b.GetEntities();
     }
 
-    // What shows the entity: its name, or "Unnamed" for one without, like an entity a runtime spawned
-    [[nodiscard]] inline std::string_view DisplayName(ConstEntity entity)
+    template <typename T>
+    Entity SceneEntities::FindEntity(ComponentID<T> id)
     {
-        const NameComponent* name = entity.TryGet<NameComponent>();
-        return name ? std::string_view(name->Name) : std::string_view("Unnamed");
+        const Entity entity = FindEntity(EntityID(id));
+        return entity && entity.Has<T>() ? entity : Entity{};
     }
+
+    template <typename T>
+    ConstEntity SceneEntities::FindEntity(ComponentID<T> id) const
+    {
+        const ConstEntity entity = FindEntity(EntityID(id));
+        return entity && entity.Has<T>() ? entity : ConstEntity{};
+    }
+
+    template <typename T>
+    Entity Scene::FindEntity(ComponentID<T> id) { return m_entities.FindEntity(id); }
+
+    template <typename T>
+    ConstEntity Scene::FindEntity(ComponentID<T> id) const { return m_entities.FindEntity(id); }
 }

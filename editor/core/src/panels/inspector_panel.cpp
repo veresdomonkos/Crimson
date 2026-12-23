@@ -4,8 +4,11 @@
 #include <cassert>
 #include <string>
 
+#include <crimson/scene/component_types.hpp>
+
 #include "crimson/editor/panels/asset_drag.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
+#include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -17,7 +20,7 @@ namespace crimson::editor
 {
     void InspectorPanel::Draw()
     {
-        // Each selection's fields have ids of their own, so what the asset picker chose for one can't reach another's
+        // Each selection's fields have ids of their own, so what the picker chose for one can't reach another's
         if (m_context.Session.GetSelectedAsset())
         {
             const ui::IdScope scope(m_context.Session.GetSelectedAsset().ToString());
@@ -29,18 +32,12 @@ namespace crimson::editor
 
             const ui::IdScope scope(entity.Get<IdComponent>().Id.ToString());
 
-            {
-                // What comes from an instance's scene is only changed by opening that scene
-                const ui::Disabled disabled(entity.Has<InstancedComponent>());
+            DrawHeader(entity);
+            DrawComponents(entity);
+            DrawUnknownComponents(entity);
 
-                DrawHeader(entity);
-                DrawComponents(entity);
-                DrawUnknownComponents(entity);
-
-                // An instance's own components wouldn't be saved
-                if (!entity.Has<SceneInstanceComponent>())
-                    DrawAddComponent(entity);
-            }
+            if (CanAddTo(entity))
+                DrawAddComponent(entity);
 
             DrawSceneInstance(entity);
         }
@@ -80,6 +77,7 @@ namespace crimson::editor
         {
             // The toggle is a tag that switches the entity off, so it is checked while the entity doesn't have it
             bool active = !entity.Has(*toggle);
+            const ui::Disabled disabled(!IsOwn(entity, *toggle));
 
             if (ui::Checkbox("##Toggle", active))
             {
@@ -100,15 +98,7 @@ namespace crimson::editor
                 m_titleView = std::make_unique<InspectorView>(m_context, *title, entity);
             }
 
-            if (entity.Has(*title))
-            {
-                m_titleView->DrawInHeader();
-            }
-            else
-            {
-                ui::NextItemFills();
-                ui::Text(std::string(DisplayName(entity)), ui::TextStyle::Muted);
-            }
+            m_titleView->DrawInHeader(AnyValue::Of(NameComponent{ NameWhenNone(m_context.Session, entity) }));
         }
     }
 

@@ -36,7 +36,7 @@ namespace crimson::editor
         static constexpr float kRecoverySeconds = 30.0f;
 
         // Opens the scene it had open last, or the first there is, or makes one. isEditing says whether a field, the
-        // gizmo, the asset picker or anything else is in the middle of a change, which is one step once it is let go. It
+        // gizmo, the picker or anything else is in the middle of a change, which is one step once it is let go. It
         // is asked when that has to be known, in Update and when undoing and redoing. The engine's own files are in
         // engineResources, which must outlive the session.
         ProjectSession(Project project, std::span<const EmbeddedFile> engineResources, RecentProjects& recents, std::function<bool()> isEditing);

@@ -5,6 +5,21 @@
 
 namespace crimson
 {
+    bool CanAddTo(ConstEntity entity)
+    {
+        return !entity.Has<InstancedComponent>() && !entity.Has<SceneInstanceComponent>();
+    }
+
+    bool IsFromItsScene(ConstEntity entity, const TypeInfo& component)
+    {
+        return entity.Has<SceneInstanceComponent>() && !component.InlineInFile;
+    }
+
+    bool IsOwn(ConstEntity entity, const TypeInfo& component)
+    {
+        return !entity.Has<InstancedComponent>() && !IsFromItsScene(entity, component);
+    }
+
     void LoadComponentAssets(AssetManager& assets, ConstEntity entity)
     {
         for (const TypeInfo& type : Components(assets.Types()))

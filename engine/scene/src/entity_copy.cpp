@@ -1,5 +1,8 @@
 #include "crimson/scene/entity_copy.hpp"
 
+#include <cassert>
+#include <vector>
+
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/component_types.hpp"
 #include "crimson/types/type_registry.hpp"
@@ -7,60 +10,113 @@
 
 namespace crimson
 {
-    // The components the registry knows are copied, those it doesn't and an instance's scene as they are. The source is only
-    // read, which makes no pools in it.
-    static void CopyComponents(ConstEntity from, Entity to, const TypeRegistry& types)
+    // The source is only read, which makes no pools in it
+    static void CopyComponents(ConstEntity from, Entity to, const TypeRegistry& types, bool inlineInFile)
     {
         for (const TypeInfo& type : Components(types))
-            to.GetEntities()->CopyComponent(type, *from.GetEntities(), from.GetRaw(), to.GetRaw());
-
-        // What the scene keeps for itself isn't an authored component, so it is written the way the engine writes it
-        entt::registry& registry = SceneInternal::Registry(*to.GetEntities());
-
-        if (const auto* instance = from.TryGet<SceneInstanceComponent>())
-            registry.emplace_or_replace<SceneInstanceComponent>(to.GetRaw(), *instance);
-
-        if (const auto* unknown = from.TryGet<UnknownComponents>())
-            registry.emplace_or_replace<UnknownComponents>(to.GetRaw(), *unknown);
+        {
+            if (type.InlineInFile == inlineInFile)
+                to.GetEntities()->CopyComponent(type, *from.GetEntities(), from.GetRaw(), to.GetRaw());
+        }
     }
 
-    Entity CopyEntity(ConstEntity from, SceneEntities& to, ConstEntity parent, const TypeRegistry& types, bool withChildren)
+    void CopyInlineComponents(ConstEntity from, Entity to, const TypeRegistry& types)
     {
-        // The name and whether it is off are components like the others
-        const Entity entity = to.Create(from.Get<IdComponent>().Id, parent);
+        CopyComponents(from, to, types, true);
+    }
 
-        CopyComponents(from, entity, types);
+    void CopySceneComponents(ConstEntity from, Entity to, const TypeRegistry& types)
+    {
+        CopyComponents(from, to, types, false);
 
+        // It isn't an authored component, so it is written the way the engine writes it
+        if (const auto* unknown = from.TryGet<UnknownComponents>())
+            SceneInternal::Registry(*to.GetEntities()).emplace_or_replace<UnknownComponents>(to.GetRaw(), *unknown);
+    }
+
+    static void CopyOwnComponents(ConstEntity from, Entity to, const TypeRegistry& types)
+    {
+        CopyInlineComponents(from, to, types);
+
+        if (const auto* instance = from.TryGet<SceneInstanceComponent>())
+            SceneInternal::Registry(*to.GetEntities()).emplace<SceneInstanceComponent>(to.GetRaw(), *instance);
+        else
+            CopySceneComponents(from, to, types);
+    }
+
+    static void CopyChildren(ConstEntity from, Entity to, const TypeRegistry& types)
+    {
         // What is under an instance comes from its scene
-        if (withChildren && !from.Has<SceneInstanceComponent>())
+        if (from.Has<SceneInstanceComponent>())
+            return;
+
+        // The source can be the entities that are copied into, which is a list that grows meanwhile
+        const std::vector<entt::entity> children = from.Get<RelationshipComponent>().Children;
+
+        for (const entt::entity handle : children)
         {
-            // The source can be the entities that are copied into, which is a list that grows meanwhile
-            const std::vector<entt::entity> children = from.Get<RelationshipComponent>().Children;
+            const ConstEntity child = from.GetEntities()->GetEntity(handle);
 
-            for (const entt::entity handle : children)
-            {
-                const ConstEntity child = from.GetEntities()->GetEntity(handle);
-
-                if (!child.Has<InstancedComponent>())
-                    CopyEntity(child, to, entity, types, true);
-            }
+            if (!child.Has<InstancedComponent>())
+                CopyEntity(child, *to.GetEntities(), to, types);
         }
+    }
 
+    Entity CopyEntityAlone(ConstEntity from, EntityID id, SceneEntities& to, ConstEntity parent, const TypeRegistry& types)
+    {
+        const Entity entity = to.Create(id, parent);
+        CopyOwnComponents(from, entity, types);
         return entity;
     }
 
-    std::unordered_map<EntityID, EntityID> RenewEntityIds(SceneEntities& entities)
+    Entity CopyEntity(ConstEntity from, SceneEntities& to, ConstEntity parent, const TypeRegistry& types)
     {
-        std::unordered_map<EntityID, EntityID> renamed;
+        const Entity entity = CopyEntityAlone(from, from.Get<IdComponent>().Id, to, parent, types);
+        CopyChildren(from, entity, types);
+        return entity;
+    }
 
-        // Written by the engine: an id is identity, which only a creation and this give
-        for (const auto [handle, identity] : SceneInternal::Registry(entities).view<IdComponent>(entt::exclude<InstancedComponent>).each())
+    void CopyAsRoot(ConstEntity from, SceneEntities& to, const TypeRegistry& types)
+    {
+        assert(from.GetEntities() != &to && "What is copied would be gone before it is");
+
+        to.Clear(from.Get<IdComponent>().Id);
+        CopyOwnComponents(from, to.GetRoot(), types);
+        CopyChildren(from, to.GetRoot(), types);
+    }
+
+    static void RetargetComponents(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget, bool fromItsScene)
+    {
+        const auto components = ListComponents(types);
+
+        for (const Entity entity : entities)
         {
-            const EntityID id = EntityID::Generate();
-            renamed.emplace(identity.Id, id);
-            identity.Id = id;
-        }
+            for (const TypeInfo& type : components)
+            {
+                if (IsFromItsScene(entity, type) != fromItsScene)
+                    continue;
 
-        return renamed;
+                bool refers = false;
+
+                ForEachSingle(entity.Find(type), [&](ConstAnyPtr single)
+                {
+                    const TypeInfo& value = *single.Type();
+                    refers = refers || (value.Kind == ValueKind::Entity && value.EntityId.Get(single));
+                });
+
+                if (refers)
+                    entity.Patch(type, [&](MutAnyPtr component) { RetargetEntities(component, retarget); });
+            }
+        }
+    }
+
+    void RetargetOwnComponents(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget)
+    {
+        RetargetComponents(entities, types, retarget, false);
+    }
+
+    void RetargetSceneComponents(Entity instance, const TypeRegistry& types, const EntityRetarget& retarget)
+    {
+        RetargetComponents({ &instance, 1 }, types, retarget, true);
     }
 }

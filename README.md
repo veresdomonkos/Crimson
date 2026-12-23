@@ -67,8 +67,8 @@ It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.c
 | Panel | What it's for |
 |:------|:--------------|
 | **Scene** | the scene, with a gizmo on the selection. The camera button in its toolbar looks through the selected camera. |
-| **Hierarchy** | the scene's entities. Drag onto a row to reparent, or between rows to reorder (the order is saved). `F2` or double-click renames, `Delete` deletes, and search is at the top. Right-click for **Copy**, **Paste**, **Paste as Child** and **Duplicate**. |
-| **Inspector** | the selected entity or asset. Right-click any field to reset it, and a component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that doesn't have it. Pick assets with the button next to a field, or drop them on it. Lists fold, and a mesh's Import Settings say which material each of its parts uses. |
+| **Hierarchy** | the scene's entities, all under one at the top, which is named after the scene's file until you give it another name. Drag onto a row to reparent, or between rows to reorder (the order is saved). `F2` or double-click renames, `Delete` deletes, and search is at the top. Right-click for **Copy**, **Paste**, **Paste as Child** and **Duplicate**. |
+| **Inspector** | the selected entity or asset. Right-click any field to reset it, and a component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that doesn't have it. Pick assets and entities with the button next to a field, or drop them on it (entities from the Hierarchy, and only those with the component that the field asks for), and click the name to see where it is. Lists fold, and a mesh's Import Settings say which material each of its parts uses. |
 | **Assets** | the project's files. Drag them into the scene or the Inspector, and right-click for more: **Open** (scenes too), **New** for each kind that can be made, and **Extract** for what an import made, which copies it to a file that the model uses by default from then on while the imported one stays. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
 | **Console** | everything the engine logs |
 | **Scene Settings** | ambient light, the main camera and post-processing (exposure and tone mapping), saved with the scene |
@@ -99,7 +99,7 @@ Based on Unity's scene view. Mouse controls start over the Scene panel, and the 
 | `Left Ctrl` while dragging the gizmo | Snap to 0.5 units, 15 degrees or 0.1 scale |
 | `F2` | Rename the selected entity, in the Hierarchy |
 | `Ctrl+D` | Duplicate the selected entity, right after it, while the Scene or the Hierarchy panel has focus |
-| `Ctrl+C` / `Ctrl+V` | Copy the selected entity, and paste it after the selected one (or at the end of the scene's top level with nothing selected). It stays where it was in the world. |
+| `Ctrl+C` / `Ctrl+V` | Copy the selected entity, and paste it after the selected one (or last under the scene's top entity, with that or nothing selected). It stays where it was in the world. |
 | `Ctrl+Shift+V` | Paste as the last child of the selected entity |
 | `Ctrl+S` | Save everything |
 | `Ctrl+Z` | Undo the last change to the scene or a material |

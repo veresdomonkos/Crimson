@@ -1,10 +1,11 @@
 #include "crimson/editor/entity_commands.hpp"
 
 #include <algorithm>
-#include <span>
 #include <vector>
 
+#include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_fragment.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace crimson::editor::entity_commands
 {
@@ -14,123 +15,98 @@ namespace crimson::editor::entity_commands
             session.SelectEntity(created.front());
     }
 
-    // What the entity is under, or an invalid one for a root
+    // What the entity is under, or an invalid one for the root
     static ConstEntity ParentOf(const Scene& scene, ConstEntity entity)
     {
         return scene.GetEntity(entity.Get<RelationshipComponent>().Parent);
     }
 
-    static bool IsInstanced(ConstEntity entity) { return entity.Has<InstancedComponent>(); }
+    static size_t ChildCount(ConstEntity entity) { return entity.Get<RelationshipComponent>().Children.size(); }
 
-    bool CanCopy(const ProjectSession& session)
+    // What a paste for the target goes under, which is the target itself as a child. Nothing goes beside the root.
+    static ConstEntity PasteParent(const Scene& scene, ConstEntity target, bool asChild)
     {
-        const ConstEntity selected = session.GetSelected();
-        return selected && !IsInstanced(selected);
+        if (!target || target == scene.GetRoot())
+            return scene.GetRoot();
+
+        return asChild ? target : ParentOf(scene, target);
     }
 
-    bool CanPaste(const ProjectSession& session)
+    bool CanCopy(ConstEntity entity)
     {
-        const ConstEntity selected = session.GetSelected();
-        return !selected || !IsInstanced(selected);
+        return entity && !entity.Has<InstancedComponent>();
     }
 
-    bool CanPasteAsChild(const ProjectSession& session)
+    bool CanMove(const Scene& scene, ConstEntity entity)
     {
-        const ConstEntity selected = session.GetSelected();
-        return selected && !IsInstanced(selected) && !selected.Has<SceneInstanceComponent>();
+        return CanCopy(entity) && entity != scene.GetRoot();
     }
 
-    void Duplicate(ProjectSession& session)
+    bool CanPaste(const Scene& scene, ConstEntity target, bool asChild)
     {
-        if (!CanCopy(session))
-            return;
-
-        const std::vector<ConstEntity> selected{ session.GetSelected() };
-        SelectFirst(session, session.GetSceneEditor().Duplicate(selected));
+        return (target || !asChild) && CanAddTo(PasteParent(scene, target, asChild));
     }
 
-    std::string Copy(const ProjectSession& session)
+    void Duplicate(ProjectSession& session, ConstEntity entity)
     {
-        if (!CanCopy(session))
-            return {};
+        if (CanMove(session.GetScene(), entity))
+            SelectFirst(session, session.GetSceneEditor().Duplicate({ &entity, 1 }));
+    }
 
-        const std::vector<ConstEntity> selected{ session.GetSelected() };
-        return scene_fragments::Write(selected, session.GetAssets());
+    std::string Copy(const ProjectSession& session, ConstEntity entity)
+    {
+        return CanCopy(entity) ? scene_fragments::Write({ &entity, 1 }, session.GetAssets()) : std::string();
     }
 
     void Paste(ProjectSession& session, std::string_view text, ConstEntity target, bool asChild)
     {
         const Scene& scene = session.GetScene();
+        const ConstEntity parent = PasteParent(scene, target, asChild);
 
-        ConstEntity parent;
-        size_t index = scene.GetRoots().size();
-
-        if (target)
-        {
-            if (IsInstanced(target) || (asChild && target.Has<SceneInstanceComponent>()))
-                return;
-
-            if (asChild)
-            {
-                parent = target;
-                index = target.Get<RelationshipComponent>().Children.size();
-            }
-            else
-            {
-                parent = ParentOf(scene, target);
-                index = scene.GetSiblingIndex(target) + 1;
-            }
-        }
+        const bool isLast = !target || parent == target;
+        const size_t index = isLast ? ChildCount(parent) : scene.GetSiblingIndex(target) + 1;
 
         SelectFirst(session, session.GetSceneEditor().Paste(text, parent, index));
-    }
-
-    // The children of the parent, or the roots for none
-    static std::span<const entt::entity> ChildrenOf(const Scene& scene, ConstEntity parent)
-    {
-        return parent ? std::span<const entt::entity>(parent.Get<RelationshipComponent>().Children) : scene.GetRoots();
     }
 
     // The index for the last place under the parent, or where the entity is if it is under it already
     static size_t LastUnder(const Scene& scene, ConstEntity moved, ConstEntity parent)
     {
-        return ParentOf(scene, moved).GetRaw() == parent.GetRaw() ? scene.GetSiblingIndex(moved) : ChildrenOf(scene, parent).size();
-    }
-
-    void Reparent(ProjectSession& session, ConstEntity moved, ConstEntity parent)
-    {
-        if (moved && !IsInstanced(moved))
-            session.GetSceneEditor().Place(moved, parent, LastUnder(session.GetScene(), moved, parent));
+        return ParentOf(scene, moved) == parent ? scene.GetSiblingIndex(moved) : ChildCount(parent);
     }
 
     bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen)
     {
         using ui::drag_drop::RowZone;
 
-        if (!moved || !target || moved == target || IsInstanced(moved) || IsInstanced(target))
-            return false;
-
-        const bool isInstance = target.Has<SceneInstanceComponent>();
-        if (zone == RowZone::Into && isInstance)
-            return false;
-
         const Scene& scene = session.GetScene();
         SceneEditor& editor = session.GetSceneEditor();
+
+        if (!target || moved == target || !CanMove(scene, moved))
+            return false;
 
         if (zone == RowZone::Into)
             return editor.Place(moved, target, LastUnder(scene, moved, target));
 
-        if (zone == RowZone::After && targetOpen && !isInstance && !ChildrenOf(scene, target).empty())
+        if (target == scene.GetRoot())
+            return false;
+
+        if (zone == RowZone::After && targetOpen && CanAddTo(target) && ChildCount(target) > 0)
             return editor.Place(moved, target, 0);
 
         // Where the target is without the entity, as it is taken out first
         const ConstEntity parent = ParentOf(scene, target);
-        const std::span<const entt::entity> children = ChildrenOf(scene, parent);
 
-        std::vector<entt::entity> siblings(children.begin(), children.end());
+        std::vector<entt::entity> siblings = parent.Get<RelationshipComponent>().Children;
         std::erase(siblings, moved.GetRaw());
 
         const size_t at = static_cast<size_t>(std::ranges::find(siblings, target.GetRaw()) - siblings.begin());
         return editor.Place(moved, parent, zone == RowZone::After ? at + 1 : at);
+    }
+
+    void PutAt(ProjectSession& session, ConstEntity entity, const glm::vec3& position)
+    {
+        const TransformComponent local = session.GetScene().ToLocal(entity, glm::translate(glm::mat4(1.0f), position));
+        session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& transform) { transform.Position = local.Position; });
     }
 }
