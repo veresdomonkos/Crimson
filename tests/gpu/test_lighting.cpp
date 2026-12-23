@@ -106,7 +106,7 @@ namespace
             entity.Patch<TransformComponent>([&](TransformComponent& transform)
             {
                 transform.Position = position;
-                transform.RotationDegrees = glm::degrees(glm::eulerAngles(glm::quatLookAt(glm::normalize(direction), glm::vec3(0.0f, 1.0f, 0.1f))));
+                transform.Rotation = glm::quatLookAt(glm::normalize(direction), glm::vec3(0.0f, 1.0f, 0.1f));
             });
 
             return entity;
@@ -151,7 +151,7 @@ TEST_CASE_METHOD(Fixture, "The camera sees a mesh's front but not its back", "[l
 
     SECTION("From behind")
     {
-        wall.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 180.0f, 0.0f); });
+        wall.Patch<TransformComponent>([&](TransformComponent& c) { c.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 180.0f, 0.0f))); });
         CHECK(IsNear(PixelAt(Render(), glm::vec3(0.0f)), kClearPixel));
     }
 }

@@ -945,7 +945,7 @@ TEST_CASE("A scene file that can't be given ids is said so", "[assets]")
 TEST_CASE("A scene saved by a newer version doesn't import", "[assets]")
 {
     const TempFolder temp;
-    const fs::path file = temp.Write("newer.scene", R"({ "version": 2, "entities": [] })");
+    const fs::path file = temp.Write("newer.scene", R"({ "version": 999, "entities": [] })");
     temp.Write("older.scene", R"({ "version": 0, "entities": [] })");
 
     const LogCounter errors(LogLevel::Error, "reads up to");
@@ -958,7 +958,7 @@ TEST_CASE("A scene saved by a newer version doesn't import", "[assets]")
     CHECK(errors.Count() == 2);
 
     // Left alone, for the editor that wrote it to read
-    CHECK(ReadFile(file) == R"({ "version": 2, "entities": [] })");
+    CHECK(ReadFile(file) == R"({ "version": 999, "entities": [] })");
 }
 
 TEST_CASE("Every engine scene imports", "[assets]")

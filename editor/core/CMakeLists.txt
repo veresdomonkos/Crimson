@@ -43,6 +43,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/project_session_mode.hpp
     include/crimson/editor/recent_projects.hpp
     include/crimson/editor/recovery_files.hpp
+    include/crimson/editor/rotation_angles.hpp
     include/crimson/editor/scene_camera_controller.hpp
     include/crimson/editor/scene_editor.hpp
     include/crimson/editor/scene_view.hpp
@@ -96,6 +97,7 @@ set(EDITOR_CORE_SOURCES
     src/project_session_mode.cpp
     src/recent_projects.cpp
     src/recovery_files.cpp
+    src/rotation_angles.cpp
     src/scene_camera_controller.cpp
     src/scene_editor.cpp
     src/scene_view.cpp

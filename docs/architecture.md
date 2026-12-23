@@ -209,7 +209,7 @@ ConstEntity sun = shown.FindEntity(light.Get<IdComponent>().Id); // a const scen
 | `IdComponent` | the entity's id (`EntityID`), written when it is made and kept through saving and loading. It isn't registered, as it is identity and not something to author. |
 | `NameComponent` | the name. It is optional: the editor gives every entity it makes one, and an entity a runtime spawns may have none (`DisplayName` gives "Unnamed" for it). |
 | `InactiveComponent` | a tag, present only while the entity is off. `InactiveInHierarchyComponent` is what follows from it for the entity and everything under it. |
-| `TransformComponent` | position, rotation in degrees and scale, relative to the parent |
+| `TransformComponent` | position, rotation (a quaternion) and scale, relative to the parent |
 | `RelationshipComponent` | parent and ordered children |
 | `WorldTransformComponent` | the matrix that puts the entity in the world, under its parents. Every entity has one, and only the scene writes it (see [World transforms](#world-transforms)). |
 | `InactiveInHierarchyComponent` | a tag on every entity that is off, itself or because one above it is. Only the scene writes it. |
@@ -285,13 +285,13 @@ The renderer, picking and the camera still use the C++ types directly, as they a
 
 ### Scene files
 
-A scene is saved as a `.scene` asset: readable JSON with the entities nested the way they are in the hierarchy, and the scene's ambient light, exposure, tone mapper and main camera. `SceneAsset` has the shape of the file: `Version`, `Environment` (`SceneEnvironment`), `MainCamera` and `Entities`. The live `Scene` keeps the middle two as its `SceneSettings`. The asset is a data asset, saved whole, but it can't be copied or edited in place: while it is open, `AssetManager::Save(id, asset)` takes what `Scene::WriteTo` wrote, writes it to the file and then stores it, which is the only change an open scene's asset gets.
+A scene is saved as a `.scene` asset: readable JSON with the entities nested the way they are in the hierarchy, and the scene's ambient light, exposure, tone mapper and main camera. `SceneAsset` has the shape of the file: `Environment` (`SceneEnvironment`), `MainCamera` and `Entities`. The live `Scene` keeps the first two as its `SceneSettings`. The asset is a data asset, saved whole, but it can't be copied or edited in place: while it is open, `AssetManager::Save(id, asset)` takes what `Scene::WriteTo` wrote, writes it to the file and then stores it, which is the only change an open scene's asset gets.
 
-The first three are fields like any other. The entities are not a value, so the scene has an `AssetBody` for them (`asset_builder.hpp`), the only asset with one: five functions that read and write what is under one key of the file, visit every value in it that can refer to assets, in the loaded entities and in the JSON of a scene that isn't loaded, and give ids to entities that have none. They forward to `scene_entities` (`scene_file.hpp`), which the clipboard uses too. Finding the assets in those values is left to the code that does it for every other file.
+The first two are fields like any other. The entities are not a value, so the scene has an `AssetBody` for them (`asset_builder.hpp`), the only asset with one: five functions that read and write what is under one key of the file, visit every value in it that can refer to assets, in the loaded entities and in the JSON of a scene that isn't loaded, and give ids to entities that have none. They forward to `scene_entities` (`scene_file.hpp`), which the clipboard uses too. Finding the assets in those values is left to the code that does it for every other file.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "environment": { "ambient": [0.05, 0.05, 0.05], "exposure": 2.5, "toneMapper": "gt7" },
   "mainCamera": "13e89c50-ba3f-4a4d-8a9a-2c6fae5a2c75",
   "entities": [
@@ -299,6 +299,7 @@ The first three are fields like any other. The entities are not a value, so the 
       "id": "832eb400-7f79-4c6e-b137-fb0299430230",
       "name": "Floor",
       "position": [0, -0.5, 0],
+      "rotation": [0, 0.7071068, 0, 0.7071068],
       "meshRenderer": { "mesh": "meshes/floor.obj", "materials": ["materials/floor.mat"] },
       "children": []
     },
@@ -306,6 +307,8 @@ The first three are fields like any other. The entities are not a value, so the 
   ]
 }
 ```
+
+A rotation is a quaternion, as `[x, y, z, w]`. One that isn't of length 1 is made so when it is read, and all zeros are refused.
 
 Every entity has an id, which stays the same across loads. The entities of a hand-written file that have none get one written into the file when it is imported, and the ids are kept in memory when that write fails, which is logged. As with entity ids, a reference whose guid is absent, unreadable or stale but whose path finds its asset gets that asset's guid written in when the file is imported. The engine's own scenes have their ids checked in.
 
@@ -331,11 +334,12 @@ Hand-written references can be plain paths. Saving writes both the id and the pa
 
 Every component, asset type and importer, and every value that is a field of one, has one `TypeInfo` (`types/type_info.hpp`), and a `const TypeInfo*` is the one runtime identity of a type: ids of assets, fields, meta files, stores and plugins all hold or compare that pointer, and there is no other tag, key or enum for a type. It says what a type is once, and reading, writing, comparing, searching and drawing all go by it.
 
-**A value has one of 13 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
+**A value has one of 14 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
 
 | Kind | C++ |
 |:-----|:----|
 | `Bool`, `Int`, `Float`, `Vec3`, `Vec4`, `Color`, `String` | `bool`, `int32_t`, `float`, `glm::vec3`, `glm::vec4`, `Color` (linear RGB, as distinct from a vector), `std::string` |
+| `Rotation` | `glm::quat`. One that nothing was given is the identity (`GLM_FORCE_CTOR_INIT`). It is saved as `[x, y, z, w]`, and the Inspector shows it as [angles](#rotations-in-the-inspector). |
 | `Enum` | an enum with `EnumNames<E>`, which lists its keys and labels next to it. It is saved as the key. |
 | `Asset` | `TypedAssetID<T>`, the id of an asset of one type |
 | `Entity` | `EntityID`, the saved id of an entity |
@@ -383,7 +387,7 @@ It can then be a member of a component, an asset, a list or another struct, and 
 | Role | Given by | What it has |
 |:-----|:---------|:------------|
 | `ComponentInfo` | `ComponentOf(type)`, listed by `Components(types)` | how an entity gets, changes and loses one (see [Components](#components)) |
-| `AssetTypeInfo` | `AssetOf(type)`, listed by `AssetTypes(types)` | how its assets are stored, and for a **data asset**, which is saved whole in a file of its own like a material or a scene, its extension, how the file is read, a `Check` that can refuse or fix what was read, what a new one starts as (`Creatable`), and for a scene its `AssetBody` |
+| `AssetTypeInfo` | `AssetOf(type)`, listed by `AssetTypes(types)` | how its assets are stored, and for a **data asset**, which is saved whole in a file of its own like a material or a scene, its extension, how the file is read, the `Upgrades` of [older files](#versions-of-asset-files), a `Check` that can refuse or fix what was read, what a new one starts as (`Creatable`), and for a scene its `AssetBody` |
 | `ImporterInfo` | `ImporterOf(type)`, listed by `Importers(types)` | the extensions it reads, the type it `Produces`, its `SubAssets`, the text of a new source file (a shader's), and a `Version` to raise when what it makes of the same file and settings changes |
 
 An importer is a class with `bool Import(ImportSource&, ImportOutputs&) const`. Its members are its **import settings**, declared as its fields: they are stored in the source's `.meta`, read into the class when the source is imported, and drawn by the Inspector under "Import Settings". `SubAssets<A>(key, &T::member)` declares a type of sub-asset it can make, and with it the field, a map from the name of an output to the asset used in place of it.
@@ -427,11 +431,33 @@ flowchart TD
 | `TypeInfo`, listed by the `TypeRegistry` (`ProjectRuntime::Types()`) | what every component, asset type and importer is: its fields, its role, and its icon and color in the editor | nothing of assets |
 | `AssetDatabase` (`AssetManager::Database()`) | which assets exist, where, and of what type: the records, the path index, the file types (looked up in the registry when asked), sub-assets, the engine's renames, the missing references and the `.meta` files | `asset_id`, `asset_types`, `meta_file` and the engine's resources |
 | Values (`value_json.hpp`) | read and write a value as JSON by its kind, and find the assets it refers to | the types, the database for references |
-| Documents (`asset_references.hpp`) | read, write and walk a whole file or the settings of a `.meta`: its fields and what else it holds, its references and ids | the values, the database |
+| File upgrades (`file_upgrades.hpp`, private) | bring the JSON of an older file to the newest version of its type, which is the only code that looks at a version | the type's `Upgrades` |
+| Documents (`asset_references.hpp`) | read, write and walk a whole file or the settings of a `.meta`: its fields and what else it holds, its references and ids | the values, the database, the file upgrades |
 | `AssetStore`, `TypedAssetStore<T>` (`asset_store.hpp`) | the assets of one type, by id, made by the type's registration, and the log of what changed in them | the asset's own type |
 | `ImportSource`, `ImportOutputs` (`import_source.hpp`) | what an import reads (its file, other files as dependencies, the import cache, the database), and what it makes | the cache |
 | `AssetManager` | imports, keeps and saves the assets, and keeps what changed | all of the above |
 | `GpuAssets` (`crimson/assets/gpu/`) | the GPU copy of each shader, texture, material and mesh, as a `GpuCache` of each | `AssetManager`, `GpuResourceManager` |
+
+### Versions of asset files
+
+What a data asset's file says can change, like the rotations of a scene, which were angles in degrees before version 2. Its type lists the steps that make an older file the newest version, each a function that changes the JSON from one version to the next:
+
+```cpp
+scene.Named("Scene", "Scene").File(".scene").Upgrades({ SceneRotationToQuaternion })
+```
+
+- **The newest version is the number of steps + 1.** It is written at the top of the file, as `"version"`, which no field can be called. A file without one is version 1. A type without steps, like a material, doesn't write it.
+- **The steps run before anything else looks at the file:** loading it, filling in ids, and updating references in files that aren't loaded. The rest of the code only knows the newest form, so no other code asks for a version.
+- **A file from a newer version is refused** and left as it is, and so is one that a step fails on. The log names it.
+- **An upgraded file is written the next time it is saved.** Opening it doesn't make it unsaved, and the log says that it is an older one. It is also written when it gets missing ids or a reference in it moved.
+
+To change what the files of a type say:
+1. Write the step, and add it at the end of the type's `Upgrades`. The scene's are in `engine/scene/src/scene_upgrades.cpp`.
+2. Go by the keys as they are in the version before, and by no registered type, as those will change again and the step won't. Leave a value that isn't what it should be, for reading the file to refuse.
+3. Convert the files in the repository, the engine's and the Demo's.
+4. Test that an older file is read as what it was.
+
+The clipboard has no version, so entities that an older editor copied may not paste, which is logged. `project.crimson` isn't an asset, and checks its version itself.
 
 ### Importing
 
@@ -615,6 +641,14 @@ Panels derive from `ui::Panel` and are owned by a `ui::Workspace`, which draws t
 
 The Scene view is seen from the editor's own camera (`PerspectiveCamera`, moved by `SceneCameraController`), which isn't part of the scene and is never saved. `SceneView` picks what the view is seen from, rendering, picking, drops and the gizmo all read: that camera, or a scene camera while one is looked through. Looking through only pauses the editor camera, so turning it off puts the view back where it was.
 
+### Rotations in the Inspector
+
+A rotation is shown and typed as angles in degrees, turning around X first, then Y, then Z (`rotation_angles.hpp`). Only the editor has angles, and what is stored is never rounded for them.
+
+- **Round angles are shown round.** A quaternion of floats doesn't give back exactly 90, and near 90 degrees around Y, X and Z can come out half a degree off. So of the angles that give the same rotation, but for the rounding of floats, `ToDegrees` gives the roundest, and the small ones: 120 around Y is (0, 120, 0) and not (180, 60, 180). At 90 degrees around Y, where X and Z turn around the same axis, all of it is in X. Near that, X and Z can come back rounder once the typed ones are gone, as both turn by almost the same. A third decimal can be lost from about 75 degrees around Y on, and a second from about 88.5, such as (12.31, 89, 56.71) as (12.3, 89, 56.7).
+- **Typed angles stay as they were typed,** like 270 or 400, while they give exactly the rotation that the value has. The field keeps them in the UI's storage until the editor closes, and no file or component has them. They also keep a drag going: past some angle the small ones are others, whose Y turns the other way. Another rotation, from undo or the gizmo, shows its own.
+- **The gizmo keeps the rotation it doesn't change.** It takes a matrix apart on every frame of a drag, and that rounding would add up.
+
 ### Undo
 
 **The editor changes things through two classes, which make the change and record it.** `SceneEditor` is for the open scene and `AssetEditor` for the project's assets. Panels have nothing else to change either with, and the engine knows nothing of undo. In both, `Edit` runs its callback on a copy and writes that back only if it is different:
@@ -655,7 +689,7 @@ A changed file that doesn't import changes nothing: the asset stays the last ver
 A copy of the open scene's unsaved changes is kept, to offer back after the editor didn't close normally. `RecoveryFiles` keeps named copies in `.crimson/recovery/`, knowing only names and bytes. It writes them on one background thread through `WriteFileSafely` (a temp file, then a rename), and from the main thread everything behaves as if the writes were synchronous: asking about a file waits for its write.
 
 - **Writing:** every 30 seconds, `ProjectSession` writes the open scene on the main thread, as that reads the live scene (`Scene::WriteTo`) and the asset manager, if it is unsaved and the history has moved since the last copy, so only the disk write is on the other thread. A copy is named `<scene id>.scene`.
-- **Offering:** every scene load checks for a copy. One that isn't newer than the scene's file is deleted without asking. A newer one opens a **Recover Scene** dialog with when it was written. **Restore** opens it as unsaved changes, which stay unsaved whatever undo goes back to: the file is untouched until the scene is saved. **Discard** deletes the copy.
+- **Offering:** every scene load checks for a copy. One that isn't newer than the scene's file is deleted without asking. A newer one opens a **Recover Scene** dialog with when it was written. **Restore** opens it as unsaved changes, which stay unsaved whatever undo goes back to: the file is untouched until the scene is saved. **Discard** deletes the copy. One that can't be read, such as one of a newer version, is renamed to `<scene id>.scene.1` (or the next free number), which the log says, and nothing removes it. No copy is written while one is offered, so work that wasn't saved is never written over.
 - **Removing:** on a successful save, on a normal close of the project, quitting or switching scenes (including **Discard** in the unsaved changes dialog), when the scene's changes are undone back to its file, and when the scene's file is deleted. Only a copy this session wrote or restored is removed, so one that was offered and not answered stays for next time.
 - **A scene file that changes on disk** while the open scene has unsaved edits asks whether to reload it (losing the edits) or keep them (the next save writes over the file). Without unsaved edits it reloads, and is as its file says.
 - **Not covered:** unsaved asset edits (#146).

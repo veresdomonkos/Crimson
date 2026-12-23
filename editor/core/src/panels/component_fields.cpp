@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "crimson/editor/panels/asset_field.hpp"
+#include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
@@ -138,6 +139,34 @@ namespace crimson::editor
         return changed;
     }
 
+    // As angles, which stay as they were typed while they give exactly the rotation the value has. The rotation alone doesn't say
+    // them: 270 would turn into -90, and an angle that is dragged could jump to the other angles of the same rotation.
+    static bool DrawRotation(glm::quat& value, const DrawRow& row)
+    {
+        // Each rotation of a component has its own
+        const ui::IdScope scope(row.Label);
+        static constexpr std::array kTypedIds = { "##TypedX", "##TypedY", "##TypedZ" };
+
+        glm::vec3 degrees;
+        for (int axis = 0; axis < 3; ++axis)
+            degrees[axis] = ui::stored::GetFloat(kTypedIds[axis]);
+
+        if (rotation_angles::FromDegrees(degrees) != value)
+            degrees = rotation_angles::ToDegrees(value);
+
+        const glm::vec3 reset = rotation_angles::ToDegrees(row.Reset.As<glm::quat>());
+        if (!ui::props::Vec3(row.Label.c_str(), degrees, row.Hints.Speed, &reset))
+            return false;
+
+        degrees = rotation_angles::CleanZeros(degrees);
+
+        for (int axis = 0; axis < 3; ++axis)
+            ui::stored::SetFloat(kTypedIds[axis], degrees[axis]);
+
+        value = rotation_angles::FromDegrees(degrees);
+        return true;
+    }
+
     static bool DrawText(std::string& value, const DrawRow& row)
     {
         if (!row.Unlabeled)
@@ -264,19 +293,20 @@ namespace crimson::editor
     {
         switch (value.Type()->Kind)
         {
-            case ValueKind::Bool:   return ui::props::Checkbox(row.Label.c_str(), value.As<bool>(), &row.Reset.As<bool>());
-            case ValueKind::Int:    return DrawInt(value.As<int32_t>(), row);
-            case ValueKind::Float:  return DrawFloat(value.As<float>(), row);
-            case ValueKind::Vec3:   return DrawVec3(value.As<glm::vec3>(), row);
-            case ValueKind::Vec4:   return DrawVec4(value.As<glm::vec4>(), row);
-            case ValueKind::Color:  return ui::props::Color(row.Label.c_str(), &value.As<Color>().Rgb.x, 3, &row.Reset.As<Color>().Rgb.x);
-            case ValueKind::String: return DrawText(value.As<std::string>(), row);
-            case ValueKind::Enum:   return DrawEnum(value, row);
-            case ValueKind::Asset:  return DrawAsset(context, value, row);
-            case ValueKind::Entity: return DrawEntity(context, value.As<EntityID>(), row);
-            case ValueKind::List:   return DrawList(context, value, row);
-            case ValueKind::Map:    return DrawMap(context, value, row);
-            case ValueKind::Struct: return DrawStruct(context, value, row);
+            case ValueKind::Bool:     return ui::props::Checkbox(row.Label.c_str(), value.As<bool>(), &row.Reset.As<bool>());
+            case ValueKind::Int:      return DrawInt(value.As<int32_t>(), row);
+            case ValueKind::Float:    return DrawFloat(value.As<float>(), row);
+            case ValueKind::Vec3:     return DrawVec3(value.As<glm::vec3>(), row);
+            case ValueKind::Vec4:     return DrawVec4(value.As<glm::vec4>(), row);
+            case ValueKind::Rotation: return DrawRotation(value.As<glm::quat>(), row);
+            case ValueKind::Color:    return ui::props::Color(row.Label.c_str(), &value.As<Color>().Rgb.x, 3, &row.Reset.As<Color>().Rgb.x);
+            case ValueKind::String:   return DrawText(value.As<std::string>(), row);
+            case ValueKind::Enum:     return DrawEnum(value, row);
+            case ValueKind::Asset:    return DrawAsset(context, value, row);
+            case ValueKind::Entity:   return DrawEntity(context, value.As<EntityID>(), row);
+            case ValueKind::List:     return DrawList(context, value, row);
+            case ValueKind::Map:      return DrawMap(context, value, row);
+            case ValueKind::Struct:   return DrawStruct(context, value, row);
         }
 
         return false;

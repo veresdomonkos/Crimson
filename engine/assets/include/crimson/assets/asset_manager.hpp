@@ -427,7 +427,7 @@ namespace crimson
     template <typename T>
     std::optional<T> AssetManager::ParseAsset(std::string_view text, std::string_view name) const
     {
-        const std::optional<nlohmann::ordered_json> file = ReadJsonObject(text, name);
+        const std::optional<nlohmann::ordered_json> file = documents::Parse(TypeOf<T>(), text, name);
         if (!file)
             return std::nullopt;
 

@@ -29,6 +29,7 @@ namespace crimson
         Float,
         Vec3,
         Vec4,
+        Rotation,
         Color,
         String,
         Enum,

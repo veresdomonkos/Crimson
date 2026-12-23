@@ -53,6 +53,11 @@ namespace crimson
         bool (*FillIds)(Json& body) = nullptr;
     };
 
+    // A step that brings the JSON of a file from one version to the next. It goes by the keys as they were then, and by no
+    // registered type, as those change and what an old file says doesn't. A value that isn't what it should be is left as it
+    // is, for reading the file to refuse.
+    using FileUpgrade = void (*)(Json& file);
+
     // What an asset type has: the file it is read from when that is the asset itself, and how it is stored
     struct AssetTypeInfo final : TypeRole
     {
@@ -65,6 +70,9 @@ namespace crimson
         std::function<bool(const Json& file, ImportSource& source, ImportOutputs& outputs)> Load;
 
         std::optional<AssetBody> Body;
+
+        // From version 1 on, so the newest version is one more than there are
+        std::vector<FileUpgrade> Upgrades;
 
         // Runs on an asset that was read, and says false for one that can't be used, which fails the import. It can log, and change it.
         std::function<bool(MutAnyPtr asset, ImportSource& source)> Check;
@@ -199,6 +207,14 @@ namespace crimson
         AssetBuilder& Body(AssetBody body)
         {
             m_asset.Body = std::move(body);
+            return *this;
+        }
+
+        // How files of an older version are made the newest one, before anything reads them. A change of what the files say adds
+        // a step at the end, and the ones before it stay as they are.
+        AssetBuilder& Upgrades(std::vector<FileUpgrade> steps)
+        {
+            m_asset.Upgrades = std::move(steps);
             return *this;
         }
 

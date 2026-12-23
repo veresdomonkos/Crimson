@@ -1,5 +1,6 @@
 #include "crimson/editor/recovery_files.hpp"
 
+#include <format>
 #include <system_error>
 #include <utility>
 
@@ -43,6 +44,23 @@ namespace crimson::editor
 
         std::error_code error;
         fs::remove(m_folder / name, error);
+    }
+
+    std::optional<fs::path> RecoveryFiles::SetAside(const std::string& name)
+    {
+        std::unique_lock lock(m_mutex);
+        WaitFor(lock, name);
+
+        std::error_code error;
+        fs::path aside;
+
+        int number = 1;
+        do
+            aside = m_folder / std::format("{}.{}", name, number++);
+        while (fs::exists(aside, error));
+
+        fs::rename(m_folder / name, aside, error);
+        return error ? std::nullopt : std::optional(aside);
     }
 
     std::optional<fs::file_time_type> RecoveryFiles::WrittenAt(const std::string& name)

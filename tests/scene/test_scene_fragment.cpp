@@ -272,14 +272,14 @@ TEST_CASE_METHOD(Fixture, "Pasting puts the roots at the index, in order, and ke
     const Entity second = Level.CreateEntity("Second");
     first.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(5.0f, 0.0f, 0.0f); });
     second.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 7.0f, 0.0f); });
-    second.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 30.0f, 0.0f); });
+    second.Patch<TransformComponent>([&](TransformComponent& c) { c.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 30.0f, 0.0f))); });
 
     const std::vector<ConstEntity> selected{ first, second };
     const std::string text = scene_fragments::Write(selected, Assets);
 
     const Entity parent = Other.CreateEntity("Parent");
     parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(-3.0f, 1.0f, 2.0f); });
-    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f); });
+    parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Rotation = glm::quat(glm::radians(glm::vec3(0.0f, 90.0f, 0.0f))); });
     parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(2.0f, 2.0f, 2.0f); });
     const Entity existing = Other.CreateEntity("Existing", parent);
 
@@ -320,6 +320,16 @@ TEST_CASE_METHOD(Fixture, "A broken fragment is an error, and pastes nothing", "
 
     CHECK(errors.Count() == 2);
     CHECK(Level.GetRoots().empty());
+}
+
+TEST_CASE_METHOD(Fixture, "Entities copied by an editor whose rotations were angles paste nothing, which is logged", "[scene fragment]")
+{
+    const LogCounter errors(LogLevel::Error, "'rotation' isn't a list of 4 numbers");
+    const std::string text = R"({ "crimson": "entities", "entities": [ { "id": "00000000-0000-4000-8000-0000000000a1", "rotation": [0, 90, 0] } ] })";
+
+    CHECK(scene_fragments::Paste(text, Level, Entity{}, 0, Assets, SceneID{}).empty());
+    CHECK(Level.GetRoots().empty());
+    CHECK(errors.Count() == 1);
 }
 
 TEST_CASE_METHOD(Fixture, "A fragment with an instance of the scene it is pasted in is refused", "[scene fragment]")

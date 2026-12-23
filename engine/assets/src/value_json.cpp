@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <format>
 #include <stdexcept>
 #include <string>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "crimson/assets/asset_builder.hpp"
 #include "crimson/assets/asset_database.hpp"
@@ -52,6 +54,26 @@ namespace crimson
     static Json WriteVec4(const glm::vec4& value)
     {
         return { ShortNumber(value.x), ShortNumber(value.y), ShortNumber(value.z), ShortNumber(value.w) };
+    }
+
+    // As x, y, z, w, which is how glTF has them too
+    static glm::quat ReadRotation(const Json& json, const ReadPlace& at)
+    {
+        const glm::vec4 value = ReadVec4(json, at);
+        const float length = glm::length(value);
+
+        // Longer or shorter by more than rounding is one that was written by hand
+        constexpr float kRounding = 0.000001f;
+        if (length < kRounding)
+            throw std::runtime_error(std::format("'{}' is all zeros, which is no rotation", at.Key));
+
+        const glm::quat rotation(value.w, value.x, value.y, value.z);
+        return std::abs(length - 1.0f) > kRounding ? rotation / length : rotation;
+    }
+
+    static Json WriteRotation(const glm::quat& value)
+    {
+        return WriteVec4({ value.x, value.y, value.z, value.w });
     }
 
     static bool ReadEnum(const Json& json, MutAnyPtr value, const ReadPlace& at)
@@ -105,16 +127,17 @@ namespace crimson
 
         switch (type.Kind)
         {
-            case ValueKind::Bool:   value.As<bool>() = json.get<bool>(); return true;
-            case ValueKind::Int:    value.As<int32_t>() = json.get<int32_t>(); return true;
-            case ValueKind::Float:  value.As<float>() = json.get<float>(); return true;
-            case ValueKind::Vec3:   value.As<glm::vec3>() = ReadVec3(json); return true;
-            case ValueKind::Vec4:   value.As<glm::vec4>() = ReadVec4(json, at); return true;
-            case ValueKind::Color:  value.As<Color>().Rgb = ReadVec3(json); return true;
-            case ValueKind::String: value.As<std::string>() = json.get<std::string>(); return true;
-            case ValueKind::Enum:   return ReadEnum(json, value, at);
-            case ValueKind::Asset:  return ReadAsset(json, value, at);
-            case ValueKind::Entity: return ReadEntity(json, value);
+            case ValueKind::Bool:     value.As<bool>() = json.get<bool>(); return true;
+            case ValueKind::Int:      value.As<int32_t>() = json.get<int32_t>(); return true;
+            case ValueKind::Float:    value.As<float>() = json.get<float>(); return true;
+            case ValueKind::Vec3:     value.As<glm::vec3>() = ReadVec3(json); return true;
+            case ValueKind::Vec4:     value.As<glm::vec4>() = ReadVec4(json, at); return true;
+            case ValueKind::Rotation: value.As<glm::quat>() = ReadRotation(json, at); return true;
+            case ValueKind::Color:    value.As<Color>().Rgb = ReadVec3(json); return true;
+            case ValueKind::String:   value.As<std::string>() = json.get<std::string>(); return true;
+            case ValueKind::Enum:     return ReadEnum(json, value, at);
+            case ValueKind::Asset:    return ReadAsset(json, value, at);
+            case ValueKind::Entity:   return ReadEntity(json, value);
             case ValueKind::Struct:
                 if (!json.is_object())
                     throw std::runtime_error(std::format("'{}' isn't an object", at.Key));
@@ -159,15 +182,16 @@ namespace crimson
 
         switch (type.Kind)
         {
-            case ValueKind::Bool:   return value.As<bool>();
-            case ValueKind::Int:    return value.As<int32_t>();
-            case ValueKind::Float:  return ShortNumber(value.As<float>());
-            case ValueKind::Vec3:   return WriteVec3(value.As<glm::vec3>());
-            case ValueKind::Vec4:   return WriteVec4(value.As<glm::vec4>());
-            case ValueKind::Color:  return WriteVec3(value.As<Color>().Rgb);
-            case ValueKind::String: return value.As<std::string>();
-            case ValueKind::Enum:   return WriteEnum(value);
-            case ValueKind::Asset:  return asset_references::Write(assets, type.AssetId.Get(value));
+            case ValueKind::Bool:     return value.As<bool>();
+            case ValueKind::Int:      return value.As<int32_t>();
+            case ValueKind::Float:    return ShortNumber(value.As<float>());
+            case ValueKind::Vec3:     return WriteVec3(value.As<glm::vec3>());
+            case ValueKind::Vec4:     return WriteVec4(value.As<glm::vec4>());
+            case ValueKind::Rotation: return WriteRotation(value.As<glm::quat>());
+            case ValueKind::Color:    return WriteVec3(value.As<Color>().Rgb);
+            case ValueKind::String:   return value.As<std::string>();
+            case ValueKind::Enum:     return WriteEnum(value);
+            case ValueKind::Asset:    return asset_references::Write(assets, type.AssetId.Get(value));
             case ValueKind::Entity:
                 if (!value.As<EntityID>())
                     return std::nullopt;
@@ -237,6 +261,7 @@ namespace crimson
             case ValueKind::Float:
             case ValueKind::Vec3:
             case ValueKind::Vec4:
+            case ValueKind::Rotation:
             case ValueKind::Color:
             case ValueKind::String:
             case ValueKind::Enum:

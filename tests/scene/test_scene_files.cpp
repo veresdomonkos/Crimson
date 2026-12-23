@@ -127,7 +127,7 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
     parent.Patch<TransformComponent>([&](TransformComponent& transform)
     {
         transform.Position = glm::vec3(1.5f, -2.25f, 3.1f);
-        transform.RotationDegrees = glm::vec3(190.0f, -45.5f, 370.0f); // doesn't change into equal angles
+        transform.Rotation = glm::quat(glm::radians(glm::vec3(190.0f, -45.5f, 370.0f)));
         transform.Scale = glm::vec3(0.1f, 2.0f, 3.0f);
     });
 
@@ -164,18 +164,18 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
 
     const Entity loadedParent = Root(*loaded, 0);
     CHECK(loadedParent.Has<InactiveComponent>());
-    CHECK(loadedParent.Get<TransformComponent>().RotationDegrees == parent.Get<TransformComponent>().RotationDegrees);
+    CHECK(loadedParent.Get<TransformComponent>() == parent.Get<TransformComponent>());
     REQUIRE(loadedParent.Get<RelationshipComponent>().Children.size() == 1);
     CHECK(loaded->Entities.GetEntity(loadedParent.Get<RelationshipComponent>().Children[0]).Get<LightComponent>() == light.Get<LightComponent>());
 }
 
-TEST_CASE_METHOD(Fixture, "Existing version 1 text reads into a scene and writes back the same", "[scene files]")
+TEST_CASE_METHOD(Fixture, "Existing text reads into a scene and writes back the same", "[scene files]")
 {
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const std::string text = R"({
-  "version": 1,
+  "version": 2,
   "environment": {
     "ambient": [0.05, 0.05, 0.05],
     "exposure": 2.5,
@@ -187,7 +187,7 @@ TEST_CASE_METHOD(Fixture, "Existing version 1 text reads into a scene and writes
       "id": "00000000-0000-4000-8000-0000000000a1",
       "name": "Parent",
       "position": [1.0, 2.0, 3.0],
-      "rotation": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.70710677, 0.0, 0.70710677],
       "scale": [1.0, 1.0, 1.0],
       "health": {
         "max": 3
@@ -197,7 +197,7 @@ TEST_CASE_METHOD(Fixture, "Existing version 1 text reads into a scene and writes
           "id": "00000000-0000-4000-8000-0000000000a2",
           "name": "Camera",
           "position": [0.0, 0.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0],
+          "rotation": [0.0, 0.0, 0.0, 1.0],
           "scale": [1.0, 1.0, 1.0],
           "camera": {
             "projection": "perspective",
@@ -414,21 +414,6 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
         CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), "{ not json", assets.Database(), "test"));
         CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), R"({ "version": 1, "entities": [ { "id": "not hex" } ] })", assets.Database(), "test"));
     }
-}
-
-TEST_CASE_METHOD(Fixture, "A scene saved by a newer version is refused", "[scene files]")
-{
-    Temp.Write("newer.scene", R"({ "version": 2, "entities": [] })");
-
-    const LogCounter errors(LogLevel::Error, "reads up to");
-    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
-    AssetManager& assets = assetsRuntime.Assets();
-    const SceneID id = assets.Database().Find<SceneAsset>("newer.scene");
-    REQUIRE(id);
-
-    CHECK_FALSE(assets.Load(id));
-    CHECK_FALSE(assets.Find(id));
-    CHECK(errors.Count() == 1);
 }
 
 TEST_CASE_METHOD(Fixture, "Entities that came from an instance aren't written", "[scene files]")
@@ -792,7 +777,7 @@ TEST_CASE_METHOD(Fixture, "A transform's keys stay at the node's level", "[scene
 
     const auto& transform = Root(*scene, 0).Get<TransformComponent>();
     CHECK(transform.Position == glm::vec3(1.0f, 2.0f, 3.0f));
-    CHECK(transform.RotationDegrees == glm::vec3(0.0f));
+    CHECK(transform.Rotation == glm::identity<glm::quat>());
     CHECK(transform.Scale == glm::vec3(2.0f));
 
     const std::string text = assets.WriteAsset<SceneAsset>(*scene);

@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "crimson/core/color.hpp"
 #include "crimson/core/log.hpp"
@@ -80,16 +81,17 @@ namespace crimson
 
         switch (type.Kind)
         {
-            case ValueKind::Bool:   return a.As<bool>() == b.As<bool>();
-            case ValueKind::Int:    return a.As<int32_t>() == b.As<int32_t>();
-            case ValueKind::Float:  return a.As<float>() == b.As<float>();
-            case ValueKind::Vec3:   return a.As<glm::vec3>() == b.As<glm::vec3>();
-            case ValueKind::Vec4:   return a.As<glm::vec4>() == b.As<glm::vec4>();
-            case ValueKind::Color:  return a.As<Color>() == b.As<Color>();
-            case ValueKind::String: return a.As<std::string>() == b.As<std::string>();
-            case ValueKind::Enum:   return type.Enum.Get(a) == type.Enum.Get(b);
-            case ValueKind::Asset:  return type.AssetId.Get(a) == type.AssetId.Get(b);
-            case ValueKind::Entity: return a.As<EntityID>() == b.As<EntityID>();
+            case ValueKind::Bool:     return a.As<bool>() == b.As<bool>();
+            case ValueKind::Int:      return a.As<int32_t>() == b.As<int32_t>();
+            case ValueKind::Float:    return a.As<float>() == b.As<float>();
+            case ValueKind::Vec3:     return a.As<glm::vec3>() == b.As<glm::vec3>();
+            case ValueKind::Vec4:     return a.As<glm::vec4>() == b.As<glm::vec4>();
+            case ValueKind::Rotation: return a.As<glm::quat>() == b.As<glm::quat>();
+            case ValueKind::Color:    return a.As<Color>() == b.As<Color>();
+            case ValueKind::String:   return a.As<std::string>() == b.As<std::string>();
+            case ValueKind::Enum:     return type.Enum.Get(a) == type.Enum.Get(b);
+            case ValueKind::Asset:    return type.AssetId.Get(a) == type.AssetId.Get(b);
+            case ValueKind::Entity:   return a.As<EntityID>() == b.As<EntityID>();
             case ValueKind::Struct:
                 return std::ranges::all_of(type.Fields, [&](const FieldInfo& field) { return Equal(field.In(a), field.In(b)); });
             case ValueKind::List:
@@ -131,6 +133,7 @@ namespace crimson
             case ValueKind::Float:
             case ValueKind::Vec3:
             case ValueKind::Vec4:
+            case ValueKind::Rotation:
             case ValueKind::Color:
             case ValueKind::String:
             case ValueKind::Enum:
@@ -167,6 +170,7 @@ namespace crimson
             case ValueKind::Float:
             case ValueKind::Vec3:
             case ValueKind::Vec4:
+            case ValueKind::Rotation:
             case ValueKind::Color:
             case ValueKind::String:
             case ValueKind::Enum:

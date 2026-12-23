@@ -57,7 +57,7 @@ namespace crimson
             .NotAddable()
             .Icon("move-3d")
             .Field("position", &TransformComponent::Position).Speed(0.05f)
-            .Field("rotation", &TransformComponent::RotationDegrees).Speed(0.5f)
+            .Field("rotation", &TransformComponent::Rotation).Speed(0.5f)
             .Field("scale", &TransformComponent::Scale).Uniform();
     }
 

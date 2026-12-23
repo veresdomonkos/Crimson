@@ -1089,23 +1089,70 @@ TEST_CASE_METHOD(Fixture, "Discarding a recovery copy keeps the file, and a stal
     CHECK_FALSE(fs::exists(mainCopy));
 }
 
-TEST_CASE_METHOD(Fixture, "A copy that can't be read is deleted", "[project session]")
+TEST_CASE_METHOD(Fixture, "A copy that can't be read is kept, also from the next one", "[project session]")
 {
     const SceneID id = MainScene();
+    std::string text;
+    std::string logged;
 
-    const fs::path copy = Temp.Write("Game/.crimson/recovery/" + id.ToString() + ".scene", "{ not json");
-    fs::last_write_time(copy, fs::last_write_time(MainFile()) + std::chrono::hours(1));
+    SECTION("Of a newer version")
+    {
+        text = R"({ "version": 999, "entities": [ { "name": "From a newer editor" } ] })";
+        logged = "it has version 999";
+    }
 
+    SECTION("Broken")
+    {
+        text = "{ not json";
+        logged = "Invalid JSON";
+    }
+
+    const LogCounter errors(LogLevel::Error, logged);
+    const LogCounter warnings(LogLevel::Warn, "is kept as");
+
+    // Twice, as the first one that was kept isn't written over either
+    for (int kept = 1; kept <= 2; ++kept)
+    {
+        const fs::path copy = Temp.Write("Game/.crimson/recovery/" + id.ToString() + ".scene", text + std::string(kept, ' '));
+        fs::last_write_time(copy, fs::last_write_time(MainFile()) + std::chrono::hours(1));
+
+        Reopen();
+        REQUIRE(Session().GetOfferedRecovery());
+        Session().RestoreRecovery();
+        Session().Update(0.0f);
+
+        CHECK(errors.Count() == kept);
+        CHECK(warnings.Count() == kept);
+        CHECK_FALSE(Session().GetOfferedRecovery());
+
+        AddEntity("Unsaved");
+        Session().WriteRecovery();
+
+        // Reopening finishes the write
+        Reopen();
+        CHECK(Session().GetOfferedRecovery());
+        CHECK(ReadBytes(copy).contains("Unsaved"));
+    }
+
+    CHECK(ReadBytes(CopyOf(id).string() + ".1") == text + " ");
+    CHECK(ReadBytes(CopyOf(id).string() + ".2") == text + "  ");
+}
+
+TEST_CASE_METHOD(Fixture, "A copy that wasn't answered yet isn't written over", "[project session]")
+{
+    AddEntity("Lost");
+    Session().WriteRecovery();
     Reopen();
     REQUIRE(Session().GetOfferedRecovery());
 
-    const LogCounter warnings(LogLevel::Warn, "can't be read");
+    AddEntity("Later");
+    Session().WriteRecovery();
+    Reopen();
+    REQUIRE(Session().GetOfferedRecovery());
+
     Session().RestoreRecovery();
     Session().Update(0.0f);
-
-    CHECK(warnings.Count() == 1);
-    CHECK_FALSE(fs::exists(copy));
-    CHECK_FALSE(Session().GetOfferedRecovery());
+    CHECK(HasEntityNamed(World(), "Lost"));
 }
 
 TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it moves", "[project session]")

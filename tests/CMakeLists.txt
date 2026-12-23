@@ -34,6 +34,7 @@ add_executable(crimson_tests
     assets/test_asset_manager.cpp
     assets/test_asset_store.cpp
     assets/test_asset_types.cpp
+    assets/test_file_upgrades.cpp
     assets/test_gpu_assets.cpp
     assets/test_import_cache.cpp
     assets/test_material_prune.cpp
@@ -50,6 +51,7 @@ add_executable(crimson_tests
     scene/test_scene_fragment.cpp
     scene/test_scene_instances.cpp
     scene/test_scene_renderer.cpp
+    scene/test_scene_upgrades.cpp
 
     editor_ui/test_command_menu.cpp
     editor_ui/test_drag_drop.cpp
@@ -72,6 +74,7 @@ add_executable(crimson_tests
     editor/test_project_session.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp
+    editor/test_rotation_angles.cpp
     editor/test_scene_editor.cpp
     editor/test_scene_view.cpp
     editor/test_script_editor.cpp

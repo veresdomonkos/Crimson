@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "environment": {
     "ambient": [0.05, 0.05, 0.05],
     "exposure": 2.5,
@@ -10,7 +10,7 @@
       "id": "dfcbd467-87d6-4522-a60a-dc9cbc27c126",
       "name": "Sun",
       "position": [0.0, 8.0, 0.0],
-      "rotation": [-59.753746, 59.036243, 0.0],
+      "rotation": [-0.43347946, 0.42721808, 0.24543187, 0.75454855],
       "light": {
         "type": "directional",
         "intensity": 1.2,

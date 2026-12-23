@@ -5,6 +5,7 @@
 
 #include <entt/entity/entity.hpp>
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/material.hpp"
@@ -49,16 +50,15 @@ namespace crimson
     struct TransformComponent
     {
         glm::vec3 Position{0.0f};
-        glm::vec3 RotationDegrees{0.0f};
+        glm::quat Rotation = glm::identity<glm::quat>();
         glm::vec3 Scale{1.0f};
 
         bool operator==(const TransformComponent&) const = default;
 
         [[nodiscard]] glm::mat4 GetLocalMatrix() const;
 
-        // Overwrites position, rotation and scale from a matrix. Shear can't be stored, so it is lost.
-        // The stored angles only change if the rotation really did, because converting a rotation
-        // back to angles can give different values for the same rotation and make them jump.
+        // Overwrites position, rotation and scale from a matrix. Shear can't be stored, so it is lost, and one that is flat
+        // along an axis doesn't say its rotation, which stays as it was.
         void SetFromMatrix(const glm::mat4& matrix);
     };
 

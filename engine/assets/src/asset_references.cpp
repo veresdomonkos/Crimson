@@ -8,6 +8,7 @@
 #include "crimson/assets/asset_builder.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/types/type_registry.hpp"
+#include "file_upgrades.hpp"
 
 namespace crimson
 {
@@ -140,38 +141,25 @@ namespace crimson
         return place.empty() ? std::string(name) : std::string(name) + " " + std::string(place);
     }
 
-    // The JSON object a text holds, changed by edit, as it is dumped. Nothing if the text isn't an object or edit changed nothing.
+    // The text of an asset's file, changed by edit, as it is dumped. Nothing if it can't be read or edit changed nothing.
     template <typename Edit>
-    static std::optional<std::string> EditJsonObject(std::string_view text, const Edit& edit)
+    static std::optional<std::string> EditDocument(const TypeInfo& type, std::string_view text, const Edit& edit)
     {
         nlohmann::ordered_json file = nlohmann::ordered_json::parse(text, nullptr, false);
         if (!file.is_object())
             return std::nullopt;
 
-        return edit(file) ? std::optional(documents::Dump(file)) : std::nullopt;
-    }
-
-    std::optional<nlohmann::ordered_json> ReadJsonObject(std::string_view text, std::string_view name)
-    {
-        nlohmann::ordered_json file;
-
         try
         {
-            file = nlohmann::ordered_json::parse(text);
+            UpgradeFile(type, file);
         }
-        catch (const nlohmann::json::exception& e)
+        catch (const std::exception&)
         {
-            LOG_ERROR("[Assets] Invalid JSON in '{}': {}", name, e.what());
+            // Loading the file says why
             return std::nullopt;
         }
 
-        if (!file.is_object())
-        {
-            LOG_ERROR("[Assets] '{}': expected an object", name);
-            return std::nullopt;
-        }
-
-        return file;
+        return edit(file) ? std::optional(documents::Dump(file)) : std::nullopt;
     }
 
     namespace asset_references
@@ -232,7 +220,7 @@ namespace crimson
 
         std::optional<std::string> UpdateMoved(const TypeInfo& type, std::string_view text, const std::unordered_map<std::string, AssetID>& moved, const AssetDatabase& assets)
         {
-            return EditJsonObject(text, [&](nlohmann::ordered_json& file)
+            return EditDocument(type, text, [&](nlohmann::ordered_json& file)
             {
                 return documents::WalkReferences(type, file, assets.Types(), [&](nlohmann::ordered_json& ref, const TypeInfo&, std::string_view) { return UpdateAssetRef(ref, moved, assets); });
             });
@@ -254,7 +242,7 @@ namespace crimson
 
         std::optional<std::string> FillMissing(const TypeInfo& type, std::string_view text, const AssetDatabase& assets, std::string_view name)
         {
-            return EditJsonObject(text, [&](nlohmann::ordered_json& file) { return FillMissing(type, file, assets, name); });
+            return EditDocument(type, text, [&](nlohmann::ordered_json& file) { return FillMissing(type, file, assets, name); });
         }
     }
 
@@ -304,9 +292,47 @@ namespace crimson
 
             for (const auto& [key, value] : file.items())
             {
-                if (!type.FindField(key) && (!body || body->Key != key))
+                const bool isVersion = AssetOf(type) && key == kFileVersionKey;
+
+                if (!type.FindField(key) && (!body || body->Key != key) && !isVersion)
                     LOG_WARN("[Assets] '{}': '{}' isn't known, and is lost when the file is saved", name, key);
             }
+        }
+
+        std::optional<nlohmann::ordered_json> Parse(const TypeInfo& type, std::string_view text, std::string_view name)
+        {
+            nlohmann::ordered_json file;
+
+            try
+            {
+                file = nlohmann::ordered_json::parse(text);
+            }
+            catch (const nlohmann::json::exception& e)
+            {
+                LOG_ERROR("[Assets] Invalid JSON in '{}': {}", name, e.what());
+                return std::nullopt;
+            }
+
+            if (!file.is_object())
+            {
+                LOG_ERROR("[Assets] '{}': expected an object", name);
+                return std::nullopt;
+            }
+
+            try
+            {
+                const int newest = NewestFileVersion(type);
+
+                if (const int version = UpgradeFile(type, file); version < newest)
+                    LOG_INFO("[Assets] '{}' is of the older version {}, and is written as version {} when it is saved", name, version, newest);
+            }
+            catch (const std::exception& e)
+            {
+                LOG_ERROR("[Assets] Can't read '{}': {}", name, e.what());
+                return std::nullopt;
+            }
+
+            return file;
         }
 
         bool Read(const nlohmann::ordered_json& file, MutAnyPtr object, const AssetDatabase& assets, std::string_view name)
@@ -332,6 +358,11 @@ namespace crimson
         nlohmann::ordered_json Write(ConstAnyPtr object, const AssetDatabase& assets)
         {
             nlohmann::ordered_json file = nlohmann::ordered_json::object();
+
+            // One that never changed has only one version, and doesn't say it
+            if (const int version = NewestFileVersion(*object.Type()); version > 1)
+                file[kFileVersionKey] = version;
+
             WriteFields(file, object, assets);
 
             if (const AssetBody* body = BodyOf(*object.Type()))

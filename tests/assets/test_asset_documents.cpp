@@ -574,7 +574,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
 
         // And the scene's own keys as they were: the settings under "environment", and the camera only when there is one
         const nlohmann::ordered_json written = Parsed(text);
-        CHECK(written.at("version") == 1);
+        CHECK(written.at("version") == 2);
         CHECK(written.at("environment").at("toneMapper") == "none");
         CHECK(written.at("environment").at("exposure") == 1.5);
         CHECK_FALSE(written.contains("mainCamera"));
@@ -652,12 +652,6 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         CHECK_FALSE(assets.ParseAsset<SceneAsset>("5", "test"));
         CHECK(notObject.Count() == 2);
     }
-
-    SECTION("A scene's version is read, for the import to refuse a newer one")
-    {
-        CHECK(assets.ParseAsset<SceneAsset>(R"({ "version": 2 })", "test")->Version == 2);
-        CHECK(assets.ParseAsset<SceneAsset>(R"({})", "test")->Version == 1);
-    }
 }
 
 TEST_CASE_METHOD(Fixture, "A new file holds what its kind starts as", "[asset documents]")
@@ -720,7 +714,7 @@ TEST_CASE_METHOD(Fixture, "A kind with fields has them in the documents, and one
     CHECK(TypeOf<ObjImporter>().Fields.size() == 2);
     CHECK(TypeOf<ShaderImporter>().Fields.empty());
     CHECK(TypeOf<Material>().Fields.size() == 6);
-    CHECK(TypeOf<SceneAsset>().Fields.size() == 3);
+    CHECK(TypeOf<SceneAsset>().Fields.size() == 2);
 
     // What the Inspector shows for an import setting
     const std::vector<FieldInfo>& texture = TypeOf<TextureImporter>().Fields;

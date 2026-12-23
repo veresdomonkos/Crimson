@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <crimson/renderer/light.hpp>
 #include <crimson/types/type_builder.hpp>
@@ -76,6 +77,7 @@ TEST_CASE("Values of every kind are equal when what they hold is", "[values]")
     CheckEqual(0.5f, 0.25f);
     CheckEqual(glm::vec3(1.0f), glm::vec3(1.0f, 1.0f, 2.0f));
     CheckEqual(glm::vec4(1.0f), glm::vec4(1.0f, 1.0f, 1.0f, 2.0f));
+    CheckEqual(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::quat(0.0f, 1.0f, 0.0f, 0.0f));
     CheckEqual(Color{ glm::vec3(1.0f) }, Color{ glm::vec3(0.5f) });
     CheckEqual(std::string("a"), std::string("b"));
     CheckEqual(LightType::Spot, LightType::Point);

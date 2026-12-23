@@ -21,8 +21,7 @@ namespace crimson
 {
     glm::mat4 TransformComponent::GetLocalMatrix() const
     {
-        const glm::quat rotation(glm::radians(RotationDegrees));
-        return glm::translate(glm::mat4(1.0f), Position) * glm::mat4_cast(rotation) * glm::scale(glm::mat4(1.0f), Scale);
+        return glm::translate(glm::mat4(1.0f), Position) * glm::mat4_cast(Rotation) * glm::scale(glm::mat4(1.0f), Scale);
     }
 
     void TransformComponent::SetFromMatrix(const glm::mat4& matrix)
@@ -46,12 +45,7 @@ namespace crimson
             return;
 
         const glm::mat3 rotationMatrix(glm::normalize(axisX), glm::normalize(axisY), glm::normalize(axisZ));
-        const glm::quat rotation = glm::normalize(glm::quat_cast(rotationMatrix));
-        const glm::quat current(glm::radians(RotationDegrees));
-
-        constexpr float kSameRotation = 0.9999999f;
-        if (std::abs(glm::dot(current, rotation)) < kSameRotation)
-            RotationDegrees = glm::degrees(glm::eulerAngles(rotation));
+        Rotation = glm::normalize(glm::quat_cast(rotationMatrix));
     }
 
     void Describe(TypeBuilder<SceneEnvironment>& environment)

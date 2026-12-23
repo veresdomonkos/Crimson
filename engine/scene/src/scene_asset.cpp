@@ -3,36 +3,24 @@
 #include <unordered_map>
 
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/assets/import_source.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity_fields.hpp"
 #include "crimson/scene/scene_file.hpp"
+#include "scene_upgrades.hpp"
 
 namespace crimson
 {
     constexpr std::string_view kNewSceneTemplate = "engine/scenes/internal/SC_NewScene.scene";
 
-    // Refuses one saved by a newer version, for a file that can't be read to be left alone rather than saved over
-    static bool CheckScene(SceneAsset& scene, ImportSource& source)
-    {
-        if (scene.Version < 1 || scene.Version > scene_files::kVersion)
-        {
-            LOG_ERROR("[Scene] '{}' has version {}, and this editor reads up to {}", source.Info().Path, scene.Version, scene_files::kVersion);
-            return false;
-        }
-
-        return true;
-    }
-
     void Describe(AssetBuilder<SceneAsset>& scene)
     {
         scene.Named("Scene", "Scene")
             .File(".scene")
+            .Upgrades({ SceneRotationToQuaternion })
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
-            .Field("version", &SceneAsset::Version)
             .Field("environment", &SceneAsset::Environment)
             .Field("mainCamera", &SceneAsset::MainCamera)
             .Body({
@@ -42,7 +30,6 @@ namespace crimson
                 .VisitValues = [](ConstAnyPtr asset, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit) { scene_entities::VisitValues(asset.As<SceneAsset>().Entities, types, visit); },
                 .VisitJson = scene_entities::VisitJson,
                 .FillIds = scene_entities::FillIds })
-            .Check(CheckScene)
             .Creatable(scene_files::New);
     }
 
