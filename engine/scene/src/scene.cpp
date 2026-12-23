@@ -10,12 +10,12 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "crimson/assets/asset_manager.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/scene_asset.hpp"
 #include "crimson/scene/scene_file.hpp"
 #include "crimson/scene/scene_instances.hpp"
-#include "scene_internal.hpp"
 
 namespace crimson
 {
@@ -137,9 +137,9 @@ namespace crimson
         return m_entities.GetEntity(handle);
     }
 
-    glm::mat4 Scene::ComputeWorldMatrix(ConstEntity entity) const
+    TransformComponent Scene::ToLocal(ConstEntity entity, const glm::mat4& world) const
     {
-        return m_entities.ComputeWorldMatrix(entity);
+        return m_entities.ToLocal(entity, world);
     }
 
     Entity Scene::FindEntity(EntityID id)
@@ -191,14 +191,14 @@ namespace crimson
         entt::entity closest = entt::null;
         float closestDistance = std::numeric_limits<float>::max();
 
-        for (const auto [handle, renderer, transform] : View<MeshRendererComponent, TransformComponent>().each())
+        for (const auto [handle, renderer, world] : View<MeshRendererComponent, WorldTransformComponent>(entt::exclude<InactiveInHierarchyComponent>).each())
         {
-            const Mesh* mesh = transform.ActiveInHierarchy ? assets.Find(renderer.MeshAsset) : nullptr;
+            const Mesh* mesh = assets.Find(renderer.MeshAsset);
             if (!mesh || mesh->SubMeshes.empty())
                 continue;
 
             // The direction isn't normalized afterwards, so distances stay comparable between entities
-            const glm::mat4 toLocal = glm::inverse(transform.World);
+            const glm::mat4 toLocal = glm::inverse(world.Matrix);
             const glm::vec3 localOrigin(toLocal * glm::vec4(origin, 1.0f));
             const glm::vec3 localDirection(toLocal * glm::vec4(direction, 0.0f));
 
@@ -223,10 +223,11 @@ namespace crimson
     std::optional<MeshBounds> Scene::WorldBounds(ConstEntity entity, const AssetManager& assets) const
     {
         const auto* renderer = entity.TryGet<MeshRendererComponent>();
-        const auto* transform = entity.TryGet<TransformComponent>();
         const Mesh* mesh = renderer ? assets.Find(renderer->MeshAsset) : nullptr;
-        if (!mesh || !transform || mesh->SubMeshes.empty())
+        if (!mesh || mesh->SubMeshes.empty())
             return std::nullopt;
+
+        const glm::mat4& toWorld = entity.Get<WorldTransformComponent>().Matrix;
 
         const MeshBounds& local = mesh->Bounds;
         MeshBounds bounds{ glm::vec3(std::numeric_limits<float>::max()), glm::vec3(std::numeric_limits<float>::lowest()) };
@@ -235,31 +236,12 @@ namespace crimson
         for (int corner = 0; corner < 8; ++corner)
         {
             const glm::vec3 point((corner & 1) ? local.Max.x : local.Min.x, (corner & 2) ? local.Max.y : local.Min.y, (corner & 4) ? local.Max.z : local.Min.z);
-            const glm::vec3 world(transform->World * glm::vec4(point, 1.0f));
+            const glm::vec3 world(toWorld * glm::vec4(point, 1.0f));
 
             bounds.Min = glm::min(bounds.Min, world);
             bounds.Max = glm::max(bounds.Max, world);
         }
 
         return bounds;
-    }
-
-    void Scene::UpdateWorldTransforms()
-    {
-        for (const entt::entity root : GetRoots())
-            UpdateWorldTransform(root, glm::mat4(1.0f), true);
-    }
-
-    void Scene::UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive)
-    {
-        // What is worked out from the authored values, so no one is told
-        entt::registry& registry = SceneInternal::Registry(m_entities);
-        TransformComponent& transform = registry.get<TransformComponent>(handle);
-
-        transform.World = parentWorld * transform.GetLocalMatrix();
-        transform.ActiveInHierarchy = parentActive && !m_entities.Has<InactiveComponent>(handle);
-
-        for (const entt::entity child : m_entities.Get<RelationshipComponent>(handle).Children)
-            UpdateWorldTransform(child, transform.World, transform.ActiveInHierarchy);
     }
 }

@@ -27,6 +27,7 @@ namespace crimson
     class ConstEntity;
     class Entity;
     struct SceneAsset;
+    struct TransformComponent;
 
     // A scene's id, as scenes contain scene instances
     using SceneID = TypedAssetID<SceneAsset>;
@@ -102,20 +103,15 @@ namespace crimson
         [[nodiscard]] Entity FindEntity(EntityID id);
         [[nodiscard]] ConstEntity FindEntity(EntityID id) const;
 
-        // Always current, unlike TransformComponent::World. An invalid entity gives the identity.
-        [[nodiscard]] glm::mat4 ComputeWorldMatrix(ConstEntity entity) const;
+        // The transform that puts the entity at the world matrix, under the parent it has now (see SceneEntities::ToLocal)
+        [[nodiscard]] TransformComponent ToLocal(ConstEntity entity, const glm::mat4& world) const;
 
-        // The nearest active mesh renderer whose bounds the ray hits, or an invalid entity.
-        // Uses the world transforms of the last UpdateWorldTransforms.
+        // The nearest active mesh renderer whose bounds the ray hits, or an invalid entity
         [[nodiscard]] Entity Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets);
         [[nodiscard]] ConstEntity Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets) const;
 
-        // The box around the entity's mesh, in the world, or nothing without one.
-        // Uses the world transforms of the last UpdateWorldTransforms.
+        // The box around the entity's mesh, in the world, or nothing without one
         [[nodiscard]] std::optional<MeshBounds> WorldBounds(ConstEntity entity, const AssetManager& assets) const;
-
-        // Call once a frame before reading TransformComponent::World or ActiveInHierarchy
-        void UpdateWorldTransforms();
 
         // The entities that have all the components, as they are, to be read (see SceneEntities::View)
         template <typename... Ts, typename... Ex>
@@ -131,8 +127,6 @@ namespace crimson
         // Every write to the entities is public, so they can be handed out
         [[nodiscard]] SceneEntities& Entities() { return m_entities; }
         [[nodiscard]] const SceneEntities& Entities() const { return m_entities; }
-    private:
-        void UpdateWorldTransform(entt::entity handle, const glm::mat4& parentWorld, bool parentActive);
     private:
         SceneSettings m_settings;
         SceneEntities m_entities;

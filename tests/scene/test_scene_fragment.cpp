@@ -223,7 +223,7 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
     const auto target = [&](Entity entity) { return ScriptValue<EntityID>(entity, *follower, "target"); };
 
     const std::vector<ConstEntity> selected{ parent };
-    const std::string text = scene_fragments::Write(Level, selected, Assets);
+    const std::string text = scene_fragments::Write(selected, Assets);
 
     SECTION("In the same scene")
     {
@@ -275,7 +275,7 @@ TEST_CASE_METHOD(Fixture, "Pasting puts the roots at the index, in order, and ke
     second.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(0.0f, 30.0f, 0.0f); });
 
     const std::vector<ConstEntity> selected{ first, second };
-    const std::string text = scene_fragments::Write(Level, selected, Assets);
+    const std::string text = scene_fragments::Write(selected, Assets);
 
     const Entity parent = Other.CreateEntity("Parent");
     parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(-3.0f, 1.0f, 2.0f); });
@@ -290,8 +290,8 @@ TEST_CASE_METHOD(Fixture, "Pasting puts the roots at the index, in order, and ke
     CHECK(made[0].Get<NameComponent>().Name == "First");
     CHECK(made[1].Get<NameComponent>().Name == "Second");
 
-    CheckNear(Other.ComputeWorldMatrix(made[0]), Level.ComputeWorldMatrix(first));
-    CheckNear(Other.ComputeWorldMatrix(made[1]), Level.ComputeWorldMatrix(second));
+    CheckNear(made[0].Get<WorldTransformComponent>().Matrix, first.Get<WorldTransformComponent>().Matrix);
+    CheckNear(made[1].Get<WorldTransformComponent>().Matrix, second.Get<WorldTransformComponent>().Matrix);
 }
 
 TEST_CASE_METHOD(Fixture, "A text that isn't entities pastes nothing, and says nothing", "[scene fragment]")
@@ -337,7 +337,7 @@ TEST_CASE_METHOD(Fixture, "A fragment with an instance of the scene it is pasted
     REQUIRE(instance);
 
     const std::vector<ConstEntity> selected{ instance };
-    const std::string text = scene_fragments::Write(Other, selected, Assets);
+    const std::string text = scene_fragments::Write(selected, Assets);
 
     const LogCounter errors(LogLevel::Error, "contain itself");
     CHECK(scene_fragments::Paste(text, Level, Entity{}, 0, Assets, host).empty());
@@ -484,7 +484,7 @@ TEST_CASE_METHOD(Fixture, "Values only belong to the type they were written from
     const LogCounter errors(LogLevel::Error, "");
     CHECK_FALSE(component_values::TypeOfText("", Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText("some text", Assets.Types()));
-    CHECK_FALSE(component_values::TypeOfText(scene_fragments::Write(Level, std::vector<ConstEntity>{ entity }, Assets), Assets.Types()));
+    CHECK_FALSE(component_values::TypeOfText(scene_fragments::Write(std::vector<ConstEntity>{ entity }, Assets), Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "nope", "values": {} })", Assets.Types()));
     CHECK_FALSE(component_values::TypeOfText(R"({ "crimson": "component", "type": "mesh", "values": {} })", Assets.Types()));
     CHECK_FALSE(Paste("some text", entity, Level, Assets));

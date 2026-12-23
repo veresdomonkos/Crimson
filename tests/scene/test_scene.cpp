@@ -3,6 +3,7 @@
 
 #include <concepts>
 #include <filesystem>
+#include <iterator>
 #include <string>
 #include <optional>
 #include <string_view>
@@ -17,6 +18,7 @@
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
+#include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/scene_camera.hpp>
@@ -72,6 +74,23 @@ static Entity CreateBox(Scene& scene, AssetManager& assets, const char* name, co
     entity.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = assets.Load<Mesh>("box.obj") });
 
     return entity;
+}
+
+static void Place(Entity entity, const glm::vec3& position)
+{
+    entity.Patch<TransformComponent>([&](TransformComponent& transform) { transform.Position = position; });
+}
+
+static glm::vec3 WorldPosition(ConstEntity entity)
+{
+    return glm::vec3(entity.Get<WorldTransformComponent>().Matrix[3]);
+}
+
+static int s_updates = 0;
+
+static void CountUpdate(entt::registry&, entt::entity)
+{
+    ++s_updates;
 }
 
 TEST_CASE("An entity the editor makes has a name, an id, a transform and a relationship, and is active", "[scene]")
@@ -235,18 +254,18 @@ TEST_CASE("Reparenting keeps the entity where it is in the world", "[scene]")
         transform.RotationDegrees = glm::vec3(30.0f, 0.0f, 0.0f);
     });
 
-    const glm::mat4 before = scene.ComputeWorldMatrix(entity);
+    const glm::mat4 before = entity.Get<WorldTransformComponent>().Matrix;
 
     REQUIRE(scene.SetParent(entity, parent));
     CHECK(entity.Get<RelationshipComponent>().Parent == parent.GetRaw());
-    CheckNear(scene.ComputeWorldMatrix(entity), before);
+    CheckNear(entity.Get<WorldTransformComponent>().Matrix, before);
 
     SECTION("And when becoming a root again")
     {
         REQUIRE(scene.SetParent(entity, Entity{}));
         CHECK((entity.Get<RelationshipComponent>().Parent == entt::null));
         CHECK(scene.GetRoots().size() == 2);
-        CheckNear(scene.ComputeWorldMatrix(entity), before);
+        CheckNear(entity.Get<WorldTransformComponent>().Matrix, before);
     }
 }
 
@@ -261,10 +280,10 @@ TEST_CASE("Reparenting under a parent turned exactly 90 degrees stays close", "[
     const Entity entity = scene.CreateEntity("Entity");
     entity.Patch<TransformComponent>([&](TransformComponent& c) { c.RotationDegrees = glm::vec3(30.0f, 0.0f, 0.0f); });
 
-    const glm::mat4 before = scene.ComputeWorldMatrix(entity);
+    const glm::mat4 before = entity.Get<WorldTransformComponent>().Matrix;
 
     REQUIRE(scene.SetParent(entity, parent));
-    CheckNear(scene.ComputeWorldMatrix(entity), before, 0.001f);
+    CheckNear(entity.Get<WorldTransformComponent>().Matrix, before, 0.001f);
 }
 
 TEST_CASE("World transforms combine the parents", "[scene]")
@@ -277,10 +296,259 @@ TEST_CASE("World transforms combine the parents", "[scene]")
     parent.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
     child.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 3.0f, 0.0f); });
 
-    scene.UpdateWorldTransforms();
+    CHECK(WorldPosition(child) == glm::vec3(1.0f, 6.0f, 0.0f));
+}
 
-    CheckNear(glm::vec3(child.Get<TransformComponent>().World[3]), glm::vec3(1.0f, 6.0f, 0.0f));
-    CheckNear(child.Get<TransformComponent>().World, scene.ComputeWorldMatrix(child));
+TEST_CASE("A world transform is current right after every kind of change", "[scene]")
+{
+    Scene scene;
+    const Entity parent = scene.CreateEntity("Parent");
+    const Entity child = scene.CreateEntity("Child", parent);
+    const Entity grandchild = scene.CreateEntity("Grandchild", child);
+
+    Place(grandchild, glm::vec3(0.0f, 0.0f, 1.0f));
+    CHECK(WorldPosition(grandchild) == glm::vec3(0.0f, 0.0f, 1.0f));
+
+    SECTION("Moving what is above it")
+    {
+        Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
+        CHECK(WorldPosition(grandchild) == glm::vec3(1.0f, 0.0f, 1.0f));
+
+        // In either order, with one of them under the other
+        Place(child, glm::vec3(0.0f, 2.0f, 0.0f));
+        Place(parent, glm::vec3(3.0f, 0.0f, 0.0f));
+        CHECK(WorldPosition(grandchild) == glm::vec3(3.0f, 2.0f, 1.0f));
+    }
+
+    SECTION("Writing by the component's TypeInfo")
+    {
+        parent.Patch(TypeOf<TransformComponent>(), [](MutAnyPtr component) { component.As<TransformComponent>().Position.x = 4.0f; });
+        CHECK(WorldPosition(grandchild) == glm::vec3(4.0f, 0.0f, 1.0f));
+    }
+
+    SECTION("Copying a transform onto one above it")
+    {
+        const Entity other = scene.CreateEntity("Other");
+        Place(other, glm::vec3(5.0f, 0.0f, 0.0f));
+
+        scene.Entities().CopyComponent(TypeOf<TransformComponent>(), scene.Entities(), other.GetRaw(), parent.GetRaw());
+        CHECK(WorldPosition(grandchild) == glm::vec3(5.0f, 0.0f, 1.0f));
+    }
+
+    SECTION("Moving after it was put under another parent, and out of it")
+    {
+        const Entity other = scene.CreateEntity("Other");
+        Place(other, glm::vec3(5.0f, 0.0f, 0.0f));
+
+        REQUIRE(scene.SetParent(child, other));
+        CHECK(WorldPosition(grandchild) == glm::vec3(0.0f, 0.0f, 1.0f));
+
+        Place(other, glm::vec3(6.0f, 0.0f, 0.0f));
+        Place(parent, glm::vec3(100.0f, 0.0f, 0.0f));
+        CHECK(WorldPosition(grandchild) == glm::vec3(1.0f, 0.0f, 1.0f));
+
+        REQUIRE(scene.SetParent(child, Entity{}));
+        Place(other, glm::vec3(0.0f));
+        CHECK(WorldPosition(grandchild) == glm::vec3(1.0f, 0.0f, 1.0f));
+    }
+
+    SECTION("Through a scene that can only be read")
+    {
+        Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
+
+        const Scene& reading = scene;
+        CHECK(WorldPosition(reading.GetEntity(grandchild.GetRaw())) == glm::vec3(1.0f, 0.0f, 1.0f));
+    }
+
+    SECTION("Named with const, as EnTT code often does")
+    {
+        // Moved before each read, as any one of them works it out for the others
+        Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
+        CHECK(grandchild.Get<const WorldTransformComponent>().Matrix[3].x == 1.0f);
+
+        Place(parent, glm::vec3(2.0f, 0.0f, 0.0f));
+        CHECK(grandchild.TryGet<const WorldTransformComponent>()->Matrix[3].x == 2.0f);
+
+        Place(parent, glm::vec3(3.0f, 0.0f, 0.0f));
+        for (const auto [handle, world] : scene.View<const WorldTransformComponent>().each())
+            CHECK(world.Matrix[3].x == 3.0f);
+    }
+}
+
+TEST_CASE("World transforms can be read while a loop over them changes the scene", "[scene]")
+{
+    Scene scene;
+    const Entity parent = scene.CreateEntity("Parent");
+
+    constexpr int kChildren = 10;
+    for (int index = 0; index < kChildren; ++index)
+        Place(scene.CreateEntity("Child", parent), glm::vec3(0.0f, static_cast<float>(index), 0.0f));
+
+    int visited = 0;
+
+    for (const auto [handle, transform, world] : scene.View<TransformComponent, WorldTransformComponent>().each())
+    {
+        ++visited;
+        Place(parent, glm::vec3(static_cast<float>(visited), 0.0f, 0.0f));
+
+        // More than one page of components, so that what is looped over grows meanwhile
+        for (int index = 0; index < 200; ++index)
+            scene.CreateEntity("Made in the loop", parent);
+
+        // What the view gave is the component itself, so it follows too
+        const float x = scene.GetEntity(handle).Get<WorldTransformComponent>().Matrix[3].x;
+        CHECK(x == static_cast<float>(visited));
+        CHECK(world.Matrix[3].x == x);
+    }
+
+    // Not what was made in the loop
+    CHECK(visited == kChildren + 1);
+}
+
+TEST_CASE("Only what changed, and what is under it, is worked out again", "[scene]")
+{
+    Scene scene;
+    const Entity moved = scene.CreateEntity("Moved");
+    const Entity child = scene.CreateEntity("Child", moved);
+    const Entity still = scene.CreateEntity("Still");
+    scene.CreateEntity("Under it", still);
+    CHECK(WorldPosition(child) == glm::vec3(0.0f));
+
+    s_updates = 0;
+    SceneInternal::Registry(scene.Entities()).on_update<WorldTransformComponent>().connect<&CountUpdate>();
+
+    // Each of them once, though both changed
+    Place(child, glm::vec3(0.0f, 1.0f, 0.0f));
+    Place(moved, glm::vec3(1.0f, 0.0f, 0.0f));
+    CHECK(WorldPosition(child) == glm::vec3(1.0f, 1.0f, 0.0f));
+    CHECK(s_updates == 2);
+
+    // Nothing changed since
+    CHECK(WorldPosition(still) == glm::vec3(0.0f));
+    CHECK(s_updates == 2);
+}
+
+TEST_CASE("A slot that an inactive entity left is used again", "[scene]")
+{
+    Scene scene;
+    const Entity parent = scene.CreateEntity("Parent");
+    const Entity gone = scene.CreateEntity("Gone", parent);
+    gone.Emplace<InactiveComponent>();
+
+    SECTION("Destroyed")
+    {
+        CHECK(gone.Has<InactiveInHierarchyComponent>());
+        scene.DestroyEntity(gone);
+    }
+
+    SECTION("Destroyed before anything was read")
+    {
+        scene.DestroyEntity(gone);
+    }
+
+    SECTION("With the whole scene cleared")
+    {
+        scene.Clear();
+        scene.CreateEntity("In the other slot");
+    }
+
+    const Entity made = scene.CreateEntity("Made");
+    REQUIRE(entt::to_entity(made.GetRaw()) == entt::to_entity(gone.GetRaw()));
+    Place(made, glm::vec3(1.0f, 2.0f, 3.0f));
+
+    CHECK_FALSE(gone);
+    CHECK(WorldPosition(made) == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK_FALSE(made.Has<InactiveInHierarchyComponent>());
+}
+
+TEST_CASE("Entities that were moved to another place still follow their parents", "[scene]")
+{
+    const auto fill = [](SceneEntities& entities)
+    {
+        const Entity parent = entities.Create("Parent", EntityID::Generate(), Entity{});
+        entities.Create("Child", EntityID::Generate(), parent);
+        Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
+    };
+
+    const auto check = [](SceneEntities& entities)
+    {
+        const Entity parent = entities.GetEntity(entities.GetRoots()[0]);
+        const Entity child = entities.GetEntity(parent.Get<RelationshipComponent>().Children[0]);
+
+        CHECK(WorldPosition(child).x == 1.0f);
+
+        Place(parent, glm::vec3(2.0f, 0.0f, 0.0f));
+        CHECK(WorldPosition(child).x == 2.0f);
+
+        child.Emplace<InactiveComponent>();
+        CHECK(child.Has<InactiveInHierarchyComponent>());
+        entities.Destroy(child);
+
+        const Entity reused = entities.Create("Child", EntityID::Generate(), parent);
+        REQUIRE(entt::to_entity(reused.GetRaw()) == entt::to_entity(child.GetRaw()));
+        CHECK(WorldPosition(reused).x == 2.0f);
+        CHECK_FALSE(reused.Has<InactiveInHierarchyComponent>());
+
+        // Not read before the next move
+        Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
+    };
+
+    SceneEntities first;
+    fill(first);
+    SceneEntities constructed = std::move(first);
+
+    // The same handles where it was moved from, so an update of the wrong registry would find them there
+    first = SceneEntities{};
+    fill(first);
+
+    check(constructed);
+    check(first);
+
+    SceneEntities assigned;
+    assigned.Create("Replaced", EntityID::Generate(), Entity{});
+    assigned = std::move(constructed);
+    check(assigned);
+}
+
+TEST_CASE("ToLocal gives the transform that puts an entity at a world matrix", "[scene]")
+{
+    Scene scene;
+    const Entity parent = scene.CreateEntity("Parent");
+    parent.Patch<TransformComponent>([](TransformComponent& c)
+    {
+        c.Position = glm::vec3(10.0f, 0.0f, 0.0f);
+        c.RotationDegrees = glm::vec3(0.0f, 40.0f, 0.0f);
+        c.Scale = glm::vec3(2.0f);
+    });
+
+    TransformComponent target;
+    target.Position = glm::vec3(1.0f, 2.0f, 3.0f);
+    target.RotationDegrees = glm::vec3(30.0f, 0.0f, 10.0f);
+    target.Scale = glm::vec3(1.0f, 2.0f, 3.0f);
+
+    const Entity child = scene.CreateEntity("Child", parent);
+
+    SECTION("Under a parent that is turned and scaled")
+    {
+        child.Patch<TransformComponent>([&](TransformComponent& c) { c = scene.ToLocal(child, target.GetLocalMatrix()); });
+        CheckNear(child.Get<WorldTransformComponent>().Matrix, target.GetLocalMatrix());
+    }
+
+    SECTION("At the top level, where it is the matrix itself")
+    {
+        const Entity root = scene.CreateEntity("Root");
+        CheckNear(scene.ToLocal(root, target.GetLocalMatrix()).GetLocalMatrix(), target.GetLocalMatrix());
+    }
+
+    SECTION("A matrix without scale keeps the rotation the entity has")
+    {
+        child.Patch<TransformComponent>([](TransformComponent& c) { c.RotationDegrees = glm::vec3(10.0f, 20.0f, 30.0f); });
+        target.Scale = glm::vec3(0.0f);
+
+        const TransformComponent local = scene.ToLocal(child, target.GetLocalMatrix());
+        CHECK(local.RotationDegrees == glm::vec3(10.0f, 20.0f, 30.0f));
+        CHECK(local.Scale == glm::vec3(0.0f));
+    }
 }
 
 TEST_CASE("An inactive entity also disables its children", "[scene]")
@@ -289,17 +557,47 @@ TEST_CASE("An inactive entity also disables its children", "[scene]")
     const Entity parent = scene.CreateEntity("Parent");
     const Entity child = scene.CreateEntity("Child", parent);
 
+    CHECK_FALSE(child.Has<InactiveInHierarchyComponent>());
+
     parent.Emplace<InactiveComponent>();
-    scene.UpdateWorldTransforms();
-
-    CHECK_FALSE(parent.Get<TransformComponent>().ActiveInHierarchy);
-    CHECK_FALSE(child.Get<TransformComponent>().ActiveInHierarchy);
+    CHECK(parent.Has<InactiveInHierarchyComponent>());
+    CHECK(child.Has<InactiveInHierarchyComponent>());
     CHECK_FALSE(child.Has<InactiveComponent>());
+    CHECK(std::ranges::distance(scene.View<TransformComponent>(entt::exclude<InactiveInHierarchyComponent>)) == 0);
 
-    parent.Remove<InactiveComponent>();
-    scene.UpdateWorldTransforms();
+    SECTION("Until it is active again")
+    {
+        parent.Remove<InactiveComponent>();
+        CHECK_FALSE(parent.Has<InactiveInHierarchyComponent>());
+        CHECK_FALSE(child.Has<InactiveInHierarchyComponent>());
+    }
 
-    CHECK(child.Get<TransformComponent>().ActiveInHierarchy);
+    SECTION("But not one that is off itself")
+    {
+        child.Emplace<InactiveComponent>();
+        parent.Remove<InactiveComponent>();
+        CHECK_FALSE(parent.Has<InactiveInHierarchyComponent>());
+        CHECK(child.Has<InactiveInHierarchyComponent>());
+    }
+
+    SECTION("Or until they are moved out of it")
+    {
+        REQUIRE(scene.SetParent(child, Entity{}));
+        CHECK(parent.Has<InactiveInHierarchyComponent>());
+        CHECK_FALSE(child.Has<InactiveInHierarchyComponent>());
+    }
+
+    SECTION("Also when the tag is named with const")
+    {
+        parent.Remove<InactiveComponent>();
+        CHECK_FALSE(child.Has<const InactiveInHierarchyComponent>());
+
+        // Off and on again, so that the view is the first to read the change
+        parent.Emplace<InactiveComponent>();
+        CHECK(child.Has<InactiveInHierarchyComponent>());
+        parent.Remove<InactiveComponent>();
+        CHECK(std::ranges::distance(scene.View<TransformComponent>(entt::exclude<const InactiveInHierarchyComponent>)) == 2);
+    }
 }
 
 TEST_CASE("A transform survives a trip through a matrix", "[scene]")
@@ -358,14 +656,12 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     SECTION("Misses when nothing is there")
     {
         CreateBox(scene, boxes.Assets, "Aside", glm::vec3(5.0f, 0.0f, 0.0f));
-        scene.UpdateWorldTransforms();
         CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets));
     }
 
     SECTION("Doesn't hit what is behind it")
     {
         CreateBox(scene, boxes.Assets, "Behind", glm::vec3(0.0f, 0.0f, 20.0f));
-        scene.UpdateWorldTransforms();
         CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets));
     }
 
@@ -373,7 +669,6 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     {
         CreateBox(scene, boxes.Assets, "Far", glm::vec3(0.0f));
         const Entity near = CreateBox(scene, boxes.Assets, "Near", glm::vec3(0.0f, 0.0f, 5.0f));
-        scene.UpdateWorldTransforms();
         CHECK(scene.Raycast(origin, forward, boxes.Assets) == near);
     }
 
@@ -382,7 +677,6 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
         const Entity far = CreateBox(scene, boxes.Assets, "Far", glm::vec3(0.0f));
         const Entity near = CreateBox(scene, boxes.Assets, "Near", glm::vec3(0.0f, 0.0f, 5.0f));
         near.Emplace<InactiveComponent>();
-        scene.UpdateWorldTransforms();
         CHECK(scene.Raycast(origin, forward, boxes.Assets) == far);
     }
 
@@ -390,14 +684,12 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     {
         const Entity box = CreateBox(scene, boxes.Assets, "Box", glm::vec3(0.0f));
         box.Patch<MeshRendererComponent>([&](MeshRendererComponent& c) { c.MeshAsset = {}; });
-        scene.UpdateWorldTransforms();
         CHECK_FALSE(scene.Raycast(origin, forward, boxes.Assets));
     }
 
     SECTION("Respects the transform's scale")
     {
         const Entity wide = CreateBox(scene, boxes.Assets, "Wide", glm::vec3(0.0f), glm::vec3(10.0f, 1.0f, 1.0f));
-        scene.UpdateWorldTransforms();
         CHECK(scene.Raycast(glm::vec3(5.0f, 0.0f, 10.0f), forward, boxes.Assets) == wide);
     }
 
@@ -405,7 +697,6 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     {
         CreateBox(scene, boxes.Assets, "Room", glm::vec3(0.0f, 0.0f, 10.0f), glm::vec3(100.0f));
         const Entity ahead = CreateBox(scene, boxes.Assets, "Ahead", glm::vec3(0.0f, 0.0f, 5.0f));
-        scene.UpdateWorldTransforms();
         CHECK(scene.Raycast(origin, forward, boxes.Assets) == ahead);
     }
 }
@@ -416,7 +707,6 @@ TEST_CASE("The bounds of an entity's mesh are in the world", "[scene]")
     BoxFixture boxes;
 
     const Entity box = CreateBox(scene, boxes.Assets, "Box", glm::vec3(10.0f, 0.0f, 0.0f), glm::vec3(2.0f));
-    scene.UpdateWorldTransforms();
 
     const std::optional<MeshBounds> bounds = scene.WorldBounds(box, boxes.Assets);
     REQUIRE(bounds);
@@ -481,14 +771,14 @@ TEST_CASE("Moving puts an entity among the children of its new parent, keeping w
     const Entity mover = scene.CreateEntity("Mover", first);
     mover.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(1.0f, 2.0f, 3.0f); });
 
-    const glm::mat4 world = scene.ComputeWorldMatrix(mover);
+    const glm::mat4 world = mover.Get<WorldTransformComponent>().Matrix;
     const auto order = [&] { return second.Get<RelationshipComponent>().Children; };
 
     SECTION("The index doesn't count the entity itself")
     {
         REQUIRE(scene.Move(mover, second, 1));
         CHECK(order() == std::vector{ a.GetRaw(), mover.GetRaw(), b.GetRaw(), c.GetRaw() });
-        CheckNear(scene.ComputeWorldMatrix(mover), world);
+        CheckNear(mover.Get<WorldTransformComponent>().Matrix, world);
 
         REQUIRE(scene.Move(mover, second, 3));
         CHECK(order() == std::vector{ a.GetRaw(), b.GetRaw(), c.GetRaw(), mover.GetRaw() });
@@ -558,13 +848,6 @@ namespace
 
     template <typename T>
     concept WritesSettings = requires(T& scene) { scene.Environment.Ambient = Color{}; };
-
-    int s_updates = 0;
-
-    void CountUpdate(entt::registry&, entt::entity)
-    {
-        ++s_updates;
-    }
 }
 
 TEST_CASE("Components are read as const and written only through the scene's own writes", "[scene]")
@@ -590,6 +873,11 @@ TEST_CASE("Components are read as const and written only through the scene's own
     static_assert(!CanPatch<SceneInstanceComponent> && !CanEmplace<SceneInstanceComponent> && !CanRemove<SceneInstanceComponent>);
     static_assert(!CanEmplace<InstancedComponent> && !CanRemove<InstancedComponent>);
     static_assert(CanPatchOnEntity<TransformComponent> && !CanPatchOnEntity<IdComponent>);
+
+    // Nor what it works out, which can still be read
+    static_assert(!CanPatch<WorldTransformComponent> && !CanEmplace<WorldTransformComponent> && !CanRemove<WorldTransformComponent>);
+    static_assert(!CanEmplace<InactiveInHierarchyComponent> && !CanRemove<InactiveInHierarchyComponent>);
+    static_assert(std::is_same_v<decltype(std::declval<Entity>().Get<WorldTransformComponent>()), const WorldTransformComponent&>);
 
     // Nor is the value of a field, which is described too
     static_assert(!CanPatch<float> && !CanEmplace<float> && !CanPatchOnEntity<float>);
@@ -635,7 +923,7 @@ TEST_CASE("A const scene gives entities that can only be read", "[scene]")
     CHECK_FALSE(found == parent);
     CHECK(DisplayName(found) == "Child");
     CHECK(reading.GetSiblingIndex(parent) == 0);
-    CHECK(glm::vec3(reading.ComputeWorldMatrix(found)[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(glm::vec3(found.Get<WorldTransformComponent>().Matrix[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK_FALSE(reading.FindEntity(EntityID::Generate()));
 
     // It says which entity is meant, to a scene that can be changed
@@ -714,7 +1002,7 @@ TEST_CASE("The settings are set as a whole", "[scene]")
     CHECK(scene.GetSettings().Environment.Exposure == 7.0f);
 }
 
-TEST_CASE("The world transforms are worked out without announcing a change", "[scene]")
+TEST_CASE("Reading a world transform doesn't announce a change of the transform", "[scene]")
 {
     Scene scene;
     const Entity entity = scene.CreateEntity("Entity");
@@ -723,8 +1011,6 @@ TEST_CASE("The world transforms are worked out without announcing a change", "[s
     s_updates = 0;
     SceneInternal::Registry(scene.Entities()).on_update<TransformComponent>().connect<&CountUpdate>();
 
-    scene.UpdateWorldTransforms();
-
+    CHECK(WorldPosition(entity).x == 1.0f);
     CHECK(s_updates == 0);
-    CHECK(entity.Get<TransformComponent>().World[3].x == 1.0f);
 }

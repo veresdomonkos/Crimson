@@ -1,11 +1,14 @@
 #include "crimson/scene/scene_entities.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <utility>
 
-#include <glm/gtc/matrix_transform.hpp>
+#include <glm/glm.hpp>
 
 #include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/components.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/types/type_info.hpp"
 
@@ -18,6 +21,7 @@ namespace crimson
         m_registry.emplace<IdComponent>(handle, id);
         m_registry.emplace<TransformComponent>(handle);
         m_registry.emplace<RelationshipComponent>(handle);
+        m_registry.emplace<WorldTransformComponent>(handle);
 
         Attach(handle, parent ? parent.GetRaw() : entt::null);
         return { handle, this };
@@ -73,13 +77,12 @@ namespace crimson
         if (entity.Get<RelationshipComponent>().Parent == parent.GetRaw())
             return true;
 
-        const glm::mat4 world = ComputeWorldMatrix(entity);
-        const glm::mat4 parentWorld = ComputeWorldMatrix(parent);
+        const glm::mat4 world = entity.Get<WorldTransformComponent>().Matrix;
 
         Detach(entity.GetRaw());
         Attach(entity.GetRaw(), parent.GetRaw());
 
-        m_registry.get<TransformComponent>(entity.GetRaw()).SetFromMatrix(glm::inverse(parentWorld) * world);
+        m_registry.replace<TransformComponent>(entity.GetRaw(), ToLocal(entity, world));
         return true;
     }
 
@@ -165,15 +168,13 @@ namespace crimson
         return { handle, this };
     }
 
-    glm::mat4 SceneEntities::ComputeWorldMatrix(ConstEntity entity) const
+    TransformComponent SceneEntities::ToLocal(ConstEntity entity, const glm::mat4& world) const
     {
-        if (!entity)
-            return glm::mat4(1.0f);
-
         const entt::entity parent = Get<RelationshipComponent>(entity.GetRaw()).Parent;
-        const glm::mat4 local = Get<TransformComponent>(entity.GetRaw()).GetLocalMatrix();
 
-        return parent == entt::null ? local : ComputeWorldMatrix({ parent, this }) * local;
+        TransformComponent transform = Get<TransformComponent>(entity.GetRaw());
+        transform.SetFromMatrix(parent == entt::null ? world : glm::inverse(Get<WorldTransformComponent>(parent).Matrix) * world);
+        return transform;
     }
 
     size_t SceneEntities::GetSiblingIndex(ConstEntity entity) const
@@ -197,12 +198,12 @@ namespace crimson
     void SceneEntities::Detach(entt::entity handle)
     {
         std::erase(SiblingsOf(handle), handle);
-        m_registry.get<RelationshipComponent>(handle).Parent = entt::null;
+        m_registry.patch<RelationshipComponent>(handle, [](RelationshipComponent& relationship) { relationship.Parent = entt::null; });
     }
 
     void SceneEntities::Attach(entt::entity handle, entt::entity parent)
     {
-        m_registry.get<RelationshipComponent>(handle).Parent = parent;
+        m_registry.patch<RelationshipComponent>(handle, [&](RelationshipComponent& relationship) { relationship.Parent = parent; });
 
         if (parent == entt::null)
             m_roots.push_back(handle);

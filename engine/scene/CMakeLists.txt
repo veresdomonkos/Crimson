@@ -3,6 +3,8 @@ set(SCENE_HEADERS
     include/crimson/scene/component_builder.hpp
     include/crimson/scene/component_types.hpp
     include/crimson/scene/components.hpp
+    include/crimson/scene/derived_component_updater.hpp
+    include/crimson/scene/derived_components.hpp
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
     include/crimson/scene/entity_fields.hpp
@@ -27,6 +29,7 @@ set(SCENE_HEADERS
 
 set(SCENE_SOURCES
     src/component_types.cpp
+    src/derived_component_updater.cpp
     src/entity_copy.cpp
     src/entity_fields.cpp
     src/gltf_importer.cpp

@@ -28,8 +28,7 @@ namespace crimson
         EntityID Id;
     };
 
-    // The entity and everything under it are off while it has this. TransformComponent::ActiveInHierarchy is what follows
-    // from it.
+    // The entity and everything under it are off while it has this. InactiveInHierarchyComponent is what follows from it.
     struct InactiveComponent
     {
         bool operator==(const InactiveComponent&) const = default;
@@ -46,15 +45,14 @@ namespace crimson
 
     void Describe(ComponentBuilder<NameComponent>& name);
 
+    // Relative to the parent. WorldTransformComponent is what follows from it.
     struct TransformComponent
     {
         glm::vec3 Position{0.0f};
         glm::vec3 RotationDegrees{0.0f};
         glm::vec3 Scale{1.0f};
 
-        // Set by Scene::UpdateWorldTransforms
-        glm::mat4 World{1.0f};
-        bool ActiveInHierarchy = true;
+        bool operator==(const TransformComponent&) const = default;
 
         [[nodiscard]] glm::mat4 GetLocalMatrix() const;
 

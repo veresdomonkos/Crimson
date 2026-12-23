@@ -103,6 +103,8 @@ namespace crimson::editor
         {
             EntityPlace Place;
             TransformComponent Transform;
+
+            bool operator==(const Placement&) const = default;
         };
 
         class PlaceChange final : public SceneChange
@@ -125,7 +127,7 @@ namespace crimson::editor
             }
 
             bool SetsValue() const override { return false; }
-            bool IsNoOp() const override { return m_before.Place == m_after.Place && Equal(ConstAnyPtr(&m_before.Transform), ConstAnyPtr(&m_after.Transform)); }
+            bool IsNoOp() const override { return m_before == m_after; }
         private:
             bool Apply(const Placement& placement)
             {

@@ -55,7 +55,7 @@ namespace crimson::editor::entity_commands
             return {};
 
         const std::vector<ConstEntity> selected{ session.GetSelected() };
-        return scene_fragments::Write(session.GetScene(), selected, session.GetAssets());
+        return scene_fragments::Write(selected, session.GetAssets());
     }
 
     void Paste(ProjectSession& session, std::string_view text, ConstEntity target, bool asChild)

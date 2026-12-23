@@ -56,7 +56,7 @@ TEST_CASE("A camera looks along its -Z axis from its position", "[scene camera]"
         transform.RotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f);
     });
 
-    const glm::mat4 world = scene.ComputeWorldMatrix(entity);
+    const glm::mat4 world = entity.Get<WorldTransformComponent>().Matrix;
     const CameraView view = ComputeCameraView(CameraComponent{}, world, kAspect);
 
     CHECK(view.Position == glm::vec3(1.0f, 2.0f, 3.0f));
@@ -83,14 +83,14 @@ TEST_CASE("A camera's view leaves out the scale", "[scene camera]")
 
     const Entity plain = scene.CreateEntity("Plain");
     place(plain, glm::vec3(1.0f));
-    const glm::mat4 expected = ComputeCameraView(CameraComponent{}, scene.ComputeWorldMatrix(plain), kAspect).View;
+    const glm::mat4 expected = ComputeCameraView(CameraComponent{}, plain.Get<WorldTransformComponent>().Matrix, kAspect).View;
 
     SECTION("Its own scale")
     {
         const Entity scaled = scene.CreateEntity("Scaled");
         place(scaled, glm::vec3(2.0f, 3.0f, 4.0f));
 
-        CHECK(Near(ComputeCameraView(CameraComponent{}, scene.ComputeWorldMatrix(scaled), kAspect).View, expected));
+        CHECK(Near(ComputeCameraView(CameraComponent{}, scaled.Get<WorldTransformComponent>().Matrix, kAspect).View, expected));
     }
 
     SECTION("A parent's scale that differs per axis")
@@ -102,7 +102,7 @@ TEST_CASE("A camera's view leaves out the scale", "[scene camera]")
         place(child, glm::vec3(1.0f));
 
         // The view is still a rotation, so nothing in it is stretched
-        const CameraView view = ComputeCameraView(CameraComponent{}, scene.ComputeWorldMatrix(child), kAspect);
+        const CameraView view = ComputeCameraView(CameraComponent{}, child.Get<WorldTransformComponent>().Matrix, kAspect);
         const glm::mat3 rotation(view.View);
         CHECK_THAT(glm::length(rotation[0]), WithinAbs(1.0f, 1e-4f));
         CHECK_THAT(glm::length(rotation[1]), WithinAbs(1.0f, 1e-4f));
@@ -115,7 +115,7 @@ TEST_CASE("A camera's view leaves out the scale", "[scene camera]")
         const Entity flat = scene.CreateEntity("Flat");
         flat.Patch<TransformComponent>([&](TransformComponent& c) { c.Scale = glm::vec3(0.0f); });
 
-        const CameraView view = ComputeCameraView(CameraComponent{}, scene.ComputeWorldMatrix(flat), kAspect);
+        const CameraView view = ComputeCameraView(CameraComponent{}, flat.Get<WorldTransformComponent>().Matrix, kAspect);
         for (int column = 0; column < 4; ++column)
         {
             CHECK(std::isfinite(view.View[column].x));
@@ -246,7 +246,7 @@ TEST_CASE("A camera squashed along one axis still has a view", "[scene camera]")
 
     const auto isFinite = [&]
     {
-        const CameraView view = ComputeCameraView(CameraComponent{}, scene.ComputeWorldMatrix(entity), kAspect);
+        const CameraView view = ComputeCameraView(CameraComponent{}, entity.Get<WorldTransformComponent>().Matrix, kAspect);
         for (int column = 0; column < 4; ++column)
         {
             const glm::vec4& v = view.View[column];

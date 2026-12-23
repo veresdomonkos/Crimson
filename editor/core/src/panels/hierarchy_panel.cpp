@@ -259,7 +259,7 @@ namespace crimson::editor
             .Leaf = relationship.Children.empty(),
             .DefaultOpen = true,
             .ForceOpen = searching,
-            .Muted = readOnly || !entity.Get<TransformComponent>().ActiveInHierarchy || !entity.Has<NameComponent>()
+            .Muted = readOnly || entity.Has<InactiveInHierarchyComponent>() || !entity.Has<NameComponent>()
         });
 
         if (row.Clicked())

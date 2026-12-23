@@ -28,6 +28,6 @@ namespace crimson::editor
         if (!CanLookThrough(m_lookThrough, scene))
             return m_editorCamera.GetCameraView();
 
-        return ComputeCameraView(m_lookThrough.Get<CameraComponent>(), scene.ComputeWorldMatrix(m_lookThrough), m_aspect);
+        return ComputeCameraView(m_lookThrough.Get<CameraComponent>(), m_lookThrough.Get<WorldTransformComponent>().Matrix, m_aspect);
     }
 }

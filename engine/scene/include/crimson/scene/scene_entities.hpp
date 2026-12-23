@@ -12,12 +12,15 @@
 #include <glm/glm.hpp>
 
 #include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/derived_component_updater.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {
     class ConstEntity;
     class Entity;
+    struct TransformComponent;
 
     // The entities of a scene: their components and the hierarchy they are in. It is what a scene file's entities read into
     // and are written from, and has nothing else, so entities can be made and compared without a whole Scene. It can't be
@@ -25,8 +28,13 @@ namespace crimson
     //
     // Components are read through const and written only through Patch, Emplace and Remove, and the hierarchy only through
     // SetParent, SetSiblingIndex and Move. The registry is private, so no write goes around them. Call Patch only for a real
-    // change, as it announces one every time. What the engine works out itself (instance content, world transforms) is
-    // written through SceneInternal, which only the scene library can include.
+    // change, as it announces one every time. What came from an instance is written through SceneInternal, which only the
+    // scene library can include.
+    //
+    // The derived components (derived_components.hpp) are always current when they are read. Only the thread that made the
+    // entities may be the first to read one after a change, and others may read them after that.
+    //
+    // After a move, what was moved from can only be destroyed or assigned to.
     class SceneEntities
     {
     public:
@@ -68,24 +76,30 @@ namespace crimson
         [[nodiscard]] ConstEntity GetEntity(entt::entity handle) const;
         [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_roots; }
 
-        // Always current, unlike TransformComponent::World. An invalid entity gives the identity.
-        [[nodiscard]] glm::mat4 ComputeWorldMatrix(ConstEntity entity) const;
+        // The transform that puts the entity at the world matrix, under the parent it has now. Shear can't be stored, so it
+        // is lost, and a matrix without scale keeps the entity's rotation.
+        [[nodiscard]] TransformComponent ToLocal(ConstEntity entity, const glm::mat4& world) const;
 
         // Whether the handle is of an entity that is alive here
         [[nodiscard]] bool Valid(entt::entity handle) const { return m_registry.valid(handle); }
 
         // The entities that have all the components, without the ones that have an excluded one, as they are, to be read:
         //
-        //   for (const auto [handle, light, transform] : entities.View<LightComponent, TransformComponent>().each())
+        //   for (const auto [handle, light, world] : entities.View<LightComponent, WorldTransformComponent>().each())
+        //
+        // Make it where it is looped over, as derived components are current when it is made. A loop that patches components
+        // reads world transforms with Get after that, and one over InactiveInHierarchyComponent may not patch.
         template <typename... Ts, typename... Ex>
         [[nodiscard]] auto View(entt::exclude_t<Ex...> = entt::exclude_t<Ex...>{}) const
         {
+            UpdateDerived<Ts..., Ex...>();
             return m_registry.template view<const Ts...>(entt::exclude<Ex...>);
         }
 
         template <typename T>
         [[nodiscard]] bool Has(entt::entity handle) const
         {
+            UpdateDerived<T>();
             return m_registry.all_of<T>(handle);
         }
 
@@ -93,13 +107,15 @@ namespace crimson
         template <typename T> requires (!std::is_empty_v<T>)
         [[nodiscard]] const T& Get(entt::entity handle) const
         {
-            assert(Has<T>(handle));
+            UpdateDerived<T>();
+            assert(m_registry.all_of<T>(handle));
             return m_registry.get<T>(handle);
         }
 
         template <typename T> requires (!std::is_empty_v<T>)
         [[nodiscard]] const T* TryGet(entt::entity handle) const
         {
+            UpdateDerived<T>();
             return m_registry.try_get<T>(handle);
         }
 
@@ -108,7 +124,7 @@ namespace crimson
         [[nodiscard]] ConstAnyPtr Find(entt::entity handle, const TypeInfo& component) const;
 
         // Changes the entity's component, which it has to have, and announces it. A tag has nothing in it to change: it
-        // is added and removed.
+        // is added and removed. Read world transforms before it, as in the callback they can be old.
         template <AuthoredComponent T, typename F> requires (!std::is_empty_v<T>)
         void Patch(entt::entity handle, F&& change)
         {
@@ -142,6 +158,15 @@ namespace crimson
     private:
         friend struct SceneInternal;
 
+        // Every read of a type T calls this first. It does nothing unless one is derived, so reading a name costs no more. The
+        // reads by TypeInfo don't need it, as derived components have none.
+        template <typename... Ts>
+        void UpdateDerived() const
+        {
+            if constexpr ((DerivedComponent<Ts> || ...))
+                m_derived.Update();
+        }
+
         // Whether the entity can go under the parent, or to the top for one that isn't given
         [[nodiscard]] bool CanBeUnder(ConstEntity entity, ConstEntity parent) const;
 
@@ -151,6 +176,7 @@ namespace crimson
         void Attach(entt::entity handle, entt::entity parent);
     private:
         entt::registry m_registry;
+        DerivedComponentUpdater m_derived{ m_registry };
         std::vector<entt::entity> m_roots;
     };
 }

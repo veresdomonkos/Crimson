@@ -46,7 +46,7 @@ TEST_CASE_METHOD(Fixture, "Looking through a camera shows its view and leaves th
     View.LookThrough(Eye);
     CHECK(View.IsLookingThrough());
     CHECK(View.GetLookThrough() == Eye);
-    CHECK(SameView(View.GetView(World), ComputeCameraView(Eye.Get<CameraComponent>(), World.ComputeWorldMatrix(Eye), kAspect)));
+    CHECK(SameView(View.GetView(World), ComputeCameraView(Eye.Get<CameraComponent>(), Eye.Get<WorldTransformComponent>().Matrix, kAspect)));
 
     // Moving the camera moves the view at once
     Eye.Patch<TransformComponent>([&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 9.0f, 0.0f); });

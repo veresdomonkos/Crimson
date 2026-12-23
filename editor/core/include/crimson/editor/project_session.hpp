@@ -55,9 +55,6 @@ namespace crimson::editor
         [[nodiscard]] SceneEditor& GetSceneEditor() { return m_sceneEditor; }
         [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene.GetSettings(); }
 
-        // Call once a frame before the scene is drawn (Scene::UpdateWorldTransforms)
-        void UpdateWorldTransforms() { m_scene.UpdateWorldTransforms(); }
-
         [[nodiscard]] const EditHistory& GetHistory() const { return m_history; }
 
         // The project's settings, which are not the ones of the scene the editor opens. A reference keeps its asset when
