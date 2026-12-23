@@ -1,10 +1,11 @@
 #include "crimson/editor/panels/picker_window.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <iterator>
 #include <utility>
+
+#include <crimson/core/lowercase.hpp>
 
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
@@ -24,13 +25,6 @@ namespace crimson::editor
     constexpr float kBodyWidthEms = 22.0f;
     constexpr float kBodyHeightEms = 24.0f;
 
-    static std::string Lowered(std::string_view text)
-    {
-        std::string lowered(text);
-        std::ranges::transform(lowered, lowered.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return lowered;
-    }
-
     static int IndexOf(const std::vector<PickerEntry>& entries, const PickerKey& key)
     {
         const auto it = std::ranges::find(entries, key, &PickerEntry::Key);
@@ -46,14 +40,14 @@ namespace crimson::editor
     {
         std::vector<PickerEntry> Matching(const std::vector<PickerEntry>& entries, std::string_view search)
         {
-            const std::string needle = Lowered(search);
+            const std::string needle = Lowercase(std::string(search));
             if (needle.empty())
                 return entries;
 
             std::vector<PickerEntry> matching;
             std::ranges::copy_if(entries, std::back_inserter(matching), [&](const PickerEntry& entry)
             {
-                return IsNone(entry) || Lowered(entry.Name).contains(needle) || Lowered(entry.Within).contains(needle);
+                return IsNone(entry) || Lowercase(entry.Name).contains(needle) || Lowercase(entry.Within).contains(needle);
             });
 
             return matching;

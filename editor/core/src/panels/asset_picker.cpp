@@ -1,9 +1,10 @@
 #include "crimson/editor/panels/asset_picker.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <string>
 #include <tuple>
+
+#include <crimson/core/lowercase.hpp>
 
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_look.hpp"
@@ -11,12 +12,6 @@
 
 namespace crimson::editor::asset_picker
 {
-    static std::string Lowered(std::string text)
-    {
-        std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    }
-
     std::vector<PickerEntry> Entries(const TypeRegistry& types, std::vector<const AssetInfo*> assets)
     {
         std::erase_if(assets, [](const AssetInfo* info) { return IsInternal(*info); });
@@ -24,7 +19,7 @@ namespace crimson::editor::asset_picker
         // The same name in several models keeps to an order
         std::ranges::stable_sort(assets, {}, [](const AssetInfo* info)
         {
-            return std::tuple(info->ReadOnly, Lowered(AssetDisplayName(*info)), Lowered(AssetSourceName(*info)));
+            return std::tuple(info->ReadOnly, Lowercase(AssetDisplayName(*info)), Lowercase(AssetSourceName(*info)));
         });
 
         std::vector<PickerEntry> entries{ PickerEntry{ .Key = AssetID{}, .Name = "None" } };

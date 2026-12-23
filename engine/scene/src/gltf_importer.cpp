@@ -488,8 +488,8 @@ namespace crimson
         class SceneBuilder
         {
         public:
-            SceneBuilder(const GltfImporter& settings, const AssetDatabase& database, AssetID source, const std::string& file, const cgltf_data& data, const std::vector<std::string>& meshNames, const std::vector<MeshInfo>& meshes)
-                : m_settings(settings), m_database(database), m_source(source), m_file(file), m_data(data), m_meshNames(meshNames), m_meshes(meshes),
+            SceneBuilder(const GltfImporter& settings, const AssetDatabase& database, AssetID source, const cgltf_data& data, const std::vector<std::string>& meshNames, const std::vector<MeshInfo>& meshes)
+                : m_settings(settings), m_database(database), m_source(source), m_data(data), m_meshNames(meshNames), m_meshes(meshes),
                   m_visited(data.nodes_count, false)
             {
             }
@@ -502,7 +502,6 @@ namespace crimson
                 // The same in each import, as the ids of the nodes are
                 scene.Entities.Clear({ AssetID::FromName(m_source, "root") });
                 const Entity top = scene.Entities.GetRoot();
-                top.Emplace<NameComponent>(fs::path(m_file).stem().string());
 
                 // The model's default scene, else its first, else all there is
                 if (const cgltf_scene* root = m_data.scene ? m_data.scene : m_data.scenes_count ? &m_data.scenes[0] : nullptr)
@@ -581,7 +580,6 @@ namespace crimson
             const GltfImporter& m_settings;
             const AssetDatabase& m_database;
             AssetID m_source;
-            const std::string& m_file; // its path
             const cgltf_data& m_data;
             const std::vector<std::string>& m_meshNames;
             const std::vector<MeshInfo>& m_meshes;
@@ -795,7 +793,7 @@ namespace crimson
             }
         }
 
-        outputs.Main(SceneBuilder(*this, database, id, name, data, meshNames, meshInfos).Build());
+        outputs.Main(SceneBuilder(*this, database, id, data, meshNames, meshInfos).Build());
 
         LOG_INFO("[GltfImporter] '{}': {} nodes, {} meshes, {} materials, {} textures", name, data.nodes_count, data.meshes_count, data.materials_count, textureCount);
         return true;

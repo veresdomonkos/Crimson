@@ -26,13 +26,6 @@ namespace crimson
             return type && ComponentOf(*type) && !type->InlineInFile ? type : nullptr;
         }
 
-        // What Components lists, looked up once for a walk over many entities
-        std::vector<std::reference_wrapper<const TypeInfo>> ListComponents(const TypeRegistry& types)
-        {
-            auto components = Components(types);
-            return { components.begin(), components.end() };
-        }
-
         // The fields of the component, from the object that has them: its own, or the node's for an inline type
         void ReadComponent(const TypeInfo& type, const Json& json, Entity entity, const ReadPlace& at)
         {

@@ -64,7 +64,7 @@ namespace crimson::editor
         // Saves everything, and says so if it worked
         bool SaveAll();
 
-        // A field, the gizmo, the asset picker or anything else in the middle of being changed, which is one step once it is done
+        // A field, the gizmo, the picker or anything else in the middle of being changed, which is one step once it is done
         [[nodiscard]] bool IsEditing() const;
 
         // --- Utils ---

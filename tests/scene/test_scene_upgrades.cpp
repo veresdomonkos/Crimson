@@ -257,7 +257,7 @@ namespace
             const glm::quat turned = glm::normalize(glm::quat(0.3f, -0.7f, 0.2f, 0.6f));
             const glm::mat4 crooked = glm::translate(glm::mat4(1.0f), glm::vec3(0.3f, -1.7f, 2.1f)) * glm::mat4_cast(tilted) * glm::scale(glm::mat4(1.0f), glm::vec3(1.3f, 0.7f, 2.9f));
 
-            // One node with a scale, like the bench of a real project
+            // A model whose only node has a scale
             AddModel("bench.glb", { { .Name = "SM_Bench", .OfModel = glm::scale(glm::mat4(1.0f), glm::vec3(0.7f)) } });
             AddModel("statue.glb", { { .Name = "Statue", .OfModel = crooked } });
             AddModel("set.glb", { { .Name = "Table", .OfModel = crooked, .Children = { { .Name = "Cup", .OfModel = glm::scale(crooked, glm::vec3(0.1f)) } } },
@@ -459,7 +459,7 @@ TEST_CASE_METHOD(OldProject, "Scenes made before look the same, whichever of the
 
 TEST_CASE_METHOD(OldProject, "A placed model whose node has a scale keeps it", "[scene upgrades]")
 {
-    // The numbers of the bench in the user's project
+    // Its only node has it, which placing the model must not replace
     OpenProject project(*this);
     project.Open("level.scene");
 

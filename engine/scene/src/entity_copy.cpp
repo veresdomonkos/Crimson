@@ -1,7 +1,6 @@
 #include "crimson/scene/entity_copy.hpp"
 
 #include <cassert>
-#include <functional>
 #include <vector>
 
 #include "crimson/scene/component_builder.hpp"
@@ -88,9 +87,7 @@ namespace crimson
 
     static void RetargetComponents(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget, bool fromItsScene)
     {
-        // Looked up once for all of the entities
-        auto registered = Components(types);
-        const std::vector<std::reference_wrapper<const TypeInfo>> components(registered.begin(), registered.end());
+        const auto components = ListComponents(types);
 
         for (const Entity entity : entities)
         {

@@ -2,12 +2,12 @@
 
 #include <algorithm>
 #include <cassert>
-#include <cctype>
 #include <string>
 #include <utility>
 
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/asset_fields.hpp>
+#include <crimson/core/lowercase.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_fragment.hpp>
@@ -336,10 +336,7 @@ namespace crimson::editor
 
         if (!stored)
         {
-            std::string name(type->Name);
-            std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-            ui::Text("This " + name + " can't be read, see the console", ui::TextStyle::Muted);
+            ui::Text("This " + Lowercase(type->Name) + " can't be read, see the console", ui::TextStyle::Muted);
             return;
         }
 

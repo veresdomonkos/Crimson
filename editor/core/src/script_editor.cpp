@@ -1,10 +1,10 @@
 #include "crimson/editor/script_editor.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <system_error>
 
 #include <crimson/core/log.hpp>
+#include <crimson/core/lowercase.hpp>
 
 #include "crimson/editor/platform.hpp"
 #include "crimson/editor/system_shell.hpp"
@@ -17,12 +17,6 @@ namespace crimson::editor
     constexpr std::string_view kVisualStudioArguments = R"ARGS(/edit "$(File)")ARGS";
     constexpr std::string_view kJetBrainsArguments = R"ARGS(--line $(Line) "$(File)")ARGS";
     constexpr std::string_view kPlainArguments = R"ARGS("$(File)")ARGS";
-
-    static std::string Lowercase(std::string text)
-    {
-        std::ranges::transform(text, text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return text;
-    }
 
     static bool IsFile(const fs::path& path)
     {

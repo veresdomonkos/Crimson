@@ -12,6 +12,7 @@ set(CORE_HEADERS
     include/crimson/core/input.hpp
     include/crimson/core/keys.hpp
     include/crimson/core/log.hpp
+    include/crimson/core/lowercase.hpp
 
     include/crimson/core/os/files.hpp
 

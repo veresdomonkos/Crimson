@@ -80,6 +80,13 @@ namespace crimson
         return types.Types() | std::views::filter([](const TypeInfo& type) { return ComponentOf(type) != nullptr; });
     }
 
+    // The same, looked up once for a walk over many entities
+    [[nodiscard]] inline std::vector<std::reference_wrapper<const TypeInfo>> ListComponents(const TypeRegistry& types)
+    {
+        auto components = Components(types);
+        return { components.begin(), components.end() };
+    }
+
     // Describes a component, which an entity has.
     //
     //   void Describe(ComponentBuilder<LightComponent>& light)

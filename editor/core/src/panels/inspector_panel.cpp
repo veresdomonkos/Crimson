@@ -20,7 +20,7 @@ namespace crimson::editor
 {
     void InspectorPanel::Draw()
     {
-        // Each selection's fields have ids of their own, so what the asset picker chose for one can't reach another's
+        // Each selection's fields have ids of their own, so what the picker chose for one can't reach another's
         if (m_context.Session.GetSelectedAsset())
         {
             const ui::IdScope scope(m_context.Session.GetSelectedAsset().ToString());

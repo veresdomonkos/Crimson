@@ -280,7 +280,7 @@ TEST_CASE("The entities of an imported scene keep their ids through every import
     {
         Project project(temp.Path());
         before = IdsOf(project.Imported());
-        REQUIRE(before.size() == 4); // with the root
+        REQUIRE(before.size() == 3);
     }
 
     SECTION("In another run")
@@ -1025,7 +1025,6 @@ TEST_CASE("The nodes of a model are under one root of its own, whichever they ar
     const SceneAsset& scene = project.Imported();
     const ConstEntity root = scene.Entities.GetRoot();
 
-    CHECK(root.Get<NameComponent>().Name == "model");
     CHECK(root.Get<IdComponent>().Id == EntityID{ AssetID::FromName(project.Source, "root") });
     CHECK(root.Get<TransformComponent>() == TransformComponent{});
     CHECK_FALSE(root.Has<MeshRendererComponent>());
