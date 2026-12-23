@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
@@ -13,11 +14,14 @@
 
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
+#include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::tests::LogCounter;
+using crimson::tests::RegisterScriptComponent;
 using crimson::tests::SaveScene;
+using crimson::tests::ScriptValue;
 using crimson::tests::TempFolder;
 using crimson::tests::WrittenScene;
 
@@ -357,4 +361,140 @@ TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open", "[scene inst
     REQUIRE(scene.GetRoots().size() == 1);
     CHECK(scene.GetEntity(scene.GetRoots()[0]).Get<NameComponent>().Name == "Here");
     CHECK(scene.GetSettings() == SceneSettings{});
+}
+
+namespace
+{
+    // A crate with a lid, and a knob in an instance of its own. The lid comes first and names what `target` says.
+    struct Crates : Fixture
+    {
+        static constexpr std::string_view kKnob = "00000000-0000-4000-8000-0000000000a1";
+        static constexpr std::string_view kLid = "00000000-0000-4000-8000-0000000000b1";
+        static constexpr std::string_view kHandle = "00000000-0000-4000-8000-0000000000b2";
+        static constexpr std::string_view kFirst = "00000000-0000-4000-8000-0000000000c1";
+        static constexpr std::string_view kSecond = "00000000-0000-4000-8000-0000000000c2";
+
+        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
+        const TypeInfo* Follower = RegisterScriptComponent(Runtime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
+
+        static EntityID Id(std::string_view text) { return EntityID::FromString(text); }
+        static EntityID IdOf(ConstEntity entity) { return entity.Get<IdComponent>().Id; }
+
+        static std::string Node(std::string_view id, std::string_view name, const std::string& more = {})
+        {
+            return R"({ "id": ")" + std::string(id) + R"(", "name": ")" + std::string(name) + '"' + more + " }";
+        }
+
+        static std::string Naming(const std::string& target) { return R"(, "follower": { "target": ")" + target + R"(" })"; }
+
+        // Opens the level with the entities, where a crate's lid names the target
+        Scene& OpenLevel(const std::string& entities, const std::string& target)
+        {
+            Temp.Write("knob.scene", SceneWith(Node(kKnob, "Knob")));
+            Temp.Write("crate.scene", SceneWith(Node(kLid, "Lid", Naming(target)) + ", " + Node(kHandle, "Handle", R"(, "instance": "knob.scene")")));
+            Temp.Write("level.scene", SceneWith(entities));
+            Assets.Refresh();
+            return Open(Assets, "level.scene");
+        }
+
+        static std::string TwoCrates()
+        {
+            return Node(kFirst, "First", R"(, "instance": "crate.scene")") + ", " + Node(kSecond, "Second", R"(, "instance": "crate.scene")");
+        }
+
+        EntityID Target(Entity entity) const { return ScriptValue<EntityID>(entity, *Follower, "target"); }
+
+        Entity Crate(size_t index) { return Live.GetEntity(Live.GetRoots()[index]); }
+        Entity Lid(Entity crate) { return Child(Live, crate, 0); }
+        Entity Handle(Entity crate) { return Child(Live, crate, 1); }
+        Entity Knob(Entity crate) { return Child(Live, Handle(crate), 0); }
+    };
+}
+
+TEST_CASE_METHOD(Crates, "Each entity of an instance has an id of its own in the scene, the same each time it is opened", "[scene instances]")
+{
+    Scene& scene = OpenLevel(TwoCrates(), std::string(kHandle));
+
+    const auto ids = [&]
+    {
+        return std::vector{ IdOf(Lid(Crate(0))), IdOf(Handle(Crate(0))), IdOf(Knob(Crate(0))), IdOf(Lid(Crate(1))), IdOf(Handle(Crate(1))), IdOf(Knob(Crate(1))) };
+    };
+
+    const std::vector<EntityID> first = ids();
+    CHECK(std::unordered_set<EntityID>(first.begin(), first.end()).size() == first.size());
+
+    CHECK(scene.FindEntity(first[0]) == Lid(Crate(0)));
+    CHECK(scene.FindEntity(first[2]) == Knob(Crate(0)));
+    CHECK(scene.FindEntity(first[3]) == Lid(Crate(1)));
+    CHECK(scene.FindEntity(first[5]) == Knob(Crate(1)));
+
+    // The ids in the crate's own file are nobody's here
+    CHECK_FALSE(scene.FindEntity(Id(kLid)));
+    CHECK_FALSE(scene.FindEntity(Id(kKnob)));
+
+    // Worked out by another program, as references are saved with these: they may never change
+    CHECK(first[0].ToString() == "5a64feda-07e3-565f-a700-66f409154997");
+    CHECK(first[1].ToString() == "be0e7214-4dd7-568c-9a24-fda36a7bde62");
+    CHECK(first[2].ToString() == "36d3d64b-3cd9-5db4-9963-6053a1fae61f");
+
+    Open(Assets, "level.scene");
+    CHECK(ids() == first);
+}
+
+TEST_CASE_METHOD(Crates, "A reference inside an instance names the entity of the same instance", "[scene instances]")
+{
+    SECTION("To an entity that comes after it")
+    {
+        Scene& scene = OpenLevel(TwoCrates(), std::string(kHandle));
+
+        CHECK(scene.FindEntity(Target(Lid(Crate(0)))) == Handle(Crate(0)));
+        CHECK(scene.FindEntity(Target(Lid(Crate(1)))) == Handle(Crate(1)));
+
+        // The crate's own scene still says what its file does
+        const SceneAsset& crate = Assets.Get(Assets.Database().Find<SceneAsset>("crate.scene"));
+        CHECK(ScriptValue<EntityID>(const_cast<SceneAsset&>(crate).Entities.GetEntity(crate.Entities.GetRoots()[0]), *Follower, "target") == Id(kHandle));
+    }
+
+    SECTION("Into an instance that is in it")
+    {
+        // What the knob is called while the crate itself is open
+        Scene& scene = OpenLevel(TwoCrates(), InstancedEntityId(Id(kHandle), Id(kKnob)).ToString());
+
+        CHECK(scene.FindEntity(Target(Lid(Crate(0)))) == Knob(Crate(0)));
+        CHECK(scene.FindEntity(Target(Lid(Crate(1)))) == Knob(Crate(1)));
+    }
+
+    SECTION("Two instances deep")
+    {
+        Temp.Write("room.scene", SceneWith(TwoCrates()));
+        Scene& scene = OpenLevel(Node("00000000-0000-4000-8000-0000000000d1", "Room", R"(, "instance": "room.scene")"), InstancedEntityId(Id(kHandle), Id(kKnob)).ToString());
+
+        const Entity second = Child(scene, Crate(0), 1);
+        CHECK(scene.FindEntity(Target(Lid(second))) == Knob(second));
+    }
+}
+
+TEST_CASE_METHOD(Crates, "A reference in an instance that names nothing in its scene names nothing in the level", "[scene instances]")
+{
+    // The level has an entity with the id that the crate has none for
+    const std::string stray = "00000000-0000-4000-8000-0000000000ee";
+    Scene& scene = OpenLevel(TwoCrates() + ", " + Node(stray, "Stray"), stray);
+
+    REQUIRE(scene.FindEntity(Id(stray)));
+    CHECK(Target(Lid(Crate(0))));
+    CHECK_FALSE(scene.FindEntity(Target(Lid(Crate(0)))));
+}
+
+TEST_CASE_METHOD(Crates, "What is in a nested instance keeps its id when the instance around it is unpacked", "[scene instances]")
+{
+    OpenLevel(TwoCrates(), std::string(kHandle));
+    const EntityID handle = IdOf(Handle(Crate(0)));
+    const EntityID knob = IdOf(Knob(Crate(0)));
+
+    // As unpacking leaves the crate: its handle is an instance of the level itself, with the id it had
+    Scene& scene = OpenLevel(Node(kFirst, "First", R"(, "children": [ )" + Node(handle.ToString(), "Handle", R"(, "instance": "knob.scene")") + " ]"), std::string(kHandle));
+
+    REQUIRE(scene.FindEntity(knob));
+    CHECK(scene.FindEntity(knob).Get<NameComponent>().Name == "Knob");
 }

@@ -36,20 +36,34 @@ namespace crimson
 
                 Chain.push_back(source);
 
+                const EntityID id = instance.Get<IdComponent>().Id;
+                std::vector<Entity> copies;
+
                 for (const entt::entity root : asset->Entities.GetRoots())
-                    CopyInstanced(asset->Entities.GetEntity(root), instance);
+                    CopyInstanced(asset->Entities.GetEntity(root), instance, id, copies);
 
                 Chain.pop_back();
+
+                // Once all of them are there, as they can refer to a later one, and to one in a nested instance
+                std::unordered_map<EntityID, EntityID> ids;
+                AddIdsUnder(instance, {}, ids);
+
+                RetargetEntities(copies, Assets.Types(), [&](EntityID named)
+                {
+                    // One that names nothing in its scene has to name nothing here, and not an entity that happens to have its id
+                    const auto found = ids.find(named);
+                    return found != ids.end() ? found->second : InstancedEntityId(id, named);
+                });
             }
 
-            // What is under an instance in the source is its own copy, so only what the source has itself is copied
-            void CopyInstanced(ConstEntity source, ConstEntity parent)
+            // Makes the source's copy, with what is under it, for the instance with the id, and adds each to the copies
+            void CopyInstanced(ConstEntity source, ConstEntity parent, EntityID instance, std::vector<Entity>& copies)
             {
-                if (source.Has<InstancedComponent>())
-                    return;
+                const EntityID sourceId = source.Get<IdComponent>().Id;
 
-                const Entity copy = CopyEntity(source, Target.Entities(), parent, Assets.Types(), false);
-                SceneInternal::Registry(Target.Entities()).emplace<InstancedComponent>(copy.GetRaw());
+                const Entity copy = CopyEntityAlone(source, InstancedEntityId(instance, sourceId), Target.Entities(), parent, Assets.Types());
+                SceneInternal::Registry(Target.Entities()).emplace<InstancedComponent>(copy.GetRaw(), sourceId);
+                copies.push_back(copy);
 
                 if (const auto* nested = copy.TryGet<SceneInstanceComponent>())
                     Expand(copy, nested->Scene);
@@ -57,7 +71,7 @@ namespace crimson
                 const std::vector<entt::entity> children = source.Get<RelationshipComponent>().Children;
 
                 for (const entt::entity child : children)
-                    CopyInstanced(source.GetEntities()->GetEntity(child), copy);
+                    CopyInstanced(source.GetEntities()->GetEntity(child), copy, instance, copies);
             }
         };
 
@@ -65,6 +79,30 @@ namespace crimson
         {
             for (const auto [handle, instance] : entities.View<SceneInstanceComponent>().each())
                 instances.push_back(instance.Scene);
+        }
+    }
+
+    EntityID InstancedEntityId(EntityID instance, EntityID source)
+    {
+        return { AssetID::FromName(instance.Uuid, source.ToString()) };
+    }
+
+    void AddIdsUnder(ConstEntity instance, EntityID before, std::unordered_map<EntityID, EntityID>& ids)
+    {
+        for (const entt::entity handle : instance.Get<RelationshipComponent>().Children)
+        {
+            const ConstEntity child = instance.GetEntities()->GetEntity(handle);
+
+            // What a game put there has no id in the file
+            const auto* instanced = child.TryGet<InstancedComponent>();
+            if (!instanced)
+                continue;
+
+            const EntityID old = before ? InstancedEntityId(before, instanced->Source) : instanced->Source;
+            ids.emplace(old, child.Get<IdComponent>().Id);
+
+            // What is in a nested instance has its ids from that one's
+            AddIdsUnder(child, child.Has<SceneInstanceComponent>() ? old : before, ids);
         }
     }
 

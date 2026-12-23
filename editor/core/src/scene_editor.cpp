@@ -154,7 +154,7 @@ namespace crimson::editor
             ExistenceChange(Scene& scene, SceneID document, const AssetManager& assets, Selection& selection, ConstEntity entity, Kind kind)
                 : SceneChange(scene, document), m_kind(kind), m_assets(assets), m_selection(selection), m_place(PlaceOf(scene, entity))
             {
-                CopyEntity(entity, m_snapshot, {}, assets.Types(), true);
+                CopyEntity(entity, m_snapshot, {}, assets.Types());
 
                 if (const ConstEntity selected = selection.GetEntity())
                     m_selected = selected.Get<IdComponent>().Id;
@@ -187,7 +187,7 @@ namespace crimson::editor
             void Restore()
             {
                 const Entity entity = CopyEntity(std::as_const(m_snapshot).GetEntity(m_snapshot.GetRoots().front()), m_scene.Entities(),
-                                                 m_scene.FindEntity(m_place.Parent), m_assets.Types(), true);
+                                                 m_scene.FindEntity(m_place.Parent), m_assets.Types());
                 m_scene.SetSiblingIndex(entity, m_place.Index);
 
                 // An instance among it gets what is under it again

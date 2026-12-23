@@ -1,6 +1,7 @@
 #include "crimson/scene/scene_asset.hpp"
 
 #include <unordered_map>
+#include <vector>
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/core/file_read.hpp"
@@ -37,7 +38,7 @@ namespace crimson
     {
         void GiveNewIds(SceneAsset& scene, const TypeRegistry& types)
         {
-            const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(scene.Entities);
+            const std::unordered_map<EntityID, EntityID> renamed = scene.Entities.RenewIds();
 
             // An id that names no entity of the scene stays as it is
             const EntityRetarget follow = [&renamed](EntityID id)
@@ -48,7 +49,12 @@ namespace crimson
 
             // The main camera, which is a field, and then what the entities name
             RetargetEntities(MutAnyPtr(&scene), follow);
-            scene_entities::RetargetEntities(scene.Entities, types, follow);
+
+            std::vector<Entity> entities;
+            for (const entt::entity handle : scene.Entities.View<IdComponent>())
+                entities.push_back(scene.Entities.GetEntity(handle));
+
+            RetargetEntities(entities, types, follow);
         }
 
         std::optional<SceneAsset> New(const AssetManager& assets)

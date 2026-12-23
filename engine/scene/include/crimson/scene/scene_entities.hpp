@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -68,7 +69,11 @@ namespace crimson
         // false, and moves nothing, where SetParent does.
         bool Move(ConstEntity entity, ConstEntity parent, size_t index);
 
-        // The entity with that id, not counting those that came from an instance, whose ids are their scene's. Invalid if there is none.
+        // Gives every entity a new id, for a copy of entities to have its own, and returns the new id of each old one. No
+        // instance among them may be expanded, as the ids of what is in one follow from its own.
+        [[nodiscard]] std::unordered_map<EntityID, EntityID> RenewIds();
+
+        // The entity with that id, also one that came from an instance. Invalid if there is none.
         [[nodiscard]] Entity FindEntity(EntityID id);
         [[nodiscard]] ConstEntity FindEntity(EntityID id) const;
 
@@ -178,5 +183,6 @@ namespace crimson
         entt::registry m_registry;
         DerivedComponentUpdater m_derived{ m_registry };
         std::vector<entt::entity> m_roots;
+        std::unordered_map<EntityID, entt::entity> m_byId; // the first one, should two have the same id
     };
 }

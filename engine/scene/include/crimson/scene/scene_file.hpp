@@ -2,7 +2,6 @@
 #include <functional>
 
 #include "crimson/assets/value_json.hpp"
-#include "crimson/scene/entity_fields.hpp"
 #include "crimson/scene/scene_entities.hpp"
 
 namespace crimson
@@ -26,12 +25,8 @@ namespace crimson
         // The same in the JSON, in the children too. Components that aren't registered are left out, as what they hold can't be told.
         void VisitJson(Json& json, const TypeRegistry& types, const std::function<void(const TypeInfo& type, Json& value)>& visit);
 
-        // Every entity needs an id, and this gives the ones that lack it, first among their keys as Write has it
+        // Every entity needs an id of its own, and this gives one to those that lack it, first among their keys as Write has
+        // it. Of two with the same id, as a merge by hand can leave, the first keeps it. Returns whether any was given.
         bool FillIds(Json& json);
-
-        // The entity ids their components hold, pointed at other entities, which is what a copy of entities does to the ones
-        // that name each other. What came from an instance keeps its scene's ids, and the components that aren't registered
-        // are left alone, as their ids can't be told from other values.
-        void RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget);
     }
 }

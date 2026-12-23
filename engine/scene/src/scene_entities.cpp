@@ -19,6 +19,9 @@ namespace crimson
         const entt::entity handle = m_registry.create();
 
         m_registry.emplace<IdComponent>(handle, id);
+        if (id)
+            m_byId.try_emplace(id, handle);
+
         m_registry.emplace<TransformComponent>(handle);
         m_registry.emplace<RelationshipComponent>(handle);
         m_registry.emplace<WorldTransformComponent>(handle);
@@ -44,6 +47,9 @@ namespace crimson
         for (const entt::entity child : children)
             Destroy({ child, this });
 
+        if (const auto found = m_byId.find(Get<IdComponent>(entity.GetRaw()).Id); found != m_byId.end() && found->second == entity.GetRaw())
+            m_byId.erase(found);
+
         Detach(entity.GetRaw());
         m_registry.destroy(entity.GetRaw());
     }
@@ -52,6 +58,7 @@ namespace crimson
     {
         m_registry.clear();
         m_roots.clear();
+        m_byId.clear();
     }
 
     bool SceneEntities::CanBeUnder(ConstEntity entity, ConstEntity parent) const
@@ -137,19 +144,28 @@ namespace crimson
         ComponentOf(component)->Copy(from.m_registry, source, m_registry, target);
     }
 
-    ConstEntity SceneEntities::FindEntity(EntityID id) const
+    std::unordered_map<EntityID, EntityID> SceneEntities::RenewIds()
     {
-        // An unset id would match any entity that has none
-        if (!id)
-            return {};
+        assert(View<InstancedComponent>().empty() && "The ids of what is in an instance follow from its own");
 
-        for (const auto [handle, identity] : View<IdComponent>(entt::exclude<InstancedComponent>).each())
+        std::unordered_map<EntityID, EntityID> renewed;
+        m_byId.clear();
+
+        for (const auto [handle, identity] : m_registry.view<IdComponent>().each())
         {
-            if (identity.Id == id)
-                return GetEntity(handle);
+            const EntityID id = EntityID::Generate();
+            renewed.emplace(identity.Id, id);
+            m_byId.emplace(id, handle);
+            identity.Id = id;
         }
 
-        return {};
+        return renewed;
+    }
+
+    ConstEntity SceneEntities::FindEntity(EntityID id) const
+    {
+        const auto found = m_byId.find(id);
+        return found != m_byId.end() ? GetEntity(found->second) : ConstEntity{};
     }
 
     Entity SceneEntities::FindEntity(EntityID id)

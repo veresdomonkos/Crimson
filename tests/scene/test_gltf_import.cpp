@@ -416,16 +416,16 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
     const Entity here = scene.GetEntity(scene.GetRoots()[0]);
     CHECK(here.Get<SceneInstanceComponent>().Scene == assets.Database().Find<SceneAsset>("model.glb"));
 
-    SECTION("Its entities are the model's, with the model's ids, and can't be changed")
+    SECTION("Its entities are the model's, each with an id from the model's, and can't be changed")
     {
         REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
         const Entity root = scene.GetEntity(here.Get<RelationshipComponent>().Children[0]);
         CHECK(root.Get<NameComponent>().Name == "Root");
-        CHECK(root.Get<IdComponent>().Id == imported.at("Root"));
+        CHECK(root.Get<IdComponent>().Id == InstancedEntityId(here.Get<IdComponent>().Id, imported.at("Root")));
         CHECK(root.Has<InstancedComponent>());
 
         const Entity child = scene.GetEntity(root.Get<RelationshipComponent>().Children.at(0));
-        CHECK(child.Get<IdComponent>().Id == imported.at("Child"));
+        CHECK(child.Get<IdComponent>().Id == InstancedEntityId(here.Get<IdComponent>().Id, imported.at("Child")));
         CHECK(child.Has<InstancedComponent>());
         REQUIRE(child.Has<MeshRendererComponent>());
 

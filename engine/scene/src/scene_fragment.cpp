@@ -71,20 +71,38 @@ namespace crimson
                 LoadAssetsUnder(assets, entity.GetEntities()->GetEntity(child));
         }
 
+        // Points what the copies of the staged entities refer to at the copies, also at what is in the instances among them. What
+        // the scene doesn't have is cleared.
+        void FollowCopies(const SceneEntities& staging, const std::unordered_map<EntityID, EntityID>& renewed, Scene& scene, const TypeRegistry& types)
+        {
+            std::unordered_map<EntityID, EntityID> ids = renewed;
+
+            for (const auto& [before, id] : renewed)
+            {
+                if (const ConstEntity copy = scene.FindEntity(id); copy && copy.Has<SceneInstanceComponent>())
+                    AddIdsUnder(copy, before, ids);
+            }
+
+            std::vector<Entity> copies;
+
+            for (const auto [handle, identity] : staging.View<IdComponent>().each())
+                copies.push_back(scene.FindEntity(identity.Id));
+
+            RetargetEntities(copies, types, [&](EntityID id)
+            {
+                if (const auto found = ids.find(id); found != ids.end())
+                    return found->second;
+
+                return scene.FindEntity(id) ? id : EntityID{};
+            });
+        }
+
         // The staged entities made in the scene, each root at its slot, with new ids that the references between them
         // follow. Nothing if one of them has an instance of the owner.
         std::vector<Entity> Place(SceneEntities& staging, std::span<const Slot> slots, Scene& scene, AssetManager& assets, SceneID owner)
         {
             const TypeRegistry& types = assets.Types();
-            const std::unordered_map<EntityID, EntityID> renamed = RenewEntityIds(staging);
-
-            scene_entities::RetargetEntities(staging, types, [&](EntityID id)
-            {
-                if (const auto found = renamed.find(id); found != renamed.end())
-                    return found->second;
-
-                return scene.FindEntity(id) ? id : EntityID{};
-            });
+            const std::unordered_map<EntityID, EntityID> renewed = staging.RenewIds();
 
             // The scenes of instances have to be there to look into them, and to copy what is in them
             scene_entities::VisitValues(staging, types, [&assets](ConstAnyPtr value) { assets.LoadReferences(value); });
@@ -113,13 +131,14 @@ namespace crimson
                 const ConstEntity parent = slot.After ? ParentOf(scene, slot.After) : slot.Parent;
                 const size_t position = slot.After ? scene.GetSiblingIndex(slot.After) + 1 : slot.Index;
 
-                const Entity copy = CopyEntity(staging.GetEntity(roots[index]), scene.Entities(), parent, types, true);
+                const Entity copy = CopyEntity(staging.GetEntity(roots[index]), scene.Entities(), parent, types);
                 scene.SetSiblingIndex(copy, position);
                 created.push_back(copy);
             }
 
             // A copy of an instance root has no entities under it yet
             ExpandSceneInstances(scene, assets, owner);
+            FollowCopies(staging, renewed, scene, types);
 
             for (const Entity entity : created)
                 LoadAssetsUnder(assets, entity);
@@ -178,7 +197,7 @@ namespace crimson
 
             for (const ConstEntity root : CollectRoots(entities))
             {
-                CopyEntity(root, staging, Entity{}, assets.Types(), true);
+                CopyEntity(root, staging, Entity{}, assets.Types());
                 slots.push_back({ .After = root });
             }
 
@@ -191,7 +210,7 @@ namespace crimson
 
             for (const ConstEntity root : CollectRoots(entities))
             {
-                const Entity copy = CopyEntity(root, staging, Entity{}, assets.Types(), true);
+                const Entity copy = CopyEntity(root, staging, Entity{}, assets.Types());
                 const TransformComponent local = staging.ToLocal(copy, root.Get<WorldTransformComponent>().Matrix);
                 copy.Patch<TransformComponent>([&](TransformComponent& transform) { transform = local; });
             }

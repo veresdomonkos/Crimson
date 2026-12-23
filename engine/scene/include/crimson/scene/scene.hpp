@@ -99,7 +99,7 @@ namespace crimson
         [[nodiscard]] ConstEntity GetEntity(entt::entity handle) const;
         [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_entities.GetRoots(); }
 
-        // The entity with that id, not counting those inside instances, whose ids are their scene's. Invalid if there is none.
+        // The entity with that id, also one inside an instance. Invalid if there is none.
         [[nodiscard]] Entity FindEntity(EntityID id);
         [[nodiscard]] ConstEntity FindEntity(EntityID id) const;
 

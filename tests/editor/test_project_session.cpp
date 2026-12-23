@@ -1414,6 +1414,44 @@ TEST_CASE_METHOD(Fixture, "Opening a scene leaves it as saved, with its instance
     }
 }
 
+TEST_CASE_METHOD(Fixture, "A camera inside an instance can be the main camera", "[project session]")
+{
+    Temp.Write("Game/assets/scenes/player.scene", R"({ "version": 1, "entities": [
+            { "id": "00000000-0000-4000-8000-0000000000c1", "name": "Head", "children": [ { "id": "00000000-0000-4000-8000-0000000000c2", "name": "Eyes", "camera": {} } ] } ] })");
+    Temp.Write("Game/assets/scenes/level.scene", R"({ "version": 1, "entities": [
+            { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Fallback", "camera": {} },
+            { "id": "00000000-0000-4000-8000-0000000000d2", "name": "Player 1", "instance": "scenes/player.scene" },
+            { "id": "00000000-0000-4000-8000-0000000000d3", "name": "Player 2", "instance": "scenes/player.scene" } ] })");
+    Reopen();
+
+    const SceneID level = Assets().Database().Find<SceneAsset>("scenes/level.scene");
+    Session().OpenScene(level);
+    Session().Update(0.0f);
+
+    const auto child = [&](ConstEntity entity) { return World().GetEntity(entity.Get<RelationshipComponent>().Children.at(0)); };
+    const auto eyes = [&](size_t player) { return child(child(Root(player))); };
+    const auto main = [&] { return FindMainCamera(World(), Session().GetSettings().MainCamera); };
+
+    CHECK(main() == Root(0));
+
+    ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(eyes(2)); });
+    CHECK(main() == eyes(2));
+
+    REQUIRE(Session().SaveAll());
+    Reopen();
+    Session().OpenScene(level);
+    Session().Update(0.0f);
+    CHECK(main() == eyes(2));
+
+    // Without the instance it is the first camera, as when the camera itself is deleted
+    SceneEdits().Destroy(Root(2));
+    Session().Update(0.0f);
+    CHECK(main() == Root(0));
+
+    Session().Undo();
+    CHECK(main() == eyes(2));
+}
+
 TEST_CASE_METHOD(Fixture, "Selecting an asset loads it", "[project session]")
 {
     const TextureID id = Assets().Database().Find<Texture>("textures/picture.bmp");
@@ -1586,7 +1624,7 @@ TEST_CASE_METHOD(ModelScene, "What an instance shows stays the sub-asset once it
     {
         std::vector<AssetID> materials;
 
-        for (const auto [handle, renderer] : World().View<MeshRendererComponent, InstancedComponent>().each())
+        for (const auto [handle, renderer, instanced] : World().View<MeshRendererComponent, InstancedComponent>().each())
         {
             for (const MaterialID material : renderer.MaterialAssets)
                 materials.push_back(material);

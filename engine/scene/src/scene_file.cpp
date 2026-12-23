@@ -4,9 +4,11 @@
 #include <format>
 #include <functional>
 #include <stdexcept>
+#include <unordered_set>
 #include <vector>
 
 #include "crimson/assets/value_json.hpp"
+#include "crimson/core/log.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/component_types.hpp"
 #include "crimson/scene/scene_asset.hpp"
@@ -227,30 +229,60 @@ namespace crimson
                 scene_entities::VisitJson(*children, types, visit);
         }
 
-        // Gives the node and the ones under it that have no id one, first among their keys as WriteNode has it
-        bool AddNodeIds(Json& node)
+        // Empty for one that is missing or isn't an id
+        EntityID IdOf(const Json& node)
         {
-            if (!node.is_object())
+            const auto id = node.find("id");
+            if (id == node.end() || !id->is_string())
+                return {};
+
+            try
+            {
+                return EntityID::FromString(id->get<std::string>());
+            }
+            catch (const std::invalid_argument&)
+            {
+                return {};
+            }
+        }
+
+        // Gives the nodes and the ones under them an id where they have none, and another one where an entity before them
+        // (seen) has theirs. It goes first among their keys, as WriteNode has it.
+        bool FillNodeIds(Json& nodes, std::unordered_set<EntityID>& seen)
+        {
+            if (!nodes.is_array())
                 return false;
 
-            bool added = false;
+            bool changed = false;
 
-            if (!node.contains("id"))
+            for (Json& node : nodes)
             {
-                Json withId = Json::object();
-                withId["id"] = EntityID::Generate().ToString();
+                if (!node.is_object())
+                    continue;
 
-                for (auto& [key, value] : node.items())
-                    withId[key] = std::move(value);
+                if (!node.contains("id"))
+                {
+                    Json withId = Json::object();
+                    withId["id"] = EntityID::Generate().ToString();
 
-                node = std::move(withId);
-                added = true;
+                    for (auto& [key, value] : node.items())
+                        withId[key] = std::move(value);
+
+                    node = std::move(withId);
+                    changed = true;
+                }
+                else if (const EntityID id = IdOf(node); id && !seen.insert(id).second)
+                {
+                    LOG_WARN("[Scene] Two entities have the id {}, so the second one gets another", id.ToString());
+                    node["id"] = EntityID::Generate().ToString();
+                    changed = true;
+                }
+
+                if (const auto children = node.find("children"); children != node.end())
+                    changed = FillNodeIds(*children, seen) || changed;
             }
 
-            if (const auto children = node.find("children"); children != node.end())
-                added = scene_entities::FillIds(*children) || added;
-
-            return added;
+            return changed;
         }
     }
 
@@ -308,41 +340,8 @@ namespace crimson
 
         bool FillIds(Json& json)
         {
-            if (!json.is_array())
-                return false;
-
-            bool added = false;
-
-            for (Json& entity : json)
-                added = AddNodeIds(entity) || added;
-
-            return added;
-        }
-
-        void RetargetEntities(SceneEntities& entities, const TypeRegistry& types, const EntityRetarget& retarget)
-        {
-            // Collected first, as a write can't happen while the entities are walked
-            const auto view = entities.View<IdComponent>(entt::exclude<InstancedComponent>);
-            const std::vector<entt::entity> handles(view.begin(), view.end());
-
-            const auto components = ListComponents(types);
-
-            for (const entt::entity handle : handles)
-            {
-                for (const TypeInfo& type : components)
-                {
-                    bool refers = false;
-
-                    ForEachSingle(entities.Find(handle, type), [&](ConstAnyPtr single)
-                    {
-                        const EntityID* id = single.TryAs<EntityID>();
-                        refers = refers || (id && *id);
-                    });
-
-                    if (refers)
-                        entities.Patch(handle, type, [&](MutAnyPtr component) { crimson::RetargetEntities(component, retarget); });
-                }
-            }
+            std::unordered_set<EntityID> seen;
+            return FillNodeIds(json, seen);
         }
     }
 }

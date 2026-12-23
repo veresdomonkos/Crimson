@@ -416,6 +416,33 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
     }
 }
 
+TEST_CASE_METHOD(Fixture, "Of two entities with the same id in a file, the first keeps it and the second gets another", "[scene files]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
+    // The same id in either case, with the second one under another entity
+    const std::string text = SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000aa", "name": "First" },
+        { "id": "00000000-0000-4000-8000-0000000000bb", "name": "Parent", "children": [ { "id": "00000000-0000-4000-8000-0000000000AA", "name": "Second" } ] })");
+
+    const LogCounter warnings(LogLevel::Warn, "Two entities have the id 00000000-0000-4000-8000-0000000000aa");
+    const auto filled = asset_references::FillMissing(TypeOf<SceneAsset>(), text, assets.Database(), "test");
+    REQUIRE(filled);
+    CHECK(warnings.Count() == 1);
+
+    auto scene = assets.ParseAsset<SceneAsset>(*filled, "test");
+    REQUIRE(scene);
+
+    const Entity first = Root(*scene, 0);
+    const Entity second = scene->Entities.GetEntity(Root(*scene, 1).Get<RelationshipComponent>().Children.at(0));
+
+    CHECK(scene->Entities.FindEntity(EntityID::FromString("00000000-0000-4000-8000-0000000000aa")) == first);
+    CHECK(second.Get<NameComponent>().Name == "Second");
+    CHECK(second.Get<IdComponent>().Id != first.Get<IdComponent>().Id);
+
+    CHECK_FALSE(asset_references::FillMissing(TypeOf<SceneAsset>(), *filled, assets.Database(), "test"));
+}
+
 TEST_CASE_METHOD(Fixture, "Entities that came from an instance aren't written", "[scene files]")
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "children": [ { "name": "Knob" } ] }, { "name": "Base" })"));

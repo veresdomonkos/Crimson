@@ -128,6 +128,52 @@ TEST_CASE("An entity made without a name has none, as a runtime spawn has", "[sc
     CHECK(DisplayName(named) == "Thing");
 }
 
+TEST_CASE("An entity is found by its id for as long as it is there", "[scene]")
+{
+    Scene scene;
+    const Entity parent = scene.CreateEntity("Parent");
+    const Entity child = scene.CreateEntity("Child", parent);
+    const Entity other = scene.CreateEntity("Other");
+    const EntityID parentId = parent.Get<IdComponent>().Id;
+    const EntityID childId = child.Get<IdComponent>().Id;
+    const EntityID otherId = other.Get<IdComponent>().Id;
+
+    CHECK(scene.FindEntity(childId) == child);
+    CHECK_FALSE(scene.FindEntity(EntityID{}));
+
+    SECTION("Destroying it takes what is under it along")
+    {
+        scene.DestroyEntity(parent);
+
+        CHECK_FALSE(scene.FindEntity(parentId));
+        CHECK_FALSE(scene.FindEntity(childId));
+        CHECK(scene.FindEntity(otherId) == other);
+    }
+
+    SECTION("Clearing the scene")
+    {
+        scene.Clear();
+        CHECK_FALSE(scene.FindEntity(otherId));
+    }
+
+    SECTION("Moving the entities somewhere else")
+    {
+        SceneEntities moved = std::move(scene.Entities());
+
+        REQUIRE(moved.FindEntity(childId));
+        CHECK(moved.FindEntity(childId).Get<NameComponent>().Name == "Child");
+    }
+
+    SECTION("Of two with the same id it is the first, which the second doesn't take along")
+    {
+        const Entity second = scene.Entities().Create("Second", otherId, Entity{});
+
+        CHECK(scene.FindEntity(otherId) == other);
+        scene.DestroyEntity(second);
+        CHECK(scene.FindEntity(otherId) == other);
+    }
+}
+
 TEST_CASE("A default entity is invalid", "[scene]")
 {
     CHECK_FALSE(Entity{});

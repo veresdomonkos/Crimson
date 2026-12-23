@@ -91,8 +91,7 @@ namespace
         bool SameApartFromIds(Entity a, Entity b) const
         {
             SceneEntities scratch;
-            const Entity copy = CopyEntity(b, scratch, Entity{}, Assets.Types(), false);
-            SceneInternal::Registry(scratch).get<IdComponent>(copy.GetRaw()).Id = IdOf(a);
+            const Entity copy = CopyEntityAlone(b, IdOf(a), scratch, Entity{}, Assets.Types());
 
             if (!SameEntity(a, copy, Assets.Types()))
                 return false;
@@ -201,9 +200,124 @@ TEST_CASE_METHOD(Fixture, "Duplicating an instance root gives another instance, 
     CHECK(Child(scene, copy, 0).Get<NameComponent>().Name == "Lid");
     CHECK(ChildrenOf(Child(scene, copy, 0)).size() == 1);
 
-    // Its own entities are still the instance's, and the copy's are the same ones
-    CHECK(IdOf(Child(scene, copy, 0)) == IdOf(Child(scene, root, 0)));
+    // What is in the copy has ids of its own too
     CHECK(IdOf(copy) != IdOf(root));
+    CHECK(IdOf(Child(scene, copy, 0)) != IdOf(Child(scene, root, 0)));
+    CHECK(scene.FindEntity(IdOf(Child(scene, copy, 0))) == Child(scene, copy, 0));
+}
+
+namespace
+{
+    // A level with an instance of a crate, which has a knob in an instance of its own, and doors with a target
+    struct InstanceReferences : Fixture
+    {
+        const TypeInfo* Follower = RegisterScriptComponent(Runtime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
+        SceneID CrateScene;
+        Entity Crate;
+
+        InstanceReferences()
+        {
+            Temp.Write("knob.scene", SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000a1", "name": "Knob" })"));
+            Temp.Write("crate.scene", SceneWith(R"({ "id": "00000000-0000-4000-8000-0000000000b1", "name": "Lid" }, )" + InstanceOf("Handle", "knob.scene")));
+            Assets.Refresh();
+
+            CrateScene = Assets.Load<SceneAsset>("crate.scene");
+            Crate = CreateSceneInstance(CrateScene, Level, {}, Assets, {});
+            REQUIRE(Crate);
+        }
+
+        static Entity Knob(Scene& scene, Entity crate) { return Child(scene, Child(scene, crate, 1), 0); }
+
+        Entity Door(Entity target, Entity parent = {})
+        {
+            const Entity door = Level.CreateEntity("Door", parent);
+            door.Emplace(*Follower);
+            SetScriptValue(door, *Follower, "target", IdOf(target));
+            return door;
+        }
+
+        EntityID Target(Entity door) const { return ScriptValue<EntityID>(door, *Follower, "target"); }
+    };
+}
+
+TEST_CASE_METHOD(InstanceReferences, "A copy of a door and the instance it opens names the copied instance's entity", "[scene fragment]")
+{
+    SECTION("Both on their own")
+    {
+        const Entity toLid = Door(Child(Level, Crate, 0));
+        const Entity toKnob = Door(Knob(Level, Crate));
+        const std::vector<ConstEntity> all{ toLid, toKnob, Crate };
+        const std::vector<Entity> made = scene_fragments::Duplicate(Level, all, Assets, SceneID{});
+
+        REQUIRE(made.size() == 3);
+        CHECK(Level.FindEntity(Target(made[0])) == Child(Level, made[2], 0));
+        CHECK(Level.FindEntity(Target(made[1])) == Knob(Level, made[2]));
+
+        // The originals still name the original
+        CHECK(Level.FindEntity(Target(toLid)) == Child(Level, Crate, 0));
+        CHECK(Level.FindEntity(Target(toKnob)) == Knob(Level, Crate));
+    }
+
+    SECTION("Under an entity that is copied")
+    {
+        const Entity room = Level.CreateEntity("Room");
+        const Entity crate = CreateSceneInstance(CrateScene, Level, room, Assets, {});
+        Door(Knob(Level, crate), room);
+
+        const std::vector<ConstEntity> all{ room };
+        const std::vector<Entity> made = scene_fragments::Duplicate(Level, all, Assets, SceneID{});
+
+        REQUIRE(made.size() == 1);
+        CHECK(Level.FindEntity(Target(Child(Level, made[0], 1))) == Knob(Level, Child(Level, made[0], 0)));
+    }
+
+    SECTION("The door alone keeps the original")
+    {
+        const std::vector<ConstEntity> all{ Door(Knob(Level, Crate)) };
+        const std::vector<Entity> made = scene_fragments::Duplicate(Level, all, Assets, SceneID{});
+
+        REQUIRE(made.size() == 1);
+        CHECK(Level.FindEntity(Target(made[0])) == Knob(Level, Crate));
+    }
+}
+
+TEST_CASE_METHOD(InstanceReferences, "A pasted door names the entity of the instance that is pasted with it", "[scene fragment]")
+{
+    const Entity door = Door(Knob(Level, Crate));
+    const std::string both = scene_fragments::Write(std::vector<ConstEntity>{ door, Crate }, Assets);
+    const std::string alone = scene_fragments::Write(std::vector<ConstEntity>{ door }, Assets);
+
+    SECTION("After the original was deleted")
+    {
+        Level.DestroyEntity(Crate);
+        const std::vector<Entity> made = scene_fragments::Paste(both, Level, Entity{}, 0, Assets, SceneID{});
+
+        REQUIRE(made.size() == 2);
+        CHECK(Level.FindEntity(Target(made[0])) == Knob(Level, made[1]));
+    }
+
+    SECTION("In another scene")
+    {
+        const std::vector<Entity> made = scene_fragments::Paste(both, Other, Entity{}, 0, Assets, SceneID{});
+
+        REQUIRE(made.size() == 2);
+        CHECK(Other.FindEntity(Target(made[0])) == Knob(Other, made[1]));
+    }
+
+    SECTION("Without the instance, in a scene that doesn't have it")
+    {
+        const std::vector<Entity> made = scene_fragments::Paste(alone, Other, Entity{}, 0, Assets, SceneID{});
+
+        REQUIRE(made.size() == 1);
+        CHECK_FALSE(Target(made[0]));
+    }
+
+    SECTION("The door's values alone, where the instance is")
+    {
+        const Entity other = Level.CreateEntity("Other");
+        REQUIRE(Paste(component_values::Write(*Follower, door, Assets.Database()), other, Level, Assets));
+        CHECK(Level.FindEntity(Target(other)) == Knob(Level, Crate));
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the references among the entities follow", "[scene fragment]")
@@ -256,8 +370,7 @@ TEST_CASE_METHOD(Fixture, "What is pasted gets ids of its own, and the reference
 
     SECTION("In a scene that has it")
     {
-        const Entity same = Other.CreateEntity("Same");
-        SceneInternal::Registry(*same.GetEntities()).get<IdComponent>(same.GetRaw()).Id = IdOf(outside);
+        const Entity same = Other.Entities().Create("Same", IdOf(outside), Entity{});
 
         const std::vector<Entity> made = scene_fragments::Paste(text, Other, Entity{}, 0, Assets, SceneID{});
 

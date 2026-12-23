@@ -661,6 +661,41 @@ TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entiti
     CHECK(Child(Child(restored, 0), 0).Get<NameComponent>().Name == "Knob");
 }
 
+TEST_CASE_METHOD(Fixture, "What named an entity in a deleted instance names it again once the instance is back", "[scene editor]")
+{
+    const TypeInfo* follower = RegisterScriptComponent(Runtime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
+
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
+    REQUIRE(instance);
+    const EntityID knob = IdOf(Child(Child(instance, 0), 0));
+
+    const Entity door = World.CreateEntity("Door");
+    door.Emplace(*follower);
+    SetScriptValue(door, *follower, "target", knob);
+
+    const auto named = [&] { return World.FindEntity(ScriptValue<EntityID>(door, *follower, "target")); };
+    REQUIRE(named());
+
+    // What is selected is inside the instance too, and is selected again with it
+    Selected.Select(named());
+
+    Editor.Destroy(instance);
+    REQUIRE(History.Commit());
+
+    for (int round = 0; round < 2; ++round)
+    {
+        CHECK_FALSE(named());
+        CHECK_FALSE(Selected.GetEntity());
+
+        REQUIRE(History.Undo());
+        REQUIRE(named());
+        CHECK(named().Get<NameComponent>().Name == "Knob");
+        CHECK(Selected.GetEntity() == named());
+
+        REQUIRE(History.Redo());
+    }
+}
+
 TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an undo shows of it comes from the expansion", "[scene editor]")
 {
     const SceneID crate = Assets.Database().Find<SceneAsset>("crate.scene");
