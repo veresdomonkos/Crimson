@@ -430,7 +430,7 @@ while (running)
 
 ### Scopes
 
-A `Scope` has **services**, which are objects found by their type, and **systems**, which are functions that run. The engine's is at the scene's root and lives as long as the `Game`. Any other belongs to an entity (`AddScope`), usually the top of a placed scene, and goes away with it.
+A `Scope` has **services**, which are objects found by their type, and **systems**, which are functions that run. The engine's is at the scene's root and lives as long as the `Game`. Any other is for an entity and what is under it (`AddScope`), and goes away with that entity. An entity has at most one, but a scene can have several. The usual way is one on the top entity of a placed scene.
 
 - **A scope is above another** when its entity is. `FindService` looks in the scope and then in those above it, so the nearest one wins, and scopes next to each other can't see each other's. When an entity with a scope is moved, what its systems use is looked up again before the next stage. One that misses a service then is logged and waits until it is found.
 - **The end:** when a scope's entity is destroyed, its systems stop, and then its services go, the last added first. A scope further down goes before the ones above it. If a system does this while it runs, the services stay until the stage is over, as the system still has references to them. A service can't use the scene in its destructor.

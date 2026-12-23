@@ -125,7 +125,8 @@ namespace crimson
             }
         }
 
-        // Here and not when a scope goes, which is while the trackers are being told of it
+        // Here and not when a scope goes, as the next level often has the same systems on, and new trackers would go through the
+        // whole scene
         std::erase_if(m_trackers, [this](const auto& entry)
         {
             return std::ranges::none_of(m_scopes->InOrder(), [&](const Scope* scope) { return scope->FindRun(*entry.first); });

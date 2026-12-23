@@ -131,7 +131,7 @@ namespace crimson
         [[nodiscard]] auto View(entt::exclude_t<Ex...> = entt::exclude_t<Ex...>{})
         {
             UpdateDerived<Ts..., Ex...>();
-            return m_registry.template view<const Ts...>(entt::exclude<Ex...>);
+            return m_registry.template view<const Ts...>(entt::exclude<const Ex...>);
         }
 
         template <typename T>
