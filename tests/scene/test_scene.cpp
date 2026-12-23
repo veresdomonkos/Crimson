@@ -261,6 +261,21 @@ TEST_CASE("Destroying an entity also destroys its children", "[scene]")
     }
 }
 
+TEST_CASE("Destroying an entity with children leaves its siblings in their order", "[scene]")
+{
+    Scene scene;
+    const Entity parent = scene.CreateEntity("Parent");
+    const Entity first = scene.CreateEntity("First", parent);
+    const Entity gone = scene.CreateEntity("Gone", parent);
+    const Entity last = scene.CreateEntity("Last", parent);
+    const Entity under = scene.CreateEntity("Under", scene.CreateEntity("Child", gone));
+
+    scene.DestroyEntity(gone);
+
+    CHECK_FALSE(under);
+    CHECK(parent.Get<RelationshipComponent>().Children == std::vector{ first.GetRaw(), last.GetRaw() });
+}
+
 TEST_CASE("Destroying a child removes it from its parent", "[scene]")
 {
     Scene scene;
@@ -1097,4 +1112,48 @@ TEST_CASE("Reading a world transform doesn't announce a change of the transform"
 
     CHECK(WorldPosition(entity).x == 1.0f);
     CHECK(s_updates == 0);
+}
+
+namespace
+{
+    // Notes what it is told of the entities, and where each was at that moment
+    struct EntityNotes
+    {
+        const SceneEntities& Entities;
+        std::vector<std::pair<std::string, entt::entity>> Told = {};
+        std::vector<entt::entity> Parents = {};
+
+        void OnAdded(entt::entity entity) { Note("added", entity); }
+        void OnChanged(entt::entity entity) { Note("moved", entity); }
+        void OnRemoved(entt::entity entity) { Note("removed", entity); }
+
+        void Note(std::string what, entt::entity entity)
+        {
+            Told.emplace_back(std::move(what), entity);
+            Parents.push_back(Entities.Get<RelationshipComponent>(entity).Parent);
+        }
+    };
+}
+
+TEST_CASE("What follows the entities hears of each one made, moved and destroyed once, and where it is", "[scene]")
+{
+    Scene scene;
+    const entt::entity root = scene.GetRoot().GetRaw();
+    EntityNotes notes{ scene.Entities() };
+    scene.Entities().Follow<RelationshipComponent>(notes);
+
+    const Entity parent = scene.CreateEntity("Parent");
+    const Entity child = scene.CreateEntity("Child");
+    scene.SetParent(child, parent);
+    scene.DestroyEntity(parent);
+
+    using Note = std::pair<std::string, entt::entity>;
+    const entt::entity above = parent.GetRaw();
+    const entt::entity under = child.GetRaw();
+    CHECK(notes.Told == std::vector<Note>{ { "added", above }, { "added", under }, { "moved", under }, { "removed", under }, { "removed", above } });
+    CHECK(notes.Parents == std::vector{ root, root, above, above, root });
+
+    scene.Entities().Unfollow<RelationshipComponent>(notes);
+    scene.CreateEntity("Unheard");
+    CHECK(notes.Told.size() == 5);
 }

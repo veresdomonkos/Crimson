@@ -37,15 +37,16 @@ namespace crimson
             UpdateSubtree(registry, child);
     }
 
-    // m_changed has to be the registry's first pool. An entity that is destroyed leaves the pools from the last to the first,
-    // and losing its InactiveComponent notes it, which m_changed has to forget after that. Destroying a range of entities at
-    // once goes the other way.
+    // An entity that is destroyed leaves the registry's pools from the last to the first, so the first two are made here:
+    // - m_changed, as losing its InactiveComponent notes the entity, which m_changed has to forget after that
+    // - the RelationshipComponent's, for whoever follows the entities to know where one is until it has lost everything else
+    // Destroying a range of entities at once goes the other way.
     DerivedComponentUpdater::DerivedComponentUpdater(entt::registry& registry)
         : m_changed(&registry.storage<entt::reactive>())
     {
         // The order of children isn't announced, as no transform follows from it
-        m_changed->on_construct<TransformComponent>().on_update<TransformComponent>()
-            .on_update<RelationshipComponent>()
+        m_changed->on_update<RelationshipComponent>()
+            .on_construct<TransformComponent>().on_update<TransformComponent>()
             .on_construct<InactiveComponent>().on_destroy<InactiveComponent>();
     }
 

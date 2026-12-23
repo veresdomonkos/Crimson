@@ -23,6 +23,16 @@ namespace crimson
     class Entity;
     struct TransformComponent;
 
+    // What keeps something of its own in step with a component. It is told while the scene is being written, so it may not
+    // change the scene in there, or read a derived component.
+    template <typename F>
+    concept ComponentFollower = requires(F& follower, entt::entity entity)
+    {
+        follower.OnAdded(entity);   // right after it got the component
+        follower.OnChanged(entity); // right after it was written
+        follower.OnRemoved(entity); // right before it loses it, also when it is destroyed
+    };
+
     // The entities of a scene: their components and the hierarchy they are in. It is what a scene file's entities read into
     // and are written from, and has nothing else, so entities can be made and compared without a whole Scene. It can't be
     // copied, and an Entity points to it, so it has to stay where it is while there are any.
@@ -175,6 +185,25 @@ namespace crimson
 
         // Gives the target the source's component, or replaces its own. Nothing if the source has none.
         void CopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target);
+
+        // Tells the follower of every write to the component from now on, until Unfollow. An entity has its
+        // RelationshipComponent from its start to its end, before and after every other component, and it is written when the
+        // entity is moved to another parent.
+        template <typename T, ComponentFollower F>
+        void Follow(F& follower)
+        {
+            m_registry.on_construct<T>().template connect<[](F& told, const entt::registry&, entt::entity entity) { told.OnAdded(entity); }>(follower);
+            m_registry.on_update<T>().template connect<[](F& told, const entt::registry&, entt::entity entity) { told.OnChanged(entity); }>(follower);
+            m_registry.on_destroy<T>().template connect<[](F& told, const entt::registry&, entt::entity entity) { told.OnRemoved(entity); }>(follower);
+        }
+
+        template <typename T, ComponentFollower F>
+        void Unfollow(F& follower)
+        {
+            m_registry.on_construct<T>().disconnect(&follower);
+            m_registry.on_update<T>().disconnect(&follower);
+            m_registry.on_destroy<T>().disconnect(&follower);
+        }
     private:
         friend struct SceneInternal;
 
@@ -187,15 +216,16 @@ namespace crimson
                 m_derived.Update();
         }
 
-        // Makes an entity that isn't in the hierarchy yet
-        entt::entity Make(EntityID id);
+        // Makes an entity that is the parent's last child, or the root for null
+        entt::entity Make(EntityID id, entt::entity parent);
+
+        // The entity, which is out of its parent's list already, and what is under it
+        void DestroySubtree(entt::entity handle);
 
         [[nodiscard]] bool CanBeUnder(ConstEntity entity, ConstEntity parent) const;
 
         std::vector<entt::entity>& SiblingsOf(entt::entity handle);
         const std::vector<entt::entity>& SiblingsOf(entt::entity handle) const;
-        void Detach(entt::entity handle);
-        void Attach(entt::entity handle, entt::entity parent);
     private:
         entt::registry m_registry;
         DerivedComponentUpdater m_derived{ m_registry };
