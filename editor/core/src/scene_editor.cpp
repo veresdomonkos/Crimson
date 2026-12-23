@@ -472,7 +472,7 @@ namespace crimson::editor
         // What it shows is the scene's own entities, so it has to be imported to copy them
         m_assets.Load(source);
 
-        const Entity created = CreateSceneInstance(source, m_scene, under, m_assets, m_document);
+        const Entity created = CreateSceneInstance(source, under, m_assets, m_document);
         if (!created)
             return {};
 

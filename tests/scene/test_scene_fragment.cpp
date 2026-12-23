@@ -222,7 +222,7 @@ namespace
             Assets.Refresh();
 
             CrateScene = Assets.Load<SceneAsset>("crate.scene");
-            Crate = CreateSceneInstance(CrateScene, Level, Level.GetRoot(), Assets, {});
+            Crate = CreateSceneInstance(CrateScene, Level.GetRoot(), Assets, {});
             REQUIRE(Crate);
         }
 
@@ -264,7 +264,7 @@ TEST_CASE_METHOD(InstanceReferences, "A copy of a door and the instance it opens
     SECTION("Under an entity that is copied")
     {
         const Entity room = Level.CreateEntity("Room");
-        const Entity crate = CreateSceneInstance(CrateScene, Level, room, Assets, {});
+        const Entity crate = CreateSceneInstance(CrateScene, room, Assets, {});
         Door(Knob(Level, crate), room);
 
         const std::vector<ConstEntity> all{ room };
@@ -459,7 +459,7 @@ TEST_CASE_METHOD(Fixture, "A fragment with an instance of the scene it is pasted
     REQUIRE(host);
     REQUIRE(usesHost);
 
-    const Entity instance = CreateSceneInstance(usesHost, Other, Other.GetRoot(), Assets, SceneID{});
+    const Entity instance = CreateSceneInstance(usesHost, Other.GetRoot(), Assets, SceneID{});
     REQUIRE(instance);
 
     const std::vector<ConstEntity> selected{ instance };
@@ -656,7 +656,7 @@ TEST_CASE_METHOD(InstanceReferences, "A copied instance keeps what its scene say
     Assets.Refresh();
 
     const SceneID lost = Assets.Load<SceneAsset>("lost.scene");
-    const Entity instance = CreateSceneInstance(lost, Level, Level.GetRoot(), Assets, {});
+    const Entity instance = CreateSceneInstance(lost, Level.GetRoot(), Assets, {});
     REQUIRE(Target(instance) == InstancedEntityId(IdOf(instance), EntityID::FromString(root), EntityID::FromString(nothing)));
 
     const std::vector<ConstEntity> selected{ instance };
