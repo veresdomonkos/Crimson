@@ -59,6 +59,7 @@ add_executable(crimson_tests
     editor_ui/test_imgui_platform.cpp
     editor_ui/test_linear_color.cpp
     editor_ui/test_property_fields.cpp
+    editor_ui/test_tree_row.cpp
     editor_ui/test_workspace.cpp
 
     editor/test_asset_browser.cpp
