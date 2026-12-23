@@ -161,6 +161,7 @@ TEST_CASE("Any rotation is shown as its own angles, and never with a minus on a 
 TEST_CASE("Clean angles stay clean through many matrices", "[rotation angles]")
 {
     int notClean = 0;
+    int wrong = 0;
     std::string first;
 
     for (const float y : { 0.0f, 15.0f, 30.0f, 45.0f, 60.0f, 89.0f, 89.5f, 90.0f, 90.5f, 120.0f, 180.0f, -45.0f, -89.5f, -90.0f, -91.0f, -135.0f })
@@ -175,6 +176,7 @@ TEST_CASE("Clean angles stay clean through many matrices", "[rotation angles]")
                 for (int trip = 1; trip <= 10; ++trip)
                 {
                     rotation = ThroughMatrix(rotation);
+                    wrong += !rotation_angles::Same(rotation_angles::FromDegrees(rotation_angles::ToDegrees(rotation)), rotation);
 
                     const std::string shown = Shown(rotation);
                     float degrees[3] = {};
@@ -193,6 +195,7 @@ TEST_CASE("Clean angles stay clean through many matrices", "[rotation angles]")
 
     INFO(first);
     CHECK(notClean == 0);
+    CHECK(wrong == 0);
 }
 
 TEST_CASE("Turning in steps stays on them", "[rotation angles]")
