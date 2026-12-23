@@ -73,14 +73,14 @@ namespace crimson::editor::entity_commands
     {
         const std::string name = EntityName(session, entity);
 
+        if (entity == session.GetScene().GetRoot())
+            return "The root of the open scene can't be made into a scene";
+
         if (entity.Has<InstancedComponent>())
             return name + " is part of " + SceneNameOf(session, entity) + ", so it can't be made into a scene here";
 
         if (entity.Has<SceneInstanceComponent>())
             return name + " is a placed scene already. Unpack it first to make a scene from it";
-
-        if (entity == session.GetScene().GetRoot())
-            return "The root of the open scene can't be made into a scene";
 
         if (const std::string problem = Project::ValidateName(name); !problem.empty())
             return name + " can't be a file's name: " + problem;
@@ -131,12 +131,8 @@ namespace crimson::editor::entity_commands
             return false;
 
         const SceneID source = entity.Get<SceneInstanceComponent>().Scene;
-        return session.GetAssets().Find(source) && !SceneUses(source, session.GetSceneAsset(), session.GetAssets());
-    }
-
-    void Unpack(ProjectSession& session, ConstEntity entity)
-    {
-        session.GetSceneEditor().Unpack(entity);
+        const SceneID open = session.GetSceneAsset();
+        return session.GetAssets().Find(source) && !(open && SceneUses(source, open, session.GetAssets()));
     }
 
     void Duplicate(ProjectSession& session, ConstEntity entity)

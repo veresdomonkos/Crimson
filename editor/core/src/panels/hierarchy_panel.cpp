@@ -312,7 +312,7 @@ namespace crimson::editor
                     const bool canUnpack = entity_commands::CanUnpack(m_context.Session, entity);
 
                     if (ui::MenuItem("Unpack", {}, canUnpack))
-                        m_context.Deferred.emplace_back([this, entity] { entity_commands::Unpack(m_context.Session, entity); });
+                        m_context.Deferred.emplace_back([this, entity] { m_context.Session.GetSceneEditor().Unpack(entity); });
 
                     if (!canUnpack)
                         ui::Tooltip("Its scene is missing, can't be read or contains this one, so there is nothing to unpack");

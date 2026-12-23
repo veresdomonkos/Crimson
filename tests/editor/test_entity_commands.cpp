@@ -9,7 +9,6 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/scene_asset.hpp>
-#include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/entity_commands.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
@@ -34,7 +33,6 @@ using crimson::tests::RegisterScriptComponent;
 using crimson::tests::SceneOf;
 using crimson::tests::SceneWith;
 using crimson::tests::ScriptValue;
-using crimson::tests::SetScriptValue;
 using crimson::tests::WrittenScene;
 using crimson::tests::TempFolder;
 using crimson::tests::UnderRoot;
@@ -610,7 +608,7 @@ namespace
 
         void Unpack(ConstEntity entity)
         {
-            entity_commands::Unpack(Session, entity);
+            Editor().Unpack(entity);
             Settle();
         }
 
@@ -660,6 +658,7 @@ TEST_CASE_METHOD(DoorFixture, "An entity made into a scene is an instance in the
     CHECK(file.at("children").at(0).at("follower").at("target") == bulb.ToString());
     CHECK(file.at("follower").at("target") == Nothing.ToString());
 
+    CHECK(entity_commands::CanUnpack(Session, Door));
     Unpack(Door);
     CHECK_FALSE(Door.Has<SceneInstanceComponent>());
     CHECK(Written() == before);
@@ -745,6 +744,7 @@ TEST_CASE_METHOD(DoorFixture, "Undo and redo of making a scene and unpacking put
         Session.Undo();
         REQUIRE(Session.GetAssetEditor().Delete(made));
         CHECK_FALSE(World().FindEntity(knob));
+        CHECK_FALSE(entity_commands::CanUnpack(Session, Door));
 
         Session.Undo();
         CHECK(Written() == before);
@@ -885,6 +885,19 @@ TEST_CASE_METHOD(DoorFixture, "An instance, what is in one, the root and a name 
     CHECK(Session.GetAssets().Database().List(TypeOf<SceneAsset>()).size() == scenes);
     CHECK(Written() == before);
     CHECK(Session.GetHistory().Position() == position);
+}
+
+TEST_CASE_METHOD(Fixture, "The root of a scene whose root is an instance is refused as the root", "[entity commands]")
+{
+    Temp.Write("Game/assets/scenes/boss.scene", SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000e1", "instance": "scenes/crate.scene" })"));
+    Session.GetAssetEditor().Refresh();
+    Session.OpenScene(Session.GetAssets().Database().Find<SceneAsset>("scenes/boss.scene"));
+    Settle();
+    REQUIRE(World().GetRoot().Has<SceneInstanceComponent>());
+
+    const LogCounter errors(LogLevel::Error, "The root of the open scene");
+    CHECK_FALSE(entity_commands::MakeScene(Session, World().GetRoot(), "scenes"));
+    CHECK(errors.Count() == 1);
 }
 
 TEST_CASE_METHOD(DoorFixture, "A scene whose file can't be written leaves the open scene as it was", "[entity commands]")

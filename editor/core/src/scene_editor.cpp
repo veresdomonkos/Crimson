@@ -434,7 +434,7 @@ namespace crimson::editor
 
         ChangeContent(own, [&]
         {
-            // One whose file went and came back is still empty
+            // What is shown can be of the file as it was, or empty if the file went and came back, and it is unpacked as it is now
             ExpandSceneInstances(own, m_assets, m_document);
             UnpackSceneInstance(own, m_assets);
         }, "Unpack");

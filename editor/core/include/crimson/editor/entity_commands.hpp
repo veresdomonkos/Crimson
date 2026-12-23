@@ -10,8 +10,8 @@
 
 namespace crimson::editor
 {
-    // What the Hierarchy and the Scene view do with entities: duplicate, copy, paste and reorder. What comes from an
-    // instance's scene can only be looked at, so none of them touches it.
+    // What the panels do with entities: duplicate, copy, paste, reorder, and make a scene of one or unpack it. What comes from
+    // an instance's scene can only be looked at, so none of them touches it but unpacking, which makes it the open scene's own.
     namespace entity_commands
     {
         // Whether the commands can run for an entity, which an invalid one never can. They never look at the clipboard, as
@@ -52,9 +52,6 @@ namespace crimson::editor
 
         // An instance whose scene can be used. It loads nothing, as menus ask every frame.
         [[nodiscard]] bool CanUnpack(const ProjectSession& session, ConstEntity entity);
-
-        // Makes what the instance's scene has the open scene's own
-        void Unpack(ProjectSession& session, ConstEntity entity);
 
         // Puts an entity that was just made at a position in the world. It keeps its rotation and scale, under its parent's.
         void PutAt(ProjectSession& session, ConstEntity entity, const glm::vec3& position);

@@ -26,8 +26,8 @@ namespace crimson::editor
     // makes the change and records how to undo it. What the change refers to is loaded, to be there when it is drawn.
     //
     // An entity that is given only says which one is meant. One that is gone makes the call do nothing. What is inside an
-    // instance is its scene's, and so is what an instance has besides its own values (IsOwn), so nothing here changes it, and
-    // nothing can be made there or put there. A step is called what the call says, or by what it does.
+    // instance is its scene's, and so is what an instance has besides its own values (IsOwn), so nothing here but Unpack changes
+    // it, and nothing can be made there or put there. A step is called what the call says, or by what it does.
     class SceneEditor
     {
     public:
