@@ -4,7 +4,7 @@
 
 #include <glm/glm.hpp>
 
-#include <crimson/runtime/changes.hpp>
+#include <crimson/runtime/game.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/entity.hpp>
@@ -26,28 +26,31 @@ namespace
 
     using Handles = std::vector<entt::entity>;
 
-    // Who asks for the changes of a component in a whole scene
+    // Reads the changes of a component in a whole scene, with a game of its own
     template <typename T>
     class Reader
     {
     public:
-        explicit Reader(Scene& scene)
-            : m_changes(scene.Entities()), m_tracker(scene.Entities(), kTrackedType<T>, [this](entt::entity) { return &m_changes; }) {}
+        explicit Reader(Scene& scene) : m_game(scene)
+        {
+            m_game.Engine().LendService(*this);
+            m_game.Engine().AddSystem(kHear);
+        }
 
         // What is new since the last call
-        void Read()
-        {
-            m_tracker.Take(m_changes);
-
-            Added = HandlesOf(m_changes.Added());
-            Changed = HandlesOf(m_changes.Changed());
-            Removed.assign(m_changes.Removed().begin(), m_changes.Removed().end());
-        }
+        void Read() { m_game.RunFrame(0.0); }
 
         Handles Added;
         Handles Changed;
         Handles Removed;
     private:
+        static void Hear(const Changes<T>& changes, Reader& reader)
+        {
+            reader.Added = HandlesOf(changes.Added());
+            reader.Changed = HandlesOf(changes.Changed());
+            reader.Removed.assign(changes.Removed().begin(), changes.Removed().end());
+        }
+
         static Handles HandlesOf(auto entities)
         {
             Handles handles;
@@ -56,9 +59,13 @@ namespace
             return handles;
         }
 
-        Changes<T> m_changes;
-        ChangeTracker m_tracker;
+        static inline const System kHear{ "Hear", Stage::Update, Hear };
+
+        Game m_game;
     };
+
+    template <typename T>
+    void Describe(TypeBuilder<Reader<T>>& reader) { reader.Named("Reader"); }
 }
 
 static void Fall(Entity body)
