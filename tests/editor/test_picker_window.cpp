@@ -1,22 +1,32 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <string>
 #include <vector>
+
+#include <imgui.h>
+#include <imgui_internal.h>
 
 #include <crimson/assets/material.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/editor/panels/asset_field.hpp>
 #include <crimson/editor/panels/asset_picker.hpp>
+#include <crimson/editor/panels/picker_window.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
+#include "theme_style.hpp"
+
+#include "support/imgui_context.hpp"
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
 using crimson::editor::AssetFieldText;
-using crimson::editor::AssetPicker;
 using crimson::editor::PickerEntry;
+using crimson::editor::PickerKey;
+using crimson::editor::PickerWindow;
 using crimson::tests::TempFolder;
 
 namespace asset_picker = crimson::editor::asset_picker;
+namespace picker_entries = crimson::editor::picker_entries;
 
 static std::vector<const AssetInfo*> Pointers(const std::vector<AssetInfo>& assets)
 {
@@ -41,7 +51,7 @@ static AssetInfo MaterialInfo(const char* path, bool engine = false)
     return AssetInfo{ .Id = AssetID::Generate(), .Type = &TypeOf<Material>(), .Path = path, .ReadOnly = engine };
 }
 
-TEST_CASE("The picker lists None first, then the project's assets, then the engine's", "[asset picker]")
+TEST_CASE("The picker lists None first, then the project's assets, then the engine's", "[picker window]")
 {
     const std::vector<AssetInfo> assets = {
         MaterialInfo("materials/wood.mat"),
@@ -51,18 +61,18 @@ TEST_CASE("The picker lists None first, then the project's assets, then the engi
         MaterialInfo("materials/alpha.mat"),
     };
 
+    const TypeRegistry types;
     const std::vector<const AssetInfo*> pointers = Pointers(assets);
-    const std::vector<PickerEntry> entries = asset_picker::Entries(pointers, "");
+    const std::vector<PickerEntry> entries = asset_picker::Entries(types, pointers);
 
     REQUIRE(entries.size() == 5);
-    CHECK_FALSE(entries[0].Id);
+    CHECK(entries[0].Key == PickerKey(AssetID{}));
     CHECK(entries[0].Name == "None");
 
     CHECK(NamesOf(entries) == std::vector<std::string>{ "None", "alpha.mat", "Brick.mat", "wood.mat", "M_Default.mat" });
 
-    CHECK_FALSE(entries[1].Engine);
-    CHECK_FALSE(entries[3].Engine);
-    CHECK(entries[4].Engine);
+    CHECK(entries[3].Context.empty());
+    CHECK(entries[4].Context == "Engine");
     CHECK(entries[4].Tooltip == "engine/materials/M_Default.mat");
 }
 
@@ -71,7 +81,7 @@ static AssetInfo SubMaterialInfo(AssetID source, const char* sourcePath, const c
     return AssetInfo{ .Id = AssetID::FromName(source, name), .Type = &TypeOf<Material>(), .Path = std::string(sourcePath) + "#" + name, .Source = source, .SubName = name };
 }
 
-TEST_CASE("A sub-asset is listed by its own name, with its model's file name beside it", "[asset picker]")
+TEST_CASE("A sub-asset is listed by its own name, with its model's file name beside it", "[picker window]")
 {
     const AssetID car = AssetID::Generate();
     const AssetID boat = AssetID::Generate();
@@ -82,13 +92,14 @@ TEST_CASE("A sub-asset is listed by its own name, with its model's file name bes
         MaterialInfo("materials/wood.mat"),
     };
 
-    const std::vector<PickerEntry> entries = asset_picker::Entries(Pointers(assets), "");
+    const TypeRegistry types;
+    const std::vector<PickerEntry> entries = asset_picker::Entries(types, Pointers(assets));
 
     // Same names keep to the order of their sources
     CHECK(NamesOf(entries) == std::vector<std::string>{ "None", "Paint", "Paint", "wood.mat" });
-    CHECK(entries[1].Source == "boat.glb");
-    CHECK(entries[2].Source == "car.glb");
-    CHECK(entries[3].Source.empty());
+    CHECK(entries[1].Context == "boat.glb");
+    CHECK(entries[2].Context == "car.glb");
+    CHECK(entries[3].Context.empty());
 
     // Hovering names the sub-asset, with the model's file after it
     CHECK(entries[2].Tooltip == "Paint (models/car.glb)");
@@ -96,136 +107,137 @@ TEST_CASE("A sub-asset is listed by its own name, with its model's file name bes
 
     SECTION("Searching for the model finds what it made")
     {
-        const std::vector<PickerEntry> found = asset_picker::Entries(Pointers(assets), "CAR");
+        const std::vector<PickerEntry> found = picker_entries::Matching(asset_picker::Entries(types, Pointers(assets)), "CAR");
         CHECK(NamesOf(found) == std::vector<std::string>{ "None", "Paint" });
-        CHECK(found[1].Source == "car.glb");
+        CHECK(found[1].Context == "car.glb");
     }
 }
 
-TEST_CASE("The picker's search matches names, ignoring case", "[asset picker]")
+TEST_CASE("The picker's search matches names, ignoring case", "[picker window]")
 {
     const std::vector<AssetInfo> assets = { MaterialInfo("materials/wood.mat"), MaterialInfo("materials/stone.mat") };
+    const TypeRegistry types;
     const std::vector<const AssetInfo*> pointers = Pointers(assets);
 
-    CHECK(NamesOf(asset_picker::Entries(pointers, "WOOD")) == std::vector<std::string>{ "None", "wood.mat" });
+    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "WOOD")) == std::vector<std::string>{ "None", "wood.mat" });
 
     // The folder isn't part of the name
-    CHECK(NamesOf(asset_picker::Entries(pointers, "materials")) == std::vector<std::string>{ "None" });
+    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "materials")) == std::vector<std::string>{ "None" });
 
-    CHECK(NamesOf(asset_picker::Entries(pointers, "nothing like it")) == std::vector<std::string>{ "None" });
-    CHECK(asset_picker::Entries(pointers, "").size() == 3);
+    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "nothing like it")) == std::vector<std::string>{ "None" });
+    CHECK(asset_picker::Entries(types, pointers).size() == 3);
 }
 
-TEST_CASE("Arrow keys move the selection within the entries", "[asset picker]")
+TEST_CASE("Arrow keys move the selection within the entries", "[picker window]")
 {
     SECTION("A list")
     {
-        CHECK(asset_picker::MoveSelection(1, 4, 0, 1, 1) == 2);
-        CHECK(asset_picker::MoveSelection(1, 4, 0, -1, 1) == 0);
-        CHECK(asset_picker::MoveSelection(0, 4, 0, -1, 1) == 0);
-        CHECK(asset_picker::MoveSelection(3, 4, 0, 1, 1) == 3);
+        CHECK(picker_entries::MoveSelection(1, 4, 0, 1, 1) == 2);
+        CHECK(picker_entries::MoveSelection(1, 4, 0, -1, 1) == 0);
+        CHECK(picker_entries::MoveSelection(0, 4, 0, -1, 1) == 0);
+        CHECK(picker_entries::MoveSelection(3, 4, 0, 1, 1) == 3);
     }
 
     SECTION("A grid")
     {
-        CHECK(asset_picker::MoveSelection(1, 10, 1, 0, 4) == 2);
-        CHECK(asset_picker::MoveSelection(1, 10, -1, 0, 4) == 0);
-        CHECK(asset_picker::MoveSelection(1, 10, 0, 1, 4) == 5);
-        CHECK(asset_picker::MoveSelection(5, 10, 0, -1, 4) == 1);
+        CHECK(picker_entries::MoveSelection(1, 10, 1, 0, 4) == 2);
+        CHECK(picker_entries::MoveSelection(1, 10, -1, 0, 4) == 0);
+        CHECK(picker_entries::MoveSelection(1, 10, 0, 1, 4) == 5);
+        CHECK(picker_entries::MoveSelection(5, 10, 0, -1, 4) == 1);
 
         // Down from the second row goes to the last entry, which is short of the third row's column
-        CHECK(asset_picker::MoveSelection(7, 10, 0, 1, 4) == 9);
-        CHECK(asset_picker::MoveSelection(9, 10, 1, 0, 4) == 9);
+        CHECK(picker_entries::MoveSelection(7, 10, 0, 1, 4) == 9);
+        CHECK(picker_entries::MoveSelection(9, 10, 1, 0, 4) == 9);
     }
 
     SECTION("Nothing selected goes to the first, and nothing to select stays that way")
     {
-        CHECK(asset_picker::MoveSelection(-1, 5, 0, 1, 1) == 0);
-        CHECK(asset_picker::MoveSelection(-1, 5, 1, 0, 4) == 0);
-        CHECK(asset_picker::MoveSelection(0, 0, 0, 1, 1) == -1);
-        CHECK(asset_picker::MoveSelection(-1, 0, 0, 1, 1) == -1);
+        CHECK(picker_entries::MoveSelection(-1, 5, 0, 1, 1) == 0);
+        CHECK(picker_entries::MoveSelection(-1, 5, 1, 0, 4) == 0);
+        CHECK(picker_entries::MoveSelection(0, 0, 0, 1, 1) == -1);
+        CHECK(picker_entries::MoveSelection(-1, 0, 0, 1, 1) == -1);
     }
 }
 
-TEST_CASE("A choice reaches only the field that opened the picker, once", "[asset picker]")
+TEST_CASE("A choice reaches only the field that opened the picker, once", "[picker window]")
 {
     const AssetID chosen = AssetID::Generate();
 
-    AssetPicker picker;
-    picker.Open(1, TypeOf<Texture>(), {}, {});
+    PickerWindow picker;
+    picker.Open(1, {}, AssetID{}, {});
     picker.Choose(chosen);
 
     CHECK_FALSE(picker.TakeChoice(2));
 
-    const std::optional<AssetID> taken = picker.TakeChoice(1);
+    const std::optional<PickerKey> taken = picker.TakeChoice(1);
     REQUIRE(taken);
-    CHECK(*taken == chosen);
+    CHECK(*taken == PickerKey(chosen));
 
     CHECK_FALSE(picker.TakeChoice(1));
 }
 
-TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset picker]")
+TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[picker window]")
 {
     const AssetID current = AssetID::Generate();
     const AssetID chosen = AssetID::Generate();
 
-    AssetPicker picker;
+    PickerWindow picker;
 
     SECTION("Opening highlights the current asset and has nothing to apply")
     {
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
 
         CHECK(picker.IsOpen());
         CHECK(picker.IsOpenFor(1));
         CHECK_FALSE(picker.IsOpenFor(2));
-        CHECK(picker.Selected() == current);
+        CHECK(picker.Selected() == PickerKey(current));
         CHECK_FALSE(picker.TakeChoice(1));
     }
 
     SECTION("Opening forgets a choice nobody took")
     {
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
         picker.Choose(chosen);
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
 
         CHECK_FALSE(picker.TakeChoice(1));
     }
 
     SECTION("Confirm applies the selection and closes")
     {
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
         picker.Choose(chosen);
         picker.Confirm();
 
         CHECK_FALSE(picker.IsOpen());
-        CHECK(picker.TakeChoice(1) == chosen);
+        CHECK(picker.TakeChoice(1) == PickerKey(chosen));
     }
 
     SECTION("Close keeps the choice")
     {
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
         picker.Choose(chosen);
         picker.Close();
 
         CHECK_FALSE(picker.IsOpen());
-        CHECK(picker.TakeChoice(1) == chosen);
+        CHECK(picker.TakeChoice(1) == PickerKey(chosen));
     }
 
     SECTION("Cancel goes back to what the field had before the picker opened")
     {
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
         picker.Choose(chosen);
         picker.Choose(AssetID::Generate());
         picker.Cancel();
 
         CHECK_FALSE(picker.IsOpen());
-        CHECK(picker.Selected() == current);
-        CHECK(picker.TakeChoice(1) == current);
+        CHECK(picker.Selected() == PickerKey(current));
+        CHECK(picker.TakeChoice(1) == PickerKey(current));
     }
 
     SECTION("Cancel without a choice leaves the field alone")
     {
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
         picker.Cancel();
 
         CHECK_FALSE(picker.IsOpen());
@@ -234,24 +246,24 @@ TEST_CASE("Confirming applies and closes, and closing keeps the choice", "[asset
 
     SECTION("Cancel after the choice was taken still goes back")
     {
-        picker.Open(1, TypeOf<Material>(), current, {});
+        picker.Open(1, {}, current, {});
         picker.Choose(chosen);
         REQUIRE(picker.TakeChoice(1));
 
         picker.Cancel();
-        CHECK(picker.TakeChoice(1) == current);
+        CHECK(picker.TakeChoice(1) == PickerKey(current));
     }
 }
 
-TEST_CASE("The picker closes once the field that opened it isn't drawn, and drops what it chose", "[asset picker]")
+TEST_CASE("The picker closes once the field that opened it isn't drawn, and drops what it chose", "[picker window]")
 {
     const AssetID chosen = AssetID::Generate();
 
-    AssetPicker picker;
+    PickerWindow picker;
 
     SECTION("It stays open while its field asks for a choice every frame")
     {
-        picker.Open(1, TypeOf<Material>(), {}, {});
+        picker.Open(1, {}, AssetID{}, {});
 
         for (int frame = 0; frame < 3; ++frame)
         {
@@ -263,7 +275,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("It closes once its field is not drawn for a frame")
     {
-        picker.Open(1, TypeOf<Material>(), {}, {});
+        picker.Open(1, {}, AssetID{}, {});
         picker.EndFrame();
         CHECK(picker.IsOpen());
 
@@ -276,7 +288,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("Another field asking doesn't keep it open")
     {
-        picker.Open(1, TypeOf<Material>(), {}, {});
+        picker.Open(1, {}, AssetID{}, {});
         picker.EndFrame();
 
         CHECK_FALSE(picker.TakeChoice(2));
@@ -287,7 +299,7 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("A choice made as it closed is dropped if its field is gone the next frame")
     {
-        picker.Open(1, TypeOf<Material>(), {}, {});
+        picker.Open(1, {}, AssetID{}, {});
         picker.EndFrame();
 
         picker.Choose(chosen);
@@ -299,22 +311,22 @@ TEST_CASE("The picker closes once the field that opened it isn't drawn, and drop
 
     SECTION("A choice made as it closed reaches its field when that is drawn the next frame")
     {
-        picker.Open(1, TypeOf<Material>(), {}, {});
+        picker.Open(1, {}, AssetID{}, {});
         picker.EndFrame();
 
         picker.Choose(chosen);
         picker.Confirm();
 
-        CHECK(picker.TakeChoice(1) == chosen);
+        CHECK(picker.TakeChoice(1) == PickerKey(chosen));
     }
 }
 
-TEST_CASE("The picker is in use until the panels have drawn once after it closed", "[asset picker]")
+TEST_CASE("The picker is in use until the panels have drawn once after it closed", "[picker window]")
 {
-    AssetPicker picker;
+    PickerWindow picker;
     CHECK_FALSE(picker.IsInUse());
 
-    picker.Open(1, TypeOf<Shader>(), {}, {});
+    picker.Open(1, {}, AssetID{}, {});
     CHECK(picker.IsInUse());
 
     // Drawing the picker comes after the panels, and is what closes it
@@ -333,7 +345,7 @@ TEST_CASE("The picker is in use until the panels have drawn once after it closed
     CHECK_FALSE(picker.IsInUse());
 }
 
-TEST_CASE("A field names its asset, None by type, or what is missing", "[asset picker]")
+TEST_CASE("A field names its asset, None by type, or what is missing", "[picker window]")
 {
     const TempFolder temp;
     temp.Write("floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
@@ -361,7 +373,7 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[asset p
     CHECK(AssetFieldText(assets.Database(), goneHashed, TypeOf<Material>()) == "Missing: Paint#2 (models/car.glb)");
 }
 
-TEST_CASE("A field names a sub-asset by its own name, and marks the imported one among its source's fields", "[asset picker]")
+TEST_CASE("A field names a sub-asset by its own name, and marks the imported one among its source's fields", "[picker window]")
 {
     const TempFolder temp;
     temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
@@ -376,4 +388,51 @@ TEST_CASE("A field names a sub-asset by its own name, and marks the imported one
 
     CHECK(AssetFieldText(database, stone, TypeOf<Material>()) == "stone");
     CHECK(AssetFieldText(database, stone, TypeOf<Material>(), mesh) == "stone (imported)");
+}
+
+TEST_CASE("Content without pictures is a list, and the view chosen for the rest is kept", "[picker window]")
+{
+    crimson::tests::ImGuiContextGuard imgui;
+    crimson::editor::ui::theme::Apply();
+    ImGui::GetIO().DisplaySize = ImVec2(800.0f, 600.0f);
+    ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+
+    PickerWindow picker;
+    picker.SetView(PickerWindow::View::Grid);
+
+    const auto entries = [] { return std::vector<PickerEntry>{ { .Key = EntityID{}, .Name = "None" }, { .Key = EntityID::Generate(), .Name = "Rock", .Icon = "R" } }; };
+    int pictures = 0;
+    bool askedForNone = false;
+
+    const auto draw = [&]
+    {
+        std::string text;
+        for (int frame = 0; frame < 3; ++frame)
+        {
+            (void)picker.TakeChoice(1); // the field is still there
+            ImGui::NewFrame();
+            ImGui::LogToBuffer();
+            picker.Draw();
+            text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::EndFrame();
+        }
+        return text;
+    };
+
+    picker.Open(1, { .Title = "Select Entity", .Entries = entries }, EntityID{}, {});
+    CHECK_FALSE(draw().contains("Grid"));
+
+    picker.Open(1, { .Title = "Select Mesh", .Entries = entries, .Picture = [&](const PickerEntry& entry)
+    {
+        ++pictures;
+        askedForNone |= entry.Name == "None";
+        return TextureHandle{};
+    } }, EntityID{}, {});
+    CHECK(draw().contains("Grid"));
+    CHECK(picker.GetView() == PickerWindow::View::Grid);
+
+    // Not asked for None, which has none
+    CHECK(pictures > 0);
+    CHECK_FALSE(askedForNone);
 }

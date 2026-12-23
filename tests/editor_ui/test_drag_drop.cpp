@@ -30,6 +30,7 @@ namespace
         T Value;
         std::function<bool(const T&)> Accepts = [](const T&) { return true; };
         std::vector<std::optional<T>> Drops;
+        bool Disabled = false; // the target
 
         // The target is a row that takes a drop by where in it it is, which RowDrops has, instead
         bool Rows = false;
@@ -54,6 +55,7 @@ namespace
             ImGui::Button("Source", ImVec2(100.0f, 30.0f));
             drag_drop::Source("TEST", Value, "label");
 
+            ImGui::BeginDisabled(Disabled);
             ImGui::SetCursorPos(ImVec2(10.0f, 60.0f));
             ImGui::Button("Target", ImVec2(100.0f, 30.0f));
 
@@ -62,6 +64,7 @@ namespace
             else
                 Drops.push_back(drag_drop::Accept<T>("TEST", [this](const T& value) { return Accepts(value); }));
 
+            ImGui::EndDisabled();
             ImGui::End();
             ImGui::EndFrame();
         }
@@ -171,6 +174,21 @@ TEST_CASE("A drop the predicate refuses gives nothing", "[editor][drag drop]")
     REQUIRE_FALSE(seen.empty());
     for (const entt::entity value : seen)
         CHECK(value == entity);
+}
+
+TEST_CASE("Nothing can be dropped on what is disabled", "[editor][drag drop]")
+{
+    DragRig<entt::entity> rig(entt::entity{ 5 });
+    rig.Disabled = true;
+
+    SECTION("An item") {}
+    SECTION("A row") { rig.Rows = true; }
+
+    rig.DragOverTarget();
+    rig.Drop();
+
+    CHECK(rig.Delivered().empty());
+    CHECK(rig.Zones().empty());
 }
 
 TEST_CASE("Nothing is dropped before the mouse is released", "[editor][drag drop]")

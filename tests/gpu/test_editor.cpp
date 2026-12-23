@@ -32,6 +32,8 @@
 #include <crimson/editor/project_manager_mode.hpp>
 #include <crimson/editor/project_session_mode.hpp>
 #include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/panels/asset_picker.hpp>
+#include <crimson/editor/panels/entity_field.hpp>
 #include <crimson/editor/ui/window.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -364,9 +366,9 @@ namespace
 TEST_CASE_METHOD(AssetFixture, "The asset picker opens from a field and draws both views", "[editor]")
 {
     using crimson::editor::AssetField;
-    using crimson::editor::AssetPicker;
+    using crimson::editor::PickerWindow;
 
-    AssetPicker& picker = Context().Picker;
+    PickerWindow& picker = Context().Picker;
     AssetID texture;
     crimson::editor::ui::WidgetId owner = 0;
 
@@ -380,12 +382,17 @@ TEST_CASE_METHOD(AssetFixture, "The asset picker opens from a field and draws bo
     RunFrames(App, 1);
     REQUIRE(owner);
 
-    picker.Open(owner, TypeOf<Texture>(), texture, {});
+    picker.Open(owner, crimson::editor::asset_picker::Content(Context(), TypeOf<Texture>()), texture, {});
     RunFrames(App);
     CHECK(picker.IsOpenFor(owner));
 
     // The grid loads the texture's thumbnail on the frame it is first drawn
-    picker.SetView(AssetPicker::View::Grid);
+    picker.SetView(PickerWindow::View::Grid);
+    RunFrames(App);
+    CHECK(picker.IsOpenFor(owner));
+
+    // Entities are drawn in the same window
+    picker.Open(owner, crimson::editor::entity_picker::Content(Context(), nullptr, "None"), EntityID{}, {});
     RunFrames(App);
     CHECK(picker.IsOpenFor(owner));
 }
@@ -422,6 +429,23 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
 
     // The settings are shared by the tests that come after
     settings.SetShowEngineContent(false);
+}
+
+TEST_CASE_METHOD(AssetFixture, "A shown entity opens the Hierarchy and isn't selected", "[editor]")
+{
+    const ConstEntity shown = Context().Session.GetSceneEditor().Create("Shown", {});
+    const ConstEntity selected = Context().Session.GetSceneEditor().Create("Selected", {});
+    Context().Session.SelectEntity(selected);
+
+    const auto hierarchy = std::ranges::find_if(Session().GetWorkspace().Panels(), [](const auto& panel) { return panel->Info().Title == "Hierarchy"; });
+    REQUIRE(hierarchy != Session().GetWorkspace().Panels().end());
+    (*hierarchy)->Close();
+
+    Context().ShowEntity(shown);
+    RunFrames(App);
+
+    CHECK((*hierarchy)->IsOpen());
+    CHECK(Context().Session.GetSelected() == selected);
 }
 
 // The Inspector draws components from their registered fields, so a field it can't draw would assert here

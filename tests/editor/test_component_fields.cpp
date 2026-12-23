@@ -285,7 +285,7 @@ namespace
 
             Click(ImVec2(ValueRight - height * 0.5f, Table.Max.y - padding * 3.0f - height * 0.5f), draw);
             REQUIRE(Context->Picker.IsOpen());
-            Context->Picker.Choose(asset);
+            Context->Picker.Choose(AssetID(asset));
 
             draw();
             return std::ranges::contains(Changed, true);
@@ -314,7 +314,7 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
     // In the order they are declared in, each label with what its widget shows
     size_t at = 0;
     for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Turn", "0.000", "Title", "hello", "Tint",
-                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner", "None",
+                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner",
                                          "Textures", "ColorMap", "Values", "Edge", "7", "Glow" })
     {
         INFO(part << " in:\n" << text);

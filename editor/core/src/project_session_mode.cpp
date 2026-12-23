@@ -63,7 +63,8 @@ namespace crimson::editor
           m_plugins(MakeTypePlugins()),
           m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails, .Plugins = m_plugins,
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
-                     .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); } },
+                     .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); },
+                     .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); } },
           m_notifications([this] { m_console->Show(); })
     {
         LOG_INFO("[Editor] Opening project '{}' at {}", m_session.GetProject().Name(), m_session.GetProject().Root().string());
@@ -127,7 +128,7 @@ namespace crimson::editor
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
         m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
         m_console = &m_workspace.AddPanel<ConsolePanel>();
-        m_workspace.AddPanel<HierarchyPanel>(m_context);
+        m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
         m_workspace.AddPanel<InspectorPanel>(m_context);
         m_workspace.AddPanel<StatsPanel>(m_frameStats, m_services.RendererType);
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
@@ -307,7 +308,7 @@ namespace crimson::editor
         // Above the panels
         m_notifications.Draw();
 
-        m_context.Picker.Draw(m_session.GetAssets().Database(), [this](const AssetInfo& info) { return m_plugins.Thumbnail(info, m_context); });
+        m_context.Picker.Draw();
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
         DrawReloadDialog();

@@ -49,7 +49,8 @@ namespace crimson::editor::ui::drag_drop
         detail::Source(type, &payload, sizeof(T), label);
     }
 
-    // Makes the last item accept what is dropped on it. Returns it on the frame it is dropped, if the predicate takes it.
+    // Makes the last item accept what is dropped on it, unless it is disabled. Returns it on the frame it is dropped, if the
+    // predicate takes it.
     template <typename T, typename Accepts> requires std::is_trivially_copyable_v<T>
     [[nodiscard]] std::optional<T> Accept(std::string_view type, Accepts accepts, DropLook look = DropLook::Default)
     {
@@ -112,6 +113,7 @@ namespace crimson::editor::ui::drag_drop
     }
 
     // The highlight of a drop target with rounded corners, while the mouse is over it. ImGui's own is square, which suits
-    // windows and rows, so a rounded target accepts with DropLook::None and draws this.
+    // windows and rows, so a rounded target accepts with DropLook::None and draws this. Nothing while the last item is
+    // disabled, as it takes no drop.
     void Highlight(const Rect& rect, float rounding);
 }

@@ -1,12 +1,11 @@
 #include "crimson/editor/panels/scene_settings_panel.hpp"
 
 #include <array>
-#include <string>
-#include <vector>
+#include <functional>
 
 #include <crimson/scene/scene_camera.hpp>
 
-#include "crimson/editor/panels/component_fields.hpp"
+#include "crimson/editor/panels/entity_field.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/linear_color.hpp"
@@ -15,6 +14,17 @@
 
 namespace crimson::editor
 {
+    // The label sits after the field, as it does for the panel's other ones
+    static void LabelAfter(const char* label, const std::function<void()>& drawField)
+    {
+        ui::NextItemWidth(ui::ItemWidth() - (ui::TextSize(label).x + ui::InnerSpacing().x));
+        drawField();
+
+        ui::Row row(true);
+        row.Gap(ui::InnerSpacing().x);
+        ui::Text(label);
+    }
+
     void SceneSettingsPanel::Draw()
     {
         SceneSettings settings = m_context.Session.GetSettings();
@@ -32,36 +42,24 @@ namespace crimson::editor
 
         const ConstEntity first = FindMainCamera(scene, {});
 
-        const EntityFieldText text{
-            .None = "Automatic",
-            .Unset = "Automatic (" + (first ? std::string(DisplayName(first)) : std::string("no cameras")) + ")",
-            .Missing = "Missing camera" };
-
-        // The cameras can be the main one
-        const auto isCamera = [](ConstEntity entity) { return entity.Has<CameraComponent>(); };
-
-        EntityID camera = settings.MainCamera;
-
-        if (EntityField("Main Camera", m_context, camera, text, isCamera))
-            settings.MainCamera = camera;
+        LabelAfter("Main Camera", [&]
+        {
+            EntityField("##MainCamera", m_context, settings.MainCamera, {
+                .Component = &TypeOf<CameraComponent>(),
+                .None = "Automatic",
+                .WhenEmpty = first ? first.Get<IdComponent>().Id : EntityID{} });
+        });
     }
 
     void SceneSettingsPanel::DrawPostProcessing(SceneEnvironment& environment)
     {
         ui::SectionTitle("Post-processing");
 
-        // The label sits after the widgets, as it does for the other fields of this panel
-        ui::NextItemWidth(ui::ItemWidth() - (ui::TextSize("Exposure").x + ui::InnerSpacing().x));
+        LabelAfter("Exposure", [&]
         {
             const ui::IdScope scope("Exposure");
             ui::props::SliderField(environment.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
-        }
-
-        {
-            ui::Row row(true);
-            row.Gap(ui::InnerSpacing().x);
-            ui::Text("Exposure");
-        }
+        });
 
         {
             const int current = static_cast<int>(environment.ToneMapper);

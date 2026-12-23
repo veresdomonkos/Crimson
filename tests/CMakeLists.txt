@@ -64,13 +64,14 @@ add_executable(crimson_tests
 
     editor/test_asset_browser.cpp
     editor/test_asset_editor.cpp
-    editor/test_asset_picker.cpp
     editor/test_asset_thumbnails.cpp
     editor/test_component_edits.cpp
     editor/test_component_fields.cpp
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp
+    editor/test_entity_field.cpp
     editor/test_inspector_view.cpp
+    editor/test_picker_window.cpp
     editor/test_platform.cpp
     editor/test_project_session.cpp
     editor/test_recent_projects.cpp

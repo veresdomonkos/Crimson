@@ -27,11 +27,16 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/asset_tiles.hpp
     include/crimson/editor/panels/component_fields.hpp
     include/crimson/editor/panels/console_panel.hpp
+    include/crimson/editor/panels/entity_drag.hpp
+    include/crimson/editor/panels/entity_field.hpp
+    include/crimson/editor/panels/entity_look.hpp
     include/crimson/editor/panels/hierarchy_panel.hpp
     include/crimson/editor/panels/inspector_panel.hpp
     include/crimson/editor/panels/notifications.hpp
+    include/crimson/editor/panels/picker_window.hpp
     include/crimson/editor/panels/preferences_panel.hpp
     include/crimson/editor/panels/project_settings_panel.hpp
+    include/crimson/editor/panels/reference_field.hpp
     include/crimson/editor/panels/scene_settings_panel.hpp
     include/crimson/editor/panels/scene_viewport_panel.hpp
     include/crimson/editor/panels/stats_panel.hpp
@@ -82,11 +87,15 @@ set(EDITOR_CORE_SOURCES
     src/panels/asset_tiles.cpp
     src/panels/component_fields.cpp
     src/panels/console_panel.cpp
+    src/panels/entity_field.cpp
+    src/panels/entity_look.cpp
     src/panels/hierarchy_panel.cpp
     src/panels/inspector_panel.cpp
     src/panels/notifications.cpp
+    src/panels/picker_window.cpp
     src/panels/preferences_panel.cpp
     src/panels/project_settings_panel.cpp
+    src/panels/reference_field.cpp
     src/panels/scene_settings_panel.cpp
     src/panels/scene_viewport_panel.cpp
     src/panels/stats_panel.cpp

@@ -5,19 +5,19 @@
 #include <string>
 
 #include "crimson/editor/entity_commands.hpp"
-#include "crimson/editor/panels/component_fields.hpp"
+#include "crimson/editor/panels/entity_drag.hpp"
+#include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/menus.hpp"
+#include "crimson/editor/ui/painter.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace crimson::editor
 {
-    constexpr const char* kEntityPayload = "CRIMSON_ENTITY";
-
     static constexpr ui::Shortcut kRename{ Key::F2 };
     static constexpr ui::Shortcut kDelete{ Key::Delete };
     static constexpr ui::Shortcut kCopy{ Key::C, KeyModifiers::Control };
@@ -35,26 +35,14 @@ namespace crimson::editor
     constexpr int kCreateEmptyPriority = 200;
     constexpr int kCreatePresetPriority = 210;
 
-    // What kind of entity it is, at a glance
-    static const char* EntityIcon(ConstEntity entity, const TypeRegistry& types)
+    // How long an entity that a field pointed at stays marked
+    constexpr float kPingSeconds = 1.5f;
+
+    // What comes from an instance's scene can be dragged into a field, but stays where it is
+    static bool CanMove(const Scene& scene, entt::entity handle)
     {
-        if (entity.Has<SceneInstanceComponent>())
-            return ui::icons::kSceneInstance;
-
-        // The first component with an icon, in the order they were registered, which puts a light before a mesh
-        for (const TypeInfo& type : Components(types))
-        {
-            if (type.InlineInFile)
-                continue;
-
-            if (const ConstAnyPtr component = entity.Find(type))
-            {
-                if (const char* icon = TypeIcon(type, component))
-                    return icon;
-            }
-        }
-
-        return ui::icons::kEntity;
+        const ConstEntity entity = scene.GetEntity(handle);
+        return entity && !entity.Has<InstancedComponent>();
     }
 
     HierarchyPanel::HierarchyPanel(EditorContext& context)
@@ -134,6 +122,8 @@ namespace crimson::editor
         for (const entt::entity root : scene.GetRoots())
             DrawEntity(root);
 
+        m_openOnce.clear();
+
         if (scene.GetRoots().empty())
             ui::EmptyHint("Right-click to create an entity, or drop a mesh into the Scene view");
         else if (searching && m_shown.empty())
@@ -146,7 +136,7 @@ namespace crimson::editor
         if (ui::item::Clicked())
             m_context.Session.SelectEntity({});
 
-        if (const auto dropped = ui::drag_drop::Accept<entt::entity>(kEntityPayload))
+        if (const auto dropped = ui::drag_drop::Accept<entt::entity>(entity_drag::kPayload, [&scene](entt::entity payload) { return CanMove(scene, payload); }))
         {
             m_deferred.emplace_back([this, dropped = *dropped] { entity_commands::Reparent(m_context.Session, m_context.Session.GetScene().GetEntity(dropped), {}); });
         }
@@ -168,6 +158,44 @@ namespace crimson::editor
             action();
 
         m_deferred.clear();
+    }
+
+    void HierarchyPanel::Ping(ConstEntity entity)
+    {
+        if (!entity)
+            return;
+
+        if (m_filter.IsActive() && !m_shown.contains(entity.GetRaw()))
+            m_filter.Clear();
+
+        const Scene& scene = m_context.Session.GetScene();
+
+        for (ConstEntity above = scene.GetEntity(entity.Get<RelationshipComponent>().Parent); above; above = scene.GetEntity(above.Get<RelationshipComponent>().Parent))
+            m_openOnce.insert(above.GetRaw());
+
+        m_pinged = entity.GetRaw();
+        m_pingStart = ui::input::Time();
+        m_scrollToPinged = true;
+
+        // Opens the panel if it is closed, and brings its tab to the front
+        Show();
+    }
+
+    // Marks the row that was drawn last if it is the entity a field pointed at
+    void HierarchyPanel::DrawPing(entt::entity handle)
+    {
+        if (handle != m_pinged)
+            return;
+
+        const float left = 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds;
+        if (left > 0.0f)
+            ui::Painter().FillRect(ui::item::Bounds(), ui::WithAlpha(ui::theme::Accent, ui::theme::TintHoverAlpha * left), ui::FrameRounding());
+
+        if (m_scrollToPinged)
+        {
+            ui::ScrollHere(0.5f);
+            m_scrollToPinged = false;
+        }
     }
 
     void HierarchyPanel::DeleteEntity(ConstEntity entity)
@@ -258,7 +286,7 @@ namespace crimson::editor
             .Selected = m_context.Session.GetSelected() == entity,
             .Leaf = relationship.Children.empty(),
             .DefaultOpen = true,
-            .ForceOpen = searching,
+            .ForceOpen = searching || m_openOnce.contains(handle),
             .Muted = readOnly || entity.Has<InactiveInHierarchyComponent>() || !entity.Has<NameComponent>()
         });
 
@@ -268,13 +296,13 @@ namespace crimson::editor
         if (!readOnly && !renaming && ui::item::DoubleClicked() && !ui::item::ToggledOpen())
             BeginRename(entity);
 
-        if (!readOnly)
-            ui::drag_drop::Source(kEntityPayload, handle, name);
+        DrawPing(handle);
+        entity_drag::DragFromLastItem(entity);
 
         // Dropping between rows puts the entity there, and onto one makes it a child, which an instance has no room for
         if (!readOnly)
         {
-            if (const auto dropped = ui::drag_drop::AcceptRow<entt::entity>(kEntityPayload, !isInstance, [handle](entt::entity payload) { return payload != handle; }))
+            if (const auto dropped = ui::drag_drop::AcceptRow<entt::entity>(entity_drag::kPayload, !isInstance, [&](entt::entity payload) { return payload != handle && CanMove(scene, payload); }))
             {
                 m_deferred.emplace_back([this, moved = dropped->first, zone = dropped->second, entity, open = row.IsOpen()]
                 {
