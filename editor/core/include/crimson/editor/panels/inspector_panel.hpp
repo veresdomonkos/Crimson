@@ -37,6 +37,10 @@ namespace crimson::editor
         EditorContext& m_context;
         AssetInspector m_assetInspector;
 
+        // What was selected when it was drawn last
+        ConstEntity m_shownEntity;
+        AssetID m_shownAsset;
+
         ConstEntity m_viewedEntity;
         uint64_t m_viewedTypes = 0;
         std::vector<std::unique_ptr<InspectorView>> m_componentViews;

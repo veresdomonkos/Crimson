@@ -1,0 +1,141 @@
+#include "crimson/editor/rotation_angles.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
+
+namespace crimson::editor
+{
+    // Fields show three decimals
+    constexpr double kShownDegrees = 0.001;
+
+    // What storing a rotation as floats, or taking it out of a matrix, can turn it by. More would take angles for rounder ones
+    // than they are: near 90 degrees around Y, a wrong X and Z together turn it by very little.
+    constexpr double kRoundingDegrees = 0.00005;
+
+    // Of the steps that angles are rounded to, from the roundest
+    constexpr std::array kStepsPerDegree = { 1.0, 10.0, 100.0, 1000.0 };
+
+    // In doubles, as the rounding of floats is what is looked for
+    static glm::dquat Precise(const glm::quat& rotation)
+    {
+        return glm::normalize(glm::dquat(rotation));
+    }
+
+    static glm::dquat RotationOf(const glm::dvec3& degrees)
+    {
+        return glm::dquat(glm::radians(degrees));
+    }
+
+    // From the vector part, as the cosine of a small angle can't be told from 1. A rotation and its negative are the same.
+    static double DegreesBetween(const glm::dquat& a, const glm::dquat& b)
+    {
+        const glm::dquat turn = glm::inverse(a) * b;
+        return glm::degrees(2.0 * std::asin(std::min(1.0, glm::length(glm::dvec3(turn.x, turn.y, turn.z)))));
+    }
+
+    static double RoundTo(double degrees, double stepsPerDegree)
+    {
+        return std::round(degrees * stepsPerDegree) / stepsPerDegree;
+    }
+
+    // The roundest angle that only rounding tells from this one, or the angle itself
+    static double Clean(double degrees)
+    {
+        for (const double steps : kStepsPerDegree)
+        {
+            if (const double round = RoundTo(degrees, steps); std::abs(round - degrees) <= kRoundingDegrees)
+                return round;
+        }
+
+        return degrees;
+    }
+
+    // More than -180, and up to 180
+    static double WithinHalfTurn(double degrees)
+    {
+        const double within = std::remainder(degrees, 360.0);
+        return within == -180.0 ? 180.0 : within;
+    }
+
+    // With Y between -90 and 90
+    static glm::dvec3 AnglesOf(const glm::dquat& q)
+    {
+        // Halves of X - Z and X + Z, each of which has a length that says how well it is known. One of them is lost at 90
+        // degrees around Y, where X and Z turn around the same axis, but never both.
+        const glm::dvec2 difference(q.w + q.y, q.x - q.z);
+        const glm::dvec2 sum(q.w - q.y, q.x + q.z);
+
+        const double halfDifference = std::atan2(difference.y, difference.x);
+        const double halfSum = std::atan2(sum.y, sum.x);
+        const double y = 2.0 * std::atan2(glm::length(difference), glm::length(sum));
+
+        return glm::degrees(glm::dvec3(halfSum + halfDifference, y, halfSum - halfDifference)) - glm::dvec3(0.0, 90.0, 0.0);
+    }
+
+    // The same rotation in the roundest angles
+    static glm::dvec3 CleanAngles(const glm::dquat& rotation)
+    {
+        const glm::dvec3 angles = AnglesOf(rotation);
+        const double y = Clean(angles.y);
+
+        // Near 90 degrees around Y, X and Z are only known together: turning both changes almost nothing. So when one is
+        // rounded, the other goes along.
+        const double together = y < 0.0 ? -1.0 : 1.0;
+
+        const auto turned = [&](double x) -> std::optional<glm::dvec3>
+        {
+            const glm::dvec3 clean(Clean(angles.x + x), y, Clean(angles.z + together * x));
+            return DegreesBetween(RotationOf(clean), rotation) <= kRoundingDegrees ? std::optional(clean) : std::nullopt;
+        };
+
+        if (const auto withoutZ = turned(-together * angles.z))
+            return *withoutZ;
+
+        for (const double steps : kStepsPerDegree)
+        {
+            if (const auto roundX = turned(RoundTo(angles.x, steps) - angles.x))
+                return *roundX;
+
+            if (const auto roundZ = turned(together * (RoundTo(angles.z, steps) - angles.z)))
+                return *roundZ;
+        }
+
+        return { Clean(angles.x), y, Clean(angles.z) };
+    }
+
+    namespace rotation_angles
+    {
+        glm::vec3 ToDegrees(const glm::quat& rotation)
+        {
+            const glm::dvec3 clean = CleanAngles(Precise(rotation));
+            const glm::dvec3 angles(WithinHalfTurn(clean.x), clean.y, WithinHalfTurn(clean.z));
+
+            // The other angles of the same rotation, which are smaller when it is mostly around Y: 120 and not 180, 60, 180
+            const glm::dvec3 other(WithinHalfTurn(angles.x + 180.0), (angles.y < 0.0 ? -180.0 : 180.0) - angles.y, WithinHalfTurn(angles.z + 180.0));
+
+            const auto size = [](const glm::dvec3& degrees) { return std::abs(degrees.x) + std::abs(degrees.y) + std::abs(degrees.z); };
+            glm::vec3 shown(size(other) < size(angles) - kShownDegrees ? other : angles);
+
+            // What shows as 0 is 0, as it could have a minus sign
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                if (std::abs(shown[axis]) < kShownDegrees * 0.5)
+                    shown[axis] = 0.0f;
+            }
+
+            return shown;
+        }
+
+        glm::quat FromDegrees(const glm::vec3& degrees)
+        {
+            return glm::quat(RotationOf(glm::dvec3(degrees)));
+        }
+
+        bool Same(const glm::quat& a, const glm::quat& b)
+        {
+            return DegreesBetween(Precise(a), Precise(b)) < kShownDegrees;
+        }
+    }
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -9,6 +10,7 @@
 #include "crimson/editor/asset_thumbnails.hpp"
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/panels/asset_picker.hpp"
+#include "crimson/editor/rotation_angles.hpp"
 
 namespace crimson::editor
 {
@@ -33,6 +35,9 @@ namespace crimson::editor
 
         // The one picker that can be open: fields open it and take what it chose the next frame
         AssetPicker Picker;
+
+        // The last ones typed in a field, for it to go on showing them. The Inspector forgets them when something else is selected.
+        std::optional<TypedAngles> Angles;
 
         // Called by a field to show an asset in the Assets panel
         std::function<void(AssetID)> ShowAsset;

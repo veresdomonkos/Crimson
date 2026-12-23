@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -27,6 +28,7 @@
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/recent_projects.hpp"
+#include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
@@ -91,6 +93,7 @@ namespace
         int32_t Count = 3;
         float Amount = 0.25f;
         glm::vec3 Scale{ 1.0f };
+        glm::quat Turn{ 1.0f, 0.0f, 0.0f, 0.0f };
         std::string Title = "hello";
         crimson::Color Tint{ glm::vec3(0.0f) };
         LightType Kind = LightType::Point;
@@ -108,6 +111,7 @@ namespace
             .Field("count", &Settings::Count)
             .Field("amount", &Settings::Amount).VisibleIf([](const Settings& settings) { return settings.Flag; })
             .Field("scale", &Settings::Scale).Uniform()
+            .Field("turn", &Settings::Turn).Speed(0.5f)
             .Field("title", &Settings::Title)
             .Field("tint", &Settings::Tint)
             .Field("kind", &Settings::Kind)
@@ -151,9 +155,10 @@ namespace
 
         Settings Target;
 
-        // Of the frame drawn last: which fields changed, where the table of rows is and where its values end
+        // Of the frame drawn last: which fields changed, where the table of rows is and where its values start and end
         std::vector<bool> Changed;
         ImRect Table;
+        float ValueLeft = 0.0f;
         float ValueRight = 0.0f;
 
         // One frame with the fields of the object drawn, which gives the text that was drawn
@@ -183,6 +188,7 @@ namespace
             {
                 drawRows();
 
+                ValueLeft = ImGui::GetCurrentTable()->Columns[1].WorkMinX;
                 ValueRight = ImGui::GetCurrentTable()->Columns[1].WorkMaxX;
                 ui::props::EndTable();
                 Table = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
@@ -254,7 +260,7 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
 
     // In the order they are declared in, each label with what its widget shows
     size_t at = 0;
-    for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Title", "hello", "Tint",
+    for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Turn", "0.000", "Title", "hello", "Tint",
                                          "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner", "None",
                                          "Textures", "ColorMap", "Values", "Edge", "7", "Glow" })
     {
@@ -332,4 +338,70 @@ TEST_CASE_METHOD(DrawRig, "A uniform scale draws its toggle, and leaves the scal
         CHECK(Draw(Only(TypeOf<Settings>(), "scale"), &Target).find("Uniform Scale") != std::string::npos);
 
     CHECK(Target.Scale == glm::vec3(1.0f, 2.0f, 4.0f));
+}
+
+TEST_CASE_METHOD(DrawRig, "A rotation is drawn as its angles, and drawing it changes nothing", "[component fields]")
+{
+    Open();
+    const glm::quat turn = rotation_angles::FromDegrees({ 30.0f, 90.0f, 0.0f });
+    Target.Turn = turn;
+
+    const std::string text = Draw(Only(TypeOf<Settings>(), "turn"), &Target);
+    INFO(text);
+    CHECK(text.find("30.000") != std::string::npos);
+    CHECK(text.find("90.000") != std::string::npos);
+
+    CHECK_FALSE(std::ranges::contains(Changed, true));
+    CHECK(Target.Turn == turn);
+    CHECK_FALSE(Context->Angles);
+}
+
+TEST_CASE_METHOD(DrawRig, "Typed angles are drawn while they give the rotation, and its own when it is another", "[component fields]")
+{
+    Open();
+    const std::span<const FieldInfo> turn = Only(TypeOf<Settings>(), "turn");
+    const auto draws = [&](std::string_view angle) { return Draw(turn, &Target).find(angle) != std::string::npos; };
+
+    Target.Turn = rotation_angles::FromDegrees({ 270.0f, 0.0f, 0.0f });
+    CHECK(draws(" -90.000"));
+
+    Context->Angles = TypedAngles{ Target.Turn, { 270.0f, 0.0f, 0.0f } };
+    CHECK(draws(" 270.000"));
+
+    // The same but for rounding, as after a move with the gizmo
+    Target.Turn = glm::normalize(-Target.Turn * 1.0000001f);
+    CHECK(draws(" 270.000"));
+
+    Target.Turn = rotation_angles::FromDegrees({ 0.0f, 45.0f, 0.0f });
+    CHECK(draws(" 45.000"));
+    CHECK_FALSE(draws(" 270.000"));
+}
+
+TEST_CASE_METHOD(DrawRig, "An angle typed in a rotation's field stays as it was typed", "[component fields]")
+{
+    Open();
+    const std::span<const FieldInfo> turn = Only(TypeOf<Settings>(), "turn");
+
+    std::string text;
+    const auto draw = [&] { text = Draw(turn, &Target); };
+    draw();
+    draw();
+
+    // Ctrl and a click in the X field make it take text
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+    Click(ImVec2(ValueLeft + ImGui::GetFontSize(), Table.GetCenter().y), draw);
+    ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+    draw();
+
+    ImGui::GetIO().AddInputCharactersUTF8("270");
+    draw();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+    draw();
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+    draw();
+    draw();
+
+    INFO(text);
+    CHECK(text.find(" 270.000") != std::string::npos);
+    CHECK(rotation_angles::Same(Target.Turn, rotation_angles::FromDegrees({ -90.0f, 0.0f, 0.0f })));
 }

@@ -74,7 +74,7 @@ namespace crimson
         // How fast a number changes when it is dragged
         Self& Speed(float speed)
         {
-            assert(LastHolds({ ValueKind::Int, ValueKind::Float, ValueKind::Vec3, ValueKind::Vec4 }) && "Only a number and a vector are dragged");
+            assert(LastHolds({ ValueKind::Int, ValueKind::Float, ValueKind::Vec3, ValueKind::Vec4, ValueKind::Rotation }) && "Only a number, a vector and a rotation are dragged");
             return ForEditor(LastField(), [&](auto& field) { field.Hints.Speed = speed; });
         }
 

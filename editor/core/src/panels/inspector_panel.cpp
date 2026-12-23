@@ -17,6 +17,16 @@ namespace crimson::editor
 {
     void InspectorPanel::Draw()
     {
+        const ConstEntity shownEntity = m_context.Session.GetSelected();
+        const AssetID shownAsset = m_context.Session.GetSelectedAsset();
+
+        // Angles stay as they were typed only while what they are of is selected
+        if (shownEntity != m_shownEntity || shownAsset != m_shownAsset)
+            m_context.Angles.reset();
+
+        m_shownEntity = shownEntity;
+        m_shownAsset = shownAsset;
+
         // Each selection's fields have ids of their own, so what the asset picker chose for one can't reach another's
         if (m_context.Session.GetSelectedAsset())
         {

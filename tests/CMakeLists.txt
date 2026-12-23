@@ -72,6 +72,7 @@ add_executable(crimson_tests
     editor/test_project_session.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp
+    editor/test_rotation_angles.cpp
     editor/test_scene_editor.cpp
     editor/test_scene_view.cpp
     editor/test_script_editor.cpp

@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
 
 #include <crimson/assets/asset_fields.hpp>
@@ -40,6 +41,7 @@ namespace
         int32_t Count = 0;
         float Amount = 0.0f;
         glm::vec3 Offset{ 0.0f };
+        glm::quat Turn{ 1.0f, 0.0f, 0.0f, 0.0f };
         std::string Title;
         Color Tint{ glm::vec3(0.0f) };
         LightType Kind = LightType::Point;
@@ -57,6 +59,7 @@ namespace
             .Field("count", &Sample::Count).Range(0.0f, 9.0f).Speed(1.0f)
             .Field("amount", &Sample::Amount)
             .Field("offset", &Sample::Offset).Uniform()
+            .Field("turn", &Sample::Turn).Speed(0.5f)
             .Field("title", &Sample::Title)
             .Field("tint", &Sample::Tint)
             .Field("kind", &Sample::Kind)
@@ -182,6 +185,7 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     sample.Count = -7;
     sample.Amount = 0.1f;
     sample.Offset = glm::vec3(1.5f, -2.0f, 0.3f);
+    sample.Turn = glm::quat(glm::radians(glm::vec3(10.0f, 20.0f, 30.0f)));
     sample.Title = "hello";
     sample.Tint = Color{ glm::vec3(0.5f, 0.25f, 0.125f) };
     sample.Kind = LightType::Spot;
@@ -210,6 +214,7 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     CHECK(read.Count == -7);
     CHECK(read.Amount == 0.1f);
     CHECK(read.Offset == sample.Offset);
+    CHECK(read.Turn == sample.Turn);
     CHECK(read.Title == "hello");
     CHECK(read.Tint == sample.Tint);
     CHECK(read.Kind == LightType::Spot);
@@ -289,6 +294,25 @@ TEST_CASE_METHOD(Fixture, "A vector that isn't four numbers fails the document, 
     CHECK_FALSE(Read({ { "values", { { "Long", { 1, 2, 3, 4, 5 } } } } }, read));
     CHECK_FALSE(Read({ { "values", { { "Single", 1 } } } }, read));
     CHECK(errors.Count() == 3);
+}
+
+TEST_CASE_METHOD(Fixture, "A rotation is x, y, z, w in a file, and one that isn't of length 1 is made so", "[value types]")
+{
+    Sample sample;
+    sample.Turn = glm::quat(0.5f, -0.5f, 0.5f, 0.5f);
+    CHECK(Write(sample).at("turn").dump() == "[-0.5,0.5,0.5,0.5]");
+
+    Sample read;
+    REQUIRE(Read({ { "turn", { 0, 3, 0, 4 } } }, read));
+    CHECK(read.Turn == glm::quat(0.8f, 0.0f, 0.6f, 0.0f));
+
+    const LogCounter zeros(LogLevel::Error, "'turn' is all zeros");
+    const LogCounter angles(LogLevel::Error, "'turn' isn't a list of 4 numbers");
+
+    CHECK_FALSE(Read({ { "turn", { 0, 0, 0, 0 } } }, read));
+    CHECK_FALSE(Read({ { "turn", { 0, 90, 0 } } }, read));
+    CHECK(zeros.Count() == 1);
+    CHECK(angles.Count() == 1);
 }
 
 TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot as the place", "[value types]")

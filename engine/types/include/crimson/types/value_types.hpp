@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include "crimson/core/color.hpp"
 #include "crimson/core/enum_names.hpp"
@@ -26,6 +27,7 @@ namespace crimson
     inline void Describe(TypeBuilder<float>& type) { type.Named("Number").Is(ValueKind::Float); }
     inline void Describe(TypeBuilder<glm::vec3>& type) { type.Named("Vector").Is(ValueKind::Vec3); }
     inline void Describe(TypeBuilder<glm::vec4>& type) { type.Named("Vector4").Is(ValueKind::Vec4); }
+    inline void Describe(TypeBuilder<glm::quat>& type) { type.Named("Rotation").Is(ValueKind::Rotation); }
     inline void Describe(TypeBuilder<Color>& type) { type.Named("Color").Is(ValueKind::Color); }
     inline void Describe(TypeBuilder<std::string>& type) { type.Named("Text").Is(ValueKind::String); }
     inline void Describe(TypeBuilder<EntityID>& type) { type.Named("Entity").Is(ValueKind::Entity); }
