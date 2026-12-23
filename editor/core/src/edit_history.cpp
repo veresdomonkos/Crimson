@@ -78,7 +78,14 @@ namespace crimson::editor
         if (!CanUndo())
             return false;
 
-        for (const StepChange& change : std::views::reverse(m_steps[--m_done].Changes))
+        // All of the step or none of it, so no state stands for a content with half of one
+        const std::vector<StepChange>& changes = m_steps[m_done - 1].Changes;
+        if (!std::ranges::all_of(changes, [](const StepChange& change) { return change.Change->CanUndo(); }))
+            return false;
+
+        --m_done;
+
+        for (const StepChange& change : std::views::reverse(changes))
         {
             const AssetID document = change.Change->Document();
 
@@ -96,7 +103,13 @@ namespace crimson::editor
         if (!CanRedo())
             return false;
 
-        for (const StepChange& change : m_steps[m_done++].Changes)
+        const std::vector<StepChange>& changes = m_steps[m_done].Changes;
+        if (!std::ranges::all_of(changes, [](const StepChange& change) { return change.Change->CanRedo(); }))
+            return false;
+
+        ++m_done;
+
+        for (const StepChange& change : changes)
         {
             const AssetID document = change.Change->Document();
 

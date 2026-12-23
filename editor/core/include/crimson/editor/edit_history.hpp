@@ -20,6 +20,12 @@ namespace crimson::editor
     public:
         virtual ~EditChange() = default;
 
+        // Whether it can be done now. False for one that can't although what it is of is there, like a file it needs being
+        // away, which is logged. Asked of every change of a step before any of them is done, so it can't go by what the
+        // others do.
+        [[nodiscard]] virtual bool CanUndo() { return true; }
+        [[nodiscard]] virtual bool CanRedo() { return true; }
+
         // Return false if they did nothing, as what the change is of is gone
         virtual bool Undo() = 0;
         virtual bool Redo() = 0;
@@ -46,7 +52,8 @@ namespace crimson::editor
     // is in and which one its file says. It is unsaved when the two differ, or when something of it is recorded and not a
     // step yet. This is all that changes them:
     // - Each change of a step gives its document a new state. Undoing it leads back to the state before it, redoing it to
-    //   the one after, so what was saved is as saved again when its state comes back.
+    //   the one after, so what was saved is as saved again when its state comes back. A change of what is gone leaves the
+    //   state, and a step with a change that is refused stays where it is with every state as it was.
     // - Saving makes the state it is in the one its file says (MarkSaved).
     // - Reading the file makes a new state, which the file says (MarkRead). No older step knows it, so none leads to it.
     // - A file whose change was ignored, to keep an edit, says none of the states (MarkUnsaved).
@@ -67,6 +74,7 @@ namespace crimson::editor
         bool Commit();
 
         // Put everything back to before the last step, or after the next one. What is being recorded has to be committed first.
+        // Returns false if there is no such step, or one of its changes is refused, and then nothing happened.
         bool Undo();
         bool Redo();
 

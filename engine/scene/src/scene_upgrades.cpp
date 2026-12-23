@@ -48,7 +48,7 @@ namespace crimson
     }
 
     // The id of the root an old file gets, which follows from the first entity's, for it to be the same each time the file is
-    // read and wherever it is upgraded. No other file names it.
+    // read and wherever it is upgraded. The ids in instances of the scene follow from it, so how it is made never changes.
     static EntityID RootIdFor(const Json& entities)
     {
         static const AssetID kNamespace = AssetID::FromString("6f0c1b52-8f0e-4b57-9d5c-0a3f5d2e7c41");

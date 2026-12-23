@@ -10,8 +10,8 @@
 
 namespace crimson::editor
 {
-    // What the Hierarchy and the Scene view do with entities: duplicate, copy, paste and reorder. What comes from an
-    // instance's scene can only be looked at, so none of them touches it.
+    // What the panels do with entities: duplicate, copy, paste, reorder, and make a scene of one or unpack it. What comes from
+    // an instance's scene can only be looked at, so none of them touches it but unpacking, which makes it the open scene's own.
     namespace entity_commands
     {
         // Whether the commands can run for an entity, which an invalid one never can. They never look at the clipboard, as
@@ -44,6 +44,14 @@ namespace crimson::editor
         // and changes nothing, for what can't be done: an entity that can't be moved, onto itself or what is under it,
         // into an instance, or beside the root.
         bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen);
+
+        // Writes the entity and what is under it to a new scene file in the folder, named after it, and makes it an instance of
+        // that scene. The new scene is returned, or an empty id for what is refused or fails, which is logged and leaves the
+        // open scene as it was. A reference to something outside is empty in the new file, which is warned about.
+        SceneID MakeScene(ProjectSession& session, ConstEntity entity, std::string_view folder);
+
+        // An instance whose scene can be used. It loads nothing, as menus ask every frame.
+        [[nodiscard]] bool CanUnpack(const ProjectSession& session, ConstEntity entity);
 
         // Puts an entity that was just made at a position in the world. It keeps its rotation and scale, under its parent's.
         void PutAt(ProjectSession& session, ConstEntity entity, const glm::vec3& position);

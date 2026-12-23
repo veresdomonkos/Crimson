@@ -68,6 +68,8 @@ namespace crimson::editor
         void DrawBackgroundMenu();
         void DrawDialogs();
         void AcceptMovedAsset(const std::string& folder, ui::drag_drop::DropLook look);
+        void AcceptEntity(const std::string& folder, ui::drag_drop::DropLook look);
+        void AcceptIntoFolder(const std::string& folder, ui::drag_drop::DropLook look);
 
         void OpenDialog(Dialog dialog, std::string name);
         void Confirm();

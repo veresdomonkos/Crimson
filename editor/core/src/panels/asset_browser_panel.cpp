@@ -11,9 +11,11 @@
 #include <crimson/core/log.hpp>
 #include <crimson/scene/project/project.hpp>
 
+#include "crimson/editor/entity_commands.hpp"
 #include "crimson/editor/system_shell.hpp"
 #include "crimson/editor/panels/asset_look.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
@@ -167,6 +169,10 @@ namespace crimson::editor
             table.NextColumn();
             if (const ui::Region grid("##Grid"); grid)
                 DrawGrid();
+
+            // The region as a whole, for what is dropped beside the folder tiles
+            if (!IsEngineFolder(m_currentFolder))
+                AcceptEntity(m_currentFolder, ui::drag_drop::DropLook::Default);
         }
 
         DrawDialogs();
@@ -234,6 +240,29 @@ namespace crimson::editor
         }
     }
 
+    // Dropping an entity on the last item makes a scene of it in the folder
+    void AssetBrowserPanel::AcceptEntity(const std::string& folder, ui::drag_drop::DropLook look)
+    {
+        if (const auto dropped = ui::drag_drop::Accept<entt::entity>(entity_drag::kPayload, look))
+        {
+            m_context.Deferred.emplace_back([this, handle = *dropped, folder]
+            {
+                if (const SceneID made = entity_commands::MakeScene(m_context.Session, m_context.Session.GetScene().GetEntity(handle), folder))
+                    Ping(made);
+            });
+        }
+
+        if (look == ui::drag_drop::DropLook::None && ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload))
+            ui::drag_drop::Highlight(ui::item::Bounds(), ui::theme::Scaled(ui::theme::Radius));
+    }
+
+    // Everything a folder takes
+    void AssetBrowserPanel::AcceptIntoFolder(const std::string& folder, ui::drag_drop::DropLook look)
+    {
+        AcceptMovedAsset(folder, look);
+        AcceptEntity(folder, look);
+    }
+
     void AssetBrowserPanel::DrawFolderRoots()
     {
         // The project's folders, without the engine's
@@ -246,7 +275,7 @@ namespace crimson::editor
             if (root.Clicked())
                 m_currentFolder.clear();
 
-            AcceptMovedAsset({}, ui::drag_drop::DropLook::Default);
+            AcceptIntoFolder({}, ui::drag_drop::DropLook::Default);
 
             if (root.IsOpen())
                 DrawFolderTree({});
@@ -295,7 +324,7 @@ namespace crimson::editor
 
             if (!IsEngineFolder(folder))
             {
-                AcceptMovedAsset(folder, ui::drag_drop::DropLook::Default);
+                AcceptIntoFolder(folder, ui::drag_drop::DropLook::Default);
                 DrawFolderMenu(folder);
             }
 
@@ -363,7 +392,7 @@ namespace crimson::editor
 
         if (!IsEngineFolder(folder))
         {
-            AcceptMovedAsset(folder, ui::drag_drop::DropLook::None);
+            AcceptIntoFolder(folder, ui::drag_drop::DropLook::None);
             DrawFolderMenu(folder);
         }
     }

@@ -132,6 +132,5 @@ namespace crimson
     // can't be changed here and isn't saved here
     struct InstancedComponent
     {
-        EntityID Source; // the id it has in the file it is written in
     };
 }

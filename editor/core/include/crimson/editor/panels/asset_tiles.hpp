@@ -66,6 +66,10 @@ namespace crimson::editor
         // The extension a new file of the type has, which is its first one: its own for a data asset, or its importer's
         [[nodiscard]] std::string NewFileExtension(const TypeRegistry& types, const TypeInfo* type);
 
+        // The path of a new file in the folder, named name, and then numbered (name_2, name_3) while a file is at that path in
+        // the project or it is taken. The extension has its dot.
+        [[nodiscard]] std::string FreePath(const AssetDatabase& assets, std::string_view folder, std::string_view name, std::string_view extension, const std::unordered_set<std::string>& taken = {});
+
         // Where an extracted sub-asset goes: next to its source, named name, with the extension its type has
         [[nodiscard]] std::string ExtractPath(const AssetDatabase& assets, const TypeRegistry& types, AssetID subAsset, std::string_view name);
 

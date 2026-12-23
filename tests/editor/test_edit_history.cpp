@@ -76,6 +76,24 @@ namespace
         AssetID Document() const override { return {}; }
     };
 
+    // A change that can be refused, and otherwise does nothing
+    class RefusableChange final : public EditChange
+    {
+    public:
+        explicit RefusableChange(const bool& refused) : m_refused(refused) {}
+
+        bool CanUndo() override { return !m_refused; }
+        bool CanRedo() override { return !m_refused; }
+        bool Undo() override { return true; }
+        bool Redo() override { return true; }
+        bool Merge(EditChange&) override { return false; }
+        bool SetsValue() const override { return false; }
+        bool IsNoOp() const override { return false; }
+        AssetID Document() const override { return {}; }
+    private:
+        const bool& m_refused;
+    };
+
     AssetID Doc(std::uint8_t number)
     {
         AssetID id;
@@ -623,4 +641,30 @@ TEST_CASE_METHOD(Documents, "A step is called what the first change that is left
     REQUIRE(History.Undo());
     CHECK(History.UndoLabel().empty());
     CHECK(History.RedoLabel() == "Rename");
+}
+
+TEST_CASE_METHOD(Documents, "A step with a change that is refused is neither undone nor redone in part", "[edit history]")
+{
+    bool refused = false;
+    History.Record(std::make_unique<RefusableChange>(refused), "Unpack");
+    Set(Scene, 1);
+    REQUIRE(History.Commit());
+
+    refused = true;
+    CHECK_FALSE(History.Undo());
+    CHECK(History.CanUndo());
+    CHECK(Scene.Value == 1);
+    CHECK(Entries.empty());
+
+    refused = false;
+    REQUIRE(History.Undo());
+
+    refused = true;
+    CHECK_FALSE(History.Redo());
+    CHECK(History.CanRedo());
+    CHECK(Scene.Value == 0);
+
+    refused = false;
+    REQUIRE(History.Redo());
+    CHECK(Scene.Value == 1);
 }

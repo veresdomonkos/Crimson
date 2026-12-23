@@ -34,10 +34,8 @@ namespace crimson
             SceneInternal::Registry(*to.GetEntities()).emplace_or_replace<UnknownComponents>(to.GetRaw(), *unknown);
     }
 
-    static void CopyOwnComponents(ConstEntity from, Entity to, const TypeRegistry& types)
+    static void CopyInstanceOrComponents(ConstEntity from, Entity to, const TypeRegistry& types)
     {
-        CopyInlineComponents(from, to, types);
-
         if (const auto* instance = from.TryGet<SceneInstanceComponent>())
             SceneInternal::Registry(*to.GetEntities()).emplace<SceneInstanceComponent>(to.GetRaw(), *instance);
         else
@@ -65,14 +63,22 @@ namespace crimson
     Entity CopyEntityAlone(ConstEntity from, EntityID id, SceneEntities& to, ConstEntity parent, const TypeRegistry& types)
     {
         const Entity entity = to.Create(id, parent);
-        CopyOwnComponents(from, entity, types);
+        CopyInlineComponents(from, entity, types);
+        CopyInstanceOrComponents(from, entity, types);
         return entity;
+    }
+
+    void CopyContent(ConstEntity from, Entity to, const TypeRegistry& types)
+    {
+        CopyInstanceOrComponents(from, to, types);
+        CopyChildren(from, to, types);
     }
 
     Entity CopyEntity(ConstEntity from, SceneEntities& to, ConstEntity parent, const TypeRegistry& types)
     {
-        const Entity entity = CopyEntityAlone(from, from.Get<IdComponent>().Id, to, parent, types);
-        CopyChildren(from, entity, types);
+        const Entity entity = to.Create(from.Get<IdComponent>().Id, parent);
+        CopyInlineComponents(from, entity, types);
+        CopyContent(from, entity, types);
         return entity;
     }
 
@@ -81,8 +87,8 @@ namespace crimson
         assert(from.GetEntities() != &to && "What is copied would be gone before it is");
 
         to.Clear(from.Get<IdComponent>().Id);
-        CopyOwnComponents(from, to.GetRoot(), types);
-        CopyChildren(from, to.GetRoot(), types);
+        CopyInlineComponents(from, to.GetRoot(), types);
+        CopyContent(from, to.GetRoot(), types);
     }
 
     static void RetargetComponents(std::span<const Entity> entities, const TypeRegistry& types, const EntityRetarget& retarget, bool fromItsScene)
