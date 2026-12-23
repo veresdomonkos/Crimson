@@ -95,8 +95,8 @@ namespace crimson
         ChangeTracker(const ChangeTracker&) = delete;
         ChangeTracker& operator=(const ChangeTracker&) = delete;
 
-        // The entity may have another reader now
-        void OnMoved(entt::entity entity);
+        // Finds whose changes the entity and what is under it are in, now that this may be someone else
+        void FindReaders(entt::entity entity);
 
         // Makes the changes what is new since they were last taken
         void Take(ComponentChanges& changes);

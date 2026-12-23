@@ -66,16 +66,14 @@ namespace crimson
         // The one that is on in the scope or above it, the highest if there are more, as it covers the others. Null if none is.
         [[nodiscard]] static SystemRun* RunOf(const Scope& scope, const System& system);
 
-        // Works out what runs in each stage and with what, if anything in the scopes changed
+        // Works out what runs in each stage and with what, if anything in the scopes changed, and lets go of the trackers of
+        // systems that are on nowhere any more
         void Arrange();
 
         // Looks up what the system is called with. False if a service is missing, which is logged once.
         bool FillIn(SystemRun& run);
 
         void Run(Stage stage, const Time& time);
-
-        // Whose changes the entity and what is under it are in, now that this may be someone else
-        void FindReaders(entt::entity entity);
 
         void OnMoved(entt::entity entity);
         void OnGone(std::unique_ptr<Scope> scope);
@@ -89,7 +87,7 @@ namespace crimson
         uint64_t m_steps = 0;
 
         std::unique_ptr<ScopeTree> m_scopes;
-        std::unordered_map<const System*, SystemTrackers> m_trackers;
+        std::unordered_map<const System*, SystemTrackers> m_trackers; // of the systems that are on somewhere
 
         std::array<std::vector<SystemRun*>, kStageCount> m_runs;
         bool m_arranged = false;

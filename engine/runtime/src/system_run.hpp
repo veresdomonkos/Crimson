@@ -21,6 +21,6 @@ namespace crimson
         std::vector<std::unique_ptr<ComponentChanges>> Changes = {};
 
         std::vector<void*> Arguments = {}; // what the system is called with, as long as nothing in the scopes changes
-        bool HasServices = true;           // false while it can't run
+        bool HasServices = true;           // false while it can't run, though what is new for it still adds up
     };
 }

@@ -71,6 +71,9 @@ namespace crimson
             std::shared_ptr<void> Object;
         };
 
+        // The one of the system that is on in this scope itself, or null
+        [[nodiscard]] SystemRun* FindRun(const System& system) const;
+
         // Whether the other one is this or under it, while the tree's order is current
         [[nodiscard]] bool Covers(const Scope& other) const { return m_first <= other.m_first && other.m_first < m_end; }
     private:

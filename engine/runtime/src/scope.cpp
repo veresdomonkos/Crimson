@@ -53,4 +53,10 @@ namespace crimson
     {
         return m_game.AddSystem(*this, system);
     }
+
+    SystemRun* Scope::FindRun(const System& system) const
+    {
+        const auto run = std::ranges::find(m_systems, &system, [](const std::unique_ptr<SystemRun>& on) { return &on->What; });
+        return run != m_systems.end() ? run->get() : nullptr;
+    }
 }

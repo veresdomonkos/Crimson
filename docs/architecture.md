@@ -467,7 +467,7 @@ A `System` is a constant made from a name, a `Stage` and a function. The functio
 - **`Removed` has only handles,** as the entity may be gone. They are keys to find what was kept for it, and an entity that got the same slot has another one.
 - **Coming into the system's part is added, and leaving it is removed,** also when the entity only moved. The first run has all there are as added.
 - **The derived components work too.** `Changes<WorldTransformComponent>` has a body whose parent moved, and `Changes<InactiveInHierarchyComponent>` what was switched off and on. `RelationshipComponent` doesn't.
-- A `ChangeTracker` notes this, one for each system and component, which all scopes with the system share. So a write costs the same with one scope as with a thousand, and a component that no system asks about costs nothing.
+- A `ChangeTracker` notes this, one for each system and component, which all scopes with the system share. So a write costs the same with one scope as with a thousand, and a component that no system asks about costs nothing. After the last scope with the system is gone, its trackers go when the next stage begins.
 
 ### A frame
 

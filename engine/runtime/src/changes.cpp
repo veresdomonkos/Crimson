@@ -37,10 +37,13 @@ namespace crimson
         m_records.erase(entity);
     }
 
-    void ChangeTracker::OnMoved(entt::entity entity)
+    void ChangeTracker::FindReaders(entt::entity entity)
     {
         if (m_records.contains(entity))
             GiveTo(m_findReader(entity), entity, m_records.get(entity));
+
+        for (const entt::entity child : m_entities.Get<RelationshipComponent>(entity).Children)
+            FindReaders(child);
     }
 
     void ChangeTracker::GiveTo(ComponentChanges* reader, entt::entity entity, Record& record)

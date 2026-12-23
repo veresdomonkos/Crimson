@@ -51,7 +51,7 @@ namespace crimson
 
     bool Game::AddSystem(Scope& scope, const System& system)
     {
-        if (std::ranges::any_of(scope.m_systems, [&](const auto& run) { return &run->What == &system; }))
+        if (scope.FindRun(system))
             return true;
 
         SystemTrackers& trackers = m_trackers[&system];
@@ -66,15 +66,18 @@ namespace crimson
         if (!FillIn(*run))
             return false;
 
-        const bool tracks = !run->Changes.empty();
         scope.m_systems.push_back(std::move(run));
         m_arranged = false;
 
         // From here on, the changes of what is in the scope are this run's, unless one above covers it
-        if (tracks && trackers.empty())
+        if (trackers.empty())
+        {
             AddTrackers(system, trackers);
-        else if (tracks)
-            FindReaders(scope.m_top);
+            return true;
+        }
+
+        for (const std::unique_ptr<ChangeTracker>& tracker : trackers)
+            tracker->FindReaders(scope.m_top);
 
         return true;
     }
@@ -101,11 +104,8 @@ namespace crimson
 
         for (const Scope* at = &scope; at; at = at->m_above)
         {
-            for (const std::unique_ptr<SystemRun>& run : at->m_systems)
-            {
-                if (&run->What == &system)
-                    highest = run.get();
-            }
+            if (SystemRun* run = at->FindRun(system))
+                highest = run;
         }
 
         return highest;
@@ -127,6 +127,12 @@ namespace crimson
                     m_runs[static_cast<size_t>(run->What.When())].push_back(run.get());
             }
         }
+
+        // Here and not when a scope goes, which is while the trackers are being told of it
+        std::erase_if(m_trackers, [this](const auto& entry)
+        {
+            return std::ranges::none_of(m_scopes->InOrder(), [&](const Scope* scope) { return scope->FindRun(*entry.first); });
+        });
 
         m_arranged = true;
     }
@@ -221,21 +227,14 @@ namespace crimson
         m_gone.clear();
     }
 
-    void Game::FindReaders(entt::entity entity)
+    void Game::OnMoved(entt::entity entity)
     {
         for (const auto& [system, trackers] : m_trackers)
         {
             for (const std::unique_ptr<ChangeTracker>& tracker : trackers)
-                tracker->OnMoved(entity);
+                tracker->FindReaders(entity);
         }
 
-        for (const entt::entity child : m_entities.Get<RelationshipComponent>(entity).Children)
-            FindReaders(child);
-    }
-
-    void Game::OnMoved(entt::entity entity)
-    {
-        FindReaders(entity);
         m_arranged = false; // a scope can be under another one now, where other services are found
     }
 

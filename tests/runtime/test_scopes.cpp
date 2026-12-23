@@ -234,6 +234,23 @@ TEST_CASE_METHOD(Fixture, "A system that is turned on in another scope later onl
     CHECK(ofRight.Came == 3);
 }
 
+TEST_CASE_METHOD(Fixture, "A system that is turned on again after every scope with it went starts anew", "[runtime]")
+{
+    const Traffic& traffic = Running.Engine().AddService<Traffic>();
+    Running.AddScope(Left).AddSystem(kCountTraffic);
+    Running.RunFrame(0.0);
+    CHECK(traffic.Came == 2);
+
+    World.DestroyEntity(Left);
+    Running.RunFrame(0.0);
+    World.CreateEntity("Next", Right).Emplace<VisitsComponent>();
+
+    Running.AddScope(Right).AddSystem(kCountTraffic);
+    Running.RunFrame(0.0);
+    CHECK(traffic.Came == 5);
+    CHECK(traffic.Went == 0);
+}
+
 TEST_CASE("Services go the last added first, and the deepest scope's before those above it", "[runtime]")
 {
     std::vector<int> gone;
