@@ -1,143 +1,149 @@
 {
-  "version": 2,
+  "version": 3,
   "environment": {
     "ambient": [0.05, 0.05, 0.05],
     "exposure": 2.5,
     "toneMapper": "gt7"
   },
-  "entities": [
-    {
-      "id": "7b092620-3db1-4e8c-a428-26490e319db1",
-      "name": "Floor",
-      "position": [0.0, -0.5, 0.0],
-      "rotation": [0.0, 0.0, 0.0, 1.0],
-      "scale": [1.0, 1.0, 1.0],
-      "meshRenderer": {
-        "mesh": {
-          "guid": "2a59382a-8974-4bef-a98c-7ad3de16ba5d",
-          "path": "meshes/floor.obj"
-        },
-        "materials": [
-          {
-            "guid": "87c6a01c-0df5-4efd-ac41-3b82bbeeaecb",
-            "path": "materials/floor.mat"
-          }
-        ],
-        "castsShadows": true
-      }
-    },
-    {
-      "id": "3bb17ef1-ec83-46e8-a046-80327c9f9258",
-      "name": "Pyramid",
-      "position": [-1.6747603, -0.5, 0.0],
-      "rotation": [0.0, 0.0, 0.0, 1.0],
-      "scale": [1.0, 1.0, 1.0],
-      "meshRenderer": {
-        "mesh": {
-          "guid": "b8255787-dce6-4276-ac1c-1f5437e9f936",
-          "path": "meshes/pyramid.obj"
-        },
-        "materials": [
-          {
-            "guid": "1965f1ff-17c7-4ff7-9e37-0c00ead37f77",
-            "path": "materials/pyramid.mat"
-          }
-        ],
-        "castsShadows": true
-      }
-    },
-    {
-      "id": "8797a90a-7aa7-4c26-9df6-03d513b76dd9",
-      "name": "Bunny",
-      "position": [2.2985759, -0.8206066, 2.6433892],
-      "rotation": [0.0, 0.0, 0.0, 1.0],
-      "scale": [9.71918, 9.71918, 9.71918],
-      "meshRenderer": {
-        "mesh": {
-          "guid": "f4d88eeb-d38b-4595-b83f-9ac0b069eb11",
-          "path": "meshes/stanford-bunny.obj"
-        },
-        "materials": [
-          {
-            "guid": "832eb400-7f79-4c6e-b137-fb0299430230",
-            "path": "materials/bunny.mat"
-          }
-        ],
-        "castsShadows": true
-      }
-    },
-    {
-      "id": "ba0361ec-56a4-4635-9feb-5bace69fad84",
-      "name": "Lights",
-      "position": [0.0, 0.0, 0.0],
-      "rotation": [0.0, 0.0, 0.0, 1.0],
-      "scale": [1.0, 1.0, 1.0],
-      "children": [
-        {
-          "id": "4535c352-1f38-4358-b97e-21f287abc0e1",
-          "name": "Sun",
-          "position": [0.0, 8.0, 0.0],
-          "rotation": [-0.43347946, 0.42721808, 0.24543186, 0.75454855],
-          "scale": [1.0, 1.0, 1.0],
-          "light": {
-            "type": "directional",
-            "color": [1.0, 1.0, 1.0],
-            "intensity": 1.2,
-            "range": 10.0,
-            "outerCone": 35.0,
-            "innerCone": 20.0,
-            "castsShadow": true
-          }
-        },
-        {
-          "id": "2bcc2e2c-5c2b-4c2a-8ce0-053c518b6338",
-          "name": "Orange Point",
-          "position": [2.0, 3.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0, 1.0],
-          "scale": [1.0, 1.0, 1.0],
-          "light": {
-            "type": "point",
-            "color": [1.0, 0.5, 0.2],
-            "intensity": 10.0,
-            "range": 12.0,
-            "outerCone": 35.0,
-            "innerCone": 20.0,
-            "castsShadow": true
-          }
-        },
-        {
-          "id": "65df81ba-311a-4af3-8f5f-6b3f575b9086",
-          "name": "Red Point",
-          "position": [-2.0, 3.0, 0.0],
-          "rotation": [0.0, 0.0, 0.0, 1.0],
-          "scale": [1.0, 1.0, 1.0],
-          "light": {
-            "type": "point",
-            "color": [0.8, 0.1, 0.2],
-            "intensity": 10.0,
-            "range": 12.0,
-            "outerCone": 35.0,
-            "innerCone": 20.0,
-            "castsShadow": false
-          }
-        },
-        {
-          "id": "6c5fd77e-bbc1-49ad-99c4-06d7abc6c3eb",
-          "name": "Blue Spot",
-          "position": [0.0, 4.0, 3.0],
-          "rotation": [-0.43318868, 0.0, 0.0, 0.90130323],
-          "scale": [1.0, 1.0, 1.0],
-          "light": {
-            "type": "spot",
-            "color": [0.2, 0.5, 1.0],
-            "intensity": 25.0,
-            "range": 16.0,
-            "outerCone": 35.0,
-            "innerCone": 20.0,
-            "castsShadow": true
-          }
+  "root": {
+    "id": "c2b7d0a9-3e41-4f6c-8a57-9b1d64e0f285",
+    "position": [0.0, 0.0, 0.0],
+    "rotation": [0.0, 0.0, 0.0, 1.0],
+    "scale": [1.0, 1.0, 1.0],
+    "children": [
+      {
+        "id": "7b092620-3db1-4e8c-a428-26490e319db1",
+        "name": "Floor",
+        "position": [0.0, -0.5, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0],
+        "meshRenderer": {
+          "mesh": {
+            "guid": "2a59382a-8974-4bef-a98c-7ad3de16ba5d",
+            "path": "meshes/floor.obj"
+          },
+          "materials": [
+            {
+              "guid": "87c6a01c-0df5-4efd-ac41-3b82bbeeaecb",
+              "path": "materials/floor.mat"
+            }
+          ],
+          "castsShadows": true
         }
-      ]
-    }
-  ]
+      },
+      {
+        "id": "3bb17ef1-ec83-46e8-a046-80327c9f9258",
+        "name": "Pyramid",
+        "position": [-1.6747603, -0.5, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0],
+        "meshRenderer": {
+          "mesh": {
+            "guid": "b8255787-dce6-4276-ac1c-1f5437e9f936",
+            "path": "meshes/pyramid.obj"
+          },
+          "materials": [
+            {
+              "guid": "1965f1ff-17c7-4ff7-9e37-0c00ead37f77",
+              "path": "materials/pyramid.mat"
+            }
+          ],
+          "castsShadows": true
+        }
+      },
+      {
+        "id": "8797a90a-7aa7-4c26-9df6-03d513b76dd9",
+        "name": "Bunny",
+        "position": [2.2985759, -0.8206066, 2.6433892],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [9.71918, 9.71918, 9.71918],
+        "meshRenderer": {
+          "mesh": {
+            "guid": "f4d88eeb-d38b-4595-b83f-9ac0b069eb11",
+            "path": "meshes/stanford-bunny.obj"
+          },
+          "materials": [
+            {
+              "guid": "832eb400-7f79-4c6e-b137-fb0299430230",
+              "path": "materials/bunny.mat"
+            }
+          ],
+          "castsShadows": true
+        }
+      },
+      {
+        "id": "ba0361ec-56a4-4635-9feb-5bace69fad84",
+        "name": "Lights",
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0],
+        "children": [
+          {
+            "id": "4535c352-1f38-4358-b97e-21f287abc0e1",
+            "name": "Sun",
+            "position": [0.0, 8.0, 0.0],
+            "rotation": [-0.43347946, 0.42721808, 0.24543186, 0.75454855],
+            "scale": [1.0, 1.0, 1.0],
+            "light": {
+              "type": "directional",
+              "color": [1.0, 1.0, 1.0],
+              "intensity": 1.2,
+              "range": 10.0,
+              "outerCone": 35.0,
+              "innerCone": 20.0,
+              "castsShadow": true
+            }
+          },
+          {
+            "id": "2bcc2e2c-5c2b-4c2a-8ce0-053c518b6338",
+            "name": "Orange Point",
+            "position": [2.0, 3.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0, 1.0],
+            "scale": [1.0, 1.0, 1.0],
+            "light": {
+              "type": "point",
+              "color": [1.0, 0.5, 0.2],
+              "intensity": 10.0,
+              "range": 12.0,
+              "outerCone": 35.0,
+              "innerCone": 20.0,
+              "castsShadow": true
+            }
+          },
+          {
+            "id": "65df81ba-311a-4af3-8f5f-6b3f575b9086",
+            "name": "Red Point",
+            "position": [-2.0, 3.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0, 1.0],
+            "scale": [1.0, 1.0, 1.0],
+            "light": {
+              "type": "point",
+              "color": [0.8, 0.1, 0.2],
+              "intensity": 10.0,
+              "range": 12.0,
+              "outerCone": 35.0,
+              "innerCone": 20.0,
+              "castsShadow": false
+            }
+          },
+          {
+            "id": "6c5fd77e-bbc1-49ad-99c4-06d7abc6c3eb",
+            "name": "Blue Spot",
+            "position": [0.0, 4.0, 3.0],
+            "rotation": [-0.43318868, 0.0, 0.0, 0.90130323],
+            "scale": [1.0, 1.0, 1.0],
+            "light": {
+              "type": "spot",
+              "color": [0.2, 0.5, 1.0],
+              "intensity": 25.0,
+              "range": 16.0,
+              "outerCone": 35.0,
+              "innerCone": 20.0,
+              "castsShadow": true
+            }
+          }
+        ]
+      }
+    ]
+  }
 }

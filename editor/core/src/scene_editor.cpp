@@ -5,6 +5,7 @@
 #include <memory>
 
 #include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_fragment.hpp>
@@ -35,7 +36,7 @@ namespace crimson::editor
         // The entity's parent and its place among its siblings
         struct EntityPlace
         {
-            EntityID Parent; // invalid for a root
+            EntityID Parent;
             size_t Index = 0;
 
             bool operator==(const EntityPlace&) const = default;
@@ -43,8 +44,8 @@ namespace crimson::editor
 
         EntityPlace PlaceOf(const Scene& scene, ConstEntity entity)
         {
-            const entt::entity parent = entity.Get<RelationshipComponent>().Parent;
-            return { parent != entt::null ? scene.GetEntity(parent).Get<IdComponent>().Id : EntityID{}, scene.GetSiblingIndex(entity) };
+            const ConstEntity parent = scene.GetEntity(entity.Get<RelationshipComponent>().Parent);
+            return { parent.Get<IdComponent>().Id, scene.GetSiblingIndex(entity) };
         }
 
         // What every change of the scene has. An entity is kept by its id, as one that comes back is a new one.
@@ -154,7 +155,7 @@ namespace crimson::editor
             ExistenceChange(Scene& scene, SceneID document, const AssetManager& assets, Selection& selection, ConstEntity entity, Kind kind)
                 : SceneChange(scene, document), m_kind(kind), m_assets(assets), m_selection(selection), m_place(PlaceOf(scene, entity))
             {
-                CopyEntity(entity, m_snapshot, {}, assets.Types());
+                CopyAsRoot(entity, m_snapshot, assets.Types());
 
                 if (const ConstEntity selected = selection.GetEntity())
                     m_selected = selected.Get<IdComponent>().Id;
@@ -169,10 +170,8 @@ namespace crimson::editor
         private:
             bool Apply(bool exists)
             {
-                if (exists)
-                    Restore();
-                else
-                    m_scene.DestroyEntity(m_scene.FindEntity(m_snapshot.Get<IdComponent>(m_snapshot.GetRoots().front()).Id));
+                if (!(exists ? Restore() : Destroy()))
+                    return false;
 
                 // An entity that comes back is a new one, so what was selected is found again by its id
                 if (m_selection.IsEmpty())
@@ -184,20 +183,34 @@ namespace crimson::editor
                 return true;
             }
 
-            void Restore()
+            bool Destroy()
             {
-                const Entity entity = CopyEntity(std::as_const(m_snapshot).GetEntity(m_snapshot.GetRoots().front()), m_scene.Entities(),
-                                                 m_scene.FindEntity(m_place.Parent), m_assets.Types());
+                const Entity entity = m_scene.FindEntity(m_snapshot.GetRoot().Get<IdComponent>().Id);
+                if (!entity)
+                    return false;
+
+                m_scene.DestroyEntity(entity);
+                return true;
+            }
+
+            bool Restore()
+            {
+                const Entity parent = m_scene.FindEntity(m_place.Parent);
+                if (!parent)
+                    return false;
+
+                const Entity entity = CopyEntity(m_snapshot.GetRoot(), m_scene.Entities(), parent, m_assets.Types());
                 m_scene.SetSiblingIndex(entity, m_place.Index);
 
-                // An instance among it gets what is under it again
-                ExpandSceneInstances(m_scene, m_assets, m_document);
+                // An instance among it gets what its scene has again
+                ExpandSceneInstances(entity, m_assets, m_document);
+                return true;
             }
 
             Kind m_kind;
             const AssetManager& m_assets;
             Selection& m_selection;
-            SceneEntities m_snapshot; // the entity as its one root
+            SceneEntities m_snapshot; // the entity as its root
             EntityPlace m_place;
             EntityID m_selected; // when it was made or destroyed
         };
@@ -238,12 +251,6 @@ namespace crimson::editor
         {
             return step.empty() ? std::string(verb) + " " + std::string(what) : std::string(step);
         }
-
-        // One that isn't there any more, as opposed to none
-        bool IsGone(ConstEntity entity)
-        {
-            return entity.GetRaw() != entt::null && !entity;
-        }
     }
 
     Entity SceneEditor::Own(ConstEntity entity)
@@ -252,9 +259,15 @@ namespace crimson::editor
         return entity ? m_scene.GetEntity(entity.GetRaw()) : Entity{};
     }
 
+    Entity SceneEditor::OwnParent(ConstEntity parent)
+    {
+        const Entity own = Own(parent);
+        return own && CanAddTo(own) ? own : Entity{};
+    }
+
     void SceneEditor::Write(Entity entity, const TypeInfo& component, AnyValue after, std::string step)
     {
-        assert(!entity.Has<InstancedComponent>() && "What is inside an instance is its scene's");
+        assert(IsOwn(entity, component) && "What an instance has from its scene isn't changed here");
 
         AnyValue before = AnyValue::CopyOf(entity.Find(component));
         m_assets.LoadReferences(after.View());
@@ -317,26 +330,28 @@ namespace crimson::editor
 
     ConstEntity SceneEditor::Create(std::string name, ConstEntity parent)
     {
-        if (IsGone(parent))
+        const Entity under = OwnParent(parent);
+        if (!under)
             return {};
 
-        const Entity created = m_scene.CreateEntity(name, parent);
+        const Entity created = m_scene.CreateEntity(name, under);
         return RecordCreated({ &created, 1 }, "Create " + name).front();
     }
 
     ConstEntity SceneEditor::CreateInstance(SceneID source, ConstEntity parent)
     {
-        if (IsGone(parent))
+        const Entity under = OwnParent(parent);
+        if (!under)
             return {};
 
         // What it shows is the scene's own entities, so it has to be imported to copy them
         m_assets.Load(source);
 
-        const Entity created = CreateSceneInstance(source, m_scene, parent, m_assets, m_document);
+        const Entity created = CreateSceneInstance(source, m_scene, under, m_assets, m_document);
         if (!created)
             return {};
 
-        return RecordCreated({ &created, 1 }, "Create " + std::string(DisplayName(created))).front();
+        return RecordCreated({ &created, 1 }, "Create " + created.Get<NameComponent>().Name).front();
     }
 
     std::vector<ConstEntity> SceneEditor::Duplicate(std::span<const ConstEntity> entities)
@@ -346,16 +361,17 @@ namespace crimson::editor
 
     std::vector<ConstEntity> SceneEditor::Paste(std::string_view text, ConstEntity parent, size_t index)
     {
-        if (IsGone(parent))
+        const Entity under = OwnParent(parent);
+        if (!under)
             return {};
 
-        return RecordCreated(scene_fragments::Paste(text, m_scene, parent, index, m_assets, m_document), "Paste");
+        return RecordCreated(scene_fragments::Paste(text, m_scene, under, index, m_assets, m_document), "Paste");
     }
 
     void SceneEditor::Destroy(ConstEntity entity)
     {
         const Entity own = Own(entity);
-        if (!own)
+        if (!own || own == m_scene.GetRoot())
             return;
 
         assert(!own.Has<InstancedComponent>() && "What is inside an instance is its scene's");
@@ -368,7 +384,8 @@ namespace crimson::editor
     bool SceneEditor::Place(ConstEntity entity, ConstEntity parent, size_t index)
     {
         const Entity own = Own(entity);
-        if (!own)
+        const Entity under = OwnParent(parent);
+        if (!own || !under || own == m_scene.GetRoot())
             return false;
 
         assert(!own.Has<InstancedComponent>() && "What is inside an instance is its scene's");
@@ -376,7 +393,7 @@ namespace crimson::editor
         const auto placement = [&] { return Placement{ PlaceOf(m_scene, own), own.Get<TransformComponent>() }; };
 
         Placement before = placement();
-        if (!m_scene.Move(own, parent, index))
+        if (!m_scene.Move(own, under, index))
             return false;
 
         Placement after = placement();

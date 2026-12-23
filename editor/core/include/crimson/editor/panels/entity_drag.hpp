@@ -2,6 +2,7 @@
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene.hpp>
 
+#include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
 
 namespace crimson::editor::entity_drag
@@ -10,9 +11,9 @@ namespace crimson::editor::entity_drag
     inline constexpr const char* kPayload = "CRIMSON_ENTITY";
 
     // Makes the last item a drag source for the entity
-    inline void DragFromLastItem(ConstEntity entity)
+    inline void DragFromLastItem(const ProjectSession& session, ConstEntity entity)
     {
-        ui::drag_drop::Source(kPayload, entity.GetRaw(), DisplayName(entity));
+        ui::drag_drop::Source(kPayload, entity.GetRaw(), EntityName(session, entity));
     }
 
     // Whether the entity can be named by a field that asks for the component, or for any entity without one

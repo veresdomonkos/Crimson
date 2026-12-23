@@ -32,12 +32,14 @@
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::tests::LoadAll;
 using crimson::tests::LogCounter;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 namespace fs = std::filesystem;
 
@@ -964,11 +966,11 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from its live copy, which is a save 
         (void)reader.Take();
 
         SceneAsset scene;
-        scene.Entities.Create("New", EntityID::Generate(), Entity{});
+        scene.Entities.Create("New", EntityID::Generate(), scene.Entities.GetRoot());
         REQUIRE(assets.Save(id, std::move(scene)));
 
         // It is the whole asset
-        CHECK(assets.Get(id).Entities.GetRoots().size() == 1);
+        CHECK(UnderRoot(assets.Get(id).Entities).size() == 1);
         CHECK(ReadFile(Temp.Path() / "level.scene").find("New") != std::string::npos);
         CHECK(ReadFile(Temp.Path() / "level.scene").find("Old") == std::string::npos);
         CHECK(reader.Take().Changed.size() == 1);
@@ -986,7 +988,7 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from its live copy, which is a save 
         CHECK_FALSE(assets.Save(id, SceneAsset{}));
 
         CHECK(errors.Count() == 1);
-        CHECK(assets.Get(id).Entities.GetRoots().size() == 1);
+        CHECK(UnderRoot(assets.Get(id).Entities).size() == 1);
         CHECK(reader.Take().Changed.empty());
         CHECK(ReadFile(Temp.Path() / "level.scene").find("Old") != std::string::npos);
     }

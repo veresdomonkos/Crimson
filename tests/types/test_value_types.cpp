@@ -449,7 +449,7 @@ TEST_CASE_METHOD(Fixture, "Retargeting entities reaches the values of a componen
     REQUIRE(follower);
 
     SceneEntities entities;
-    const Entity entity = entities.Create("Entity", EntityID::Generate(), Entity{});
+    const Entity entity = entities.Create("Entity", EntityID::Generate(), entities.GetRoot());
     entity.Emplace(*follower);
 
     const EntityID before = EntityID::Generate();

@@ -32,6 +32,7 @@
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::editor::AssetEditor;
@@ -47,6 +48,7 @@ using crimson::tests::RegisterScriptComponent;
 using crimson::tests::ScriptValue;
 using crimson::tests::SetScriptValue;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 using crimson::tests::WrittenScene;
 
 namespace
@@ -165,7 +167,7 @@ TEST_CASE_METHOD(Fixture, "A component patched and changed back in a step makes 
     const Entity target = World.CreateEntity("Target");
 
     Editor.Place(moved, target, 0);
-    Editor.Place(moved, {}, 1);
+    Editor.Place(moved, World.GetRoot(), 1);
     CHECK_FALSE(History.Commit());
 }
 
@@ -254,7 +256,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     CHECK(Capture() == before);
 
     // In its place, with its ids and components
-    const Entity restored = World.GetEntity(World.GetRoots()[1]);
+    const Entity restored = World.GetEntity(UnderRoot(World)[1]);
     CHECK(IdOf(restored) == parentId);
     CHECK(Child(restored, 0).Get<LightComponent>().Type == LightType::Spot);
     CHECK(IdOf(Child(restored, 1)) == guardId);
@@ -263,7 +265,7 @@ TEST_CASE_METHOD(Fixture, "A deleted entity comes back with what was under it", 
     REQUIRE(History.Redo());
     CHECK_FALSE(World.FindEntity(parentId));
     CHECK_FALSE(World.FindEntity(guardId));
-    CHECK(World.GetRoots().size() == 2);
+    CHECK(UnderRoot(World).size() == 2);
 }
 
 TEST_CASE_METHOD(Fixture, "A created entity goes on undo and comes back on redo", "[scene editor]")
@@ -304,7 +306,7 @@ TEST_CASE_METHOD(Fixture, "Entities duplicated together come back in their place
     const std::string after = Capture();
 
     REQUIRE(History.Undo());
-    CHECK(World.GetRoots().size() == 4);
+    CHECK(UnderRoot(World).size() == 4);
 
     REQUIRE(History.Redo());
     CHECK(Capture() == after);
@@ -313,7 +315,7 @@ TEST_CASE_METHOD(Fixture, "Entities duplicated together come back in their place
 TEST_CASE_METHOD(Fixture, "An entity made and patched in a step is one created entity, which comes back as patched", "[scene editor]")
 {
 
-    const ConstEntity created = Editor.Create("New", {});
+    const ConstEntity created = Editor.Create("New", World.GetRoot());
     Editor.Edit<TransformComponent>(created, [&](TransformComponent& c) { c.Position = glm::vec3(5.0f, 0.0f, 0.0f); });
     REQUIRE(History.Commit());
 
@@ -321,7 +323,7 @@ TEST_CASE_METHOD(Fixture, "An entity made and patched in a step is one created e
 
     REQUIRE(History.Undo());
     CHECK_FALSE(World.FindEntity(id));
-    CHECK(World.GetRoots().empty());
+    CHECK(UnderRoot(World).empty());
 
     REQUIRE(History.Redo());
     REQUIRE(World.FindEntity(id));
@@ -410,18 +412,18 @@ TEST_CASE_METHOD(Fixture, "An entity moved under one that is deleted in the same
         Editor.Destroy(home);
         Editor.Destroy(doomed);
         REQUIRE(History.Commit());
-        REQUIRE(World.GetRoots().empty());
+        REQUIRE(UnderRoot(World).empty());
 
         REQUIRE(History.Undo());
         CHECK(Capture() == before);
 
         REQUIRE(History.Redo());
-        CHECK(World.GetRoots().empty());
+        CHECK(UnderRoot(World).empty());
     }
 
     SECTION("A child of it moved out before")
     {
-        REQUIRE(Editor.Place(kid, {}, 2));
+        REQUIRE(Editor.Place(kid, World.GetRoot(), 2));
         Editor.Destroy(doomed);
         REQUIRE(History.Commit());
         const std::string after = Capture();
@@ -431,7 +433,7 @@ TEST_CASE_METHOD(Fixture, "An entity moved under one that is deleted in the same
 
         REQUIRE(History.Redo());
         CHECK(Capture() == after);
-        CHECK(World.GetRoots().size() == 2);
+        CHECK(UnderRoot(World).size() == 2);
     }
 }
 
@@ -447,7 +449,7 @@ TEST_CASE_METHOD(Fixture, "An entity moved under one made in the same step and d
     const EntityID movedId = IdOf(moved);
 
     // Under two made in the step, so neither the one deleted nor its parent is from before it
-    const ConstEntity made = Editor.Create("Made", {});
+    const ConstEntity made = Editor.Create("Made", World.GetRoot());
     Editor.Edit<TransformComponent>(made, [&](TransformComponent& c) { c.Position = glm::vec3(5.0f, 0.0f, 0.0f); });
     const ConstEntity inner = Editor.Create("Inner", made);
     REQUIRE(Editor.Place(moved, inner, 0));
@@ -483,7 +485,7 @@ TEST_CASE_METHOD(Fixture, "A reparented entity goes back where it was", "[scene 
 
     REQUIRE(History.Undo());
     CHECK(Capture() == before);
-    CHECK(World.GetRoots()[1] == moved.GetRaw());
+    CHECK(UnderRoot(World)[1] == moved.GetRaw());
     CHECK(moved.Get<TransformComponent>().Position == glm::vec3(1.0f, 0.0f, 0.0f));
 
     REQUIRE(History.Redo());
@@ -542,7 +544,7 @@ TEST_CASE_METHOD(Fixture, "Moving and reparenting an entity gives back the exact
         CHECK(moved.Get<TransformComponent>().Position == position);
         CHECK(moved.Get<TransformComponent>().Rotation == rotation);
         CHECK(moved.Get<TransformComponent>().Scale == scale);
-        CHECK(moved.Get<RelationshipComponent>().Parent == static_cast<entt::entity>(entt::null));
+        CHECK(moved.Get<RelationshipComponent>().Parent == World.GetRoot().GetRaw());
 
         REQUIRE(History.Redo());
         CHECK(moved.Get<TransformComponent>().Position == reparented);
@@ -646,16 +648,16 @@ TEST_CASE_METHOD(Fixture, "Where an entity is among its siblings is undone", "[s
 
 TEST_CASE_METHOD(Fixture, "A deleted instance comes back with its scene's entities", "[scene editor]")
 {
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, World.GetRoot(), Assets, {});
     REQUIRE(instance);
 
     Editor.Destroy(instance);
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    REQUIRE(World.GetRoots().size() == 1);
+    REQUIRE(UnderRoot(World).size() == 1);
 
-    const Entity restored = World.GetEntity(World.GetRoots()[0]);
+    const Entity restored = World.GetEntity(UnderRoot(World)[0]);
     CHECK(restored.Has<SceneInstanceComponent>());
     CHECK(Child(restored, 0).Has<InstancedComponent>());
     CHECK(Child(Child(restored, 0), 0).Get<NameComponent>().Name == "Knob");
@@ -665,7 +667,7 @@ TEST_CASE_METHOD(Fixture, "What named an entity in a deleted instance names it a
 {
     const TypeInfo* follower = RegisterScriptComponent(Runtime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
 
-    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, {}, Assets, {});
+    const Entity instance = CreateSceneInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World, World.GetRoot(), Assets, {});
     REQUIRE(instance);
     const EntityID knob = IdOf(Child(Child(instance, 0), 0));
 
@@ -699,25 +701,25 @@ TEST_CASE_METHOD(Fixture, "What named an entity in a deleted instance names it a
 TEST_CASE_METHOD(Fixture, "Expanding an instance records nothing, and what an undo shows of it comes from the expansion", "[scene editor]")
 {
     const SceneID crate = Assets.Database().Find<SceneAsset>("crate.scene");
-    const Entity instance = CreateSceneInstance(crate, World, {}, Assets, {});
+    const Entity instance = CreateSceneInstance(crate, World, World.GetRoot(), Assets, {});
     REQUIRE(instance);
 
     // Emptied and expanded again, as when what the instance shows was imported again
-    EmptySceneInstance(instance, World);
-    ExpandSceneInstances(World, Assets, {});
+    EmptySceneInstance(instance, Assets.Types());
+    ExpandSceneInstances(World.GetRoot(), Assets, {});
     CHECK_FALSE(History.Commit());
 
     // Created with its content, and undone with it
-    const ConstEntity second = Editor.CreateInstance(crate, {});
+    const ConstEntity second = Editor.CreateInstance(crate, World.GetRoot());
     REQUIRE(second);
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
-    CHECK(World.GetRoots().size() == 1);
+    CHECK(UnderRoot(World).size() == 1);
 
     REQUIRE(History.Redo());
-    REQUIRE(World.GetRoots().size() == 2);
-    CHECK(Child(World.GetEntity(World.GetRoots()[1]), 0).Has<InstancedComponent>());
+    REQUIRE(UnderRoot(World).size() == 2);
+    CHECK(Child(World.GetEntity(UnderRoot(World)[1]), 0).Has<InstancedComponent>());
 }
 
 TEST_CASE_METHOD(Fixture, "The scene's settings are part of a step", "[scene editor]")
@@ -788,7 +790,7 @@ TEST_CASE_METHOD(Fixture, "What was selected when an entity was made or deleted 
     SECTION("What was selected before something was made")
     {
         Selected.Select(other);
-        const ConstEntity made = Editor.Create("Made", {});
+        const ConstEntity made = Editor.Create("Made", World.GetRoot());
         Selected.Select(made);
         REQUIRE(History.Commit());
 
@@ -922,7 +924,7 @@ TEST_CASE_METHOD(Fixture, "A step is a change of the scene's document, which is 
     Editor.SetDocument(id);
     History.MarkSaved(id);
 
-    const Entity lamp = World.GetEntity(World.GetRoots()[0]);
+    const Entity lamp = World.GetEntity(UnderRoot(World)[0]);
 
     SECTION("Nothing changed leaves it as it is")
     {
@@ -996,7 +998,7 @@ TEST_CASE_METHOD(Fixture, "An edit isn't merged across a move, so undo and redo 
     Editor.Edit<TransformComponent>(moved, [](TransformComponent& c) { c.Position.x = 1.0f; });
     REQUIRE(Editor.Place(moved, home, 0));
     Editor.Edit<TransformComponent>(moved, [](TransformComponent& c) { c.Position.x += 5.0f; });
-    REQUIRE(Editor.Place(moved, {}, 0));
+    REQUIRE(Editor.Place(moved, World.GetRoot(), 0));
     REQUIRE(History.Commit());
     const std::string after = Capture();
 

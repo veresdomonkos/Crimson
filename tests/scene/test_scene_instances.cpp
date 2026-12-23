@@ -1,37 +1,39 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
+#include <crimson/scene/component_types.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <nlohmann/json.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::tests::LogCounter;
 using crimson::tests::RegisterScriptComponent;
 using crimson::tests::SaveScene;
+using crimson::tests::SceneOf;
+using crimson::tests::SceneWith;
 using crimson::tests::ScriptValue;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 using crimson::tests::WrittenScene;
 
 namespace
 {
-    std::string SceneWith(std::string_view entities)
-    {
-        return R"({ "version": 1, "entities": [ )" + std::string(entities) + " ] }";
-    }
-
     std::string InstanceOf(std::string_view name, std::string_view path)
     {
         return R"({ "name": ")" + std::string(name) + R"(", "instance": ")" + std::string(path) + R"(" })";
@@ -73,8 +75,8 @@ TEST_CASE_METHOD(Fixture, "An instance's entities are copies of its scene's, whi
     // Loading the scene loaded what it uses
     CHECK(assets.Find(assets.Database().Find<SceneAsset>("crate.scene")));
 
-    REQUIRE(scene.GetRoots().size() == 1);
-    const Entity root = scene.GetEntity(scene.GetRoots()[0]);
+    REQUIRE(UnderRoot(scene).size() == 1);
+    const Entity root = scene.GetEntity(UnderRoot(scene)[0]);
 
     CHECK(root.Get<NameComponent>().Name == "Here");
     CHECK(root.Get<SceneInstanceComponent>().Scene == assets.Database().Find<SceneAsset>("crate.scene"));
@@ -99,7 +101,7 @@ TEST_CASE_METHOD(Fixture, "An instance's entities are copies of its scene's, whi
     SECTION("Expanding again does nothing")
     {
         const size_t entities = std::ranges::distance(scene.View<IdComponent>());
-        ExpandSceneInstances(scene, assets, assets.Database().Find<SceneAsset>("level.scene"));
+        ExpandSceneInstances(scene.GetRoot(), assets, assets.Database().Find<SceneAsset>("level.scene"));
 
         CHECK(std::ranges::distance(scene.View<IdComponent>()) == entities);
         CHECK(root.Get<RelationshipComponent>().Children.size() == 2);
@@ -109,18 +111,18 @@ TEST_CASE_METHOD(Fixture, "An instance's entities are copies of its scene's, whi
     {
         const SceneAsset* source = assets.Find(assets.Database().Find<SceneAsset>("crate.scene"));
         REQUIRE(source);
-        CHECK(source->Entities.GetRoots().size() == 2);
+        CHECK(UnderRoot(source->Entities).size() == 2);
     }
 
     SECTION("Emptying it leaves the entity with its reference")
     {
-        EmptySceneInstance(root, scene);
+        EmptySceneInstance(root, assets.Types());
 
         CHECK(root.Get<RelationshipComponent>().Children.empty());
         CHECK(root.Has<SceneInstanceComponent>());
 
         // And it fills again when the scene is expanded
-        ExpandSceneInstances(scene, assets, assets.Database().Find<SceneAsset>("level.scene"));
+        ExpandSceneInstances(scene.GetRoot(), assets, assets.Database().Find<SceneAsset>("level.scene"));
         CHECK(root.Get<RelationshipComponent>().Children.size() == 2);
     }
 }
@@ -135,7 +137,7 @@ TEST_CASE_METHOD(Fixture, "An instance inside an instance is expanded from its o
 
     Scene& scene = Open(assets, "level.scene");
 
-    const Entity crate = scene.GetEntity(scene.GetRoots()[0]);
+    const Entity crate = scene.GetEntity(UnderRoot(scene)[0]);
     REQUIRE(crate.Get<RelationshipComponent>().Children.size() == 2);
 
     const Entity handle = Child(scene, crate, 1);
@@ -164,7 +166,7 @@ TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed und
     CHECK(instance.Get<RelationshipComponent>().Parent == parent.GetRaw());
     CHECK(instance.Get<RelationshipComponent>().Children.size() == 1);
 
-    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, {}, assets, {}));
+    CHECK_FALSE(CreateSceneInstance(SceneID{}, scene, scene.GetRoot(), assets, {}));
 }
 
 TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[scene instances]")
@@ -180,7 +182,7 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
         const LogCounter errors(LogLevel::Error, "contains itself");
         Scene& scene = Open(assets, "self.scene");
 
-        const Entity root = scene.GetEntity(scene.GetRoots()[0]);
+        const Entity root = scene.GetEntity(UnderRoot(scene)[0]);
         CHECK(root.Has<SceneInstanceComponent>());
         CHECK(root.Get<RelationshipComponent>().Children.empty());
         CHECK(errors.Count() == 1);
@@ -191,7 +193,7 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
         const LogCounter errors(LogLevel::Error, "contains itself");
         Scene& scene = Open(assets, "a.scene");
 
-        const Entity b = scene.GetEntity(scene.GetRoots()[0]);
+        const Entity b = scene.GetEntity(UnderRoot(scene)[0]);
         REQUIRE(b.Get<RelationshipComponent>().Children.size() == 1);
         CHECK(Child(scene, b, 0).Get<RelationshipComponent>().Children.empty());
         CHECK(errors.Count() >= 1);
@@ -211,10 +213,10 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
 
         Scene scene;
         const LogCounter errors(LogLevel::Error, "contain itself");
-        CHECK_FALSE(CreateSceneInstance(host, scene, {}, assets, host));
-        CHECK_FALSE(CreateSceneInstance(usesHost, scene, {}, assets, host));
-        CHECK(CreateSceneInstance(host, scene, {}, assets, usesHost));
-        CHECK(scene.GetRoots().size() == 1);
+        CHECK_FALSE(CreateSceneInstance(host, scene, scene.GetRoot(), assets, host));
+        CHECK_FALSE(CreateSceneInstance(usesHost, scene, scene.GetRoot(), assets, host));
+        CHECK(CreateSceneInstance(host, scene, scene.GetRoot(), assets, usesHost));
+        CHECK(UnderRoot(scene).size() == 1);
         CHECK(errors.Count() == 2);
     }
 }
@@ -232,8 +234,8 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
 
         Scene& scene = Open(assets, "level.scene");
 
-        REQUIRE(scene.GetRoots().size() == 1);
-        const Entity root = scene.GetEntity(scene.GetRoots()[0]);
+        REQUIRE(UnderRoot(scene).size() == 1);
+        const Entity root = scene.GetEntity(UnderRoot(scene)[0]);
         CHECK(root.Get<SceneInstanceComponent>().Scene == assets.Database().Find<SceneAsset>("broken.scene"));
         CHECK(root.Get<RelationshipComponent>().Children.empty());
         CHECK(errors.Count() > 0);
@@ -247,8 +249,8 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
 
         Scene& scene = Open(assets, "level.scene");
 
-        REQUIRE(scene.GetRoots().size() == 1);
-        const Entity root = scene.GetEntity(scene.GetRoots()[0]);
+        REQUIRE(UnderRoot(scene).size() == 1);
+        const Entity root = scene.GetEntity(UnderRoot(scene)[0]);
         CHECK(root.Get<NameComponent>().Name == "Crate");
         REQUIRE(root.Has<SceneInstanceComponent>());
         CHECK(assets.Database().IsMissing(root.Get<SceneInstanceComponent>().Scene));
@@ -266,14 +268,14 @@ TEST_CASE_METHOD(Fixture, "A changed source shows when the instance is expanded 
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
-    const Entity root = scene.GetEntity(scene.GetRoots()[0]);
+    const Entity root = scene.GetEntity(UnderRoot(scene)[0]);
     REQUIRE(root.Get<RelationshipComponent>().Children.size() == 1);
 
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Only" }, { "name": "Other" })"));
     REQUIRE(assets.Reimport(assets.Database().Find<SceneAsset>("crate.scene")));
 
-    EmptySceneInstance(root, scene);
-    ExpandSceneInstances(scene, assets, assets.Database().Find<SceneAsset>("level.scene"));
+    EmptySceneInstance(root, assets.Types());
+    ExpandSceneInstances(scene.GetRoot(), assets, assets.Database().Find<SceneAsset>("level.scene"));
 
     REQUIRE(root.Get<RelationshipComponent>().Children.size() == 2);
     CHECK(Child(scene, root, 0).Get<NameComponent>().Name == "Only");
@@ -289,14 +291,14 @@ TEST_CASE_METHOD(Fixture, "Opening a scene copies its asset and expands its inst
     Scene& scene = Open(assets, "level.scene");
     const SceneAsset& asset = assets.Get(assets.Database().Find<SceneAsset>("level.scene"));
 
-    // The asset has the instance and nothing under it, which is what the file holds
-    CHECK(std::ranges::distance(asset.Entities.View<IdComponent>()) == 1);
-    CHECK(std::ranges::distance(scene.View<IdComponent>()) == 4);
+    // The asset has its root and the instance, and nothing under that, which is what the file holds
+    CHECK(std::ranges::distance(asset.Entities.View<IdComponent>()) == 2);
+    CHECK(std::ranges::distance(scene.View<IdComponent>()) == 5);
 
     SceneAsset written;
     scene.WriteTo(written, assets.Types());
 
-    CHECK(std::ranges::distance(written.Entities.View<IdComponent>()) == 1);
+    CHECK(std::ranges::distance(written.Entities.View<IdComponent>()) == 2);
     CHECK(assets.WriteAsset<SceneAsset>(written) == assets.WriteAsset<SceneAsset>(asset));
 }
 
@@ -340,7 +342,7 @@ TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the s
     REQUIRE(SaveScene(assets, id, scene));
 
     CHECK(assets.WriteAsset<SceneAsset>(assets.Get(id)) == WrittenScene(assets, scene));
-    CHECK(assets.Get(id).Entities.GetRoots().size() == 2);
+    CHECK(UnderRoot(assets.Get(id).Entities).size() == 2);
     CHECK(assets.Get(id).Environment.Exposure == 0.5f);
 }
 
@@ -358,8 +360,8 @@ TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open", "[scene inst
 
     scene.Open(assets.Get(id), assets, id);
 
-    REQUIRE(scene.GetRoots().size() == 1);
-    CHECK(scene.GetEntity(scene.GetRoots()[0]).Get<NameComponent>().Name == "Here");
+    REQUIRE(UnderRoot(scene).size() == 1);
+    CHECK(scene.GetEntity(UnderRoot(scene)[0]).Get<NameComponent>().Name == "Here");
     CHECK(scene.GetSettings() == SceneSettings{});
 }
 
@@ -405,7 +407,7 @@ namespace
 
         EntityID Target(Entity entity) const { return ScriptValue<EntityID>(entity, *Follower, "target"); }
 
-        Entity Crate(size_t index) { return Live.GetEntity(Live.GetRoots()[index]); }
+        Entity Crate(size_t index) { return Live.GetEntity(UnderRoot(Live)[index]); }
         Entity Lid(Entity crate) { return Child(Live, crate, 0); }
         Entity Handle(Entity crate) { return Child(Live, crate, 1); }
         Entity Knob(Entity crate) { return Child(Live, Handle(crate), 0); }
@@ -467,7 +469,7 @@ TEST_CASE_METHOD(Crates, "A reference inside an instance names the entity of the
 
         // The crate's own scene still says what its file does
         const SceneAsset& crate = Assets.Get(Assets.Database().Find<SceneAsset>("crate.scene"));
-        CHECK(ScriptValue<EntityID>(const_cast<SceneAsset&>(crate).Entities.GetEntity(crate.Entities.GetRoots()[0]), *Follower, "target") == Id(kHandle));
+        CHECK(ScriptValue<EntityID>(const_cast<SceneAsset&>(crate).Entities.GetEntity(UnderRoot(crate.Entities)[0]), *Follower, "target") == Id(kHandle));
     }
 
     SECTION("Into an instance that is in it")
@@ -511,4 +513,243 @@ TEST_CASE_METHOD(Crates, "What is in a nested instance keeps its id when the ins
 
     REQUIRE(scene.FindEntity(knob));
     CHECK(scene.FindEntity(knob).Get<NameComponent>().Name == "Knob");
+}
+
+namespace
+{
+    // Scenes whose root has something itself
+    struct Placed : Crates
+    {
+        static std::string RootWith(std::string_view id, const std::string& more) { return SceneOf(R"({ "id": ")" + std::string(id) + '"' + more + " }"); }
+        static std::string Under(const std::string& entities) { return R"(, "children": [ )" + entities + " ]"; }
+        static std::string Placing(std::string_view path) { return R"(, "instance": ")" + std::string(path) + '"'; }
+
+        SceneID SceneAt(std::string_view path) const { return Assets.Database().Find<SceneAsset>(path); }
+
+        Scene& OpenFiles(std::string_view path)
+        {
+            Assets.Refresh();
+            return Open(Assets, path);
+        }
+
+        size_t EntityCount() const { return static_cast<size_t>(std::ranges::distance(Live.View<IdComponent>())); }
+    };
+
+    constexpr std::string_view kRoot = "00000000-0000-4000-8000-0000000000a0";
+}
+
+TEST_CASE_METHOD(Placed, "An instance has the components of its scene's root, and its own name, transform and active flag", "[scene instances]")
+{
+    Temp.Write("lamp.scene", RootWith(kRoot, R"(, "name": "Lamp", "position": [7, 7, 7], "active": false, "light": { "intensity": 4.0 }, "lock": { "code": 1 })" + Under(Node(kKnob, "Bulb"))));
+    Temp.Write("level.scene", SceneWith(Node(kFirst, "Here", R"(, "position": [5, 0, 0])" + Placing("lamp.scene"))));
+    Scene& scene = OpenFiles("level.scene");
+
+    const Entity here = Crate(0);
+    REQUIRE(here.Has<LightComponent>());
+    CHECK(here.Get<LightComponent>().Intensity == 4.0f);
+    REQUIRE(here.Has<UnknownComponents>());
+    CHECK(here.Get<UnknownComponents>().Components.at(0).TypeId == "lock");
+
+    CHECK(here.Get<NameComponent>().Name == "Here");
+    CHECK(here.Get<TransformComponent>().Position == glm::vec3(5.0f, 0.0f, 0.0f));
+    CHECK_FALSE(here.Has<InactiveComponent>());
+    CHECK(IdOf(here) == Id(kFirst));
+
+    // It is the root of its scene, so what is under that is right under it
+    REQUIRE(here.Get<RelationshipComponent>().Children.size() == 1);
+    CHECK(Child(scene, here, 0).Get<NameComponent>().Name == "Bulb");
+    CHECK(EntityCount() == 3);
+
+    SECTION("Saving writes only what is its own")
+    {
+        const nlohmann::json saved = nlohmann::json::parse(WrittenScene(Assets, scene)).at("root").at("children").at(0);
+        CHECK(saved.size() == 6);
+
+        for (const char* key : { "id", "name", "position", "rotation", "scale", "instance" })
+            CHECK(saved.contains(key));
+    }
+
+    SECTION("Expanding again gives the same")
+    {
+        for (int round = 0; round < 2; ++round)
+        {
+            ExpandSceneInstances(scene.GetRoot(), Assets, SceneAt("level.scene"));
+            CHECK(EntityCount() == 3);
+            CHECK(here.Get<LightComponent>().Intensity == 4.0f);
+            CHECK(here.Get<UnknownComponents>().Components.size() == 1);
+        }
+    }
+
+    SECTION("Without its scene it keeps what is its own")
+    {
+        EmptySceneInstance(here, Assets.Types());
+
+        CHECK(EntityCount() == 2);
+        CHECK_FALSE(here.Has<LightComponent>());
+        CHECK_FALSE(here.Has<UnknownComponents>());
+        CHECK(here.Get<NameComponent>().Name == "Here");
+        CHECK(here.Get<TransformComponent>().Position == glm::vec3(5.0f, 0.0f, 0.0f));
+        CHECK(here.Has<SceneInstanceComponent>());
+    }
+
+    SECTION("A new one starts with the root's transform and active flag, and the name of the file")
+    {
+        const Entity made = CreateSceneInstance(SceneAt("lamp.scene"), scene, here.GetEntities()->GetRoot(), Assets, {});
+        REQUIRE(made);
+        CHECK(made.Get<NameComponent>().Name == "lamp");
+        CHECK(made.Get<TransformComponent>().Position == glm::vec3(7.0f));
+        CHECK(made.Has<InactiveComponent>());
+        CHECK(made.Get<LightComponent>().Intensity == 4.0f);
+    }
+}
+
+TEST_CASE_METHOD(Placed, "A scene of only its root is placed as one entity", "[scene instances]")
+{
+    Temp.Write("lamp.scene", RootWith(kRoot, R"(, "light": { "intensity": 4.0 })"));
+    Temp.Write("level.scene", SceneWith(Node(kFirst, "Here", Placing("lamp.scene"))));
+    Scene& scene = OpenFiles("level.scene");
+
+    ExpandSceneInstances(scene.GetRoot(), Assets, SceneAt("level.scene"));
+    CHECK(EntityCount() == 2);
+    CHECK(Crate(0).Get<LightComponent>().Intensity == 4.0f);
+}
+
+TEST_CASE_METHOD(Placed, "What a file says of an instance besides its own values is left out", "[scene instances]")
+{
+    Temp.Write("lamp.scene", RootWith(kRoot, R"(, "light": { "intensity": 4.0 })"));
+    Temp.Write("level.scene", SceneWith(Node(kFirst, "Here", R"(, "light": { "intensity": 9.0 })" + Placing("lamp.scene") + Under(Node(kSecond, "Lost")))));
+
+    const LogCounter warnings(LogLevel::Warn, "is left out, as it comes from its scene");
+    Scene& scene = OpenFiles("level.scene");
+
+    CHECK(warnings.Count() == 2);
+    CHECK(Crate(0).Get<LightComponent>().Intensity == 4.0f);
+    CHECK_FALSE(scene.FindEntity(Id(kSecond)));
+}
+
+TEST_CASE_METHOD(Placed, "What names the root inside a scene names each instance of it", "[scene instances]")
+{
+    Temp.Write("crate.scene", RootWith(kRoot, Naming(std::string(kLid)) + Under(Node(kLid, "Lid", Naming(std::string(kRoot))))));
+    Temp.Write("level.scene", SceneWith(TwoCrates()));
+    OpenFiles("level.scene");
+
+    for (const size_t index : { 0, 1 })
+    {
+        CHECK(Target(Lid(Crate(index))) == IdOf(Crate(index)));
+        CHECK(Target(Crate(index)) == IdOf(Lid(Crate(index))));
+    }
+}
+
+TEST_CASE_METHOD(Placed, "What a nested instance's root names is followed once, in its own scene", "[scene instances]")
+{
+    // The knob's root names what is under it, and the crate has an entity with the same id
+    Temp.Write("knob.scene", RootWith(kRoot, Naming(std::string(kKnob)) + Under(Node(kKnob, "Screw"))));
+    Temp.Write("crate.scene", SceneWith(Node(kHandle, "Handle", Placing("knob.scene")) + ", " + Node(kKnob, "Other")));
+    Temp.Write("level.scene", SceneWith(TwoCrates()));
+    Scene& scene = OpenFiles("level.scene");
+
+    for (const size_t index : { 0, 1 })
+    {
+        const Entity handle = Child(scene, Crate(index), 0);
+        CHECK(Target(handle) == IdOf(Child(scene, handle, 0)));
+    }
+}
+
+TEST_CASE_METHOD(Placed, "A nested instance whose scene is gone keeps its name and place", "[scene instances]")
+{
+    Temp.Write("knob.scene", RootWith(kRoot, R"(, "light": {})" + Under(Node(kKnob, "Screw"))));
+    Temp.Write("crate.scene", SceneWith(Node(kHandle, "Handle", R"(, "position": [1, 2, 3], "active": false)" + Placing("knob.scene"))));
+    Temp.Write("level.scene", SceneWith(TwoCrates()));
+    Scene& scene = OpenFiles("level.scene");
+
+    const Entity handle = Child(scene, Crate(0), 0);
+    REQUIRE(handle.Has<LightComponent>());
+    REQUIRE(handle.Get<RelationshipComponent>().Children.size() == 1);
+
+    const std::vector<AssetID> removed{ SceneAt("knob.scene") };
+    EmptySceneInstancesOf(scene, removed, Assets);
+
+    REQUIRE(handle);
+    CHECK_FALSE(handle.Has<LightComponent>());
+    CHECK(handle.Get<RelationshipComponent>().Children.empty());
+    CHECK(handle.Get<NameComponent>().Name == "Handle");
+    CHECK(handle.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(handle.Has<InactiveComponent>());
+
+    // The crates themselves are of a scene that is still there
+    CHECK(Crate(1).Get<RelationshipComponent>().Children.size() == 1);
+}
+
+TEST_CASE_METHOD(Placed, "A scene whose root is an instance is placed as one entity, with what the last of them has", "[scene instances]")
+{
+    constexpr std::string_view kEye = "00000000-0000-4000-8000-0000000000e1";
+    constexpr std::string_view kBoss = "00000000-0000-4000-8000-0000000000d1";
+
+    Temp.Write("creature.scene", RootWith(kRoot, R"(, "light": { "intensity": 6.0 })" + Naming(std::string(kEye)) + Under(Node(kEye, "Eye", Naming(std::string(kRoot))))));
+    Temp.Write("enemy.scene", RootWith("00000000-0000-4000-8000-0000000000a5", Placing("creature.scene")));
+    Temp.Write("boss.scene", RootWith("00000000-0000-4000-8000-0000000000a6", Placing("enemy.scene")));
+    Temp.Write("level.scene", SceneWith(Node(kBoss, "Boss", Placing("boss.scene"))));
+    Scene& scene = OpenFiles("level.scene");
+
+    const Entity boss = Crate(0);
+    CHECK(EntityCount() == 3);
+    CHECK(boss.Get<LightComponent>().Intensity == 6.0f);
+
+    // As if the creature was placed itself, so one scene more or less between them changes no id. Worked out by another
+    // program, as references are saved with these.
+    const Entity eye = Child(scene, boss, 0);
+    CHECK(IdOf(eye).ToString() == "4be1dba6-b410-4d89-9b7c-998bf0d5be9f");
+    CHECK(IdOf(eye) == InstancedEntityId(Id(kBoss), Id(kEye)));
+
+    CHECK(Target(boss) == IdOf(eye));
+    CHECK(Target(eye) == IdOf(boss));
+
+    SECTION("The same when it is saved and opened again, and with a scene less between them")
+    {
+        REQUIRE(SaveScene(Assets, SceneAt("level.scene"), scene));
+        Open(Assets, "level.scene");
+        CHECK(IdOf(Child(scene, Crate(0), 0)).ToString() == "4be1dba6-b410-4d89-9b7c-998bf0d5be9f");
+
+        Temp.Write("less.scene", SceneWith(Node(kBoss, "Boss", Placing("enemy.scene"))));
+        OpenFiles("less.scene");
+        CHECK(IdOf(Child(scene, Crate(0), 0)).ToString() == "4be1dba6-b410-4d89-9b7c-998bf0d5be9f");
+    }
+
+    SECTION("A scene in the middle that goes away takes what came through it")
+    {
+        const std::vector<AssetID> removed{ SceneAt("enemy.scene") };
+        EmptySceneInstancesOf(scene, removed, Assets);
+
+        CHECK(boss.Get<NameComponent>().Name == "Boss");
+        CHECK_FALSE(boss.Has<LightComponent>());
+        CHECK(EntityCount() == 2);
+    }
+
+    SECTION("One of them open itself has it on its root, and saves only the instance")
+    {
+        Open(Assets, "enemy.scene");
+        CHECK(scene.GetRoot().Get<LightComponent>().Intensity == 6.0f);
+        CHECK(EntityCount() == 2);
+
+        const nlohmann::json saved = nlohmann::json::parse(WrittenScene(Assets, scene)).at("root");
+        CHECK(saved.contains("instance"));
+        CHECK_FALSE(saved.contains("light"));
+        CHECK_FALSE(saved.contains("children"));
+    }
+}
+
+TEST_CASE_METHOD(Placed, "A scene whose root is the scene itself stays empty", "[scene instances]")
+{
+    Temp.Write("self.scene", RootWith(kRoot, Placing("self.scene")));
+
+    const LogCounter errors(LogLevel::Error, "contains itself");
+    OpenFiles("self.scene");
+
+    CHECK(errors.Count() == 1);
+    CHECK(EntityCount() == 1);
+
+    // Nor does looking for where its instances come from go on forever
+    const std::vector<AssetID> removed{ AssetID::Generate() };
+    EmptySceneInstancesOf(Live, removed, Assets);
+    CHECK(EntityCount() == 1);
 }

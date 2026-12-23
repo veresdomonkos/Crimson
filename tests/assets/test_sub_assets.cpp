@@ -127,7 +127,7 @@ map_Kd textures/gone.bmp
     // The ids and paths a saved scene's mesh renderer names its materials by
     nlohmann::json SavedMaterials(const fs::path& file)
     {
-        return nlohmann::json::parse(ReadFile(file))["entities"][0]["meshRenderer"]["materials"];
+        return nlohmann::json::parse(ReadFile(file))["root"]["children"][0]["meshRenderer"]["materials"];
     }
 
     // The same as Fixture, for the tests that look at what the import cache keeps: the project is a folder of its own, and the

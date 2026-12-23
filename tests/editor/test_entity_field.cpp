@@ -1,27 +1,32 @@
 #include <catch2/catch_test_macros.hpp>
 
-#include <filesystem>
 #include <string>
 #include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
-#include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/editor/panels/entity_drag.hpp>
 #include <crimson/editor/panels/entity_field.hpp>
 #include <crimson/editor/panels/entity_look.hpp>
+#include <crimson/editor/project_session.hpp>
+#include <crimson/editor/recent_projects.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using crimson::editor::EntityFieldOptions;
 using crimson::editor::EntityFieldText;
 using crimson::editor::EntityLocation;
+using crimson::editor::EntityName;
 using crimson::editor::PickerEntry;
 using crimson::editor::PickerKey;
+using crimson::editor::ProjectSession;
+using crimson::editor::RecentProjects;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 namespace entity_drag = crimson::editor::entity_drag;
 namespace entity_picker = crimson::editor::entity_picker;
@@ -33,32 +38,39 @@ namespace
     struct Players
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), WriteScenes(Temp) };
-        Scene World;
+        Project Created = MakeProject(Temp);
+        RecentProjects Recents{ Temp.Path() / "recent.json" };
+        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
+        const Scene& World = Session.GetScene();
 
         Players()
         {
-            const SceneID level = Runtime.Assets().Load<SceneAsset>("level.scene");
-            REQUIRE(level);
-            World.Open(Runtime.Assets().Get(level), Runtime.Assets(), level);
+            Recents.Add(Created);
+
+            Session.OpenScene(Session.GetAssets().Database().Find<SceneAsset>("level.scene"));
+            Session.Update(0.0f);
+            REQUIRE(UnderRoot(World).size() == 3);
         }
 
-        static std::filesystem::path WriteScenes(const TempFolder& temp)
+        static Project MakeProject(const TempFolder& temp)
         {
-            temp.Write("player.scene", R"({ "version": 1, "entities": [ { "name": "Head", "children": [ { "name": "Eyes", "camera": {} } ] } ] })");
-            temp.Write("level.scene", R"({ "version": 1, "entities": [
+            const auto project = Project::Create(temp.Path(), "Game");
+            REQUIRE(project);
+
+            temp.Write("Game/assets/player.scene", R"({ "version": 1, "entities": [ { "name": "Head", "children": [ { "name": "Eyes", "camera": {} } ] } ] })");
+            temp.Write("Game/assets/level.scene", R"({ "version": 1, "entities": [
                 { "name": "Player 1", "instance": "player.scene" },
                 { "name": "Rock" },
                 { "name": "Player 2", "instance": "player.scene" } ] })");
-            return temp.Path();
+            return *project;
         }
 
         [[nodiscard]] std::vector<PickerEntry> List(const TypeInfo* component, std::string_view search = "") const
         {
-            return picker_entries::Matching(entity_picker::Entries(World, Runtime.Types(), component, "None"), search);
+            return picker_entries::Matching(entity_picker::Entries(Session, component, "None"), search);
         }
 
-        [[nodiscard]] ConstEntity Root(size_t index) const { return World.GetEntity(World.GetRoots()[index]); }
+        [[nodiscard]] ConstEntity Root(size_t index) const { return World.GetEntity(UnderRoot(World)[index]); }
 
         [[nodiscard]] ConstEntity Child(ConstEntity parent) const { return World.GetEntity(parent.Get<RelationshipComponent>().Children.at(0)); }
     };
@@ -79,13 +91,14 @@ TEST_CASE_METHOD(Players, "Entities are listed in the order of the Hierarchy, ea
     const std::vector<PickerEntry> entries = List(nullptr);
 
     CHECK(Labels(entries) == std::vector<std::string>{
-        "None",
+        "None", "level",
         "Player 1", "Head in Player 1", "Eyes in Player 1 / Head",
         "Rock",
         "Player 2", "Head in Player 2", "Eyes in Player 2 / Head" });
 
     CHECK(entries[0].Key == PickerKey(EntityID{}));
-    CHECK(entries[4].Key == PickerKey(IdOf(Root(1))));
+    CHECK(entries[1].Key == PickerKey(IdOf(World.GetRoot())));
+    CHECK(entries[5].Key == PickerKey(IdOf(Root(1))));
 }
 
 TEST_CASE_METHOD(Players, "A field for a component lists only what has it, and tells two instances apart", "[entity field]")
@@ -121,14 +134,49 @@ TEST_CASE_METHOD(Players, "A field says what it names, what an empty one stands 
     const EntityID eyes = IdOf(Child(Child(Root(0))));
     const EntityFieldOptions camera{ .Component = &TypeOf<CameraComponent>(), .None = "Automatic", .WhenEmpty = eyes };
 
-    CHECK(EntityFieldText(World, {}, {}) == "None");
-    CHECK(EntityFieldText(World, IdOf(Root(1)), {}) == "Rock");
-    CHECK(EntityFieldText(World, EntityID::Generate(), {}) == "Missing entity");
+    CHECK(EntityFieldText(Session, {}, {}) == "None");
+    CHECK(EntityFieldText(Session, IdOf(Root(1)), {}) == "Rock");
+    CHECK(EntityFieldText(Session, EntityID::Generate(), {}) == "Missing entity");
 
-    CHECK(EntityFieldText(World, {}, camera) == "Automatic (Eyes)");
-    CHECK(EntityFieldText(World, eyes, camera) == "Eyes");
-    CHECK(EntityFieldText(World, {}, { .Component = camera.Component, .None = "Automatic" }) == "Automatic");
+    CHECK(EntityFieldText(Session, {}, camera) == "Automatic (Eyes)");
+    CHECK(EntityFieldText(Session, eyes, camera) == "Eyes");
+    CHECK(EntityFieldText(Session, {}, { .Component = camera.Component, .None = "Automatic" }) == "Automatic");
 
     // It is there, but isn't a camera
-    CHECK(EntityFieldText(World, IdOf(Root(1)), camera) == "Missing Camera");
+    CHECK(EntityFieldText(Session, IdOf(Root(1)), camera) == "Missing Camera");
+}
+
+TEST_CASE_METHOD(Players, "The root is called what the scene's file is now, until it has a name", "[entity field]")
+{
+    const ConstEntity root = World.GetRoot();
+    REQUIRE_FALSE(root.Has<NameComponent>());
+
+    CHECK(EntityName(Session, root) == "level");
+    CHECK(EntityFieldText(Session, IdOf(root), {}) == "level");
+    CHECK(EntityName(Session, Root(1)) == "Rock");
+
+    // Nothing says that it is in the root, as everything is
+    CHECK(EntityLocation(Root(1)).empty());
+    CHECK(EntityLocation(Child(Root(0))) == "in Player 1");
+
+    REQUIRE(Session.GetAssetEditor().Rename(Session.GetSceneAsset(), "arena.scene"));
+    CHECK(EntityName(Session, root) == "arena");
+
+    Session.GetSceneEditor().Put(root, AnyValue::Of(NameComponent{ "Everything" }));
+    CHECK(EntityName(Session, root) == "Everything");
+
+    // The name of a file is only the root's
+    Session.GetSceneEditor().Remove(Root(1), TypeOf<NameComponent>());
+    CHECK(EntityName(Session, Root(1)) == "Unnamed");
+}
+
+TEST_CASE_METHOD(Players, "The root of a scene without a file is unnamed", "[entity field]")
+{
+    // Which is what is open when none of the project's can be read
+    for (const char* path : { "level.scene", "player.scene" })
+        Temp.Write(std::string("Game/assets/") + path, "{ broken");
+
+    const ProjectSession broken(Created, GetEngineResources(), Recents, [] { return false; });
+    REQUIRE_FALSE(broken.GetSceneAsset());
+    CHECK(EntityName(broken, broken.GetScene().GetRoot()) == "Unnamed");
 }

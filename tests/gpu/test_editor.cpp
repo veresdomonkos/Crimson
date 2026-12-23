@@ -34,12 +34,15 @@
 #include <crimson/editor/panels/asset_field.hpp>
 #include <crimson/editor/panels/asset_picker.hpp>
 #include <crimson/editor/panels/entity_field.hpp>
+#include <crimson/editor/panels/entity_look.hpp>
 #include <crimson/editor/ui/window.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "gpu/gpu_test.hpp"
+#include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 #include "support/script_types.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using namespace crimson::tests;
@@ -433,8 +436,8 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
 
 TEST_CASE_METHOD(AssetFixture, "A shown entity opens the Hierarchy and isn't selected", "[editor]")
 {
-    const ConstEntity shown = Context().Session.GetSceneEditor().Create("Shown", {});
-    const ConstEntity selected = Context().Session.GetSceneEditor().Create("Selected", {});
+    const ConstEntity shown = Context().Session.GetSceneEditor().Create("Shown", Context().Session.GetScene().GetRoot());
+    const ConstEntity selected = Context().Session.GetSceneEditor().Create("Selected", Context().Session.GetScene().GetRoot());
     Context().Session.SelectEntity(selected);
 
     const auto hierarchy = std::ranges::find_if(Session().GetWorkspace().Panels(), [](const auto& panel) { return panel->Info().Title == "Hierarchy"; });
@@ -465,7 +468,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
 
     const auto make = [&](const char* name, AnyValue component)
     {
-        const ConstEntity entity = editor.Create(name, {});
+        const ConstEntity entity = editor.Create(name, Context().Session.GetScene().GetRoot());
         editor.Put(entity, std::move(component));
         entities.push_back(entity);
         return entity;
@@ -490,28 +493,29 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     // An entity that is off, and one without a name, which shows as "Unnamed"
     make("Off", AnyValue::Of(InactiveComponent{}));
 
-    const ConstEntity unnamed = editor.Create("Unnamed", {});
+    const ConstEntity unnamed = editor.Create("Unnamed", Context().Session.GetScene().GetRoot());
     editor.Remove(unnamed, TypeOf<NameComponent>());
-    CHECK(DisplayName(unnamed) == "Unnamed");
+    CHECK(crimson::editor::EntityName(Context().Session, unnamed) == "Unnamed");
     entities.push_back(unnamed);
 
     // A component no type is registered for, which is kept as it was read
-    const std::vector<ConstEntity> door = editor.Paste(R"({ "crimson": "entities", "entities": [ { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Door", "lock": { "code": 1234 } } ] })", {}, 0);
+    const std::vector<ConstEntity> door = editor.Paste(R"({ "crimson": "entities", "entities": [ { "id": "00000000-0000-4000-8000-0000000000d1", "name": "Door", "lock": { "code": 1234 } } ] })", scene.GetRoot(), 0);
     REQUIRE(door.size() == 1);
     REQUIRE(door[0].Has<UnknownComponents>());
     entities.push_back(door[0]);
 
-    for (const entt::entity root : scene.GetRoots())
-        entities.push_back(scene.GetEntity(root));
+    entities.push_back(scene.GetRoot());
+    for (const entt::entity handle : UnderRoot(scene))
+        entities.push_back(scene.GetEntity(handle));
 
     // An instance, and what comes from its scene, which can't be changed
-    Temp.Write("Assets/assets/scenes/crate.scene", R"({ "version": 1, "entities": [ { "name": "Crate", "meshRenderer": { "mesh": "meshes/floor.obj" } } ] })");
+    Temp.Write("Assets/assets/scenes/crate.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000e1", "meshRenderer": { "mesh": "meshes/floor.obj" }, "children": [ { "name": "Lid", "light": {} } ] })"));
 
     ConstEntity instance;
     Context().Deferred.emplace_back([&]
     {
         AssetEdits().Refresh();
-        instance = editor.CreateInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), {});
+        instance = editor.CreateInstance(Assets().Database().Find<SceneAsset>("scenes/crate.scene"), Context().Session.GetScene().GetRoot());
     });
     RunFrames(App);
 
@@ -525,7 +529,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
 
     for (const ConstEntity entity : entities)
     {
-        CAPTURE(DisplayName(entity));
+        CAPTURE(crimson::editor::EntityName(Context().Session, entity));
         Context().Session.SelectEntity(entity);
         RunFrames(App, 2);
     }
@@ -538,7 +542,7 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
 {
     SceneEditor& editor = Context().Session.GetSceneEditor();
 
-    const ConstEntity camera = editor.Create("Camera", {});
+    const ConstEntity camera = editor.Create("Camera", Context().Session.GetScene().GetRoot());
     editor.Put(camera, AnyValue::Of(CameraComponent{}));
     editor.Edit<TransformComponent>(camera, [&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 6.0f); });
     Context().Session.SelectEntity(camera);
@@ -576,7 +580,7 @@ TEST_CASE_METHOD(AssetFixture, "Creating from the Hierarchy's presets, and drawi
     ConstEntity created;
     Context().Deferred.emplace_back([&]
     {
-        created = Context().Session.GetSceneEditor().Create("Cube", {});
+        created = Context().Session.GetSceneEditor().Create("Cube", Context().Session.GetScene().GetRoot());
         Context().Session.GetSceneEditor().Put(created, FromPreset(*renderer, *cube, Assets().Database()));
         Context().Session.SelectEntity(created);
     });
@@ -699,7 +703,7 @@ TEST_CASE("A scene that wasn't closed normally is offered again", "[editor]")
         id = session.GetSceneAsset();
         REQUIRE(id);
 
-        session.GetSceneEditor().Create("Unsaved", {});
+        session.GetSceneEditor().Create("Unsaved", session.GetScene().GetRoot());
         session.Update(0.0f);
         session.WriteRecovery();
 

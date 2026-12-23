@@ -29,10 +29,12 @@
 #include "scene_internal.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using Catch::Approx;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 static void CheckNear(const glm::vec3& a, const glm::vec3& b)
 {
@@ -104,28 +106,24 @@ TEST_CASE("An entity the editor makes has a name, an id, a transform and a relat
     CHECK(entity.Has<TransformComponent>());
     CHECK(entity.Has<RelationshipComponent>());
     CHECK_FALSE(entity.Has<InactiveComponent>());
-    REQUIRE(scene.GetRoots().size() == 1);
-    CHECK(scene.GetRoots()[0] == entity.GetRaw());
+    REQUIRE(UnderRoot(scene).size() == 1);
+    CHECK(UnderRoot(scene)[0] == entity.GetRaw());
 }
 
 TEST_CASE("An entity made without a name has none, as a runtime spawn has", "[scene]")
 {
     Scene scene;
     const EntityID id = EntityID::Generate();
-    const Entity entity = scene.Entities().Create(id, Entity{});
+    const Entity entity = scene.Entities().Create(id, scene.Entities().GetRoot());
 
     CHECK(entity.Get<IdComponent>().Id == id);
     CHECK(entity.Has<TransformComponent>());
     CHECK(entity.Has<RelationshipComponent>());
     CHECK_FALSE(entity.Has<NameComponent>());
     CHECK_FALSE(entity.Has<InactiveComponent>());
-    CHECK(DisplayName(entity) == "Unnamed");
 
     // Found by its id like any other
     CHECK(scene.FindEntity(id) == entity);
-
-    const Entity named = scene.CreateEntity("Thing");
-    CHECK(DisplayName(named) == "Thing");
 }
 
 TEST_CASE("An entity is found by its id for as long as it is there", "[scene]")
@@ -166,11 +164,60 @@ TEST_CASE("An entity is found by its id for as long as it is there", "[scene]")
 
     SECTION("Of two with the same id it is the first, which the second doesn't take along")
     {
-        const Entity second = scene.Entities().Create("Second", otherId, Entity{});
+        const Entity second = scene.Entities().Create("Second", otherId, scene.Entities().GetRoot());
 
         CHECK(scene.FindEntity(otherId) == other);
         scene.DestroyEntity(second);
         CHECK(scene.FindEntity(otherId) == other);
+    }
+}
+
+TEST_CASE("A scene always has one root, which everything is under", "[scene]")
+{
+    Scene scene;
+    const Entity root = scene.GetRoot();
+    REQUIRE(root);
+    CHECK(root.Get<IdComponent>().Id);
+    CHECK_FALSE(root.Has<NameComponent>());
+    CHECK((root.Get<RelationshipComponent>().Parent == entt::null));
+
+    const Entity a = scene.CreateEntity("A");
+    const Entity b = scene.CreateEntity("B", a);
+    CHECK(a.Get<RelationshipComponent>().Parent == root.GetRaw());
+
+    SECTION("It can't be put under another entity, and nothing goes next to it")
+    {
+        CHECK_FALSE(scene.SetParent(root, a));
+        CHECK_FALSE(scene.Move(root, b, 0));
+        CHECK_FALSE(scene.SetParent(b, Entity{}));
+        CHECK_FALSE(scene.Move(a, Entity{}, 0));
+
+        CHECK((root.Get<RelationshipComponent>().Parent == entt::null));
+        CHECK(b.Get<RelationshipComponent>().Parent == a.GetRaw());
+        CHECK(UnderRoot(scene) == std::vector{ a.GetRaw() });
+    }
+
+    SECTION("Clearing leaves another one")
+    {
+        const EntityID before = root.Get<IdComponent>().Id;
+        scene.Clear();
+
+        CHECK_FALSE(root);
+        REQUIRE(scene.GetRoot());
+        CHECK(scene.GetRoot().Get<IdComponent>().Id != before);
+        CHECK(UnderRoot(scene).empty());
+        CHECK(std::ranges::distance(scene.View<IdComponent>()) == 1);
+    }
+
+    SECTION("Its transform moves all that is under it")
+    {
+        Place(root, glm::vec3(1.0f, 0.0f, 0.0f));
+        CHECK(WorldPosition(b) == glm::vec3(1.0f, 0.0f, 0.0f));
+
+        // Where the gizmo puts it is where it is, as it has no parent
+        glm::mat4 world(1.0f);
+        world[3] = glm::vec4(5.0f, 6.0f, 7.0f, 1.0f);
+        CHECK(scene.ToLocal(root, world).Position == glm::vec3(5.0f, 6.0f, 7.0f));
     }
 }
 
@@ -179,13 +226,13 @@ TEST_CASE("A default entity is invalid", "[scene]")
     CHECK_FALSE(Entity{});
 }
 
-TEST_CASE("A child isn't a root and its parent lists it", "[scene]")
+TEST_CASE("A child is listed by its parent, and not by the root", "[scene]")
 {
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");
     const Entity child = scene.CreateEntity("Child", parent);
 
-    CHECK(scene.GetRoots().size() == 1);
+    CHECK(UnderRoot(scene).size() == 1);
     CHECK(child.Get<RelationshipComponent>().Parent == parent.GetRaw());
     CHECK(parent.Get<RelationshipComponent>().Children == std::vector{ child.GetRaw() });
 }
@@ -204,8 +251,8 @@ TEST_CASE("Destroying an entity also destroys its children", "[scene]")
     CHECK_FALSE(child);
     CHECK_FALSE(grandchild);
     CHECK(keep);
-    REQUIRE(scene.GetRoots().size() == 1);
-    CHECK(scene.GetRoots()[0] == keep.GetRaw());
+    REQUIRE(UnderRoot(scene).size() == 1);
+    CHECK(UnderRoot(scene)[0] == keep.GetRaw());
 
     SECTION("Destroying it again does nothing")
     {
@@ -236,7 +283,7 @@ TEST_CASE("Reparenting refuses to make a loop", "[scene]")
     CHECK_FALSE(scene.SetParent(a, a));
     CHECK_FALSE(scene.SetParent(a, c));
 
-    CHECK((a.Get<RelationshipComponent>().Parent == entt::null));
+    CHECK(a.Get<RelationshipComponent>().Parent == scene.GetRoot().GetRaw());
     CHECK(c.Get<RelationshipComponent>().Parent == b.GetRaw());
 }
 
@@ -250,7 +297,7 @@ TEST_CASE("An entity that is gone can't be reparented", "[scene]")
 
     CHECK_FALSE(scene.SetParent(a, b));
     CHECK(b.Get<RelationshipComponent>().Children.empty());
-    CHECK(scene.GetRoots().size() == 1);
+    CHECK(UnderRoot(scene).size() == 1);
 }
 
 TEST_CASE("Nothing goes under a parent that is gone", "[scene]")
@@ -263,7 +310,7 @@ TEST_CASE("Nothing goes under a parent that is gone", "[scene]")
     scene.DestroyEntity(p);
 
     CHECK_FALSE(scene.SetParent(a, p));
-    CHECK((a.Get<RelationshipComponent>().Parent == entt::null));
+    CHECK(a.Get<RelationshipComponent>().Parent == scene.GetRoot().GetRaw());
     CheckNear(a.Get<TransformComponent>().Position, glm::vec3(1.0f, 2.0f, 3.0f));
 }
 
@@ -278,7 +325,7 @@ TEST_CASE("A stale handle doesn't move the entity that reused its slot", "[scene
     const Entity c = scene.CreateEntity("C");
 
     CHECK_FALSE(scene.SetParent(scene.GetEntity(old), other));
-    CHECK((c.Get<RelationshipComponent>().Parent == entt::null));
+    CHECK(c.Get<RelationshipComponent>().Parent == scene.GetRoot().GetRaw());
 }
 
 TEST_CASE("Reparenting keeps the entity where it is in the world", "[scene]")
@@ -306,11 +353,11 @@ TEST_CASE("Reparenting keeps the entity where it is in the world", "[scene]")
     CHECK(entity.Get<RelationshipComponent>().Parent == parent.GetRaw());
     CheckNear(entity.Get<WorldTransformComponent>().Matrix, before);
 
-    SECTION("And when becoming a root again")
+    SECTION("And back under the root")
     {
-        REQUIRE(scene.SetParent(entity, Entity{}));
-        CHECK((entity.Get<RelationshipComponent>().Parent == entt::null));
-        CHECK(scene.GetRoots().size() == 2);
+        REQUIRE(scene.SetParent(entity, scene.GetRoot()));
+        CHECK(entity.Get<RelationshipComponent>().Parent == scene.GetRoot().GetRaw());
+        CHECK(UnderRoot(scene).size() == 2);
         CheckNear(entity.Get<WorldTransformComponent>().Matrix, before);
     }
 }
@@ -392,7 +439,7 @@ TEST_CASE("A world transform is current right after every kind of change", "[sce
         Place(parent, glm::vec3(100.0f, 0.0f, 0.0f));
         CHECK(WorldPosition(grandchild) == glm::vec3(1.0f, 0.0f, 1.0f));
 
-        REQUIRE(scene.SetParent(child, Entity{}));
+        REQUIRE(scene.SetParent(child, scene.GetRoot()));
         Place(other, glm::vec3(0.0f));
         CHECK(WorldPosition(grandchild) == glm::vec3(1.0f, 0.0f, 1.0f));
     }
@@ -416,7 +463,7 @@ TEST_CASE("A world transform is current right after every kind of change", "[sce
 
         Place(parent, glm::vec3(3.0f, 0.0f, 0.0f));
         for (const auto [handle, world] : scene.View<const WorldTransformComponent>().each())
-            CHECK(world.Matrix[3].x == 3.0f);
+            CHECK(world.Matrix[3].x == (handle == scene.GetRoot().GetRaw() ? 0.0f : 3.0f));
     }
 }
 
@@ -433,6 +480,10 @@ TEST_CASE("World transforms can be read while a loop over them changes the scene
 
     for (const auto [handle, transform, world] : scene.View<TransformComponent, WorldTransformComponent>().each())
     {
+        // The root is the one that doesn't move with the parent
+        if (handle == scene.GetRoot().GetRaw())
+            continue;
+
         ++visited;
         Place(parent, glm::vec3(static_cast<float>(visited), 0.0f, 0.0f));
 
@@ -510,14 +561,14 @@ TEST_CASE("Entities that were moved to another place still follow their parents"
 {
     const auto fill = [](SceneEntities& entities)
     {
-        const Entity parent = entities.Create("Parent", EntityID::Generate(), Entity{});
+        const Entity parent = entities.Create("Parent", EntityID::Generate(), entities.GetRoot());
         entities.Create("Child", EntityID::Generate(), parent);
         Place(parent, glm::vec3(1.0f, 0.0f, 0.0f));
     };
 
     const auto check = [](SceneEntities& entities)
     {
-        const Entity parent = entities.GetEntity(entities.GetRoots()[0]);
+        const Entity parent = entities.GetEntity(UnderRoot(entities)[0]);
         const Entity child = entities.GetEntity(parent.Get<RelationshipComponent>().Children[0]);
 
         CHECK(WorldPosition(child).x == 1.0f);
@@ -550,7 +601,7 @@ TEST_CASE("Entities that were moved to another place still follow their parents"
     check(first);
 
     SceneEntities assigned;
-    assigned.Create("Replaced", EntityID::Generate(), Entity{});
+    assigned.Create("Replaced", EntityID::Generate(), assigned.GetRoot());
     assigned = std::move(constructed);
     check(assigned);
 }
@@ -608,7 +659,7 @@ TEST_CASE("An inactive entity also disables its children", "[scene]")
     CHECK(parent.Has<InactiveInHierarchyComponent>());
     CHECK(child.Has<InactiveInHierarchyComponent>());
     CHECK_FALSE(child.Has<InactiveComponent>());
-    CHECK(std::ranges::distance(scene.View<TransformComponent>(entt::exclude<InactiveInHierarchyComponent>)) == 0);
+    CHECK(std::ranges::distance(scene.View<TransformComponent>(entt::exclude<InactiveInHierarchyComponent>)) == 1); // the root
 
     SECTION("Until it is active again")
     {
@@ -627,7 +678,7 @@ TEST_CASE("An inactive entity also disables its children", "[scene]")
 
     SECTION("Or until they are moved out of it")
     {
-        REQUIRE(scene.SetParent(child, Entity{}));
+        REQUIRE(scene.SetParent(child, scene.GetRoot()));
         CHECK(parent.Has<InactiveInHierarchyComponent>());
         CHECK_FALSE(child.Has<InactiveInHierarchyComponent>());
     }
@@ -641,7 +692,7 @@ TEST_CASE("An inactive entity also disables its children", "[scene]")
         parent.Emplace<InactiveComponent>();
         CHECK(child.Has<InactiveInHierarchyComponent>());
         parent.Remove<InactiveComponent>();
-        CHECK(std::ranges::distance(scene.View<TransformComponent>(entt::exclude<const InactiveInHierarchyComponent>)) == 2);
+        CHECK(std::ranges::distance(scene.View<TransformComponent>(entt::exclude<const InactiveInHierarchyComponent>)) == 3);
     }
 }
 
@@ -781,11 +832,11 @@ TEST_CASE("An entity can be moved among its siblings", "[scene]")
         CHECK(order() == std::vector{ a.GetRaw(), b.GetRaw(), c.GetRaw() });
     }
 
-    SECTION("Roots too")
+    SECTION("Right under the root too")
     {
         const Entity other = scene.CreateEntity("Other");
         scene.SetSiblingIndex(other, 0);
-        CHECK(scene.GetRoots()[0] == other.GetRaw());
+        CHECK(UnderRoot(scene)[0] == other.GetRaw());
         CHECK(scene.GetSiblingIndex(parent) == 1);
     }
 }
@@ -825,9 +876,9 @@ TEST_CASE("Moving puts an entity among the children of its new parent, keeping w
 
     SECTION("To the top level")
     {
-        REQUIRE(scene.Move(c, Entity{}, 0));
-        CHECK(scene.GetRoots()[0] == c.GetRaw());
-        CHECK(scene.GetRoots().size() == 3);
+        REQUIRE(scene.Move(c, scene.GetRoot(), 0));
+        CHECK(UnderRoot(scene)[0] == c.GetRaw());
+        CHECK(UnderRoot(scene).size() == 3);
     }
 
     SECTION("Not into its own descendant, which moves nothing")
@@ -922,7 +973,7 @@ TEST_CASE("Components are read as const and written only through the scene's own
 
     // What a view gives is const too
     SceneEntities entities;
-    entities.Create("Thing", EntityID::Generate(), Entity{});
+    entities.Create("Thing", EntityID::Generate(), entities.GetRoot());
 
     for (const auto [handle, transform] : entities.View<TransformComponent>().each())
         static_assert(std::is_const_v<std::remove_reference_t<decltype(transform)>>);
@@ -954,7 +1005,7 @@ TEST_CASE("A const scene gives entities that can only be read", "[scene]")
     REQUIRE(found);
     CHECK(found == child);
     CHECK_FALSE(found == parent);
-    CHECK(DisplayName(found) == "Child");
+    CHECK(found.Get<NameComponent>().Name == "Child");
     CHECK(reading.GetSiblingIndex(parent) == 0);
     CHECK(glm::vec3(found.Get<WorldTransformComponent>().Matrix[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK_FALSE(reading.FindEntity(EntityID::Generate()));

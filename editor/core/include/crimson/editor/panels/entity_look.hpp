@@ -6,11 +6,18 @@
 
 namespace crimson::editor
 {
+    class ProjectSession;
+
     // What kind of entity it is, at a glance: the icon of its first component that has one
     [[nodiscard]] const char* EntityIcon(ConstEntity entity, const TypeRegistry& types);
 
-    // The names of everything the entity is under, "Player 1 / Head", and empty for a root. The parent alone wouldn't tell
-    // what is in two instances of a scene apart.
+    // What the editor calls an entity of the open scene: its name. The scene's root has none until it is given one, and is
+    // called what the scene's file is. Anything else without one, like what a runtime spawned, is "Unnamed", and so is the root
+    // of a scene without a file.
+    [[nodiscard]] std::string EntityName(const ProjectSession& session, ConstEntity entity);
+
+    // The names of everything the entity is under, "Player 1 / Head", without the scene's root, as everything is under that. The
+    // parent alone wouldn't tell what is in two instances of a scene apart.
     [[nodiscard]] std::string EntityPath(ConstEntity entity);
 
     // The same as the text beside its name, "in Player 1 / Head"

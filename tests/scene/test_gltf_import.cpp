@@ -31,6 +31,7 @@
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using namespace crimson::tests::gltf;
@@ -39,6 +40,7 @@ using crimson::tests::LogCounter;
 using crimson::tests::SaveImportSettings;
 using crimson::tests::SaveScene;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 namespace fs = std::filesystem;
 
@@ -99,7 +101,8 @@ namespace
         return ids;
     }
 
-    size_t EntitiesIn(const SceneAsset& scene) { return std::ranges::distance(scene.Entities.View<IdComponent>()); }
+    // Without the root, which the import makes
+    size_t EntitiesIn(const SceneAsset& scene) { return std::ranges::distance(scene.Entities.View<IdComponent>()) - 1; }
 
     // What a model's import made, for a test that doesn't care how it is found
     struct Project
@@ -167,16 +170,16 @@ TEST_CASE("A .glb imports as a scene of its nodes, with a sub-asset for each mes
     SECTION("The nodes are entities with their local transforms")
     {
         REQUIRE(EntitiesIn(scene) == 2);
-        REQUIRE(scene.Entities.GetRoots().size() == 1);
-        CHECK(NameOf(scene, scene.Entities.GetRoots()[0]).Name == "Root");
+        REQUIRE(UnderRoot(scene.Entities).size() == 1);
+        CHECK(NameOf(scene, UnderRoot(scene.Entities)[0]).Name == "Root");
 
         const entt::entity child = Named(scene, "Child");
         REQUIRE(Exists(child));
-        CHECK(scene.Entities.Get<RelationshipComponent>(child).Parent == scene.Entities.GetRoots()[0]);
+        CHECK(scene.Entities.Get<RelationshipComponent>(child).Parent == UnderRoot(scene.Entities)[0]);
 
         CHECK(Of<TransformComponent>(scene, "Root").Position == glm::vec3(1.0f, 2.0f, 3.0f));
         CHECK(Of<TransformComponent>(scene, "Child").Position == glm::vec3(0.0f, 5.0f, 0.0f));
-        CHECK_FALSE(scene.Entities.Has<MeshRendererComponent>(scene.Entities.GetRoots()[0]));
+        CHECK_FALSE(scene.Entities.Has<MeshRendererComponent>(UnderRoot(scene.Entities)[0]));
     }
 
     SECTION("The sub-assets are the meshes, then the materials, then the textures")
@@ -277,7 +280,7 @@ TEST_CASE("The entities of an imported scene keep their ids through every import
     {
         Project project(temp.Path());
         before = IdsOf(project.Imported());
-        REQUIRE(before.size() == 3);
+        REQUIRE(before.size() == 4); // with the root
     }
 
     SECTION("In another run")
@@ -339,7 +342,7 @@ TEST_CASE("Nodes with the same name, or names that run together, have ids of the
     for (const auto [entity, identity] : scene.Entities.View<IdComponent>().each())
         ids.push_back(identity.Id);
 
-    REQUIRE(ids.size() == 7);
+    REQUIRE(ids.size() == 8); // with the root
     for (size_t first = 0; first < ids.size(); ++first)
     {
         CHECK(ids[first]);
@@ -412,8 +415,8 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
     Scene scene;
     scene.Open(assets.Get(level), assets, level);
 
-    REQUIRE(scene.GetRoots().size() == 1);
-    const Entity here = scene.GetEntity(scene.GetRoots()[0]);
+    REQUIRE(UnderRoot(scene).size() == 1);
+    const Entity here = scene.GetEntity(UnderRoot(scene)[0]);
     CHECK(here.Get<SceneInstanceComponent>().Scene == assets.Database().Find<SceneAsset>("model.glb"));
 
     SECTION("Its entities are the model's, each with an id from the model's, and can't be changed")
@@ -440,9 +443,9 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
         REQUIRE(SaveScene(assets, level, scene));
 
         const nlohmann::json saved = nlohmann::json::parse(ReadFile(temp.Path() / "level.scene"));
-        REQUIRE(saved["entities"].size() == 1);
-        CHECK(saved["entities"][0]["instance"]["path"] == "model.glb");
-        CHECK_FALSE(saved["entities"][0].contains("children"));
+        REQUIRE(saved["root"]["children"].size() == 1);
+        CHECK(saved["root"]["children"][0]["instance"]["path"] == "model.glb");
+        CHECK_FALSE(saved["root"]["children"][0].contains("children"));
     }
 }
 
@@ -998,4 +1001,43 @@ TEST_CASE("A model with no nodes is an empty scene", "[gltf]")
     Project project(temp.Path());
     CHECK(EntitiesIn(project.Imported()) == 0);
     CHECK(project.Assets.Database().SubAssetsOf(project.Source).size() == 1);
+}
+
+TEST_CASE("The nodes of a model are under one root of its own, whichever they are", "[gltf]")
+{
+    TempFolder temp;
+    Model model = Triangle();
+
+    SECTION("One, which keeps its transform") { AddNode(model, { { "name", "A" }, { "mesh", 0 }, { "scale", { 0.7f, 0.7f, 0.7f } } }); }
+
+    SECTION("Several")
+    {
+        AddNode(model, { { "name", "A" }, { "mesh", 0 }, { "scale", { 0.7f, 0.7f, 0.7f } } });
+        AddNode(model, { { "name", "B" }, { "translation", { 1, 2, 3 } } });
+    }
+
+    SECTION("None") {}
+
+    const size_t nodes = model.Json.contains("nodes") ? model.Json["nodes"].size() : 0;
+    temp.Write("model.glb", Glb(model));
+
+    Project project(temp.Path());
+    const SceneAsset& scene = project.Imported();
+    const ConstEntity root = scene.Entities.GetRoot();
+
+    CHECK(root.Get<NameComponent>().Name == "model");
+    CHECK(root.Get<IdComponent>().Id == EntityID{ AssetID::FromName(project.Source, "root") });
+    CHECK(root.Get<TransformComponent>() == TransformComponent{});
+    CHECK_FALSE(root.Has<MeshRendererComponent>());
+    CHECK(UnderRoot(scene.Entities).size() == nodes);
+
+    if (nodes > 0)
+    {
+        const ConstEntity a = scene.Entities.GetEntity(UnderRoot(scene.Entities)[0]);
+        CHECK(a.Get<TransformComponent>().Scale == glm::vec3(0.7f));
+        CHECK(a.Has<MeshRendererComponent>());
+
+        // What references in scenes made before are saved with
+        CHECK(a.Get<IdComponent>().Id == EntityID{ AssetID::FromName(project.Source, "node:A") });
+    }
 }

@@ -21,6 +21,7 @@
 #include "support/log_counter.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using namespace crimson::tests;
@@ -136,7 +137,7 @@ TEST_CASE_METHOD(Fixture, "The assets and entities in a script value are found, 
 TEST_CASE_METHOD(Fixture, "A script component is saved, loaded and copied like a C++ one", "[script types]")
 {
     SceneAsset scene;
-    const Entity entity = scene.Entities.Create("Board", EntityID::Generate(), Entity{});
+    const Entity entity = scene.Entities.Create("Board", EntityID::Generate(), scene.Entities.GetRoot());
     entity.Emplace(Quest);
     entity.Patch(Quest, [&](MutAnyPtr quest) { Fill(quest, EntityID::Generate()); });
 
@@ -144,9 +145,9 @@ TEST_CASE_METHOD(Fixture, "A script component is saved, loaded and copied like a
     const auto loaded = Assets.ParseAsset<SceneAsset>(text, "test");
     REQUIRE(loaded);
     CHECK(Assets.WriteAsset<SceneAsset>(*loaded) == text);
-    CHECK(Equal(loaded->Entities.Find(loaded->Entities.GetRoots()[0], Quest), entity.Find(Quest)));
+    CHECK(Equal(loaded->Entities.Find(UnderRoot(loaded->Entities)[0], Quest), entity.Find(Quest)));
 
-    const Entity other = scene.Entities.Create("Other", EntityID::Generate(), Entity{});
+    const Entity other = scene.Entities.Create("Other", EntityID::Generate(), scene.Entities.GetRoot());
     scene.Entities.CopyComponent(Quest, scene.Entities, entity.GetRaw(), other.GetRaw());
     CHECK(Equal(other.Find(Quest), entity.Find(Quest)));
 }

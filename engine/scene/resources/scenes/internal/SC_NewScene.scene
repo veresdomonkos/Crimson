@@ -1,21 +1,24 @@
 {
-  "version": 2,
+  "version": 3,
   "environment": {
     "ambient": [0.05, 0.05, 0.05],
     "exposure": 2.5,
     "toneMapper": "gt7"
   },
-  "entities": [
-    {
-      "id": "dfcbd467-87d6-4522-a60a-dc9cbc27c126",
-      "name": "Sun",
-      "position": [0.0, 8.0, 0.0],
-      "rotation": [-0.43347946, 0.42721808, 0.24543187, 0.75454855],
-      "light": {
-        "type": "directional",
-        "intensity": 1.2,
-        "castsShadow": true
+  "root": {
+    "id": "1f0f3a5e-6a0b-4b5c-9d0e-52a4c7b81e36",
+    "children": [
+      {
+        "id": "dfcbd467-87d6-4522-a60a-dc9cbc27c126",
+        "name": "Sun",
+        "position": [0.0, 8.0, 0.0],
+        "rotation": [-0.43347946, 0.42721808, 0.24543187, 0.75454855],
+        "light": {
+          "type": "directional",
+          "intensity": 1.2,
+          "castsShadow": true
+        }
       }
-    }
-  ]
+    ]
+  }
 }

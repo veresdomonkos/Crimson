@@ -22,7 +22,7 @@ namespace crimson::editor
 
     // What a field shows for an entity: its name, "None", "Automatic (Eyes)" for an empty one that stands for another, or
     // "Missing Camera" for one that isn't in the scene or doesn't have the component
-    [[nodiscard]] std::string EntityFieldText(const Scene& scene, EntityID id, const EntityFieldOptions& options);
+    [[nodiscard]] std::string EntityFieldText(const ProjectSession& session, EntityID id, const EntityFieldOptions& options);
 
     // A field that names an entity of the open scene, also one inside an instance: its icon, its name, then in muted text
     // where it is, and a button that opens the picker. An entity can be dropped on it from the Hierarchy, and clicking the name
@@ -33,7 +33,7 @@ namespace crimson::editor
     {
         // What the picker lists for entities: no entity first, under the name it is given, then those that have the component,
         // in the order of the Hierarchy, each with where it is
-        [[nodiscard]] std::vector<PickerEntry> Entries(const Scene& scene, const TypeRegistry& types, const TypeInfo* component, std::string_view none);
+        [[nodiscard]] std::vector<PickerEntry> Entries(const ProjectSession& session, const TypeInfo* component, std::string_view none);
 
         // For a field that asks for the component
         [[nodiscard]] PickerContent Content(const EditorContext& context, const TypeInfo* component, std::string_view none);

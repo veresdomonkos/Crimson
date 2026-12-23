@@ -1,9 +1,13 @@
 #include "scene_upgrades.hpp"
 
 #include <algorithm>
+#include <string>
+#include <utility>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
+
+#include "crimson/types/entity_id.hpp"
 
 namespace crimson
 {
@@ -41,5 +45,39 @@ namespace crimson
     {
         if (const auto entities = file.find("entities"); entities != file.end())
             ConvertRotations(*entities);
+    }
+
+    // The id of the root an old file gets, which follows from the first entity's, for it to be the same each time the file is
+    // read and wherever it is upgraded. No other file names it.
+    static EntityID RootIdFor(const Json& entities)
+    {
+        static const AssetID kNamespace = AssetID::FromString("6f0c1b52-8f0e-4b57-9d5c-0a3f5d2e7c41");
+
+        std::string first;
+        if (entities.is_array() && !entities.empty() && entities[0].is_object())
+        {
+            if (const auto id = entities[0].find("id"); id != entities[0].end() && id->is_string())
+                first = id->get<std::string>();
+        }
+
+        return { AssetID::FromName(kNamespace, first) };
+    }
+
+    void SceneEntitiesUnderRoot(Json& file)
+    {
+        Json entities = Json::array();
+
+        if (const auto found = file.find("entities"); found != file.end())
+        {
+            entities = std::move(*found);
+            file.erase(found);
+        }
+
+        Json& root = file["root"];
+        root["id"] = RootIdFor(entities).ToString();
+
+        // One that is no list is refused when it is read
+        if (!entities.is_array() || !entities.empty())
+            root["children"] = std::move(entities);
     }
 }

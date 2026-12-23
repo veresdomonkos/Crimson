@@ -36,12 +36,15 @@ namespace crimson::editor
         [[nodiscard]] std::vector<CreateOption> ListCreateOptions() const;
         void Create(const CreateOption& option, ConstEntity parent);
 
-        // What comes from an instance's scene can only be looked at
-        [[nodiscard]] bool IsSelectionEditable() const;
-
         void DrawSearch();
         bool CollectMatches(entt::entity handle);
         void DrawEntity(entt::entity handle);
+
+        // Makes the row that was drawn last take entities that are dropped on it
+        void AcceptOnRow(ConstEntity entity, bool isOpen);
+
+        // Makes the last item take entities that are dropped on it, which go last under the root
+        void AcceptIntoRoot();
         void DrawPing(entt::entity handle);
         void DrawCreateMenu(ConstEntity parent);
         void BeginRename(ConstEntity entity);

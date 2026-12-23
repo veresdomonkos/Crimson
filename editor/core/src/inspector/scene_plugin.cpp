@@ -1,5 +1,6 @@
 #include <crimson/scene/scene_asset.hpp>
 
+#include "crimson/editor/entity_commands.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 #include "plugins.hpp"
@@ -40,13 +41,13 @@ namespace crimson::editor
             // An instance of it, in the open scene
             void DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const override
             {
-                SceneEditor& scene = editor.Session.GetSceneEditor();
+                const SceneID source = editor.Session.GetAssets().Database().As<SceneAsset>(asset.Id);
 
-                const ConstEntity entity = scene.CreateInstance(editor.Session.GetAssets().Database().As<SceneAsset>(asset.Id), {});
+                const ConstEntity entity = editor.Session.GetSceneEditor().CreateInstance(source, editor.Session.GetScene().GetRoot());
                 if (!entity)
                     return;
 
-                scene.Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Position = position; });
+                entity_commands::PutAt(editor.Session, entity, position);
                 editor.Session.SelectEntity(entity);
             }
         };

@@ -121,15 +121,17 @@ namespace crimson
 
     void Describe(ComponentBuilder<MeshRendererComponent>& renderer);
 
-    // Everything below this entity comes from a scene's file, and is created when this is loaded
+    // This entity is the root of another scene, which is placed here: it has its name, transform and active flag itself, and
+    // what else it has and what is under it come from that scene's file, and are made when this is loaded
     struct SceneInstanceComponent
     {
         SceneID Scene;
     };
 
-    // This entity came from the scene of the nearest instance above it, so it can't be changed here and isn't saved here
+    // This entity came from the scene of the nearest instance above it, or the one that scene's root is an instance of, so it
+    // can't be changed here and isn't saved here
     struct InstancedComponent
     {
-        EntityID Source; // the id it has in that scene's file
+        EntityID Source; // the id it has in the file it is written in
     };
 }

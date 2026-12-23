@@ -2,7 +2,6 @@
 #include <cassert>
 #include <cstddef>
 #include <functional>
-#include <span>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -27,6 +26,9 @@ namespace crimson
     // and are written from, and has nothing else, so entities can be made and compared without a whole Scene. It can't be
     // copied, and an Entity points to it, so it has to stay where it is while there are any.
     //
+    // There is always exactly one entity at the top, the root, and everything else is under it. It is made with this and can't
+    // be destroyed, moved or have another next to it. Otherwise it is an entity like any other.
+    //
     // Components are read through const and written only through Patch, Emplace and Remove, and the hierarchy only through
     // SetParent, SetSiblingIndex and Move. The registry is private, so no write goes around them. Call Patch only for a real
     // change, as it announces one every time. What came from an instance is written through SceneInternal, which only the
@@ -39,24 +41,25 @@ namespace crimson
     class SceneEntities
     {
     public:
-        SceneEntities() = default;
+        // Has its root, with a new id and no name
+        SceneEntities();
 
-        // Every entity has an id, a transform and a relationship, and is active. It has no name, like one a runtime spawns. An
-        // invalid parent makes it a root.
+        // Every entity has an id, a transform and a relationship, and is active. It has no name, like one a runtime spawns. The
+        // parent has to be one of these entities.
         Entity Create(EntityID id, ConstEntity parent);
 
         // The same with a name, which is what the editor gives the entities it makes
         Entity Create(std::string name, EntityID id, ConstEntity parent);
 
-        // Also destroys the children
+        // Also destroys the children. Not for the root.
         void Destroy(ConstEntity entity);
 
-        // Destroys every entity
-        void Clear();
+        // Destroys every entity, and leaves only a new root with the id
+        void Clear(EntityID root = EntityID::Generate());
 
-        // An invalid parent makes the entity a root. It stays where it is in the world.
-        // Returns false without changing anything if the parent is the entity or one of its children, or if the entity,
-        // or the parent it was given, is gone.
+        // The entity stays where it is in the world.
+        // Returns false without changing anything if the parent is the entity or one of its children, as everything is of the
+        // root, or if either is gone.
         bool SetParent(ConstEntity entity, ConstEntity parent);
 
         // Moves it among its siblings, to the end if the index is past it
@@ -79,9 +82,10 @@ namespace crimson
 
         [[nodiscard]] Entity GetEntity(entt::entity handle);
         [[nodiscard]] ConstEntity GetEntity(entt::entity handle) const;
-        [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_roots; }
+        [[nodiscard]] Entity GetRoot();
+        [[nodiscard]] ConstEntity GetRoot() const;
 
-        // The transform that puts the entity at the world matrix, under the parent it has now. Shear can't be stored, so it
+        // The transform that puts the entity at the world matrix, under the parent it has now, if any. Shear can't be stored, so it
         // is lost, and a matrix without scale keeps the entity's rotation.
         [[nodiscard]] TransformComponent ToLocal(ConstEntity entity, const glm::mat4& world) const;
 
@@ -172,7 +176,9 @@ namespace crimson
                 m_derived.Update();
         }
 
-        // Whether the entity can go under the parent, or to the top for one that isn't given
+        // Makes an entity that isn't in the hierarchy yet
+        entt::entity Make(EntityID id);
+
         [[nodiscard]] bool CanBeUnder(ConstEntity entity, ConstEntity parent) const;
 
         std::vector<entt::entity>& SiblingsOf(entt::entity handle);
@@ -182,7 +188,7 @@ namespace crimson
     private:
         entt::registry m_registry;
         DerivedComponentUpdater m_derived{ m_registry };
-        std::vector<entt::entity> m_roots;
         std::unordered_map<EntityID, entt::entity> m_byId; // the first one, should two have the same id
+        entt::entity m_root;
     };
 }

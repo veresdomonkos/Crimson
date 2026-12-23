@@ -36,7 +36,7 @@ static glm::vec3 ToNdc(const glm::mat4& projection, const glm::vec3& viewSpace)
 
 static Entity AddCamera(Scene& scene, const char* name, Entity parent = {})
 {
-    const Entity entity = scene.CreateEntity(name, parent);
+    const Entity entity = scene.CreateEntity(name, parent ? parent : scene.GetRoot());
     entity.Emplace<CameraComponent>();
     return entity;
 }

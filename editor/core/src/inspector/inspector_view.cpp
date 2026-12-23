@@ -1,8 +1,10 @@
 #include "crimson/editor/inspector/inspector_view.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <string>
+#include <utility>
 
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/asset_fields.hpp>
@@ -255,20 +257,33 @@ namespace crimson::editor
             m_editor.Session.GetSceneEditor().Remove(m_entity, type);
     }
 
-    void InspectorView::DrawInHeader()
+    void InspectorView::DrawInHeader(const AnyValue& whenNone)
     {
         const TypeInfo& type = *m_type;
+        assert(whenNone.Type() == &type);
+
+        const ConstAnyPtr own = m_entity.Find(type);
+        AnyValue value = AnyValue::CopyOf(own ? own : whenNone.View());
+        bool changed = false;
+
         const AnyValue defaults = AnyValue::New(type);
         const ui::Disabled disabled(!IsOwn(m_entity, type));
 
-        m_editor.Session.GetSceneEditor().Edit(m_entity, type, [&](MutAnyPtr component)
+        value.Patch([&](MutAnyPtr component)
         {
             for (const FieldInfo& field : type.Fields)
             {
-                if (DrawField(m_editor, field, component, defaults.View(), true))
-                    FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssetEditor());
+                if (!DrawField(m_editor, field, component, defaults.View(), true))
+                    continue;
+
+                FinishAssign(m_editor.Plugins, field, component, m_editor.Session.GetAssetEditor());
+                changed = true;
             }
         });
+
+        // One step for all that is typed, also when the first letter adds the component
+        if (changed)
+            m_editor.Session.GetSceneEditor().Put(m_entity, std::move(value), "Edit " + type.Name);
     }
 
     // The values of a component go through the clipboard as text, so they can be pasted in another scene or editor. The

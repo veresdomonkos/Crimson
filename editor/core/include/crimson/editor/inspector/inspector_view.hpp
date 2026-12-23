@@ -27,7 +27,7 @@ namespace crimson::editor
         // A data asset, or one that is imported. The view is drawn for the asset, and is still after it is gone.
         InspectorView(EditorContext& editor, AssetID asset);
 
-        // A component the entity has
+        // A component of the entity, which draws nothing in a section while the entity doesn't have it
         InspectorView(EditorContext& editor, const TypeInfo& type, ConstEntity entity);
 
         InspectorView(const InspectorView&) = delete;
@@ -36,8 +36,9 @@ namespace crimson::editor
         void Draw();
 
         // A component of the Inspector's header slot instead of a section: its fields without labels, filling the rest of the
-        // row the caller made. It writes the way a section does.
-        void DrawInHeader();
+        // row the caller made. An entity without the component shows the value it is given, which it only gets once that is
+        // changed.
+        void DrawInHeader(const AnyValue& whenNone);
 
         // Call when it won't be drawn anymore, for the plugins to finish what is pending
         void Leave();

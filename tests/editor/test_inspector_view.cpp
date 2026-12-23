@@ -44,12 +44,15 @@
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
 #include "support/imgui_context.hpp"
+#include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
+#include "support/under_root.hpp"
 
 using namespace crimson;
 using namespace crimson::editor;
 using crimson::tests::TempFolder;
+using crimson::tests::UnderRoot;
 
 namespace
 {
@@ -184,7 +187,7 @@ namespace
         // An entity to be looked at, with the component if there is one, which is a step of its own
         ConstEntity Make(const char* name, AnyValue component = {})
         {
-            const ConstEntity entity = Session.GetSceneEditor().Create(name, {});
+            const ConstEntity entity = Session.GetSceneEditor().Create(name, Session.GetScene().GetRoot());
             Session.GetSceneEditor().Put(entity, std::move(component));
             Step();
             return entity;
@@ -422,13 +425,17 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
     const AssetInfo& prop = *Session.GetAssets().Database().GetInfo(Id("scenes/prop.scene"));
     REQUIRE(Plugins.DropsInViewport(*prop.Type, Session.GetTypes()));
 
+    // The mouse is somewhere in the world, whatever the root's transform is
+    Session.GetSceneEditor().Edit<TransformComponent>(Session.GetScene().GetRoot(), [](TransformComponent& c) { c.Position.x = 10.0f; });
+    Step();
+
     Plugins.DropInViewport(prop, Context, glm::vec3(1.0f, 2.0f, 3.0f));
 
     const ConstEntity entity = Session.GetSelected();
     REQUIRE(entity);
     REQUIRE(entity.Has<SceneInstanceComponent>());
     CHECK(AssetID(entity.Get<SceneInstanceComponent>().Scene) == prop.Id);
-    CHECK(entity.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
+    CHECK(glm::vec3(entity.Get<WorldTransformComponent>().Matrix[3]) == glm::vec3(1.0f, 2.0f, 3.0f));
 
     // One step, which takes it away again
     const EntityID id = entity.Get<IdComponent>().Id;
@@ -463,7 +470,7 @@ TEST_CASE_METHOD(Rig, "The name is drawn in the header with no section, and noth
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2(380.0f, 580.0f));
     ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-    view.DrawInHeader();
+    view.DrawInHeader(AnyValue::Of(NameComponent{ "Shown" }));
     ImGui::End();
     ImGui::EndFrame();
 
@@ -825,6 +832,96 @@ TEST_CASE_METHOD(PanelRig, "Confirming the rename of an entity without a name as
     CHECK_FALSE(Step());
 }
 
+TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is only saved once it is another", "[inspector view]")
+{
+    const ConstEntity root = Session.GetScene().GetRoot();
+    REQUIRE_FALSE(root.Has<NameComponent>());
+
+    Session.SelectEntity(root);
+    Step();
+
+    const std::string file = std::filesystem::path(Session.GetAssets().Database().GetInfo(Session.GetSceneAsset())->Path).stem().string();
+    CHECK(DrawInspector().contains(file));
+
+    SECTION("In the Inspector")
+    {
+        const auto draw = [this] { Inspector.Draw(); };
+        const ImVec2 field(First.x + 200.0f, ToggleCentre().y);
+
+        // Left as it was
+        Click(field, draw);
+        Key(ImGuiKey_Enter, draw);
+        CHECK_FALSE(Step());
+        CHECK_FALSE(root.Has<NameComponent>());
+
+        Click(field, draw);
+        Type("Everything", draw);
+        REQUIRE(root.Has<NameComponent>());
+        CHECK(root.Get<NameComponent>().Name == "Everything");
+
+        // One step, which leaves it without a name again
+        REQUIRE(Step());
+        Session.Undo();
+        CHECK_FALSE(root.Has<NameComponent>());
+    }
+
+    SECTION("In the Hierarchy")
+    {
+        DrawnHierarchy hierarchy(Context);
+        const auto draw = [&] { hierarchy.Draw(); };
+        Frame(draw);
+
+        const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
+        REQUIRE(rename != hierarchy.Commands().end());
+
+        rename->Run();
+        Frame(draw);
+        Key(ImGuiKey_Enter, draw);
+        CHECK_FALSE(Step());
+        CHECK_FALSE(root.Has<NameComponent>());
+
+        rename->Run();
+        Frame(draw);
+        Type("Everything", draw);
+        REQUIRE(root.Has<NameComponent>());
+        CHECK(root.Get<NameComponent>().Name == "Everything");
+        CHECK(Step());
+    }
+}
+
+TEST_CASE_METHOD(PanelRig, "On an instance only its own values can be changed in the Inspector", "[inspector view]")
+{
+    Temp.Write("Game/assets/lamp.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000c1", "light": { "intensity": 4.0 } })"));
+    Session.GetAssetEditor().Refresh();
+
+    const ConstEntity instance = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("lamp.scene"), Session.GetScene().GetRoot());
+    REQUIRE(instance);
+    REQUIRE(instance.Has<LightComponent>());
+    Step();
+
+    CHECK(IsOwn(instance, TypeOf<TransformComponent>()));
+    CHECK(IsOwn(instance, TypeOf<NameComponent>()));
+    CHECK_FALSE(IsOwn(instance, TypeOf<LightComponent>()));
+
+    Session.SelectEntity(instance);
+    const std::string text = DrawInspector();
+    CHECK(text.contains("Intensity"));
+    CHECK(text.contains("Instance of"));
+    CHECK_FALSE(text.contains("Add Component"));
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // Clicking anywhere never changes what comes from the lamp's scene, while its name can be typed
+    Click(ImVec2(First.x + 200.0f, ToggleCentre().y), draw);
+    Type("Porch", draw);
+    CHECK(instance.Get<NameComponent>().Name == "Porch");
+
+    for (float y = First.y + ImGui::GetFrameHeight() * 2.0f; y < Size.y; y += 6.0f)
+        Click(ImVec2(First.x + 250.0f, y), draw);
+
+    CHECK(instance.Get<LightComponent>() == LightComponent{ .Intensity = 4.0f });
+}
+
 namespace
 {
     const ImGuiTable* LastTable()
@@ -1125,7 +1222,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     Session.OpenScene(assets.Database().Find<SceneAsset>("armed.scene"));
     Session.Update(0.0f);
 
-    const ConstEntity guard = Session.GetScene().GetEntity(Session.GetScene().GetRoots()[0]);
+    const ConstEntity guard = Session.GetScene().GetEntity(UnderRoot(Session.GetScene())[0]);
     const TextureID picture = assets.Database().Find<Texture>("picture.bmp");
     Session.GetSceneEditor().Put(guard, AnyValue::Of(Armory{ .Spares = { { .Damage = 2.0f }, { .Icon = picture } }, .Main = { .Damage = 5.0f } }));
     REQUIRE(Session.SaveAll());
@@ -1133,7 +1230,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     const auto saved = [&]
     {
         std::ifstream file(Temp.Path() / "Game/assets/armed.scene");
-        return nlohmann::ordered_json::parse(file).at("entities").at(0).at("armory").dump();
+        return nlohmann::ordered_json::parse(file).at("root").at("children").at(0).at("armory").dump();
     };
 
     const std::string guid = picture.ToString();
@@ -1382,7 +1479,7 @@ namespace
             Temp.Write("Game/assets/crate.scene", R"({ "version": 1, "entities": [ { "name": "Lid" } ] })");
             Session.GetAssetEditor().Refresh();
 
-            Instance = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("crate.scene"), {});
+            Instance = Session.GetSceneEditor().CreateInstance(Session.GetAssets().Database().Find<SceneAsset>("crate.scene"), Session.GetScene().GetRoot());
             Inside = Session.GetScene().GetEntity(Instance.Get<RelationshipComponent>().Children.at(0));
             Step();
 
@@ -1544,7 +1641,7 @@ TEST_CASE_METHOD(FollowRig, "Pinging an entity opens what it is under and leaves
 
     const std::optional<ImVec2> instance = FindRow(Instance, draw);
     REQUIRE(instance);
-    const ImVec2 arrow(First.x + ImGui::GetFontSize() * 0.5f, instance->y);
+    const ImVec2 arrow(First.x + ImGui::GetStyle().IndentSpacing + ImGui::GetFontSize() * 0.5f, instance->y);
 
     Click(arrow, draw);
     REQUIRE_FALSE(FindRow(Inside, draw));

@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -72,17 +71,18 @@ namespace crimson
         void ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const;
 
         Entity CreateEntity(std::string name, ConstEntity parent);
+
+        // Under the root
         Entity CreateEntity(std::string name);
 
-        // Also destroys the children
+        // Also destroys the children. Not for the root.
         void DestroyEntity(ConstEntity entity);
 
-        // Destroys every entity
+        // Destroys every entity, and leaves only a new root
         void Clear() { m_entities.Clear(); }
 
-        // An invalid parent makes the entity a root. It stays where it is in the world.
-        // Returns false without changing anything if the parent is the entity or one of its children, or if the entity,
-        // or the parent it was given, is gone.
+        // The entity stays where it is in the world.
+        // Returns false without changing anything if the parent is the entity or one of its children, or if either is gone
         bool SetParent(ConstEntity entity, ConstEntity parent);
 
         // Moves it among its siblings, to the end if the index is past it
@@ -97,7 +97,10 @@ namespace crimson
 
         [[nodiscard]] Entity GetEntity(entt::entity handle);
         [[nodiscard]] ConstEntity GetEntity(entt::entity handle) const;
-        [[nodiscard]] std::span<const entt::entity> GetRoots() const { return m_entities.GetRoots(); }
+
+        // The one entity at the top, which everything is under (see SceneEntities)
+        [[nodiscard]] Entity GetRoot();
+        [[nodiscard]] ConstEntity GetRoot() const;
 
         // The entity with that id, also one inside an instance. Invalid if there is none.
         [[nodiscard]] Entity FindEntity(EntityID id);

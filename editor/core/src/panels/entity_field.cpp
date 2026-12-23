@@ -19,16 +19,18 @@ namespace crimson::editor
         return entity_drag::Fits(entity, component) ? entity : ConstEntity{};
     }
 
-    std::string EntityFieldText(const Scene& scene, EntityID id, const EntityFieldOptions& options)
+    std::string EntityFieldText(const ProjectSession& session, EntityID id, const EntityFieldOptions& options)
     {
+        const Scene& scene = session.GetScene();
+
         if (id)
         {
             const ConstEntity entity = FindFitting(scene, id, options.Component);
-            return entity ? std::string(DisplayName(entity)) : "Missing " + (options.Component ? options.Component->Name : std::string("entity"));
+            return entity ? EntityName(session, entity) : "Missing " + (options.Component ? options.Component->Name : std::string("entity"));
         }
 
         const ConstEntity standIn = FindFitting(scene, options.WhenEmpty, options.Component);
-        return standIn ? options.None + " (" + std::string(DisplayName(standIn)) + ")" : options.None;
+        return standIn ? options.None + " (" + EntityName(session, standIn) + ")" : options.None;
     }
 
     bool EntityField(const char* id, EditorContext& context, EntityID& current, const EntityFieldOptions& options)
@@ -46,7 +48,7 @@ namespace crimson::editor
         ReferenceLook look{
             .Icon = shown ? EntityIcon(shown, context.Session.GetTypes()) : ui::icons::kEntity,
             .IconColor = ui::theme::TextMuted,
-            .Text = EntityFieldText(scene, current, options),
+            .Text = EntityFieldText(context.Session, current, options),
             .Missing = current && !shown,
             .Picking = context.Picker.IsOpenFor(frame.Owner()) };
 
@@ -79,32 +81,28 @@ namespace crimson::editor
 
     namespace entity_picker
     {
-        static void AddEntries(const Scene& scene, entt::entity handle, const TypeRegistry& types, const TypeInfo* component, std::vector<PickerEntry>& entries)
+        static void AddEntries(const ProjectSession& session, ConstEntity entity, const TypeInfo* component, std::vector<PickerEntry>& entries)
         {
-            const ConstEntity entity = scene.GetEntity(handle);
-
             if (entity_drag::Fits(entity, component))
             {
                 entries.push_back({
                     .Key = entity.Get<IdComponent>().Id,
-                    .Name = std::string(DisplayName(entity)),
+                    .Name = EntityName(session, entity),
                     .Within = EntityPath(entity),
                     .Context = EntityLocation(entity),
-                    .Icon = EntityIcon(entity, types),
+                    .Icon = EntityIcon(entity, session.GetTypes()),
                     .IconColor = ui::theme::TextMuted });
             }
 
             for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
-                AddEntries(scene, child, types, component, entries);
+                AddEntries(session, session.GetScene().GetEntity(child), component, entries);
         }
 
-        std::vector<PickerEntry> Entries(const Scene& scene, const TypeRegistry& types, const TypeInfo* component, std::string_view none)
+        std::vector<PickerEntry> Entries(const ProjectSession& session, const TypeInfo* component, std::string_view none)
         {
             std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = std::string(none) } };
 
-            for (const entt::entity root : scene.GetRoots())
-                AddEntries(scene, root, types, component, entries);
-
+            AddEntries(session, session.GetScene().GetRoot(), component, entries);
             return entries;
         }
 
@@ -112,7 +110,7 @@ namespace crimson::editor
         {
             return {
                 .Title = "Select " + (component ? component->Name : std::string("Entity")),
-                .Entries = Entries(context.Session.GetScene(), context.Session.GetTypes(), component, none) };
+                .Entries = Entries(context.Session, component, none) };
         }
     }
 }

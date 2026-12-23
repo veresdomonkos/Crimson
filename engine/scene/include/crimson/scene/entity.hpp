@@ -91,11 +91,4 @@ namespace crimson
     {
         return a.GetRaw() == b.GetRaw() && a.GetEntities() == b.GetEntities();
     }
-
-    // What shows the entity: its name, or "Unnamed" for one without, like an entity a runtime spawned
-    [[nodiscard]] inline std::string_view DisplayName(ConstEntity entity)
-    {
-        const NameComponent* name = entity.TryGet<NameComponent>();
-        return name ? std::string_view(name->Name) : std::string_view("Unnamed");
-    }
 }

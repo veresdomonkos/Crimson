@@ -58,24 +58,19 @@ namespace crimson
 
     void Scene::Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner)
     {
-        m_entities.Clear();
         m_settings = { .Environment = asset.Environment, .MainCamera = asset.MainCamera };
 
-        for (const entt::entity root : asset.Entities.GetRoots())
-            CopyEntity(asset.Entities.GetEntity(root), m_entities, {}, assets.Types());
-
-        ExpandSceneInstances(*this, assets, owner);
+        CopyAsRoot(asset.Entities.GetRoot(), m_entities, assets.Types());
+        ExpandSceneInstances(m_entities.GetRoot(), assets, owner);
     }
 
     void Scene::WriteTo(SceneAsset& asset, const TypeRegistry& types) const
     {
         asset.Environment = m_settings.Environment;
         asset.MainCamera = m_settings.MainCamera;
-        asset.Entities.Clear();
 
         // What an instance brought is its scene's to say, so a copy leaves it out
-        for (const entt::entity root : m_entities.GetRoots())
-            CopyEntity(m_entities.GetEntity(root), asset.Entities, {}, types);
+        CopyAsRoot(m_entities.GetRoot(), asset.Entities, types);
     }
 
     void Scene::ForEachReference(const AssetManager& assets, const std::function<void(AssetID)>& visit) const
@@ -93,7 +88,7 @@ namespace crimson
 
     Entity Scene::CreateEntity(std::string name)
     {
-        return CreateEntity(std::move(name), Entity{});
+        return CreateEntity(std::move(name), GetRoot());
     }
 
     void Scene::DestroyEntity(ConstEntity entity)
@@ -129,6 +124,16 @@ namespace crimson
     ConstEntity Scene::GetEntity(entt::entity handle) const
     {
         return m_entities.GetEntity(handle);
+    }
+
+    Entity Scene::GetRoot()
+    {
+        return m_entities.GetRoot();
+    }
+
+    ConstEntity Scene::GetRoot() const
+    {
+        return m_entities.GetRoot();
     }
 
     TransformComponent Scene::ToLocal(ConstEntity entity, const glm::mat4& world) const

@@ -19,13 +19,13 @@ namespace crimson
     {
         scene.Named("Scene", "Scene")
             .File(".scene")
-            .Upgrades({ SceneRotationToQuaternion })
+            .Upgrades({ SceneRotationToQuaternion, SceneEntitiesUnderRoot })
             .Icon("clapperboard")
             .Color({ 0.70f, 0.50f, 0.36f })
             .Field("environment", &SceneAsset::Environment)
             .Field("mainCamera", &SceneAsset::MainCamera)
             .Body({
-                .Key = "entities",
+                .Key = "root",
                 .Read = [](const Json& body, MutAnyPtr asset, const ReadPlace& at) { scene_entities::Read(body, asset.As<SceneAsset>().Entities, at); },
                 .Write = [](ConstAnyPtr asset, const AssetDatabase& assets) { return scene_entities::Write(asset.As<SceneAsset>().Entities, assets); },
                 .VisitValues = [](ConstAnyPtr asset, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit) { scene_entities::VisitValues(asset.As<SceneAsset>().Entities, types, visit); },

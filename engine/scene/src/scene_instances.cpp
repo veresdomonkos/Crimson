@@ -2,11 +2,14 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 #include "crimson/core/log.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/component_types.hpp"
 #include "crimson/scene/entity_copy.hpp"
+#include "crimson/types/type_registry.hpp"
 #include "scene_internal.hpp"
 
 namespace crimson
@@ -16,12 +19,17 @@ namespace crimson
         // Expanding the instances of one scene, with the chain of scenes it is inside of
         struct Expansion
         {
-            Scene& Target;
             const AssetManager& Assets;
             std::vector<SceneID> Chain;
 
-            // Copies the entities of the source under the instance
-            void Expand(ConstEntity instance, SceneID source)
+            Expansion(const AssetManager& assets, SceneID owner) : Assets(assets)
+            {
+                if (owner)
+                    Chain.push_back(owner);
+            }
+
+            // Gives the instance what the root of the source has besides its own values, and what is under it
+            void Expand(Entity instance, SceneID source)
             {
                 if (std::ranges::find(Chain, source) != Chain.end())
                 {
@@ -36,16 +44,29 @@ namespace crimson
 
                 Chain.push_back(source);
 
-                const EntityID id = instance.Get<IdComponent>().Id;
-                std::vector<Entity> copies;
+                const ConstEntity root = asset->Entities.GetRoot();
 
-                for (const entt::entity root : asset->Entities.GetRoots())
-                    CopyInstanced(asset->Entities.GetEntity(root), instance, id, copies);
+                // A root that is an instance itself has everything from its own source
+                if (const auto* placed = root.TryGet<SceneInstanceComponent>())
+                    Expand(instance, placed->Scene);
+                else
+                    CopyRoot(root, instance);
 
                 Chain.pop_back();
+            }
+
+            void CopyRoot(ConstEntity root, Entity instance)
+            {
+                const EntityID id = instance.Get<IdComponent>().Id;
+                std::vector<Entity> copies{ instance };
+
+                CopySceneComponents(root, instance, Assets.Types());
+
+                for (const entt::entity child : root.Get<RelationshipComponent>().Children)
+                    CopyInstanced(root.GetEntities()->GetEntity(child), instance, id, copies);
 
                 // Once all of them are there, as they can refer to a later one, and to one in a nested instance
-                std::unordered_map<EntityID, EntityID> ids;
+                std::unordered_map<EntityID, EntityID> ids{ { root.Get<IdComponent>().Id, id } };
                 AddIdsUnder(instance, {}, ids);
 
                 RetargetEntities(copies, Assets.Types(), [&](EntityID named)
@@ -56,29 +77,60 @@ namespace crimson
                 });
             }
 
-            // Makes the source's copy, with what is under it, for the instance with the id, and adds each to the copies
-            void CopyInstanced(ConstEntity source, ConstEntity parent, EntityID instance, std::vector<Entity>& copies)
+            // Makes the source's copy, with what is under it, for the instance with the id, and adds each to the copies. Not a
+            // nested instance, whose components are of another scene, which has their references followed already.
+            void CopyInstanced(ConstEntity source, Entity parent, EntityID instance, std::vector<Entity>& copies)
             {
                 const EntityID sourceId = source.Get<IdComponent>().Id;
 
-                const Entity copy = CopyEntityAlone(source, InstancedEntityId(instance, sourceId), Target.Entities(), parent, Assets.Types());
-                SceneInternal::Registry(Target.Entities()).emplace<InstancedComponent>(copy.GetRaw(), sourceId);
-                copies.push_back(copy);
+                const Entity copy = CopyEntityAlone(source, InstancedEntityId(instance, sourceId), *parent.GetEntities(), parent, Assets.Types());
+                SceneInternal::Registry(*parent.GetEntities()).emplace<InstancedComponent>(copy.GetRaw(), sourceId);
 
                 if (const auto* nested = copy.TryGet<SceneInstanceComponent>())
+                {
                     Expand(copy, nested->Scene);
+                    return;
+                }
 
-                const std::vector<entt::entity> children = source.Get<RelationshipComponent>().Children;
+                copies.push_back(copy);
 
-                for (const entt::entity child : children)
+                for (const entt::entity child : source.Get<RelationshipComponent>().Children)
                     CopyInstanced(source.GetEntities()->GetEntity(child), copy, instance, copies);
             }
         };
 
-        void CollectInstances(const SceneEntities& entities, std::vector<SceneID>& instances)
+        // The instances at and under the entity, not those inside one
+        void CollectInstances(Entity under, std::vector<Entity>& instances)
         {
-            for (const auto [handle, instance] : entities.View<SceneInstanceComponent>().each())
-                instances.push_back(instance.Scene);
+            if (under.Has<SceneInstanceComponent>())
+            {
+                instances.push_back(under);
+                return;
+            }
+
+            for (const entt::entity child : under.Get<RelationshipComponent>().Children)
+                CollectInstances(under.GetEntities()->GetEntity(child), instances);
+        }
+
+        // Whether an instance of the scene has what it has from one of the scenes, which is the scene itself, or what its root is
+        // an instance of
+        bool ComesFrom(SceneID scene, std::span<const AssetID> sources, const AssetManager& assets)
+        {
+            std::vector<SceneID> visited;
+
+            while (scene && std::ranges::find(visited, scene) == visited.end())
+            {
+                if (std::ranges::find(sources, AssetID(scene)) != sources.end())
+                    return true;
+
+                visited.push_back(scene);
+
+                const SceneAsset* asset = assets.Find(scene);
+                const auto* placed = asset ? asset->Entities.GetRoot().TryGet<SceneInstanceComponent>() : nullptr;
+                scene = placed ? placed->Scene : SceneID{};
+            }
+
+            return false;
         }
     }
 
@@ -116,24 +168,19 @@ namespace crimson
         }
     }
 
-    void ExpandSceneInstances(Scene& scene, const AssetManager& assets, SceneID owner)
+    void ExpandSceneInstances(Entity under, const AssetManager& assets, SceneID owner)
     {
         // Collected first, as expanding adds entities
-        std::vector<ConstEntity> instances;
+        std::vector<Entity> instances;
+        CollectInstances(under, instances);
 
-        for (const auto [handle, instance] : scene.View<SceneInstanceComponent>(entt::exclude<InstancedComponent>).each())
+        Expansion expansion(assets, owner);
+
+        for (const Entity instance : instances)
         {
-            if (scene.Entities().Get<RelationshipComponent>(handle).Children.empty())
-                instances.push_back(scene.GetEntity(handle));
-        }
-
-        Expansion expansion{ scene, assets, {} };
-
-        if (owner)
-            expansion.Chain.push_back(owner);
-
-        for (const ConstEntity instance : instances)
+            EmptySceneInstance(instance, assets.Types());
             expansion.Expand(instance, instance.Get<SceneInstanceComponent>().Scene);
+        }
     }
 
     Entity CreateSceneInstance(SceneID source, Scene& scene, ConstEntity parent, const AssetManager& assets, SceneID owner)
@@ -148,15 +195,17 @@ namespace crimson
             return {};
         }
 
-        const Entity entity = scene.CreateEntity(std::filesystem::path(info->Path).stem().string(), parent);
+        const std::string name = std::filesystem::path(info->Path).stem().string();
+        const Entity entity = scene.CreateEntity(name, parent);
         SceneInternal::Registry(scene.Entities()).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
 
-        Expansion expansion{ scene, assets, {} };
+        if (const SceneAsset* asset = assets.Find(source))
+        {
+            CopyInlineComponents(asset->Entities.GetRoot(), entity, assets.Types());
+            entity.Patch<NameComponent>([&](NameComponent& component) { component.Name = name; });
+        }
 
-        if (owner)
-            expansion.Chain.push_back(owner);
-
-        expansion.Expand(entity, source);
+        Expansion(assets, owner).Expand(entity, source);
         return entity;
     }
 
@@ -179,17 +228,48 @@ namespace crimson
             visited.push_back(current);
 
             if (const SceneAsset* loaded = assets.Find(current))
-                CollectInstances(loaded->Entities, pending);
+            {
+                for (const auto [handle, instance] : loaded->Entities.View<SceneInstanceComponent>().each())
+                    pending.push_back(instance.Scene);
+            }
         }
 
         return false;
     }
 
-    void EmptySceneInstance(ConstEntity instance, Scene& scene)
+    void EmptySceneInstance(Entity instance, const TypeRegistry& types)
     {
+        SceneEntities& entities = *instance.GetEntities();
+
         // Each child removes itself from this list, so it needs a copy
         const std::vector<entt::entity> children = instance.Get<RelationshipComponent>().Children;
         for (const entt::entity child : children)
-            scene.DestroyEntity(scene.GetEntity(child));
+            entities.Destroy(entities.GetEntity(child));
+
+        for (const TypeInfo& type : Components(types))
+        {
+            if (!type.InlineInFile)
+                instance.Remove(type);
+        }
+
+        SceneInternal::Registry(entities).remove<UnknownComponents>(instance.GetRaw());
+    }
+
+    void EmptySceneInstancesOf(Scene& scene, std::span<const AssetID> removed, const AssetManager& assets)
+    {
+        std::vector<Entity> emptied;
+
+        for (const auto [handle, instance] : scene.View<SceneInstanceComponent>().each())
+        {
+            if (ComesFrom(instance.Scene, removed, assets))
+                emptied.push_back(scene.GetEntity(handle));
+        }
+
+        for (const Entity instance : emptied)
+        {
+            // It can be inside of another one that was just emptied
+            if (instance)
+                EmptySceneInstance(instance, assets.Types());
+        }
     }
 }

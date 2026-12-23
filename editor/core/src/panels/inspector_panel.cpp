@@ -8,6 +8,7 @@
 
 #include "crimson/editor/panels/asset_drag.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
+#include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -97,15 +98,7 @@ namespace crimson::editor
                 m_titleView = std::make_unique<InspectorView>(m_context, *title, entity);
             }
 
-            if (entity.Has(*title))
-            {
-                m_titleView->DrawInHeader();
-            }
-            else
-            {
-                ui::NextItemFills();
-                ui::Text(std::string(DisplayName(entity)), ui::TextStyle::Muted);
-            }
+            m_titleView->DrawInHeader(AnyValue::Of(NameComponent{ EntityName(m_context.Session, entity) }));
         }
     }
 

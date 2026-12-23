@@ -52,18 +52,38 @@ namespace crimson
             SceneInternal::Registry(*entity.GetEntities()).get_or_emplace<UnknownComponents>(entity.GetRaw()).Components.push_back({ type, value.dump() });
         }
 
-        void ReadNode(const Json& j, SceneEntities& entities, ConstEntity parent, const ReadPlace& at)
+        // How messages name the entity of a node
+        std::string NameOf(const Json& j)
+        {
+            return j.value("name", std::string{});
+        }
+
+        // An instance has the rest from its scene, so what a file written by hand says of it is left out
+        void WarnNotOwn(const Json& j, const TypeRegistry& types, const ReadPlace& at)
+        {
+            for (const auto& [key, value] : j.items())
+            {
+                const bool isEmptyList = key == "children" && value.is_array() && value.empty();
+
+                if ((key == "children" && !isEmptyList) || !types.IsNodeKey(key))
+                    LOG_WARN("[Scene] '{}': '{}' of the instance '{}' is left out, as it comes from its scene", at.File, key, NameOf(j));
+            }
+        }
+
+        EntityID ReadId(const Json& j)
+        {
+            const auto text = j.find("id");
+            const EntityID id = text != j.end() ? EntityID::FromString(text->get<std::string>()) : EntityID{};
+            if (!id)
+                throw std::runtime_error(std::format("an entity ('{}') has no valid id", NameOf(j)));
+
+            return id;
+        }
+
+        // Gives the entity, which was made with the node's id, what else the node has
+        void ReadNode(const Json& j, Entity entity, const ReadPlace& at)
         {
             const TypeRegistry& types = at.Assets.Types();
-
-            const std::string name = j.value("name", std::string{});
-
-            const auto idText = j.find("id");
-            const EntityID id = idText != j.end() ? EntityID::FromString(idText->get<std::string>()) : EntityID{};
-            if (!id)
-                throw std::runtime_error(std::format("an entity ('{}') has no valid id", name));
-
-            const Entity entity = entities.Create(id, parent);
 
             // The fields of the components that are part of the node, like the transform's, are the node's own keys
             for (const TypeInfo& type : Components(types))
@@ -100,6 +120,19 @@ namespace crimson
                 ReadComponent(type, j, entity, at);
             }
 
+            if (const auto instance = j.find("instance"); instance != j.end())
+            {
+                SceneID source;
+                ReadValue(*instance, &source, { at.Assets, at.File, "instance" });
+
+                if (source)
+                {
+                    SceneInternal::Registry(*entity.GetEntities()).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
+                    WarnNotOwn(j, types, at);
+                    return;
+                }
+            }
+
             // Everything else is a component, by its type's id
             for (const auto& [key, value] : j.items())
             {
@@ -119,35 +152,17 @@ namespace crimson
                 ReadComponent(*type, value, entity, { at.Assets, at.File, key });
             }
 
-            if (const auto instance = j.find("instance"); instance != j.end())
-            {
-                SceneID source;
-                ReadValue(*instance, &source, { at.Assets, at.File, "instance" });
-
-                if (source)
-                    SceneInternal::Registry(entities).emplace<SceneInstanceComponent>(entity.GetRaw(), source);
-            }
-
             if (const auto children = j.find("children"); children != j.end())
-            {
-                if (!children->is_array())
-                    throw std::runtime_error("'children' isn't a list");
-
-                for (const Json& child : *children)
-                    ReadNode(child, entities, entity, at);
-            }
+                scene_entities::ReadUnder(*children, entity, { at.Assets, at.File, "children" });
         }
 
-        Json WriteNode(const SceneEntities& entities, entt::entity handle, const AssetDatabase& assets)
+        Json WriteNode(ConstEntity entity, const AssetDatabase& assets)
         {
             const TypeRegistry& types = assets.Types();
 
-            // An instance only has what can differ between instances, the rest comes from its scene
-            const auto* instance = entities.TryGet<SceneInstanceComponent>(handle);
-
             Json j;
 
-            j["id"] = entities.Get<IdComponent>(handle).Id.ToString();
+            j["id"] = entity.Get<IdComponent>().Id.ToString();
 
             // In the order the types were registered
             for (const TypeInfo& type : Components(types))
@@ -155,7 +170,7 @@ namespace crimson
                 if (!type.InlineInFile)
                     continue;
 
-                if (const ConstAnyPtr component = entities.Find(handle, type))
+                if (const ConstAnyPtr component = entity.Find(type))
                 {
                     WriteFields(j, component, assets);
 
@@ -164,47 +179,150 @@ namespace crimson
                 }
             }
 
-            if (!instance)
-            {
-                for (const TypeInfo& type : Components(types))
-                {
-                    if (type.InlineInFile)
-                        continue;
-
-                    if (const ConstAnyPtr component = entities.Find(handle, type))
-                        j[type.Id] = *WriteValue(component, assets);
-                }
-
-                if (const auto* unknown = entities.TryGet<UnknownComponents>(handle))
-                {
-                    for (const UnknownComponent& component : unknown->Components)
-                        j[component.TypeId] = Json::parse(component.Json);
-                }
-            }
-            else
+            // An instance only has what can differ between instances, the rest comes from its scene
+            if (const auto* instance = entity.TryGet<SceneInstanceComponent>())
             {
                 j["instance"] = *WriteValue(&instance->Scene, assets);
+                return j;
             }
 
-            const auto& children = entities.Get<RelationshipComponent>(handle).Children;
-
-            if (!instance && !children.empty())
+            for (const TypeInfo& type : Components(types))
             {
-                Json list = Json::array();
+                if (type.InlineInFile)
+                    continue;
 
-                for (const entt::entity child : children)
-                {
-                    if (!entities.Has<InstancedComponent>(child))
-                        list.push_back(WriteNode(entities, child, assets));
-                }
-
-                j["children"] = std::move(list);
+                if (const ConstAnyPtr component = entity.Find(type))
+                    j[type.Id] = *WriteValue(component, assets);
             }
+
+            if (const auto* unknown = entity.TryGet<UnknownComponents>())
+            {
+                for (const UnknownComponent& component : unknown->Components)
+                    j[component.TypeId] = Json::parse(component.Json);
+            }
+
+            if (!entity.Get<RelationshipComponent>().Children.empty())
+                j["children"] = scene_entities::WriteUnder(entity, assets);
 
             return j;
         }
 
-        void VisitNode(Json& node, const TypeRegistry& types, const std::function<void(const TypeInfo&, Json&)>& visit)
+        // Empty for one that is missing or isn't an id
+        EntityID IdOf(const Json& node)
+        {
+            const auto id = node.find("id");
+            if (id == node.end() || !id->is_string())
+                return {};
+
+            try
+            {
+                return EntityID::FromString(id->get<std::string>());
+            }
+            catch (const std::invalid_argument&)
+            {
+                return {};
+            }
+        }
+
+        // Gives the node and the ones under it an id where they have none, and another one where an entity before them (seen) has
+        // theirs. It goes first among their keys, as WriteNode has it.
+        bool FillNodeIds(Json& node, std::unordered_set<EntityID>& seen)
+        {
+            if (!node.is_object())
+                return false;
+
+            bool changed = false;
+
+            if (!node.contains("id"))
+            {
+                Json withId = Json::object();
+                withId["id"] = EntityID::Generate().ToString();
+
+                for (auto& [key, value] : node.items())
+                    withId[key] = std::move(value);
+
+                node = std::move(withId);
+                changed = true;
+            }
+            else if (const EntityID id = IdOf(node); id && !seen.insert(id).second)
+            {
+                LOG_WARN("[Scene] Two entities have the id {}, so the second one gets another", id.ToString());
+                node["id"] = EntityID::Generate().ToString();
+                changed = true;
+            }
+
+            if (const auto children = node.find("children"); children != node.end() && children->is_array())
+            {
+                for (Json& child : *children)
+                    changed = FillNodeIds(child, seen) || changed;
+            }
+
+            return changed;
+        }
+    }
+
+    namespace scene_entities
+    {
+        void Read(const Json& root, SceneEntities& entities, const ReadPlace& at)
+        {
+            if (!root.is_object())
+                throw std::runtime_error(std::format("'{}' isn't an object", at.Key));
+
+            entities.Clear(ReadId(root));
+            ReadNode(root, entities.GetRoot(), at);
+        }
+
+        void ReadUnder(const Json& list, Entity parent, const ReadPlace& at)
+        {
+            if (!list.is_array())
+                throw std::runtime_error(std::format("'{}' isn't a list", at.Key));
+
+            for (const Json& node : list)
+                ReadNode(node, parent.GetEntities()->Create(ReadId(node), parent), at);
+        }
+
+        Json Write(const SceneEntities& entities, const AssetDatabase& assets)
+        {
+            return WriteNode(entities.GetRoot(), assets);
+        }
+
+        Json WriteUnder(ConstEntity parent, const AssetDatabase& assets)
+        {
+            Json list = Json::array();
+
+            for (const entt::entity handle : parent.Get<RelationshipComponent>().Children)
+            {
+                const ConstEntity child = parent.GetEntities()->GetEntity(handle);
+
+                if (!child.Has<InstancedComponent>())
+                    list.push_back(WriteNode(child, assets));
+            }
+
+            return list;
+        }
+
+        void VisitValues(const SceneEntities& entities, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit)
+        {
+            const auto components = ListComponents(types);
+
+            for (const entt::entity handle : entities.View<IdComponent>(entt::exclude<InstancedComponent>))
+            {
+                const ConstEntity entity = entities.GetEntity(handle);
+
+                for (const TypeInfo& type : components)
+                {
+                    const ConstAnyPtr component = entity.Find(type);
+
+                    if (component && IsOwn(entity, type))
+                        visit(component);
+                }
+
+                if (const auto* instance = entity.TryGet<SceneInstanceComponent>())
+                    visit(&instance->Scene);
+            }
+        }
+
+        void VisitJson(Json& node, const TypeRegistry& types, const std::function<void(const TypeInfo&, Json&)>& visit)
         {
             if (!node.is_object())
                 return;
@@ -225,123 +343,17 @@ namespace crimson
             if (const auto instance = node.find("instance"); instance != node.end())
                 visit(TypeOf<SceneID>(), *instance);
 
-            if (const auto children = node.find("children"); children != node.end())
-                scene_entities::VisitJson(*children, types, visit);
-        }
-
-        // Empty for one that is missing or isn't an id
-        EntityID IdOf(const Json& node)
-        {
-            const auto id = node.find("id");
-            if (id == node.end() || !id->is_string())
-                return {};
-
-            try
+            if (const auto children = node.find("children"); children != node.end() && children->is_array())
             {
-                return EntityID::FromString(id->get<std::string>());
-            }
-            catch (const std::invalid_argument&)
-            {
-                return {};
+                for (Json& child : *children)
+                    VisitJson(child, types, visit);
             }
         }
 
-        // Gives the nodes and the ones under them an id where they have none, and another one where an entity before them
-        // (seen) has theirs. It goes first among their keys, as WriteNode has it.
-        bool FillNodeIds(Json& nodes, std::unordered_set<EntityID>& seen)
-        {
-            if (!nodes.is_array())
-                return false;
-
-            bool changed = false;
-
-            for (Json& node : nodes)
-            {
-                if (!node.is_object())
-                    continue;
-
-                if (!node.contains("id"))
-                {
-                    Json withId = Json::object();
-                    withId["id"] = EntityID::Generate().ToString();
-
-                    for (auto& [key, value] : node.items())
-                        withId[key] = std::move(value);
-
-                    node = std::move(withId);
-                    changed = true;
-                }
-                else if (const EntityID id = IdOf(node); id && !seen.insert(id).second)
-                {
-                    LOG_WARN("[Scene] Two entities have the id {}, so the second one gets another", id.ToString());
-                    node["id"] = EntityID::Generate().ToString();
-                    changed = true;
-                }
-
-                if (const auto children = node.find("children"); children != node.end())
-                    changed = FillNodeIds(*children, seen) || changed;
-            }
-
-            return changed;
-        }
-    }
-
-    namespace scene_entities
-    {
-        void Read(const Json& json, SceneEntities& entities, const ReadPlace& at)
-        {
-            if (!json.is_array())
-                throw std::runtime_error("'entities' isn't a list");
-
-            entities.Clear();
-
-            for (const Json& entity : json)
-                ReadNode(entity, entities, Entity{}, at);
-        }
-
-        Json Write(const SceneEntities& entities, const AssetDatabase& assets)
-        {
-            Json list = Json::array();
-
-            for (const entt::entity root : entities.GetRoots())
-            {
-                if (!entities.Has<InstancedComponent>(root))
-                    list.push_back(WriteNode(entities, root, assets));
-            }
-
-            return list;
-        }
-
-        void VisitValues(const SceneEntities& entities, const TypeRegistry& types, const std::function<void(ConstAnyPtr)>& visit)
-        {
-            const auto components = ListComponents(types);
-
-            for (const entt::entity handle : entities.View<IdComponent>(entt::exclude<InstancedComponent>))
-            {
-                for (const TypeInfo& type : components)
-                {
-                    if (const ConstAnyPtr component = entities.Find(handle, type))
-                        visit(component);
-                }
-
-                if (const auto* instance = entities.TryGet<SceneInstanceComponent>(handle))
-                    visit(&instance->Scene);
-            }
-        }
-
-        void VisitJson(Json& json, const TypeRegistry& types, const std::function<void(const TypeInfo&, Json&)>& visit)
-        {
-            if (!json.is_array())
-                return;
-
-            for (Json& entity : json)
-                VisitNode(entity, types, visit);
-        }
-
-        bool FillIds(Json& json)
+        bool FillIds(Json& root)
         {
             std::unordered_set<EntityID> seen;
-            return FillNodeIds(json, seen);
+            return FillNodeIds(root, seen);
         }
     }
 }
