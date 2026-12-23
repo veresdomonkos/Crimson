@@ -653,10 +653,13 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         CHECK(notObject.Count() == 2);
     }
 
-    SECTION("A scene's version is read, for the import to refuse a newer one")
+    SECTION("A scene without a version is read, and one of a newer version isn't")
     {
-        CHECK(assets.ParseAsset<SceneAsset>(R"({ "version": 2 })", "test")->Version == 2);
-        CHECK(assets.ParseAsset<SceneAsset>(R"({})", "test")->Version == 1);
+        const LogCounter errors(LogLevel::Error, "reads up to");
+
+        CHECK(assets.ParseAsset<SceneAsset>(R"({})", "test"));
+        CHECK_FALSE(assets.ParseAsset<SceneAsset>(R"({ "version": 999 })", "test"));
+        CHECK(errors.Count() == 1);
     }
 }
 

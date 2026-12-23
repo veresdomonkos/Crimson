@@ -161,7 +161,7 @@ namespace crimson
         const EmbeddedFile* embedded = m_database.GetEmbedded(id);
         const std::optional<std::string> text = embedded ? std::optional(std::string(embedded->Text())) : ReadText(m_database.GetFilePath(id));
 
-        return text ? ReadJsonObject(*text, info->Path) : std::nullopt;
+        return text ? documents::Parse(*info->Type, *text, info->Path) : std::nullopt;
     }
 
     bool AssetManager::WriteStored(AssetID id, const nlohmann::ordered_json& stored)

@@ -36,6 +36,8 @@ set(ASSETS_SOURCES
     src/asset_manager.cpp
     src/asset_references.cpp
     src/engine_renames.hpp
+    src/file_upgrades.cpp
+    src/file_upgrades.hpp
 
     src/gpu/gpu_assets.cpp
     src/gpu/gpu_traits.cpp

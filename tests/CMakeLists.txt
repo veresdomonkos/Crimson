@@ -34,6 +34,7 @@ add_executable(crimson_tests
     assets/test_asset_manager.cpp
     assets/test_asset_store.cpp
     assets/test_asset_types.cpp
+    assets/test_file_upgrades.cpp
     assets/test_gpu_assets.cpp
     assets/test_import_cache.cpp
     assets/test_material_prune.cpp

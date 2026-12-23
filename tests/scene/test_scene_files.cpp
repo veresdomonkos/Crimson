@@ -418,7 +418,7 @@ TEST_CASE_METHOD(Fixture, "An entity without a valid id fails to read, and filli
 
 TEST_CASE_METHOD(Fixture, "A scene saved by a newer version is refused", "[scene files]")
 {
-    Temp.Write("newer.scene", R"({ "version": 2, "entities": [] })");
+    Temp.Write("newer.scene", R"({ "version": 999, "entities": [] })");
 
     const LogCounter errors(LogLevel::Error, "reads up to");
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
