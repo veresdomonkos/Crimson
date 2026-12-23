@@ -6,6 +6,7 @@
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/core/file_read.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/scene/components.hpp"
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/entity_fields.hpp"
 #include "crimson/scene/scene_file.hpp"

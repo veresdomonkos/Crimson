@@ -21,7 +21,7 @@ namespace crimson
     struct SceneAsset
     {
         SceneEnvironment Environment;
-        EntityID MainCamera; // unset means the first active camera
+        CameraID MainCamera; // unset means the first active camera
         SceneEntities Entities;
     };
 

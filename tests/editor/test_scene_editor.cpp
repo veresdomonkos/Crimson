@@ -926,7 +926,7 @@ TEST_CASE_METHOD(Fixture, "Changing the main camera is a step", "[scene editor]"
     const Entity camera = World.CreateEntity("Camera");
     camera.Emplace<CameraComponent>();
 
-    Change([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
+    Change([&](SceneSettings& settings) { settings.MainCamera = CameraID(IdOf(camera)); });
     REQUIRE(History.Commit());
 
     REQUIRE(History.Undo());
@@ -940,7 +940,7 @@ TEST_CASE_METHOD(Fixture, "A deleted main camera comes back as the main camera",
 {
     const Entity camera = World.CreateEntity("Camera");
     camera.Emplace<CameraComponent>();
-    World.SetSettings({ .MainCamera = IdOf(camera) });
+    World.SetSettings({ .MainCamera = CameraID(IdOf(camera)) });
 
     Editor.Destroy(camera);
     REQUIRE(History.Commit());

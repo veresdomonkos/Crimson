@@ -41,14 +41,17 @@ namespace crimson::editor
         const Scene& scene = m_context.Session.GetScene();
 
         const ConstEntity first = FindMainCamera(scene, {});
+        EntityID camera = settings.MainCamera;
 
         LabelAfter("Main Camera", [&]
         {
-            EntityField("##MainCamera", m_context, settings.MainCamera, {
+            EntityField("##MainCamera", m_context, camera, {
                 .Component = &TypeOf<CameraComponent>(),
                 .None = "Automatic",
                 .WhenEmpty = first ? first.Get<IdComponent>().Id : EntityID{} });
         });
+
+        settings.MainCamera = CameraID(camera);
     }
 
     void SceneSettingsPanel::DrawPostProcessing(SceneEnvironment& environment)

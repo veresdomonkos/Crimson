@@ -145,7 +145,7 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
     camera.Emplace<CameraComponent>(CameraComponent{ .FieldOfViewDegrees = 45.0f, .NearClip = 0.3f, .FarClip = 250.0f });
 
     scene.Environment = { .Ambient = Color{ glm::vec3(0.2f) }, .Exposure = 2.5f, .ToneMapper = ToneMapper::None };
-    scene.MainCamera = camera.Get<IdComponent>().Id;
+    scene.MainCamera = CameraID(camera.Get<IdComponent>().Id);
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
 
     auto loaded = assets.ParseAsset<SceneAsset>(text, "test");
@@ -476,7 +476,7 @@ TEST_CASE_METHOD(Fixture, "New ids replace every id, and the main camera follows
     SceneAsset scene;
     const Entity root = Add(scene, "Root");
     const Entity child = Add(scene, "Child", root);
-    scene.MainCamera = child.Get<IdComponent>().Id;
+    scene.MainCamera = CameraID(child.Get<IdComponent>().Id);
     const EntityID oldRoot = root.Get<IdComponent>().Id;
     const EntityID oldChild = child.Get<IdComponent>().Id;
 
@@ -871,7 +871,7 @@ TEST_CASE_METHOD(Fixture, "A main camera that isn't there keeps its reference", 
     AssetManager& assets = assetsRuntime.Assets();
 
     SceneAsset scene;
-    scene.MainCamera = EntityID::Generate();
+    scene.MainCamera = CameraID(EntityID::Generate());
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     CHECK(text.find("\"mainCamera\"") != std::string::npos);
 

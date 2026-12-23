@@ -623,7 +623,7 @@ TEST_CASE_METHOD(Fixture, "A document writes what it reads back", "[asset docume
         const LogCounter unknown(LogLevel::Warn, "isn't known, and is lost when the file is saved");
 
         SceneAsset scene;
-        scene.MainCamera = scene.Entities.Create("Camera", EntityID::Generate(), scene.Entities.GetRoot()).Get<IdComponent>().Id;
+        scene.MainCamera = CameraID(scene.Entities.Create("Camera", EntityID::Generate(), scene.Entities.GetRoot()).Get<IdComponent>().Id);
 
         CHECK(assets.ParseAsset<SceneAsset>(assets.WriteAsset<SceneAsset>(scene), "test.scene"));
         CHECK(unknown.Count() == 0);

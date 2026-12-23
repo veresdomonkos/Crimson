@@ -331,7 +331,7 @@ TEST_CASE_METHOD(Fixture, "A scene's changes show and can be saved", "[project s
         REQUIRE(Session().SaveAll());
         REQUIRE_FALSE(Session().IsSceneChanged());
 
-        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
+        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = CameraID(IdOf(camera)); });
         Session().Update(0.0f);
         CHECK(Session().IsSceneChanged());
 
@@ -1027,7 +1027,7 @@ TEST_CASE_METHOD(Fixture, "A scene file without ids keeps the ids it is given", 
     {
         const ConstEntity camera = AddEntity("Camera");
         SceneEdits().Put(camera, AnyValue::Of(CameraComponent{}));
-        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(camera); });
+        ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = CameraID(IdOf(camera)); });
         Session().Update(0.0f);
         REQUIRE(Session().SaveAll());
 
@@ -1436,7 +1436,7 @@ TEST_CASE_METHOD(Fixture, "A camera inside an instance can be the main camera", 
 
     CHECK(main() == Root(0));
 
-    ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = IdOf(eyes(2)); });
+    ChangeSettings([&](SceneSettings& settings) { settings.MainCamera = CameraID(IdOf(eyes(2))); });
     CHECK(main() == eyes(2));
 
     REQUIRE(Session().SaveAll());

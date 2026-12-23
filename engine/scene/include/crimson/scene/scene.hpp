@@ -26,11 +26,15 @@ namespace crimson
     class AssetManager;
     class ConstEntity;
     class Entity;
+    struct CameraComponent;
     struct SceneAsset;
     struct TransformComponent;
 
     // A scene's id, as scenes contain scene instances
     using SceneID = TypedAssetID<SceneAsset>;
+
+    // The camera of an entity
+    using CameraID = ComponentID<CameraComponent>;
 
     // The light that is everywhere in a scene, and how what its cameras see is shown
     struct SceneEnvironment
@@ -48,7 +52,7 @@ namespace crimson
     struct SceneSettings
     {
         SceneEnvironment Environment;
-        EntityID MainCamera; // unset means the first active camera (FindMainCamera)
+        CameraID MainCamera; // unset means the first active camera (FindMainCamera)
 
         bool operator==(const SceneSettings&) const = default;
     };

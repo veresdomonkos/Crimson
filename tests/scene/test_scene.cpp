@@ -991,8 +991,8 @@ TEST_CASE("A const scene gives entities that can only be read", "[scene]")
 
     static_assert(std::is_same_v<decltype(std::declval<const Scene&>().FindEntity(EntityID{})), ConstEntity>);
     static_assert(std::is_same_v<decltype(std::declval<const Scene&>().GetEntity(entt::entity{})), ConstEntity>);
-    static_assert(std::is_same_v<decltype(FindMainCamera(std::declval<const Scene&>(), EntityID{})), ConstEntity>);
-    static_assert(std::is_same_v<decltype(FindMainCamera(std::declval<Scene&>(), EntityID{})), Entity>);
+    static_assert(std::is_same_v<decltype(FindMainCamera(std::declval<const Scene&>(), CameraID{})), ConstEntity>);
+    static_assert(std::is_same_v<decltype(FindMainCamera(std::declval<Scene&>(), CameraID{})), Entity>);
 
     Scene scene;
     const Entity parent = scene.CreateEntity("Parent");

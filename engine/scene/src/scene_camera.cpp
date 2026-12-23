@@ -69,16 +69,16 @@ namespace crimson
         return view;
     }
 
-    ConstEntity FindMainCamera(const Scene& scene, EntityID mainCamera)
+    ConstEntity FindMainCamera(const Scene& scene, CameraID mainCamera)
     {
         const ConstEntity referenced = scene.FindEntity(mainCamera);
-        if (referenced && referenced.Has<CameraComponent>() && !referenced.Has<InactiveInHierarchyComponent>())
+        if (referenced && !referenced.Has<InactiveInHierarchyComponent>())
             return referenced;
 
         return FirstActiveCamera(scene, scene.GetRoot());
     }
 
-    Entity FindMainCamera(Scene& scene, EntityID mainCamera)
+    Entity FindMainCamera(Scene& scene, CameraID mainCamera)
     {
         const ConstEntity found = FindMainCamera(std::as_const(scene), mainCamera);
         return found ? scene.GetEntity(found.GetRaw()) : Entity{};
