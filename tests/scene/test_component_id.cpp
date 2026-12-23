@@ -95,14 +95,13 @@ TEST_CASE("An entity is found by a component's id while it has the component", "
 
 namespace
 {
-    // A project whose player has a health itself and one on its head, and a bar for each of them
+    // A project whose player has a health itself and one on its head
     struct Players
     {
         TempFolder Temp;
         ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene Level;
-        Entity First;
         Entity Second;
 
         Players()
@@ -110,16 +109,13 @@ namespace
             RegisterIn(Runtime);
 
             Temp.Write("player.scene", SceneOf(R"({ "id": "00000000-0000-4000-8000-0000000000a0", "health": { "max": 5 }, "children": [
-                { "id": "00000000-0000-4000-8000-0000000000a1", "name": "Head", "health": { "max": 2 } },
-                { "id": "00000000-0000-4000-8000-0000000000a2", "name": "Bar", "healthBar": { "shows": "00000000-0000-4000-8000-0000000000a0" } },
-                { "id": "00000000-0000-4000-8000-0000000000a3", "name": "Head Bar", "healthBar": { "shows": "00000000-0000-4000-8000-0000000000a1" } } ] })"));
+                { "id": "00000000-0000-4000-8000-0000000000a1", "name": "Head", "health": { "max": 2 } } ] })"));
             Temp.Write("level.scene", SceneWith(R"(
                 { "id": "00000000-0000-4000-8000-0000000000c1", "name": "First", "instance": "player.scene" },
                 { "id": "00000000-0000-4000-8000-0000000000c2", "name": "Second", "instance": "player.scene" })"));
             Assets.Refresh();
 
             Open(Level, Assets);
-            First = Level.GetEntity(UnderRoot(Level).at(0));
             Second = Level.GetEntity(UnderRoot(Level).at(1));
         }
 
@@ -176,50 +172,6 @@ TEST_CASE_METHOD(Players, "A component of a placed scene, or of what is in it, i
     REQUIRE(shown);
     CHECK(shown == Part(scene.GetEntity(UnderRoot(scene).at(1)), itself));
     CHECK(shown.Get<HealthComponent>().Max == (itself ? 5 : 2));
-}
-
-TEST_CASE_METHOD(Players, "A bar inside a placed scene shows the health of its own copy", "[component id]")
-{
-    for (const Entity player : { First, Second })
-    {
-        CHECK(ShownBy(Child(player, 1)) == player);
-        CHECK(ShownBy(Child(player, 2)) == Child(player, 0));
-    }
-}
-
-TEST_CASE_METHOD(Players, "A copied bar shows what was copied with it, and else what it showed", "[component id]")
-{
-    const bool itself = GENERATE(true, false);
-    const Entity bar = BarFor(Part(First, itself));
-
-    SECTION("With the player")
-    {
-        const std::vector<Entity> made = scene_fragments::Duplicate(Level, std::vector<ConstEntity>{ bar, First }, Assets, SceneID{});
-        REQUIRE(made.size() == 2);
-        CHECK(ShownBy(made[0]) == Part(made[1], itself));
-        CHECK(ShownBy(bar) == Part(First, itself));
-    }
-
-    SECTION("On its own")
-    {
-        const std::vector<Entity> made = scene_fragments::Duplicate(Level, std::vector<ConstEntity>{ bar }, Assets, SceneID{});
-        REQUIRE(made.size() == 1);
-        CHECK(ShownBy(made[0]) == Part(First, itself));
-    }
-
-    SECTION("Pasted with the player in another scene, and without it")
-    {
-        Scene other;
-        const std::string both = scene_fragments::Write(std::vector<ConstEntity>{ bar, First }, Assets);
-        const std::vector<Entity> made = scene_fragments::Paste(both, other, other.GetRoot(), 0, Assets, SceneID{});
-        REQUIRE(made.size() == 2);
-        CHECK(ShownBy(made[0]) == Part(made[1], itself));
-
-        const std::string alone = scene_fragments::Write(std::vector<ConstEntity>{ bar }, Assets);
-        const std::vector<Entity> lost = scene_fragments::Paste(alone, other, other.GetRoot(), 0, Assets, SceneID{});
-        REQUIRE(lost.size() == 1);
-        CHECK_FALSE(lost[0].Get<HealthBarComponent>().Shows);
-    }
 }
 
 TEST_CASE_METHOD(Players, "A copied bar keeps naming an entity whose health is gone for now", "[component id]")

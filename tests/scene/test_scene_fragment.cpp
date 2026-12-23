@@ -246,16 +246,19 @@ TEST_CASE_METHOD(InstanceReferences, "A copy of a door and the instance it opens
     {
         const Entity toLid = Door(Child(Level, Crate, 0));
         const Entity toKnob = Door(Knob(Level, Crate));
-        const std::vector<ConstEntity> all{ toLid, toKnob, Crate };
+        const Entity toCrate = Door(Crate);
+        const std::vector<ConstEntity> all{ toLid, toKnob, toCrate, Crate };
         const std::vector<Entity> made = scene_fragments::Duplicate(Level, all, Assets, SceneID{});
 
-        REQUIRE(made.size() == 3);
-        CHECK(Level.FindEntity(Target(made[0])) == Child(Level, made[2], 0));
-        CHECK(Level.FindEntity(Target(made[1])) == Knob(Level, made[2]));
+        REQUIRE(made.size() == 4);
+        CHECK(Level.FindEntity(Target(made[0])) == Child(Level, made[3], 0));
+        CHECK(Level.FindEntity(Target(made[1])) == Knob(Level, made[3]));
+        CHECK(Level.FindEntity(Target(made[2])) == made[3]);
 
         // The originals still name the original
         CHECK(Level.FindEntity(Target(toLid)) == Child(Level, Crate, 0));
         CHECK(Level.FindEntity(Target(toKnob)) == Knob(Level, Crate));
+        CHECK(Level.FindEntity(Target(toCrate)) == Crate);
     }
 
     SECTION("Under an entity that is copied")
