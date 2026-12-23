@@ -89,6 +89,7 @@ namespace crimson::editor
                 entries.push_back({
                     .Key = entity.Get<IdComponent>().Id,
                     .Name = std::string(DisplayName(entity)),
+                    .Within = EntityPath(entity),
                     .Context = EntityLocation(entity),
                     .Icon = EntityIcon(entity, types),
                     .IconColor = ui::theme::TextMuted });

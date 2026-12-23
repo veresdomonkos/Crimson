@@ -31,10 +31,13 @@ namespace crimson::editor::asset_picker
 
         for (const AssetInfo* info : assets)
         {
+            const std::string source = AssetSourceName(*info);
+
             entries.push_back({
                 .Key = info->Id,
                 .Name = AssetDisplayName(*info),
-                .Context = info->ReadOnly ? "Engine" : AssetSourceName(*info),
+                .Within = source,
+                .Context = info->ReadOnly ? "Engine" : source,
                 .Tooltip = AssetTooltip(*info),
                 .Icon = AssetIcon(types, info->Type),
                 .IconColor = AssetColor(types, info->Type) });

@@ -115,7 +115,7 @@ TEST_CASE("A sub-asset is listed by its own name, with its model's file name bes
 
 TEST_CASE("The picker's search matches names, ignoring case", "[picker window]")
 {
-    const std::vector<AssetInfo> assets = { MaterialInfo("materials/wood.mat"), MaterialInfo("materials/stone.mat") };
+    const std::vector<AssetInfo> assets = { MaterialInfo("materials/wood.mat"), MaterialInfo("materials/stone.mat"), MaterialInfo("engine/materials/M_Default.mat", true) };
     const TypeRegistry types;
     const std::vector<const AssetInfo*> pointers = Pointers(assets);
 
@@ -124,8 +124,10 @@ TEST_CASE("The picker's search matches names, ignoring case", "[picker window]")
     // The folder isn't part of the name
     CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "materials")) == std::vector<std::string>{ "None" });
 
+    // The label of the engine's own is only shown
+    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "engine")) == std::vector<std::string>{ "None" });
     CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "nothing like it")) == std::vector<std::string>{ "None" });
-    CHECK(asset_picker::Entries(types, pointers).size() == 3);
+    CHECK(asset_picker::Entries(types, pointers).size() == 4);
 }
 
 TEST_CASE("Arrow keys move the selection within the entries", "[picker window]")

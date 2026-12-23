@@ -103,6 +103,9 @@ TEST_CASE_METHOD(Players, "Entities are found by their name and by what they are
 {
     CHECK(Labels(List(nullptr, "rock")) == std::vector<std::string>{ "None", "Rock" });
     CHECK(Labels(List(nullptr, "player 2")) == std::vector<std::string>{ "None", "Player 2", "Head in Player 2", "Eyes in Player 2 / Head" });
+
+    // Not by the "in" that is shown before it
+    CHECK(Labels(List(nullptr, "in")) == std::vector<std::string>{ "None" });
 }
 
 TEST_CASE_METHOD(Players, "A field takes only entities that have its component", "[entity field]")

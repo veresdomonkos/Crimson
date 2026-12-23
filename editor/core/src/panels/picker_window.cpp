@@ -48,7 +48,7 @@ namespace crimson::editor
             const std::string needle = Lowered(search);
 
             if (!needle.empty())
-                std::erase_if(entries, [&](const PickerEntry& entry) { return !IsNone(entry) && !Lowered(entry.Name).contains(needle) && !Lowered(entry.Context).contains(needle); });
+                std::erase_if(entries, [&](const PickerEntry& entry) { return !IsNone(entry) && !Lowered(entry.Name).contains(needle) && !Lowered(entry.Within).contains(needle); });
 
             return entries;
         }

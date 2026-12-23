@@ -23,7 +23,8 @@ namespace crimson::editor
     {
         PickerKey Key; // an empty id for None
         std::string Name;
-        std::string Context;        // what the name doesn't say, muted beside it: the model a sub-asset is part of, or where an entity is
+        std::string Within;         // what it is in, which the search looks in too: a source file, or the entities above
+        std::string Context;        // the muted text beside the name, which isn't searched
         std::string Tooltip;        // what hovering it shows, if anything
         const char* Icon = nullptr; // none for None
         ui::Color IconColor;
@@ -41,7 +42,7 @@ namespace crimson::editor
 
     namespace picker_entries
     {
-        // Those with the search in their name or context, without regard to case, and None
+        // Those with the search in their name or in what they are in, without regard to case, and None
         [[nodiscard]] std::vector<PickerEntry> Matching(std::vector<PickerEntry> entries, std::string_view search);
 
         // The index after moving by dx and dy in a grid of that many columns (1 for a list), kept within the entries.

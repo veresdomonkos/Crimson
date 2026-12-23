@@ -28,7 +28,7 @@ namespace crimson::editor
         return ui::icons::kEntity;
     }
 
-    std::string EntityLocation(ConstEntity entity)
+    std::string EntityPath(ConstEntity entity)
     {
         std::string path;
 
@@ -38,6 +38,12 @@ namespace crimson::editor
             path = std::string(DisplayName(above)) + (path.empty() ? "" : " / ") + path;
         }
 
+        return path;
+    }
+
+    std::string EntityLocation(ConstEntity entity)
+    {
+        const std::string path = EntityPath(entity);
         return path.empty() ? path : "in " + path;
     }
 }
