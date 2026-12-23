@@ -53,7 +53,7 @@ namespace crimson::editor
         AddCommand({ .Shortcuts = { { Key::R } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Scale; } });
 
         AddCommand({ .Shortcuts = { { Key::Delete } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanDelete(m_context.Session); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
                      .Run = [this]
                      {
                          const ConstEntity selected = m_context.Session.GetSelected();
@@ -64,20 +64,20 @@ namespace crimson::editor
         constexpr KeyModifiers kControl = KeyModifiers::Control;
 
         AddCommand({ .Shortcuts = { { Key::D, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanDuplicate(m_context.Session); },
-                     .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session); }); } });
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
+                     .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session, m_context.Session.GetSelected()); }); } });
 
         AddCommand({ .Shortcuts = { { Key::C, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session.GetSelected()); },
                      .Run = [this]
                      {
-                         const std::string text = entity_commands::Copy(m_context.Session);
+                         const std::string text = entity_commands::Copy(m_context.Session, m_context.Session.GetSelected());
                          if (!text.empty())
                              ui::input::SetClipboard(text);
                      } });
 
         AddCommand({ .Shortcuts = { { Key::V, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), false); },
                      .Run = [this]
                      {
                          m_context.Deferred.emplace_back([this]
@@ -87,7 +87,7 @@ namespace crimson::editor
                      } });
 
         AddCommand({ .Shortcuts = { { Key::V, kControl | KeyModifiers::Shift } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPasteAsChild(m_context.Session); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), true); },
                      .Run = [this]
                      {
                          m_context.Deferred.emplace_back([this]

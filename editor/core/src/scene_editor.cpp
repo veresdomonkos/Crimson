@@ -356,6 +356,10 @@ namespace crimson::editor
 
     std::vector<ConstEntity> SceneEditor::Duplicate(std::span<const ConstEntity> entities)
     {
+        // A copy goes next to what it is of, which inside an instance is its scene's
+        if (std::ranges::any_of(entities, [](ConstEntity entity) { return entity && entity.Has<InstancedComponent>(); }))
+            return {};
+
         return RecordCreated(scene_fragments::Duplicate(m_scene, entities, m_assets, m_document), "Duplicate");
     }
 

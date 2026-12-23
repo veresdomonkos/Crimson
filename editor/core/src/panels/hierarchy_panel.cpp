@@ -46,32 +46,27 @@ namespace crimson::editor
     {
         // A text field doesn't claim Ctrl+D, so typing in the search or rename field must not reach the entities
         AddCommand({ .MenuPath = "Edit/Copy", .Priority = kCopyPriority, .Shortcuts = { kCopy },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanCopy(m_context.Session); },
+                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanCopy(m_context.Session.GetSelected()); },
                      .Run = [this] { CopyToClipboard(m_context.Session.GetSelected()); } });
 
         AddCommand({ .MenuPath = "Edit/Paste", .Priority = kPastePriority, .Shortcuts = { kPaste },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session); },
+                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), false); },
                      .Run = [this] { PasteFromClipboard(m_context.Session.GetSelected(), false); } });
 
         AddCommand({ .MenuPath = "Edit/Paste as Child", .Priority = kPasteAsChildPriority, .Shortcuts = { kPasteAsChild },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPasteAsChild(m_context.Session); },
+                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), true); },
                      .Run = [this] { PasteFromClipboard(m_context.Session.GetSelected(), true); } });
 
         AddCommand({ .MenuPath = "Edit/Duplicate", .Priority = kDuplicatePriority, .Shortcuts = { kDuplicate },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanDuplicate(m_context.Session); },
+                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
                      .Run = [this] { DuplicateEntity(m_context.Session.GetSelected()); } });
 
         AddCommand({ .MenuPath = "Edit/Rename", .Priority = kRenamePriority, .Shortcuts = { kRename },
-                     .Enabled = [this]
-                     {
-                         // What comes from an instance's scene can only be looked at
-                         const ConstEntity selected = m_context.Session.GetSelected();
-                         return selected && !selected.Has<InstancedComponent>();
-                     },
+                     .Enabled = [this] { return entity_commands::CanCopy(m_context.Session.GetSelected()); },
                      .Run = [this] { BeginRename(m_context.Session.GetSelected()); } });
 
         AddCommand({ .MenuPath = "Edit/Delete", .Priority = kDeletePriority, .Shortcuts = { kDelete },
-                     .Enabled = [this] { return entity_commands::CanDelete(m_context.Session); },
+                     .Enabled = [this] { return entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
                      .Run = [this] { DeleteEntity(m_context.Session.GetSelected()); } });
 
         const std::vector<CreateOption> options = ListCreateOptions();
@@ -120,7 +115,7 @@ namespace crimson::editor
         else if (CanAddTo(root) && root.Get<RelationshipComponent>().Children.empty())
             ui::EmptyHint("Right-click to create an entity, or drop a mesh into the Scene view");
 
-        // The rest of the panel: clicking clears the selection, dropping puts it last under the root
+        // The rest of the panel: clicking clears the selection, dropping puts it last under the root, unless it is there already
         const glm::vec2 available = ui::Available();
         ui::HitArea("##HierarchyBackground", glm::vec2(std::max(available.x, 1.0f), std::max(available.y, 1.0f)));
 
@@ -193,16 +188,13 @@ namespace crimson::editor
         m_deferred.emplace_back([this, entity] { m_context.Session.GetSceneEditor().Destroy(entity); });
     }
 
-    // The commands act on the selection, so the entity they are asked for is selected first. They wait for the end of the
-    // frame like the Scene view's do, as a menu runs them while the panel may not be drawn. The clipboard is read when they
-    // run.
+    // They wait for the end of the frame like the Scene view's do, as a menu runs them while the panel may not be drawn. The
+    // clipboard is read when they run.
     void HierarchyPanel::CopyToClipboard(ConstEntity entity)
     {
         m_context.Deferred.emplace_back([this, entity]
         {
-            m_context.Session.SelectEntity(entity);
-
-            const std::string text = entity_commands::Copy(m_context.Session);
+            const std::string text = entity_commands::Copy(m_context.Session, entity);
             if (!text.empty())
                 ui::input::SetClipboard(text);
         });
@@ -218,11 +210,7 @@ namespace crimson::editor
 
     void HierarchyPanel::DuplicateEntity(ConstEntity entity)
     {
-        m_context.Deferred.emplace_back([this, entity]
-        {
-            m_context.Session.SelectEntity(entity);
-            entity_commands::Duplicate(m_context.Session);
-        });
+        m_context.Deferred.emplace_back([this, entity] { entity_commands::Duplicate(m_context.Session, entity); });
     }
 
     void HierarchyPanel::DrawSearch()
@@ -299,9 +287,9 @@ namespace crimson::editor
         {
             if (const ui::ContextMenu menu("##EntityContext"); menu)
             {
-                const bool canAdd = CanAddTo(entity);
+                const bool canMove = entity_commands::CanMove(scene, entity);
 
-                if (canAdd)
+                if (CanAddTo(entity))
                 {
                     DrawCreateMenu(entity);
                     ui::Separator();
@@ -310,14 +298,13 @@ namespace crimson::editor
                 if (ui::MenuItem("Copy", ToText(kCopy)))
                     CopyToClipboard(entity);
 
-                // Beside it, but under the root, which nothing goes next to
-                if (ui::MenuItem("Paste", ToText(kPaste), !isRoot || canAdd))
+                if (ui::MenuItem("Paste", ToText(kPaste), entity_commands::CanPaste(scene, entity, false)))
                     PasteFromClipboard(entity, false);
 
-                if (ui::MenuItem("Paste as Child", ToText(kPasteAsChild), canAdd))
+                if (ui::MenuItem("Paste as Child", ToText(kPasteAsChild), entity_commands::CanPaste(scene, entity, true)))
                     PasteFromClipboard(entity, true);
 
-                if (ui::MenuItem("Duplicate", ToText(kDuplicate), !isRoot))
+                if (ui::MenuItem("Duplicate", ToText(kDuplicate), canMove))
                     DuplicateEntity(entity);
 
                 ui::Separator();
@@ -325,7 +312,7 @@ namespace crimson::editor
                 if (ui::MenuItem("Rename", ToText(kRename)))
                     BeginRename(entity);
 
-                if (ui::MenuItem("Delete", ToText(kDelete), !isRoot))
+                if (ui::MenuItem("Delete", ToText(kDelete), canMove))
                     DeleteEntity(entity);
             }
         }
@@ -365,7 +352,7 @@ namespace crimson::editor
             m_deferred.emplace_back([this, moved = *dropped]
             {
                 const Scene& current = m_context.Session.GetScene();
-                entity_commands::Reparent(m_context.Session, current.GetEntity(moved), current.GetRoot());
+                entity_commands::Reorder(m_context.Session, current.GetEntity(moved), current.GetRoot(), ui::drag_drop::RowZone::Into, true);
             });
         }
     }

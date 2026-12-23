@@ -32,54 +32,30 @@ namespace crimson::editor::entity_commands
         return asChild ? target : ParentOf(scene, target);
     }
 
-    bool CanCopy(const ProjectSession& session)
+    bool CanCopy(ConstEntity entity)
     {
-        const ConstEntity selected = session.GetSelected();
-        return selected && !selected.Has<InstancedComponent>();
-    }
-
-    bool CanDuplicate(const ProjectSession& session)
-    {
-        return CanMove(session.GetScene(), session.GetSelected());
-    }
-
-    bool CanDelete(const ProjectSession& session)
-    {
-        return CanMove(session.GetScene(), session.GetSelected());
-    }
-
-    bool CanPaste(const ProjectSession& session)
-    {
-        return CanAddTo(PasteParent(session.GetScene(), session.GetSelected(), false));
-    }
-
-    bool CanPasteAsChild(const ProjectSession& session)
-    {
-        const ConstEntity selected = session.GetSelected();
-        return selected && CanAddTo(selected);
+        return entity && !entity.Has<InstancedComponent>();
     }
 
     bool CanMove(const Scene& scene, ConstEntity entity)
     {
-        return entity && entity != scene.GetRoot() && !entity.Has<InstancedComponent>();
+        return CanCopy(entity) && entity != scene.GetRoot();
     }
 
-    void Duplicate(ProjectSession& session)
+    bool CanPaste(const Scene& scene, ConstEntity target, bool asChild)
     {
-        if (!CanDuplicate(session))
-            return;
-
-        const std::vector<ConstEntity> selected{ session.GetSelected() };
-        SelectFirst(session, session.GetSceneEditor().Duplicate(selected));
+        return (target || !asChild) && CanAddTo(PasteParent(scene, target, asChild));
     }
 
-    std::string Copy(const ProjectSession& session)
+    void Duplicate(ProjectSession& session, ConstEntity entity)
     {
-        if (!CanCopy(session))
-            return {};
+        if (CanMove(session.GetScene(), entity))
+            SelectFirst(session, session.GetSceneEditor().Duplicate({ &entity, 1 }));
+    }
 
-        const std::vector<ConstEntity> selected{ session.GetSelected() };
-        return scene_fragments::Write(selected, session.GetAssets());
+    std::string Copy(const ProjectSession& session, ConstEntity entity)
+    {
+        return CanCopy(entity) ? scene_fragments::Write({ &entity, 1 }, session.GetAssets()) : std::string();
     }
 
     void Paste(ProjectSession& session, std::string_view text, ConstEntity target, bool asChild)
@@ -97,14 +73,6 @@ namespace crimson::editor::entity_commands
     static size_t LastUnder(const Scene& scene, ConstEntity moved, ConstEntity parent)
     {
         return ParentOf(scene, moved) == parent ? scene.GetSiblingIndex(moved) : ChildCount(parent);
-    }
-
-    void Reparent(ProjectSession& session, ConstEntity moved, ConstEntity parent)
-    {
-        const Scene& scene = session.GetScene();
-
-        if (parent && CanMove(scene, moved))
-            session.GetSceneEditor().Place(moved, parent, LastUnder(scene, moved, parent));
     }
 
     bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen)

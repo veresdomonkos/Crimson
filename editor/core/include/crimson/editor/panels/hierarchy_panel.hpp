@@ -43,7 +43,8 @@ namespace crimson::editor
         // Makes the row that was drawn last take entities that are dropped on it
         void AcceptOnRow(ConstEntity entity, bool isOpen);
 
-        // Makes the last item take entities that are dropped on it, which go last under the root
+        // Makes the last item take entities that are dropped on it, which go last under the root, but for one that is
+        // there already, which keeps its place
         void AcceptIntoRoot();
         void DrawPing(entt::entity handle);
         void DrawCreateMenu(ConstEntity parent);
