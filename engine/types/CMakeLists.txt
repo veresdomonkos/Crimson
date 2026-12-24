@@ -1,6 +1,7 @@
 # The type system: what a type is described as, its fields and the kinds of their values, and the checked pointers to what is
 # of a type. It depends on core only: the libraries above it say what a component and an asset are, and read and write files.
 set(TYPES_HEADERS
+    include/crimson/types/action_id.hpp
     include/crimson/types/any_ptr.hpp
     include/crimson/types/any_value.hpp
     include/crimson/types/asset_id.hpp
