@@ -4,6 +4,7 @@
 #include <crimson/core/profiler.hpp>
 #include <crimson/scene/project/shader_includes.hpp>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -65,6 +66,7 @@ namespace crimson::editor
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); },
                      .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); } },
+          m_sceneTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_notifications([this] { m_console->Show(); })
     {
         LOG_INFO("[Editor] Opening project '{}' at {}", m_session.GetProject().Name(), m_session.GetProject().Root().string());
@@ -82,7 +84,6 @@ namespace crimson::editor
         m_gpuAssets.Sync();
 
         m_sceneRenderer = std::make_unique<SceneRenderer>(GpuResources(), *m_services.Graphics.Renderer, m_gpuAssets, m_session.GetAssets().Database());
-        CreateRenderTargets();
         SetupRenderer();
         ApplyToneMapping();
         SetupUI();
@@ -98,32 +99,19 @@ namespace crimson::editor
     {
         // Frames still in flight are using all of this
         m_services.Graphics.Device->WaitIdle();
-
-        GpuResources().DestroyRenderTarget(m_mainTarget);
-    }
-
-    void ProjectSessionMode::CreateRenderTargets()
-    {
-        RenderTargetInfo mainInfo{
-            .Width = kMainTargetWidth,
-            .Height = kMainTargetHeight,
-            .ColorFormats = { TextureFormat::RGBA8 }
-        };
-        m_mainTarget = GpuResources().CreateRenderTarget(mainInfo);
-        m_mainColor  = GpuResources().GetColorAttachment(m_mainTarget, 0);
     }
 
     void ProjectSessionMode::SetupRenderer()
     {
         const AssetManager& assets = m_session.GetAssets();
 
-        m_sceneRenderer->SetToneMapMaterial(assets.Database().Find<Material>(kToneMapMaterial), kMainTargetWidth, kMainTargetHeight);
-        m_sceneRenderer->SetOutlineMaterial(assets.Database().Find<Material>(kOutlineMaterial), kMainTargetWidth, kMainTargetHeight);
+        m_sceneRenderer->SetToneMapMaterial(assets.Database().Find<Material>(kToneMapMaterial));
+        m_sceneRenderer->SetOutlineMaterial(assets.Database().Find<Material>(kOutlineMaterial));
     }
 
     void ProjectSessionMode::SetupUI()
     {
-        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_mainColor, 16.0f / 9.0f, m_context, m_sceneView);
+        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget.GetTexture(), 16.0f / 9.0f, m_context, m_sceneView);
         m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::RightBottom, .FillsWindow = true },
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
         m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
@@ -287,15 +275,8 @@ namespace crimson::editor
         lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
         m_sceneRenderer->BuildLighting(scene, lighting);
 
-        const CameraView view = m_sceneView.GetView(scene);
-
-        const PassInfo info{
-            .Target = m_mainTarget,
-            .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.02f, 0.02f, 0.035f, 1.0f) },
-            .View = { .ViewProj = view.GetViewProj(), .CameraPosition = view.Position }
-        };
-
-        m_sceneRenderer->Record(frame, scene, info, m_session.GetSelected());
+        const std::array views{ m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()) };
+        m_sceneRenderer->Record(frame, scene, views);
     }
 
     void ProjectSessionMode::DrawUI()

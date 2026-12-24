@@ -16,11 +16,20 @@
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/scene.hpp"
+#include "crimson/scene/scene_targets.hpp"
 #include "crimson/scene/tone_mapper.hpp"
 
 namespace crimson
 {
     class GpuAssets;
+
+    // The scene seen from one place
+    struct SceneViewInfo
+    {
+        PassInfo Pass; // with the target it ends in
+        const SceneTargets* Targets = nullptr; // without them it is drawn right into the pass's target
+        ConstEntity Outlined;
+    };
 
     // Turns a scene into the frame's lighting data and render passes
     class SceneRenderer
@@ -32,13 +41,13 @@ namespace crimson
         SceneRenderer(const SceneRenderer&) = delete;
         SceneRenderer& operator=(const SceneRenderer&) = delete;
 
-        // Enables outlines on a target of this size. The outline material samples the outlined meshes' depth from its
+        // Enables outlines in views with targets. The outline material samples the outlined meshes' depth from its
         // OutlineMask texture, which is 1 where there are none.
-        void SetOutlineMaterial(MaterialID outline, uint32_t width, uint32_t height);
+        void SetOutlineMaterial(MaterialID outline);
 
-        // Enables rendering the scene to an HDR target of this size, which the material maps to the main pass's target.
-        // The material samples the scene from its SceneColor texture. The main pass's target then needs no depth buffer.
-        void SetToneMapMaterial(MaterialID material, uint32_t width, uint32_t height);
+        // Enables rendering views with targets to their HDR target, which the material maps to the view's pass target.
+        // The material samples the scene from its SceneColor texture. That target then needs no depth buffer.
+        void SetToneMapMaterial(MaterialID material);
 
         // The exposure and tone mapper the tone map draw is given, so it is cheap to call every frame.
         void SetToneMapping(float exposure, ToneMapper mapper);
@@ -49,12 +58,12 @@ namespace crimson
         void BuildLighting(const Scene& scene, FrameLighting& lighting);
 
         // Records one shadow pass that draws every shadow view of the frame's lighting into its tile of the atlas, if there
-        // are any, then the main pass described by mainPass, then the tone mapping.
-        // The main pass is named "Scene", and samples the shadow atlas besides what mainPass.Reads lists.
+        // are any, then each view's main pass, tone mapping and outline. Nothing without views.
+        // The main pass is named "Scene", and samples the shadow atlas besides what the view's pass lists in Reads.
         // Clear colors are in linear light when tone mapping is enabled.
-        // The outlined entity and its children get an outline, if there is one and outlines are enabled.
+        // A view's outlined entity and its children get an outline, if there is one and outlines are enabled.
         // Looks up each renderer's mesh and materials, and the tone map and outline materials, so changes to them show.
-        void Record(FrameRecorder& frame, const Scene& scene, const PassInfo& mainPass, ConstEntity outlined = {});
+        void Record(FrameRecorder& frame, const Scene& scene, std::span<const SceneViewInfo> views);
     private:
         // The materials of a drawable are m_materials[FirstMaterial, FirstMaterial + MaterialCount), as offsets since the vector grows meanwhile
         struct Drawable
@@ -64,7 +73,7 @@ namespace crimson
             uint32_t MaterialCount = 0;
             ObjectId Object;
             bool CastsShadows = false;
-            bool Outlined = false;
+            entt::entity Entity = entt::null;
         };
 
         // The material of the id, or none if it isn't there
@@ -72,7 +81,7 @@ namespace crimson
 
         void CreateScreenTriangle();
         void RecordShadows(FrameRecorder& frame);
-        void RecordOutlineMask(FrameRecorder& frame, const PassInfo& mainPass);
+        void RecordView(FrameRecorder& frame, const Scene& scene, const SceneViewInfo& view);
 
         [[nodiscard]] std::span<const MaterialHandle> MaterialsOf(const Drawable& drawable) const
         {
@@ -87,13 +96,9 @@ namespace crimson
         TextureHandle m_shadowAtlas;
 
         // Held by id, and looked up every frame, so they follow the material being made again
-        RenderTargetHandle m_hdrTarget;
-        TextureHandle m_hdrColor;
         MaterialID m_toneMapMaterial;
         std::optional<std::pair<float, ToneMapper>> m_toneMapping; // as last set, written with every tone map draw
 
-        RenderTargetHandle m_outlineMaskTarget;
-        TextureHandle m_outlineMask;
         MaterialID m_outlineMaterial;
         VertexBufferHandle m_screenTriangleVertices;
         IndexBufferHandle m_screenTriangleIndices;

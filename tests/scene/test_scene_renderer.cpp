@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -75,6 +76,7 @@ namespace
         MaterialID Outline = Assets.Database().Find<Material>("outline.mat");
 
         SceneRenderer Subject;
+        SceneTargets Targets{ Gpu, 64, 64 };
         Scene World;
         FrameLighting Lighting;
         PassInfo MainPass{ .Target = RenderTargetHandle{ 50, 1 } };
@@ -92,7 +94,8 @@ namespace
 
             FrameRecorder frame = Renderer.BeginRecording();
             Subject.BuildLighting(World, frame.Lighting());
-            Subject.Record(frame, World, MainPass, outlined);
+            const std::array views{ SceneViewInfo{ MainPass, &Targets, outlined } };
+            Subject.Record(frame, World, views);
 
             Lighting = frame.Lighting();
             Renderer.Submit(std::move(frame));
@@ -162,7 +165,7 @@ TEST_CASE("The shadow atlas is created, handed to the renderer and freed", "[sce
     CHECK(gpu.NothingAlive());
 }
 
-TEST_CASE("Outline resources are freed too", "[scene renderer]")
+TEST_CASE("Outline resources and the targets of a view are freed too", "[scene renderer]")
 {
     const TempFolder temp;
     temp.Write("outline.mat", kMaterial);
@@ -179,9 +182,12 @@ TEST_CASE("Outline resources are freed too", "[scene renderer]")
         SceneRenderer sceneRenderer(gpu, renderer, resources, assets.Database());
         const int meshes = gpu.LiveVertexBuffers;
 
-        sceneRenderer.SetOutlineMaterial(assets.Database().Find<Material>("outline.mat"), 64, 64);
-        CHECK(gpu.LiveRenderTargets == 2);
+        sceneRenderer.SetOutlineMaterial(assets.Database().Find<Material>("outline.mat"));
         CHECK(gpu.LiveVertexBuffers == meshes + 1);
+
+        SceneTargets targets(gpu, 64, 64);
+        targets.Resize(32, 32);
+        CHECK(gpu.LiveRenderTargets == 3);
     }
 
     CHECK(gpu.NothingAlive());
@@ -317,8 +323,8 @@ TEST_CASE("Shadowed lights are limited by the atlas, not by the frame's passes",
     const LogCounter warnings(LogLevel::Warn, "[Shadows]");
     Fixture fixture(ShadowAtlasSettings{ .AtlasSize = 8192, .TileSize = 512 });
 
-    fixture.Subject.SetToneMapMaterial(fixture.ToneMap, 64, 64);
-    fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
+    fixture.Subject.SetToneMapMaterial(fixture.ToneMap);
+    fixture.Subject.SetOutlineMaterial(fixture.Outline);
 
     // Six views each. 42 fill 252 of the tiles, and the last two don't fit in the 4 that are left.
     constexpr uint32_t kLights = 44;
@@ -424,7 +430,7 @@ TEST_CASE("A draw's object is its world transform", "[scene renderer]")
 TEST_CASE("Outlining adds a mask pass and a full screen draw", "[scene renderer]")
 {
     Fixture fixture;
-    fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
+    fixture.Subject.SetOutlineMaterial(fixture.Outline);
 
     const Entity parent = AddMesh(fixture, "Parent");
     AddMesh(fixture, "Child", parent);
@@ -475,8 +481,8 @@ TEST_CASE("Outlining adds a mask pass and a full screen draw", "[scene renderer]
 TEST_CASE("Tone mapping renders the scene to an HDR target first", "[scene renderer]")
 {
     Fixture fixture;
-    fixture.Subject.SetToneMapMaterial(fixture.ToneMap, 64, 64);
-    fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
+    fixture.Subject.SetToneMapMaterial(fixture.ToneMap);
+    fixture.Subject.SetOutlineMaterial(fixture.Outline);
 
     const Entity entity = AddMesh(fixture, "Mesh");
 
@@ -523,8 +529,7 @@ TEST_CASE("Tone mapping renders the scene to an HDR target first", "[scene rende
 TEST_CASE("A tone map material that failed to load leaves the scene going straight to the target", "[scene renderer]")
 {
     Fixture fixture;
-    fixture.Subject.SetToneMapMaterial(MaterialID{}, 64, 64);
-    CHECK(fixture.Gpu.LiveRenderTargets == 1);
+    fixture.Subject.SetToneMapMaterial(MaterialID{});
 
     AddMesh(fixture, "Mesh");
 
@@ -545,8 +550,7 @@ TEST_CASE("Without an outline material, selecting draws nothing extra", "[scene 
 
     SECTION("It failed to load")
     {
-        fixture.Subject.SetOutlineMaterial(MaterialID{}, 64, 64);
-        CHECK(fixture.Gpu.LiveRenderTargets == 1);
+        fixture.Subject.SetOutlineMaterial(MaterialID{});
 
         const Entity entity = AddMesh(fixture, "Selected");
         CHECK(fixture.Record(entity).size() == 1);
@@ -556,8 +560,8 @@ TEST_CASE("Without an outline material, selecting draws nothing extra", "[scene 
 TEST_CASE("Passes are named and say what they sample", "[scene renderer]")
 {
     Fixture fixture;
-    fixture.Subject.SetToneMapMaterial(fixture.ToneMap, 64, 64);
-    fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
+    fixture.Subject.SetToneMapMaterial(fixture.ToneMap);
+    fixture.Subject.SetOutlineMaterial(fixture.Outline);
 
     AddLight(fixture.World, LightType::Spot, true);
     const Entity entity = AddMesh(fixture, "Mesh");
@@ -665,7 +669,7 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
     {
         entity.Patch<MeshRendererComponent>([&](MeshRendererComponent& renderer) { renderer.MaterialAssets = { fixture.Assets.Database().Find<Material>("broken.mat") }; });
         AddLight(fixture.World, LightType::Directional, true);
-        fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
+        fixture.Subject.SetOutlineMaterial(fixture.Outline);
 
         const std::vector<const PassRecord*> passes = fixture.Record(entity);
         REQUIRE(passes.size() == 4);
@@ -681,8 +685,8 @@ TEST_CASE("A missing material, and one that doesn't load, draw as the missing on
 TEST_CASE("The tone map and outline draws follow a new material handle", "[scene renderer]")
 {
     Fixture fixture;
-    fixture.Subject.SetToneMapMaterial(fixture.ToneMap, 64, 64);
-    fixture.Subject.SetOutlineMaterial(fixture.Outline, 64, 64);
+    fixture.Subject.SetToneMapMaterial(fixture.ToneMap);
+    fixture.Subject.SetOutlineMaterial(fixture.Outline);
     fixture.Subject.SetToneMapping(2.0f, ToneMapper::None);
 
     const Entity entity = AddMesh(fixture, "Mesh");
@@ -765,4 +769,36 @@ TEST_CASE("Slots a reimport adds draw the default", "[scene renderer]")
         reimport("mtllib slots.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nusemtl Wood\nf 1 2 3\n");
         CHECK(fixture.DrawnMaterials() == std::vector{ defaultMaterial });
     }
+}
+
+TEST_CASE("Two views draw the shadows once and the scene each, in their own targets", "[scene renderer]")
+{
+    Fixture fixture;
+    fixture.Subject.SetToneMapMaterial(fixture.ToneMap);
+    fixture.Subject.SetOutlineMaterial(fixture.Outline);
+
+    AddLight(fixture.World, LightType::Spot, true);
+    const Entity entity = AddMesh(fixture, "Mesh");
+
+    const SceneTargets other(fixture.Gpu, 32, 32);
+    const PassInfo otherPass{ .Target = RenderTargetHandle{ 51, 1 } };
+    const std::array views{ SceneViewInfo{ fixture.MainPass, &fixture.Targets, entity }, SceneViewInfo{ otherPass, &other } };
+
+    fixture.Resources.Sync();
+    FrameRecorder frame = fixture.Renderer.BeginRecording();
+    fixture.Subject.BuildLighting(fixture.World, frame.Lighting());
+    fixture.Subject.Record(frame, fixture.World, views);
+    fixture.Renderer.Submit(std::move(frame));
+
+    const auto& passes = fixture.Renderer.Submitted->GetPasses();
+    REQUIRE(passes.size() == 7);
+
+    const std::array names{ "Shadows", "Outline Mask", "Scene", "Tone Mapping", "Outline", "Scene", "Tone Mapping" };
+    for (size_t i = 0; i < names.size(); ++i)
+        CHECK(std::string_view(passes[i].GetInfo().Name) == names[i]);
+
+    CHECK(passes[2].GetInfo().Target == fixture.Targets.Hdr());
+    CHECK(passes[5].GetInfo().Target == other.Hdr());
+    CHECK(passes[3].GetInfo().Target == fixture.MainPass.Target);
+    CHECK(passes[6].GetInfo().Target == otherPass.Target);
 }

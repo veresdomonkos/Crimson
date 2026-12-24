@@ -56,6 +56,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/script_editor.hpp
     include/crimson/editor/selection.hpp
     include/crimson/editor/system_shell.hpp
+    include/crimson/editor/view_target.hpp
 )
 
 set(EDITOR_CORE_SOURCES
@@ -114,6 +115,7 @@ set(EDITOR_CORE_SOURCES
     src/scene_view.cpp
     src/script_editor.cpp
     src/system_shell.cpp
+    src/view_target.cpp
 )
 
 add_library(crimson_editor_core STATIC ${EDITOR_CORE_HEADERS} ${EDITOR_CORE_SOURCES})

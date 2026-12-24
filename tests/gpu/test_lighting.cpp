@@ -59,6 +59,7 @@ namespace
 
         std::unique_ptr<ProjectAssets> Assets;
         std::unique_ptr<SceneRenderer> Subject;
+        SceneTargets Targets{ *Gpu().GPUResources, kSize, kSize };
 
         Fixture()
         {
@@ -69,9 +70,9 @@ namespace
             Assets = std::make_unique<ProjectAssets>(Project.Path());
             Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, Assets->Resources, Assets->Database(), ShadowAtlasSettings{ .AtlasSize = 1024, .TileSize = 256 });
 
-            Subject->SetToneMapMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
+            Subject->SetToneMapMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_ToneMap.mat"));
             Subject->SetToneMapping(1.0f, ToneMapper::None); // so that expected colors only need the sRGB encoding
-            Subject->SetOutlineMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_Outline.mat"), kSize, kSize);
+            Subject->SetOutlineMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_Outline.mat"));
 
             Lighting.AmbientColor = glm::vec3(0.0f);
         }
@@ -124,7 +125,8 @@ namespace
                 .View = { .ViewProj = Camera.GetViewProj(), .CameraPosition = Camera.GetPosition() }
             };
 
-            RenderOneFrame([&](FrameRecorder& frame) { Subject->Record(frame, World, main, outlined); }, Lighting);
+            const std::array views{ SceneViewInfo{ main, &Targets, outlined } };
+            RenderOneFrame([&](FrameRecorder& frame) { Subject->Record(frame, World, views); }, Lighting);
 
             return Target.Read();
         }
@@ -434,7 +436,7 @@ TEST_CASE_METHOD(ShadowFixture, "The last of 64 shadowed point lights still cast
     Gpu().Device->WaitIdle();
     Subject.reset();
     Subject = std::make_unique<SceneRenderer>(*Gpu().GPUResources, *Gpu().Renderer, Assets->Resources, Assets->Database(), ShadowAtlasSettings{ .AtlasSize = 4096, .TileSize = 128 });
-    Subject->SetToneMapMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_ToneMap.mat"), kSize, kSize);
+    Subject->SetToneMapMaterial(Assets->Database().Find<Material>("engine/materials/internal/M_ToneMap.mat"));
 
     Lighting.AmbientColor = glm::vec3(0.1f);
 

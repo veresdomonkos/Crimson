@@ -14,6 +14,7 @@
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/scene_camera_controller.hpp"
 #include "crimson/editor/scene_view.hpp"
+#include "crimson/editor/view_target.hpp"
 #include "crimson/editor/panels/asset_browser_panel.hpp"
 #include "crimson/editor/panels/console_panel.hpp"
 #include "crimson/editor/panels/hierarchy_panel.hpp"
@@ -45,7 +46,6 @@ namespace crimson::editor
         [[nodiscard]] ui::Workspace& GetWorkspace() { return m_workspace; }
     private:
         // --- Setup called from constructor ---
-        void CreateRenderTargets();
         void SetupRenderer();
         void SetupUI();
         void SetupCommands();
@@ -85,11 +85,8 @@ namespace crimson::editor
         EditorContext m_context;
         std::unique_ptr<SceneRenderer> m_sceneRenderer;
 
-        // Render targets
-        RenderTargetHandle m_mainTarget;
-
-        // Textures
-        TextureHandle m_mainColor;
+        // The Scene view's picture
+        ViewTarget m_sceneTarget;
 
         FrameStats m_frameStats;
 

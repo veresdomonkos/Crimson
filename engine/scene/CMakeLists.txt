@@ -25,6 +25,7 @@ set(SCENE_HEADERS
     include/crimson/scene/scene_fragment.hpp
     include/crimson/scene/scene_instances.hpp
     include/crimson/scene/scene_renderer.hpp
+    include/crimson/scene/scene_targets.hpp
     include/crimson/scene/tone_mapper.hpp
 )
 
@@ -53,6 +54,7 @@ set(SCENE_SOURCES
     src/scene_instances.cpp
     src/scene_internal.hpp
     src/scene_renderer.cpp
+    src/scene_targets.cpp
     src/scene_upgrades.cpp
     src/scene_upgrades.hpp
 )

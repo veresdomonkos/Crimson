@@ -164,12 +164,12 @@ There is one path from the OS into the engine: the window sends events, and ever
 
 ## Rendering
 
-`SceneRenderer` renders in linear light. With `SetToneMapMaterial` set, a frame goes through these passes:
+`SceneRenderer` renders in linear light. `Record` draws the shadows once and then the scene from each of the views it is given (`SceneViewInfo`), so the editor shows a scene from two places in one frame and a game gives it one view that ends in the window. A view says what it ends in, what is outlined in it, and its `SceneTargets`: the HDR target and the outline mask, which have the view's size. With `SetToneMapMaterial` set, a frame goes through these passes, 2 to 5 for each view:
 
 1. Shadows
-2. Outline mask, if something is selected
-3. The scene, into its own RGBA16F target with a depth buffer. Values can go well above 1.
-4. Tone mapping, into the target the caller gave it: exposure, then GT7 (or only clamping), then the sRGB encoding
+2. Outline mask, if the view has something outlined
+3. The scene, into the view's RGBA16F target with a depth buffer. Values can go well above 1.
+4. Tone mapping, into the target of the view's pass: exposure, then GT7 (or only clamping), then the sRGB encoding
 5. Outline, in display colors, so it stays the color it was set to
 
 Lights are kept in a GPU buffer, in the style of glTF's `KHR_lights_punctual`, and there can be any number of directional, point and spot lights. What the default shader does with them, and what colors and intensities mean, is in [shaders.md](shaders.md).
@@ -279,7 +279,7 @@ bar.Shows = ComponentID<HealthComponent>(player.Get<IdComponent>().Id);
 - `Get`, `TryGet`, `Has`, `Find` and `View` give a `const` component, and a component is changed only through `Patch` (for one that is there), `Emplace` and `Remove`, on `Entity` and `SceneEntities`. One known only by its `TypeInfo` is changed the same way: `Patch(type, fn)` hands the callback a `MutAnyPtr` for the call. The hierarchy changes only through `SetParent`, `SetSiblingIndex` and `Move`, and the settings through `SetSettings`.
 - **What is const can only be read.** A `const Scene&` gives `ConstEntity`, which has no writes. An `Entity` turns into one by itself, and never the other way, like `MutAnyPtr` and `ConstAnyPtr`. A parameter that only says which entity is meant, such as a parent or the source of a copy, is a `ConstEntity`. The two are plain classes that each forward to `SceneEntities`, with no base in common.
 - **Nothing of the editor watches a scene.** A write notes the entity for its [world transform](#world-transforms) and tells whoever follows the component (`SceneEntities::Follow`), which is only what runs the scene, so a game pays nothing for undo and an edited scene nothing for a game. The editor changes the open scene through its `SceneEditor`, which records what it does (see [Undo](#undo)), and its panels only get a `const Scene&`.
-- **What the engine writes for a scene itself**, like which entities came from an instance, is written through `SceneInternal` (`engine/scene/src/scene_internal.hpp`), whose header is private to `crimson_scene`, so nothing else can make such a write. A preview that shouldn't touch the scene is a live copy of it, as play mode will be.
+- **What the engine writes for a scene itself**, like which entities came from an instance, is written through `SceneInternal` (`engine/scene/src/scene_internal.hpp`), whose header is private to `crimson_scene`, so nothing else can make such a write. A preview that shouldn't touch the scene is a live copy of it, as what play mode runs is.
 
 ### World transforms
 
