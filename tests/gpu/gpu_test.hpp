@@ -8,6 +8,7 @@
 
 #include <glm/glm.hpp>
 
+#include <crimson/backends/desktop.hpp>
 #include <crimson/scene/native_types.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/window.hpp>
@@ -20,6 +21,11 @@ namespace crimson::tests
     // The backend this run tests, chosen on the command line
     [[nodiscard]] GraphicsApi SelectedBackend();
     void SelectBackend(GraphicsApi type);
+
+    // The one desktop of the run, which main starts before anything opens a window and ends after the last one is closed
+    void StartDesktop();
+    void EndDesktop();
+    [[nodiscard]] backends::Desktop& TestDesktop();
 
     // The window and backend the rendering tests share, created on first use.
     // Only one can exist at a time, so a test that brings its own has to shut this down first.

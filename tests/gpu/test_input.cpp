@@ -7,8 +7,7 @@
 using namespace crimson;
 using namespace crimson::tests;
 
-// A hidden cursor that wandered off would hover and click the panels it ended up over. Where it stays is checked by the
-// CursorTracker unit tests, as a real cursor can't be moved from here.
+// Where the cursor stays isn't checked, as a real one can't be moved from here
 TEST_CASE("Locking the cursor of a real window", "[input]")
 {
     Window& window = GpuWindow();
@@ -17,7 +16,7 @@ TEST_CASE("Locking the cursor of a real window", "[input]")
     window.SetCursorLocked(true);
     CHECK(window.IsCursorLocked());
 
-    // The cursor is hidden then, so a shape is ignored
+    // For after, as the cursor is hidden now
     window.SetCursorShape(CursorShape::Hand);
 
     // Locking again, or unlocking twice, changes nothing and logs no error
@@ -66,4 +65,12 @@ TEST_CASE("The window's clipboard keeps text, and every cursor shape can be set"
     }
 
     window.SetCursorShape(CursorShape::Arrow);
+}
+
+TEST_CASE("A key that prints nothing has a label of our own", "[window]")
+{
+    CHECK(GpuWindow().GetKeyLabel(KeyPosition::Escape) == "Esc");
+    CHECK(GpuWindow().GetKeyLabel(KeyPosition::Space) == "Space");
+    CHECK(GpuWindow().GetKeyLabel(KeyPosition::Up) == "Up Arrow");
+    CHECK(GpuWindow().GetKeyLabel(KeyPosition::Keypad5) == "Keypad 5");
 }

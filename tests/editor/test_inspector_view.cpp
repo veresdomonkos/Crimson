@@ -43,6 +43,7 @@
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
+#include "support/fake_window.hpp"
 #include "support/gltf_files.hpp"
 #include "support/health_components.hpp"
 #include "support/imgui_context.hpp"
@@ -160,7 +161,8 @@ namespace
     struct Rig : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
+        crimson::tests::FakeWindow Screen;
+        ProjectSession Session{ Created, GetEngineResources(), Recents, Screen, [] { return false; } };
         crimson::tests::FakeGpuResourceManager Gpu;
         AssetThumbnails Thumbnails{ Session.GetAssets(), Gpu };
         TypePlugins Plugins = MakeTypePlugins();
@@ -678,7 +680,7 @@ TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving 
         checkShown(DrawInspector());
 
         REQUIRE(Session.SaveAll());
-        ProjectSession reopened(Created, GetEngineResources(), Recents, [] { return false; });
+        ProjectSession reopened(Created, GetEngineResources(), Recents, Screen, [] { return false; });
         AssetThumbnails thumbnails(reopened.GetAssets(), Gpu);
         EditorContext context{ .Session = reopened, .Thumbnails = thumbnails, .Plugins = Plugins };
         DrawnInspector inspector(context);

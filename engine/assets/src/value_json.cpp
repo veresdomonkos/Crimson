@@ -121,6 +121,12 @@ namespace crimson
         return true;
     }
 
+    static bool ReadAction(const Json& json, MutAnyPtr value)
+    {
+        value.Type()->ActionId.Set(value, json.is_null() ? ActionID{} : ActionID::FromString(json.get<std::string>()));
+        return true;
+    }
+
     bool ReadValue(const Json& json, MutAnyPtr value, const ReadPlace& at)
     {
         const TypeInfo& type = *value.Type();
@@ -138,6 +144,7 @@ namespace crimson
             case ValueKind::Enum:     return ReadEnum(json, value, at);
             case ValueKind::Asset:    return ReadAsset(json, value, at);
             case ValueKind::Entity:   return ReadEntity(json, value);
+            case ValueKind::Action:   return ReadAction(json, value);
             case ValueKind::Struct:
                 if (!json.is_object())
                     throw std::runtime_error(std::format("'{}' isn't an object", at.Key));
@@ -199,6 +206,14 @@ namespace crimson
                     return std::nullopt;
 
                 return entity.ToString();
+            }
+            case ValueKind::Action:
+            {
+                const ActionID action = type.ActionId.Get(value);
+                if (!action)
+                    return std::nullopt;
+
+                return action.ToString();
             }
             case ValueKind::Struct:
             {
@@ -269,6 +284,7 @@ namespace crimson
             case ValueKind::String:
             case ValueKind::Enum:
             case ValueKind::Entity:
+            case ValueKind::Action:
                 break;
             case ValueKind::Asset:
                 changed = visit(json, *type.AssetId.Refers, place);

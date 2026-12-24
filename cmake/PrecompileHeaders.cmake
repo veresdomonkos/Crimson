@@ -1,6 +1,6 @@
 # Precompiled headers hold only standard and third-party headers, never crimson/ ones, because an edit to a header
 # in the list rebuilds the whole target. Files keep their own includes.
-# Never add GLFW (only engine/backends/src/glfw/ includes it) or glad, windows.h (only the platform files
+# Never add SDL (only engine/backends/src/sdl/ includes it) or glad, windows.h (only the platform files
 # include it) or vk_mem_alloc.h (VMA_IMPLEMENTATION).
 
 # The standard headers most files include

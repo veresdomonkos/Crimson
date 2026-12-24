@@ -12,6 +12,7 @@ set(SCENE_HEADERS
 
     include/crimson/scene/native_types.hpp
 
+    include/crimson/scene/project/input_actions.hpp
     include/crimson/scene/project/project.hpp
     include/crimson/scene/project/project_runtime.hpp
     include/crimson/scene/project/project_settings.hpp
@@ -40,6 +41,7 @@ set(SCENE_SOURCES
     src/native_components.cpp
     src/native_types.cpp
 
+    src/project/input_actions.cpp
     src/project/project.cpp
     src/project/project_runtime.cpp
     src/project/project_settings.cpp

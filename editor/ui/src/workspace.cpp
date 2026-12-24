@@ -311,7 +311,7 @@ namespace crimson::editor::ui
         if (info.FillsWindow)
             ImGui::PopStyleVar();
 
-        panel.m_focused = ImGui::IsWindowFocused();
+        panel.m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
         panel.m_hovered = ImGui::IsWindowHovered();
 
         // Before the panel draws, so the actions they queue run in this frame's Draw

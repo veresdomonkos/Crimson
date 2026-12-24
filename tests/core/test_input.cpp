@@ -1,9 +1,8 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <crimson/core/events.hpp>
 #include <crimson/core/input.hpp>
-
-#include "crimson/core/cursor_tracker.hpp"
 
 using namespace crimson;
 
@@ -18,17 +17,17 @@ TEST_CASE("Input follows the window's events", "[input]")
 
     SECTION("A key is down from its press until its release, repeats included")
     {
-        CHECK_FALSE(input.IsKeyDown(Key::W));
+        CHECK_FALSE(input.IsKeyDown(KeyPosition::W));
 
-        Send(input, KeyPressEvent(Key::W, KeyModifiers::None, false));
-        CHECK(input.IsKeyDown(Key::W));
-        CHECK_FALSE(input.IsKeyDown(Key::S));
+        Send(input, KeyPressEvent(KeyPosition::W, Key::W, KeyModifiers::None, false));
+        CHECK(input.IsKeyDown(KeyPosition::W));
+        CHECK_FALSE(input.IsKeyDown(KeyPosition::S));
 
-        Send(input, KeyPressEvent(Key::W, KeyModifiers::None, true));
-        CHECK(input.IsKeyDown(Key::W));
+        Send(input, KeyPressEvent(KeyPosition::W, Key::W, KeyModifiers::None, true));
+        CHECK(input.IsKeyDown(KeyPosition::W));
 
-        Send(input, KeyReleaseEvent(Key::W, KeyModifiers::None));
-        CHECK_FALSE(input.IsKeyDown(Key::W));
+        Send(input, KeyReleaseEvent(KeyPosition::W, Key::W, KeyModifiers::None));
+        CHECK_FALSE(input.IsKeyDown(KeyPosition::W));
     }
 
     SECTION("A mouse button is down from its press until its release")
@@ -62,63 +61,120 @@ TEST_CASE("Input follows the window's events", "[input]")
         MouseLeaveEvent leave;
         input.OnEvent(leave);
 
-        KeyPressEvent press(Key::A, KeyModifiers::Control, false);
+        KeyPressEvent press(KeyPosition::A, Key::A, KeyModifiers::Control, false);
         press.Handled = false;
         input.OnEvent(press);
 
         CHECK_FALSE(press.Handled);
-        CHECK_FALSE(input.IsKeyDown(Key::B));
+        CHECK_FALSE(input.IsKeyDown(KeyPosition::B));
         CHECK(input.GetMouseDelta() == glm::vec2(0.0f));
     }
 }
 
-TEST_CASE("A locked cursor reports its locked position, and its movement", "[input]")
+TEST_CASE("A press is told once after the Update, also of a key that is up again by then", "[input]")
 {
-    CursorTracker cursor;
+    Input input;
+    Send(input, KeyPressEvent(KeyPosition::Space, Key::Space, KeyModifiers::None, false));
+    Send(input, KeyReleaseEvent(KeyPosition::Space, Key::Space, KeyModifiers::None));
+    CHECK_FALSE(input.WasPressed(KeyPosition::Space));
 
-    // The first position only becomes the origin
-    MouseMoveEvent first = cursor.Move({ 100.0f, 80.0f });
-    CHECK(first.GetPosition() == glm::vec2(100.0f, 80.0f));
-    CHECK(first.GetDelta() == glm::vec2(0.0f));
+    input.Update();
+    CHECK(input.WasPressed(KeyPosition::Space));
+    CHECK_FALSE(input.IsKeyDown(KeyPosition::Space));
 
-    MouseMoveEvent free = cursor.Move({ 103.0f, 85.0f });
-    CHECK(free.GetPosition() == glm::vec2(103.0f, 85.0f));
-    CHECK(free.GetDelta() == glm::vec2(3.0f, 5.0f));
+    // A key that repeats while it is held isn't pressed again
+    Send(input, KeyPressEvent(KeyPosition::Space, Key::Space, KeyModifiers::None, true));
+    input.Update();
+    CHECK_FALSE(input.WasPressed(KeyPosition::Space));
+    CHECK(input.IsKeyDown(KeyPosition::Space));
+}
 
-    cursor.Lock({ 103.0f, 85.0f });
-    REQUIRE(cursor.IsLocked());
+TEST_CASE("A key is known by its position, whatever it types", "[input]")
+{
+    Input input;
 
-    // The mode change makes the position jump, which isn't movement
-    MouseMoveEvent jump = cursor.Move({ 500.0f, 500.0f });
-    CHECK(jump.GetPosition() == glm::vec2(103.0f, 85.0f));
-    CHECK(jump.GetDelta() == glm::vec2(0.0f));
+    // Y on a Hungarian keyboard, which is where Z is on a US one, and a key that types an accented letter
+    Send(input, KeyPressEvent(KeyPosition::Z, Key::Y, KeyModifiers::None, false));
+    Send(input, KeyPressEvent(KeyPosition::LeftBracket, std::nullopt, KeyModifiers::None, false));
+    input.Update();
 
-    MouseMoveEvent locked = cursor.Move({ 540.0f, 475.0f });
-    CHECK(locked.GetPosition() == glm::vec2(103.0f, 85.0f));
-    CHECK(locked.GetDelta() == glm::vec2(40.0f, -25.0f));
+    CHECK(input.WasPressed(KeyPosition::Z));
+    CHECK_FALSE(input.WasPressed(KeyPosition::Y));
+    CHECK(input.WasPressed(KeyPosition::LeftBracket));
 
-    // Moving again counts from where it was
-    MouseMoveEvent again = cursor.Move({ 545.0f, 475.0f });
-    CHECK(again.GetPosition() == glm::vec2(103.0f, 85.0f));
-    CHECK(again.GetDelta() == glm::vec2(5.0f, 0.0f));
+    Send(input, KeyReleaseEvent(KeyPosition::LeftBracket, std::nullopt, KeyModifiers::None));
+    CHECK(input.IsKeyDown(KeyPosition::Z));
+    CHECK_FALSE(input.IsKeyDown(KeyPosition::LeftBracket));
+}
 
-    CHECK(cursor.Unlock() == glm::vec2(103.0f, 85.0f));
-    CHECK_FALSE(cursor.IsLocked());
+TEST_CASE("Gamepads count as one, and a stick near its middle as let go", "[input]")
+{
+    Input input;
+    GamepadState first;
+    first.Sticks[0] = glm::vec2(0.1f, 0.0f);
+    first.LeftTrigger = 0.1f;
+    first.RightTrigger = 0.4f;
+    GamepadState second;
+    second.Buttons.set(static_cast<std::size_t>(GamepadButton::South));
 
-    // The window puts the cursor back, which isn't movement either
-    MouseMoveEvent back = cursor.Move({ 103.0f, 85.0f });
-    CHECK(back.GetPosition() == glm::vec2(103.0f, 85.0f));
-    CHECK(back.GetDelta() == glm::vec2(0.0f));
+    Send(input, GamepadEvent(0, first));
+    Send(input, GamepadEvent(3, second));
+    input.Update();
 
-    MouseMoveEvent after = cursor.Move({ 110.0f, 85.0f });
-    CHECK(after.GetPosition() == glm::vec2(110.0f, 85.0f));
-    CHECK(after.GetDelta() == glm::vec2(7.0f, 0.0f));
+    CHECK(input.GetStick(GamepadStick::Left) == glm::vec2(0.0f));
+    CHECK(input.GetPressure(GamepadButton::LeftTrigger) == 0.0f);
+    CHECK(input.GetPressure(GamepadButton::RightTrigger) == Catch::Approx(0.25f / 0.85f));
+    CHECK(input.GetPressure(GamepadButton::South) == 1.0f);
+    CHECK_FALSE(input.IsGamepadButtonDown(GamepadButton::RightTrigger));
+    CHECK(input.IsGamepadButtonDown(GamepadButton::South));
+    CHECK(input.WasPressed(GamepadButton::South));
+
+    first.Sticks[0] = glm::vec2(0.0f, 1.0f);
+    first.RightTrigger = 0.6f;
+    Send(input, GamepadEvent(0, first));
+    input.Update();
+
+    CHECK(input.GetStick(GamepadStick::Left) == glm::vec2(0.0f, 1.0f));
+    CHECK(input.WasPressed(GamepadButton::RightTrigger));
+    CHECK_FALSE(input.WasPressed(GamepadButton::South));
+    CHECK(input.IsGamepadButtonDown(GamepadButton::South));
+}
+
+TEST_CASE("The used device is the one of the last event that is somebody using it", "[input]")
+{
+    Input input;
+    input.Update();
+    CHECK_FALSE(input.GetUsedDevice());
+
+    Send(input, KeyPressEvent(KeyPosition::A, Key::A, KeyModifiers::None, false));
+    input.Update();
+    CHECK(input.GetUsedDevice() == InputDevice::KeyboardMouse);
+
+    GamepadState pad;
+    pad.Device = InputDevice::PlayStation;
+    pad.Sticks[1] = glm::vec2(0.05f, -0.1f);
+    Send(input, GamepadEvent(0, pad));
+    input.Update();
+    CHECK_FALSE(input.GetUsedDevice());
+
+    pad.Sticks[1] = glm::vec2(0.0f, -0.8f);
+    Send(input, GamepadEvent(0, pad));
+    input.Update();
+    CHECK(input.GetUsedDevice() == InputDevice::PlayStation);
+
+    Send(input, MouseMoveEvent({ 5.0f, 5.0f }, { 0.0f, 0.0f }));
+    input.Update();
+    CHECK_FALSE(input.GetUsedDevice());
+
+    Send(input, MouseMoveEvent({ 6.0f, 5.0f }, { 1.0f, 0.0f }));
+    input.Update();
+    CHECK(input.GetUsedDevice() == InputDevice::KeyboardMouse);
 }
 
 TEST_CASE("Input seen from a corner has the mouse measured from there, and the rest as it is", "[input]")
 {
     Input input;
-    KeyPressEvent press(Key::W, KeyModifiers::None, false);
+    KeyPressEvent press(KeyPosition::W, Key::W, KeyModifiers::None, false);
     input.OnEvent(press);
     MouseMoveEvent move({ 110.0f, 50.0f }, { 4.0f, 2.0f });
     input.OnEvent(move);
@@ -128,6 +184,6 @@ TEST_CASE("Input seen from a corner has the mouse measured from there, and the r
 
     CHECK(seen.GetMousePosition() == glm::vec2(10.0f, 30.0f));
     CHECK(seen.GetMouseDelta() == glm::vec2(4.0f, 2.0f));
-    CHECK(seen.IsKeyDown(Key::W));
+    CHECK(seen.IsKeyDown(KeyPosition::W));
     CHECK(input.GetMousePosition() == glm::vec2(110.0f, 50.0f));
 }

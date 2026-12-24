@@ -68,14 +68,15 @@ namespace
             }
         }
 
-        // Each is in a frame of its own, as a route given to a shortcut starts the frame after
+        // Each is in a frame of its own, as a route given to a shortcut starts the frame after. Where the key is doesn't matter
+        // to a shortcut.
         void Press(Key key, KeyModifiers modifiers = KeyModifiers::None)
         {
-            KeyPressEvent press(key, modifiers, false);
+            KeyPressEvent press(KeyPosition::A, key, modifiers, false);
             Platform.OnEvent(press);
             Run();
 
-            KeyReleaseEvent release(key, KeyModifiers::None);
+            KeyReleaseEvent release(KeyPosition::A, key, KeyModifiers::None);
             Platform.OnEvent(release);
             Run();
         }

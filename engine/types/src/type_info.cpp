@@ -91,6 +91,7 @@ namespace crimson
             case ValueKind::Enum:     return type.Enum.Get(a) == type.Enum.Get(b);
             case ValueKind::Asset:    return type.AssetId.Get(a) == type.AssetId.Get(b);
             case ValueKind::Entity:   return type.EntityId.Get(a) == type.EntityId.Get(b);
+            case ValueKind::Action:   return type.ActionId.Get(a) == type.ActionId.Get(b);
             case ValueKind::Struct:
                 return std::ranges::all_of(type.Fields, [&](const FieldInfo& field) { return Equal(field.In(a), field.In(b)); });
             case ValueKind::List:
@@ -138,6 +139,7 @@ namespace crimson
             case ValueKind::Enum:
             case ValueKind::Asset:
             case ValueKind::Entity:
+            case ValueKind::Action:
                 visit(value);
                 break;
             case ValueKind::Struct:
@@ -175,6 +177,7 @@ namespace crimson
             case ValueKind::Enum:
             case ValueKind::Asset:
             case ValueKind::Entity:
+            case ValueKind::Action:
                 visit(value);
                 break;
             case ValueKind::Struct:

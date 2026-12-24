@@ -17,6 +17,7 @@ add_executable(crimson_tests
     renderer/test_retire_queue.cpp
     renderer/test_shadow_atlas.cpp
 
+    backends/test_sdl_input.cpp
     backends/test_shaders.cpp
 
     types/test_any_ptr.cpp
@@ -58,6 +59,7 @@ add_executable(crimson_tests
     runtime/test_fake_physics.cpp
     runtime/test_game.cpp
     runtime/test_game_scene.cpp
+    runtime/test_input_service.cpp
     runtime/test_scopes.cpp
     runtime/test_streaming.cpp
 
@@ -79,6 +81,7 @@ add_executable(crimson_tests
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp
     editor/test_entity_field.cpp
+    editor/test_input_page.cpp
     editor/test_inspector_view.cpp
     editor/test_picker_window.cpp
     editor/test_platform.cpp
@@ -99,7 +102,8 @@ target_include_directories(crimson_tests PRIVATE .)
 # The private headers of the library a test belongs to, which it includes by their path in src/
 # - the assets': engine_renames.hpp and shader_cache_format.hpp, for test_asset_manager.cpp and test_shader_cache.cpp
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/assets/src)
-# - the backends': opengl/spirv_to_glsl.hpp, for test_shaders.cpp, as GLSL translation runs without a GPU
+# - the backends': opengl/spirv_to_glsl.hpp, for test_shaders.cpp, as GLSL translation runs without a GPU, and
+#   sdl/sdl_input.hpp, for test_sdl_input.cpp
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/backends/src)
 # - the scene's: scene_internal.hpp, for the scene library's own tests (tests/scene)
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/scene/src)
@@ -115,6 +119,7 @@ target_link_libraries(crimson_tests
         crimson::backends
         crimson::editor_core
         crimson::engine_resources
+        SDL3::SDL3-static # only for the tests of the backends' own SDL code
         imgui
         Catch2::Catch2WithMain
 )
@@ -131,6 +136,7 @@ add_executable(crimson_gpu_tests
     gpu/gpu_test.hpp
     gpu/main.cpp
     gpu/test_asset_editing.cpp
+    gpu/test_desktop.cpp
     gpu/test_editor.cpp
     gpu/test_imgui.cpp
     gpu/test_input.cpp
@@ -147,6 +153,7 @@ target_link_libraries(crimson_gpu_tests
         crimson::backends
         crimson::editor_core
         crimson::engine_resources
+        SDL3::SDL3-static # only for test_desktop.cpp
         imgui
         Catch2::Catch2
 )

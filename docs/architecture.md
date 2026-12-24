@@ -4,7 +4,7 @@ How Crimson is put together, for working on the engine and the editor. Writing s
 
 ```mermaid
 flowchart TD
-    Main[main] --> Disp[backends::Display]
+    Main[main] --> Desk[backends::Desktop] --> Disp[backends::Display]
     Main --> App[EditorApplication]
     Disp --> Win[Window]
     Disp --> GB[GraphicsBackend]
@@ -38,7 +38,7 @@ Crimson/
   tools/             scripts that make the built-in meshes and the screenshots
   cmake/             embedding files into the executable, linking statically
   docs/              these pages, and the screenshots
-  external/          glfw, glad, glm, fmt, imgui, entt, glslang, ImGuizmo, cgltf, json, nativefiledialog-extended, spirv-cross, SPIRV-Headers, SPIRV-Tools, spirv-reflect, stb_image, tinyobjloader, tracy, VulkanMemoryAllocator
+  external/          SDL, glad, glm, fmt, imgui, entt, glslang, ImGuizmo, cgltf, json, nativefiledialog-extended, spirv-cross, SPIRV-Headers, SPIRV-Tools, spirv-reflect, stb_image, tinyobjloader, tracy, VulkanMemoryAllocator
 ```
 
 ## Libraries
@@ -49,7 +49,7 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 |:--------|:-------|:-------|:--------------|
 | core | `engine/core/` | `crimson::core` | the log, events, input, keys, the `Window` interface, file reading and writing, hashing, embedded files |
 | renderer | `engine/renderer/` | `crimson::renderer` | the `Renderer` and `GpuResourceManager` interfaces, frames, the graphics types, the shader compiler and reflection, and the engine's shaders |
-| backends | `engine/backends/` | `crimson::backends` | `backends::OpenDisplay`, and what is behind it: the GLFW window, the Vulkan and OpenGL backends |
+| backends | `engine/backends/` | `crimson::backends` | `backends::Desktop`, which opens the windows and hands out their events, and what is behind it: SDL, the Vulkan and OpenGL backends |
 | types | `engine/types/` | `crimson::types` | `TypeInfo`, the registry, the kinds of value and the fields made of them, asset and entity ids, and the checked pointers `ConstAnyPtr`, `MutAnyPtr` and `AnyValue` |
 | assets | `engine/assets/` | `crimson::assets` | typed asset ids, the database, how values are read and written as JSON, importing and its cache, loading, the assets on the GPU, and the engine's materials and meshes |
 | scene | `engine/scene/` | `crimson::scene` | scenes and entities, projects, the scene asset, the glTF importer, and the engine's scenes |
@@ -59,9 +59,9 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | editor core | `editor/core/` | `crimson::editor_core` | the editor application, its modes, the panels and the project session |
 
 - **Dependencies:** core < renderer < backends, core < types, types and renderer < assets < scene < runtime, and runtime < editor core. Types depends on core only, so it knows nothing of assets or scenes: they derive what only their types have from its `TypeRole`. A lower library names nothing of a higher one, not even in a forward declaration. The editor's UI layer depends on core and the renderer only, and editor core on it.
-- **Backends are linked only by the executables that open a window:** the editor's `main.cpp` and the GPU tests open the `backends::Display` and pass its `Window&` and `GraphicsBackend&` to `EditorApplication`, so the editor core doesn't link them. `crimson_tests` links them too, for the GLSL translation tests in `tests/backends/`. Nothing else sees GLFW, Vulkan or OpenGL.
+- **Backends are linked only by the executables that open a window:** the editor's `main.cpp` and the GPU tests have the `backends::Desktop`, open a `backends::Display` with it and pass its `Window&` and `GraphicsBackend&` to `EditorApplication`, so the editor core doesn't link them. `crimson_tests` links them too, for the tests of the GLSL translation and of SDL's keys and gamepads in `tests/backends/`. Nothing else sees SDL, Vulkan or OpenGL.
 - **With and without the editor:** `CRIMSON_BUILD_EDITOR=OFF` builds the engine alone, as a game has it. What only the editor needs of a type (labels, ranges, icons, presets) is declared next to the type and is inside `#ifdef CRIMSON_EDITOR` in the headers, so a build without the editor doesn't have it. The definition changes the layout of `TypeInfo`, so it is one setting for the whole build.
-- **`src/` mirrors `include/crimson/<library>/`.** A `src/` subfolder with no header folder holds code for one backend or one OS: `glfw`, `opengl` and `vulkan`, and `os/windows` and `os/posix`. What the other folders hold is private to the library, and a test includes only its own library's, through directories set on the test target.
+- **`src/` mirrors `include/crimson/<library>/`.** A `src/` subfolder with no header folder holds code for one backend or one OS: `sdl`, `opengl` and `vulkan`, and `os/windows` and `os/posix`. What the other folders hold is private to the library, and a test includes only its own library's, through directories set on the test target.
 - **A library's `resources/` holds the files it reads:** the renderer's shaders, the assets' materials and meshes, and the scene's own scenes. `crimson::engine_resources` embeds them into one table (`crimson_embed_resources`), and the programs that link it pass it down as a `std::span<const EmbeddedFile>`, so no library reads a global list of them.
 
 ## Two backends, one API
@@ -73,20 +73,22 @@ Vulkan 1.3 (dynamic rendering, synchronization2) and OpenGL 4.5 implement the sa
 One call in the backends library opens a window for an API and makes the backend that draws to it, and hands over ownership of both:
 
 ```cpp
-backends::Display display = backends::OpenDisplay(GraphicsApi::Vulkan, data);
+backends::Desktop desktop;
+backends::Display display = desktop.OpenDisplay(GraphicsApi::Vulkan, data);
 // display.Window, display.Graphics->Device, ->GPUResources, ->Renderer
 ```
 
 `OpenDisplay` throws when either can't start, and nothing half-made is left behind. A caller that wants another API opens a new display, which is how the editor's `main` falls back from Vulkan to OpenGL. The window has to outlive the backend, so `Display` declares them in that order and the backend is destroyed first. Members of the backend are declared so that destruction order is correct (renderer, resources, device). The renderer only holds references; it does not own the device or the resource manager.
 
-### The platform layer and GLFW
+### The desktop, windows and SDL
 
-**GLFW lives only in `engine/backends/src/glfw/`.** No public engine header mentions it, the graphics devices don't call it, and the editor and the tests neither include nor link it. What the rest of the engine needs from the OS comes through the engine's own types, so another platform layer, such as SDL, can replace the folder:
+**[SDL](https://www.libsdl.org/) is only in `engine/backends/src/sdl/`,** for windows, the keyboard, the mouse and gamepads. Its audio, rendering and all else is left out of the build. No public engine header includes it, the graphics devices don't call it, and the editor doesn't link it. What the rest of the engine needs from the OS comes through the engine's own types:
 
-- **`Window`** (`crimson/core/window.hpp`) is the public interface: size, title, focus, the events below, the cursor and the clipboard. It knows nothing of graphics: the backends library makes the backend for a window it opens.
-- **`WindowGraphics`** (`engine/backends/src/window_graphics.hpp`) is what a graphics device needs from the window it draws to: the Vulkan instance extensions and surface, and for OpenGL making the context current, the swap interval, swapping buffers and the function loader. The GLFW window implements it next to `Window`, and passes itself to the devices. It exists only in `engine/backends/src`.
-- **One function chooses the API.** `backends::OpenDisplay(GraphicsApi, WindowData)` (`engine/backends/src/display.cpp`) holds the one `switch` over the APIs, opens the GLFW window for it and passes the window to the devices as both `Window&` and `WindowGraphics&`, so no cast is needed. An SDL window would be opened there the same way.
-- **`OSWindowHandle`** names the operating system's own window (an HWND, an X11 `Window`, a `wl_surface*` or an `NSWindow*`), for what has to refer to it outside the engine. The file dialogs use it as the parent of the native dialog.
+- **`Desktop`** (`crimson/backends/desktop.hpp`) is what a program has one of. It opens the displays, and `PollEvents` takes SDL's one queue of events and hands each window its own. It also opens and closes the gamepads as they come and go, and tells all windows about them. Only `main` knows it, and drives the loop: `desktop.PollEvents(); app.RunFrame();`. SDL runs for as long as the desktop or any window lives.
+- **`Window`** (`crimson/core/window.hpp`) is the public interface: size, title, focus, the events below, the cursor, text input, what the keys are called and the clipboard. It knows nothing of graphics: the backends library makes the backend for a window it opens.
+- **`WindowGraphics`** (`engine/backends/src/window_graphics.hpp`) is what a graphics device needs from the window it draws to: its size in pixels, which is zero while it is minimized, the Vulkan instance extensions and surface, and for OpenGL making the context current, the swap interval, swapping buffers and the function loader. `SDLWindow` implements it next to `Window`. It exists only in `engine/backends/src`.
+- **One function chooses the API.** `MakeGraphicsBackend` (`engine/backends/src/graphics_backends.cpp`) holds the one `switch` that makes a backend, for the window that `Desktop::OpenDisplay` opened.
+- **`OSWindowHandle`** names the operating system's own window (an HWND, an X11 `Window` or an `NSWindow*`), for what has to refer to it outside the engine. The file dialogs use it as the parent of the native dialog.
 
 ### Resource management
 
@@ -147,20 +149,23 @@ renderer.Submit(std::move(frame)); // false when the frame was dropped, like for
 
 ## Window and input
 
-There is one path from the OS into the engine: the window sends events, and everything else is derived from them. `Window::PollEvents` calls the callback the window was created with, once for each event:
+There is one path from the OS into the engine: the window sends events, and everything else is derived from them. `Desktop::PollEvents` hands each window its own, and the window calls the callback it was given (`Window::SetEventCallback`), once for each:
 
 | Event | When |
 |:------|:-----|
-| `KeyPressEvent`, `KeyReleaseEvent` | a key changes, with its `Key`, the `KeyModifiers` held, and for a press whether it is a repeat |
-| `TextInputEvent` | a character was typed, which the keyboard layout and the modifiers decided |
-| `MouseButtonPressEvent`, `MouseButtonReleaseEvent` | a `MouseButton` changes |
+| `KeyPressEvent`, `KeyReleaseEvent` | a key changes, with its `KeyPosition`, its `Key` if it has one, the `KeyModifiers` held, and for a press whether it is a repeat |
+| `TextInputEvent` | text was typed, in UTF-8, which the keyboard layout and the modifiers decided. Only sent while the window was asked for it. |
+| `MouseButtonPressEvent`, `MouseButtonReleaseEvent` | a `MouseButton` changes. What is held when the window loses focus is released then, the keys too. |
 | `MouseMoveEvent` | the mouse moved: its position in window coordinates, and how far it moved since the event before |
-| `MouseLeaveEvent`, `MouseScrollEvent` | the cursor left the window, or the wheel turned |
+| `MouseLeaveEvent`, `MouseScrollEvent` | the cursor left the window, or the wheel turned, where right and up are positive |
+| `GamepadEvent` | a gamepad isn't as it was: its whole new state, as a `GamepadState`. One that is disconnected is at rest. All windows hear of it, and what is pressed while none of them is focused is ignored. |
 | `WindowFocusEvent`, `WindowResizeEvent`, `WindowCloseEvent` | the window's own changes |
 
-- **One `Key` enum** (`crimson/core/keys.hpp`) names the whole keyboard by what is printed on its keys in a US layout, whatever the layout in use is. The window drops a key it can't name.
-- **`Input` is derived from the events.** `Input::OnEvent` keeps which keys and mouse buttons are down and where the mouse is, and `Update()`, called once a frame after the window polled, turns the movement of that frame into `GetMouseDelta()`. It uses no GLFW and no window, so the tests feed it events directly.
-- **The cursor.** `Window::SetCursorLocked` hides the cursor and keeps it where it was locked, while the mouse moves on without stopping at the edge of the screen. The mouse move events then report the locked position with the real delta, so a UI never sees the hidden cursor wander (`CursorTracker` in `crimson/core/cursor_tracker.hpp`, which has no GLFW and is the same for every platform layer). `SetCursorShape` sets what the cursor looks like, and `GetClipboardText` and `SetClipboardText` read and write the clipboard.
+- **A key has a position and a meaning,** and they are two enums (`crimson/core/keys.hpp`), so that mixing them doesn't compile. `KeyPosition` is where it is, named by what a US layout has there, for what has to stay in its place, like the keys that move. `Key` is what it types or does in the layout in use, for shortcuts and text fields: on a Hungarian layout, the key at the position Y is the `Key` Z. A key of the keypad is what it is used as, a 5 or Home, and one that types something else, like an ő, has no `Key`. A release has the same `Key` as its press, also when the layout was switched in between. The window drops a key whose position it can't name.
+- **`Input` is derived from the events.** `Input::OnEvent` keeps which keys and mouse buttons are down and where the mouse is, and `Update()`, called once a frame after the window sent its events, turns the movement of that frame into `GetMouseDelta()`, and what went down in it into `WasPressed()`, also of a key that is up again. It uses no window, so the tests feed it events directly.
+- **Gamepads** reach `Input` only as `GamepadEvent`s. All of them count as one player's: `IsGamepadButtonDown`, `GetPressure` and `GetStick` give what is pushed the furthest on any. `GamepadButton` names the buttons by where they are, and a stick near its middle or a trigger near its rest counts as let go. The state says whether it is a PlayStation controller, and any other counts as an Xbox one. `GetUsedDevice` says which device was used last.
+- **Names.** `crimson/core/input_names.hpp` has what each key and button is called in files and where a player reads it, which for a gamepad's buttons depends on the controller. What is printed on a key depends on the layout, so `Window::GetKeyLabel` is asked for that each time it is shown. It has the names of that file for the keys that print nothing.
+- **The cursor.** `Window::SetCursorLocked` hides the cursor and keeps it where it was locked, while the mouse moves on without stopping at the edge of the screen. The mouse move events then report the locked position with the real delta, so a UI never sees the hidden cursor wander (SDL's relative mode, with the cursor kept in a rect of one pixel). `SetCursorShape` sets what the cursor looks like, and `GetClipboardText` and `SetClipboardText` read and write the clipboard.
 
 ## Rendering
 
@@ -366,7 +371,7 @@ Hand-written references can be plain paths. Saving writes both the id and the pa
 
 A `Game` (`crimson/runtime/game.hpp`) runs a `Scene` from Play to Stop. A running game has one scene. Loading another while it runs places it under an entity with `CreateSceneInstance`, as the editor does, and unloading it is destroying that entity, so placed and loaded scenes behave the same. `RunFrame(seconds)` is all that drives it: it has no window, input or clock, so a game's own loop and play mode (#35) use it alike.
 
-**What a game starts from** is made by `OpenGameScene` (`crimson/runtime/game_scene.hpp`), in play mode and in a game without the editor alike: an empty entity at the top, where the engine's scope is, and the scenes it is given under it, each under the one before, so that a scene can have a scope of its own on its top entity. They are copies of open scenes, with the same ids, names and references, and placed scenes expanded, so what runs is what is open, saved or not. The settings are the last scene's. `Input` can be lent to a game as a service (`crimson/runtime/input.hpp`), as it is plain state that core knows nothing more of.
+**What a game starts from** is made by `OpenGameScene` (`crimson/runtime/game_scene.hpp`), in play mode and in a game without the editor alike: an empty entity at the top, where the engine's scope is, and the scenes it is given under it, each under the one before, so that a scene can have a scope of its own on its top entity. They are copies of open scenes, with the same ids, names and references, and placed scenes expanded, so what runs is what is open, saved or not. The settings are the last scene's. `AddInput` gives it its input ([Input actions](#input-actions)).
 
 ```cpp
 // A component and two services
@@ -478,11 +483,49 @@ A `System` is a constant made from a name, a `Stage` and a function. The functio
 - **`Time`** is what this run covers: the step in a fixed stage and the frame in another. `StepFraction` is how far the frame is into the next step, to draw between two of them.
 - **`GameTiming`** sets the step (1/60 s) and the longest a frame counts as (0.25 s), so that a slow frame doesn't cause so many steps that the next one is slow too.
 
+### Input actions
+
+A game asks what the player does, such as jumping, and not which key is down. The project's actions are plain data in `ProjectSettings` (`InputActions`, `crimson/scene/project/input_actions.hpp`), edited on the Input page of the Project Settings, which is the only place that defines them. They are in **action maps**, which are on and off as a whole. A new project has one map, Gameplay, with Move, Look, Jump and Grab, whose ids are the same in every project (`default_actions`).
+
+| Kind | C++ | Gives |
+|:-----|:----|:------|
+| Button | `InputButton` | `Pressed`, `Held` and `Released` |
+| Axis | `InputAxis` | -1 to 1 |
+| Direction | `InputDirection` | a `glm::vec2` no longer than 1, right and up are positive |
+| Motion | `InputMotion` | how many degrees to turn in this frame, the same for a mouse and a stick at any frame rate |
+
+An action has its own bindings for keyboard and mouse and for a gamepad. A binding is a control and the part of the action it pushes, like W and Up. A key is bound by its position, so W, A, S and D stay next to each other on every layout, and the Input page shows what the layout in use has printed there. `input_actions::Apply` puts what a player changed (`PlayerBindings`) in place of the project's, for each device on its own. A component refers to an action with a field of one of these types, which holds only the id, so it survives renaming the action.
+
+Systems ask the `InputService` (`crimson/runtime/input_service.hpp`), a service of the engine's scope:
+
+```cpp
+struct Walker
+{
+    InputDirection Move = default_actions::kMove;
+    InputButton Jump = default_actions::kJump;
+};
+
+void Walk(ScenePart& scene, const InputService& input)
+{
+    for (const auto [entity, walker] : scene.Each<Walker>())
+    {
+        const glm::vec2 direction = input.Value(walker.Move);
+        const bool jumps = input.Pressed(walker.Jump);
+        // ...
+    }
+}
+```
+
+- **The same in every stage.** `AddInput` adds the service and three systems that tell it where the frame is, before any other system of the engine's scope. An action has a reading for the frame's stages and one for the fixed ones. A fixed step gets what came since the step before: a press is seen once however many steps a frame has, a frame without a step loses none, and a motion adds up.
+- **Focus.** `Focus(maps)` gives an `InputFocus`, and while it lives exactly those maps are on, from the next frame. The newest one that lives counts, whatever order they are let go in, and without any the maps with **On at Start** are on. So a menu holds one while it is open. It doesn't point back to the service, so a component can have it, though the scene outlives the game.
+- **A map that turns on or off.** A button that was already held does nothing until it is pressed again, while a direction follows its keys at once, so walking goes on after a menu. A held button of a map that turns off is released.
+- **The device.** All of them work at the same time. `Device` is the one that was used last, and `ButtonName` is what an action has on it, like "Space", "A" or "Cross", with the keys as the layout in use has them, for which the service has the game's window. Only what is shown to the player should depend on it.
+
 ## Types
 
 Every component, asset type and importer, and every value that is a field of one, has one `TypeInfo` (`types/type_info.hpp`), and a `const TypeInfo*` is the one runtime identity of a type: ids of assets, fields, meta files, stores and plugins all hold or compare that pointer, and there is no other tag, key or enum for a type. It says what a type is once, and reading, writing, comparing, searching and drawing all go by it.
 
-**A value has one of 14 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
+**A value has one of 15 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
 
 | Kind | C++ |
 |:-----|:----|
@@ -491,6 +534,7 @@ Every component, asset type and importer, and every value that is a field of one
 | `Enum` | an enum with `EnumNames<E>`, which lists its keys and labels next to it. It is saved as the key. |
 | `Asset` | `TypedAssetID<T>`, the id of an asset of one type |
 | `Entity` | `EntityID`, the saved id of an entity, and `ComponentID<T>`, the same for one that has to have the component |
+| `Action` | `TypedActionID<K>`, the id of one of the project's [input actions](#input-actions) of one kind, such as `InputButton`. The Inspector offers the actions of that kind. |
 | `List` | `std::vector<V>` |
 | `Map` | `std::map<std::string, V>` and `std::unordered_map<std::string, V>`, saved in the order of the keys |
 | `Struct` | a type with fields, each of which is again any of these |
@@ -502,7 +546,7 @@ Every component, asset type and importer, and every value that is a field of one
 | compare two, or visit what is in one | `Equal` and `ForEachSingle` (`types/type_info.hpp`) |
 | draw one in the Inspector | `DrawValue` (`editor/core/src/panels/component_fields.cpp`) |
 
-A `switch` that leaves a kind out fails the build, as it does for every enum (`-Werror=switch`, and `/we4062` with MSVC), so a new kind can't be forgotten in one of them. An enum, the id of an asset or an entity, a list and a map are each many C++ types, so a `TypeInfo` has the few functions that reach one (`EnumAccess`, `AssetIdAccess`, `EntityIdAccess`, `ListAccess`, `MapAccess`), and `ObjectOps` to make, copy and assign a whole object.
+A `switch` that leaves a kind out fails the build, as it does for every enum (`-Werror=switch`, and `/we4062` with MSVC), so a new kind can't be forgotten in one of them. An enum, the id of an asset, an entity or an action, a list and a map are each many C++ types, so a `TypeInfo` has the few functions that reach one (`EnumAccess`, `AssetIdAccess`, `EntityIdAccess`, `ActionIdAccess`, `ListAccess`, `MapAccess`), and `ObjectOps` to make, copy and assign a whole object.
 
 **Declaring.** A type is described by one function next to it, `Describe`, which takes the builder of what the type is, and having one is what marks the type. A struct that is only a value needs its fields:
 
@@ -550,7 +594,7 @@ An importer is a class with `bool Import(ImportSource&, ImportOutputs&) const`. 
 - **A value that holds an asset is set by `SetAsset(value, id, database)`** (`asset_fields.hpp`), which looks up the asset's type and refuses one of another type. An empty id empties it.
 - `ErasedAccess` (`erased_access.hpp`) is the only way to a raw object, for the types library and for what makes types at runtime. Nothing else includes it.
 
-**Names.** A name says what it holds: `Typed...` carries a C++ type in its own type (`TypedAssetID<T>`), `Any...` is erased and says its type at runtime (`AnyValue`, `ConstAnyPtr`), and the bare name is one thing of a known type. `ComponentID<T>` isn't `Typed...`, as it isn't an entity's id with a type: an entity has many components, and it names one of them. An **Id** is what files and records name something by (`AssetID`, `EntityID`, a type's `Id`), a **Key** is a name inside one object (a field's key), a **Type** is a `TypeInfo`, a **Handle** is a renderer's index to a GPU resource and has no way back from a raw number, a **Ptr** is a pointer that is checked, and a **Value** is data held by value. The same goes for asking a type of an id: `TryAs<T>(id)` is for an id that comes from outside (a picker, a drop, a file read by path) and gives nothing for another type, and `As<T>(id)` is for an id that is known to be a `T`: it gives an empty id for one that is empty or unknown, and logs and aborts for an asset of another type.
+**Names.** A name says what it holds: `Typed...` carries in its own type what it refers to (`TypedAssetID<T>`, `TypedActionID<K>`), `Any...` is erased and says its type at runtime (`AnyValue`, `ConstAnyPtr`), and the bare name is one thing of a known type. `ComponentID<T>` isn't `Typed...`, as it isn't an entity's id with a type: an entity has many components, and it names one of them. An **Id** is what files and records name something by (`AssetID`, `EntityID`, a type's `Id`), a **Key** is a name inside one object (a field's key), a **Type** is a `TypeInfo`, a **Handle** is a renderer's index to a GPU resource and has no way back from a raw number, a **Ptr** is a pointer that is checked, and a **Value** is data held by value. The same goes for asking a type of an id: `TryAs<T>(id)` is for an id that comes from outside (a picker, a drop, a file read by path) and gives nothing for another type, and `As<T>(id)` is for an id that is known to be a `T`: it gives an empty id for one that is empty or unknown, and logs and aborts for an asset of another type.
 
 The engine's own types are the asset types `Texture`, `Mesh`, `Shader`, `Material` and `SceneAsset` (the only one with an `Asset` suffix, as it is the only one with a live twin, `Scene`), the importers `TextureImporter`, `ObjImporter`, `GltfImporter` and `ShaderImporter`, and the native components, each described by the file that has it and listed by `RegisterNativeTypes` (`scene/native_types.hpp`). Material and `SceneAsset` are data assets (`.mat`, `.scene`); an image, a model and a shader are imported (a `.glb` makes a `SceneAsset` too), so a `Texture` carries what it was imported as (`Srgb`, `Mips`) and not its settings, which are the importer's and are kept by the manager.
 
@@ -740,13 +784,13 @@ The embedded files are kept in Git LFS, like the editor's, and CI pulls `engine/
 - `ProjectManagerMode` - shown on start. Lists the recent projects, and creates, imports or opens one. `--project <folder>` skips it.
 - `ProjectSessionMode` - the editor with one project open. Its `ProjectSession`, scene renderer and panels all live and die with it, and **File > Close Project** goes back to the project manager. The session holds the project's document without a window or a GPU: the asset manager, the scene and its settings, the editors that change them, undo, what is selected, saving, closing and the recovery copies. The mode draws it, and the dialogs ask it what to do.
 
-A project is a folder with a `project.crimson` file and an `assets/` folder. It opens on the scene that was last open, or on its first one, and one with no scenes gets a new `scenes/main.scene`. `project.crimson` holds the project's name and version, which opening it reads with no assets, and a `settings` section that `project_settings::Read` reads once the assets are there. Its references are read and written like those in asset files, so they follow a moved asset and are kept as missing when their asset is gone. For now the only setting is the main scene, the one a built game starts with, set in **Edit > Project Settings**. It is separate from the scene the editor opens, which stays per user. Opening a project also copies the engine's shader headers into its data folder and lists them in `shadertoolsconfig.json`, so code editors with HLSL Tools find them. The data folder also holds `cache/`, what importing the project's files made, and `recovery/`, copies of unsaved scenes.
+A project is a folder with a `project.crimson` file and an `assets/` folder. It opens on the scene that was last open, or on its first one, and one with no scenes gets a new `scenes/main.scene`. `project.crimson` holds the project's name and version, which opening it reads with no assets, and a `settings` section that `project_settings::Read` reads once the assets are there. Its references are read and written like those in asset files, so they follow a moved asset and are kept as missing when their asset is gone. The settings are the main scene, the one a built game starts with, and the [input actions](#input-actions), both set in **Edit > Project Settings**. The main scene is separate from the scene the editor opens, which stays per user. Each is read on its own. Input actions that can't be read, after a typo in a file that was edited by hand, are an error in `ProjectSettings` (`UnreadableActions`), which keeps their section to write it back as it was. The Input page then says what is wrong, and a game runs without actions until the file is corrected and the project opened again. A project whose actions are still the starter's has none in its file, so that opening it doesn't change it. Opening a project also copies the engine's shader headers into its data folder and lists them in `shadertoolsconfig.json`, so code editors with HLSL Tools find them. The data folder also holds `cache/`, what importing the project's files made, and `recovery/`, copies of unsaved scenes.
 
 ### How the UI is drawn and fed
 
 **The engine doesn't link ImGui and has no UI concepts.** The editor's UI layer (below) owns the ImGui context, and `EditorApplication` holds it as one `ui::Host`, made from the window and the backend it is given. It is destroyed before them, with the context last. Inside the layer there are two classes of glue, which nothing outside it can see:
 
-- **`ImGuiPlatform`** turns the window's events into ImGui's input events, and keeps the display's size, the time of the frame and the mouse cursor ImGui wants up to date before each `ImGui::NewFrame()`. ImGui's clipboard is the window's. Nothing in the editor reaches into GLFW.
+- **`ImGuiPlatform`** turns the window's events into ImGui's input events, and keeps the display's size, the time of the frame and the mouse cursor ImGui wants up to date before each `ImGui::NewFrame()`. ImGui's clipboard is the window's. While a text field is typed in, the window is asked for text at its cursor (`Window::SetTextInput`). A key without a `Key` never reaches ImGui, though what it types does. Nothing in the editor reaches into SDL.
 - **`ImGuiRenderer`** records ImGui's draw data as an `Overlay` pass, through `GpuResourceManager` and `FrameRecorder` like any other code. It has one material, made from `editor/ui/resources/shaders/S_ImGui.hlsl`, for all of the UI, and each draw sets its texture with `MaterialProperties`, so there is no material for each texture. Its vertices and indices go into Stream buffers updated every frame, and each ImGui clip rect is the draw's `Scissor`. ImGui's own textures, the fonts, are kept as engine textures (`ImGuiBackendFlags_RendererHasTextures`) in a `GpuCache` keyed by ImGui's `ImTextureData`: the cache's change source reads the status ImGui gives each texture (create, update, destroy), and its traits make the texture, copy the rects that changed and destroy it, and set the texture's id and status for ImGui. A destroy isn't waited out, as the resource manager keeps a destroyed texture until the frames in flight are done with it.
 - **What the editor uploads goes through a `GpuCache` too** (see [GpuAssets](#gpuassets)). `AssetThumbnails` (a texture asset's preview, shown as stored: not sRGB-decoded, with mips) and `EditorIcons` (the UI's own images, decoded from the executable) are caches that make only what is asked for: `Get` gives what there is and asks for the rest, and the `Sync` between frames (`ProjectSessionMode::Update`, `EditorApplication::RunFrame`) makes it, so an image shows from the frame after it was first drawn. A thumbnail follows its texture's imports (`ReadImports`), loaded or not, so its file changing on disk (found by `Refresh` when it isn't loaded), applying its import settings and undoing that all make it again, a file that no longer imports leaves the last preview, and deleting the texture, or `Refresh` finding it gone, retires it.
 - **An `ImTextureID` is a `TextureHandle`.** The layer converts between them (`imgui_convert.hpp`), so showing a render target or a texture asset needs no registering, and a texture can be destroyed without telling ImGui first.
@@ -785,7 +829,7 @@ Panels derive from `ui::Panel` and are owned by a `ui::Workspace`, which draws t
 | **Assets** | the project's files and the engine's, with a folder tree, a grid, search, and dragging into the Inspector or the Scene view. A source whose import made anything besides its asset has an arrow on its tile, and unfolded its main asset and then its sub-assets follow it as smaller tiles on a tint, which are dragged, selected and shown like any asset (search finds them by name, with their source). What the grid shows is worked out apart from drawing it (`asset_tiles`). **Extract** in a sub-asset's menu copies it to a file next to its source, which the model hands out from then on, and the sub-asset stays in the fold-out. **Extract All** in its source's menu does it for every sub-asset that can be and has no row set, in one call, naming each after its material and numbering a name that is taken by a file or by another of them (`asset_tiles::ExtractPaths`). **New** lists the types that can be made (`CreatableTypes`), and **Open** is what the type's plugin has, so scenes have it too, except the scene of a model. In the Scene view, what a component registered as `SpawnsFrom` (a mesh) makes a new entity, what one registered as `DropTarget` (a material) goes on the entity under the mouse, and a scene becomes an instance, a model's too. An entity dropped from the Hierarchy on a folder, in the tree or the grid, or anywhere else in the grid for the folder shown, becomes a scene there (see [Scene files](#scene-files)), and the new file flashes. Shaders open in the External Script Editor, other files in the system's program (`system_shell.hpp`). Files changed outside the editor appear when it regains focus. |
 | **Console** | the log, grouped and filtered by level. It can be logged to from any thread: entries wait in a queue until the panel is drawn. |
 | **Scene Settings** | what is saved with the scene apart from its entities: ambient light, the main camera (an entity field that takes only cameras, or Automatic, the first active one), and post-processing (exposure and tone mapper) for now |
-| **Project Settings** | what is saved in `project.crimson` and shared by everyone on the project, for now the main scene, picked with an asset field. It edits `ProjectSettings` through the session and writes at once, so it isn't undone with `Ctrl+Z`, like Preferences. Opened from **Edit > Project Settings** or **View**. |
+| **Project Settings** | what is saved in `project.crimson` and shared by everyone on the project, with a page for the main scene and one for the input actions (`InputPage`). A change goes to the session, which writes the file. The input actions are edited in a copy, which goes there once nothing is being edited and no name has a problem. It isn't undone with `Ctrl+Z`, like Preferences. Opened from **Edit > Project Settings** or **View**. |
 | **Stats** | FPS, frame, CPU and wait times, draw calls, triangles, passes and bind counts |
 | **Shadow Map** | the shadow atlas |
 
@@ -858,9 +902,9 @@ Play copies the open scene into a second one and runs a `Game` on the copy (`Pla
 | Opening another scene, or the open one's file is deleted | play stops first. Unsaved changes are asked about before, and Cancel goes on playing |
 | The scene's file changed on disk | the edited scene is read again or the question comes, as when editing, and the game goes on with its copy |
 
-The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. Play, Pause, Step and Stop are in the middle of the menu bar (`Workspace::SetToolbar`), and a colored frame around the window shows that the game runs. The running game gets an `Input`, which is a copy of the state each frame, and the `AssetManager` as services of its engine scope. Paused, it runs one fixed step when asked. Play brings the Game panel to the front.
+The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. Play, Pause, Step and Stop are in the middle of the menu bar (`Workspace::SetToolbar`), and a colored frame around the window shows that the game runs. The running game gets the `AssetManager`, an `Input`, which is a copy of the state each frame, and an `InputService` as services of its engine scope. The service has the project's input actions as they were at Play. Paused, it runs one fixed step when asked. Play brings the Game panel to the front.
 
-The game has the input after a click into the Game panel, until Shift+Esc, another panel is focused or the game stops. Then the `Input` it gets is the window's, with the mouse measured from the picture (`Input::SeenFrom`), and otherwise empty, so no key stays pressed. Meanwhile key presses and typed text don't reach the UI (`AppMode::TakeEvent`), so that Ctrl+Z in the game never undoes in the editor, while releases do, for a key that went down before to come up there. What a system changes in an asset changes the real one, as assets are shared.
+The game has the input after a click into the Game panel, from when the button is let go, until Shift+Esc, another panel is focused or the game stops. Then the `Input` it gets is the window's, with the mouse measured from the picture (`Input::SeenFrom`), and otherwise empty, so no key stays pressed. Meanwhile key presses and typed text don't reach the UI (`AppMode::TakeEvent`), so that Ctrl+Z in the game never undoes in the editor, while releases do, for a key that went down before to come up there. What a system changes in an asset changes the real one, as assets are shared.
 
 ### Look and layout
 

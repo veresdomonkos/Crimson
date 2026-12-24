@@ -7,7 +7,6 @@
 #include <utility>
 
 #include "crimson/core/log.hpp"
-#include "crimson/core/window.hpp"
 
 namespace crimson::vulkan
 {
@@ -33,8 +32,8 @@ namespace crimson::vulkan
         return false;
     }
 
-    VulkanDevice::VulkanDevice(const Window& window, WindowGraphics& windowGraphics)
-        : m_primaryWindow(window), m_windowGraphics(windowGraphics)
+    VulkanDevice::VulkanDevice(WindowGraphics& windowGraphics)
+        : m_windowGraphics(windowGraphics)
     {
         m_validationEnabled = EnableValidation && CheckValidationLayerSupport(m_context);
 
@@ -113,14 +112,7 @@ namespace crimson::vulkan
 
     void VulkanDevice::CreateSurface()
     {
-        VkSurfaceKHR surface = VK_NULL_HANDLE;
-
-        if (m_windowGraphics.CreateVulkanSurface(static_cast<VkInstance>(*m_instance), &surface) != VK_SUCCESS)
-        {
-            throw std::runtime_error("Failed to create Vulkan surface.");
-        }
-
-        m_surface = vk::raii::SurfaceKHR(m_instance, surface);
+        m_surface = vk::raii::SurfaceKHR(m_instance, m_windowGraphics.CreateVulkanSurface(static_cast<VkInstance>(*m_instance)));
     }
 
     void VulkanDevice::PickPhysicalDevice()

@@ -74,7 +74,7 @@ namespace crimson::editor
         if (!m_viewport.IsHovered())
             return;
 
-        const bool alt = m_input.IsKeyDown(Key::LeftAlt) || m_input.IsKeyDown(Key::RightAlt);
+        const bool alt = m_input.IsKeyDown(KeyPosition::LeftAlt) || m_input.IsKeyDown(KeyPosition::RightAlt);
 
         const auto begin = [this](Gesture gesture, MouseButton button)
         {
@@ -153,12 +153,12 @@ namespace crimson::editor
     {
         glm::vec3 direction(0.0f);
 
-        if (m_input.IsKeyDown(Key::W) || m_input.IsKeyDown(Key::Up))    direction += m_camera.GetForward();
-        if (m_input.IsKeyDown(Key::S) || m_input.IsKeyDown(Key::Down))  direction -= m_camera.GetForward();
-        if (m_input.IsKeyDown(Key::D) || m_input.IsKeyDown(Key::Right)) direction += m_camera.GetRight();
-        if (m_input.IsKeyDown(Key::A) || m_input.IsKeyDown(Key::Left))  direction -= m_camera.GetRight();
-        if (m_input.IsKeyDown(Key::E)) direction += m_camera.GetUp();
-        if (m_input.IsKeyDown(Key::Q)) direction -= m_camera.GetUp();
+        if (m_input.IsKeyDown(KeyPosition::W) || m_input.IsKeyDown(KeyPosition::Up))    direction += m_camera.GetForward();
+        if (m_input.IsKeyDown(KeyPosition::S) || m_input.IsKeyDown(KeyPosition::Down))  direction -= m_camera.GetForward();
+        if (m_input.IsKeyDown(KeyPosition::D) || m_input.IsKeyDown(KeyPosition::Right)) direction += m_camera.GetRight();
+        if (m_input.IsKeyDown(KeyPosition::A) || m_input.IsKeyDown(KeyPosition::Left))  direction -= m_camera.GetRight();
+        if (m_input.IsKeyDown(KeyPosition::E)) direction += m_camera.GetUp();
+        if (m_input.IsKeyDown(KeyPosition::Q)) direction -= m_camera.GetUp();
 
         // Two keys at once would otherwise add up to a faster diagonal
         if (glm::length(direction) > 0.0f)
@@ -175,7 +175,7 @@ namespace crimson::editor
 
     float SceneCameraController::GetKeySpeed() const
     {
-        const bool fast = m_input.IsKeyDown(Key::LeftShift) || m_input.IsKeyDown(Key::RightShift);
+        const bool fast = m_input.IsKeyDown(KeyPosition::LeftShift) || m_input.IsKeyDown(KeyPosition::RightShift);
         return fast ? m_flySpeed * kFastMultiplier : m_flySpeed;
     }
 }

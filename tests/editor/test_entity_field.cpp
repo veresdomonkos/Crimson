@@ -12,6 +12,7 @@
 #include <crimson/editor/recent_projects.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
+#include "support/fake_window.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 #include "support/under_root.hpp"
@@ -39,7 +40,8 @@ namespace
         TempFolder Temp;
         Project Created = MakeProject(Temp);
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
+        crimson::tests::FakeWindow Screen;
+        ProjectSession Session{ Created, GetEngineResources(), Recents, Screen, [] { return false; } };
         const Scene& World = Session.GetScene();
 
         Players()
@@ -178,7 +180,7 @@ TEST_CASE_METHOD(Players, "The root of a scene without a file is unnamed", "[ent
     for (const char* path : { "level.scene", "player.scene" })
         Temp.Write(std::string("Game/assets/") + path, "{ broken");
 
-    const ProjectSession broken(Created, GetEngineResources(), Recents, [] { return false; });
+    const ProjectSession broken(Created, GetEngineResources(), Recents, Screen, [] { return false; });
     REQUIRE_FALSE(broken.GetSceneAsset());
     CHECK(EntityName(broken, broken.GetScene().GetRoot()) == "Unnamed");
 }

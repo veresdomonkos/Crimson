@@ -57,7 +57,7 @@ namespace crimson::editor
 
     ProjectSessionMode::ProjectSessionMode(EditorServices& services, Project project)
         : m_services(services),
-          m_session(std::move(project), m_services.EngineResources, m_services.Recents, [this] { return IsEditing(); }),
+          m_session(std::move(project), m_services.EngineResources, m_services.Recents, m_services.AppWindow, [this] { return IsEditing(); }),
           m_gpuAssets(m_session.GetAssets(), GpuResources()),
           m_assetThumbnails(std::make_unique<AssetThumbnails>(m_session.GetAssets(), GpuResources())),
           m_sceneView(m_camera, static_cast<float>(kMainTargetWidth) / kMainTargetHeight),
@@ -122,7 +122,7 @@ namespace crimson::editor
         m_workspace.AddPanel<StatsPanel>(m_frameStats, m_services.RendererType);
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
         m_preferences = &m_workspace.AddPanel<PreferencesPanel>(m_services.Settings, m_services.AppWindow);
-        m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context);
+        m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context, m_services.AppInput, m_services.AppWindow);
 
         m_workspace.SetToolbar([this] { DrawPlayToolbar(); });
     }
@@ -245,7 +245,7 @@ namespace crimson::editor
 
     bool ProjectSessionMode::TakeEvent(Event& event)
     {
-        return m_gamePanel->TakeEvent(event);
+        return m_projectSettings->TakeEvent(event) || m_gamePanel->TakeEvent(event);
     }
 
     void ProjectSessionMode::RequestClose(std::function<void()> proceed)

@@ -7,6 +7,7 @@
 - The [Vulkan SDK](https://vulkan.lunarg.com/) 1.3+, for the headers, the loader and the validation layers
 - A GPU and driver with Vulkan 1.3 (dynamic rendering, synchronization2) and/or OpenGL 4.5
 - [Git LFS](https://git-lfs.com/), for the fonts, the icons, the meshes and the sample project
+- On Linux, the headers of X11 and udev, which SDL needs for windows and gamepads, and those of GTK for the file dialogs. On Ubuntu they are `apt install libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libudev-dev libgtk-3-dev`. Without udev's, SDL builds without a word but may not notice a gamepad.
 - Optionally [ccache](https://ccache.dev/) 4.8+, which makes rebuilding files that were built before almost free. CMake uses it when it is on the PATH. It is `pacman -S mingw-w64-ucrt-x86_64-ccache` in MSYS2 and `apt install ccache` on Ubuntu.
 - Optionally [lld](https://lld.llvm.org/), which links the large Debug builds many times faster than GNU ld. CMake uses it when the compiler can. It is `pacman -S mingw-w64-ucrt-x86_64-lld` in MSYS2 and `apt install lld` on Ubuntu.
 
@@ -75,13 +76,14 @@ This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `re
 
 - **Scene:** hierarchy, transforms and raycasts.
 - **Running a scene:** the scopes and their services, which entities a system works on, what it hears of changes, the stages and steps of a frame, levels that are loaded and unloaded next to each other, and a pretend physics (`tests/runtime/test_fake_physics.cpp`) made only with what any system can use.
+- **Input actions:** a real `Game` whose `Input` is fed events, for what a system is told by the `InputService` at different frame rates and numbers of steps, with maps turned on and off, and from each device.
 - **Types:** `TypeOf` and the registry (listing, retiring and reviving a type), the checked pointers (`ConstAnyPtr`, `MutAnyPtr` and `AnyValue`: a wrong type, a copy that can't be made, const never becoming mutable), every kind of value and structs, lists and maps of them, and types made at runtime the way a script engine would (`tests/support/script_types.hpp`).
 - **Assets and projects:** scanning, metas, loading and its failures, shader reloading, and the built-in meshes, using real files in a temporary folder (`tests/support/temp_folder.hpp`).
 - **glTF models:** `.glb` and `.gltf` files generated in memory (`tests/support/gltf_files.hpp`), so no model is kept in the repository: the scene, the meshes, materials and textures they make and their names, the ids of the entities, the files they refuse, and the cache.
 - **Shaders:** every engine shader goes through what the backends do before reaching the GPU: HLSL to SPIR-V, reflection, and translation to GLSL.
 - **Frames:** pass recording, draw sorting (and an overlay pass keeping its order), frame ids and tables, material properties and the rules both backends share for them, shadow views, the frame clock and `SceneRenderer`.
-- **Input:** `Input` is fed events and derives its state from them, and a locked cursor's position (core's `CursorTracker`) is checked, all without a window.
-- **The editor's logic:** the workspace (which shortcut fires in which panel, and when text is typed) and the command menus (their order and separators), how ImGui is fed from a window's events, its clipboard and cursor (with `tests/support/fake_window.hpp`), the scene and asset editors, the undo history and what it says is unsaved, recovery files, texture previews, recent projects, settings, the script editor's arguments, and file URIs. `ProjectSession` holds an open project's document, so its selection, saving, closing, opening and deleting scenes, undo and recovery copies are tested without a window.
+- **Input:** `Input` is fed events, a gamepad's too, and derives its state from them, all without a window. The backends' tables from SDL's keys and gamepads to the engine's are checked too.
+- **The editor's logic:** the workspace (which shortcut fires in which panel, and when text is typed) and the command menus (their order and separators), how ImGui is fed from a window's events, its clipboard, cursor and text input (with `tests/support/fake_window.hpp`), the scene and asset editors, the undo history and what it says is unsaved, recovery files, texture previews, recent projects, settings, the script editor's arguments, and file URIs. `ProjectSession` holds an open project's document, so its selection, saving, closing, opening and deleting scenes, undo and recovery copies are tested without a window.
 
 Code talks to the GPU through `GpuResourceManager` and `Renderer`, which are already interfaces, so `tests/support/fake_gpu.hpp` stands in for them. Testability shouldn't cost anything per frame, so nothing gains a virtual function just to be faked: `BuildDrawOrder` takes its materials as a template parameter, and `Scene`, `Entity` and `Input` stay concrete. `Input` is fed events, so it is tested without a window.
 
@@ -91,10 +93,11 @@ This runs the real backends, once with `--backend gl` and once with `--backend v
 
 - **Rendering:** renders into a target and checks the pixels with `ReadColorPixels`. It covers placement, depth, materials, textures, blending, lights, all three kinds of shadow, outlines, shader time and the space helpers. It also covers updating buffers every frame and updating a region of a texture, a draw's scissor and base vertex, the overlay pass, and material properties changing one draw and not its material. A generated `.glb` is drawn too, to check that its embedded images are sampled as colors or as data.
 - **ImGui:** the editor's `ImGuiRenderer` draws a rect and some text into a target, with ImGui's font as an engine texture.
-- **The editor:** smoke tests that drive the real `EditorApplication` frame by frame, in a window and backend each test opens the way `main` does. They cover the project manager, opening and closing projects, projects with problems, every kind of asset and entity in the panels, the picker with assets in both views and with entities, and a scene that wasn't closed normally. The panels draw, but nothing clicks on them. What the editor does with a project is tested in `crimson_tests`.
-- **The window:** locking the cursor of a real window, its clipboard, every cursor shape and its OS handle. Where a locked cursor stays is checked by the `CursorTracker` unit tests, as a real cursor can't be moved from a test.
+- **The editor:** smoke tests that drive the real `EditorApplication` frame by frame, in a window and backend each test opens the way `main` does. They cover the project manager, opening and closing projects, projects with problems, every kind of asset and entity in the panels, the picker with assets in both views and with entities, and a scene that wasn't closed normally. The panels draw, but nothing clicks on them, except for the Game panel and the Project Settings. What the editor does with a project is tested in `crimson_tests`.
+- **The window:** locking the cursor of a real window, its clipboard, every cursor shape, the names of its keys and its OS handle. Where a locked cursor stays isn't checked, as a real cursor can't be moved from a test.
+- **The desktop:** each of two windows gets its own keys, pushed into SDL's queue, a key that is released is the one that was pressed, what is held is let go when the window loses focus, and a gamepad that SDL simulates is noticed, pressed and taken out.
 
-Neither test program includes or links GLFW. The tests that drive the cursor or the keys do it through events, or through the `Window` interface.
+Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu/test_desktop.cpp`, include SDL. The others drive the cursor and the keys through events, or through the `Window` interface.
 
 ## CI
 

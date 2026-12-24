@@ -51,6 +51,7 @@ namespace
         std::map<std::string, TextureID> Textures;
         std::map<std::string, glm::vec4> Values;
         EntityID Owner;
+        InputButton Fire;
     };
 
     void Describe(TypeBuilder<Sample>& sample)
@@ -68,7 +69,8 @@ namespace
             .Field("materials", &Sample::Materials)
             .Field("textures", &Sample::Textures)
             .Field("values", &Sample::Values)
-            .Field("owner", &Sample::Owner);
+            .Field("owner", &Sample::Owner)
+            .Field("fire", &Sample::Fire);
     }
 
     struct Links
@@ -215,6 +217,7 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     sample.Textures = { { "ColorMap", image } };
     sample.Values = { { "Color", glm::vec4(0.1f, 1.0f, 0.0f, 1.0f) } };
     sample.Owner = EntityID::Generate();
+    sample.Fire = InputButton{ ActionID::Generate() };
 
     const nlohmann::ordered_json written = Write(sample);
 
@@ -244,6 +247,7 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     CHECK(read.Textures == sample.Textures);
     CHECK(read.Values == sample.Values);
     CHECK(read.Owner == sample.Owner);
+    CHECK(read.Fire == sample.Fire);
 
     CHECK(Write(read) == written);
 }
@@ -257,11 +261,12 @@ TEST_CASE_METHOD(Fixture, "A key that isn't there keeps what the member was made
     CHECK(read.Count == 4);
 }
 
-TEST_CASE_METHOD(Fixture, "What is left out of a file is the empty map and the unset entity", "[value types]")
+TEST_CASE_METHOD(Fixture, "What is left out of a file is the empty map, and the unset entity and action", "[value types]")
 {
     const nlohmann::ordered_json written = Write(Sample{});
 
     CHECK_FALSE(written.contains("owner"));
+    CHECK_FALSE(written.contains("fire"));
     CHECK_FALSE(written.contains("textures"));
     CHECK_FALSE(written.contains("values"));
 

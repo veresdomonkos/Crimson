@@ -1,8 +1,6 @@
 # Everything else in the engine builds on this: logging, events, input, the window interface, files and hashing
 set(CORE_HEADERS
     include/crimson/core/color.hpp
-    include/crimson/core/core.hpp
-    include/crimson/core/cursor_tracker.hpp
     include/crimson/core/embedded_resource.hpp
     include/crimson/core/enum_names.hpp
     include/crimson/core/events.hpp
@@ -10,6 +8,7 @@ set(CORE_HEADERS
     include/crimson/core/file_write.hpp
     include/crimson/core/hash.hpp
     include/crimson/core/input.hpp
+    include/crimson/core/input_names.hpp
     include/crimson/core/keys.hpp
     include/crimson/core/log.hpp
     include/crimson/core/lowercase.hpp
@@ -22,7 +21,6 @@ set(CORE_HEADERS
 )
 
 set(CORE_SOURCES
-    src/cursor_tracker.cpp
     src/file_read.cpp
     src/file_write.cpp
     src/input.cpp

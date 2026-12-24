@@ -34,9 +34,8 @@ namespace crimson::editor
 
         // What the caller opens the window with, before the editor sets its title and size
         [[nodiscard]] static WindowData StartWindow();
-		void Run();
 
-		// One step of Run, for driving the editor from outside
+        // Once a frame while IsRunning, after the window sent its events
 		void RunFrame();
         // What the window calls for each of its events, also for driving the editor from outside
         void OnEvent(Event& event);

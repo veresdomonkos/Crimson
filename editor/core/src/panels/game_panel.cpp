@@ -97,9 +97,9 @@ namespace crimson::editor
     {
         // An item over the picture, so that dragging on it doesn't move the panel's window
         ui::SetCursor(position);
-        ui::HitArea("##Game", size);
 
-        if (ui::item::Clicked() && m_session.GetPlayMode().IsPlaying())
+        // Once the button is let go, or the click that gives the game the input would be a press in it too
+        if (ui::HitArea("##Game", size) && m_session.GetPlayMode().IsPlaying())
             m_hasInput = true;
     }
 }

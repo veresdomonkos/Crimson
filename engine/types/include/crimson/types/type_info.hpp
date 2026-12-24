@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "crimson/core/enum_names.hpp"
+#include "crimson/types/action_id.hpp"
 #include "crimson/types/any_value.hpp"
 #include "crimson/types/asset_id.hpp"
 #include "crimson/types/entity_id.hpp"
@@ -36,13 +37,14 @@ namespace crimson
         Enum,
         Asset,  // the id of an asset of one type
         Entity, // the id of an entity, any or one that has a component
+        Action, // the id of one of the project's input actions, of one kind
         List,
         Map,
         Struct
     };
 
-    // An enum, the id of an asset or an entity, a list and a map are each many C++ types, so what works on any of them goes
-    // through these functions
+    // An enum, the id of an asset, an entity or an action, a list and a map are each many C++ types, so what works on any of
+    // them goes through these functions
 
     // An enum, whose value is its index among the names
     struct EnumAccess
@@ -67,6 +69,13 @@ namespace crimson
         const TypeInfo* Refers = nullptr; // the component the entity has to have, or null for any entity
         EntityID (*Get)(ConstAnyPtr value) = nullptr;
         void (*Set)(MutAnyPtr value, EntityID entity) = nullptr;
+    };
+
+    struct ActionIdAccess
+    {
+        ActionKind Kind = ActionKind::Button; // of the actions it can hold the id of
+        ActionID (*Get)(ConstAnyPtr value) = nullptr;
+        void (*Set)(MutAnyPtr value, ActionID action) = nullptr;
     };
 
     struct ListAccess
@@ -144,6 +153,7 @@ namespace crimson
         EnumAccess Enum;               // and each of these for its kind only
         AssetIdAccess AssetId;
         EntityIdAccess EntityId;
+        ActionIdAccess ActionId;
         ListAccess List;
         MapAccess Map;
         ObjectOps Object;

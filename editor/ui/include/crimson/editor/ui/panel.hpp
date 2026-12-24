@@ -64,7 +64,7 @@ namespace crimson::editor::ui
         // As of the last frame the panel was drawn in. A closed panel is neither.
         [[nodiscard]] bool IsOpen() const { return m_open; }
         [[nodiscard]] bool IsVisible() const { return m_visible; } // not closed, nor behind another tab
-        [[nodiscard]] bool IsFocused() const { return m_focused; }
+        [[nodiscard]] bool IsFocused() const { return m_focused; } // or a region in it, but not a popup
         [[nodiscard]] bool IsHovered() const { return m_hovered; }
 
         // Opens the panel if it is closed, and brings it to the front and focuses it on the next frame

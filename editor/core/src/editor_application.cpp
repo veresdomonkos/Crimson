@@ -1,7 +1,6 @@
 #include "crimson/editor/editor_application.hpp"
 
 #include <crimson/assets/import_cache.hpp>
-#include <crimson/core/core.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
 #include <crimson/scene/project/project.hpp>
@@ -25,16 +24,14 @@ namespace crimson::editor
 
     WindowData EditorApplication::StartWindow()
     {
-        // The editor's callback replaces this one when it starts
-        return WindowData{ "Crimson", kProjectManagerWidth, kProjectManagerHeight, [](Event&) {} };
+        return WindowData{ "Crimson", kProjectManagerWidth, kProjectManagerHeight };
     }
 
     EditorApplication::EditorApplication(Window& window, GraphicsBackend& graphics, GraphicsApi api, std::span<const EmbeddedFile> engineResources,
                                          const std::filesystem::path& projectPath)
         : m_running(true), m_lastTime(std::chrono::steady_clock::now()), m_window(window), m_graphics(graphics)
     {
-        // Before anything resizes the window, as that sends events right away
-        m_window.SetEventCallback(BIND_FN(OnEvent));
+        m_window.SetEventCallback([this](Event& event) { OnEvent(event); });
 
         if (NFD_Init() != NFD_OKAY)
             LOG_ERROR("[Editor] The folder picker is unavailable: {}", NFD_GetError());
@@ -84,7 +81,7 @@ namespace crimson::editor
         m_mode.reset();
 
         // The window outlives the editor, so its events must no longer reach it
-        m_window.SetEventCallback([](Event&) {});
+        m_window.SetEventCallback({});
 
         NFD_Quit();
     }
@@ -141,22 +138,12 @@ namespace crimson::editor
         m_lastTime = std::chrono::steady_clock::now();
     }
 
-    void EditorApplication::Run()
-    {
-        while (m_running)
-            RunFrame();
-    }
-
     void EditorApplication::RunFrame()
     {
         const auto currentTime = std::chrono::steady_clock::now();
         const auto deltaTime = std::chrono::duration<float>(currentTime - m_lastTime).count();
         m_lastTime = currentTime;
 
-        {
-            CRIMSON_PROFILE_SCOPE("Poll Events");
-            m_window.PollEvents();
-        }
         RenderFrame(deltaTime);
 
         m_input->Update();

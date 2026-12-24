@@ -15,6 +15,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <nlohmann/json.hpp>
 
+#include "support/fake_window.hpp"
 #include "support/health_components.hpp"
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
@@ -74,7 +75,8 @@ namespace
     struct Fixture : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
-        ProjectSession Session{ Created, GetEngineResources(), Recents, [] { return false; } };
+        crimson::tests::FakeWindow Screen;
+        ProjectSession Session{ Created, GetEngineResources(), Recents, Screen, [] { return false; } };
 
         // The project opens the first scene there is, which is the crate
         Fixture()

@@ -104,24 +104,6 @@ namespace crimson::editor::ui
             case Key::PrintScreen: return ImGuiKey_PrintScreen;
             case Key::Pause: return ImGuiKey_Pause;
 
-            case Key::Keypad0: return ImGuiKey_Keypad0;
-            case Key::Keypad1: return ImGuiKey_Keypad1;
-            case Key::Keypad2: return ImGuiKey_Keypad2;
-            case Key::Keypad3: return ImGuiKey_Keypad3;
-            case Key::Keypad4: return ImGuiKey_Keypad4;
-            case Key::Keypad5: return ImGuiKey_Keypad5;
-            case Key::Keypad6: return ImGuiKey_Keypad6;
-            case Key::Keypad7: return ImGuiKey_Keypad7;
-            case Key::Keypad8: return ImGuiKey_Keypad8;
-            case Key::Keypad9: return ImGuiKey_Keypad9;
-            case Key::KeypadDecimal: return ImGuiKey_KeypadDecimal;
-            case Key::KeypadDivide: return ImGuiKey_KeypadDivide;
-            case Key::KeypadMultiply: return ImGuiKey_KeypadMultiply;
-            case Key::KeypadSubtract: return ImGuiKey_KeypadSubtract;
-            case Key::KeypadAdd: return ImGuiKey_KeypadAdd;
-            case Key::KeypadEnter: return ImGuiKey_KeypadEnter;
-            case Key::KeypadEqual: return ImGuiKey_KeypadEqual;
-
             case Key::LeftShift: return ImGuiKey_LeftShift;
             case Key::LeftControl: return ImGuiKey_LeftCtrl;
             case Key::LeftAlt: return ImGuiKey_LeftAlt;

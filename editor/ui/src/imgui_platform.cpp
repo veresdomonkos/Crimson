@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <optional>
 
 #include "imgui_convert.hpp"
 
@@ -44,6 +45,8 @@ namespace crimson::editor::ui
         platformIO.Platform_GetClipboardTextFn = GetClipboardText;
         platformIO.Platform_SetClipboardTextFn = SetClipboardText;
         platformIO.Platform_ClipboardUserData = this;
+        platformIO.Platform_SetImeDataFn = SetTextInput;
+        platformIO.Platform_ImeUserData = this;
     }
 
     ImGuiPlatform::~ImGuiPlatform()
@@ -56,6 +59,8 @@ namespace crimson::editor::ui
         platformIO.Platform_GetClipboardTextFn = nullptr;
         platformIO.Platform_SetClipboardTextFn = nullptr;
         platformIO.Platform_ClipboardUserData = nullptr;
+        platformIO.Platform_SetImeDataFn = nullptr;
+        platformIO.Platform_ImeUserData = nullptr;
     }
 
     const char* ImGuiPlatform::GetClipboardText(ImGuiContext*)
@@ -70,6 +75,16 @@ namespace crimson::editor::ui
         static_cast<ImGuiPlatform*>(ImGui::GetPlatformIO().Platform_ClipboardUserData)->m_window.SetClipboardText(text);
     }
 
+    void ImGuiPlatform::SetTextInput(ImGuiContext*, ImGuiViewport*, ImGuiPlatformImeData* data)
+    {
+        Window& window = static_cast<ImGuiPlatform*>(ImGui::GetPlatformIO().Platform_ImeUserData)->m_window;
+
+        if (data->WantVisible || data->WantTextInput)
+            window.SetTextInput(TextInputArea{ FromImVec2(data->InputPos), data->InputLineHeight });
+        else
+            window.SetTextInput(std::nullopt);
+    }
+
     void ImGuiPlatform::OnEvent(Event& event)
     {
         ImGuiIO& io = ImGui::GetIO();
@@ -77,21 +92,29 @@ namespace crimson::editor::ui
 
         dispatcher.Dispatch<KeyPressEvent>([&io](KeyPressEvent& press)
         {
+            // ImGui repeats keys itself, and one whose press was kept from the UI would count as pressed here
+            if (press.IsRepeat())
+                return false;
+
             AddModifiers(io, press.GetModifiers());
-            io.AddKeyEvent(ToImGuiKey(press.GetKey()), true);
+            if (press.GetKey())
+                io.AddKeyEvent(ToImGuiKey(*press.GetKey()), true);
+
             return false;
         });
 
         dispatcher.Dispatch<KeyReleaseEvent>([&io](KeyReleaseEvent& release)
         {
             AddModifiers(io, release.GetModifiers());
-            io.AddKeyEvent(ToImGuiKey(release.GetKey()), false);
+            if (release.GetKey())
+                io.AddKeyEvent(ToImGuiKey(*release.GetKey()), false);
+
             return false;
         });
 
         dispatcher.Dispatch<TextInputEvent>([&io](TextInputEvent& text)
         {
-            io.AddInputCharacter(static_cast<unsigned int>(text.GetCodepoint()));
+            io.AddInputCharactersUTF8(text.GetText().c_str());
             return false;
         });
 
@@ -123,7 +146,8 @@ namespace crimson::editor::ui
 
         dispatcher.Dispatch<MouseScrollEvent>([&io](MouseScrollEvent& scroll)
         {
-            io.AddMouseWheelEvent(scroll.GetOffset().x, scroll.GetOffset().y);
+            // ImGui has left as positive
+            io.AddMouseWheelEvent(-scroll.GetOffset().x, scroll.GetOffset().y);
             return false;
         });
 

@@ -15,6 +15,7 @@
 
 #include "crimson/core/color.hpp"
 #include "crimson/core/enum_names.hpp"
+#include "crimson/types/action_id.hpp"
 #include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_builder.hpp"
 
@@ -37,6 +38,15 @@ namespace crimson
         type.Named("Entity").Is(EntityIdAccess{
             .Get = [](ConstAnyPtr value) { return value.As<EntityID>(); },
             .Set = [](MutAnyPtr value, EntityID entity) { value.As<EntityID>() = entity; } });
+    }
+
+    template <ActionKind K>
+    void Describe(TypeBuilder<TypedActionID<K>>& type)
+    {
+        type.Named("Action").Is(ActionIdAccess{
+            .Kind = K,
+            .Get = [](ConstAnyPtr value) { return value.As<TypedActionID<K>>().Id; },
+            .Set = [](MutAnyPtr value, ActionID action) { value.As<TypedActionID<K>>().Id = action; } });
     }
 
     // The names are in the order of the enum's values, which count up from 0

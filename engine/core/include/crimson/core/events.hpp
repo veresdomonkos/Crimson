@@ -1,7 +1,13 @@
 #pragma once
 
+#include <array>
+#include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <string>
+#include <utility>
 
 #include <glm/vec2.hpp>
 
@@ -21,7 +27,8 @@ namespace crimson
         MouseButtonRelease,
         MouseMove,
         MouseLeave,
-        MouseScroll
+        MouseScroll,
+        GamepadChange
 	};
 
 	class Event
@@ -99,14 +106,18 @@ virtual EventType GetType() const override { return GetStaticType(); }
     public:
         REGISTER_EVENT(KeyPress)
 
-        KeyPressEvent(Key key, KeyModifiers modifiers, bool isRepeat)
-            : m_key(key), m_modifiers(modifiers), m_isRepeat(isRepeat) {}
+        KeyPressEvent(KeyPosition position, std::optional<Key> key, KeyModifiers modifiers, bool isRepeat)
+            : m_position(position), m_key(key), m_modifiers(modifiers), m_isRepeat(isRepeat) {}
 
-        [[nodiscard]] Key GetKey() const { return m_key; }
+        [[nodiscard]] KeyPosition GetPosition() const { return m_position; }
+
+        // None for one that types something without a name here, like an accented letter
+        [[nodiscard]] std::optional<Key> GetKey() const { return m_key; }
         [[nodiscard]] KeyModifiers GetModifiers() const { return m_modifiers; }
         [[nodiscard]] bool IsRepeat() const { return m_isRepeat; }
     private:
-        Key m_key;
+        KeyPosition m_position;
+        std::optional<Key> m_key;
         KeyModifiers m_modifiers;
         bool m_isRepeat;
     };
@@ -116,26 +127,32 @@ virtual EventType GetType() const override { return GetStaticType(); }
     public:
         REGISTER_EVENT(KeyRelease)
 
-        KeyReleaseEvent(Key key, KeyModifiers modifiers) : m_key(key), m_modifiers(modifiers) {}
+        KeyReleaseEvent(KeyPosition position, std::optional<Key> key, KeyModifiers modifiers)
+            : m_position(position), m_key(key), m_modifiers(modifiers) {}
 
-        [[nodiscard]] Key GetKey() const { return m_key; }
+        [[nodiscard]] KeyPosition GetPosition() const { return m_position; }
+
+        // The same as in the press, also when the layout was switched while the key was held
+        [[nodiscard]] std::optional<Key> GetKey() const { return m_key; }
         [[nodiscard]] KeyModifiers GetModifiers() const { return m_modifiers; }
     private:
-        Key m_key;
+        KeyPosition m_position;
+        std::optional<Key> m_key;
         KeyModifiers m_modifiers;
     };
 
-    // A character typed, which the keyboard layout and the modifiers have decided, unlike the keys
+    // Text typed, which the keyboard layout and the modifiers have decided. Only sent while the window was asked for it
+    // (Window::SetTextInput).
     class TextInputEvent : public Event
     {
     public:
         REGISTER_EVENT(TextInput)
 
-        explicit TextInputEvent(char32_t codepoint) : m_codepoint(codepoint) {}
+        explicit TextInputEvent(std::string text) : m_text(std::move(text)) {}
 
-        [[nodiscard]] char32_t GetCodepoint() const { return m_codepoint; }
+        [[nodiscard]] const std::string& GetText() const { return m_text; } // in UTF-8
     private:
-        char32_t m_codepoint;
+        std::string m_text;
     };
 
     class MouseButtonPressEvent : public Event
@@ -192,10 +209,52 @@ virtual EventType GetType() const override { return GetStaticType(); }
     public:
         REGISTER_EVENT(MouseScroll)
 
+        // In notches, right and up, away from the user, are positive
         explicit MouseScrollEvent(glm::vec2 offset) : m_offset(offset) {}
 
         [[nodiscard]] glm::vec2 GetOffset() const { return m_offset; }
     private:
         glm::vec2 m_offset;
+    };
+
+    // Everything about a gamepad at one moment. One that isn't connected is at rest.
+    struct GamepadState
+    {
+        std::bitset<kGamepadButtonCount> Buttons; // without the triggers
+        std::array<glm::vec2, kGamepadStickCount> Sticks{}; // -1 to 1, right and up are positive
+        float LeftTrigger = 0.0f;                           // 0 to 1
+        float RightTrigger = 0.0f;
+        InputDevice Device = InputDevice::Xbox;
+
+        bool operator==(const GamepadState&) const = default;
+
+        // How far it is pressed, which is all or nothing for one that isn't a trigger
+        [[nodiscard]] float GetPressure(GamepadButton button) const
+        {
+            switch (button)
+            {
+                case GamepadButton::LeftTrigger:  return LeftTrigger;
+                case GamepadButton::RightTrigger: return RightTrigger;
+                default:                          return Buttons.test(static_cast<std::size_t>(button)) ? 1.0f : 0.0f;
+            }
+        }
+
+        [[nodiscard]] bool IsDown(GamepadButton button) const { return GetPressure(button) > 0.5f; }
+    };
+
+    // A gamepad isn't as it was before, which has all of its new state
+    class GamepadEvent : public Event
+    {
+    public:
+        REGISTER_EVENT(GamepadChange)
+
+        // The index is below kGamepadCount, and stays the same while the gamepad is connected
+        GamepadEvent(std::size_t index, const GamepadState& state) : m_index(index), m_state(state) {}
+
+        [[nodiscard]] std::size_t GetIndex() const { return m_index; }
+        [[nodiscard]] const GamepadState& GetState() const { return m_state; }
+    private:
+        std::size_t m_index;
+        GamepadState m_state;
     };
 }

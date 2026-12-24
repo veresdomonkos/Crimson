@@ -9,6 +9,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/input.hpp>
+#include <crimson/core/window.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/project/project.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -45,7 +46,8 @@ namespace crimson::editor
         // gizmo, the picker or anything else is in the middle of a change, which is one step once it is let go. It
         // is asked when that has to be known, in Update and when undoing and redoing. The engine's own files are in
         // engineResources, which must outlive the session.
-        ProjectSession(Project project, std::span<const EmbeddedFile> engineResources, RecentProjects& recents, std::function<bool()> isEditing);
+        ProjectSession(Project project, std::span<const EmbeddedFile> engineResources, RecentProjects& recents, const Window& window,
+                       std::function<bool()> isEditing);
 
         ProjectSession(const ProjectSession&) = delete;
         ProjectSession& operator=(const ProjectSession&) = delete;

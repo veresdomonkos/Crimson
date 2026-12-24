@@ -36,6 +36,7 @@
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
+#include "support/fake_window.hpp"
 #include "support/imgui_context.hpp"
 #include "support/temp_folder.hpp"
 
@@ -103,6 +104,7 @@ namespace
         EntityID Owner;
         std::map<std::string, TextureID> Textures;
         std::map<std::string, glm::vec4> Values;
+        InputButton Fire;
     };
 
     void Describe(ComponentBuilder<Settings>& settings)
@@ -120,7 +122,8 @@ namespace
             .Field("materials", &Settings::Materials)
             .Field("owner", &Settings::Owner)
             .Field("textures", &Settings::Textures)
-            .Field("values", &Settings::Values);
+            .Field("values", &Settings::Values)
+            .Field("fire", &Settings::Fire);
     }
 
     // Two rotations beside each other
@@ -169,12 +172,13 @@ namespace
         // Made after the files are there, for the asset manager to find them
         void Open()
         {
-            Session.emplace(Created, GetEngineResources(), Recents, [] { return false; });
+            Session.emplace(Created, GetEngineResources(), Recents, Screen, [] { return false; });
             Thumbnails.emplace(Session->GetAssets(), Gpu);
             Context.emplace(EditorContext{ .Session = *Session, .Thumbnails = *Thumbnails, .Plugins = Plugins });
         }
 
         RecentProjects Recents{ Temp.Path() / "recent.json" };
+        crimson::tests::FakeWindow Screen;
         std::optional<ProjectSession> Session;
         crimson::tests::FakeGpuResourceManager Gpu;
         std::optional<AssetThumbnails> Thumbnails;
@@ -369,6 +373,56 @@ TEST_CASE_METHOD(DrawRig, "An enum is drawn at its value, and a new choice sets 
     const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
     CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 2.5f), draw));
     CHECK(Target.Kind == LightType::Spot);
+}
+
+TEST_CASE_METHOD(DrawRig, "An action field offers the actions of its kind, and keeps its action when that is renamed or gone", "[component fields]")
+{
+    Open();
+    const std::span<const FieldInfo> fire = Only(TypeOf<Settings>(), "fire");
+    std::string text;
+    const auto draw = [&] { text = Draw(fire, &Target); };
+    draw();
+    draw();
+    CHECK(text.contains("None"));
+
+    // The second in the list under it: None, Jump and Grab, as Move and Look are of other kinds
+    const ImVec2 combo(ValueRight - ImGui::GetFrameHeight() * 0.5f, Table.GetCenter().y);
+    Click(combo, draw);
+    const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
+    const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
+    CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 1.5f), draw));
+    CHECK(Target.Fire == default_actions::kJump);
+
+    draw();
+    CHECK(text.contains("Gameplay / Jump"));
+
+    ProjectSettings settings = Session->GetProjectSettings();
+    settings.Input->Maps[0].Actions[2].Name = "Hop";
+    Session->SetProjectSettings(settings);
+    draw();
+    CHECK(text.contains("Gameplay / Hop"));
+
+    settings.Input->Maps[0].Actions.clear();
+    Session->SetProjectSettings(settings);
+    draw();
+    CHECK(text.contains("Missing action"));
+    CHECK(Target.Fire == default_actions::kJump);
+}
+
+TEST_CASE_METHOD(DrawRig, "An action that was picked for a component is undone", "[component fields]")
+{
+    Open();
+    SceneEditor& editor = Session->GetSceneEditor();
+    const ConstEntity entity = editor.Create("Player", Session->GetTop());
+    editor.Put(entity, AnyValue::Of(Settings{}));
+    Session->Update(0.0f);
+
+    editor.Edit<Settings>(entity, [](Settings& target) { target.Fire = default_actions::kGrab; });
+    Session->Update(0.0f);
+    CHECK(entity.Get<Settings>().Fire == default_actions::kGrab);
+
+    Session->Undo();
+    CHECK_FALSE(entity.Get<Settings>().Fire);
 }
 
 TEST_CASE_METHOD(DrawRig, "A pick in a row of a list sets its element", "[component fields]")

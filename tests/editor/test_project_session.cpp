@@ -13,7 +13,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
-#include <crimson/runtime/input.hpp>
+#include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>
@@ -27,6 +27,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/fake_gpu.hpp"
+#include "support/fake_window.hpp"
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
@@ -131,6 +132,7 @@ namespace
     struct Fixture : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
+        crimson::tests::FakeWindow Screen;
         bool Editing = false;
         std::optional<ProjectSession> Open;
 
@@ -150,7 +152,7 @@ namespace
         void Reopen()
         {
             Open.reset();
-            Open.emplace(Created, GetEngineResources(), Recents, [this] { return Editing; });
+            Open.emplace(Created, GetEngineResources(), Recents, Screen, [this] { return Editing; });
         }
 
         // A scene made the way the editor makes one
@@ -1173,7 +1175,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
     {
         Recents.SetLastScene(Created.Root(), main);
         Open.reset();
-        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK(Session().GetSceneAsset() == main);
@@ -1194,7 +1196,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
         REQUIRE(edited.SetSettings(MainSceneSection(AssetID::Generate(), "scenes/other.scene")));
 
         Open.reset();
-        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK((*Project::Load(Created.Root())).GetSettings().at("mainScene").at("guid") == AssetID(other).ToString());
@@ -1247,7 +1249,7 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
     const LogCounter warnings(LogLevel::Warn, "main scene");
     const LogCounter errors(LogLevel::Error, "");
     Open.reset();
-    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
 
     const SceneID missing = Session().GetProjectSettings().MainScene;
     CHECK(AssetID(missing) == guid);
@@ -1267,6 +1269,42 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
         CHECK_FALSE(Assets().Database().IsMissing(Session().GetProjectSettings().MainScene));
         CHECK(Project::Load(Created.Root())->GetSettings().at("mainScene").at("guid") == AssetID(back).ToString());
     }
+}
+
+TEST_CASE_METHOD(Fixture, "Input actions that can't be read stay in the project file, and the other settings work", "[project session]")
+{
+    nlohmann::ordered_json section = MainSceneSection(MainScene(), "scenes/main.scene");
+    section["input"] = input_actions::Write(input_actions::Starter());
+    section["input"]["maps"][0]["actions"][0]["kind"] = "typo";
+
+    Project edited = *Project::Load(Created.Root());
+    REQUIRE(edited.SetSettings(section));
+    const std::string before = ReadBytes(Created.Root() / Project::kFileName);
+
+    const LogCounter unreadable(LogLevel::Error, "typo");
+    Open.reset();
+    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
+    CHECK_FALSE(Session().GetProjectSettings().Input);
+    CHECK(Session().GetProjectSettings().MainScene == MainScene());
+
+    // The assets changed, which reads the settings again
+    const SceneID other = NewScene("scenes/other.scene");
+    Session().Update(0.0f);
+    CHECK(unreadable.Count() == 1);
+    CHECK(ReadBytes(Created.Root() / Project::kFileName) == before);
+
+    ProjectSettings settings = Session().GetProjectSettings();
+    settings.MainScene = other;
+    Session().SetProjectSettings(settings);
+    CHECK(MainScenePath(Created.Root()) == "scenes/other.scene");
+    CHECK(Project::Load(Created.Root())->GetSettings().at("input") == section["input"]);
+
+    // The game has none, and not the starter's
+    Session().SetPlaying(true);
+    Session().Update(0.0f);
+    REQUIRE(Session().GetGame());
+    CHECK(unreadable.Count() == 2);
+    CHECK(Session().GetGame()->Engine().FindService<InputService>()->ButtonName(default_actions::kJump.Id).empty());
 }
 
 TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after the frame", "[project session]")
@@ -2079,10 +2117,10 @@ namespace
 
     void Describe(TypeBuilder<Seen>& seen) { seen.Named("Seen"); }
 
-    void Watch(const Input& input, Seen& seen)
+    void Watch(const InputService& input, Seen& seen)
     {
         ++seen.Steps;
-        seen.Jumped = seen.Jumped || input.IsKeyDown(Key::Space);
+        seen.Jumped = seen.Jumped || input.Pressed(default_actions::kJump);
     }
 
     const System kWatch{ "Watch", Stage::Fixed, Watch };
@@ -2248,8 +2286,9 @@ TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and
     Running().Engine().AddSystem(kWatch);
 
     Input input;
-    KeyPressEvent press(Key::Space, KeyModifiers::None, false);
+    KeyPressEvent press(KeyPosition::Space, Key::Space, KeyModifiers::None, false);
     input.OnEvent(press);
+    input.Update();
 
     Session().SetPaused(true);
     Session().RunGame(1.0f, input);

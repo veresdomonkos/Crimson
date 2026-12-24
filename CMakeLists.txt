@@ -56,9 +56,16 @@ function(crimson_add_external dir)
     add_subdirectory(${dir} ${ARGN})
 endfunction()
 
-# GLFW, on Linux with X11 only: the editor runs on Wayland desktops through XWayland
-set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
-crimson_add_external(external/glfw)
+# SDL, for windows, the keyboard, the mouse and gamepads only. On Linux with X11 only: the editor runs on Wayland desktops
+# through XWayland. The virtual joystick is for the tests.
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+set(SDL_VIRTUAL_JOYSTICK ON CACHE BOOL "" FORCE)
+foreach(part
+        SHARED TEST_LIBRARY AUDIO GPU RENDER CAMERA HAPTIC POWER SENSOR DIALOG TRAY OPENGLES DUMMYVIDEO OFFSCREEN
+        WAYLAND KMSDRM PIPEWIRE DBUS IBUS LIBURING FRIBIDI LIBTHAI X11_XSCRNSAVER X11_XTEST)
+    set(SDL_${part} OFF CACHE BOOL "" FORCE)
+endforeach()
+crimson_add_external(external/SDL)
 
 # imgui, without its backends: the editor draws it and feeds it through the engine's own API
 set(IMGUI_BACKENDS OFF CACHE BOOL "" FORCE)

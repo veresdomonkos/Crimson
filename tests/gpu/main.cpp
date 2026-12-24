@@ -73,6 +73,7 @@ int main(int argc, char* argv[])
     // Without a working backend every test would fail the same way, and fixtures can't clean up after it
     try
     {
+        tests::StartDesktop();
         [[maybe_unused]] GraphicsBackend& gpu = tests::Gpu();
     }
     catch (const std::exception& e)
@@ -85,6 +86,7 @@ int main(int argc, char* argv[])
     int result = session.run();
 
     tests::ShutdownGpu();
+    tests::EndDesktop();
     tests::StopCollectingErrors();
 
     for (const std::string& error : tests::TakeLoggedErrors())
