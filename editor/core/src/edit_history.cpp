@@ -57,9 +57,9 @@ namespace crimson::editor
         }
 
         // What could be redone was undone before this, and goes
-        m_steps.erase(m_steps.begin() + static_cast<std::ptrdiff_t>(m_done), m_steps.end());
-        m_steps.push_back(std::move(step));
-        m_done = m_steps.size();
+        m_now.Steps.erase(m_now.Steps.begin() + static_cast<std::ptrdiff_t>(m_now.Done), m_now.Steps.end());
+        m_now.Steps.push_back(std::move(step));
+        m_now.Done = m_now.Steps.size();
 
         DropOldest();
         return true;
@@ -67,12 +67,12 @@ namespace crimson::editor
 
     void EditHistory::DropOldest()
     {
-        while (m_steps.size() > kMaxSteps)
+        while (m_now.Steps.size() > kMaxSteps)
         {
             // What it left is where undo stops now
-            m_baseId = m_steps.front().Id;
-            m_steps.pop_front();
-            --m_done;
+            m_now.BaseId = m_now.Steps.front().Id;
+            m_now.Steps.pop_front();
+            --m_now.Done;
         }
     }
 
@@ -83,8 +83,7 @@ namespace crimson::editor
 
         // The position stays, as nothing changed
         const uint64_t position = Position();
-        m_before = Before{ std::exchange(m_steps, {}), std::exchange(m_done, 0), m_baseId };
-        m_baseId = position;
+        m_before = std::exchange(m_now, Timeline{ .BaseId = position });
     }
 
     void EditHistory::EndBranch()
@@ -92,18 +91,23 @@ namespace crimson::editor
         assert(m_before && "Only a branch that was begun ends");
         Commit();
 
-        std::deque<Step> since = std::exchange(m_steps, std::move(m_before->Steps));
-        const size_t done = std::exchange(m_done, m_before->Done);
-        m_baseId = m_before->BaseId;
+        Timeline branch = std::exchange(m_now, std::move(*m_before));
         m_before.reset();
 
-        if (since.empty())
+        // It dropped a step of its own, so nothing older leads up to the oldest it has left
+        if (branch.BaseId != Position())
+        {
+            m_now = std::move(branch);
+            return;
+        }
+
+        if (branch.Steps.empty())
             return;
 
         // What could be redone goes, as after any edit
-        m_steps.erase(m_steps.begin() + static_cast<std::ptrdiff_t>(m_done), m_steps.end());
-        std::ranges::move(since, std::back_inserter(m_steps));
-        m_done += done;
+        m_now.Steps.erase(m_now.Steps.begin() + static_cast<std::ptrdiff_t>(m_now.Done), m_now.Steps.end());
+        std::ranges::move(branch.Steps, std::back_inserter(m_now.Steps));
+        m_now.Done += branch.Done;
 
         DropOldest();
     }
@@ -116,11 +120,11 @@ namespace crimson::editor
             return false;
 
         // All of the step or none of it, so no state stands for a content with half of one
-        const std::vector<StepChange>& changes = m_steps[m_done - 1].Changes;
+        const std::vector<StepChange>& changes = m_now.Steps[m_now.Done - 1].Changes;
         if (!std::ranges::all_of(changes, [](const StepChange& change) { return change.Change->CanUndo(); }))
             return false;
 
-        --m_done;
+        --m_now.Done;
 
         for (const StepChange& change : std::views::reverse(changes))
         {
@@ -140,11 +144,11 @@ namespace crimson::editor
         if (!CanRedo())
             return false;
 
-        const std::vector<StepChange>& changes = m_steps[m_done].Changes;
+        const std::vector<StepChange>& changes = m_now.Steps[m_now.Done].Changes;
         if (!std::ranges::all_of(changes, [](const StepChange& change) { return change.Change->CanRedo(); }))
             return false;
 
-        ++m_done;
+        ++m_now.Done;
 
         for (const StepChange& change : changes)
         {
@@ -164,12 +168,10 @@ namespace crimson::editor
 
         std::erase_if(m_documents, [](const auto& entry) { return entry.second.IsSaved(); });
 
-        m_steps.clear();
-        m_done = 0;
-        m_baseId = m_nextId++;
+        m_now = Timeline{ .BaseId = m_nextId++ };
 
         if (m_before)
-            m_before = Before{ .BaseId = m_baseId };
+            m_before = Timeline{ .BaseId = m_now.BaseId };
     }
 
     void EditHistory::MarkSaved(AssetID document)

@@ -739,6 +739,35 @@ TEST_CASE_METHOD(Fixture, "A branch pushes out the oldest steps only once it end
     CHECK(First.Value == 1);
 }
 
+TEST_CASE_METHOD(Fixture, "A branch that dropped a step of its own leaves no gap after the older ones", "[edit history]")
+{
+    Set(First, 1);
+    History.Commit();
+
+    History.BeginBranch();
+    for (int i = 1; i <= static_cast<int>(EditHistory::kMaxSteps) + 1; ++i)
+    {
+        Set(Second, i);
+        History.Commit();
+    }
+
+    // Undone and edited, so that the older step would fit in again
+    for (int i = 0; i < 10; ++i)
+        REQUIRE(History.Undo());
+
+    Set(First, 2);
+    History.Commit();
+    History.EndBranch();
+
+    while (History.Undo())
+    {
+    }
+
+    // The older step would take back First and leave Second at what its dropped step made it
+    CHECK(First.Value == 1);
+    CHECK(Second.Value == 1);
+}
+
 TEST_CASE_METHOD(Fixture, "Clearing in a branch forgets what was set aside too", "[edit history]")
 {
     Set(First, 1);
