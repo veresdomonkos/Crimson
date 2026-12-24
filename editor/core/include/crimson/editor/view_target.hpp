@@ -31,12 +31,14 @@ namespace crimson::editor
         [[nodiscard]] SceneViewInfo ViewFrom(const CameraView& view, ConstEntity outlined) const;
     private:
         void Create();
+        void Destroy();
 
         GpuResourceManager& m_resources;
         uint32_t m_width;
         uint32_t m_height;
         RenderTargetHandle m_target;
         TextureHandle m_color;
+        RenderTargetHandle m_outlineMask;
         SceneTargets m_scene;
 
         glm::uvec2 m_asked{ 0 };

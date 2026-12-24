@@ -23,12 +23,19 @@ namespace crimson
 {
     class GpuAssets;
 
+    // An entity that is outlined with what is under it, and the depth target of the view's size that its shape is drawn to
+    struct OutlineInfo
+    {
+        ConstEntity Entity;
+        RenderTargetHandle Mask;
+    };
+
     // The scene seen from one place
     struct SceneViewInfo
     {
         PassInfo Pass; // with the target it ends in
         const SceneTargets* Targets = nullptr; // without them it is drawn right into the pass's target
-        ConstEntity Outlined;
+        OutlineInfo Outline; // empty for none
     };
 
     // Turns a scene into the frame's lighting data and render passes
@@ -41,7 +48,7 @@ namespace crimson
         SceneRenderer(const SceneRenderer&) = delete;
         SceneRenderer& operator=(const SceneRenderer&) = delete;
 
-        // Enables outlines in views with targets. The outline material samples the outlined meshes' depth from its
+        // Enables outlines in views that ask for one. The outline material samples the outlined meshes' depth from its
         // OutlineMask texture, which is 1 where there are none.
         void SetOutlineMaterial(MaterialID outline);
 
@@ -61,7 +68,7 @@ namespace crimson
         // are any, then each view's main pass, tone mapping and outline. Nothing without views.
         // The main pass is named "Scene", and samples the shadow atlas besides what the view's pass lists in Reads.
         // Clear colors are in linear light when tone mapping is enabled.
-        // A view's outlined entity and its children get an outline, if there is one and outlines are enabled.
+        // A view's outlined entity and its children get an outline, if it has a mask for it and outlines are enabled.
         // Looks up each renderer's mesh and materials, and the tone map and outline materials, so changes to them show.
         void Record(FrameRecorder& frame, const Scene& scene, std::span<const SceneViewInfo> views);
     private:

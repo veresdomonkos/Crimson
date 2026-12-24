@@ -11,13 +11,22 @@ namespace crimson::editor
 
     ViewTarget::~ViewTarget()
     {
-        m_resources.DestroyRenderTarget(m_target);
+        Destroy();
     }
 
     void ViewTarget::Create()
     {
         m_target = m_resources.CreateRenderTarget({ .Width = m_width, .Height = m_height, .ColorFormats = { TextureFormat::RGBA8 } });
         m_color = m_resources.GetColorAttachment(m_target, 0);
+
+        // The outlined meshes' depth, drawn like a shadow, so their shaders decide their shape there too
+        m_outlineMask = m_resources.CreateRenderTarget({ .Width = m_width, .Height = m_height, .DepthFormat = TextureFormat::Depth32F });
+    }
+
+    void ViewTarget::Destroy()
+    {
+        m_resources.DestroyRenderTarget(m_target);
+        m_resources.DestroyRenderTarget(m_outlineMask);
     }
 
     void ViewTarget::FitTo(glm::uvec2 size, float deltaTime)
@@ -33,7 +42,7 @@ namespace crimson::editor
         m_width = size.x;
         m_height = size.y;
 
-        m_resources.DestroyRenderTarget(m_target);
+        Destroy();
         Create();
         m_scene.Resize(m_width, m_height);
     }
@@ -51,6 +60,6 @@ namespace crimson::editor
             .View = { .ViewProj = view.GetViewProj(), .CameraPosition = view.Position }
         };
 
-        return { pass, &m_scene, outlined };
+        return { pass, &m_scene, { outlined, m_outlineMask } };
     }
 }

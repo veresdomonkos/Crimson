@@ -60,6 +60,7 @@ namespace
         std::unique_ptr<ProjectAssets> Assets;
         std::unique_ptr<SceneRenderer> Subject;
         SceneTargets Targets{ *Gpu().GPUResources, kSize, kSize };
+        RenderTargetHandle Mask = Gpu().GPUResources->CreateRenderTarget({ .Width = kSize, .Height = kSize, .DepthFormat = TextureFormat::Depth32F });
 
         Fixture()
         {
@@ -80,6 +81,7 @@ namespace
         ~Fixture()
         {
             Gpu().Device->WaitIdle();
+            Gpu().GPUResources->DestroyRenderTarget(Mask);
         }
 
         Entity AddMesh(const char* mesh, const glm::vec3& position = glm::vec3(0.0f), const glm::vec3& scale = glm::vec3(1.0f))
@@ -125,7 +127,7 @@ namespace
                 .View = { .ViewProj = Camera.GetViewProj(), .CameraPosition = Camera.GetPosition() }
             };
 
-            const std::array views{ SceneViewInfo{ main, &Targets, outlined } };
+            const std::array views{ SceneViewInfo{ main, &Targets, { outlined, Mask } } };
             RenderOneFrame([&](FrameRecorder& frame) { Subject->Record(frame, World, views); }, Lighting);
 
             return Target.Read();

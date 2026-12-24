@@ -77,6 +77,7 @@ namespace
 
         SceneRenderer Subject;
         SceneTargets Targets{ Gpu, 64, 64 };
+        RenderTargetHandle Mask = Gpu.CreateRenderTarget({ .Width = 64, .Height = 64, .DepthFormat = TextureFormat::Depth32F });
         Scene World;
         FrameLighting Lighting;
         PassInfo MainPass{ .Target = RenderTargetHandle{ 50, 1 } };
@@ -94,7 +95,7 @@ namespace
 
             FrameRecorder frame = Renderer.BeginRecording();
             Subject.BuildLighting(World, frame.Lighting());
-            const std::array views{ SceneViewInfo{ MainPass, &Targets, outlined } };
+            const std::array views{ SceneViewInfo{ MainPass, &Targets, { outlined, Mask } } };
             Subject.Record(frame, World, views);
 
             Lighting = frame.Lighting();
@@ -187,7 +188,7 @@ TEST_CASE("Outline resources and the targets of a view are freed too", "[scene r
 
         SceneTargets targets(gpu, 64, 64);
         targets.Resize(32, 32);
-        CHECK(gpu.LiveRenderTargets == 3);
+        CHECK(gpu.LiveRenderTargets == 2); // the shadow atlas and the HDR target
     }
 
     CHECK(gpu.NothingAlive());
@@ -782,7 +783,7 @@ TEST_CASE("Two views draw the shadows once and the scene each, in their own targ
 
     const SceneTargets other(fixture.Gpu, 32, 32);
     const PassInfo otherPass{ .Target = RenderTargetHandle{ 51, 1 } };
-    const std::array views{ SceneViewInfo{ fixture.MainPass, &fixture.Targets, entity }, SceneViewInfo{ otherPass, &other } };
+    const std::array views{ SceneViewInfo{ fixture.MainPass, &fixture.Targets, { entity, fixture.Mask } }, SceneViewInfo{ otherPass, &other } };
 
     fixture.Resources.Sync();
     FrameRecorder frame = fixture.Renderer.BeginRecording();

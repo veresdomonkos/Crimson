@@ -148,13 +148,13 @@ namespace crimson
         const PassInfo& mainPass = view.Pass;
 
         const MaterialHandle toneMap = view.Targets ? FindMaterial(m_toneMapMaterial) : MaterialHandle::Invalid();
-        const MaterialHandle outline = view.Targets && view.Outlined ? FindMaterial(m_outlineMaterial) : MaterialHandle::Invalid();
+        const MaterialHandle outline = view.Outline.Entity && view.Outline.Mask ? FindMaterial(m_outlineMaterial) : MaterialHandle::Invalid();
 
         const auto isOutlined = [&](const Drawable& drawable)
         {
             for (entt::entity ancestor = drawable.Entity; ancestor != entt::null; ancestor = scene.Entities().Get<RelationshipComponent>(ancestor).Parent)
             {
-                if (ancestor == view.Outlined.GetRaw())
+                if (ancestor == view.Outline.Entity.GetRaw())
                     return true;
             }
 
@@ -166,11 +166,11 @@ namespace crimson
 
         if (anyOutlined)
         {
-            outlineMask = m_resources.GetDepthAttachment(view.Targets->OutlineMask()).value();
+            outlineMask = m_resources.GetDepthAttachment(view.Outline.Mask).value();
 
             const PassInfo maskInfo{
                 .Name = "Outline Mask",
-                .Target = view.Targets->OutlineMask(),
+                .Target = view.Outline.Mask,
                 .Clear = { .Flags = ClearFlags::Depth },
                 .View = mainPass.View
             };

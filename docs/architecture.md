@@ -164,7 +164,7 @@ There is one path from the OS into the engine: the window sends events, and ever
 
 ## Rendering
 
-`SceneRenderer` renders in linear light. `Record` draws the shadows once and then the scene from each of the views it is given (`SceneViewInfo`), so the editor shows a scene from two places in one frame and a game gives it one view that ends in the window. A view says what it ends in, what is outlined in it, and its `SceneTargets`: the HDR target and the outline mask, which have the view's size. With `SetToneMapMaterial` set, a frame goes through these passes, 2 to 5 for each view:
+`SceneRenderer` renders in linear light. `Record` draws the shadows once and then the scene from each of the views it is given (`SceneViewInfo`), so the editor shows a scene from two places in one frame and a game gives it one view that ends in the window. A view says what it ends in, its `SceneTargets`, which is the HDR target, and, if something is outlined in it, that entity and the depth target its outline mask is drawn to (`OutlineInfo`). Both targets have the view's size, and a game that outlines nothing has no mask. With `SetToneMapMaterial` set, a frame goes through these passes, 2 to 5 for each view:
 
 1. Shadows
 2. Outline mask, if the view has something outlined
