@@ -2056,6 +2056,7 @@ TEST_CASE("The session gives what it has only to be read", "[project session]")
     STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetAssets()), const AssetManager&>);
     STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetHistory()), const crimson::editor::EditHistory&>);
     STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetSelected()), ConstEntity>);
+    STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetPlayMode()), const crimson::editor::PlayMode&>);
 }
 
 namespace
@@ -2102,7 +2103,7 @@ namespace
             REQUIRE_FALSE(Session().GetPlayMode().IsPlaying());
         }
 
-        Game& Running() { return *Session().GetPlayMode().GetGame(); }
+        Game& Running() { return *Session().GetGame(); }
 
         // Under the open scene's top, which while playing isn't the root
         ConstEntity UnderTop(size_t index) { return World().GetEntity(Session().GetTop().Get<RelationshipComponent>().Children.at(index)); }
@@ -2250,11 +2251,11 @@ TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and
     KeyPressEvent press(Key::Space, KeyModifiers::None, false);
     input.OnEvent(press);
 
-    Session().GetPlayMode().SetPaused(true);
+    Session().SetPaused(true);
     Session().RunGame(1.0f, input);
     CHECK(seen.Steps == 0);
 
-    Session().GetPlayMode().Step();
+    Session().Step();
     Session().RunGame(1.0f, input);
     Session().RunGame(1.0f, input);
     CHECK(seen.Steps == 1);

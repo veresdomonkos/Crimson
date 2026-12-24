@@ -18,7 +18,7 @@ namespace crimson::editor
     public:
         PlayMode(AssetManager& assets, Selection& selection) : m_assets(assets), m_scene(nullptr, assets, selection) {}
 
-        // Copies the scenes (OpenGameScene) and runs them, from the start and not paused
+        // Copies the scenes (OpenGameScene) and runs them, from the start
         void Start(std::span<const StartScene> scenes);
         void Stop();
 

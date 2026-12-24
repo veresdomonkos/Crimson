@@ -11,9 +11,6 @@ namespace crimson::editor
         OpenGameScene(m_scene.Content, scenes, m_assets);
         m_scene.TopId = scenes.back().Root.Get<IdComponent>().Id;
 
-        m_paused = false;
-        m_step = false;
-
         m_game.emplace(m_scene.Content);
         m_game->Engine().LendService(m_assets);
         m_game->Engine().LendService(m_input);
@@ -24,6 +21,8 @@ namespace crimson::editor
         // A game's scene can't be cleared
         m_game.reset();
         m_scene.Content.Clear();
+        m_paused = false;
+        m_step = false;
     }
 
     void PlayMode::Update(float deltaTime, const Input& input)

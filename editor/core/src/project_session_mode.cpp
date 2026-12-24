@@ -130,7 +130,7 @@ namespace crimson::editor
 
     void ProjectSessionMode::DrawPlayToolbar()
     {
-        PlayMode& play = m_session.GetPlayMode();
+        const PlayMode& play = m_session.GetPlayMode();
         const bool playing = play.IsPlaying();
 
         {
@@ -145,15 +145,15 @@ namespace crimson::editor
 
         {
             const ui::Disabled disabled(!playing);
-            if (ui::ToggleButton(ui::icons::kPause, playing && play.IsPaused()))
-                play.SetPaused(!play.IsPaused());
+            if (ui::ToggleButton(ui::icons::kPause, play.IsPaused()))
+                m_session.SetPaused(!play.IsPaused());
             ui::Tooltip("Pause");
         }
 
         {
             const ui::Disabled disabled(!playing || !play.IsPaused());
             if (ui::Button(ui::icons::kStep))
-                play.Step();
+                m_session.Step();
             ui::Tooltip("Run one step");
         }
 

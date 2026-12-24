@@ -650,8 +650,8 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     pressUndo();
     CHECK_FALSE(session.GetHistory().CanUndo());
 
-    session.GetPlayMode().SetPaused(true);
-    session.GetPlayMode().Step();
+    session.SetPaused(true);
+    session.Step();
     RunFrames(App);
 
     session.SetPlaying(false);

@@ -70,11 +70,16 @@ namespace crimson::editor
         // Starts or stops the game on the next Update at which nothing is being edited
         void SetPlaying(bool playing) { m_wantsPlaying = playing; }
 
+        void SetPaused(bool paused) { m_play.SetPaused(paused); }
+        void Step() { m_play.Step(); }
+
         // Runs a frame of the game with the input it gets, if one is playing
         void RunGame(float deltaTime, const Input& input) { m_play.Update(deltaTime, input); }
 
-        [[nodiscard]] PlayMode& GetPlayMode() { return m_play; }
         [[nodiscard]] const PlayMode& GetPlayMode() const { return m_play; }
+
+        // The running game, or null. It can be given systems and services, but only the session starts and stops it.
+        [[nodiscard]] Game* GetGame() { return m_play.GetGame(); }
 
         [[nodiscard]] const EditHistory& GetHistory() const { return m_history; }
 
