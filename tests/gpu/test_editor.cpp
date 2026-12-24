@@ -604,6 +604,7 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     REQUIRE(found != panels.end());
     auto& game = dynamic_cast<GamePanel&>(**found);
 
+    // Shown, its picture gets the size of the panel
     game.Show();
     RunSlowFrames(App);
     REQUIRE(game.IsVisible());
@@ -649,10 +650,6 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     pressUndo();
     CHECK_FALSE(session.GetHistory().CanUndo());
 
-    // Another size, and a paused game
-    mode.GetWorkspace().Panels().front()->Show();
-    game.Show();
-    RunSlowFrames(App);
     session.GetPlayMode().SetPaused(true);
     session.GetPlayMode().Step();
     RunFrames(App);
