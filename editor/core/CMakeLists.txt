@@ -33,6 +33,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/entity_look.hpp
     include/crimson/editor/panels/game_panel.hpp
     include/crimson/editor/panels/hierarchy_panel.hpp
+    include/crimson/editor/panels/input_page.hpp
     include/crimson/editor/panels/inspector_panel.hpp
     include/crimson/editor/panels/notifications.hpp
     include/crimson/editor/panels/picker_window.hpp
@@ -96,6 +97,7 @@ set(EDITOR_CORE_SOURCES
     src/panels/entity_look.cpp
     src/panels/game_panel.cpp
     src/panels/hierarchy_panel.cpp
+    src/panels/input_page.cpp
     src/panels/inspector_panel.cpp
     src/panels/notifications.cpp
     src/panels/picker_window.cpp

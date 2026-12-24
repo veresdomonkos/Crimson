@@ -39,6 +39,7 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kPause = "\xEE\x84\xAE"; // pause, U+E12E
     inline constexpr const char* kStep = "\xEE\x8F\xAA"; // step-forward, U+E3EA
     inline constexpr const char* kStop = "\xEE\x85\xA7"; // square, U+E167
+    inline constexpr const char* kRemove = "\xEE\x86\xB2"; // x, U+E1B2
 
     // An icon by its Lucide name, which is how a component registers its own. Null for a name that isn't here.
     inline const char* Named(std::string_view name)
@@ -58,6 +59,7 @@ namespace crimson::editor::ui::icons
             { "search", kSearch }, { "circle-alert", kError }, { "triangle-alert", kWarning },
             { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight },
             { "chevron-down", kChevronDown }, { "play", kPlay }, { "pause", kPause }, { "step-forward", kStep }, { "square", kStop },
+            { "x", kRemove },
         };
 
         for (const Entry& entry : kEntries)

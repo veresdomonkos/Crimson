@@ -69,6 +69,13 @@ TEST_CASE("ImGui gets its input from the window's events", "[editor][imgui]")
     CHECK_FALSE(ImGui::IsMousePosValid());
 
     ImGui::EndFrame();
+
+    // A repeat of a key whose press something else took
+    Send(platform, KeyPressEvent(Key::A, KeyModifiers::None, true));
+    platform.NewFrame(1.0f / 60.0f);
+    ImGui::NewFrame();
+    CHECK_FALSE(ImGui::IsKeyDown(ImGuiKey_A));
+    ImGui::EndFrame();
 }
 
 TEST_CASE("ImGui's clipboard and cursor go to the window", "[editor][imgui]")

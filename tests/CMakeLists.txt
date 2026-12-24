@@ -80,6 +80,7 @@ add_executable(crimson_tests
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp
     editor/test_entity_field.cpp
+    editor/test_input_page.cpp
     editor/test_inspector_view.cpp
     editor/test_picker_window.cpp
     editor/test_platform.cpp

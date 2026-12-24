@@ -77,6 +77,10 @@ namespace crimson::editor::ui
 
         dispatcher.Dispatch<KeyPressEvent>([&io](KeyPressEvent& press)
         {
+            // ImGui repeats keys itself, and one whose press was kept from the UI would count as pressed here
+            if (press.IsRepeat())
+                return false;
+
             AddModifiers(io, press.GetModifiers());
             io.AddKeyEvent(ToImGuiKey(press.GetKey()), true);
             return false;
