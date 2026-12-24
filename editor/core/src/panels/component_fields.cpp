@@ -1,5 +1,6 @@
 #include "crimson/editor/panels/component_fields.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <optional>
@@ -188,6 +189,59 @@ namespace crimson::editor
         return true;
     }
 
+    static bool DrawAction(EditorContext& context, MutAnyPtr value, const DrawRow& row)
+    {
+        const ActionIdAccess& access = value.Type()->ActionId;
+        const ActionID before = access.Get(value);
+        ActionID id = before;
+
+        struct Choice
+        {
+            ActionID Id;
+            std::string Text;
+        };
+
+        std::vector<Choice> choices{ { {}, "None" } };
+        if (const auto& actions = context.Session.GetProjectSettings().Input)
+        {
+            for (const ActionMap& map : actions->Maps)
+            {
+                for (const InputAction& action : map.Actions)
+                {
+                    if (action.Kind == access.Kind)
+                        choices.push_back({ action.Id, map.Name + " / " + action.Name });
+                }
+            }
+        }
+
+        const auto current = std::ranges::find(choices, before, &Choice::Id);
+
+        ui::props::BeginRow(row.Label.c_str());
+
+        if (const ui::Combo combo("##Action", current != choices.end() ? current->Text : "Missing action"); combo)
+        {
+            for (const Choice& choice : choices)
+            {
+                if (ui::Selectable(choice.Text, choice.Id == before))
+                    id = choice.Id;
+            }
+        }
+
+        if (current == choices.end())
+            ui::Tooltip("It isn't one of the project's input actions of this kind. The reference is kept, and works again once it is back.");
+
+        ui::props::ResetTarget();
+
+        if (ui::props::EndRow(row.Hints.Resettable))
+            id = access.Get(row.Reset);
+
+        if (id == before)
+            return false;
+
+        access.Set(value, id);
+        return true;
+    }
+
     static bool DrawList(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
         const ListAccess& list = value.Type()->List;
@@ -260,6 +314,7 @@ namespace crimson::editor
             case ValueKind::Enum:     return DrawEnum(value, row);
             case ValueKind::Asset:    return DrawAsset(context, value, row);
             case ValueKind::Entity:   return DrawEntity(context, value, row);
+            case ValueKind::Action:   return DrawAction(context, value, row);
             case ValueKind::List:     return DrawList(context, value, row);
             case ValueKind::Map:      return DrawMap(context, value, row);
             case ValueKind::Struct:   return DrawStruct(context, value, row);

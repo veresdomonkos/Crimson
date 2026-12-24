@@ -212,6 +212,12 @@ namespace crimson
             return Is(ValueKind::Entity);
         }
 
+        TypeBuilder& Is(ActionIdAccess access)
+        {
+            this->m_type.ActionId = access;
+            return Is(ValueKind::Action);
+        }
+
         TypeBuilder& Is(ListAccess access)
         {
             this->m_type.List = access;
