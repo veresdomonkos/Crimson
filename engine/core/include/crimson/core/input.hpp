@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <bitset>
+#include <optional>
 
 #include <glm/vec2.hpp>
 
@@ -9,7 +11,7 @@
 
 namespace crimson
 {
-    // The keyboard and mouse state of a window, kept up to date from the events the window sends
+    // The state of the keyboard, the mouse and the gamepads for a window, kept up to date from the events the window sends
     class Input
     {
     public:
@@ -21,6 +23,22 @@ namespace crimson
 
         [[nodiscard]] bool IsKeyDown(Key key) const;
         [[nodiscard]] bool IsMouseButtonDown(MouseButton button) const;
+
+        // Whether it went down since the last Update, also if it is up again. A key that repeats while it is held doesn't.
+        [[nodiscard]] bool WasPressed(Key key) const;
+        [[nodiscard]] bool WasPressed(MouseButton button) const;
+        [[nodiscard]] bool WasPressed(GamepadButton button) const;
+
+        // All gamepads count as one: a button that is down on any of them, and the trigger or stick that is pushed the furthest
+        [[nodiscard]] bool IsGamepadButtonDown(GamepadButton button) const;
+        [[nodiscard]] float GetPressure(GamepadButton button) const; // 0 to 1, between them only for a trigger
+
+        // No longer than 1, right and up are positive. Nothing for one that is barely off its middle, as a stick that is let go
+        // rarely rests exactly there.
+        [[nodiscard]] glm::vec2 GetStick(GamepadStick stick) const;
+
+        // The device that was used last since the last Update, or none if none was
+        [[nodiscard]] std::optional<InputDevice> GetUsedDevice() const { return m_last.Device; }
 
         // In window coordinates, where the last mouse move event put it
         [[nodiscard]] glm::vec2 GetMousePosition() const { return m_mousePosition; }
@@ -34,20 +52,32 @@ namespace crimson
         }
 
         // How far the mouse moved since the last Update, in pixels
-        [[nodiscard]] glm::vec2 GetMouseDelta() const { return m_mouseDelta; }
+        [[nodiscard]] glm::vec2 GetMouseDelta() const { return m_last.MouseDelta; }
 
         // How far the wheel turned since the last Update, in notches. Up, away from the user, is a positive y.
-        [[nodiscard]] glm::vec2 GetScrollDelta() const { return m_scrollDelta; }
+        [[nodiscard]] glm::vec2 GetScrollDelta() const { return m_last.ScrollDelta; }
+    private:
+        void OnGamepad(const GamepadEvent& event);
     private:
         std::bitset<kKeyCount> m_keys;
         std::bitset<kMouseButtonCount> m_buttons;
 
-        glm::vec2 m_mousePosition{0.0f};
-        glm::vec2 m_mouseDelta{0.0f};
-        glm::vec2 m_scrollDelta{0.0f};
+        std::array<GamepadState, kGamepadCount> m_gamepads;
 
-        // What the move and scroll events added up to since the last Update
-        glm::vec2 m_pendingDelta{0.0f};
-        glm::vec2 m_pendingScroll{0.0f};
+        glm::vec2 m_mousePosition{0.0f};
+
+        // What the events between two Updates add up to
+        struct Happened
+        {
+            glm::vec2 MouseDelta{0.0f};
+            glm::vec2 ScrollDelta{0.0f};
+            std::bitset<kKeyCount> Keys; // that went down, as the ones below
+            std::bitset<kMouseButtonCount> Buttons;
+            std::bitset<kGamepadButtonCount> GamepadButtons;
+            std::optional<InputDevice> Device;
+        };
+
+        Happened m_last;    // before the last Update
+        Happened m_pending; // since then
     };
 }

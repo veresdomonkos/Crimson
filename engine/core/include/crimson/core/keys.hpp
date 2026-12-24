@@ -39,6 +39,35 @@ namespace crimson
 
     constexpr std::size_t kMouseButtonCount = 5;
 
+    // The buttons of a gamepad, by where they are, as an Xbox and a PlayStation controller print other things on them. A
+    // trigger is one too, though it can be pressed halfway.
+    enum class GamepadButton
+    {
+        South, East, West, North,
+        LeftShoulder, RightShoulder, LeftTrigger, RightTrigger,
+        LeftStickPress, RightStickPress,
+        Back, Start,
+        DPadUp, DPadDown, DPadLeft, DPadRight
+    };
+
+    constexpr std::size_t kGamepadButtonCount = static_cast<std::size_t>(GamepadButton::DPadRight) + 1;
+
+    enum class GamepadStick
+    {
+        Left, Right
+    };
+
+    constexpr std::size_t kGamepadStickCount = 2;
+
+    // How many gamepads can be connected at once
+    constexpr std::size_t kGamepadCount = 16;
+
+    // What the player holds, for what is shown to them. A controller that isn't known counts as an Xbox one.
+    enum class InputDevice
+    {
+        KeyboardMouse, Xbox, PlayStation
+    };
+
     // The modifier keys held while a key or button changed
     enum class KeyModifiers : std::uint8_t
     {

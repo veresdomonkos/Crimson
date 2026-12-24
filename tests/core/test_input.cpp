@@ -1,3 +1,4 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <crimson/core/events.hpp>
@@ -70,6 +71,88 @@ TEST_CASE("Input follows the window's events", "[input]")
         CHECK_FALSE(input.IsKeyDown(Key::B));
         CHECK(input.GetMouseDelta() == glm::vec2(0.0f));
     }
+}
+
+TEST_CASE("A press is told once after the Update, also of a key that is up again by then", "[input]")
+{
+    Input input;
+    Send(input, KeyPressEvent(Key::Space, KeyModifiers::None, false));
+    Send(input, KeyReleaseEvent(Key::Space, KeyModifiers::None));
+    CHECK_FALSE(input.WasPressed(Key::Space));
+
+    input.Update();
+    CHECK(input.WasPressed(Key::Space));
+    CHECK_FALSE(input.IsKeyDown(Key::Space));
+
+    // A key that repeats while it is held isn't pressed again
+    Send(input, KeyPressEvent(Key::Space, KeyModifiers::None, true));
+    input.Update();
+    CHECK_FALSE(input.WasPressed(Key::Space));
+    CHECK(input.IsKeyDown(Key::Space));
+}
+
+TEST_CASE("Gamepads count as one, and a stick near its middle as let go", "[input]")
+{
+    Input input;
+    GamepadState first;
+    first.Sticks[0] = glm::vec2(0.1f, 0.0f);
+    first.LeftTrigger = 0.1f;
+    first.RightTrigger = 0.4f;
+    GamepadState second;
+    second.Buttons.set(static_cast<std::size_t>(GamepadButton::South));
+
+    Send(input, GamepadEvent(0, first));
+    Send(input, GamepadEvent(3, second));
+    input.Update();
+
+    CHECK(input.GetStick(GamepadStick::Left) == glm::vec2(0.0f));
+    CHECK(input.GetPressure(GamepadButton::LeftTrigger) == 0.0f);
+    CHECK(input.GetPressure(GamepadButton::RightTrigger) == Catch::Approx(0.25f / 0.85f));
+    CHECK(input.GetPressure(GamepadButton::South) == 1.0f);
+    CHECK_FALSE(input.IsGamepadButtonDown(GamepadButton::RightTrigger));
+    CHECK(input.IsGamepadButtonDown(GamepadButton::South));
+    CHECK(input.WasPressed(GamepadButton::South));
+
+    first.Sticks[0] = glm::vec2(0.0f, 1.0f);
+    first.RightTrigger = 0.6f;
+    Send(input, GamepadEvent(0, first));
+    input.Update();
+
+    CHECK(input.GetStick(GamepadStick::Left) == glm::vec2(0.0f, 1.0f));
+    CHECK(input.WasPressed(GamepadButton::RightTrigger));
+    CHECK_FALSE(input.WasPressed(GamepadButton::South));
+    CHECK(input.IsGamepadButtonDown(GamepadButton::South));
+}
+
+TEST_CASE("The used device is the one of the last event that is somebody using it", "[input]")
+{
+    Input input;
+    input.Update();
+    CHECK_FALSE(input.GetUsedDevice());
+
+    Send(input, KeyPressEvent(Key::A, KeyModifiers::None, false));
+    input.Update();
+    CHECK(input.GetUsedDevice() == InputDevice::KeyboardMouse);
+
+    GamepadState pad;
+    pad.Device = InputDevice::PlayStation;
+    pad.Sticks[1] = glm::vec2(0.05f, -0.1f);
+    Send(input, GamepadEvent(0, pad));
+    input.Update();
+    CHECK_FALSE(input.GetUsedDevice());
+
+    pad.Sticks[1] = glm::vec2(0.0f, -0.8f);
+    Send(input, GamepadEvent(0, pad));
+    input.Update();
+    CHECK(input.GetUsedDevice() == InputDevice::PlayStation);
+
+    Send(input, MouseMoveEvent({ 5.0f, 5.0f }, { 0.0f, 0.0f }));
+    input.Update();
+    CHECK_FALSE(input.GetUsedDevice());
+
+    Send(input, MouseMoveEvent({ 6.0f, 5.0f }, { 1.0f, 0.0f }));
+    input.Update();
+    CHECK(input.GetUsedDevice() == InputDevice::KeyboardMouse);
 }
 
 TEST_CASE("A locked cursor reports its locked position, and its movement", "[input]")

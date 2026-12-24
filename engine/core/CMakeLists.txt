@@ -10,6 +10,7 @@ set(CORE_HEADERS
     include/crimson/core/file_write.hpp
     include/crimson/core/hash.hpp
     include/crimson/core/input.hpp
+    include/crimson/core/input_names.hpp
     include/crimson/core/keys.hpp
     include/crimson/core/log.hpp
     include/crimson/core/lowercase.hpp
