@@ -43,7 +43,7 @@ namespace crimson::editor
             {
                 const SceneID source = editor.Session.GetAssets().Database().As<SceneAsset>(asset.Id);
 
-                const ConstEntity entity = editor.Session.GetSceneEditor().CreateInstance(source, editor.Session.GetScene().GetRoot());
+                const ConstEntity entity = editor.Session.GetSceneEditor().CreateInstance(source, editor.Session.GetTop());
                 if (!entity)
                     return;
 

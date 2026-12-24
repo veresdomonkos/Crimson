@@ -60,7 +60,7 @@ namespace crimson::editor
     // A changed file that doesn't import changes neither, as the asset stays the last version that did, and saving that would
     // write over what somebody may still be editing.
     //
-    // What a change refers to has to be there while the change is in the history.
+    // What a change refers to has to be there while it can be undone or redone.
     class EditHistory
     {
     public:

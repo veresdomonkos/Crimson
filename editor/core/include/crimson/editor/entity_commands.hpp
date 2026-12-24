@@ -22,10 +22,10 @@ namespace crimson::editor
 
         // Moved, duplicated or deleted: not the scene's root, as nothing goes next to it and it is always there, and not what
         // is inside an instance
-        [[nodiscard]] bool CanMove(const Scene& scene, ConstEntity entity);
+        [[nodiscard]] bool CanMove(const ProjectSession& session, ConstEntity entity);
 
         // Whether something can be added (CanAddTo) where Paste puts it, for which there has to be a target only as a child
-        [[nodiscard]] bool CanPaste(const Scene& scene, ConstEntity target, bool asChild);
+        [[nodiscard]] bool CanPaste(const ProjectSession& session, ConstEntity target, bool asChild);
 
         // Copies the entity and what is under it right after it, and selects the copy
         void Duplicate(ProjectSession& session, ConstEntity entity);

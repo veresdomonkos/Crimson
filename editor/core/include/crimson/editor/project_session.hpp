@@ -16,6 +16,7 @@
 
 #include "crimson/editor/asset_editor.hpp"
 #include "crimson/editor/edit_history.hpp"
+#include "crimson/editor/editor_scene.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/recovery_files.hpp"
 #include "crimson/editor/scene_editor.hpp"
@@ -51,9 +52,14 @@ namespace crimson::editor
         [[nodiscard]] const TypeRegistry& GetTypes() const { return m_runtime.Types(); }
 
         // The open scene, or an empty one if there is none. It is always the same object, which another scene is opened into.
-        [[nodiscard]] const Scene& GetScene() const { return m_scene; }
-        [[nodiscard]] SceneEditor& GetSceneEditor() { return m_sceneEditor; }
-        [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene.GetSettings(); }
+        [[nodiscard]] const Scene& GetScene() const { return m_open.Content; }
+        [[nodiscard]] SceneEditor& GetSceneEditor() { return m_open.Editor; }
+        [[nodiscard]] const SceneEditor& GetSceneEditor() const { return m_open.Editor; }
+        [[nodiscard]] const SceneSettings& GetSettings() const { return m_open.Content.GetSettings(); }
+
+        // Where new entities go, and what the Hierarchy and the entity picker start from (EditorScene)
+        [[nodiscard]] ConstEntity GetTop() const { return m_open.Top(); }
+        [[nodiscard]] std::vector<ConstEntity> GetListed() const { return m_open.Listed(); }
 
         [[nodiscard]] const EditHistory& GetHistory() const { return m_history; }
 
@@ -175,13 +181,11 @@ namespace crimson::editor
 
         ProjectRuntime m_runtime;
 
-        // The open scene, which is empty while there is none
-        Scene m_scene;
         Selection m_selection;
-
-        // After what its changes refer to
         EditHistory m_history;
-        SceneEditor m_sceneEditor;
+
+        // The open scene, which is empty while there is none
+        EditorScene m_open;
         AssetEditor m_assetEditor;
 
         SceneID m_sceneAsset;

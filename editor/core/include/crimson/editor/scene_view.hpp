@@ -16,19 +16,19 @@ namespace crimson::editor
         void LookThrough(ConstEntity camera);
         void StopLookingThrough() { m_lookThrough = {}; }
 
-        // Stops looking through a camera that was destroyed or lost its CameraComponent, or isn't in the scene that is open
+        // Stops looking through a camera that was destroyed or lost its CameraComponent, or isn't in the scene that is shown
         void Update(const Scene& scene);
 
         [[nodiscard]] bool IsLookingThrough() const { return static_cast<bool>(m_lookThrough); }
-        [[nodiscard]] ConstEntity GetLookThrough() const { return m_lookThrough; }
+
+        // The camera in that scene, or an invalid entity
+        [[nodiscard]] ConstEntity GetLookThrough(const Scene& scene) const;
 
         // The camera's while looking through one, otherwise the editor camera's
         [[nodiscard]] CameraView GetView(const Scene& scene) const;
     private:
-        [[nodiscard]] static bool CanLookThrough(ConstEntity entity, const Scene& scene);
-
         const PerspectiveCamera& m_editorCamera;
         float m_aspect;
-        ConstEntity m_lookThrough;
+        EntityID m_lookThrough; // by id, as play mode shows a copy with the same ids
     };
 }

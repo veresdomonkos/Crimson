@@ -10,6 +10,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/editor_icons.hpp
     include/crimson/editor/editor_paths.hpp
     include/crimson/editor/editor_resources.hpp
+    include/crimson/editor/editor_scene.hpp
     include/crimson/editor/editor_settings.hpp
     include/crimson/editor/entity_commands.hpp
     include/crimson/editor/file_dialog.hpp

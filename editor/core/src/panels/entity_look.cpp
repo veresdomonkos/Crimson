@@ -40,7 +40,7 @@ namespace crimson::editor
 
     std::string NameWhenNone(const ProjectSession& session, ConstEntity entity)
     {
-        if (entity == session.GetScene().GetRoot())
+        if (entity == session.GetTop())
         {
             if (const AssetInfo* info = session.GetAssets().Database().GetInfo(session.GetSceneAsset()))
                 return std::filesystem::path(info->Path).stem().string();
@@ -54,22 +54,22 @@ namespace crimson::editor
         return NameOr(entity, NameWhenNone(session, entity));
     }
 
-    std::string EntityPath(ConstEntity entity)
+    std::string EntityPath(const ProjectSession& session, ConstEntity entity)
     {
         const SceneEntities& entities = *entity.GetEntities();
         const auto parentOf = [&](ConstEntity of) { return entities.GetEntity(of.Get<RelationshipComponent>().Parent); };
 
         std::string path;
 
-        for (ConstEntity above = parentOf(entity); above && above != entities.GetRoot(); above = parentOf(above))
+        for (ConstEntity above = parentOf(entity); above && above != session.GetTop() && above != entities.GetRoot(); above = parentOf(above))
             path = NameOr(above, "Unnamed") + (path.empty() ? "" : " / ") + path;
 
         return path;
     }
 
-    std::string EntityLocation(ConstEntity entity)
+    std::string EntityLocation(const ProjectSession& session, ConstEntity entity)
     {
-        const std::string path = EntityPath(entity);
+        const std::string path = EntityPath(session, entity);
         return path.empty() ? path : "in " + path;
     }
 }

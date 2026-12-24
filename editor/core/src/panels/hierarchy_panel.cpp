@@ -50,15 +50,15 @@ namespace crimson::editor
                      .Run = [this] { CopyToClipboard(m_context.Session.GetSelected()); } });
 
         AddCommand({ .MenuPath = "Edit/Paste", .Priority = kPastePriority, .Shortcuts = { kPaste },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), false); },
+                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), false); },
                      .Run = [this] { PasteFromClipboard(m_context.Session.GetSelected(), false); } });
 
         AddCommand({ .MenuPath = "Edit/Paste as Child", .Priority = kPasteAsChildPriority, .Shortcuts = { kPasteAsChild },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), true); },
+                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), true); },
                      .Run = [this] { PasteFromClipboard(m_context.Session.GetSelected(), true); } });
 
         AddCommand({ .MenuPath = "Edit/Duplicate", .Priority = kDuplicatePriority, .Shortcuts = { kDuplicate },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
+                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
                      .Run = [this] { DuplicateEntity(m_context.Session.GetSelected()); } });
 
         AddCommand({ .MenuPath = "Edit/Rename", .Priority = kRenamePriority, .Shortcuts = { kRename },
@@ -66,7 +66,7 @@ namespace crimson::editor
                      .Run = [this] { BeginRename(m_context.Session.GetSelected()); } });
 
         AddCommand({ .MenuPath = "Edit/Delete", .Priority = kDeletePriority, .Shortcuts = { kDelete },
-                     .Enabled = [this] { return entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
+                     .Enabled = [this] { return entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
                      .Run = [this] { DeleteEntity(m_context.Session.GetSelected()); } });
 
         const std::vector<CreateOption> options = ListCreateOptions();
@@ -77,15 +77,15 @@ namespace crimson::editor
             const std::string path = option.Menu.empty() ? "Create/" + option.Name : "Create/Create " + option.Menu + "/" + option.Name;
 
             AddCommand({ .MenuPath = path, .Priority = i == 0 ? kCreateEmptyPriority : kCreatePresetPriority + static_cast<int>(i) - 1,
-                         .Enabled = [this] { return CanAddTo(m_context.Session.GetScene().GetRoot()); },
-                         .Run = [this, option] { Create(option, m_context.Session.GetScene().GetRoot()); } });
+                         .Enabled = [this] { return CanAddTo(m_context.Session.GetTop()); },
+                         .Run = [this, option] { Create(option, m_context.Session.GetTop()); } });
         }
     }
 
     void HierarchyPanel::Draw()
     {
         const Scene& scene = m_context.Session.GetScene();
-        const ConstEntity root = scene.GetRoot();
+        const ConstEntity root = m_context.Session.GetTop();
 
         if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(m_context.Session.GetSceneAsset()))
         {
@@ -104,10 +104,16 @@ namespace crimson::editor
         const bool searching = m_filter.IsActive();
         m_shown.clear();
 
-        if (searching)
-            CollectMatches(root.GetRaw());
+        const std::vector<ConstEntity> listed = m_context.Session.GetListed();
 
-        DrawEntity(root.GetRaw());
+        if (searching)
+        {
+            for (const ConstEntity top : listed)
+                CollectMatches(top.GetRaw());
+        }
+
+        for (const ConstEntity top : listed)
+            DrawEntity(top.GetRaw());
         m_openOnce.clear();
 
         if (searching && m_shown.empty())
@@ -158,7 +164,7 @@ namespace crimson::editor
         for (ConstEntity above = scene.GetEntity(entity.Get<RelationshipComponent>().Parent); above; above = scene.GetEntity(above.Get<RelationshipComponent>().Parent))
             m_openOnce.insert(above.GetRaw());
 
-        m_pinged = entity.GetRaw();
+        m_pinged = entity.Get<IdComponent>().Id;
         m_pingStart = ui::input::Time();
         m_scrollToPinged = true;
 
@@ -167,9 +173,9 @@ namespace crimson::editor
     }
 
     // Marks the row that was drawn last if it is the entity a field pointed at
-    void HierarchyPanel::DrawPing(entt::entity handle)
+    void HierarchyPanel::DrawPing(ConstEntity entity)
     {
-        if (handle != m_pinged)
+        if (entity.Get<IdComponent>().Id != m_pinged)
             return;
 
         const float left = 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds;
@@ -252,9 +258,10 @@ namespace crimson::editor
         // What comes from an instance's scene can only be looked at
         const bool readOnly = entity.Has<InstancedComponent>();
         const bool isInstance = entity.Has<SceneInstanceComponent>();
-        const bool isRoot = entity == scene.GetRoot();
+        const bool isRoot = entity == m_context.Session.GetTop();
 
-        const ui::IdScope scope(static_cast<int>(entt::to_integral(handle)));
+        // By the entity's id and not its handle, so that what is open stays open in the copy that play mode shows
+        const ui::IdScope scope(static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id)));
         const bool renaming = handle == m_renaming;
 
         // Double-clicking renames, so only the arrow opens and closes
@@ -275,7 +282,7 @@ namespace crimson::editor
         if (!readOnly && !renaming && ui::item::DoubleClicked() && !ui::item::ToggledOpen())
             BeginRename(entity);
 
-        DrawPing(handle);
+        DrawPing(entity);
         entity_drag::DragFromLastItem(m_context.Session, entity);
 
         if (isRoot)
@@ -287,7 +294,7 @@ namespace crimson::editor
         {
             if (const ui::ContextMenu menu("##EntityContext"); menu)
             {
-                const bool canMove = entity_commands::CanMove(scene, entity);
+                const bool canMove = entity_commands::CanMove(m_context.Session, entity);
 
                 if (CanAddTo(entity))
                 {
@@ -298,10 +305,10 @@ namespace crimson::editor
                 if (ui::MenuItem("Copy", ToText(kCopy)))
                     CopyToClipboard(entity);
 
-                if (ui::MenuItem("Paste", ToText(kPaste), entity_commands::CanPaste(scene, entity, false)))
+                if (ui::MenuItem("Paste", ToText(kPaste), entity_commands::CanPaste(m_context.Session, entity, false)))
                     PasteFromClipboard(entity, false);
 
-                if (ui::MenuItem("Paste as Child", ToText(kPasteAsChild), entity_commands::CanPaste(scene, entity, true)))
+                if (ui::MenuItem("Paste as Child", ToText(kPasteAsChild), entity_commands::CanPaste(m_context.Session, entity, true)))
                     PasteFromClipboard(entity, true);
 
                 if (ui::MenuItem("Duplicate", ToText(kDuplicate), canMove))
@@ -342,7 +349,7 @@ namespace crimson::editor
     void HierarchyPanel::AcceptOnRow(ConstEntity entity, bool isOpen)
     {
         const Scene& scene = m_context.Session.GetScene();
-        const auto canDrop = [&](entt::entity payload) { return payload != entity.GetRaw() && entity_commands::CanMove(scene, scene.GetEntity(payload)); };
+        const auto canDrop = [&](entt::entity payload) { return payload != entity.GetRaw() && entity_commands::CanMove(m_context.Session, scene.GetEntity(payload)); };
 
         if (const auto dropped = ui::drag_drop::AcceptRow<entt::entity>(entity_drag::kPayload, CanAddTo(entity), canDrop))
         {
@@ -356,14 +363,13 @@ namespace crimson::editor
     void HierarchyPanel::AcceptIntoRoot()
     {
         const Scene& scene = m_context.Session.GetScene();
-        const auto canDrop = [&](entt::entity payload) { return CanAddTo(scene.GetRoot()) && entity_commands::CanMove(scene, scene.GetEntity(payload)); };
+        const auto canDrop = [&](entt::entity payload) { return CanAddTo(m_context.Session.GetTop()) && entity_commands::CanMove(m_context.Session, scene.GetEntity(payload)); };
 
         if (const auto dropped = ui::drag_drop::Accept<entt::entity>(entity_drag::kPayload, canDrop))
         {
             m_deferred.emplace_back([this, moved = *dropped]
             {
-                const Scene& current = m_context.Session.GetScene();
-                entity_commands::Reorder(m_context.Session, current.GetEntity(moved), current.GetRoot(), ui::drag_drop::RowZone::Into, true);
+                entity_commands::Reorder(m_context.Session, m_context.Session.GetScene().GetEntity(moved), m_context.Session.GetTop(), ui::drag_drop::RowZone::Into, true);
             });
         }
     }

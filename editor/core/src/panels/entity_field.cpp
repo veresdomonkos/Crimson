@@ -77,7 +77,7 @@ namespace crimson::editor
 
         if (shown)
         {
-            look.Context = EntityLocation(shown);
+            look.Context = EntityLocation(context.Session, shown);
             look.Tooltip = look.Text + (look.Context.empty() ? "" : " " + look.Context);
         }
         else if (look.Missing)
@@ -111,8 +111,8 @@ namespace crimson::editor
                 entries.push_back({
                     .Key = entity.Get<IdComponent>().Id,
                     .Name = EntityName(session, entity),
-                    .Within = EntityPath(entity),
-                    .Context = EntityLocation(entity),
+                    .Within = EntityPath(session, entity),
+                    .Context = EntityLocation(session, entity),
                     .Icon = EntityIcon(entity, session.GetTypes()),
                     .IconColor = ui::theme::TextMuted });
             }
@@ -125,7 +125,9 @@ namespace crimson::editor
         {
             std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = std::string(none) } };
 
-            AddEntries(session, session.GetScene().GetRoot(), component, entries);
+            for (const ConstEntity top : session.GetListed())
+                AddEntries(session, top, component, entries);
+
             return entries;
         }
 

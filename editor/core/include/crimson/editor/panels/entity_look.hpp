@@ -21,8 +21,8 @@ namespace crimson::editor
 
     // The names of everything the entity is under, "Player 1 / Head", without the scene's root, as everything is under that. The
     // parent alone wouldn't tell what is in two instances of a scene apart.
-    [[nodiscard]] std::string EntityPath(ConstEntity entity);
+    [[nodiscard]] std::string EntityPath(const ProjectSession& session, ConstEntity entity);
 
     // The same as the text beside its name, "in Player 1 / Head"
-    [[nodiscard]] std::string EntityLocation(ConstEntity entity);
+    [[nodiscard]] std::string EntityLocation(const ProjectSession& session, ConstEntity entity);
 }

@@ -39,6 +39,7 @@ namespace crimson::editor
 
         // The asset the scene is open from, which its edits make unsaved. Empty for a scene with no asset.
         void SetDocument(SceneID document) { m_document = document; }
+        [[nodiscard]] SceneID GetDocument() const { return m_document; }
 
         // Runs change on a copy of the component, and writes that back only if it is different, so a frame that changes nothing
         // is no edit. Returns whether it was one, which it isn't for an entity without the component.

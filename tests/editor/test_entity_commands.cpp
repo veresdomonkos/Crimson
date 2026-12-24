@@ -199,8 +199,8 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
 
     SECTION("With nothing selected, at the end of the top level")
     {
-        REQUIRE(entity_commands::CanPaste(World(), {}, false));
-        REQUIRE_FALSE(entity_commands::CanPaste(World(), {}, true));
+        REQUIRE(entity_commands::CanPaste(Session, {}, false));
+        REQUIRE_FALSE(entity_commands::CanPaste(Session, {}, true));
 
         entity_commands::Paste(Session, text, {}, false);
         Settle();
@@ -232,8 +232,8 @@ TEST_CASE_METHOD(Fixture, "What is inside an instance can't be copied, pasted on
     SECTION("The instance root is an entity of the scene")
     {
         CHECK(entity_commands::CanCopy(instance));
-        CHECK(entity_commands::CanPaste(World(), instance, false));
-        CHECK_FALSE(entity_commands::CanPaste(World(), instance, true));
+        CHECK(entity_commands::CanPaste(Session, instance, false));
+        CHECK_FALSE(entity_commands::CanPaste(Session, instance, true));
 
         // It is another instance, with what is in it
         entity_commands::Duplicate(Session, instance);
@@ -254,8 +254,8 @@ TEST_CASE_METHOD(Fixture, "What is inside an instance can't be copied, pasted on
     SECTION("What is in it")
     {
         CHECK_FALSE(entity_commands::CanCopy(inside));
-        CHECK_FALSE(entity_commands::CanPaste(World(), inside, false));
-        CHECK_FALSE(entity_commands::CanPaste(World(), inside, true));
+        CHECK_FALSE(entity_commands::CanPaste(Session, inside, false));
+        CHECK_FALSE(entity_commands::CanPaste(Session, inside, true));
 
         entity_commands::Duplicate(Session, inside);
         CHECK(Editor().Duplicate(std::vector{ inside }).empty());
@@ -426,9 +426,9 @@ TEST_CASE_METHOD(Fixture, "The scene's root can be copied and pasted into, but s
     Session.SelectEntity(root);
 
     CHECK(entity_commands::CanCopy(root));
-    CHECK(entity_commands::CanPaste(World(), root, false));
-    CHECK(entity_commands::CanPaste(World(), root, true));
-    CHECK_FALSE(entity_commands::CanMove(World(), root));
+    CHECK(entity_commands::CanPaste(Session, root, false));
+    CHECK(entity_commands::CanPaste(Session, root, true));
+    CHECK_FALSE(entity_commands::CanMove(Session, root));
 
     SECTION("Nothing takes it away or moves it")
     {
@@ -497,7 +497,7 @@ TEST_CASE_METHOD(Fixture, "Under a root that was moved, what is dropped goes whe
     const TransformComponent transform = made.Get<TransformComponent>();
     const size_t index = World().GetSiblingIndex(made);
 
-    REQUIRE(entity_commands::CanMove(World(), made));
+    REQUIRE(entity_commands::CanMove(Session, made));
     Editor().Destroy(made);
     Settle();
     Session.Undo();
@@ -522,9 +522,9 @@ TEST_CASE_METHOD(Fixture, "Nothing can be put in a scene whose root is an instan
     REQUIRE(root.Has<SceneInstanceComponent>());
     REQUIRE(ChildCount(root) == 1);
 
-    CHECK_FALSE(entity_commands::CanPaste(World(), {}, false));
-    CHECK_FALSE(entity_commands::CanPaste(World(), root, false));
-    CHECK_FALSE(entity_commands::CanPaste(World(), root, true));
+    CHECK_FALSE(entity_commands::CanPaste(Session, {}, false));
+    CHECK_FALSE(entity_commands::CanPaste(Session, root, false));
+    CHECK_FALSE(entity_commands::CanPaste(Session, root, true));
     Session.SelectEntity(root);
 
     entity_commands::Paste(Session, text, {}, false);

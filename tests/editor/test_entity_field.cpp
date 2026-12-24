@@ -158,8 +158,8 @@ TEST_CASE_METHOD(Players, "The root is called what the scene's file is now, unti
     CHECK(EntityName(Session, Root(1)) == "Rock");
 
     // Nothing says that it is in the root, as everything is
-    CHECK(EntityLocation(Root(1)).empty());
-    CHECK(EntityLocation(Child(Root(0))) == "in Player 1");
+    CHECK(EntityLocation(Session, Root(1)).empty());
+    CHECK(EntityLocation(Session, Child(Root(0))) == "in Player 1");
 
     REQUIRE(Session.GetAssetEditor().Rename(Session.GetSceneAsset(), "arena.scene"));
     CHECK(EntityName(Session, root) == "arena");

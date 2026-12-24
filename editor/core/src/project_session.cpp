@@ -34,7 +34,7 @@ namespace crimson::editor
           m_isEditing(std::move(isEditing)),
           m_recovery(m_project.DataDir() / "recovery"),
           m_runtime(engineResources, m_project.AssetsDir(), m_project.DataDir() / "cache"),
-          m_sceneEditor(m_scene, m_history, m_runtime.Assets(), m_selection),
+          m_open(m_history, m_runtime.Assets(), m_selection),
           m_assetEditor(m_runtime.Assets(), m_history, [this](std::span<const AssetID> removed) { ForgetAssets(removed); },
                         [this](std::span<const AssetID> reimported) { AssetsReimported(reimported); })
     {
@@ -127,8 +127,8 @@ namespace crimson::editor
 
         if (sceneRemoved)
         {
-            m_scene.Open(SceneAsset{}, m_runtime.Assets(), {});
-            m_sceneEditor.SetDocument({});
+            m_open.Content.Open(SceneAsset{}, m_runtime.Assets(), {});
+            m_open.Editor.SetDocument({});
         }
 
         for (const AssetID id : removed)
@@ -147,7 +147,7 @@ namespace crimson::editor
             return;
         }
 
-        EmptySceneInstancesOf(m_scene, removed, m_runtime.Assets());
+        EmptySceneInstancesOf(m_open.Content, removed, m_runtime.Assets());
     }
 
     SceneID ProjectSession::ChooseScene(AssetID preferred)
@@ -186,7 +186,7 @@ namespace crimson::editor
     {
         // Walked as it is, as a copy of a large scene on each step would cost more than the loading
         std::vector<AssetID> references;
-        m_scene.ForEachReference(m_runtime.Assets(), [&](AssetID id) { references.push_back(id); });
+        m_open.Content.ForEachReference(m_runtime.Assets(), [&](AssetID id) { references.push_back(id); });
 
         m_runtime.Assets().Load(references);
     }
@@ -208,8 +208,8 @@ namespace crimson::editor
         // scene was last open. A restored copy can refer to what the file doesn't.
         m_runtime.Assets().LoadReferences(ConstAnyPtr(&content));
 
-        m_scene.Open(content, m_runtime.Assets(), id);
-        m_sceneEditor.SetDocument(id);
+        m_open.Content.Open(content, m_runtime.Assets(), id);
+        m_open.Editor.SetDocument(id);
         m_missingAssets = CountMissing(content, m_runtime.Assets());
     }
 
@@ -234,8 +234,8 @@ namespace crimson::editor
         if (!id || !m_runtime.Assets().Load(id))
         {
             m_history.Clear();
-            m_scene.Open(SceneAsset{}, m_runtime.Assets(), {});
-            m_sceneEditor.SetDocument({});
+            m_open.Content.Open(SceneAsset{}, m_runtime.Assets(), {});
+            m_open.Editor.SetDocument({});
             return;
         }
 
@@ -289,7 +289,7 @@ namespace crimson::editor
         if (m_recoveryAt != position)
         {
             SceneAsset copy;
-            m_scene.WriteTo(copy, m_runtime.Types());
+            m_open.Content.WriteTo(copy, m_runtime.Types());
 
             m_recovery.Write(RecoveryName(m_sceneAsset), m_runtime.Assets().WriteAsset<SceneAsset>(copy));
             m_recoveryAt = position;
@@ -399,7 +399,7 @@ namespace crimson::editor
         if (isScene)
         {
             SceneAsset written;
-            m_scene.WriteTo(written, m_runtime.Types());
+            m_open.Content.WriteTo(written, m_runtime.Types());
 
             if (!assets.Save(m_sceneAsset, std::move(written)))
                 return false;
