@@ -13,7 +13,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
-#include <crimson/runtime/input.hpp>
+#include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>
@@ -1269,6 +1269,42 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
     }
 }
 
+TEST_CASE_METHOD(Fixture, "Input actions that can't be read stay in the project file, and the other settings work", "[project session]")
+{
+    nlohmann::ordered_json section = MainSceneSection(MainScene(), "scenes/main.scene");
+    section["input"] = input_actions::Write(input_actions::Starter());
+    section["input"]["maps"][0]["actions"][0]["kind"] = "typo";
+
+    Project edited = *Project::Load(Created.Root());
+    REQUIRE(edited.SetSettings(section));
+    const std::string before = ReadBytes(Created.Root() / Project::kFileName);
+
+    const LogCounter unreadable(LogLevel::Error, "typo");
+    Open.reset();
+    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+    CHECK_FALSE(Session().GetProjectSettings().Input);
+    CHECK(Session().GetProjectSettings().MainScene == MainScene());
+
+    // The assets changed, which reads the settings again
+    const SceneID other = NewScene("scenes/other.scene");
+    Session().Update(0.0f);
+    CHECK(unreadable.Count() == 1);
+    CHECK(ReadBytes(Created.Root() / Project::kFileName) == before);
+
+    ProjectSettings settings = Session().GetProjectSettings();
+    settings.MainScene = other;
+    Session().SetProjectSettings(settings);
+    CHECK(MainScenePath(Created.Root()) == "scenes/other.scene");
+    CHECK(Project::Load(Created.Root())->GetSettings().at("input") == section["input"]);
+
+    // The game has none, and not the starter's
+    Session().SetPlaying(true);
+    Session().Update(0.0f);
+    REQUIRE(Session().GetGame());
+    CHECK(unreadable.Count() == 2);
+    CHECK(Session().GetGame()->Engine().FindService<InputService>()->ButtonName(default_actions::kJump.Id).empty());
+}
+
 TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after the frame", "[project session]")
 {
     FakeGpuResourceManager gpu;
@@ -2079,10 +2115,10 @@ namespace
 
     void Describe(TypeBuilder<Seen>& seen) { seen.Named("Seen"); }
 
-    void Watch(const Input& input, Seen& seen)
+    void Watch(const InputService& input, Seen& seen)
     {
         ++seen.Steps;
-        seen.Jumped = seen.Jumped || input.IsKeyDown(Key::Space);
+        seen.Jumped = seen.Jumped || input.Pressed(default_actions::kJump);
     }
 
     const System kWatch{ "Watch", Stage::Fixed, Watch };
@@ -2250,6 +2286,7 @@ TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and
     Input input;
     KeyPressEvent press(Key::Space, KeyModifiers::None, false);
     input.OnEvent(press);
+    input.Update();
 
     Session().SetPaused(true);
     Session().RunGame(1.0f, input);

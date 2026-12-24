@@ -2,18 +2,18 @@
 
 #include <utility>
 
-#include <crimson/runtime/input.hpp>
+#include <crimson/runtime/input_service.hpp>
 
 namespace crimson::editor
 {
-    void PlayMode::Start(std::span<const StartScene> scenes)
+    void PlayMode::Start(std::span<const StartScene> scenes, const InputActions& actions)
     {
         OpenGameScene(m_scene.Content, scenes, m_assets);
         m_scene.TopId = scenes.back().Root.Get<IdComponent>().Id;
 
         m_game.emplace(m_scene.Content);
         m_game->Engine().LendService(m_assets);
-        m_game->Engine().LendService(m_input);
+        AddInput(m_game->Engine(), m_input, actions);
     }
 
     void PlayMode::Stop()

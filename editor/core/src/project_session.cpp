@@ -46,6 +46,9 @@ namespace crimson::editor
         LoadScene(ChooseScene(m_recents.GetLastScene(m_project.Root())));
 
         ReadProjectSettings();
+
+        if (!m_projectSettings.Input)
+            LOG_ERROR("[Project] Can't read the input actions in {}: {}", Project::kFileName, m_projectSettings.Input.error().Error);
     }
 
     void ProjectSession::SetProjectSettings(const ProjectSettings& settings)
@@ -62,6 +65,7 @@ namespace crimson::editor
     void ProjectSession::ReadProjectSettings()
     {
         m_seenAssetsVersion = m_runtime.Assets().Database().Version();
+
         m_projectSettings = project_settings::Read(m_project.GetSettings(), m_runtime.Assets().Database());
 
         // A moved asset has a new path, and a stale id or a path-only reference is written as it was found
@@ -249,8 +253,12 @@ namespace crimson::editor
         // Code of the game can take the editor with it
         WriteRecovery();
 
+        // Not the starter's, which would look like the project's
+        if (!m_projectSettings.Input)
+            LOG_ERROR("[Play] The game runs without input actions, as those in {} can't be read: {}", Project::kFileName, m_projectSettings.Input.error().Error);
+
         const StartScene open{ std::as_const(m_open.Content).GetRoot(), m_open.Content.GetSettings(), m_sceneAsset };
-        m_play.Start({ &open, 1 });
+        m_play.Start({ &open, 1 }, m_projectSettings.Input.value_or(InputActions{}));
         Show(m_play.GetScene());
     }
 

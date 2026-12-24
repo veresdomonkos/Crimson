@@ -13,6 +13,7 @@
 
 #include <crimson/backends/display.hpp>
 #include <crimson/core/log.hpp>
+#include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
@@ -604,6 +605,21 @@ static void Send(EditorApplication& app, Event&& event)
     app.OnEvent(event);
 }
 
+namespace
+{
+    // How often the running game was told that Grab, which is on the left mouse button, went down
+    struct Grabs
+    {
+        int Count = 0;
+    };
+
+    void Describe(TypeBuilder<Grabs>& grabs) { grabs.Named("Grabs"); }
+
+    void CountGrabs(const InputService& input, Grabs& grabs) { grabs.Count += input.Pressed(default_actions::kGrab); }
+
+    const System kCountGrabs{ "CountGrabs", Stage::Update, CountGrabs };
+}
+
 TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input after a click until Shift+Esc", "[editor]")
 {
     ProjectSession& session = Context().Session;
@@ -625,14 +641,27 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     RunFrames(App);
     REQUIRE(session.GetPlayMode().IsPlaying());
 
+    const Grabs& grabs = session.GetGame()->Engine().AddService<Grabs>();
+    session.GetGame()->Engine().AddSystem(kCountGrabs);
+
+    const auto click = [&]
+    {
+        Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
+        RunFrames(App, 2);
+        Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
+        RunFrames(App);
+    };
+
     const glm::vec2 middle = game.GetImagePosition() + game.GetImageSize() * 0.5f;
     Send(App, MouseMoveEvent(middle, glm::vec2(0.0f)));
     RunFrames(App, 2);
-    Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
-    RunFrames(App, 2);
-    Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
-    RunFrames(App);
+
+    // The click that gives it the input isn't one in the game
+    click();
     REQUIRE(game.HasInput());
+    CHECK(grabs.Count == 0);
+    click();
+    CHECK(grabs.Count == 1);
 
     // A material's edit can be undone while playing, which Ctrl+Z doesn't do while the game has the input
     const MaterialID floor = Assets().Database().Find<Material>("materials/floor.mat");

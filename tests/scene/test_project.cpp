@@ -7,6 +7,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -465,7 +466,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         CHECK(warnings.Count() == 1);
     }
 
-    SECTION("What can't be read is none, and writes as an empty section")
+    SECTION("What can't be read is no scene and the default actions")
     {
         const nlohmann::ordered_json text = GENERATE(
             nlohmann::ordered_json{ { "mainScene", 42 } },
@@ -482,4 +483,91 @@ TEST_CASE("Project settings are read through the assets", "[project]")
         CHECK_FALSE(settings.MainScene);
         CHECK(project_settings::Write(settings, assets.Database()) == nlohmann::ordered_json::object());
     }
+}
+
+TEST_CASE("A project starts with the default input actions, until its file says others", "[project]")
+{
+    const TempFolder temp;
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    const AssetDatabase& assets = runtime.Assets().Database();
+
+    const auto project = Project::Create(temp.Path(), "Game");
+    REQUIRE(project);
+
+    ProjectSettings settings = project_settings::Read(project->GetSettings(), assets);
+    REQUIRE(settings.Input->Maps.size() == 1);
+
+    std::vector<std::string> names;
+    for (const InputAction& action : settings.Input->Maps[0].Actions)
+        names.push_back(action.Name);
+    CHECK(names == std::vector<std::string>{ "Move", "Look", "Jump", "Grab" });
+
+    // One that was emptied stays empty
+    settings.Input = InputActions{};
+    CHECK(project_settings::Read(project_settings::Write(settings, assets), assets).Input->Maps.empty());
+}
+
+TEST_CASE("Input actions and a player's bindings are read back as they were written", "[project]")
+{
+    InputActions actions = input_actions::Starter();
+    actions.Maps[0].OnAtStart = false;
+    actions.Maps[0].Actions[1].MouseSpeed = 0.25f;
+    actions.Maps[0].Actions.push_back({ .Id = ActionID::Generate(), .Name = "Lean", .Kind = ActionKind::Axis,
+                                        .KeyboardMouse = { { Key::Q, ActionPart::Negative }, { MouseButton::Forward, ActionPart::Positive } },
+                                        .Gamepad = { { GamepadStickAxis::RightX }, { GamepadButton::LeftTrigger, ActionPart::Negative } } });
+
+    CHECK(input_actions::Read(input_actions::Write(actions)) == actions);
+
+    PlayerBindings player;
+    player.Actions[default_actions::kJump.Id].KeyboardMouse = { { Key::Enter } };
+    player.Actions[default_actions::kGrab.Id].Gamepad.emplace(); // unbound, which isn't the same as unchanged
+
+    CHECK(input_actions::ReadPlayer(input_actions::WritePlayer(player)) == player);
+}
+
+TEST_CASE("Input actions that can't be used are an error that says why", "[project]")
+{
+    nlohmann::ordered_json json = input_actions::Write(input_actions::Starter());
+    nlohmann::ordered_json& actions = json["maps"][0]["actions"];
+    std::string expected;
+
+    SECTION("A control that isn't there")
+    {
+        actions[2]["keyboardMouse"][0]["control"] = "keyboard/any";
+        expected = "keyboard/any";
+    }
+
+    SECTION("A kind that isn't there")
+    {
+        actions[2]["kind"] = "lever";
+        expected = "lever";
+    }
+
+    SECTION("A stick for a button")
+    {
+        actions[2]["gamepad"][0]["control"] = "gamepad/leftStick";
+        expected = "doesn't fit the action 'Jump'";
+    }
+
+    SECTION("A key among the gamepad's")
+    {
+        actions[2]["gamepad"][0]["control"] = "keyboard/w";
+        expected = "on another device";
+    }
+
+    SECTION("The same id twice")
+    {
+        actions[3]["id"] = actions[2]["id"];
+        expected = "'Grab' has the id of another one";
+    }
+
+    SECTION("Something else than JSON of its shape")
+    {
+        json = 42;
+        expected = "at()";
+    }
+
+    const auto read = input_actions::Read(json);
+    REQUIRE_FALSE(read);
+    CHECK_THAT(read.error(), Catch::Matchers::ContainsSubstring(expected));
 }

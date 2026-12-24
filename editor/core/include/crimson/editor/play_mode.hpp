@@ -6,6 +6,7 @@
 #include <crimson/core/input.hpp>
 #include <crimson/runtime/game.hpp>
 #include <crimson/runtime/game_scene.hpp>
+#include <crimson/scene/project/input_actions.hpp>
 
 #include "crimson/editor/editor_scene.hpp"
 #include "crimson/editor/selection.hpp"
@@ -18,8 +19,8 @@ namespace crimson::editor
     public:
         PlayMode(AssetManager& assets, Selection& selection) : m_assets(assets), m_scene(nullptr, assets, selection) {}
 
-        // Copies the scenes (OpenGameScene) and runs them, from the start
-        void Start(std::span<const StartScene> scenes);
+        // Copies the scenes (OpenGameScene) and runs them, from the start, with these input actions until Stop
+        void Start(std::span<const StartScene> scenes, const InputActions& actions);
         void Stop();
 
         // Runs the frame, or the one step that was asked for while paused. Nothing without a game.
