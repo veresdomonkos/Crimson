@@ -86,7 +86,6 @@ namespace crimson::editor
 
         m_sceneRenderer = std::make_unique<SceneRenderer>(GpuResources(), *m_services.Graphics.Renderer, m_gpuAssets, m_session.GetAssets().Database());
         SetupRenderer();
-        ApplyToneMapping();
         SetupUI();
         SetupCommands();
 
@@ -322,38 +321,6 @@ namespace crimson::editor
             m_context.Deferred.emplace_back([this] { m_session.ReloadScene(); });
     }
 
-    void ProjectSessionMode::Record(FrameRecorder& frame)
-    {
-        const Scene& scene = m_session.GetScene();
-
-        FrameLighting& lighting = frame.Lighting();
-        lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
-        m_sceneRenderer->BuildLighting(scene, lighting);
-
-        m_sceneTarget.ClearNew(frame);
-        m_gameTarget.ClearNew(frame);
-
-        // Only what is seen is drawn
-        std::vector<SceneViewInfo> views;
-
-        if (m_sceneViewport->IsVisible())
-            views.push_back(m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()));
-
-        if (const ConstEntity camera = FindMainCamera(scene, scene.GetSettings().MainCamera); camera && m_gamePanel->IsVisible())
-        {
-            const CameraView view = ComputeCameraView(camera.Get<CameraComponent>(), camera.Get<WorldTransformComponent>().Matrix, m_gameTarget.Aspect());
-            views.push_back(m_gameTarget.ViewFrom(view, {}));
-        }
-
-        m_sceneRenderer->Record(frame, scene, views);
-    }
-
-    void ProjectSessionMode::FrameDrawn()
-    {
-        m_sceneTarget.MarkCleared();
-        m_gameTarget.MarkCleared();
-    }
-
     void ProjectSessionMode::DrawUI()
     {
         // The Scene view sets it again while the gizmo is dragged, and may not draw the gizmo at all
@@ -373,20 +340,47 @@ namespace crimson::editor
             ui::DrawWindowFrame(ui::theme::Playing, ui::theme::Scaled(ui::theme::AccentLineSize));
     }
 
+    void ProjectSessionMode::Record(FrameRecorder& frame)
+    {
+        // The panels edit while they are drawn, and what they just assigned has no GPU copy yet
+        m_gpuAssets.Sync();
+
+        const Scene& scene = m_session.GetScene();
+        const SceneEnvironment& environment = m_session.GetSettings().Environment;
+
+        m_sceneRenderer->SetToneMapping(environment.Exposure, environment.ToneMapper);
+
+        FrameLighting& lighting = frame.Lighting();
+        lighting.AmbientColor = environment.Ambient.Rgb;
+        m_sceneRenderer->BuildLighting(scene, lighting);
+
+        // Only what is seen is drawn
+        std::vector<SceneViewInfo> views;
+
+        if (m_sceneViewport->IsVisible())
+            views.push_back(m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()));
+
+        if (const ConstEntity camera = FindMainCamera(scene, scene.GetSettings().MainCamera); camera && m_gamePanel->IsVisible())
+        {
+            const CameraView view = ComputeCameraView(camera.Get<CameraComponent>(), camera.Get<WorldTransformComponent>().Matrix, m_gameTarget.Aspect());
+            views.push_back(m_gameTarget.ViewFrom(view, {}));
+        }
+
+        m_sceneRenderer->Record(frame, scene, views);
+    }
+
     void ProjectSessionMode::Update(float deltaTime)
     {
         RunDeferred();
         m_session.Update(deltaTime);
 
-        // Before the sync below, for what the systems loaded and changed to be drawn
         const Input input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : Input{};
         m_session.RunGame(deltaTime, input);
 
         if (const glm::uvec2 size(m_gamePanel->GetImageSize()); m_gamePanel->IsVisible() && size.x > 0 && size.y > 0)
             m_gameTarget.FitTo(size, deltaTime);
 
-        // Once the edits and what the session did are in, for what is drawn to show them
-        m_gpuAssets.Sync();
+        // Once the edits and what the session did are in, and not in Record, as the UI that was built shows them
         m_assetThumbnails->Sync();
 
         m_sceneView.Update(m_session.GetScene());
@@ -417,15 +411,6 @@ namespace crimson::editor
             m_cameraController->CancelGesture();
         else
             m_cameraController->Update(deltaTime);
-
-        // Last, as undoing and redoing can change the settings
-        ApplyToneMapping();
-    }
-
-    void ProjectSessionMode::ApplyToneMapping()
-    {
-        const SceneEnvironment& environment = m_session.GetSettings().Environment;
-        m_sceneRenderer->SetToneMapping(environment.Exposure, environment.ToneMapper);
     }
 
     void ProjectSessionMode::UpdateFrameStats()

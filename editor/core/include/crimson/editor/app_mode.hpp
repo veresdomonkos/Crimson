@@ -41,14 +41,11 @@ namespace crimson::editor
     public:
         virtual ~AppMode() = default;
 
-        // Fills in the frame: its lighting and passes. The UI pass goes after them.
-        virtual void Record(FrameRecorder& frame) {}
-
-        // Builds the UI, after Record, while the frame is still being recorded
+        // Builds the UI, before anything of the frame is recorded
         virtual void DrawUI() = 0;
 
-        // The frame was drawn. The renderer can drop one, and then what was recorded into it never happened.
-        virtual void FrameDrawn() {}
+        // Fills in the frame: its lighting and passes, for what DrawUI just showed. The UI pass goes after them.
+        virtual void Record(FrameRecorder& frame) {}
 
         // After the frame
         virtual void Update(float deltaTime) {}

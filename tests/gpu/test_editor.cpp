@@ -590,6 +590,14 @@ static void RunSlowFrames(EditorApplication& app)
     }
 }
 
+static crimson::editor::ui::Panel& FindPanel(ProjectSessionMode& mode, std::string_view title)
+{
+    const auto& panels = mode.GetWorkspace().Panels();
+    const auto found = std::ranges::find(panels, title, [](const auto& panel) -> std::string_view { return panel->Info().Title; });
+    REQUIRE(found != panels.end());
+    return **found;
+}
+
 static void Send(EditorApplication& app, Event&& event)
 {
     app.OnEvent(event);
@@ -605,11 +613,7 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     editor.Edit<TransformComponent>(camera, [](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 6.0f); });
     RunFrames(App);
 
-    auto& mode = dynamic_cast<ProjectSessionMode&>(App.CurrentMode());
-    const auto& panels = mode.GetWorkspace().Panels();
-    const auto found = std::ranges::find(panels, std::string("Game"), [](const auto& panel) { return panel->Info().Title; });
-    REQUIRE(found != panels.end());
-    auto& game = dynamic_cast<GamePanel&>(**found);
+    auto& game = dynamic_cast<GamePanel&>(FindPanel(Session(), "Game"));
 
     // Shown, its picture gets the size of the panel
     game.Show();
@@ -664,6 +668,77 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     session.SetPlaying(false);
     RunFrames(App);
     CHECK_FALSE(session.GetPlayMode().IsPlaying());
+}
+
+namespace
+{
+    // Changes something while the UI is built, as the Inspector does
+    class EditingPanel final : public crimson::editor::ui::Panel
+    {
+    public:
+        explicit EditingPanel(std::function<void()> edit) : Panel({ .Title = "Editing", .Slot = crimson::editor::ui::DockSlot::Floating }), m_edit(std::move(edit)) {}
+    protected:
+        void Draw() override
+        {
+            if (const std::function<void()> edit = std::exchange(m_edit, {}))
+                edit();
+        }
+    private:
+        std::function<void()> m_edit;
+    };
+}
+
+// Told by the passes: only the Scene view outlines what is selected, which takes two more
+TEST_CASE_METHOD(AssetFixture, "A panel that comes to the front is drawn in the same frame", "[editor]")
+{
+    ProjectSession& session = Context().Session;
+    const auto passes = [&] { return App.Services().Graphics.Renderer->GetStats().Passes; };
+
+    const ConstEntity camera = session.GetSceneEditor().Create("Camera", session.GetTop());
+    session.GetSceneEditor().Put(camera, AnyValue::Of(CameraComponent{}));
+    session.SelectEntity(session.GetScene().GetEntity(UnderRoot(session.GetScene()).front()));
+
+    // The layout can be one that another test left
+    FindPanel(Session(), "Scene").Show();
+    RunFrames(App);
+
+    crimson::editor::ui::Panel& game = FindPanel(Session(), "Game");
+    REQUIRE_FALSE(game.IsVisible());
+    const uint32_t before = passes();
+
+    game.Show();
+    for (int i = 0; i < kFrames && !game.IsVisible(); ++i)
+        App.RunFrame();
+
+    // Drawn a frame late, it would still be the passes of the Scene view alone
+    REQUIRE(game.IsVisible());
+    CHECK(passes() != before);
+}
+
+// Told by the passes again, as only an entity whose mesh is on the GPU gets an outline
+TEST_CASE_METHOD(AssetFixture, "A mesh that a panel loads and assigns is drawn in the same frame", "[editor]")
+{
+    ProjectSession& session = Context().Session;
+    const auto passes = [&] { return App.Services().Graphics.Renderer->GetStats().Passes; };
+
+    const MeshID cube = Assets().Database().Find<Mesh>("engine/meshes/SM_Cube.obj");
+    REQUIRE(cube);
+    REQUIRE_FALSE(Assets().Find(cube));
+
+    const ConstEntity entity = session.GetSceneEditor().Create("Cube", session.GetTop());
+    session.SelectEntity(entity);
+    FindPanel(Session(), "Scene").Show();
+    RunFrames(App);
+    const uint32_t before = passes();
+
+    Session().GetWorkspace().AddPanel<EditingPanel>([&]
+    {
+        REQUIRE(AssetEdits().Load(cube));
+        session.GetSceneEditor().Put(entity, AnyValue::Of(MeshRendererComponent{ .MeshAsset = cube }));
+    });
+
+    App.RunFrame();
+    CHECK(passes() == before + 2);
 }
 
 // The panels queue these for after the frame, as they can't change GPU resources in the middle of it

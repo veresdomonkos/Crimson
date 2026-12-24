@@ -35,9 +35,8 @@ namespace crimson::editor
         ProjectSessionMode(EditorServices& services, Project project);
         ~ProjectSessionMode() override;
 
-        void Record(FrameRecorder& frame) override;
-        void FrameDrawn() override;
         void DrawUI() override;
+        void Record(FrameRecorder& frame) override;
         void Update(float deltaTime) override;
         void RequestClose(std::function<void()> proceed) override;
         bool TakeEvent(Event& event) override;
@@ -52,9 +51,6 @@ namespace crimson::editor
         void SetupRenderer();
         void SetupUI();
         void SetupCommands();
-
-        // Gives the renderer the scene's tone mapping, which it ignores when nothing changed
-        void ApplyToneMapping();
 
         void UpdateFrameStats();
 

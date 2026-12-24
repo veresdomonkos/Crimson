@@ -177,14 +177,13 @@ namespace crimson::editor
         if (!renderer.CanRender())
             return;
 
+        // First, as only the UI knows which views are seen in this frame
+        m_ui->Build(deltaTime, [&] { m_mode->DrawUI(); });
+
         FrameRecorder frame = renderer.BeginRecording();
         m_mode->Record(frame);
-
-        m_ui->Build(deltaTime, [&] { m_mode->DrawUI(); });
         m_ui->RecordPass(frame);
-
-        if (renderer.Submit(std::move(frame)))
-            m_mode->FrameDrawn();
+        renderer.Submit(std::move(frame));
     }
 
 	void EditorApplication::OnEvent(Event& event)
