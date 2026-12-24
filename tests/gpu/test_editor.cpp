@@ -24,6 +24,7 @@
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
 
+#include <glm/gtc/epsilon.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -686,6 +687,67 @@ namespace
     private:
         std::function<void()> m_edit;
     };
+}
+
+// The scene is recorded after the UI, so moving the entity while the UI is built would leave the handles behind it
+TEST_CASE_METHOD(AssetFixture, "A dragged entity moves after the frame that drew the gizmo, in one snapped step", "[editor]")
+{
+    using crimson::editor::ViewportPanel;
+
+    ProjectSession& session = Context().Session;
+    SceneEditor& editor = session.GetSceneEditor();
+
+    // In the middle of the view, where the handle that moves it freely is
+    const glm::mat4 eye = glm::inverse(Session().GetSceneView().GetView(session.GetScene()).View);
+    const glm::vec3 start = glm::vec3(eye[3]) - glm::vec3(eye[2]) * 8.0f;
+
+    const ConstEntity entity = editor.Create("Dragged", session.GetTop());
+    editor.Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Position = start; });
+    session.SelectEntity(entity);
+
+    auto& scene = dynamic_cast<ViewportPanel&>(FindPanel(Session(), "Scene"));
+    scene.Show();
+    RunFrames(App);
+
+    const glm::vec2 middle = scene.GetImagePosition() + scene.GetImageSize() * 0.5f;
+    const float distance = scene.GetImageSize().y * 0.25f;
+    const auto position = [&] { return entity.Get<TransformComponent>().Position; };
+    const uint64_t before = session.GetHistory().Position();
+
+    Send(App, MouseMoveEvent(middle, glm::vec2(0.0f)));
+    Send(App, KeyPressEvent(Key::LeftControl, KeyModifiers::Control, false));
+    RunFrames(App);
+    Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::Control));
+    RunFrames(App);
+
+    glm::vec3 whileBuilt(0.0f);
+    Session().GetWorkspace().AddPanel<EditingPanel>([&] { whileBuilt = position(); });
+
+    Send(App, MouseMoveEvent(middle + glm::vec2(distance, 0.0f), glm::vec2(distance, 0.0f)));
+    App.RunFrame();
+
+    CHECK(whileBuilt == start);
+    REQUIRE(position() != start);
+
+    Send(App, MouseMoveEvent(middle + glm::vec2(distance * 2.0f, 0.0f), glm::vec2(distance, 0.0f)));
+    RunFrames(App);
+
+    const glm::vec3 dragged = position();
+
+    Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::Control));
+    Send(App, KeyReleaseEvent(Key::LeftControl, KeyModifiers::None));
+    RunFrames(App);
+
+    CHECK(position() == dragged);
+
+    // Snapped to halves
+    const glm::vec3 halves = (dragged - start) * 2.0f;
+    CHECK(glm::all(glm::epsilonEqual(halves, glm::round(halves), 0.001f)));
+
+    CHECK(session.GetHistory().UndoLabel() == "Move");
+    session.Undo();
+    CHECK(position() == start);
+    CHECK(session.GetHistory().Position() == before);
 }
 
 // Told by the passes: only the Scene view outlines what is selected, which takes two more

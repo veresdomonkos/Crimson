@@ -314,7 +314,11 @@ namespace crimson::editor
             if (rotation_angles::Same(before, local.Rotation))
                 local.Rotation = before;
 
-            m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = local; }, step);
+            // After the frame, as the handles are drawn where the entity is now, and the scene is recorded after the UI
+            m_context.Deferred.emplace_back([this, entity, local, step]
+            {
+                m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = local; }, step);
+            });
         }
     }
 }
