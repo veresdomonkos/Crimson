@@ -366,6 +366,8 @@ Hand-written references can be plain paths. Saving writes both the id and the pa
 
 A `Game` (`crimson/runtime/game.hpp`) runs a `Scene` from Play to Stop. A running game has one scene. Loading another while it runs places it under an entity with `CreateSceneInstance`, as the editor does, and unloading it is destroying that entity, so placed and loaded scenes behave the same. `RunFrame(seconds)` is all that drives it: it has no window, input or clock, so a game's own loop and play mode (#35) use it alike.
 
+**What a game starts from** is made by `OpenGameScene` (`crimson/runtime/game_scene.hpp`), in play mode and in a game without the editor alike: an empty entity at the top, where the engine's scope is, and the scenes it is given under it, each under the one before, so that a scene can have a scope of its own on its top entity. They are copies of open scenes, with the same ids, names and references, and placed scenes expanded, so what runs is what is open, saved or not. The settings are the last scene's. `Input` can be lent to a game as a service (`crimson/runtime/input.hpp`), as it is plain state that core knows nothing more of.
+
 ```cpp
 // A component and two services
 struct BulletComponent { glm::vec3 Speed{ 0.0f, 0.0f, -20.0f }; };

@@ -57,6 +57,7 @@ add_executable(crimson_tests
     runtime/test_changes.cpp
     runtime/test_fake_physics.cpp
     runtime/test_game.cpp
+    runtime/test_game_scene.cpp
     runtime/test_scopes.cpp
     runtime/test_streaming.cpp
 

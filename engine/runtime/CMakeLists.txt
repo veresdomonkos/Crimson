@@ -3,6 +3,8 @@ set(RUNTIME_HEADERS
     include/crimson/runtime/change_tracker.hpp
     include/crimson/runtime/changes.hpp
     include/crimson/runtime/game.hpp
+    include/crimson/runtime/game_scene.hpp
+    include/crimson/runtime/input.hpp
     include/crimson/runtime/scene_part.hpp
     include/crimson/runtime/scope.hpp
     include/crimson/runtime/system.hpp
@@ -14,6 +16,7 @@ set(RUNTIME_HEADERS
 set(RUNTIME_SOURCES
     src/change_tracker.cpp
     src/game.cpp
+    src/game_scene.cpp
     src/scene_part.cpp
     src/scope.cpp
     src/scope_tree.cpp
