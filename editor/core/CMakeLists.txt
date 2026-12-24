@@ -31,6 +31,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/entity_drag.hpp
     include/crimson/editor/panels/entity_field.hpp
     include/crimson/editor/panels/entity_look.hpp
+    include/crimson/editor/panels/game_panel.hpp
     include/crimson/editor/panels/hierarchy_panel.hpp
     include/crimson/editor/panels/inspector_panel.hpp
     include/crimson/editor/panels/notifications.hpp
@@ -93,6 +94,7 @@ set(EDITOR_CORE_SOURCES
     src/panels/console_panel.cpp
     src/panels/entity_field.cpp
     src/panels/entity_look.cpp
+    src/panels/game_panel.cpp
     src/panels/hierarchy_panel.cpp
     src/panels/inspector_panel.cpp
     src/panels/notifications.cpp

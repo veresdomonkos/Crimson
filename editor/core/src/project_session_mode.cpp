@@ -2,9 +2,9 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
+#include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/project/shader_includes.hpp>
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -67,6 +67,7 @@ namespace crimson::editor
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); },
                      .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); } },
           m_sceneTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
+          m_gameTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_notifications([this] { m_console->Show(); })
     {
         LOG_INFO("[Editor] Opening project '{}' at {}", m_session.GetProject().Name(), m_session.GetProject().Root().string());
@@ -114,6 +115,7 @@ namespace crimson::editor
         m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget.GetTexture(), 16.0f / 9.0f, m_context, m_sceneView);
         m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::RightBottom, .FillsWindow = true },
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
+        m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session);
         m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
         m_console = &m_workspace.AddPanel<ConsolePanel>();
         m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
@@ -134,7 +136,10 @@ namespace crimson::editor
         {
             const ui::Disabled disabled(playing);
             if (ui::Button(ui::icons::kPlay))
+            {
                 m_session.SetPlaying(true);
+                m_gamePanel->Show();
+            }
             ui::Tooltip("Play");
         }
 
@@ -239,6 +244,11 @@ namespace crimson::editor
         return saved;
     }
 
+    bool ProjectSessionMode::TakeEvent(Event& event)
+    {
+        return m_gamePanel->TakeEvent(event);
+    }
+
     void ProjectSessionMode::RequestClose(std::function<void()> proceed)
     {
         m_session.RequestClose(std::move(proceed));
@@ -320,7 +330,18 @@ namespace crimson::editor
         lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
         m_sceneRenderer->BuildLighting(scene, lighting);
 
-        const std::array views{ m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()) };
+        // Only what is seen is drawn
+        std::vector<SceneViewInfo> views;
+
+        if (m_sceneViewport->IsVisible())
+            views.push_back(m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()));
+
+        if (const ConstEntity camera = FindMainCamera(scene, scene.GetSettings().MainCamera); camera && m_gamePanel->IsVisible())
+        {
+            const CameraView view = ComputeCameraView(camera.Get<CameraComponent>(), camera.Get<WorldTransformComponent>().Matrix, m_gameTarget.Aspect());
+            views.push_back(m_gameTarget.ViewFrom(view, {}));
+        }
+
         m_sceneRenderer->Record(frame, scene, views);
     }
 
@@ -349,7 +370,11 @@ namespace crimson::editor
         m_session.Update(deltaTime);
 
         // Before the sync below, for what the systems loaded and changed to be drawn
-        m_session.RunGame(deltaTime, Input{});
+        const Input input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : Input{};
+        m_session.RunGame(deltaTime, input);
+
+        if (const glm::uvec2 size(m_gamePanel->GetImageSize()); m_gamePanel->IsVisible() && size.x > 0 && size.y > 0)
+            m_gameTarget.FitTo(size, deltaTime);
 
         // Once the edits and what the session did are in, for what is drawn to show them
         m_gpuAssets.Sync();

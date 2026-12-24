@@ -1,11 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -35,6 +37,7 @@
 #include <crimson/editor/panels/asset_picker.hpp>
 #include <crimson/editor/panels/entity_field.hpp>
 #include <crimson/editor/panels/entity_look.hpp>
+#include <crimson/editor/panels/game_panel.hpp>
 #include <crimson/editor/ui/window.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -50,6 +53,7 @@ using crimson::editor::AssetEditor;
 using crimson::editor::EditorApplication;
 using crimson::editor::EditorContext;
 using crimson::editor::EditorSettings;
+using crimson::editor::GamePanel;
 using crimson::editor::ProjectManagerMode;
 using crimson::editor::ProjectSession;
 using crimson::editor::ProjectSessionMode;
@@ -567,6 +571,95 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
     editor.Destroy(camera);
     RunFrames(App);
     CHECK_FALSE(view.IsLookingThrough());
+}
+
+// Frames with time between them, as a panel is only resized once its size stayed the same for a moment
+static void RunSlowFrames(EditorApplication& app)
+{
+    for (int i = 0; i < kFrames; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        app.RunFrame();
+    }
+}
+
+static void Send(EditorApplication& app, Event&& event)
+{
+    app.OnEvent(event);
+}
+
+TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input after a click until Shift+Esc", "[editor]")
+{
+    ProjectSession& session = Context().Session;
+    SceneEditor& editor = session.GetSceneEditor();
+
+    const ConstEntity camera = editor.Create("Camera", session.GetTop());
+    editor.Put(camera, AnyValue::Of(CameraComponent{}));
+    editor.Edit<TransformComponent>(camera, [](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 6.0f); });
+    RunFrames(App);
+
+    auto& mode = dynamic_cast<ProjectSessionMode&>(App.CurrentMode());
+    const auto& panels = mode.GetWorkspace().Panels();
+    const auto found = std::ranges::find(panels, std::string("Game"), [](const auto& panel) { return panel->Info().Title; });
+    REQUIRE(found != panels.end());
+    auto& game = dynamic_cast<GamePanel&>(**found);
+
+    game.Show();
+    RunSlowFrames(App);
+    REQUIRE(game.IsVisible());
+
+    session.SetPlaying(true);
+    RunFrames(App);
+    REQUIRE(session.GetPlayMode().IsPlaying());
+
+    const glm::vec2 middle = game.GetImagePosition() + game.GetImageSize() * 0.5f;
+    Send(App, MouseMoveEvent(middle, glm::vec2(0.0f)));
+    RunFrames(App, 2);
+    Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
+    RunFrames(App, 2);
+    Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
+    RunFrames(App);
+    REQUIRE(game.HasInput());
+
+    // A material's edit can be undone while playing, which Ctrl+Z doesn't do while the game has the input
+    const MaterialID floor = Assets().Database().Find<Material>("materials/floor.mat");
+    const ShaderID unlit = Assets().Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
+    Context().Deferred.emplace_back([&] { AssetEdits().Edit(floor, [&](Material& material) { material.Shader = unlit; }); });
+    RunFrames(App);
+    REQUIRE(session.GetHistory().CanUndo());
+
+    const auto pressUndo = [&]
+    {
+        Send(App, KeyPressEvent(Key::LeftControl, KeyModifiers::Control, false));
+        Send(App, KeyPressEvent(Key::Z, KeyModifiers::Control, false));
+        RunFrames(App, 2);
+        Send(App, KeyReleaseEvent(Key::Z, KeyModifiers::Control));
+        Send(App, KeyReleaseEvent(Key::LeftControl, KeyModifiers::None));
+        RunFrames(App);
+    };
+
+    pressUndo();
+    CHECK(session.GetHistory().CanUndo());
+
+    Send(App, KeyPressEvent(Key::Escape, KeyModifiers::Shift, false));
+    Send(App, KeyReleaseEvent(Key::Escape, KeyModifiers::Shift));
+    RunFrames(App);
+    CHECK_FALSE(game.HasInput());
+
+    pressUndo();
+    CHECK_FALSE(session.GetHistory().CanUndo());
+
+    // Another size, and a paused game
+    mode.GetWorkspace().Panels().front()->Show();
+    game.Show();
+    RunSlowFrames(App);
+    session.GetPlayMode().SetPaused(true);
+    session.GetPlayMode().Step();
+    RunFrames(App);
+
+    session.SetPlaying(false);
+    RunFrames(App);
+    CHECK_FALSE(session.GetPlayMode().IsPlaying());
 }
 
 // The panels queue these for after the frame, as they can't change GPU resources in the middle of it

@@ -63,6 +63,7 @@ namespace crimson::editor::ui
 
         // As of the last frame the panel was drawn in. A closed panel is neither.
         [[nodiscard]] bool IsOpen() const { return m_open; }
+        [[nodiscard]] bool IsVisible() const { return m_visible; } // not closed, nor behind another tab
         [[nodiscard]] bool IsFocused() const { return m_focused; }
         [[nodiscard]] bool IsHovered() const { return m_hovered; }
 
@@ -90,6 +91,7 @@ namespace crimson::editor::ui
         std::vector<Command> m_commands;
 
         bool m_open;
+        bool m_visible = false;
         bool m_focused = false;
         bool m_hovered = false;
         bool m_focusRequested = false;

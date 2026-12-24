@@ -189,7 +189,9 @@ namespace crimson::editor
 	void EditorApplication::OnEvent(Event& event)
 	{
         m_input->OnEvent(event);
-        m_ui->OnEvent(event);
+
+        if (!m_mode || !m_mode->TakeEvent(event))
+            m_ui->OnEvent(event);
 
 		EventDispatcher dispatcher(event);
 

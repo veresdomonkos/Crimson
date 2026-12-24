@@ -276,6 +276,7 @@ namespace crimson::editor::ui
     {
         if (!panel.m_open)
         {
+            panel.m_visible = false;
             panel.m_focused = false;
             panel.m_hovered = false;
             return;
@@ -305,7 +306,7 @@ namespace crimson::editor::ui
         }
 
         bool open = true;
-        ImGui::Begin(info.Title.c_str(), info.Closable ? &open : nullptr, flags);
+        panel.m_visible = ImGui::Begin(info.Title.c_str(), info.Closable ? &open : nullptr, flags);
 
         if (info.FillsWindow)
             ImGui::PopStyleVar();

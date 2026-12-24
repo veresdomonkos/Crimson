@@ -252,3 +252,26 @@ TEST_CASE("A command's text is what its menu item reads, under the id of its pat
 
     CHECK(ran == 1);
 }
+
+TEST_CASE("A panel behind another tab isn't visible", "[editor][workspace]")
+{
+    Frames frames;
+
+    auto& front = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Front" });
+    auto& behind = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Behind", .TabOrder = 1 });
+
+    frames.Run(3);
+    front.Show();
+    frames.Run(3);
+    CHECK(front.IsVisible());
+    CHECK_FALSE(behind.IsVisible());
+
+    behind.Show();
+    frames.Run(3);
+    CHECK_FALSE(front.IsVisible());
+    CHECK(behind.IsVisible());
+
+    behind.Close();
+    frames.Run(3);
+    CHECK_FALSE(behind.IsVisible());
+}

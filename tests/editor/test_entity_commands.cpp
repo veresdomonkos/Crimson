@@ -222,6 +222,21 @@ TEST_CASE_METHOD(Fixture, "Pasting goes after the selection, under it, or at the
     }
 }
 
+TEST_CASE_METHOD(Fixture, "Pasting with nothing selected while playing goes under the open scene's top", "[entity commands]")
+{
+    const std::string text = entity_commands::Copy(Session, Root(0));
+    Session.SetPlaying(true);
+    Settle();
+    REQUIRE(Session.GetPlayMode().IsPlaying());
+
+    const size_t children = ChildCount(Session.GetTop());
+    entity_commands::Paste(Session, text, {}, false);
+    Settle();
+
+    REQUIRE(ChildCount(Session.GetTop()) == children + 1);
+    CHECK(Child(Session.GetTop(), children).Get<NameComponent>().Name == "Floor");
+}
+
 TEST_CASE_METHOD(Fixture, "What is inside an instance can't be copied, pasted onto or duplicated", "[entity commands]")
 {
     const ConstEntity instance = AddInstance();

@@ -25,6 +25,7 @@ namespace crimson::editor
             m_imageSize = size;
 
             const glm::vec2 position = origin + (avail - size) * 0.5f;
+            m_imagePosition = position;
 
             ui::SetCursor(position);
             ui::Image(m_texture, size, true);

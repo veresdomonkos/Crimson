@@ -17,6 +17,7 @@
 #include "crimson/editor/view_target.hpp"
 #include "crimson/editor/panels/asset_browser_panel.hpp"
 #include "crimson/editor/panels/console_panel.hpp"
+#include "crimson/editor/panels/game_panel.hpp"
 #include "crimson/editor/panels/hierarchy_panel.hpp"
 #include "crimson/editor/panels/notifications.hpp"
 #include "crimson/editor/panels/preferences_panel.hpp"
@@ -38,6 +39,7 @@ namespace crimson::editor
         void DrawUI() override;
         void Update(float deltaTime) override;
         void RequestClose(std::function<void()> proceed) override;
+        bool TakeEvent(Event& event) override;
 
         [[nodiscard]] EditorContext& GetContext() { return m_context; }
         [[nodiscard]] SceneView& GetSceneView() { return m_sceneView; }
@@ -88,13 +90,15 @@ namespace crimson::editor
         EditorContext m_context;
         std::unique_ptr<SceneRenderer> m_sceneRenderer;
 
-        // The Scene view's picture
+        // The pictures of the Scene view and the Game panel
         ViewTarget m_sceneTarget;
+        ViewTarget m_gameTarget;
 
         FrameStats m_frameStats;
 
         ui::Workspace m_workspace;
         const ViewportPanel* m_sceneViewport = nullptr;
+        GamePanel* m_gamePanel = nullptr;
         AssetBrowserPanel* m_assetBrowser = nullptr;
         HierarchyPanel* m_hierarchy = nullptr;
         ConsolePanel* m_console = nullptr;

@@ -38,6 +38,8 @@ namespace crimson::editor
 
 		// One step of Run, for driving the editor from outside
 		void RunFrame();
+        // What the window calls for each of its events, also for driving the editor from outside
+        void OnEvent(Event& event);
 		[[nodiscard]] EditorServices& Services() { return *m_services; }
 		[[nodiscard]] AppMode& CurrentMode() { return *m_mode; }
 		[[nodiscard]] const AppMode& CurrentMode() const { return *m_mode; }
@@ -53,9 +55,6 @@ namespace crimson::editor
 	    void ShowProjectManager(std::string error = {});
 	    void ShowProject(Project project);
 	    void ApplyRequestedMode();
-
-	    // --- Input / events ---
-	    void OnEvent(Event& event);
 	private:
 	    bool m_running;
         std::chrono::steady_clock::time_point m_lastTime;

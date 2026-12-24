@@ -22,6 +22,7 @@ Crimson is a small real-time 3D engine in C++23, with an editor. It renders with
 - **Built-in shaders:** lit with glTF or mask-map packing, with parallax or triplanar and biplanar projection, unlit, and debug views of normals and UVs.
 - **Shaders that reload as you save:** HLSL, compiled inside the editor for both backends, with the material's properties and textures read from the shader itself.
 - **Scenes inside scenes:** any scene can be placed in another one as an instance. That's how reusable pieces are made, without a separate prefab type. Drag an entity from the Hierarchy to the Assets panel to make a scene of it, which takes its place, and **Unpack** an instance to make its entities ordinary ones again.
+- **Play mode:** **Play**, **Pause**, a single step and **Stop** in the menu bar run a copy of the open scene, shown in a **Game** panel through the main camera. What is changed in it is gone after Stop, and the scene is as before. No systems run yet outside of the tests, which come with scripting.
 - **glTF models:** a `.gltf` or `.glb` imports as a scene of its nodes, with its meshes, materials and the textures it holds, and is dropped into another scene as an instance.
 - **Built-in meshes:** a cube, sphere, cylinder, capsule, plane and quad, from **Create 3D Object**.
 - **An editor that stays out of the way:**
@@ -67,6 +68,7 @@ It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.c
 | Panel | What it's for |
 |:------|:--------------|
 | **Scene** | the scene, with a gizmo on the selection. The camera button in its toolbar looks through the selected camera. |
+| **Game** | the scene through its main camera, also without **Play**, in the shape of the space it has or a fixed ratio. While the game runs, a click into the picture gives it the keyboard and mouse. |
 | **Hierarchy** | the scene's entities, all under one at the top, which is named after the scene's file until you give it another name. Drag onto a row to reparent, or between rows to reorder (the order is saved). `F2` or double-click renames, `Delete` deletes, and search is at the top. Right-click for **Copy**, **Paste**, **Paste as Child** and **Duplicate**, and on an instance for **Unpack**. Drag an entity to the Assets panel to make a scene of it. |
 | **Inspector** | the selected entity or asset. Right-click any field to reset it, and a component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that doesn't have it. Pick assets and entities with the button next to a field, or drop them on it (entities from the Hierarchy, and only those with the component that the field asks for), and click the name to see where it is. Lists fold, and a mesh's Import Settings say which material each of its parts uses. |
 | **Assets** | the project's files. Drag them into the scene or the Inspector, drop an entity from the Hierarchy to save it as a scene, and right-click for more: **Open** (scenes too), **New** for each kind that can be made, and **Extract** for what an import made, which copies it to a file that the model uses by default from then on while the imported one stays. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
@@ -98,6 +100,7 @@ Based on Unity's scene view. Mouse controls start over the Scene panel, and the 
 | `Delete` | Delete the selected entity, while the Scene or the Hierarchy panel has focus |
 | `Left Ctrl` while dragging the gizmo | Snap to 0.5 units, 15 degrees or 0.1 scale |
 | `F2` | Rename the selected entity, in the Hierarchy |
+| `Shift` + `Esc` | Take the input back from the running game |
 | `Ctrl+D` | Duplicate the selected entity, right after it, while the Scene or the Hierarchy panel has focus |
 | `Ctrl+C` / `Ctrl+V` | Copy the selected entity, and paste it after the selected one (or last under the scene's top entity, with that or nothing selected). It stays where it was in the world. |
 | `Ctrl+Shift+V` | Paste as the last child of the selected entity |

@@ -25,6 +25,14 @@ namespace crimson
         // In window coordinates, where the last mouse move event put it
         [[nodiscard]] glm::vec2 GetMousePosition() const { return m_mousePosition; }
 
+        // A copy whose mouse position is measured from the corner, for what has only a part of the window
+        [[nodiscard]] Input SeenFrom(glm::vec2 corner) const
+        {
+            Input seen = *this;
+            seen.m_mousePosition -= corner;
+            return seen;
+        }
+
         // How far the mouse moved since the last Update, in pixels
         [[nodiscard]] glm::vec2 GetMouseDelta() const { return m_mouseDelta; }
 

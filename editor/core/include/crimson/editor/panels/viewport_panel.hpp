@@ -20,6 +20,7 @@ namespace crimson::editor
 
         [[nodiscard]] glm::vec2 GetContentSize() const { return m_contentSize; }
         [[nodiscard]] glm::vec2 GetImageSize() const { return m_imageSize; }
+        [[nodiscard]] glm::vec2 GetImagePosition() const { return m_imagePosition; } // its top left corner in the window
 
     protected:
         void Draw() override;
@@ -33,5 +34,6 @@ namespace crimson::editor
 
         glm::vec2 m_contentSize{ 0.0f };
         glm::vec2 m_imageSize{ 0.0f };
+        glm::vec2 m_imagePosition{ 0.0f };
     };
 }
