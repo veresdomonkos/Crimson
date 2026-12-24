@@ -31,7 +31,8 @@ namespace crimson::editor
     class SceneEditor
     {
     public:
-        SceneEditor(Scene& scene, EditHistory& history, AssetManager& assets, Selection& selection)
+        // Without a history nothing is recorded, so nothing can be undone, as in a scene that is thrown away
+        SceneEditor(Scene& scene, EditHistory* history, AssetManager& assets, Selection& selection)
             : m_scene(scene), m_history(history), m_assets(assets), m_selection(selection) {}
 
         SceneEditor(const SceneEditor&) = delete;
@@ -85,6 +86,10 @@ namespace crimson::editor
         // The same for one that something is put under, which is invalid if nothing can be
         [[nodiscard]] Entity OwnParent(ConstEntity parent);
 
+        // Records a change of this scene that was just made, if there is a history
+        template <typename Change, typename... Args>
+        void Record(std::string step, Args&&... args);
+
         void Write(Entity entity, const TypeInfo& component, AnyValue after, std::string step);
 
         // Records what the change does to what the entity has besides its inline values, to put either back
@@ -92,7 +97,7 @@ namespace crimson::editor
         std::vector<ConstEntity> RecordCreated(std::span<const Entity> created, const std::string& step);
 
         Scene& m_scene;
-        EditHistory& m_history;
+        EditHistory* m_history;
         AssetManager& m_assets;
         Selection& m_selection;
         SceneID m_document;

@@ -13,6 +13,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
+#include <crimson/runtime/input.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>
@@ -22,6 +23,7 @@
 #include <crimson/editor/editor_context.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
+#include <crimson/editor/scene_view.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/fake_gpu.hpp"
@@ -2054,4 +2056,255 @@ TEST_CASE("The session gives what it has only to be read", "[project session]")
     STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetAssets()), const AssetManager&>);
     STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetHistory()), const crimson::editor::EditHistory&>);
     STATIC_REQUIRE(std::same_as<decltype(std::declval<ProjectSession&>().GetSelected()), ConstEntity>);
+}
+
+namespace
+{
+    // What a game's system could do to the scene
+    void MoveAll(ScenePart& scene)
+    {
+        for (const auto [entity, transform] : scene.Each<TransformComponent>())
+            entity.Patch<TransformComponent>([](TransformComponent& value) { value.Position.x += 1.0f; });
+    }
+
+    const System kMoveAll{ "MoveAll", Stage::Fixed, MoveAll };
+
+    // What a system read
+    struct Seen
+    {
+        int Steps = 0;
+        bool Jumped = false;
+    };
+
+    void Describe(TypeBuilder<Seen>& seen) { seen.Named("Seen"); }
+
+    void Watch(const Input& input, Seen& seen)
+    {
+        ++seen.Steps;
+        seen.Jumped = seen.Jumped || input.IsKeyDown(Key::Space);
+    }
+
+    const System kWatch{ "Watch", Stage::Fixed, Watch };
+
+    struct PlayFixture : Fixture
+    {
+        void Play()
+        {
+            Session().SetPlaying(true);
+            Session().Update(0.0f);
+            REQUIRE(Session().GetPlayMode().IsPlaying());
+        }
+
+        void Stop()
+        {
+            Session().SetPlaying(false);
+            Session().Update(0.0f);
+            REQUIRE_FALSE(Session().GetPlayMode().IsPlaying());
+        }
+
+        Game& Running() { return *Session().GetPlayMode().GetGame(); }
+
+        // Under the open scene's top, which while playing isn't the root
+        ConstEntity UnderTop(size_t index) { return World().GetEntity(Session().GetTop().Get<RelationshipComponent>().Children.at(index)); }
+
+        MaterialID Floor() { return Assets().Database().Find<Material>("materials/floor.mat"); }
+        ShaderID FloorShader() { return Assets().Get(Floor()).Shader; }
+
+        void SetFloorShader(std::string_view shader)
+        {
+            AssetEdits().Edit(Floor(), [&](Material& material) { material.Shader = Assets().Database().Find<Shader>(shader); });
+            Session().Update(0.0f);
+        }
+    };
+}
+
+TEST_CASE_METHOD(PlayFixture, "Stop brings back the scene and its history as they were before Play", "[project session][play]")
+{
+    AddEntity("First");
+    AddEntity("Second");
+    Session().Undo();
+
+    const std::string before = WrittenScene(Assets(), World());
+    const uint64_t position = Session().GetHistory().Position();
+    const std::string redo(Session().GetHistory().RedoLabel());
+
+    Play();
+    CHECK(Session().GetTop().Get<IdComponent>().Id != World().GetRoot().Get<IdComponent>().Id);
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+    CHECK_FALSE(Session().GetHistory().CanRedo());
+    CHECK(Session().IsSceneChanged());
+
+    Running().Engine().AddSystem(kMoveAll);
+    Session().RunGame(0.1f, {});
+
+    SceneEdits().Edit<TransformComponent>(UnderTop(0), [](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
+    SceneEdits().Create("Added", Session().GetTop());
+    SceneEdits().Destroy(UnderTop(1));
+    Session().Update(0.0f);
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+
+    Stop();
+
+    CHECK(WrittenScene(Assets(), World()) == before);
+    CHECK(Session().IsSceneChanged());
+    CHECK(Session().GetHistory().Position() == position);
+    CHECK(Session().GetHistory().RedoLabel() == redo);
+    CHECK(Session().GetHistory().CanUndo());
+}
+
+TEST_CASE_METHOD(PlayFixture, "An asset's edits are undone back to Play while playing, and further after Stop", "[project session][play]")
+{
+    const ShaderID lit = FloorShader();
+    SetFloorShader("engine/shaders/S_Unlit.hlsl");
+    const ShaderID unlit = FloorShader();
+    AddEntity("Before");
+
+    Play();
+    SetFloorShader("engine/shaders/S_Lit.hlsl");
+
+    Session().Undo();
+    CHECK(FloorShader() == unlit);
+    CHECK_FALSE(Session().GetHistory().CanUndo());
+    Session().Redo();
+    CHECK(FloorShader() == lit);
+
+    Stop();
+    CHECK(FloorShader() == lit);
+    CHECK(HasEntityNamed(World(), "Before"));
+
+    Session().Undo();
+    CHECK(FloorShader() == unlit);
+    Session().Undo();
+    CHECK_FALSE(HasEntityNamed(World(), "Before"));
+    Session().Undo();
+    CHECK(FloorShader() == lit);
+    CHECK_FALSE(Session().IsSceneChanged());
+}
+
+TEST_CASE_METHOD(PlayFixture, "Saving while playing writes the assets and the edited scene", "[project session][play]")
+{
+    AddEntity("Edited");
+
+    Play();
+    SceneEdits().Create("Running", Session().GetTop());
+    SetFloorShader("engine/shaders/S_Unlit.hlsl");
+
+    REQUIRE(Session().SaveAll());
+    CHECK(LastRootName(Assets().SavedAsset(MainScene())) == "Edited");
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Session().IsUnsaved(Floor()));
+
+    Stop();
+    CHECK_FALSE(Session().IsSceneChanged());
+    CHECK_FALSE(Session().IsUnsaved(Floor()));
+
+    // The material's step, then the entity's
+    Session().Undo();
+    CHECK(Session().IsUnsaved(Floor()));
+    Session().Undo();
+    CHECK(Session().IsSceneChanged());
+}
+
+TEST_CASE_METHOD(PlayFixture, "The same entity stays selected over Play and Stop, and the camera that is looked through", "[project session][play]")
+{
+    const ConstEntity camera = AddEntity("Camera");
+    SceneEdits().Put(camera, AnyValue::Of(CameraComponent{}));
+    const EntityID id = IdOf(camera);
+    Session().SelectEntity(camera);
+
+    const PerspectiveCamera editorCamera(glm::vec3(0.0f), 70.0f, 1.0f);
+    crimson::editor::SceneView view(editorCamera, 1.0f);
+    view.LookThrough(camera);
+
+    Play();
+    view.Update(World());
+    REQUIRE(Session().GetSelected());
+    CHECK(IdOf(Session().GetSelected()) == id);
+    CHECK(Session().GetSelected() != camera);
+    CHECK(view.GetLookThrough(World()) == Session().GetSelected());
+
+    SECTION("And back")
+    {
+        Stop();
+        view.Update(World());
+        CHECK(Session().GetSelected() == camera);
+        CHECK(view.GetLookThrough(World()) == camera);
+    }
+
+    SECTION("Nothing for one that only the game had")
+    {
+        Session().SelectEntity(SceneEdits().Create("Running", Session().GetTop()));
+        REQUIRE(Session().GetSelected());
+        Stop();
+        CHECK_FALSE(Session().GetSelected());
+    }
+}
+
+TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and the input reaches a system", "[project session][play]")
+{
+    Play();
+    Seen& seen = Running().Engine().AddService<Seen>();
+    Running().Engine().AddSystem(kWatch);
+
+    Input input;
+    KeyPressEvent press(Key::Space, KeyModifiers::None, false);
+    input.OnEvent(press);
+
+    Session().GetPlayMode().SetPaused(true);
+    Session().RunGame(1.0f, input);
+    CHECK(seen.Steps == 0);
+
+    Session().GetPlayMode().Step();
+    Session().RunGame(1.0f, input);
+    Session().RunGame(1.0f, input);
+    CHECK(seen.Steps == 1);
+    CHECK(seen.Jumped);
+}
+
+TEST_CASE_METHOD(PlayFixture, "Unsaved changes are in the recovery file once Play started", "[project session][play]")
+{
+    AddEntity("Unsaved");
+    REQUIRE_FALSE(fs::exists(CopyOf(MainScene())));
+
+    Play();
+    Reopen();
+
+    CHECK(Session().GetOfferedRecovery());
+}
+
+TEST_CASE_METHOD(PlayFixture, "Another scene stops the game, and the open one's file changing on disk doesn't", "[project session][play]")
+{
+    const SceneID main = MainScene();
+    const SceneID other = NewScene("scenes/other.scene");
+
+    Play();
+
+    SECTION("Opening one")
+    {
+        Session().OpenScene(other);
+        Session().Update(0.0f);
+        CHECK_FALSE(Session().GetPlayMode().IsPlaying());
+        CHECK(Session().GetSceneAsset() == other);
+    }
+
+    SECTION("Deleting the open one")
+    {
+        REQUIRE(AssetEdits().Delete(main));
+        Session().Update(0.0f);
+        CHECK_FALSE(Session().GetPlayMode().IsPlaying());
+        CHECK(Session().GetSceneAsset() == other);
+    }
+
+    SECTION("A change on disk")
+    {
+        Temp.Write("Game/assets/scenes/main.scene", crimson::tests::SceneWith(R"({ "name": "From Disk" })"));
+        fs::last_write_time(MainFile(), fs::last_write_time(MainFile()) + std::chrono::seconds(2));
+        Session().ReimportChanged();
+
+        CHECK(Session().GetPlayMode().IsPlaying());
+        CHECK_FALSE(HasEntityNamed(World(), "From Disk"));
+
+        Stop();
+        CHECK(HasEntityNamed(World(), "From Disk"));
+    }
 }

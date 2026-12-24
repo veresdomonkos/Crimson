@@ -34,7 +34,8 @@ namespace crimson::editor
           m_isEditing(std::move(isEditing)),
           m_recovery(m_project.DataDir() / "recovery"),
           m_runtime(engineResources, m_project.AssetsDir(), m_project.DataDir() / "cache"),
-          m_open(m_history, m_runtime.Assets(), m_selection),
+          m_open(&m_history, m_runtime.Assets(), m_selection),
+          m_play(m_runtime.Assets(), m_selection),
           m_assetEditor(m_runtime.Assets(), m_history, [this](std::span<const AssetID> removed) { ForgetAssets(removed); },
                         [this](std::span<const AssetID> reimported) { AssetsReimported(reimported); })
     {
@@ -106,6 +107,9 @@ namespace crimson::editor
         if (std::exchange(m_restoreRecovery, false))
             DoRestoreRecovery();
 
+        if (m_wantsPlaying != m_play.IsPlaying() && !m_isEditing())
+            m_wantsPlaying ? Play() : Stop();
+
         if (!m_isEditing())
             m_history.Commit();
 
@@ -147,7 +151,9 @@ namespace crimson::editor
             return;
         }
 
+        // The running one is empty while nothing plays
         EmptySceneInstancesOf(m_open.Content, removed, m_runtime.Assets());
+        EmptySceneInstancesOf(m_play.GetScene().Content, removed, m_runtime.Assets());
     }
 
     SceneID ProjectSession::ChooseScene(AssetID preferred)
@@ -186,7 +192,9 @@ namespace crimson::editor
     {
         // Walked as it is, as a copy of a large scene on each step would cost more than the loading
         std::vector<AssetID> references;
-        m_open.Content.ForEachReference(m_runtime.Assets(), [&](AssetID id) { references.push_back(id); });
+        const auto add = [&](AssetID id) { references.push_back(id); };
+        m_open.Content.ForEachReference(m_runtime.Assets(), add);
+        m_play.GetScene().Content.ForEachReference(m_runtime.Assets(), add);
 
         m_runtime.Assets().Load(references);
     }
@@ -224,8 +232,44 @@ namespace crimson::editor
         ShowScene(*asset, m_sceneAsset, true);
     }
 
+    void ProjectSession::Show(EditorScene& scene)
+    {
+        const ConstEntity selected = GetSelected();
+        m_shown = &scene;
+
+        // The same entity of the other scene, or nothing if it isn't there. An asset stays selected.
+        if (selected)
+            SelectEntity(GetScene().FindEntity(selected.Get<IdComponent>().Id));
+    }
+
+    void ProjectSession::Play()
+    {
+        m_history.BeginBranch();
+
+        // Code of the game can take the editor with it
+        WriteRecovery();
+
+        const StartScene open{ std::as_const(m_open.Content).GetRoot(), m_open.Content.GetSettings(), m_sceneAsset };
+        m_play.Start({ &open, 1 });
+        Show(m_play.GetScene());
+    }
+
+    void ProjectSession::Stop()
+    {
+        m_wantsPlaying = false;
+
+        // While what is selected is still there
+        Show(m_open);
+
+        m_history.EndBranch();
+        m_play.Stop();
+    }
+
     void ProjectSession::LoadScene(SceneID id)
     {
+        if (m_play.IsPlaying())
+            Stop();
+
         m_sceneAsset = {};
         m_reloadPending = false;
         m_recoveryAt.reset();

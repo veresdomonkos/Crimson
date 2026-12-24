@@ -101,7 +101,7 @@ namespace
     // The editors of a scene and the assets, without a session
     struct Editors
     {
-        Editors(Scene& scene, AssetManager& assets) : ForScene(scene, History, assets, Selected), ForAssets(assets, History, {}, {}) {}
+        Editors(Scene& scene, AssetManager& assets) : ForScene(scene, &History, assets, Selected), ForAssets(assets, History, {}, {}) {}
 
         EditHistory History;
         Selection Selected;

@@ -42,6 +42,7 @@ namespace crimson
 
         // The scope above all others, whose systems work on the whole scene. It has the Time and this Game as services.
         [[nodiscard]] Scope& Engine();
+        [[nodiscard]] const Scope& Engine() const;
 
         // A scope for the entity and what is under it, until the entity is destroyed. An entity that has one keeps it, with an
         // error.

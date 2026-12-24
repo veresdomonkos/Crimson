@@ -139,7 +139,7 @@ namespace
     {
         Scene World;
         Selection Selected;
-        SceneEditor SceneEdits{ World, History, Assets, Selected };
+        SceneEditor SceneEdits{ World, &History, Assets, Selected };
     };
 }
 

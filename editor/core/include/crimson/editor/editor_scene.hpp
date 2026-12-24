@@ -11,7 +11,7 @@ namespace crimson::editor
     // A scene the editor can show: what is in it, and the one way to change that
     struct EditorScene
     {
-        EditorScene(EditHistory& history, AssetManager& assets, Selection& selection) : Editor(Content, history, assets, selection) {}
+        EditorScene(EditHistory* history, AssetManager& assets, Selection& selection) : Editor(Content, history, assets, selection) {}
 
         // Where new entities go: the scene's root, or what stands for it in a running scene, whose own root is the engine's.
         // The game can have destroyed that, and then it is the engine's.

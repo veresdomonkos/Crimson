@@ -85,8 +85,14 @@ namespace crimson::editor
         // position is never given twice, so a step that was cut off with the rest of what could be redone never matches.
         [[nodiscard]] uint64_t Position() const { return m_done > 0 ? m_steps[m_done - 1].Id : m_baseId; }
 
-        // Forgets every step and what is being recorded, like when another scene is opened. What is unsaved stays
-        // unsaved, but no step can return it to saved.
+        // Sets the steps aside until EndBranch, so they can't be undone or redone meanwhile, and starts over without any
+        void BeginBranch();
+
+        // Puts the steps since BeginBranch after those from before it. Without any, those are as they were.
+        void EndBranch();
+
+        // Forgets every step and what is being recorded, also those BeginBranch set aside, like when another scene is
+        // opened. What is unsaved stays unsaved, but no step can return it to saved.
         void Clear();
 
         // The document's file was written, and says what the document is
@@ -140,6 +146,16 @@ namespace crimson::editor
             [[nodiscard]] bool IsSaved() const { return Saved == Current; }
         };
 
+        // The steps from before BeginBranch
+        struct Before
+        {
+            std::deque<Step> Steps;
+            size_t Done = 0;
+            uint64_t BaseId = 0;
+        };
+
+        void DropOldest(); // over kMaxSteps
+
         // Whether what is being recorded touches the document
         [[nodiscard]] bool IsRecording(AssetID document) const;
 
@@ -148,6 +164,7 @@ namespace crimson::editor
         size_t m_done = 0; // the steps before this are done, the rest can be redone
         uint64_t m_nextId = 1; // of steps, positions and states
         uint64_t m_baseId = 0; // the position before the first step, which is the one that came before it if the oldest was dropped
+        std::optional<Before> m_before;
 
         // One that isn't here is as its file says
         std::unordered_map<AssetID, DocumentState> m_documents;

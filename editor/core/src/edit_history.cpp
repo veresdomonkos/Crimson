@@ -59,16 +59,53 @@ namespace crimson::editor
         // What could be redone was undone before this, and goes
         m_steps.erase(m_steps.begin() + static_cast<std::ptrdiff_t>(m_done), m_steps.end());
         m_steps.push_back(std::move(step));
+        m_done = m_steps.size();
 
-        if (m_steps.size() > kMaxSteps)
+        DropOldest();
+        return true;
+    }
+
+    void EditHistory::DropOldest()
+    {
+        while (m_steps.size() > kMaxSteps)
         {
             // What it left is where undo stops now
             m_baseId = m_steps.front().Id;
             m_steps.pop_front();
+            --m_done;
         }
+    }
 
-        m_done = m_steps.size();
-        return true;
+    void EditHistory::BeginBranch()
+    {
+        assert(!m_before && "There is one branch at a time");
+        Commit();
+
+        // The position stays, as nothing changed
+        const uint64_t position = Position();
+        m_before = Before{ std::exchange(m_steps, {}), std::exchange(m_done, 0), m_baseId };
+        m_baseId = position;
+    }
+
+    void EditHistory::EndBranch()
+    {
+        assert(m_before && "Only a branch that was begun ends");
+        Commit();
+
+        std::deque<Step> since = std::exchange(m_steps, std::move(m_before->Steps));
+        const size_t done = std::exchange(m_done, m_before->Done);
+        m_baseId = m_before->BaseId;
+        m_before.reset();
+
+        if (since.empty())
+            return;
+
+        // What could be redone goes, as after any edit
+        m_steps.erase(m_steps.begin() + static_cast<std::ptrdiff_t>(m_done), m_steps.end());
+        std::ranges::move(since, std::back_inserter(m_steps));
+        m_done += done;
+
+        DropOldest();
     }
 
     bool EditHistory::Undo()
@@ -130,6 +167,9 @@ namespace crimson::editor
         m_steps.clear();
         m_done = 0;
         m_baseId = m_nextId++;
+
+        if (m_before)
+            m_before = Before{ .BaseId = m_baseId };
     }
 
     void EditHistory::MarkSaved(AssetID document)

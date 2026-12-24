@@ -58,7 +58,7 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | editor ui | `editor/ui/` | `crimson::editor_ui` | the theme, the widgets, the panel framework and the ImGui glue |
 | editor core | `editor/core/` | `crimson::editor_core` | the editor application, its modes, the panels and the project session |
 
-- **Dependencies:** core < renderer < backends, core < types, types and renderer < assets < scene < runtime, and scene < editor core. The editor doesn't link the runtime until it has a play mode (#35). Types depends on core only, so it knows nothing of assets or scenes: they derive what only their types have from its `TypeRole`. A lower library names nothing of a higher one, not even in a forward declaration. The editor's UI layer depends on core and the renderer only, and editor core on it.
+- **Dependencies:** core < renderer < backends, core < types, types and renderer < assets < scene < runtime, and runtime < editor core. Types depends on core only, so it knows nothing of assets or scenes: they derive what only their types have from its `TypeRole`. A lower library names nothing of a higher one, not even in a forward declaration. The editor's UI layer depends on core and the renderer only, and editor core on it.
 - **Backends are linked only by the executables that open a window:** the editor's `main.cpp` and the GPU tests open the `backends::Display` and pass its `Window&` and `GraphicsBackend&` to `EditorApplication`, so the editor core doesn't link them. `crimson_tests` links them too, for the GLSL translation tests in `tests/backends/`. Nothing else sees GLFW, Vulkan or OpenGL.
 - **With and without the editor:** `CRIMSON_BUILD_EDITOR=OFF` builds the engine alone, as a game has it. What only the editor needs of a type (labels, ranges, icons, presets) is declared next to the type and is inside `#ifdef CRIMSON_EDITOR` in the headers, so a build without the editor doesn't have it. The definition changes the layout of `TypeInfo`, so it is one setting for the whole build.
 - **`src/` mirrors `include/crimson/<library>/`.** A `src/` subfolder with no header folder holds code for one backend or one OS: `glfw`, `opengl` and `vulkan`, and `os/windows` and `os/posix`. What the other folders hold is private to the library, and a test includes only its own library's, through directories set on the test target.
@@ -831,17 +831,33 @@ editor.Edit<TransformComponent>(entity, [&](TransformComponent& transform) { tra
 A changed file that doesn't import changes nothing: the asset stays the last version that did, and isn't marked, as saving it would write over what somebody may still be editing. Applying import settings leaves nothing unsaved, as the `.meta` is written.
 
 - **What resets it:** opening another scene, which clears the whole history. A scene that changed on disk and is reloaded does too. What was unsaved stays so, but for the scene.
+- **While playing,** the steps from before Play are set aside (`BeginBranch`), so they can't be undone or redone, and `EndBranch` at Stop puts what was recorded meanwhile after them. That is only edits of assets: the running scene's `SceneEditor` has no history. Without any, undo and redo are as they were before Play. With some, what could be redone before Play goes, as after any edit. A mark where undo stops wouldn't do, as redo would reach steps from before Play, and 100 edits would push out all of them.
 - **The shortcuts:** `Ctrl+Z`, and `Ctrl+Y` or `Ctrl+Shift+Z`, except in a text field, which has its own undo. The 100 latest steps are kept.
 
 ### Recovering unsaved scenes
 
 A copy of the open scene's unsaved changes is kept, to offer back after the editor didn't close normally. `RecoveryFiles` keeps named copies in `.crimson/recovery/`, knowing only names and bytes. It writes them on one background thread through `WriteFileSafely` (a temp file, then a rename), and from the main thread everything behaves as if the writes were synchronous: asking about a file waits for its write.
 
-- **Writing:** every 30 seconds, `ProjectSession` writes the open scene on the main thread, as that reads the live scene (`Scene::WriteTo`) and the asset manager, if it is unsaved and the history has moved since the last copy, so only the disk write is on the other thread. A copy is named `<scene id>.scene`.
+- **Writing:** every 30 seconds, and when Play starts, as code of the game can take the editor with it, `ProjectSession` writes the open scene on the main thread, as that reads the live scene (`Scene::WriteTo`) and the asset manager, if it is unsaved and the history has moved since the last copy, so only the disk write is on the other thread. A copy is named `<scene id>.scene`.
 - **Offering:** every scene load checks for a copy. One that isn't newer than the scene's file is deleted without asking. A newer one opens a **Recover Scene** dialog with when it was written. **Restore** opens it as unsaved changes, which stay unsaved whatever undo goes back to: the file is untouched until the scene is saved. **Discard** deletes the copy. One that can't be read, such as one of a newer version, is renamed to `<scene id>.scene.1` (or the next free number), which the log says, and nothing removes it. No copy is written while one is offered, so work that wasn't saved is never written over.
 - **Removing:** on a successful save, on a normal close of the project, quitting or switching scenes (including **Discard** in the unsaved changes dialog), when the scene's changes are undone back to its file, and when the scene's file is deleted. Only a copy this session wrote or restored is removed, so one that was offered and not answered stays for next time.
 - **A scene file that changes on disk** while the open scene has unsaved edits asks whether to reload it (losing the edits) or keep them (the next save writes over the file). Without unsaved edits it reloads, and is as its file says.
 - **Not covered:** unsaved asset edits (#146).
+
+### Play mode
+
+Play copies the open scene into a second one and runs a `Game` on the copy (`PlayMode`). The session shows either the open scene or the running one, each an `EditorScene`: a scene with its `SceneEditor`, so panels ask the session for the scene and its editor as always and don't ask whether the game plays. The running scene is thrown away at Stop. Everything else is real and works as always.
+
+| What | While playing |
+|:-----|:--------------|
+| Hierarchy, Inspector, Scene Settings, Scene view, entity picker | the running scene, editable, without undo. The engine's entity at its top isn't shown (`ProjectSession::GetListed`), and new entities go under the open scene's top (`GetTop`) |
+| Materials, import settings, project settings and file operations | as always, and they stay. An asset's edits can be undone back to Play, and after Stop as well |
+| Saving | writes the assets and the edited scene, never the running one |
+| Recovery | the edited scene's copy, which edits of the running one don't write again |
+| Opening another scene, or the open one's file is deleted | play stops first. Unsaved changes are asked about before, and Cancel goes on playing |
+| The scene's file changed on disk | the edited scene is read again or the question comes, as when editing, and the game goes on with its copy |
+
+The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. The running game gets an `Input`, which is a copy of the state each frame, and the `AssetManager` as services of its engine scope. Paused, it runs one fixed step when asked. What a system changes in an asset changes the real one, as assets are shared.
 
 ### Look and layout
 
