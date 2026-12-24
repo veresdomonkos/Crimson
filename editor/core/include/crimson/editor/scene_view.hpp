@@ -19,9 +19,7 @@ namespace crimson::editor
         // Stops looking through a camera that was destroyed or lost its CameraComponent, or isn't in the scene that is shown
         void Update(const Scene& scene);
 
-        [[nodiscard]] bool IsLookingThrough() const { return static_cast<bool>(m_lookThrough); }
-
-        // The camera in that scene, or an invalid entity
+        // The camera that is looked through, as it is in that scene, or an invalid entity
         [[nodiscard]] ConstEntity GetLookThrough(const Scene& scene) const;
 
         // The camera's while looking through one, otherwise the editor camera's

@@ -553,24 +553,31 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
 
     Context().Session.Update(0.0f);
     const uint64_t position = Context().Session.GetHistory().Position();
+    const EntityID id = camera.Get<IdComponent>().Id;
 
     auto& view = Session().GetSceneView();
+    const Scene& scene = Context().Session.GetScene();
     view.LookThrough(camera);
-    REQUIRE(view.IsLookingThrough());
+    REQUIRE(view.GetLookThrough(scene));
     RunFrames(App);
-    CHECK(view.IsLookingThrough());
+    CHECK(view.GetLookThrough(scene));
 
     // Rendering with the entity selected and moving the view write nothing to the scene
     CHECK(Context().Session.GetHistory().Position() == position);
 
     editor.Edit<CameraComponent>(camera, [&](CameraComponent& c) { c.Projection = CameraProjection::Orthographic; });
     RunFrames(App);
-    CHECK(view.IsLookingThrough());
+    CHECK(view.GetLookThrough(scene));
 
     // How the view lets go of a camera is up to its unit tests. This is that the session lets it, before drawing.
     editor.Destroy(camera);
     RunFrames(App);
-    CHECK_FALSE(view.IsLookingThrough());
+
+    // Brought back, it is only looked through if it wasn't let go of
+    Context().Deferred.emplace_back([&] { Context().Session.Undo(); });
+    RunFrames(App);
+    REQUIRE(scene.FindEntity(id));
+    CHECK_FALSE(view.GetLookThrough(scene));
 }
 
 // Frames with time between them, as a panel is only resized once its size stayed the same for a moment

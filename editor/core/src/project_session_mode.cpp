@@ -207,7 +207,7 @@ namespace crimson::editor
         m_workspace.AddCommand({ .Shortcuts = { { Key::F } },
                                  .Enabled = [this]
                                  {
-                                     return m_session.GetSelected() && !m_sceneView.IsLookingThrough()
+                                     return m_session.GetSelected() && !m_sceneView.GetLookThrough(m_session.GetScene())
                                          && !m_services.AppInput.IsMouseButtonDown(MouseButton::Right);
                                  },
                                  .Run = [this] { m_cameraController->Frame(m_session.GetScene(), m_session.GetSelected(), m_session.GetAssets()); } });
@@ -413,7 +413,7 @@ namespace crimson::editor
         }
 
         // The editor camera stays where it is while a scene camera is looked through
-        if (m_sceneView.IsLookingThrough())
+        if (m_sceneView.GetLookThrough(m_session.GetScene()))
             m_cameraController->CancelGesture();
         else
             m_cameraController->Update(deltaTime);
