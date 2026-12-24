@@ -23,6 +23,7 @@ Crimson is a small real-time 3D engine in C++23, with an editor. It renders with
 - **Shaders that reload as you save:** HLSL, compiled inside the editor for both backends, with the material's properties and textures read from the shader itself.
 - **Scenes inside scenes:** any scene can be placed in another one as an instance. That's how reusable pieces are made, without a separate prefab type. Drag an entity from the Hierarchy to the Assets panel to make a scene of it, which takes its place, and **Unpack** an instance to make its entities ordinary ones again.
 - **Play mode:** **Play**, **Pause**, a single step and **Stop** in the menu bar run a copy of the open scene, shown in a **Game** panel through the main camera. What is changed in it is gone after Stop, and the scene is as before. The editor runs no systems yet, as they come with scripting.
+- **Input actions:** what a player can do is named once in the project, like Jump or Look, with keys, the mouse and gamepad buttons for it. Keyboard and mouse work now. Gamepads can be bound, but aren't read yet.
 - **glTF models:** a `.gltf` or `.glb` imports as a scene of its nodes, with its meshes, materials and the textures it holds, and is dropped into another scene as an instance.
 - **Built-in meshes:** a cube, sphere, cylinder, capsule, plane and quad, from **Create 3D Object**.
 - **An editor that stays out of the way:**
@@ -74,7 +75,7 @@ It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.c
 | **Assets** | the project's files. Drag them into the scene or the Inspector, drop an entity from the Hierarchy to save it as a scene, and right-click for more: **Open** (scenes too), **New** for each kind that can be made, and **Extract** for what an import made, which copies it to a file that the model uses by default from then on while the imported one stays. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
 | **Console** | everything the engine logs |
 | **Scene Settings** | ambient light, the main camera and post-processing (exposure and tone mapping), saved with the scene |
-| **Project Settings** | settings saved with the project and shared by everyone on it, for now the main scene, the one a built game starts with. Opened from **Edit > Project Settings**. |
+| **Project Settings** | settings saved with the project and shared by everyone on it, the main scene, which a built game starts with, and the input actions: what the player can do, and the keys and gamepad buttons for it. Opened from **Edit > Project Settings**. |
 | **Stats** | frame times, draw calls and triangles |
 
 Every panel but Scene can be closed from its tab and opened again from **View**, which also has **Reset Layout**.

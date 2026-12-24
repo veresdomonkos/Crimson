@@ -156,10 +156,13 @@ There is one path from the OS into the engine: the window sends events, and ever
 | `MouseButtonPressEvent`, `MouseButtonReleaseEvent` | a `MouseButton` changes |
 | `MouseMoveEvent` | the mouse moved: its position in window coordinates, and how far it moved since the event before |
 | `MouseLeaveEvent`, `MouseScrollEvent` | the cursor left the window, or the wheel turned |
+| `GamepadEvent` | a gamepad isn't as it was: its whole new state, as a `GamepadState`. One that is disconnected is at rest, and so are all while the window isn't focused. No window sends it yet. |
 | `WindowFocusEvent`, `WindowResizeEvent`, `WindowCloseEvent` | the window's own changes |
 
 - **One `Key` enum** (`crimson/core/keys.hpp`) names the whole keyboard by what is printed on its keys in a US layout, whatever the layout in use is. The window drops a key it can't name.
-- **`Input` is derived from the events.** `Input::OnEvent` keeps which keys and mouse buttons are down and where the mouse is, and `Update()`, called once a frame after the window polled, turns the movement of that frame into `GetMouseDelta()`. It uses no GLFW and no window, so the tests feed it events directly.
+- **`Input` is derived from the events.** `Input::OnEvent` keeps which keys and mouse buttons are down and where the mouse is, and `Update()`, called once a frame after the window polled, turns the movement of that frame into `GetMouseDelta()`, and what went down in it into `WasPressed()`, also of a key that is up again. It uses no GLFW and no window, so the tests feed it events directly.
+- **Gamepads** reach `Input` only as `GamepadEvent`s, which no window sends yet. All of them count as one player's: `IsGamepadButtonDown`, `GetPressure` and `GetStick` give what is pushed the furthest on any. `GamepadButton` names the buttons by where they are, and a stick near its middle or a trigger near its rest counts as let go. The state says whether it is an Xbox or a PlayStation controller. `GetUsedDevice` says which device was used last.
+- **Names.** `crimson/core/input_names.hpp` has what each key and button is called in files and where a player reads it, which for a gamepad's buttons depends on the controller.
 - **The cursor.** `Window::SetCursorLocked` hides the cursor and keeps it where it was locked, while the mouse moves on without stopping at the edge of the screen. The mouse move events then report the locked position with the real delta, so a UI never sees the hidden cursor wander (`CursorTracker` in `crimson/core/cursor_tracker.hpp`, which has no GLFW and is the same for every platform layer). `SetCursorShape` sets what the cursor looks like, and `GetClipboardText` and `SetClipboardText` read and write the clipboard.
 
 ## Rendering
@@ -366,7 +369,7 @@ Hand-written references can be plain paths. Saving writes both the id and the pa
 
 A `Game` (`crimson/runtime/game.hpp`) runs a `Scene` from Play to Stop. A running game has one scene. Loading another while it runs places it under an entity with `CreateSceneInstance`, as the editor does, and unloading it is destroying that entity, so placed and loaded scenes behave the same. `RunFrame(seconds)` is all that drives it: it has no window, input or clock, so a game's own loop and play mode (#35) use it alike.
 
-**What a game starts from** is made by `OpenGameScene` (`crimson/runtime/game_scene.hpp`), in play mode and in a game without the editor alike: an empty entity at the top, where the engine's scope is, and the scenes it is given under it, each under the one before, so that a scene can have a scope of its own on its top entity. They are copies of open scenes, with the same ids, names and references, and placed scenes expanded, so what runs is what is open, saved or not. The settings are the last scene's. `Input` can be lent to a game as a service (`crimson/runtime/input.hpp`), as it is plain state that core knows nothing more of.
+**What a game starts from** is made by `OpenGameScene` (`crimson/runtime/game_scene.hpp`), in play mode and in a game without the editor alike: an empty entity at the top, where the engine's scope is, and the scenes it is given under it, each under the one before, so that a scene can have a scope of its own on its top entity. They are copies of open scenes, with the same ids, names and references, and placed scenes expanded, so what runs is what is open, saved or not. The settings are the last scene's. `AddInput` gives it its input ([Input actions](#input-actions)).
 
 ```cpp
 // A component and two services
@@ -478,11 +481,49 @@ A `System` is a constant made from a name, a `Stage` and a function. The functio
 - **`Time`** is what this run covers: the step in a fixed stage and the frame in another. `StepFraction` is how far the frame is into the next step, to draw between two of them.
 - **`GameTiming`** sets the step (1/60 s) and the longest a frame counts as (0.25 s), so that a slow frame doesn't cause so many steps that the next one is slow too.
 
+### Input actions
+
+A game asks what the player does, such as jumping, and not which key is down. The project's actions are plain data in `ProjectSettings` (`InputActions`, `crimson/scene/project/input_actions.hpp`), edited on the Input page of the Project Settings, which is the only place that defines them. They are in **action maps**, which are on and off as a whole. A new project has one map, Gameplay, with Move, Look, Jump and Grab, whose ids are the same in every project (`default_actions`).
+
+| Kind | C++ | Gives |
+|:-----|:----|:------|
+| Button | `InputButton` | `Pressed`, `Held` and `Released` |
+| Axis | `InputAxis` | -1 to 1 |
+| Direction | `InputDirection` | a `glm::vec2` no longer than 1, right and up are positive |
+| Motion | `InputMotion` | how many degrees to turn in this frame, the same for a mouse and a stick at any frame rate |
+
+An action has its own bindings for keyboard and mouse and for a gamepad. A binding is a control and the part of the action it pushes, like W and Up. `input_actions::Apply` puts what a player changed (`PlayerBindings`) in place of the project's, for each device on its own. A component refers to an action with a field of one of these types, which holds only the id, so it survives renaming the action.
+
+Systems ask the `InputService` (`crimson/runtime/input_service.hpp`), a service of the engine's scope:
+
+```cpp
+struct Walker
+{
+    InputDirection Move = default_actions::kMove;
+    InputButton Jump = default_actions::kJump;
+};
+
+void Walk(ScenePart& scene, const InputService& input)
+{
+    for (const auto [entity, walker] : scene.Each<Walker>())
+    {
+        const glm::vec2 direction = input.Value(walker.Move);
+        const bool jumps = input.Pressed(walker.Jump);
+        // ...
+    }
+}
+```
+
+- **The same in every stage.** `AddInput` adds the service and three systems that tell it where the frame is, before any other system of the engine's scope. An action has a reading for the frame's stages and one for the fixed ones. A fixed step gets what came since the step before: a press is seen once however many steps a frame has, a frame without a step loses none, and a motion adds up.
+- **Focus.** `Focus(maps)` gives an `InputFocus`, and while it lives exactly those maps are on, from the next frame. The newest one that lives counts, whatever order they are let go in, and without any the maps with **On at Start** are on. So a menu holds one while it is open. It doesn't point back to the service, so a component can have it, though the scene outlives the game.
+- **A map that turns on or off.** A button that was already held does nothing until it is pressed again, while a direction follows its keys at once, so walking goes on after a menu. A held button of a map that turns off is released.
+- **The device.** All of them work at the same time. `Device` is the one that was used last, and `ButtonName` is what an action has on it, like "Space", "A" or "Cross". Only what is shown to the player should depend on it.
+
 ## Types
 
 Every component, asset type and importer, and every value that is a field of one, has one `TypeInfo` (`types/type_info.hpp`), and a `const TypeInfo*` is the one runtime identity of a type: ids of assets, fields, meta files, stores and plugins all hold or compare that pointer, and there is no other tag, key or enum for a type. It says what a type is once, and reading, writing, comparing, searching and drawing all go by it.
 
-**A value has one of 14 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
+**A value has one of 15 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
 
 | Kind | C++ |
 |:-----|:----|
@@ -491,6 +532,7 @@ Every component, asset type and importer, and every value that is a field of one
 | `Enum` | an enum with `EnumNames<E>`, which lists its keys and labels next to it. It is saved as the key. |
 | `Asset` | `TypedAssetID<T>`, the id of an asset of one type |
 | `Entity` | `EntityID`, the saved id of an entity, and `ComponentID<T>`, the same for one that has to have the component |
+| `Action` | `TypedActionID<K>`, the id of one of the project's [input actions](#input-actions) of one kind, such as `InputButton`. The Inspector offers the actions of that kind. |
 | `List` | `std::vector<V>` |
 | `Map` | `std::map<std::string, V>` and `std::unordered_map<std::string, V>`, saved in the order of the keys |
 | `Struct` | a type with fields, each of which is again any of these |
@@ -502,7 +544,7 @@ Every component, asset type and importer, and every value that is a field of one
 | compare two, or visit what is in one | `Equal` and `ForEachSingle` (`types/type_info.hpp`) |
 | draw one in the Inspector | `DrawValue` (`editor/core/src/panels/component_fields.cpp`) |
 
-A `switch` that leaves a kind out fails the build, as it does for every enum (`-Werror=switch`, and `/we4062` with MSVC), so a new kind can't be forgotten in one of them. An enum, the id of an asset or an entity, a list and a map are each many C++ types, so a `TypeInfo` has the few functions that reach one (`EnumAccess`, `AssetIdAccess`, `EntityIdAccess`, `ListAccess`, `MapAccess`), and `ObjectOps` to make, copy and assign a whole object.
+A `switch` that leaves a kind out fails the build, as it does for every enum (`-Werror=switch`, and `/we4062` with MSVC), so a new kind can't be forgotten in one of them. An enum, the id of an asset, an entity or an action, a list and a map are each many C++ types, so a `TypeInfo` has the few functions that reach one (`EnumAccess`, `AssetIdAccess`, `EntityIdAccess`, `ActionIdAccess`, `ListAccess`, `MapAccess`), and `ObjectOps` to make, copy and assign a whole object.
 
 **Declaring.** A type is described by one function next to it, `Describe`, which takes the builder of what the type is, and having one is what marks the type. A struct that is only a value needs its fields:
 
@@ -550,7 +592,7 @@ An importer is a class with `bool Import(ImportSource&, ImportOutputs&) const`. 
 - **A value that holds an asset is set by `SetAsset(value, id, database)`** (`asset_fields.hpp`), which looks up the asset's type and refuses one of another type. An empty id empties it.
 - `ErasedAccess` (`erased_access.hpp`) is the only way to a raw object, for the types library and for what makes types at runtime. Nothing else includes it.
 
-**Names.** A name says what it holds: `Typed...` carries a C++ type in its own type (`TypedAssetID<T>`), `Any...` is erased and says its type at runtime (`AnyValue`, `ConstAnyPtr`), and the bare name is one thing of a known type. `ComponentID<T>` isn't `Typed...`, as it isn't an entity's id with a type: an entity has many components, and it names one of them. An **Id** is what files and records name something by (`AssetID`, `EntityID`, a type's `Id`), a **Key** is a name inside one object (a field's key), a **Type** is a `TypeInfo`, a **Handle** is a renderer's index to a GPU resource and has no way back from a raw number, a **Ptr** is a pointer that is checked, and a **Value** is data held by value. The same goes for asking a type of an id: `TryAs<T>(id)` is for an id that comes from outside (a picker, a drop, a file read by path) and gives nothing for another type, and `As<T>(id)` is for an id that is known to be a `T`: it gives an empty id for one that is empty or unknown, and logs and aborts for an asset of another type.
+**Names.** A name says what it holds: `Typed...` carries in its own type what it refers to (`TypedAssetID<T>`, `TypedActionID<K>`), `Any...` is erased and says its type at runtime (`AnyValue`, `ConstAnyPtr`), and the bare name is one thing of a known type. `ComponentID<T>` isn't `Typed...`, as it isn't an entity's id with a type: an entity has many components, and it names one of them. An **Id** is what files and records name something by (`AssetID`, `EntityID`, a type's `Id`), a **Key** is a name inside one object (a field's key), a **Type** is a `TypeInfo`, a **Handle** is a renderer's index to a GPU resource and has no way back from a raw number, a **Ptr** is a pointer that is checked, and a **Value** is data held by value. The same goes for asking a type of an id: `TryAs<T>(id)` is for an id that comes from outside (a picker, a drop, a file read by path) and gives nothing for another type, and `As<T>(id)` is for an id that is known to be a `T`: it gives an empty id for one that is empty or unknown, and logs and aborts for an asset of another type.
 
 The engine's own types are the asset types `Texture`, `Mesh`, `Shader`, `Material` and `SceneAsset` (the only one with an `Asset` suffix, as it is the only one with a live twin, `Scene`), the importers `TextureImporter`, `ObjImporter`, `GltfImporter` and `ShaderImporter`, and the native components, each described by the file that has it and listed by `RegisterNativeTypes` (`scene/native_types.hpp`). Material and `SceneAsset` are data assets (`.mat`, `.scene`); an image, a model and a shader are imported (a `.glb` makes a `SceneAsset` too), so a `Texture` carries what it was imported as (`Srgb`, `Mips`) and not its settings, which are the importer's and are kept by the manager.
 
@@ -740,7 +782,7 @@ The embedded files are kept in Git LFS, like the editor's, and CI pulls `engine/
 - `ProjectManagerMode` - shown on start. Lists the recent projects, and creates, imports or opens one. `--project <folder>` skips it.
 - `ProjectSessionMode` - the editor with one project open. Its `ProjectSession`, scene renderer and panels all live and die with it, and **File > Close Project** goes back to the project manager. The session holds the project's document without a window or a GPU: the asset manager, the scene and its settings, the editors that change them, undo, what is selected, saving, closing and the recovery copies. The mode draws it, and the dialogs ask it what to do.
 
-A project is a folder with a `project.crimson` file and an `assets/` folder. It opens on the scene that was last open, or on its first one, and one with no scenes gets a new `scenes/main.scene`. `project.crimson` holds the project's name and version, which opening it reads with no assets, and a `settings` section that `project_settings::Read` reads once the assets are there. Its references are read and written like those in asset files, so they follow a moved asset and are kept as missing when their asset is gone. For now the only setting is the main scene, the one a built game starts with, set in **Edit > Project Settings**. It is separate from the scene the editor opens, which stays per user. Opening a project also copies the engine's shader headers into its data folder and lists them in `shadertoolsconfig.json`, so code editors with HLSL Tools find them. The data folder also holds `cache/`, what importing the project's files made, and `recovery/`, copies of unsaved scenes.
+A project is a folder with a `project.crimson` file and an `assets/` folder. It opens on the scene that was last open, or on its first one, and one with no scenes gets a new `scenes/main.scene`. `project.crimson` holds the project's name and version, which opening it reads with no assets, and a `settings` section that `project_settings::Read` reads once the assets are there. Its references are read and written like those in asset files, so they follow a moved asset and are kept as missing when their asset is gone. The settings are the main scene, the one a built game starts with, and the [input actions](#input-actions), both set in **Edit > Project Settings**. The main scene is separate from the scene the editor opens, which stays per user. Each is read on its own. Input actions that can't be read, after a typo in a file that was edited by hand, are an error in `ProjectSettings` (`UnreadableActions`), which keeps their section to write it back as it was. The Input page then says what is wrong, and a game runs without actions until the file is corrected and the project opened again. A project whose actions are still the starter's has none in its file, so that opening it doesn't change it. Opening a project also copies the engine's shader headers into its data folder and lists them in `shadertoolsconfig.json`, so code editors with HLSL Tools find them. The data folder also holds `cache/`, what importing the project's files made, and `recovery/`, copies of unsaved scenes.
 
 ### How the UI is drawn and fed
 
@@ -785,7 +827,7 @@ Panels derive from `ui::Panel` and are owned by a `ui::Workspace`, which draws t
 | **Assets** | the project's files and the engine's, with a folder tree, a grid, search, and dragging into the Inspector or the Scene view. A source whose import made anything besides its asset has an arrow on its tile, and unfolded its main asset and then its sub-assets follow it as smaller tiles on a tint, which are dragged, selected and shown like any asset (search finds them by name, with their source). What the grid shows is worked out apart from drawing it (`asset_tiles`). **Extract** in a sub-asset's menu copies it to a file next to its source, which the model hands out from then on, and the sub-asset stays in the fold-out. **Extract All** in its source's menu does it for every sub-asset that can be and has no row set, in one call, naming each after its material and numbering a name that is taken by a file or by another of them (`asset_tiles::ExtractPaths`). **New** lists the types that can be made (`CreatableTypes`), and **Open** is what the type's plugin has, so scenes have it too, except the scene of a model. In the Scene view, what a component registered as `SpawnsFrom` (a mesh) makes a new entity, what one registered as `DropTarget` (a material) goes on the entity under the mouse, and a scene becomes an instance, a model's too. An entity dropped from the Hierarchy on a folder, in the tree or the grid, or anywhere else in the grid for the folder shown, becomes a scene there (see [Scene files](#scene-files)), and the new file flashes. Shaders open in the External Script Editor, other files in the system's program (`system_shell.hpp`). Files changed outside the editor appear when it regains focus. |
 | **Console** | the log, grouped and filtered by level. It can be logged to from any thread: entries wait in a queue until the panel is drawn. |
 | **Scene Settings** | what is saved with the scene apart from its entities: ambient light, the main camera (an entity field that takes only cameras, or Automatic, the first active one), and post-processing (exposure and tone mapper) for now |
-| **Project Settings** | what is saved in `project.crimson` and shared by everyone on the project, for now the main scene, picked with an asset field. It edits `ProjectSettings` through the session and writes at once, so it isn't undone with `Ctrl+Z`, like Preferences. Opened from **Edit > Project Settings** or **View**. |
+| **Project Settings** | what is saved in `project.crimson` and shared by everyone on the project, with a page for the main scene and one for the input actions (`InputPage`). A change goes to the session, which writes the file. The input actions are edited in a copy, which goes there once nothing is being edited and no name has a problem. It isn't undone with `Ctrl+Z`, like Preferences. Opened from **Edit > Project Settings** or **View**. |
 | **Stats** | FPS, frame, CPU and wait times, draw calls, triangles, passes and bind counts |
 | **Shadow Map** | the shadow atlas |
 
@@ -858,9 +900,9 @@ Play copies the open scene into a second one and runs a `Game` on the copy (`Pla
 | Opening another scene, or the open one's file is deleted | play stops first. Unsaved changes are asked about before, and Cancel goes on playing |
 | The scene's file changed on disk | the edited scene is read again or the question comes, as when editing, and the game goes on with its copy |
 
-The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. Play, Pause, Step and Stop are in the middle of the menu bar (`Workspace::SetToolbar`), and a colored frame around the window shows that the game runs. The running game gets an `Input`, which is a copy of the state each frame, and the `AssetManager` as services of its engine scope. Paused, it runs one fixed step when asked. Play brings the Game panel to the front.
+The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. Play, Pause, Step and Stop are in the middle of the menu bar (`Workspace::SetToolbar`), and a colored frame around the window shows that the game runs. The running game gets the `AssetManager`, an `Input`, which is a copy of the state each frame, and an `InputService` as services of its engine scope. The service has the project's input actions as they were at Play. Paused, it runs one fixed step when asked. Play brings the Game panel to the front.
 
-The game has the input after a click into the Game panel, until Shift+Esc, another panel is focused or the game stops. Then the `Input` it gets is the window's, with the mouse measured from the picture (`Input::SeenFrom`), and otherwise empty, so no key stays pressed. Meanwhile key presses and typed text don't reach the UI (`AppMode::TakeEvent`), so that Ctrl+Z in the game never undoes in the editor, while releases do, for a key that went down before to come up there. What a system changes in an asset changes the real one, as assets are shared.
+The game has the input after a click into the Game panel, from when the button is let go, until Shift+Esc, another panel is focused or the game stops. Then the `Input` it gets is the window's, with the mouse measured from the picture (`Input::SeenFrom`), and otherwise empty, so no key stays pressed. Meanwhile key presses and typed text don't reach the UI (`AppMode::TakeEvent`), so that Ctrl+Z in the game never undoes in the editor, while releases do, for a key that went down before to come up there. What a system changes in an asset changes the real one, as assets are shared.
 
 ### Look and layout
 
