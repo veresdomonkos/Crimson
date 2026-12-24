@@ -4,6 +4,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/input.hpp>
+#include <crimson/core/window.hpp>
 #include <crimson/runtime/game.hpp>
 #include <crimson/runtime/game_scene.hpp>
 #include <crimson/scene/project/input_actions.hpp>
@@ -17,7 +18,9 @@ namespace crimson::editor
     class PlayMode
     {
     public:
-        PlayMode(AssetManager& assets, Selection& selection) : m_assets(assets), m_scene(nullptr, assets, selection) {}
+        // The window is the one the game is played in
+        PlayMode(AssetManager& assets, Selection& selection, const Window& window)
+            : m_assets(assets), m_window(window), m_scene(nullptr, assets, selection) {}
 
         // Copies the scenes (OpenGameScene) and runs them, from the start, with these input actions until Stop
         void Start(std::span<const StartScene> scenes, const InputActions& actions);
@@ -37,6 +40,7 @@ namespace crimson::editor
         [[nodiscard]] Game* GetGame() { return m_game ? &*m_game : nullptr; }
     private:
         AssetManager& m_assets;
+        const Window& m_window;
 
         // Always there, and empty while nothing runs, so an entity of it that a panel still has is only invalid
         EditorScene m_scene;

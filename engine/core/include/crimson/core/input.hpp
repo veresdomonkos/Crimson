@@ -18,14 +18,14 @@ namespace crimson
         // Give it every event the window sends
         void OnEvent(Event& event);
 
-        // Call once a frame, after the window polled its events
+        // Call once a frame, after the window sent its events
         void Update();
 
-        [[nodiscard]] bool IsKeyDown(Key key) const;
+        [[nodiscard]] bool IsKeyDown(KeyPosition key) const;
         [[nodiscard]] bool IsMouseButtonDown(MouseButton button) const;
 
         // Whether it went down since the last Update, also if it is up again. A key that repeats while it is held doesn't.
-        [[nodiscard]] bool WasPressed(Key key) const;
+        [[nodiscard]] bool WasPressed(KeyPosition key) const;
         [[nodiscard]] bool WasPressed(MouseButton button) const;
         [[nodiscard]] bool WasPressed(GamepadButton button) const;
 
@@ -59,7 +59,7 @@ namespace crimson
     private:
         void OnGamepad(const GamepadEvent& event);
     private:
-        std::bitset<kKeyCount> m_keys;
+        std::bitset<kKeyPositionCount> m_keys;
         std::bitset<kMouseButtonCount> m_buttons;
 
         std::array<GamepadState, kGamepadCount> m_gamepads;
@@ -71,7 +71,7 @@ namespace crimson
         {
             glm::vec2 MouseDelta{0.0f};
             glm::vec2 ScrollDelta{0.0f};
-            std::bitset<kKeyCount> Keys; // that went down, as the ones below
+            std::bitset<kKeyPositionCount> Keys; // that went down, as the ones below
             std::bitset<kMouseButtonCount> Buttons;
             std::bitset<kGamepadButtonCount> GamepadButtons;
             std::optional<InputDevice> Device;

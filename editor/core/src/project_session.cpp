@@ -28,14 +28,15 @@ namespace crimson::editor
         return missing;
     }
 
-    ProjectSession::ProjectSession(Project project, std::span<const EmbeddedFile> engineResources, RecentProjects& recents, std::function<bool()> isEditing)
+    ProjectSession::ProjectSession(Project project, std::span<const EmbeddedFile> engineResources, RecentProjects& recents, const Window& window,
+                                   std::function<bool()> isEditing)
         : m_project(std::move(project)),
           m_recents(recents),
           m_isEditing(std::move(isEditing)),
           m_recovery(m_project.DataDir() / "recovery"),
           m_runtime(engineResources, m_project.AssetsDir(), m_project.DataDir() / "cache"),
           m_open(&m_history, m_runtime.Assets(), m_selection),
-          m_play(m_runtime.Assets(), m_selection),
+          m_play(m_runtime.Assets(), m_selection, window),
           m_assetEditor(m_runtime.Assets(), m_history, [this](std::span<const AssetID> removed) { ForgetAssets(removed); },
                         [this](std::span<const AssetID> reimported) { AssetsReimported(reimported); })
     {

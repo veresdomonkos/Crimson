@@ -13,8 +13,8 @@ TEST_CASE("A control that two bindings of a map have is told", "[input page]")
     InputActions actions = input_actions::Starter();
     CHECK(input_page::UsedTwice(actions.Maps[0]).empty());
 
-    actions.Maps[0].Actions[3].KeyboardMouse = { { Key::Space } };
-    CHECK(input_page::UsedTwice(actions.Maps[0]) == std::vector<InputControl>{ Key::Space });
+    actions.Maps[0].Actions[3].KeyboardMouse = { { KeyPosition::Space } };
+    CHECK(input_page::UsedTwice(actions.Maps[0]) == std::vector<InputControl>{ KeyPosition::Space });
 }
 
 TEST_CASE("The name of an action is one that a script can have", "[input page]")

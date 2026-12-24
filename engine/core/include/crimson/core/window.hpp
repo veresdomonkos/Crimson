@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
+#include <optional>
 #include <string>
 
+#include <glm/vec2.hpp>
+
 #include "crimson/core/events.hpp"
-#include "crimson/core/core.hpp"
+#include "crimson/core/keys.hpp"
 
 namespace crimson
 {
@@ -14,7 +16,6 @@ namespace crimson
 		std::string Title;
 		uint32_t Width;
 		uint32_t Height;
-		EventCallback EventCallbackFn;
 	};
 
     // What the mouse cursor looks like over the window. The diagonals are named by where they point to, up being the top
@@ -35,14 +36,19 @@ namespace crimson
         std::uintptr_t Native;
     };
 
+    // Where in the window text is being typed, for the input method to show its candidates next to it
+    struct TextInputArea
+    {
+        glm::vec2 Position{ 0.0f };
+        float LineHeight = 0.0f;
+    };
+
 	class Window
 	{
 	public:
 		virtual ~Window() = default;
 
-		virtual void PollEvents() = 0;
-
-        // Replaces the one the window was opened with, for when what handles the events comes after the window
+        // What gets the window's events from now on. None gets them while there is no callback.
         virtual void SetEventCallback(EventCallback callback) = 0;
 
 	    virtual uint32_t Width() const = 0;
@@ -65,8 +71,16 @@ namespace crimson
         virtual void SetCursorLocked(bool locked) = 0;
         [[nodiscard]] virtual bool IsCursorLocked() const = 0;
 
-        // Does nothing while the cursor is locked, as it is hidden then
+        // A locked cursor is hidden, and has the shape once it is unlocked
         virtual void SetCursorShape(CursorShape shape) = 0;
+
+        // Asks for TextInputEvents, for what is typed at the area, or for no more. Without it the keys are only keys, and don't
+        // go through the input method that Chinese, for one, is typed with.
+        virtual void SetTextInput(std::optional<TextInputArea> area) = 0;
+
+        // What is printed on the key in the layout in use, like Z in place of Y on a Hungarian one, or its name when it prints
+        // nothing. Asked again each time it is shown, as the layout can be switched any time.
+        [[nodiscard]] virtual std::string GetKeyLabel(KeyPosition position) const = 0;
 
         [[nodiscard]] virtual std::string GetClipboardText() const = 0;
         virtual void SetClipboardText(const std::string& text) = 0;

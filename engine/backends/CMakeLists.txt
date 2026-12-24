@@ -1,18 +1,15 @@
-# The windows and the graphics APIs behind the renderer's interfaces: GLFW, OpenGL and Vulkan. Only what opens a window
-# links it, through backends::OpenDisplay.
+# The windows and the graphics APIs behind the renderer's interfaces: SDL, OpenGL and Vulkan. Only what opens a window
+# links it, through backends::Desktop.
 find_package(Vulkan REQUIRED)
 
 set(BACKENDS_HEADERS
+    include/crimson/backends/desktop.hpp
     include/crimson/backends/display.hpp
 )
 
 set(BACKENDS_SOURCES
-    src/display.cpp
-
-    src/glfw/glfw_input.cpp
-    src/glfw/glfw_input.hpp
-    src/glfw/glfw_window.cpp
-    src/glfw/glfw_window.hpp
+    src/graphics_backends.cpp
+    src/graphics_backends.hpp
 
     src/opengl/opengl_device.cpp
     src/opengl/opengl_device.hpp
@@ -26,6 +23,14 @@ set(BACKENDS_SOURCES
     src/opengl/spirv_to_glsl.hpp
     src/opengl/utils.hpp
     src/opengl/vertex_array_cache.hpp
+
+    src/sdl/desktop.cpp
+    src/sdl/sdl_input.cpp
+    src/sdl/sdl_input.hpp
+    src/sdl/sdl_runtime.cpp
+    src/sdl/sdl_runtime.hpp
+    src/sdl/sdl_window.cpp
+    src/sdl/sdl_window.hpp
 
     src/vulkan/utils.hpp
     src/vulkan/vulkan_allocator.cpp
@@ -48,15 +53,6 @@ add_library(crimson::backends ALIAS crimson_backends)
 
 target_include_directories(crimson_backends PUBLIC include PRIVATE src)
 
-# The OS handle of the GLFW window, from the one file for the platform
-if(WIN32)
-    target_sources(crimson_backends PRIVATE src/glfw/glfw_os_handle_win32.cpp)
-elseif(APPLE)
-    target_sources(crimson_backends PRIVATE src/glfw/glfw_os_handle_cocoa.cpp)
-else()
-    target_sources(crimson_backends PRIVATE src/glfw/glfw_os_handle_x11.cpp)
-endif()
-
 # Every file gets the Vulkan headers too. That was measured at about 5% more compile time than a separate
 # precompiled header for the Vulkan files, which isn't worth a second target.
 crimson_precompile_headers(crimson_backends ${CRIMSON_PRECOMPILED_CORE_DEPS} src/vulkan/vulkan_include.hpp)
@@ -65,7 +61,7 @@ target_link_libraries(crimson_backends
     PUBLIC
         crimson::renderer
     PRIVATE
-        glfw
+        SDL3::SDL3-static
         glad
         Vulkan::Vulkan
         spirv-cross-glsl

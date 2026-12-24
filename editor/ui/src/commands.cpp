@@ -19,6 +19,6 @@ namespace crimson::editor::ui
         if (HasModifier(shortcut.Modifiers, KeyModifiers::Super))
             text += "Super+";
 
-        return text + std::string(EnumNames<Key>::Values[static_cast<std::size_t>(shortcut.Key)].Label);
+        return text + std::string(kKeyLabels[static_cast<std::size_t>(shortcut.Key)]);
     }
 }

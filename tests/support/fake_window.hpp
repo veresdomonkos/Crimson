@@ -1,18 +1,19 @@
 #pragma once
 #include <cstdint>
-#include <memory>
+#include <map>
+#include <optional>
 #include <string>
 
+#include <crimson/core/input_names.hpp>
 #include <crimson/core/window.hpp>
 
 namespace crimson::tests
 {
     // A Window without a screen or a GPU, for what only needs to talk to one: it keeps the clipboard text, the cursor
-    // shape and the size it is given, and it can't make a graphics backend
+    // shape, the size and where text is typed as it is given them, and it can't make a graphics backend
     class FakeWindow : public Window
     {
     public:
-        void PollEvents() override {}
         void SetEventCallback(EventCallback) override {}
         uint32_t Width() const override { return m_width; }
         uint32_t Height() const override { return m_height; }
@@ -31,6 +32,14 @@ namespace crimson::tests
 
         void SetCursorShape(CursorShape shape) override { Shape = shape; }
 
+        void SetTextInput(std::optional<TextInputArea> area) override { TextInput = area; }
+
+        [[nodiscard]] std::string GetKeyLabel(KeyPosition position) const override
+        {
+            const auto found = KeyLabels.find(position);
+            return found != KeyLabels.end() ? found->second : std::string(EnumNames<KeyPosition>::Values[static_cast<size_t>(position)].Label);
+        }
+
         [[nodiscard]] std::string GetClipboardText() const override { return Clipboard; }
         void SetClipboardText(const std::string& text) override { Clipboard = text; }
 
@@ -39,6 +48,8 @@ namespace crimson::tests
         std::string Title;
         std::string Clipboard;
         CursorShape Shape = CursorShape::Arrow;
+        std::optional<TextInputArea> TextInput;       // none while no text is wanted
+        std::map<KeyPosition, std::string> KeyLabels; // of a layout, where it isn't the US one
     private:
         uint32_t m_width = 800;
         uint32_t m_height = 600;

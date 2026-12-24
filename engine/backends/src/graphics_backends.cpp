@@ -1,13 +1,12 @@
 // The one place that chooses between the graphics APIs
 
-#include <vulkan/vulkan.h>
+#include "graphics_backends.hpp"
 
-#include "crimson/backends/display.hpp"
-#include "glfw/glfw_window.hpp"
+#include <utility>
+
 #include "vulkan/vulkan_device.hpp"
 #include "vulkan/vulkan_resource_manager.hpp"
 #include "vulkan/vulkan_renderer.hpp"
-#include "crimson/renderer/graphics_api.hpp"
 
 #include "opengl/opengl_device.hpp"
 #include "opengl/opengl_resource_manager.hpp"
@@ -15,11 +14,11 @@
 
 namespace crimson
 {
-    static GraphicsBackend CreateVulkanBackend(Window& window, WindowGraphics& graphics)
+    static GraphicsBackend MakeVulkanBackend(WindowGraphics& window)
     {
         GraphicsBackend backend;
 
-        auto device = std::make_unique<vulkan::VulkanDevice>(window, graphics);
+        auto device = std::make_unique<vulkan::VulkanDevice>(window);
         auto resourceManager = std::make_unique<vulkan::VulkanResourceManager>(*device);
         auto renderer = std::make_unique<vulkan::VulkanRenderer>(*device, *resourceManager);
 
@@ -30,11 +29,11 @@ namespace crimson
         return backend;
     }
 
-    static GraphicsBackend CreateOpenGLBackend(WindowGraphics& graphics)
+    static GraphicsBackend MakeOpenGLBackend(WindowGraphics& window)
     {
         GraphicsBackend backend;
 
-        auto device = std::make_unique<opengl::OpenGLDevice>(graphics);
+        auto device = std::make_unique<opengl::OpenGLDevice>(window);
         auto resourceManager = std::make_unique<opengl::OpenGLResourceManager>();
         auto renderer = std::make_unique<opengl::OpenGLRenderer>(*device, *resourceManager);
 
@@ -45,18 +44,14 @@ namespace crimson
         return backend;
     }
 
-    backends::Display backends::OpenDisplay(GraphicsApi api, WindowData data)
+    std::unique_ptr<GraphicsBackend> MakeGraphicsBackend(GraphicsApi api, WindowGraphics& window)
     {
-        // The window is local until the backend is made, so it is destroyed on unwind if the backend throws
-        Unique<glfw::GLFWWindow> window = glfw::GLFWWindow::Open(api, std::move(data));
-
-        std::unique_ptr<GraphicsBackend> graphics;
         switch (api)
         {
-            case GraphicsApi::Vulkan: graphics = std::make_unique<GraphicsBackend>(CreateVulkanBackend(*window, *window)); break;
-            case GraphicsApi::OpenGL: graphics = std::make_unique<GraphicsBackend>(CreateOpenGLBackend(*window)); break;
+            case GraphicsApi::Vulkan: return std::make_unique<GraphicsBackend>(MakeVulkanBackend(window));
+            case GraphicsApi::OpenGL: return std::make_unique<GraphicsBackend>(MakeOpenGLBackend(window));
         }
 
-        return Display{ std::move(window), std::move(graphics) };
+        return nullptr;
     }
 }

@@ -5,9 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <utility>
 
-#include <crimson/backends/display.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -17,6 +17,7 @@ namespace crimson::tests
 {
     static GraphicsApi s_backend = GraphicsApi::OpenGL;
 
+    static std::optional<backends::Desktop> s_desktop;
     static backends::Display s_display;
 
     static uint64_t s_errorSubscription = 0;
@@ -27,11 +28,15 @@ namespace crimson::tests
         if (s_display.Graphics)
             return;
 
-        s_display = backends::OpenDisplay(s_backend, WindowData{ "Crimson GPU tests", 320, 240, [](Event&) {} });
+        s_display = s_desktop->OpenDisplay(s_backend, WindowData{ "Crimson GPU tests", 320, 240 });
     }
 
     GraphicsApi SelectedBackend() { return s_backend; }
     void SelectBackend(GraphicsApi type) { s_backend = type; }
+
+    void StartDesktop() { s_desktop.emplace(); }
+    void EndDesktop() { s_desktop.reset(); }
+    backends::Desktop& TestDesktop() { return *s_desktop; }
 
     GraphicsBackend& Gpu()
     {
@@ -188,7 +193,7 @@ namespace crimson::tests
         // A frame can be skipped, for example when the swapchain was out of date and got recreated
         for (int attempt = 0; attempt < kAttempts; ++attempt)
         {
-            GpuWindow().PollEvents();
+            TestDesktop().PollEvents();
 
             if (!renderer.CanRender())
                 continue;

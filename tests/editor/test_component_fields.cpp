@@ -36,6 +36,7 @@
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
+#include "support/fake_window.hpp"
 #include "support/imgui_context.hpp"
 #include "support/temp_folder.hpp"
 
@@ -171,12 +172,13 @@ namespace
         // Made after the files are there, for the asset manager to find them
         void Open()
         {
-            Session.emplace(Created, GetEngineResources(), Recents, [] { return false; });
+            Session.emplace(Created, GetEngineResources(), Recents, Screen, [] { return false; });
             Thumbnails.emplace(Session->GetAssets(), Gpu);
             Context.emplace(EditorContext{ .Session = *Session, .Thumbnails = *Thumbnails, .Plugins = Plugins });
         }
 
         RecentProjects Recents{ Temp.Path() / "recent.json" };
+        crimson::tests::FakeWindow Screen;
         std::optional<ProjectSession> Session;
         crimson::tests::FakeGpuResourceManager Gpu;
         std::optional<AssetThumbnails> Thumbnails;

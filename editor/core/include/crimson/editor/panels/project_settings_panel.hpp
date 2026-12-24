@@ -3,6 +3,7 @@
 
 #include <crimson/core/events.hpp>
 #include <crimson/core/input.hpp>
+#include <crimson/core/window.hpp>
 #include <crimson/scene/project/input_actions.hpp>
 
 #include "crimson/editor/editor_context.hpp"
@@ -16,9 +17,9 @@ namespace crimson::editor
     class ProjectSettingsPanel : public ui::Panel
     {
     public:
-        ProjectSettingsPanel(EditorContext& context, const Input& input)
+        ProjectSettingsPanel(EditorContext& context, const Input& input, const Window& window)
             : ui::Panel({ .Title = "Project Settings", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .DefaultSize = { 52.0f, 36.0f } }),
-              m_context(context), m_input(input) {}
+              m_context(context), m_input(input), m_inputPage(window) {}
 
         // True for a press that the UI mustn't get, as it is being bound to an action
         bool TakeEvent(Event& event);

@@ -513,16 +513,34 @@ TEST_CASE("Input actions and a player's bindings are read back as they were writ
     actions.Maps[0].OnAtStart = false;
     actions.Maps[0].Actions[1].MouseSpeed = 0.25f;
     actions.Maps[0].Actions.push_back({ .Id = ActionID::Generate(), .Name = "Lean", .Kind = ActionKind::Axis,
-                                        .KeyboardMouse = { { Key::Q, ActionPart::Negative }, { MouseButton::Forward, ActionPart::Positive } },
+                                        .KeyboardMouse = { { KeyPosition::Q, ActionPart::Negative }, { MouseButton::Forward, ActionPart::Positive } },
                                         .Gamepad = { { GamepadStickAxis::RightX }, { GamepadButton::LeftTrigger, ActionPart::Negative } } });
 
     CHECK(input_actions::Read(input_actions::Write(actions)) == actions);
 
     PlayerBindings player;
-    player.Actions[default_actions::kJump.Id].KeyboardMouse = { { Key::Enter } };
+    player.Actions[default_actions::kJump.Id].KeyboardMouse = { { KeyPosition::Enter } };
     player.Actions[default_actions::kGrab.Id].Gamepad.emplace(); // unbound, which isn't the same as unchanged
 
     CHECK(input_actions::ReadPlayer(input_actions::WritePlayer(player)) == player);
+}
+
+TEST_CASE("A key is saved by its position, under the name it always had", "[project]")
+{
+    const auto readBack = [](const char* control)
+    {
+        nlohmann::ordered_json json = input_actions::Write(input_actions::Starter());
+        json["maps"][0]["actions"][2]["keyboardMouse"][0]["control"] = control;
+
+        const InputActions actions = input_actions::Read(json).value();
+        CHECK(input_actions::Write(actions) == json);
+        return actions.Maps[0].Actions[2].KeyboardMouse.at(0).Control;
+    };
+
+    CHECK(readBack("keyboard/z") == InputControl(KeyPosition::Z));
+    CHECK(readBack("keyboard/up") == InputControl(KeyPosition::Up));
+    CHECK(readBack("keyboard/keypadEnter") == InputControl(KeyPosition::KeypadEnter));
+    CHECK(readBack("keyboard/intlBackslash") == InputControl(KeyPosition::IntlBackslash));
 }
 
 TEST_CASE("Input actions that can't be used are an error that says why", "[project]")

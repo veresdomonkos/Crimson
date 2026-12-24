@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 #include <functional>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -75,11 +76,6 @@ namespace crimson::editor
                 return input.WasPressed(value);
             }
         }, control);
-    }
-
-    static std::string_view LabelOf(const InputControl& control)
-    {
-        return input_actions::Label(control, InputDevice::Xbox);
     }
 
     // The mouse is all there is for some, and listening for it would take it as soon as it moves
@@ -187,7 +183,7 @@ namespace crimson::editor
         }
     }
 
-    InputPage::Live::Live(const InputActions& actions) : Actions(actions), Service(actions)
+    InputPage::Live::Live(const InputActions& actions, const Window& window) : Actions(actions), Service(actions, window)
     {
         std::vector<InputMap> maps;
         for (const ActionMap& map : actions.Maps)
@@ -198,11 +194,14 @@ namespace crimson::editor
 
     bool InputPage::Draw(InputActions& actions, const Input& input)
     {
-        if (input.WasPressed(Key::Escape))
+        if (input.WasPressed(KeyPosition::Escape))
             StopListening();
 
+        if (const std::optional<InputDevice> used = input.GetUsedDevice(); used && *used != InputDevice::KeyboardMouse)
+            m_gamepad = *used;
+
         if (!m_live || m_live->Actions != actions)
-            m_live.emplace(actions);
+            m_live.emplace(actions, m_window);
 
         m_live->Service.BeginFrame(input, ui::input::DeltaTime());
 
@@ -425,7 +424,7 @@ namespace crimson::editor
 
             for (const InputControl& control : free)
             {
-                if (ui::Selectable(LabelOf(control), false))
+                if (DrawChoice(control, false))
                     added = control;
             }
         }
@@ -453,11 +452,11 @@ namespace crimson::editor
         {
             const ui::Disabled disabled(!hasChoice);
 
-            if (const ui::Combo combo("##Control", listening ? ListenHint(choices) : std::string(LabelOf(control))); combo)
+            if (const ui::Combo combo("##Control", listening ? ListenHint(choices) : LabelOf(control)); combo)
             {
                 for (const InputControl& choice : offered)
                 {
-                    if (ui::Selectable(LabelOf(choice), choice == control))
+                    if (DrawChoice(choice, choice == control))
                         control = choice;
                 }
             }
@@ -498,6 +497,20 @@ namespace crimson::editor
             StopListening();
 
         return std::nullopt;
+    }
+
+    bool InputPage::DrawChoice(const InputControl& control, bool isChosen) const
+    {
+        // Two keys can have the same printed on them, like \ in a US layout, so the label alone doesn't tell them apart
+        const std::span<const InputControl> all = input_actions::Controls();
+        const ui::IdScope scope(static_cast<int>(std::ranges::find(all, control) - all.begin()));
+
+        return ui::Selectable(LabelOf(control), isChosen);
+    }
+
+    std::string InputPage::LabelOf(const InputControl& control) const
+    {
+        return input_actions::Label(control, m_gamepad, m_window);
     }
 
     void InputPage::DrawValue(const InputAction& action) const

@@ -13,7 +13,7 @@ namespace crimson::editor
 
         m_game.emplace(m_scene.Content);
         m_game->Engine().LendService(m_assets);
-        AddInput(m_game->Engine(), m_input, actions);
+        AddInput(m_game->Engine(), m_input, m_window, actions);
     }
 
     void PlayMode::Stop()

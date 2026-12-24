@@ -122,6 +122,8 @@ TEST_CASE("Shortcuts read as they are pressed", "[editor][commands]")
     CHECK(ToText({ Key::Z, KeyModifiers::Control | KeyModifiers::Shift }) == "Ctrl+Shift+Z");
     CHECK(ToText({ Key::F2 }) == "F2");
     CHECK(ToText({ Key::Delete }) == "Delete");
+    CHECK(ToText({ Key::Up }) == "Up Arrow");
+    CHECK(ToText({ Key::Menu }) == "Menu");
 }
 
 TEST_CASE("Panels draw in tab order within each slot, whatever order they were added in", "[editor][commands]")

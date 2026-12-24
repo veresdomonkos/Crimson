@@ -5,13 +5,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
-#include <crimson/backends/display.hpp>
+#include <crimson/backends/desktop.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/component_builder.hpp>
@@ -70,13 +71,16 @@ constexpr int kFrames = 4;
 // test asked for its backend
 static backends::Display OpenEditorDisplay()
 {
-    return backends::OpenDisplay(SelectedBackend(), EditorApplication::StartWindow());
+    return TestDesktop().OpenDisplay(SelectedBackend(), EditorApplication::StartWindow());
 }
 
 static void RunFrames(EditorApplication& app, int frames = kFrames)
 {
     for (int i = 0; i < frames; ++i)
+    {
+        TestDesktop().PollEvents();
         app.RunFrame();
+    }
 }
 
 template <typename Mode>
@@ -589,7 +593,7 @@ static void RunSlowFrames(EditorApplication& app)
     for (int i = 0; i < kFrames; ++i)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        app.RunFrame();
+        RunFrames(app, 1);
     }
 }
 
@@ -673,19 +677,19 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
 
     const auto pressUndo = [&]
     {
-        Send(App, KeyPressEvent(Key::LeftControl, KeyModifiers::Control, false));
-        Send(App, KeyPressEvent(Key::Z, KeyModifiers::Control, false));
+        Send(App, KeyPressEvent(KeyPosition::LeftControl, Key::LeftControl, KeyModifiers::Control, false));
+        Send(App, KeyPressEvent(KeyPosition::Z, Key::Z, KeyModifiers::Control, false));
         RunFrames(App, 2);
-        Send(App, KeyReleaseEvent(Key::Z, KeyModifiers::Control));
-        Send(App, KeyReleaseEvent(Key::LeftControl, KeyModifiers::None));
+        Send(App, KeyReleaseEvent(KeyPosition::Z, Key::Z, KeyModifiers::Control));
+        Send(App, KeyReleaseEvent(KeyPosition::LeftControl, Key::LeftControl, KeyModifiers::None));
         RunFrames(App);
     };
 
     pressUndo();
     CHECK(session.GetHistory().CanUndo());
 
-    Send(App, KeyPressEvent(Key::Escape, KeyModifiers::Shift, false));
-    Send(App, KeyReleaseEvent(Key::Escape, KeyModifiers::Shift));
+    Send(App, KeyPressEvent(KeyPosition::Escape, Key::Escape, KeyModifiers::Shift, false));
+    Send(App, KeyReleaseEvent(KeyPosition::Escape, Key::Escape, KeyModifiers::Shift));
     RunFrames(App);
     CHECK_FALSE(game.HasInput());
 
@@ -771,12 +775,11 @@ namespace
         void Rename(ImGuiID scope, std::string_view name)
         {
             Activate(In(In(scope, "Name"), "##Name"));
-            for (const char letter : name)
-                Send(App, TextInputEvent(static_cast<char32_t>(letter)));
+            Send(App, TextInputEvent(std::string(name)));
             RunFrames(App);
 
-            Send(App, KeyPressEvent(Key::Enter, KeyModifiers::None, false));
-            Send(App, KeyReleaseEvent(Key::Enter, KeyModifiers::None));
+            Send(App, KeyPressEvent(KeyPosition::Enter, Key::Enter, KeyModifiers::None, false));
+            Send(App, KeyReleaseEvent(KeyPosition::Enter, Key::Enter, KeyModifiers::None));
             RunFrames(App);
         }
 
@@ -786,17 +789,31 @@ namespace
             return In(In(In(In(action, device), part), index), index == 0 ? part : "");
         }
 
-        // By what is picked from the list
-        void AddBinding(ImGuiID action, std::string_view device, std::string_view part, std::string_view picked)
+        // A control in the list that is open
+        void Pick(const InputControl& control)
         {
-            Activate(In(BindingScope(action, device, part), "##Add"));
-            Activate(In(WindowNamed("##Combo").ID, picked));
+            const std::span<const InputControl> all = input_actions::Controls();
+            const int index = static_cast<int>(std::ranges::find(all, control) - all.begin());
+            Activate(In(In(WindowNamed("##Combo").ID, index), input_actions::Label(control, InputDevice::Xbox, *Display.Window)));
         }
 
-        void Press(Key key)
+        void AddBinding(ImGuiID action, std::string_view device, std::string_view part, const InputControl& picked)
         {
-            Send(App, KeyPressEvent(key, KeyModifiers::None, false));
-            Send(App, KeyReleaseEvent(key, KeyModifiers::None));
+            Activate(In(BindingScope(action, device, part), "##Add"));
+            Pick(picked);
+        }
+
+        // One that is pressed after, by what the entry for that says
+        void ListenForBinding(ImGuiID action, std::string_view device, std::string_view part, std::string_view entry)
+        {
+            Activate(In(BindingScope(action, device, part), "##Add"));
+            Activate(In(WindowNamed("##Combo").ID, entry));
+        }
+
+        void Press(KeyPosition position, Key key)
+        {
+            Send(App, KeyPressEvent(position, key, KeyModifiers::None, false));
+            Send(App, KeyReleaseEvent(position, key, KeyModifiers::None));
             RunFrames(App);
         }
     };
@@ -820,15 +837,15 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
     // Ctrl+Z is a shortcut of the editor, and only its key is taken here
     const uint64_t before = Context().Session.GetHistory().Position();
     ScrollToEnd();
-    AddBinding(ActionScope(0, 4), "KeyboardMouse", "Control", "Press a key...");
-    Send(App, KeyPressEvent(Key::Z, KeyModifiers::Control, false));
-    Send(App, KeyReleaseEvent(Key::Z, KeyModifiers::Control));
+    ListenForBinding(ActionScope(0, 4), "KeyboardMouse", "Control", "Press a key...");
+    Send(App, KeyPressEvent(KeyPosition::Z, Key::Z, KeyModifiers::Control, false));
+    Send(App, KeyReleaseEvent(KeyPosition::Z, Key::Z, KeyModifiers::Control));
     RunFrames(App);
-    CHECK(Actions().Maps[0].Actions[4].KeyboardMouse == std::vector<ActionBinding>{ { Key::Z } });
+    CHECK(Actions().Maps[0].Actions[4].KeyboardMouse == std::vector<ActionBinding>{ { KeyPosition::Z } });
     CHECK(Context().Session.GetHistory().Position() == before);
 
     ScrollToEnd();
-    AddBinding(ActionScope(0, 4), "Gamepad", "Control", "Press a button...");
+    ListenForBinding(ActionScope(0, 4), "Gamepad", "Control", "Press a button...");
     GamepadState pad;
     pad.Buttons.set(static_cast<size_t>(GamepadButton::West));
     Send(App, GamepadEvent(0, pad));
@@ -837,9 +854,9 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
 
     // Esc leaves it as it was
     Activate(In(BindingScope(ActionScope(0, 4), "KeyboardMouse", "Control"), "Listen"));
-    Press(Key::Escape);
-    Press(Key::X);
-    CHECK(Actions().Maps[0].Actions[4].KeyboardMouse == std::vector<ActionBinding>{ { Key::Z } });
+    Press(KeyPosition::Escape, Key::Escape);
+    Press(KeyPosition::X, Key::X);
+    CHECK(Actions().Maps[0].Actions[4].KeyboardMouse == std::vector<ActionBinding>{ { KeyPosition::Z } });
 
     // Jump
     Activate(In(In(ActionScope(0, 2), "Name"), "Delete"));
@@ -858,7 +875,8 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
 TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and by pressing a key, and removed again", "[editor]")
 {
     const auto moves = [this] { return Actions().Maps[0].Actions[0].KeyboardMouse; };
-    const auto add = [this](std::string_view picked) { AddBinding(ActionScope(0, 0), "KeyboardMouse", "Up", picked); };
+    const auto add = [this](KeyPosition key) { AddBinding(ActionScope(0, 0), "KeyboardMouse", "Up", key); };
+    const auto listen = [this] { ListenForBinding(ActionScope(0, 0), "KeyboardMouse", "Up", "Press a key..."); };
     const auto remove = [this](int index)
     {
         Activate(In(BindingScope(ActionScope(0, 0), "KeyboardMouse", "Up", index), crimson::editor::ui::icons::kRemove));
@@ -866,31 +884,31 @@ TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and 
 
     const std::vector<ActionBinding> first = moves();
     REQUIRE(first.size() == 4);
-    REQUIRE(first[0] == ActionBinding{ Key::W, ActionPart::Up });
+    REQUIRE(first[0] == ActionBinding{ KeyPosition::W, ActionPart::Up });
 
     std::vector<ActionBinding> both = first;
-    both.push_back({ Key::Up, ActionPart::Up });
+    both.push_back({ KeyPosition::Up, ActionPart::Up });
 
-    add("Up");
+    add(KeyPosition::Up);
     CHECK(moves() == both);
     remove(1);
     CHECK(moves() == first);
 
-    add("Press a key...");
+    listen();
     CHECK(moves() == first);
-    Press(Key::Up);
+    Press(KeyPosition::Up, Key::Up);
     CHECK(moves() == both);
     remove(1);
     CHECK(moves() == first);
 
     // Neither Esc nor a click that can't be bound changes anything, and the page can be used again
-    add("Press a key...");
-    Press(Key::Escape);
-    Press(Key::Up);
+    listen();
+    Press(KeyPosition::Escape, Key::Escape);
+    Press(KeyPosition::Up, Key::Up);
     CHECK(moves() == first);
 
     const std::vector<ActionBinding> gamepad = Actions().Maps[0].Actions[0].Gamepad;
-    AddBinding(ActionScope(0, 0), "Gamepad", "Up", "Press a button...");
+    ListenForBinding(ActionScope(0, 0), "Gamepad", "Up", "Press a button...");
     Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
     Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
     RunFrames(App);
@@ -903,42 +921,42 @@ TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and 
     // The only one of its part too
     remove(0);
     CHECK(moves() == std::vector<ActionBinding>(first.begin() + 1, first.end()));
-    add("W");
+    add(KeyPosition::W);
     CHECK(moves().back() == first[0]);
 }
 
 TEST_CASE_METHOD(InputPageFixture, "A binding can't be changed into another one of its part", "[editor]")
 {
     const auto up = [this] { return Actions().Maps[0].Actions[0].KeyboardMouse.back().Control; };
-    AddBinding(ActionScope(0, 0), "KeyboardMouse", "Up", "Up");
-    REQUIRE(up() == InputControl(Key::Up));
+    AddBinding(ActionScope(0, 0), "KeyboardMouse", "Up", KeyPosition::Up);
+    REQUIRE(up() == InputControl(KeyPosition::Up));
 
     const ImGuiID second = BindingScope(ActionScope(0, 0), "KeyboardMouse", "Up", 1);
-    const auto pick = [&](std::string_view control)
+    const auto pick = [&](KeyPosition key)
     {
         Activate(In(second, "##Control"));
-        Activate(In(WindowNamed("##Combo").ID, control));
+        Pick(key);
     };
 
     // W is on the first one, so it isn't in the list, which stays open
-    pick("W");
-    CHECK(up() == InputControl(Key::Up));
-    Press(Key::Escape);
-    pick("X");
-    CHECK(up() == InputControl(Key::X));
+    pick(KeyPosition::W);
+    CHECK(up() == InputControl(KeyPosition::Up));
+    Press(KeyPosition::Escape, Key::Escape);
+    pick(KeyPosition::X);
+    CHECK(up() == InputControl(KeyPosition::X));
 
     // The next key that can be taken is
     Activate(In(second, "Listen"));
-    Press(Key::W);
-    CHECK(up() == InputControl(Key::X));
-    Press(Key::Up);
-    CHECK(up() == InputControl(Key::Up));
+    Press(KeyPosition::W, Key::W);
+    CHECK(up() == InputControl(KeyPosition::X));
+    Press(KeyPosition::Up, Key::Up);
+    CHECK(up() == InputControl(KeyPosition::Up));
 
     // Its own one ends the listening
     Activate(In(second, "Listen"));
-    Press(Key::Up);
-    Press(Key::X);
-    CHECK(up() == InputControl(Key::Up));
+    Press(KeyPosition::Up, Key::Up);
+    Press(KeyPosition::X, Key::X);
+    CHECK(up() == InputControl(KeyPosition::Up));
 }
 
 TEST_CASE_METHOD(InputPageFixture, "A main scene that is picked is saved while an action has a name that can't be", "[editor]")
@@ -952,8 +970,8 @@ TEST_CASE_METHOD(InputPageFixture, "A main scene that is picked is saved while a
     OpenPage("Game");
     const ImGuiID row = In(In(Page(), "##ProjectSettings"), "Main Scene");
     Activate(In(In(row, static_cast<int>(In(row, "##MainScene"))), "##Pick"));
-    Press(Key::Down); // None is the first
-    Press(Key::Enter);
+    Press(KeyPosition::Down, Key::Down); // None is the first
+    Press(KeyPosition::Enter, Key::Enter);
     CHECK(mainScene() == Assets().Database().Find<SceneAsset>("scenes/main.scene"));
     CHECK(Project::Load(OpenProject.Root())->GetSettings().contains("mainScene"));
 
@@ -1009,7 +1027,7 @@ TEST_CASE_METHOD(AssetFixture, "A dragged entity moves after the frame that drew
     const uint64_t before = session.GetHistory().Position();
 
     Send(App, MouseMoveEvent(middle, glm::vec2(0.0f)));
-    Send(App, KeyPressEvent(Key::LeftControl, KeyModifiers::Control, false));
+    Send(App, KeyPressEvent(KeyPosition::LeftControl, Key::LeftControl, KeyModifiers::Control, false));
     RunFrames(App);
     Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::Control));
     RunFrames(App);
@@ -1018,7 +1036,7 @@ TEST_CASE_METHOD(AssetFixture, "A dragged entity moves after the frame that drew
     Session().GetWorkspace().AddPanel<EditingPanel>([&] { whileBuilt = position(); });
 
     Send(App, MouseMoveEvent(middle + glm::vec2(distance, 0.0f), glm::vec2(distance, 0.0f)));
-    App.RunFrame();
+    RunFrames(App, 1);
 
     CHECK(whileBuilt == start);
     REQUIRE(position() != start);
@@ -1029,7 +1047,7 @@ TEST_CASE_METHOD(AssetFixture, "A dragged entity moves after the frame that drew
     const glm::vec3 dragged = position();
 
     Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::Control));
-    Send(App, KeyReleaseEvent(Key::LeftControl, KeyModifiers::None));
+    Send(App, KeyReleaseEvent(KeyPosition::LeftControl, Key::LeftControl, KeyModifiers::None));
     RunFrames(App);
 
     CHECK(position() == dragged);
@@ -1064,7 +1082,7 @@ TEST_CASE_METHOD(AssetFixture, "A panel that comes to the front is drawn in the 
 
     game.Show();
     for (int i = 0; i < kFrames && !game.IsVisible(); ++i)
-        App.RunFrame();
+        RunFrames(App, 1);
 
     // Drawn a frame late, it would still be the passes of the Scene view alone
     REQUIRE(game.IsVisible());
@@ -1093,7 +1111,7 @@ TEST_CASE_METHOD(AssetFixture, "A mesh that a panel loads and assigns is drawn i
         session.GetSceneEditor().Put(entity, AnyValue::Of(MeshRendererComponent{ .MeshAsset = cube }));
     });
 
-    App.RunFrame();
+    RunFrames(App, 1);
     CHECK(passes() == before + 2);
 }
 

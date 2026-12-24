@@ -66,7 +66,8 @@ namespace crimson::opengl
 
     bool OpenGLRenderer::CanRender() const
     {
-        return true;
+        const glm::uvec2 size = m_device.GetWindowGraphics().GetFramebufferSize();
+        return size.x > 0 && size.y > 0;
     }
 
     bool OpenGLRenderer::Submit(FrameRecorder frame)

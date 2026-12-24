@@ -676,8 +676,8 @@ namespace crimson::vulkan
 
     bool VulkanRenderer::CanRender() const
     {
-        const Window& window = m_device.GetPrimaryWindow();
-        return window.Width() > 0 && window.Height() > 0;
+        const glm::uvec2 size = m_device.GetWindowGraphics().GetFramebufferSize();
+        return size.x > 0 && size.y > 0;
     }
 
     bool VulkanRenderer::Submit(FrameRecorder frame)

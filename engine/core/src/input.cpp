@@ -36,7 +36,7 @@ namespace crimson
 
         dispatcher.Dispatch<KeyPressEvent>([this](KeyPressEvent& press)
         {
-            const auto key = static_cast<std::size_t>(press.GetKey());
+            const auto key = static_cast<std::size_t>(press.GetPosition());
             m_keys.set(key);
 
             if (!press.IsRepeat())
@@ -50,7 +50,7 @@ namespace crimson
 
         dispatcher.Dispatch<KeyReleaseEvent>([this](KeyReleaseEvent& release)
         {
-            m_keys.reset(static_cast<std::size_t>(release.GetKey()));
+            m_keys.reset(static_cast<std::size_t>(release.GetPosition()));
             return false;
         });
 
@@ -74,7 +74,7 @@ namespace crimson
             m_mousePosition = move.GetPosition();
             m_pending.MouseDelta += move.GetDelta();
 
-            // The first move, and the one after the cursor was locked, only say where it is
+            // One that only says where it is
             if (move.GetDelta() != glm::vec2(0.0f))
                 m_pending.Device = InputDevice::KeyboardMouse;
 
@@ -121,7 +121,7 @@ namespace crimson
         m_last = std::exchange(m_pending, {});
     }
 
-    bool Input::IsKeyDown(Key key) const
+    bool Input::IsKeyDown(KeyPosition key) const
     {
         return m_keys.test(static_cast<std::size_t>(key));
     }
@@ -131,7 +131,7 @@ namespace crimson
         return m_buttons.test(static_cast<std::size_t>(button));
     }
 
-    bool Input::WasPressed(Key key) const
+    bool Input::WasPressed(KeyPosition key) const
     {
         return m_last.Keys.test(static_cast<std::size_t>(key));
     }

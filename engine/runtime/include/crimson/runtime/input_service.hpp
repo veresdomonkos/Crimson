@@ -8,6 +8,7 @@
 #include <glm/vec2.hpp>
 
 #include "crimson/core/input.hpp"
+#include "crimson/core/window.hpp"
 #include "crimson/runtime/input.hpp"
 #include "crimson/scene/project/input_actions.hpp"
 #include "crimson/types/action_id.hpp"
@@ -38,8 +39,9 @@ namespace crimson
     class InputService
     {
     public:
-        // The actions have the player's own bindings already (input_actions::Apply)
-        explicit InputService(InputActions actions);
+        // The actions have the player's own bindings already (input_actions::Apply). The window is asked what its keys are
+        // called, and has to outlive the service.
+        InputService(InputActions actions, const Window& window);
 
         // Went down or up in this frame, or since the step before. A quick tap can be both.
         [[nodiscard]] bool Pressed(InputButton button) const;
@@ -86,6 +88,7 @@ namespace crimson
         // Of the stage that runs, and nothing for an action that isn't there or is of another kind
         [[nodiscard]] Reading Read(ActionID action, ActionKind kind) const;
     private:
+        const Window& m_window;
         std::unordered_map<ActionID, ActionState> m_actions;
         std::vector<InputMap> m_onAtStart;
         std::vector<std::weak_ptr<const std::vector<InputMap>>> m_focuses; // the newest last
@@ -95,7 +98,9 @@ namespace crimson
 
     inline void Describe(TypeBuilder<InputService>& service) { service.Named("InputService"); }
 
-    // Gives a game its input: the Input, which has to outlive it, as a service, an InputService that reads it, and the systems
-    // that tell the service where the frame is. Before any other system of the engine's scope, as those would run first.
-    void AddInput(Scope& engine, Input& input, InputActions actions);
+    // Gives a game its input: the Input as a service, an InputService that reads it, and the systems that tell the service where
+    // the frame is. The window is only asked what its keys are called in the layout in use, for ButtonName. Both the Input and
+    // the window have to outlive the game. Call it before any other system is added to the engine's scope, as those would run
+    // first.
+    void AddInput(Scope& engine, Input& input, const Window& window, InputActions actions);
 }

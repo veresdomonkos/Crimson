@@ -26,7 +26,7 @@ namespace crimson
     }
 
     // How far a control that is pressed is down, 0 to 1
-    static float Pressure(const Input& input, Key key) { return input.IsKeyDown(key) ? 1.0f : 0.0f; }
+    static float Pressure(const Input& input, KeyPosition key) { return input.IsKeyDown(key) ? 1.0f : 0.0f; }
     static float Pressure(const Input& input, MouseButton button) { return input.IsMouseButtonDown(button) ? 1.0f : 0.0f; }
     static float Pressure(const Input& input, GamepadButton button) { return input.GetPressure(button); }
 
@@ -129,7 +129,7 @@ namespace crimson
         return std::ranges::any_of(action.KeyboardMouse, test, &ActionBinding::Control) || std::ranges::any_of(action.Gamepad, test, &ActionBinding::Control);
     }
 
-    InputService::InputService(InputActions actions)
+    InputService::InputService(InputActions actions, const Window& window) : m_window(window)
     {
         for (ActionMap& map : actions.Maps)
         {
@@ -195,7 +195,7 @@ namespace crimson
             if (!name.empty())
                 name += " / ";
 
-            name += input_actions::Label(binding.Control, m_device);
+            name += input_actions::Label(binding.Control, m_device, m_window);
         }
 
         return name;
@@ -268,10 +268,10 @@ namespace crimson
     static const System kStepInput{ "StepInput", Stage::PreFixed, StepInput };
     static const System kEndInputSteps{ "EndInputSteps", Stage::Update, EndInputSteps };
 
-    void AddInput(Scope& engine, Input& input, InputActions actions)
+    void AddInput(Scope& engine, Input& input, const Window& window, InputActions actions)
     {
         engine.LendService(input);
-        engine.AddService<InputService>(std::move(actions));
+        engine.AddService<InputService>(std::move(actions), window);
 
         engine.AddSystem(kReadInput);
         engine.AddSystem(kStepInput);

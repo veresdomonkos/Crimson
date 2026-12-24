@@ -27,6 +27,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/fake_gpu.hpp"
+#include "support/fake_window.hpp"
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
@@ -131,6 +132,7 @@ namespace
     struct Fixture : ProjectFiles
     {
         RecentProjects Recents{ Temp.Path() / "recent.json" };
+        crimson::tests::FakeWindow Screen;
         bool Editing = false;
         std::optional<ProjectSession> Open;
 
@@ -150,7 +152,7 @@ namespace
         void Reopen()
         {
             Open.reset();
-            Open.emplace(Created, GetEngineResources(), Recents, [this] { return Editing; });
+            Open.emplace(Created, GetEngineResources(), Recents, Screen, [this] { return Editing; });
         }
 
         // A scene made the way the editor makes one
@@ -1173,7 +1175,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
     {
         Recents.SetLastScene(Created.Root(), main);
         Open.reset();
-        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK(Session().GetSceneAsset() == main);
@@ -1194,7 +1196,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
         REQUIRE(edited.SetSettings(MainSceneSection(AssetID::Generate(), "scenes/other.scene")));
 
         Open.reset();
-        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+        Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK((*Project::Load(Created.Root())).GetSettings().at("mainScene").at("guid") == AssetID(other).ToString());
@@ -1247,7 +1249,7 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
     const LogCounter warnings(LogLevel::Warn, "main scene");
     const LogCounter errors(LogLevel::Error, "");
     Open.reset();
-    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
 
     const SceneID missing = Session().GetProjectSettings().MainScene;
     CHECK(AssetID(missing) == guid);
@@ -1281,7 +1283,7 @@ TEST_CASE_METHOD(Fixture, "Input actions that can't be read stay in the project 
 
     const LogCounter unreadable(LogLevel::Error, "typo");
     Open.reset();
-    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, [this] { return Editing; });
+    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
     CHECK_FALSE(Session().GetProjectSettings().Input);
     CHECK(Session().GetProjectSettings().MainScene == MainScene());
 
@@ -2284,7 +2286,7 @@ TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and
     Running().Engine().AddSystem(kWatch);
 
     Input input;
-    KeyPressEvent press(Key::Space, KeyModifiers::None, false);
+    KeyPressEvent press(KeyPosition::Space, Key::Space, KeyModifiers::None, false);
     input.OnEvent(press);
     input.Update();
 

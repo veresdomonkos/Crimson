@@ -246,7 +246,7 @@ namespace crimson::editor
             }
         }
 
-        if (ui::input::KeyPressed(Key::Enter) || ui::input::KeyPressed(Key::KeypadEnter))
+        if (ui::input::KeyPressed(Key::Enter))
             Confirm();
 
         if (m_open)

@@ -31,7 +31,7 @@ namespace crimson::input_actions
 
         bool IsPressable(const InputControl& control)
         {
-            return std::holds_alternative<Key>(control) || std::holds_alternative<MouseButton>(control) || std::holds_alternative<GamepadButton>(control);
+            return std::holds_alternative<KeyPosition>(control) || std::holds_alternative<MouseButton>(control) || std::holds_alternative<GamepadButton>(control);
         }
 
         // In files, like "keyboard/w" or "gamepad/leftStick"
@@ -45,7 +45,7 @@ namespace crimson::input_actions
                 }
                 else
                 {
-                    const std::string_view device = std::is_same_v<T, Key> ? "keyboard" : std::is_same_v<T, MouseButton> ? "mouse" : "gamepad";
+                    const std::string_view device = std::is_same_v<T, KeyPosition> ? "keyboard" : std::is_same_v<T, MouseButton> ? "mouse" : "gamepad";
                     return std::format("{}/{}", device, NameOf(value).Key);
                 }
             }, control);
@@ -158,14 +158,15 @@ namespace crimson::input_actions
     {
         const InputAction move{
             .Id = default_actions::kMove.Id, .Name = "Move", .Kind = ActionKind::Direction,
-            .KeyboardMouse = { { Key::W, ActionPart::Up }, { Key::S, ActionPart::Down }, { Key::A, ActionPart::Left }, { Key::D, ActionPart::Right } },
+            .KeyboardMouse = { { KeyPosition::W, ActionPart::Up }, { KeyPosition::S, ActionPart::Down },
+                               { KeyPosition::A, ActionPart::Left }, { KeyPosition::D, ActionPart::Right } },
             .Gamepad = { { GamepadStick::Left } } };
 
         const InputAction look{ .Id = default_actions::kLook.Id, .Name = "Look", .Kind = ActionKind::Motion,
                                 .KeyboardMouse = { { MouseMove{} } }, .Gamepad = { { GamepadStick::Right } } };
 
         const InputAction jump{ .Id = default_actions::kJump.Id, .Name = "Jump", .Kind = ActionKind::Button,
-                                .KeyboardMouse = { { Key::Space } }, .Gamepad = { { GamepadButton::South } } };
+                                .KeyboardMouse = { { KeyPosition::Space } }, .Gamepad = { { GamepadButton::South } } };
 
         const InputAction grab{ .Id = default_actions::kGrab.Id, .Name = "Grab", .Kind = ActionKind::Button,
                                 .KeyboardMouse = { { MouseButton::Left } }, .Gamepad = { { GamepadButton::RightTrigger } } };
@@ -178,7 +179,7 @@ namespace crimson::input_actions
         static const std::vector<InputControl> controls = []
         {
             std::vector<InputControl> all;
-            AddAll<Key>(all);
+            AddAll<KeyPosition>(all);
             AddAll<MouseButton>(all);
             all.emplace_back(MouseMove{});
             AddAll<GamepadButton>(all);
@@ -213,17 +214,19 @@ namespace crimson::input_actions
         return false;
     }
 
-    std::string_view Label(const InputControl& control, InputDevice device)
+    std::string Label(const InputControl& control, InputDevice device, const Window& window)
     {
         if (const auto* button = std::get_if<GamepadButton>(&control); button && device == InputDevice::PlayStation)
-            return kPlayStationLabels[static_cast<std::size_t>(*button)];
+            return std::string(kPlayStationLabels[static_cast<std::size_t>(*button)]);
 
-        return std::visit([]<typename T>(const T& value) -> std::string_view
+        return std::visit([&window]<typename T>(const T& value) -> std::string
         {
             if constexpr (std::is_same_v<T, MouseMove>)
                 return "Mouse";
+            else if constexpr (std::is_same_v<T, KeyPosition>)
+                return window.GetKeyLabel(value);
             else
-                return NameOf(value).Label;
+                return std::string(NameOf(value).Label);
         }, control);
     }
 

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <crimson/core/input.hpp>
+#include <crimson/core/window.hpp>
 #include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/project/input_actions.hpp>
 
@@ -27,6 +28,9 @@ namespace crimson::editor
     class InputPage
     {
     public:
+        // The window says what its keys are called, and has to outlive the page
+        explicit InputPage(const Window& window) : m_window(window) {}
+
         // Returns whether it changed the actions
         bool Draw(InputActions& actions, const Input& input);
 
@@ -49,7 +53,7 @@ namespace crimson::editor
         // while this page is used.
         struct Live
         {
-            explicit Live(const InputActions& actions);
+            Live(const InputActions& actions, const Window& window);
 
             InputActions Actions;
             InputService Service;
@@ -68,9 +72,18 @@ namespace crimson::editor
                          std::optional<size_t>& removed, const Input& input);
         void DrawValue(const InputAction& action) const;
 
+        // An entry of a list of controls. Returns whether it was picked.
+        bool DrawChoice(const InputControl& control, bool isChosen) const;
+
+        // What is printed on it, on the gamepad that was used last
+        [[nodiscard]] std::string LabelOf(const InputControl& control) const;
+
         // What was just pressed for the slot, if the page listens for it
         std::optional<InputControl> TakePressed(const Slot& slot, const std::vector<InputControl>& choices, const Input& input);
     private:
+        const Window& m_window;
+        InputDevice m_gamepad = InputDevice::Xbox;
+
         std::optional<Slot> m_listening;
         std::optional<Live> m_live;
     };

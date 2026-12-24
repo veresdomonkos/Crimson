@@ -10,6 +10,8 @@
 #include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/scene.hpp>
 
+#include "support/fake_window.hpp"
+
 using namespace crimson;
 using Catch::Approx;
 
@@ -55,6 +57,7 @@ namespace
     {
         Scene World;
         Input Devices;
+        tests::FakeWindow Screen;
         GamepadState Pad;
         std::optional<Game> Running;
         Player* Asked = nullptr;
@@ -62,15 +65,15 @@ namespace
         explicit Rig(InputActions actions = input_actions::Starter())
         {
             Running.emplace(World);
-            AddInput(Running->Engine(), Devices, std::move(actions));
+            AddInput(Running->Engine(), Devices, Screen, std::move(actions));
             Asked = &Running->Engine().AddService<Player>();
             Running->Engine().AddSystem(kPlayFrame);
             Running->Engine().AddSystem(kPlayStep);
         }
 
         void Send(Event&& event) { Devices.OnEvent(event); }
-        void Press(Key key) { Send(KeyPressEvent(key, KeyModifiers::None, false)); }
-        void Release(Key key) { Send(KeyReleaseEvent(key, KeyModifiers::None)); }
+        void Press(KeyPosition key) { Send(KeyPressEvent(key, std::nullopt, KeyModifiers::None, false)); }
+        void Release(KeyPosition key) { Send(KeyReleaseEvent(key, std::nullopt, KeyModifiers::None)); }
         void SendPad() { Send(GamepadEvent(0, Pad)); }
 
         void Press(GamepadButton button, bool down = true)
@@ -96,7 +99,7 @@ namespace
     {
         InputActions actions = input_actions::Starter();
         actions.Maps.push_back({ .Id = kMenu, .Name = "Menu", .OnAtStart = false,
-                                 .Actions = { { .Id = kConfirm.Id, .Name = "Confirm", .KeyboardMouse = { { Key::Enter }, { Key::Space } } } } });
+                                 .Actions = { { .Id = kConfirm.Id, .Name = "Confirm", .KeyboardMouse = { { KeyPosition::Enter }, { KeyPosition::Space } } } } });
         return actions;
     }
 }
@@ -107,8 +110,8 @@ TEST_CASE("The same actions come from a keyboard and from a gamepad", "[input se
 
     SECTION("A keyboard")
     {
-        rig.Press(Key::Space);
-        rig.Press(Key::W);
+        rig.Press(KeyPosition::Space);
+        rig.Press(KeyPosition::W);
     }
 
     SECTION("A gamepad")
@@ -130,13 +133,13 @@ TEST_CASE("The same actions come from a keyboard and from a gamepad", "[input se
 TEST_CASE("Moving is no faster diagonally, and opposite keys cancel out", "[input service]")
 {
     Rig rig;
-    rig.Press(Key::W);
-    rig.Press(Key::D);
+    rig.Press(KeyPosition::W);
+    rig.Press(KeyPosition::D);
     rig.Run();
     CHECK(rig.Asked->Frame.Moved.x == Approx(0.7071f).margin(0.001));
     CHECK(rig.Asked->Frame.Moved.y == Approx(0.7071f).margin(0.001));
 
-    rig.Press(Key::A);
+    rig.Press(KeyPosition::A);
     rig.Run();
     CHECK(rig.Asked->Frame.Moved == glm::vec2(0.0f, 1.0f));
 }
@@ -178,7 +181,7 @@ TEST_CASE("Looking turns as far in a second at any frame rate, in the frame's st
 TEST_CASE("A press is seen once, however many steps its frame has", "[input service]")
 {
     Rig rig;
-    rig.Press(Key::Space);
+    rig.Press(KeyPosition::Space);
 
     SECTION("None, so the next step has it")
     {
@@ -186,27 +189,27 @@ TEST_CASE("A press is seen once, however many steps its frame has", "[input serv
         CHECK(rig.Asked->Frame.Presses == 1);
         CHECK(rig.Asked->Step.Presses == 0);
 
-        rig.Release(Key::Space);
+        rig.Release(KeyPosition::Space);
         rig.Run(kStep);
     }
 
     SECTION("One")
     {
         rig.Run(kStep * 1.25);
-        rig.Release(Key::Space);
+        rig.Release(KeyPosition::Space);
         rig.Run(kStep);
     }
 
     SECTION("Three")
     {
         rig.Run(kStep * 3.25);
-        rig.Release(Key::Space);
+        rig.Release(KeyPosition::Space);
         rig.Run(kStep * 3.0);
     }
 
     SECTION("A tap that is over within the frame")
     {
-        rig.Release(Key::Space);
+        rig.Release(KeyPosition::Space);
         rig.Run(kStep * 1.25);
     }
 
@@ -227,8 +230,8 @@ TEST_CASE("The newest focus that is held says which maps are on", "[input servic
     // Taps Space, which is Jump in the one map and Confirm in the other
     const auto tap = [&]
     {
-        rig.Press(Key::Space);
-        rig.Release(Key::Space);
+        rig.Press(KeyPosition::Space);
+        rig.Release(KeyPosition::Space);
         rig.Run();
         return std::pair(rig.Service().Pressed(default_actions::kJump), rig.Service().Pressed(kConfirm));
     };
@@ -278,8 +281,8 @@ TEST_CASE("A focus can outlive the game", "[input service]")
 TEST_CASE("A button that is held while its map turns on does nothing until it is pressed again", "[input service]")
 {
     Rig rig(WithMenu());
-    rig.Press(Key::Space);
-    rig.Press(Key::W);
+    rig.Press(KeyPosition::Space);
+    rig.Press(KeyPosition::W);
     rig.Run();
     REQUIRE(rig.Service().Held(default_actions::kJump));
 
@@ -298,8 +301,8 @@ TEST_CASE("A button that is held while its map turns on does nothing until it is
     CHECK_FALSE(rig.Service().Released(default_actions::kJump));
     CHECK(rig.Service().Value(default_actions::kMove) == glm::vec2(0.0f, 1.0f));
 
-    rig.Release(Key::Space);
-    rig.Press(Key::Space);
+    rig.Release(KeyPosition::Space);
+    rig.Press(KeyPosition::Space);
     rig.Run();
     CHECK(rig.Service().Pressed(default_actions::kJump));
     CHECK(rig.Service().Held(default_actions::kJump));
@@ -312,6 +315,10 @@ TEST_CASE("The name of an action's button follows the device that was used last"
     CHECK(jump() == "Space");
     CHECK(rig.Service().ButtonName(default_actions::kMove.Id) == "W / S / A / D");
     CHECK(rig.Service().ButtonName(ActionID::Generate()).empty());
+
+    // A French layout, switched to while the game runs
+    rig.Screen.KeyLabels = { { KeyPosition::W, "Z" }, { KeyPosition::A, "Q" } };
+    CHECK(rig.Service().ButtonName(default_actions::kMove.Id) == "Z / S / Q / D");
 
     rig.Press(GamepadButton::East);
     rig.Run();
@@ -327,7 +334,7 @@ TEST_CASE("The name of an action's button follows the device that was used last"
     rig.Run();
     CHECK(jump() == "Cross");
 
-    rig.Press(Key::X);
+    rig.Press(KeyPosition::X);
     rig.Run();
     CHECK(jump() == "Space");
 }
@@ -335,18 +342,18 @@ TEST_CASE("The name of an action's button follows the device that was used last"
 TEST_CASE("A player's binding is used in place of the project's, for its device only", "[input service]")
 {
     PlayerBindings player;
-    player.Actions[default_actions::kJump.Id].KeyboardMouse = { { Key::F } };
+    player.Actions[default_actions::kJump.Id].KeyboardMouse = { { KeyPosition::F } };
     Rig rig(input_actions::Apply(input_actions::Starter(), player));
 
-    rig.Press(Key::Space);
+    rig.Press(KeyPosition::Space);
     rig.Run();
     CHECK(rig.Asked->Frame.Presses == 0);
 
-    rig.Press(Key::F);
+    rig.Press(KeyPosition::F);
     rig.Run();
     CHECK(rig.Asked->Frame.Presses == 1);
 
-    rig.Release(Key::F);
+    rig.Release(KeyPosition::F);
     rig.Run();
     rig.Press(GamepadButton::South);
     rig.Run();
@@ -356,8 +363,8 @@ TEST_CASE("A player's binding is used in place of the project's, for its device 
 TEST_CASE("An action that is empty or of another kind reads as nothing", "[input service]")
 {
     Rig rig;
-    rig.Press(Key::W);
-    rig.Press(Key::Space);
+    rig.Press(KeyPosition::W);
+    rig.Press(KeyPosition::Space);
     rig.Run();
 
     CHECK_FALSE(rig.Service().Held({}));

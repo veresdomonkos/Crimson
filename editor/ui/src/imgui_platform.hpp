@@ -7,8 +7,9 @@
 
 namespace crimson::editor::ui
 {
-    // Feeds ImGui from the window: its events become ImGui's input events, and ImGui's mouse cursor and clipboard go
-    // back to the window. It needs an ImGui context for as long as it lives, and the window has to outlive it.
+    // Feeds ImGui from the window: its events become ImGui's input events, and ImGui's mouse cursor, clipboard and
+    // where it wants text go back to the window. It needs an ImGui context for as long as it lives, and the window has to
+    // outlive it.
     class ImGuiPlatform
     {
     public:
@@ -28,6 +29,9 @@ namespace crimson::editor::ui
         // What the clipboard functions of ImGui hand out has to live until the next call
         static const char* GetClipboardText(ImGuiContext* context);
         static void SetClipboardText(ImGuiContext* context, const char* text);
+
+        // Called when a text field starts or ends being typed in, and when its cursor moves
+        static void SetTextInput(ImGuiContext* context, ImGuiViewport* viewport, ImGuiPlatformImeData* data);
 
         Window& m_window;
         std::string m_clipboardText;

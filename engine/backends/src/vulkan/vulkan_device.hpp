@@ -4,7 +4,6 @@
 
 #include "vulkan_include.hpp"
 #include "vulkan_allocator.hpp"
-#include "crimson/core/window.hpp"
 #include "crimson/renderer/graphics_device.hpp"
 #include "window_graphics.hpp"
 
@@ -13,7 +12,7 @@ namespace crimson::vulkan
     class VulkanDevice : public GraphicsDevice
     {
     public:
-        VulkanDevice(const Window& window, WindowGraphics& windowGraphics);
+        explicit VulkanDevice(WindowGraphics& windowGraphics);
         ~VulkanDevice() override;
 
         VulkanDevice(const VulkanDevice&) = delete;
@@ -21,7 +20,7 @@ namespace crimson::vulkan
         VulkanDevice(VulkanDevice&&) = delete;
         VulkanDevice& operator=(VulkanDevice&&) = delete;
 
-        [[nodiscard]] const Window& GetPrimaryWindow() const { return m_primaryWindow; }
+        [[nodiscard]] WindowGraphics& GetWindowGraphics() const { return m_windowGraphics; }
 
         [[nodiscard]] const vk::raii::Instance& GetInstance() const { return m_instance; }
         [[nodiscard]] vk::SurfaceKHR GetSurface() const { return *m_surface; }
@@ -61,7 +60,6 @@ namespace crimson::vulkan
             void* userData);
 
     private:
-        const Window& m_primaryWindow;
         WindowGraphics& m_windowGraphics;
 
         // Declared in creation order, destruction runs in reverse

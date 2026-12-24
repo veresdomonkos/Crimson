@@ -9,8 +9,10 @@
 
 namespace crimson
 {
+    // The labels are those of a US layout, for keys that print nothing. What the others print, the window knows
+    // (Window::GetKeyLabel).
     template <>
-    struct EnumNames<Key>
+    struct EnumNames<KeyPosition>
     {
         static constexpr std::array Values = {
             EnumName{ "a", "A" }, EnumName{ "b", "B" }, EnumName{ "c", "C" }, EnumName{ "d", "D" },
@@ -36,12 +38,13 @@ namespace crimson
             EnumName{ "minus", "-" }, EnumName{ "period", "." }, EnumName{ "slash", "/" }, EnumName{ "semicolon", ";" },
             EnumName{ "equal", "=" }, EnumName{ "leftBracket", "[" }, EnumName{ "backslash", "\\" },
             EnumName{ "rightBracket", "]" }, EnumName{ "graveAccent", "`" },
+            EnumName{ "intlBackslash", "Intl \\" }, EnumName{ "intlRo", "Intl Ro" }, EnumName{ "intlYen", "Intl Yen" },
 
             EnumName{ "escape", "Esc" }, EnumName{ "enter", "Enter" }, EnumName{ "tab", "Tab" },
             EnumName{ "backspace", "Backspace" }, EnumName{ "insert", "Insert" }, EnumName{ "delete", "Delete" },
 
-            EnumName{ "right", "Right" }, EnumName{ "left", "Left" }, EnumName{ "down", "Down" },
-            EnumName{ "up", "Up" }, EnumName{ "pageUp", "Page Up" }, EnumName{ "pageDown", "Page Down" },
+            EnumName{ "right", "Right Arrow" }, EnumName{ "left", "Left Arrow" }, EnumName{ "down", "Down Arrow" },
+            EnumName{ "up", "Up Arrow" }, EnumName{ "pageUp", "Page Up" }, EnumName{ "pageDown", "Page Down" },
             EnumName{ "home", "Home" }, EnumName{ "end", "End" },
 
             EnumName{ "capsLock", "Caps Lock" }, EnumName{ "scrollLock", "Scroll Lock" },
@@ -54,6 +57,7 @@ namespace crimson
             EnumName{ "keypadDivide", "Keypad /" }, EnumName{ "keypadMultiply", "Keypad *" },
             EnumName{ "keypadSubtract", "Keypad -" }, EnumName{ "keypadAdd", "Keypad +" },
             EnumName{ "keypadEnter", "Keypad Enter" }, EnumName{ "keypadEqual", "Keypad =" },
+            EnumName{ "keypadComma", "Keypad ," },
 
             EnumName{ "leftShift", "Left Shift" }, EnumName{ "leftControl", "Left Ctrl" },
             EnumName{ "leftAlt", "Left Alt" }, EnumName{ "leftSuper", "Left Super" },
@@ -92,10 +96,25 @@ namespace crimson
         static constexpr std::array Values = { EnumName{ "leftStick", "Left Stick" }, EnumName{ "rightStick", "Right Stick" } };
     };
 
-    static_assert(EnumNames<Key>::Values.size() == kKeyCount, "Every Key has a name");
+    static_assert(EnumNames<KeyPosition>::Values.size() == kKeyPositionCount, "Every KeyPosition has a name");
     static_assert(EnumNames<MouseButton>::Values.size() == kMouseButtonCount, "Every MouseButton has a name");
     static_assert(EnumNames<GamepadButton>::Values.size() == kGamepadButtonCount, "Every GamepadButton has a name");
     static_assert(EnumNames<GamepadStick>::Values.size() == kGamepadStickCount, "Every GamepadStick has a name");
+
+    // What a shortcut's key is called, in the order of Key
+    inline constexpr std::array<std::string_view, kKeyCount> kKeyLabels = {
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V",
+        "W", "X", "Y", "Z",
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17",
+        "F18", "F19", "F20", "F21", "F22", "F23", "F24",
+        "Space", "'", ",", "-", ".", "/", ";", "=", "[", "\\", "]", "`", "Esc", "Enter", "Tab", "Backspace", "Insert",
+        "Delete", "Right Arrow", "Left Arrow", "Down Arrow", "Up Arrow", "Page Up", "Page Down", "Home", "End",
+        "Caps Lock", "Scroll Lock", "Num Lock", "Print Screen", "Pause", "Left Shift", "Left Ctrl", "Left Alt",
+        "Left Super", "Right Shift", "Right Ctrl", "Right Alt", "Right Super", "Menu"
+    };
+
+    static_assert(!kKeyLabels.back().empty(), "Every Key has a label");
 
     // What a PlayStation controller has on the same buttons, in the order of GamepadButton
     inline constexpr std::array<std::string_view, kGamepadButtonCount> kPlayStationLabels = {

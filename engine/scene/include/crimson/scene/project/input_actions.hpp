@@ -13,6 +13,7 @@
 
 #include "crimson/core/enum_names.hpp"
 #include "crimson/core/keys.hpp"
+#include "crimson/core/window.hpp"
 #include "crimson/types/action_id.hpp"
 
 namespace crimson
@@ -35,8 +36,9 @@ namespace crimson
         };
     };
 
-    // One thing on a device that is pressed or moved
-    using InputControl = std::variant<Key, MouseButton, MouseMove, GamepadButton, GamepadStick, GamepadStickAxis>;
+    // One thing on a device that is pressed or moved. A key is where it is, so that W, A, S and D stay next to each other on
+    // every layout.
+    using InputControl = std::variant<KeyPosition, MouseButton, MouseMove, GamepadButton, GamepadStick, GamepadStickAxis>;
 
     // Which way a control pushes its action. Whole is a button's press, or a stick or the mouse for all of the value.
     enum class ActionPart { Whole, Negative, Positive, Up, Down, Left, Right };
@@ -142,8 +144,8 @@ namespace crimson
         // Whether an action of the kind can be bound so
         [[nodiscard]] bool Fits(ActionKind kind, const ActionBinding& binding);
 
-        // What is printed on it, which on a gamepad depends on the device
-        [[nodiscard]] std::string_view Label(const InputControl& control, InputDevice device);
+        // What is printed on it, which depends on the device for a gamepad, and on the layout, which the window knows, for a key
+        [[nodiscard]] std::string Label(const InputControl& control, InputDevice device, const Window& window);
 
         // The error says what is wrong with the first thing that can't be read, and nothing is read then
         [[nodiscard]] std::expected<InputActions, std::string> Read(const nlohmann::ordered_json& json);

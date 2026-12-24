@@ -1,6 +1,6 @@
 #include "crimson/editor/editor_application.hpp"
 #include "crimson/editor/platform.hpp"
-#include <crimson/backends/display.hpp>
+#include <crimson/backends/desktop.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
@@ -45,12 +45,14 @@ int main(int argc, char* argv[])
         }
     }
 
+    crimson::backends::Desktop desktop;
+
     // Declared before the editor, which draws to it until it is destroyed
     crimson::backends::Display display;
 
     try
     {
-        display = crimson::backends::OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
+        display = desktop.OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
     }
     catch (const std::exception& error)
     {
@@ -60,11 +62,16 @@ int main(int argc, char* argv[])
         // OpenDisplay left nothing behind, so the OpenGL window is the only one
         LOG_ERROR("[Editor] Vulkan couldn't start ({}), using OpenGL", error.what());
         apiType = crimson::GraphicsApi::OpenGL;
-        display = crimson::backends::OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
+        display = desktop.OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
     }
 
     crimson::editor::EditorApplication app(*display.Window, *display.Graphics, apiType, crimson::GetEngineResources(), projectPath);
-    app.Run();
+
+    while (app.IsRunning())
+    {
+        desktop.PollEvents();
+        app.RunFrame();
+    }
 
     return 0;
 }
