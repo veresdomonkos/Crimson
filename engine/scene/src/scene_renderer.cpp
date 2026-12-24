@@ -32,12 +32,6 @@ namespace crimson
 
         m_resources.DestroyRenderTarget(m_shadowTarget);
 
-        if (m_hdrTarget)
-            m_resources.DestroyRenderTarget(m_hdrTarget);
-
-        if (m_outlineMaskTarget)
-            m_resources.DestroyRenderTarget(m_outlineMaskTarget);
-
         if (m_screenTriangleVertices)
         {
             m_resources.DestroyVertexBuffer(m_screenTriangleVertices);
@@ -65,18 +59,9 @@ namespace crimson
         return m_assets.IsMissing(handle) ? MaterialHandle::Invalid() : handle;
     }
 
-    void SceneRenderer::SetToneMapMaterial(MaterialID material, uint32_t width, uint32_t height)
+    void SceneRenderer::SetToneMapMaterial(MaterialID material)
     {
         m_toneMapMaterial = material;
-
-        const MaterialHandle handle = FindMaterial(material);
-        if (!handle)
-            return;
-
-        const RenderTargetInfo info{ .Width = width, .Height = height, .ColorFormats = { TextureFormat::RGBA16F }, .DepthFormat = TextureFormat::Depth32F };
-        m_hdrTarget = m_resources.CreateRenderTarget(info);
-        m_hdrColor = m_resources.GetColorAttachment(m_hdrTarget, 0);
-
         CreateScreenTriangle();
     }
 
@@ -90,19 +75,9 @@ namespace crimson
         m_toneMapping = values;
     }
 
-    void SceneRenderer::SetOutlineMaterial(MaterialID outline, uint32_t width, uint32_t height)
+    void SceneRenderer::SetOutlineMaterial(MaterialID outline)
     {
         m_outlineMaterial = outline;
-
-        const MaterialHandle handle = FindMaterial(outline);
-        if (!handle)
-            return;
-
-        // The outlined meshes' depth, drawn like a shadow, so their shaders decide their shape there too
-        const RenderTargetInfo info{ .Width = width, .Height = height, .DepthFormat = TextureFormat::Depth32F };
-        m_outlineMaskTarget = m_resources.CreateRenderTarget(info);
-        m_outlineMask = m_resources.GetDepthAttachment(m_outlineMaskTarget).value();
-
         CreateScreenTriangle();
     }
 
@@ -134,13 +109,13 @@ namespace crimson
         m_atlasFullLogged = skipped > 0;
     }
 
-    void SceneRenderer::Record(FrameRecorder& frame, const Scene& scene, const PassInfo& mainPass, ConstEntity outlined)
+    void SceneRenderer::Record(FrameRecorder& frame, const Scene& scene, std::span<const SceneViewInfo> views)
     {
+        if (views.empty())
+            return;
+
         m_drawables.clear();
         m_materials.clear();
-
-        const bool outlining = outlined && m_outlineMaskTarget;
-        bool anyOutlined = false;
 
         for (const auto [handle, renderer, world] : scene.View<MeshRendererComponent, WorldTransformComponent>(entt::exclude<InactiveInHierarchyComponent>).each())
         {
@@ -148,16 +123,6 @@ namespace crimson
             const GpuMesh& mesh = m_assets.Get(renderer.MeshAsset);
             if (mesh.SubMeshes.empty())
                 continue;
-
-            bool isOutlined = false;
-
-            if (outlining)
-            {
-                for (entt::entity ancestor = handle; ancestor != entt::null && !isOutlined; ancestor = scene.Entities().Get<RelationshipComponent>(ancestor).Parent)
-                    isOutlined = ancestor == outlined.GetRaw();
-            }
-
-            anyOutlined = anyOutlined || isOutlined;
 
             const auto first = static_cast<uint32_t>(m_materials.size());
 
@@ -169,13 +134,55 @@ namespace crimson
                 m_materials.push_back(chosen ? m_assets.Get(chosen) : m_assets.Get(m_defaultMaterial));
             }
 
-            m_drawables.push_back({ &mesh, first, static_cast<uint32_t>(m_materials.size()) - first, frame.AddObject(world.Matrix), renderer.CastsShadows, isOutlined });
+            m_drawables.push_back({ &mesh, first, static_cast<uint32_t>(m_materials.size()) - first, frame.AddObject(world.Matrix), renderer.CastsShadows, handle });
         }
 
         RecordShadows(frame);
 
+        for (const SceneViewInfo& view : views)
+            RecordView(frame, scene, view);
+    }
+
+    void SceneRenderer::RecordView(FrameRecorder& frame, const Scene& scene, const SceneViewInfo& view)
+    {
+        const PassInfo& mainPass = view.Pass;
+
+        const MaterialHandle toneMap = view.Targets ? FindMaterial(m_toneMapMaterial) : MaterialHandle::Invalid();
+        const MaterialHandle outline = view.Outline.Entity && view.Outline.Mask ? FindMaterial(m_outlineMaterial) : MaterialHandle::Invalid();
+
+        const auto isOutlined = [&](const Drawable& drawable)
+        {
+            for (entt::entity ancestor = drawable.Entity; ancestor != entt::null; ancestor = scene.Entities().Get<RelationshipComponent>(ancestor).Parent)
+            {
+                if (ancestor == view.Outline.Entity.GetRaw())
+                    return true;
+            }
+
+            return false;
+        };
+
+        const bool anyOutlined = outline && std::ranges::any_of(m_drawables, isOutlined);
+        TextureHandle outlineMask;
+
         if (anyOutlined)
-            RecordOutlineMask(frame, mainPass);
+        {
+            outlineMask = m_resources.GetDepthAttachment(view.Outline.Mask).value();
+
+            const PassInfo maskInfo{
+                .Name = "Outline Mask",
+                .Target = view.Outline.Mask,
+                .Clear = { .Flags = ClearFlags::Depth },
+                .View = mainPass.View
+            };
+
+            PassBuilder mask = frame.AddPass(maskInfo);
+
+            for (const Drawable& drawable : m_drawables)
+            {
+                if (isOutlined(drawable))
+                    mask.DrawMesh(*drawable.Mesh, MaterialsOf(drawable), drawable.Object, { .Variant = ShaderVariant::Depth });
+            }
+        }
 
         PassInfo sceneInfo = mainPass;
         sceneInfo.Name = "Scene";
@@ -186,42 +193,42 @@ namespace crimson
         if (freeRead != sceneInfo.Reads.end())
             *freeRead = m_shadowAtlas;
 
-        if (m_hdrTarget)
-            sceneInfo.Target = m_hdrTarget;
+        if (toneMap)
+            sceneInfo.Target = view.Targets->Hdr();
 
         PassBuilder pass = frame.AddPass(sceneInfo);
 
         for (const Drawable& drawable : m_drawables)
             pass.DrawMesh(*drawable.Mesh, MaterialsOf(drawable), drawable.Object);
 
-        if (m_hdrTarget)
+        if (toneMap)
         {
+            const TextureHandle hdrColor = m_resources.GetColorAttachment(view.Targets->Hdr(), 0);
+
             // Depth too, for a target that has it, as this draws in front of whatever is left in there
             const PassInfo toneMapInfo{
                 .Name = "Tone Mapping",
                 .Target = mainPass.Target,
                 .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth },
                 .Viewport = mainPass.Viewport,
-                .Reads = { m_hdrColor }
+                .Reads = { hdrColor }
             };
 
             // What changes every frame goes with the draw, so the material itself is never touched
             MaterialProperties properties;
-            properties.SetTexture("SceneColor", m_hdrColor);
+            properties.SetTexture("SceneColor", hdrColor);
 
             if (m_toneMapping)
                 properties.Set("Exposure", m_toneMapping->first).Set("ToneMapper", static_cast<float>(m_toneMapping->second));
 
-            const MaterialHandle toneMap = FindMaterial(m_toneMapMaterial);
             frame.AddPass(toneMapInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, toneMap, frame.AddProperties(properties) });
         }
 
         // In display colors, after the tone mapping, so that it stays the color it was set to
         if (anyOutlined)
         {
-            const PassInfo outlineInfo{ .Name = "Outline", .Target = mainPass.Target, .Viewport = mainPass.Viewport, .Reads = { m_outlineMask } };
-            const MaterialHandle outline = FindMaterial(m_outlineMaterial);
-            const MaterialPropertiesId properties = frame.AddProperties(MaterialProperties().SetTexture("OutlineMask", m_outlineMask));
+            const PassInfo outlineInfo{ .Name = "Outline", .Target = mainPass.Target, .Viewport = mainPass.Viewport, .Reads = { outlineMask } };
+            const MaterialPropertiesId properties = frame.AddProperties(MaterialProperties().SetTexture("OutlineMask", outlineMask));
             frame.AddPass(outlineInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, outline, properties });
         }
     }
@@ -244,24 +251,6 @@ namespace crimson
                 if (drawable.CastsShadows)
                     pass.DrawMesh(*drawable.Mesh, MaterialsOf(drawable), drawable.Object, { .Variant = ShaderVariant::Depth, .View = view });
             }
-        }
-    }
-
-    void SceneRenderer::RecordOutlineMask(FrameRecorder& frame, const PassInfo& mainPass)
-    {
-        const PassInfo info{
-            .Name = "Outline Mask",
-            .Target = m_outlineMaskTarget,
-            .Clear = { .Flags = ClearFlags::Depth },
-            .View = mainPass.View
-        };
-
-        PassBuilder pass = frame.AddPass(info);
-
-        for (const Drawable& drawable : m_drawables)
-        {
-            if (drawable.Outlined)
-                pass.DrawMesh(*drawable.Mesh, MaterialsOf(drawable), drawable.Object, { .Variant = ShaderVariant::Depth });
         }
     }
 }

@@ -79,7 +79,7 @@ namespace
         Scene World; // what a test sets up is written to it, which is no edit
         Selection Selected;
         EditHistory History;
-        SceneEditor Editor{ World, History, Assets, Selected };
+        SceneEditor Editor{ World, &History, Assets, Selected };
         AssetEditor AssetEdits{ Assets, History, [](std::span<const AssetID>) {}, [](std::span<const AssetID>) {} };
 
         Fixture() { LoadAll(Assets); }
@@ -1159,7 +1159,7 @@ TEST_CASE_METHOD(Fixture, "What an edit makes an entity refer to is loaded", "[s
 {
     ProjectRuntime runtime(GetEngineResources(), Temp.Path());
     AssetManager& fresh = runtime.Assets();
-    SceneEditor editor{ World, History, fresh, Selected };
+    SceneEditor editor{ World, &History, fresh, Selected };
 
     const MeshID mesh = fresh.Database().Find<Mesh>("triangle.obj");
     REQUIRE(mesh);
@@ -1167,4 +1167,24 @@ TEST_CASE_METHOD(Fixture, "What an edit makes an entity refer to is loaded", "[s
 
     editor.Put(World.CreateEntity("Thing"), AnyValue::Of(MeshRendererComponent{ .MeshAsset = mesh }));
     CHECK(fresh.Find(mesh));
+}
+
+TEST_CASE_METHOD(Fixture, "Without a history a scene is edited the same, and nothing is recorded", "[scene editor]")
+{
+    SceneEditor editor{ World, nullptr, Assets, Selected };
+
+    const ConstEntity lamp = editor.Create("Lamp", World.GetRoot());
+    REQUIRE(lamp);
+    editor.Put(lamp, AnyValue::Of(LightComponent{}));
+    CHECK(editor.Edit<LightComponent>(lamp, [](LightComponent& light) { light.Intensity = 5.0f; }));
+
+    const ConstEntity crate = editor.CreateInstance(Assets.Database().Find<SceneAsset>("crate.scene"), World.GetRoot());
+    REQUIRE(crate);
+    CHECK(editor.Place(lamp, World.GetRoot(), 1));
+    CHECK(editor.Unpack(crate));
+
+    editor.Destroy(crate);
+    CHECK(World.GetRoot().Get<RelationshipComponent>().Children.size() == 1);
+
+    CHECK_FALSE(History.Commit());
 }

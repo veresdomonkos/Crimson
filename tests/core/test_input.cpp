@@ -114,3 +114,20 @@ TEST_CASE("A locked cursor reports its locked position, and its movement", "[inp
     CHECK(after.GetPosition() == glm::vec2(110.0f, 85.0f));
     CHECK(after.GetDelta() == glm::vec2(7.0f, 0.0f));
 }
+
+TEST_CASE("Input seen from a corner has the mouse measured from there, and the rest as it is", "[input]")
+{
+    Input input;
+    KeyPressEvent press(Key::W, KeyModifiers::None, false);
+    input.OnEvent(press);
+    MouseMoveEvent move({ 110.0f, 50.0f }, { 4.0f, 2.0f });
+    input.OnEvent(move);
+    input.Update();
+
+    const Input seen = input.SeenFrom({ 100.0f, 20.0f });
+
+    CHECK(seen.GetMousePosition() == glm::vec2(10.0f, 30.0f));
+    CHECK(seen.GetMouseDelta() == glm::vec2(4.0f, 2.0f));
+    CHECK(seen.IsKeyDown(Key::W));
+    CHECK(input.GetMousePosition() == glm::vec2(110.0f, 50.0f));
+}

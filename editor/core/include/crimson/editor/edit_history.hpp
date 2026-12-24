@@ -60,7 +60,7 @@ namespace crimson::editor
     // A changed file that doesn't import changes neither, as the asset stays the last version that did, and saving that would
     // write over what somebody may still be editing.
     //
-    // What a change refers to has to be there while the change is in the history.
+    // What a change refers to has to be there while it can be undone or redone.
     class EditHistory
     {
     public:
@@ -78,15 +78,22 @@ namespace crimson::editor
         bool Undo();
         bool Redo();
 
-        [[nodiscard]] bool CanUndo() const { return m_done > 0; }
-        [[nodiscard]] bool CanRedo() const { return m_done < m_steps.size(); }
+        [[nodiscard]] bool CanUndo() const { return m_now.Done > 0; }
+        [[nodiscard]] bool CanRedo() const { return m_now.Done < m_now.Steps.size(); }
 
         // Where undo stands, as the id of the last step that is done, or of what came before the first one. A
         // position is never given twice, so a step that was cut off with the rest of what could be redone never matches.
-        [[nodiscard]] uint64_t Position() const { return m_done > 0 ? m_steps[m_done - 1].Id : m_baseId; }
+        [[nodiscard]] uint64_t Position() const { return m_now.Position(); }
 
-        // Forgets every step and what is being recorded, like when another scene is opened. What is unsaved stays
-        // unsaved, but no step can return it to saved.
+        // Sets the steps aside until EndBranch, so they can't be undone or redone meanwhile, and starts over without any
+        void BeginBranch();
+
+        // Puts the steps since BeginBranch after those from before it. Without any, those are as they were. If there were
+        // so many that the first of them was dropped, those from before go too.
+        void EndBranch();
+
+        // Forgets every step and what is being recorded, also those BeginBranch set aside, like when another scene is
+        // opened. What is unsaved stays unsaved, but no step can return it to saved.
         void Clear();
 
         // The document's file was written, and says what the document is
@@ -107,8 +114,8 @@ namespace crimson::editor
         void Forget(AssetID document);
 
         // The names of the step undo would undo and the step redo would redo, empty without one
-        [[nodiscard]] std::string_view UndoLabel() const { return m_done > 0 ? std::string_view(m_steps[m_done - 1].Label) : std::string_view(); }
-        [[nodiscard]] std::string_view RedoLabel() const { return m_done < m_steps.size() ? std::string_view(m_steps[m_done].Label) : std::string_view(); }
+        [[nodiscard]] std::string_view UndoLabel() const { return CanUndo() ? std::string_view(m_now.Steps[m_now.Done - 1].Label) : std::string_view(); }
+        [[nodiscard]] std::string_view RedoLabel() const { return CanRedo() ? std::string_view(m_now.Steps[m_now.Done].Label) : std::string_view(); }
     private:
         // A change of the step being recorded
         struct Recorded
@@ -140,14 +147,25 @@ namespace crimson::editor
             [[nodiscard]] bool IsSaved() const { return Saved == Current; }
         };
 
+        // Steps one after another, and where undo stands in them
+        struct Timeline
+        {
+            std::deque<Step> Steps;
+            size_t Done = 0; // the steps before this are done, the rest can be redone
+            uint64_t BaseId = 0; // the position before the first step, which is the one that came before it if the oldest was dropped
+
+            [[nodiscard]] uint64_t Position() const { return Done > 0 ? Steps[Done - 1].Id : BaseId; }
+        };
+
+        void DropOldest(); // over kMaxSteps
+
         // Whether what is being recorded touches the document
         [[nodiscard]] bool IsRecording(AssetID document) const;
 
         std::vector<Recorded> m_recording;
-        std::deque<Step> m_steps;
-        size_t m_done = 0; // the steps before this are done, the rest can be redone
+        Timeline m_now;
+        std::optional<Timeline> m_before; // set aside from BeginBranch to EndBranch
         uint64_t m_nextId = 1; // of steps, positions and states
-        uint64_t m_baseId = 0; // the position before the first step, which is the one that came before it if the oldest was dropped
 
         // One that isn't here is as its file says
         std::unordered_map<AssetID, DocumentState> m_documents;

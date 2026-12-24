@@ -11,8 +11,8 @@ namespace crimson
     // they are made from. It is the only code that makes or destroys the GPU resources of assets, through a GpuCache of each
     // kind. The assets themselves are plain data in the AssetManager, which doesn't know the GPU exists.
     //
-    // Sync takes what changed in the assets, and has to run once a frame before recording, between frames, as it can
-    // destroy resources. Get only reads, and gives a fallback for what isn't there, so drawing needs no check: an
+    // Sync takes what changed in the assets, and has to run once a frame, before anything that uses them is recorded, as it
+    // can destroy resources. Get only reads, and gives a fallback for what isn't there, so drawing needs no check: an
     // invalid handle for a shader or texture (the backend's white one for a texture), the missing material for a
     // material, and nothing to draw for a mesh. What an asset gave is valid until the next Sync.
     //

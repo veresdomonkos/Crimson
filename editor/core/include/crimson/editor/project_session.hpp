@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
+#include <crimson/core/input.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/project/project.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -16,6 +17,8 @@
 
 #include "crimson/editor/asset_editor.hpp"
 #include "crimson/editor/edit_history.hpp"
+#include "crimson/editor/editor_scene.hpp"
+#include "crimson/editor/play_mode.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/recovery_files.hpp"
 #include "crimson/editor/scene_editor.hpp"
@@ -29,6 +32,9 @@ namespace crimson::editor
     //
     // The open scene is a live copy of its scene asset, which only saving changes. What is unsaved only the history knows
     // (EditHistory), which the session tells what was saved, and what was done with a file that changed.
+    //
+    // While the game plays, the scene that is shown is the running copy of the open one. It has no undo, and Stop throws it
+    // away. Everything else is about the open scene and the assets as always.
     class ProjectSession
     {
     public:
@@ -50,10 +56,30 @@ namespace crimson::editor
         [[nodiscard]] TypeRegistry& GetTypes() { return m_runtime.Types(); }
         [[nodiscard]] const TypeRegistry& GetTypes() const { return m_runtime.Types(); }
 
-        // The open scene, or an empty one if there is none. It is always the same object, which another scene is opened into.
-        [[nodiscard]] const Scene& GetScene() const { return m_scene; }
-        [[nodiscard]] SceneEditor& GetSceneEditor() { return m_sceneEditor; }
-        [[nodiscard]] const SceneSettings& GetSettings() const { return m_scene.GetSettings(); }
+        // The scene that is shown: the open one, or an empty one if there is none, and while playing the running one. Each
+        // is always the same object, which another scene is opened into.
+        [[nodiscard]] const Scene& GetScene() const { return m_shown->Content; }
+        [[nodiscard]] SceneEditor& GetSceneEditor() { return m_shown->Editor; }
+        [[nodiscard]] const SceneEditor& GetSceneEditor() const { return m_shown->Editor; }
+        [[nodiscard]] const SceneSettings& GetSettings() const { return m_shown->Content.GetSettings(); }
+
+        // Where new entities go, and what the Hierarchy and the entity picker start from (EditorScene)
+        [[nodiscard]] ConstEntity GetTop() const { return m_shown->Top(); }
+        [[nodiscard]] std::vector<ConstEntity> GetListed() const { return m_shown->Listed(); }
+
+        // Starts or stops the game on the next Update at which nothing is being edited
+        void SetPlaying(bool playing) { m_wantsPlaying = playing; }
+
+        void SetPaused(bool paused) { m_play.SetPaused(paused); }
+        void Step() { m_play.Step(); }
+
+        // Runs a frame of the game with the input it gets, if one is playing
+        void RunGame(float deltaTime, const Input& input) { m_play.Update(deltaTime, input); }
+
+        [[nodiscard]] const PlayMode& GetPlayMode() const { return m_play; }
+
+        // The running game, or null. It can be given systems and services, but only the session starts and stops it.
+        [[nodiscard]] Game* GetGame() { return m_play.GetGame(); }
 
         [[nodiscard]] const EditHistory& GetHistory() const { return m_history; }
 
@@ -142,6 +168,12 @@ namespace crimson::editor
         // The preferred one if it exists, then the first there is, and if there are none it makes one
         [[nodiscard]] SceneID ChooseScene(AssetID preferred);
         void LoadScene(SceneID id);
+
+        // Another scene to be seen and edited, with the same entity selected
+        void Show(EditorScene& scene);
+
+        void Play();
+        void Stop();
         void DoRestoreRecovery();
 
         // What opening a scene and putting another content in the open one both need: what it refers to is loaded and
@@ -175,13 +207,15 @@ namespace crimson::editor
 
         ProjectRuntime m_runtime;
 
-        // The open scene, which is empty while there is none
-        Scene m_scene;
         Selection m_selection;
-
-        // After what its changes refer to
         EditHistory m_history;
-        SceneEditor m_sceneEditor;
+
+        // The open scene, which is empty while there is none
+        EditorScene m_open;
+
+        // After the assets and what is selected, which the running scene uses, so the game ends first
+        PlayMode m_play;
+        EditorScene* m_shown = &m_open;
         AssetEditor m_assetEditor;
 
         SceneID m_sceneAsset;
@@ -194,6 +228,7 @@ namespace crimson::editor
         std::function<void()> m_closeAction;
 
         std::optional<SceneID> m_sceneToLoad;
+        bool m_wantsPlaying = false;
         bool m_restoreRecovery = false;
         bool m_reloadPending = false;
 

@@ -2,6 +2,7 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
+#include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/project/shader_includes.hpp>
 #include <algorithm>
 #include <chrono>
@@ -65,6 +66,8 @@ namespace crimson::editor
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); },
                      .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); } },
+          m_sceneTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
+          m_gameTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_notifications([this] { m_console->Show(); })
     {
         LOG_INFO("[Editor] Opening project '{}' at {}", m_session.GetProject().Name(), m_session.GetProject().Root().string());
@@ -82,9 +85,7 @@ namespace crimson::editor
         m_gpuAssets.Sync();
 
         m_sceneRenderer = std::make_unique<SceneRenderer>(GpuResources(), *m_services.Graphics.Renderer, m_gpuAssets, m_session.GetAssets().Database());
-        CreateRenderTargets();
         SetupRenderer();
-        ApplyToneMapping();
         SetupUI();
         SetupCommands();
 
@@ -98,34 +99,22 @@ namespace crimson::editor
     {
         // Frames still in flight are using all of this
         m_services.Graphics.Device->WaitIdle();
-
-        GpuResources().DestroyRenderTarget(m_mainTarget);
-    }
-
-    void ProjectSessionMode::CreateRenderTargets()
-    {
-        RenderTargetInfo mainInfo{
-            .Width = kMainTargetWidth,
-            .Height = kMainTargetHeight,
-            .ColorFormats = { TextureFormat::RGBA8 }
-        };
-        m_mainTarget = GpuResources().CreateRenderTarget(mainInfo);
-        m_mainColor  = GpuResources().GetColorAttachment(m_mainTarget, 0);
     }
 
     void ProjectSessionMode::SetupRenderer()
     {
         const AssetManager& assets = m_session.GetAssets();
 
-        m_sceneRenderer->SetToneMapMaterial(assets.Database().Find<Material>(kToneMapMaterial), kMainTargetWidth, kMainTargetHeight);
-        m_sceneRenderer->SetOutlineMaterial(assets.Database().Find<Material>(kOutlineMaterial), kMainTargetWidth, kMainTargetHeight);
+        m_sceneRenderer->SetToneMapMaterial(assets.Database().Find<Material>(kToneMapMaterial));
+        m_sceneRenderer->SetOutlineMaterial(assets.Database().Find<Material>(kOutlineMaterial));
     }
 
     void ProjectSessionMode::SetupUI()
     {
-        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_mainColor, 16.0f / 9.0f, m_context, m_sceneView);
+        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget.GetTexture(), 16.0f / 9.0f, m_context, m_sceneView);
         m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::RightBottom, .FillsWindow = true },
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
+        m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session);
         m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
         m_console = &m_workspace.AddPanel<ConsolePanel>();
         m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
@@ -134,6 +123,51 @@ namespace crimson::editor
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
         m_preferences = &m_workspace.AddPanel<PreferencesPanel>(m_services.Settings, m_services.AppWindow);
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context);
+
+        m_workspace.SetToolbar([this] { DrawPlayToolbar(); });
+    }
+
+    void ProjectSessionMode::DrawPlayToolbar()
+    {
+        const PlayMode& play = m_session.GetPlayMode();
+        const bool playing = play.IsPlaying();
+
+        {
+            const ui::Disabled disabled(playing);
+            if (ui::Button(ui::icons::kPlay))
+            {
+                m_session.SetPlaying(true);
+                m_gamePanel->Show();
+            }
+            ui::Tooltip("Play");
+        }
+
+        {
+            const ui::Disabled disabled(!playing);
+            if (ui::ToggleButton(ui::icons::kPause, play.IsPaused()))
+                m_session.SetPaused(!play.IsPaused());
+            ui::Tooltip("Pause");
+        }
+
+        {
+            const ui::Disabled disabled(!playing || !play.IsPaused());
+            if (ui::Button(ui::icons::kStep))
+                m_session.Step();
+            ui::Tooltip("Run one step");
+        }
+
+        {
+            const ui::Disabled disabled(!playing);
+            if (ui::Button(ui::icons::kStop))
+                m_session.SetPlaying(false);
+            ui::Tooltip("Stop");
+        }
+
+        if (playing)
+        {
+            const auto seconds = static_cast<int>(play.Seconds());
+            ui::Text(std::format("{}:{:02}", seconds / 60, seconds % 60), ui::TextStyle::Muted);
+        }
     }
 
     // "Undo", or "Undo Rename" for a step with a label
@@ -172,7 +206,7 @@ namespace crimson::editor
         m_workspace.AddCommand({ .Shortcuts = { { Key::F } },
                                  .Enabled = [this]
                                  {
-                                     return m_session.GetSelected() && !m_sceneView.IsLookingThrough()
+                                     return m_session.GetSelected() && !m_sceneView.GetLookThrough(m_session.GetScene())
                                          && !m_services.AppInput.IsMouseButtonDown(MouseButton::Right);
                                  },
                                  .Run = [this] { m_cameraController->Frame(m_session.GetScene(), m_session.GetSelected(), m_session.GetAssets()); } });
@@ -201,9 +235,17 @@ namespace crimson::editor
 
         // What went wrong is already in the Console, and on screen, as each failure logs an error
         if (saved)
-            m_notifications.Push(Notifications::Kind::Success, "Saved");
+        {
+            const char* text = m_session.GetPlayMode().IsPlaying() ? "Saved. Changes in the running scene are gone after Stop" : "Saved";
+            m_notifications.Push(Notifications::Kind::Success, text);
+        }
 
         return saved;
+    }
+
+    bool ProjectSessionMode::TakeEvent(Event& event)
+    {
+        return m_gamePanel->TakeEvent(event);
     }
 
     void ProjectSessionMode::RequestClose(std::function<void()> proceed)
@@ -279,25 +321,6 @@ namespace crimson::editor
             m_context.Deferred.emplace_back([this] { m_session.ReloadScene(); });
     }
 
-    void ProjectSessionMode::Record(FrameRecorder& frame)
-    {
-        const Scene& scene = m_session.GetScene();
-
-        FrameLighting& lighting = frame.Lighting();
-        lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
-        m_sceneRenderer->BuildLighting(scene, lighting);
-
-        const CameraView view = m_sceneView.GetView(scene);
-
-        const PassInfo info{
-            .Target = m_mainTarget,
-            .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.02f, 0.02f, 0.035f, 1.0f) },
-            .View = { .ViewProj = view.GetViewProj(), .CameraPosition = view.Position }
-        };
-
-        m_sceneRenderer->Record(frame, scene, info, m_session.GetSelected());
-    }
-
     void ProjectSessionMode::DrawUI()
     {
         // The Scene view sets it again while the gizmo is dragged, and may not draw the gizmo at all
@@ -312,6 +335,38 @@ namespace crimson::editor
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
         DrawReloadDialog();
+
+        if (m_session.GetPlayMode().IsPlaying())
+            ui::DrawWindowFrame(ui::theme::Playing, ui::theme::Scaled(ui::theme::AccentLineSize));
+    }
+
+    void ProjectSessionMode::Record(FrameRecorder& frame)
+    {
+        // The panels edit while they are drawn, and what they just assigned has no GPU copy yet
+        m_gpuAssets.Sync();
+
+        const Scene& scene = m_session.GetScene();
+        const SceneEnvironment& environment = m_session.GetSettings().Environment;
+
+        m_sceneRenderer->SetToneMapping(environment.Exposure, environment.ToneMapper);
+
+        FrameLighting& lighting = frame.Lighting();
+        lighting.AmbientColor = environment.Ambient.Rgb;
+        m_sceneRenderer->BuildLighting(scene, lighting);
+
+        // Only what is seen is drawn
+        std::vector<SceneViewInfo> views;
+
+        if (m_sceneViewport->IsVisible())
+            views.push_back(m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()));
+
+        if (const ConstEntity camera = FindMainCamera(scene, scene.GetSettings().MainCamera); camera && m_gamePanel->IsVisible())
+        {
+            const CameraView view = ComputeCameraView(camera.Get<CameraComponent>(), camera.Get<WorldTransformComponent>().Matrix, m_gameTarget.Aspect());
+            views.push_back(m_gameTarget.ViewFrom(view, {}));
+        }
+
+        m_sceneRenderer->Record(frame, scene, views);
     }
 
     void ProjectSessionMode::Update(float deltaTime)
@@ -319,8 +374,13 @@ namespace crimson::editor
         RunDeferred();
         m_session.Update(deltaTime);
 
-        // Once the edits and what the session did are in, for what is drawn to show them
-        m_gpuAssets.Sync();
+        const Input input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : Input{};
+        m_session.RunGame(deltaTime, input);
+
+        if (const glm::uvec2 size(m_gamePanel->GetImageSize()); m_gamePanel->IsVisible() && size.x > 0 && size.y > 0)
+            m_gameTarget.FitTo(size, deltaTime);
+
+        // Once the edits and what the session did are in, and not in Record, as the UI that was built shows them
         m_assetThumbnails->Sync();
 
         m_sceneView.Update(m_session.GetScene());
@@ -347,19 +407,10 @@ namespace crimson::editor
         }
 
         // The editor camera stays where it is while a scene camera is looked through
-        if (m_sceneView.IsLookingThrough())
+        if (m_sceneView.GetLookThrough(m_session.GetScene()))
             m_cameraController->CancelGesture();
         else
             m_cameraController->Update(deltaTime);
-
-        // Last, as undoing and redoing can change the settings
-        ApplyToneMapping();
-    }
-
-    void ProjectSessionMode::ApplyToneMapping()
-    {
-        const SceneEnvironment& environment = m_session.GetSettings().Environment;
-        m_sceneRenderer->SetToneMapping(environment.Exposure, environment.ToneMapper);
     }
 
     void ProjectSessionMode::UpdateFrameStats()

@@ -40,6 +40,9 @@ namespace crimson::editor::ui
         inline constexpr Color Error   = { 1.00f, 0.35f, 0.35f, 1.00f };
         inline constexpr Color Success = { 0.40f, 0.80f, 0.45f, 1.00f };
 
+        // The frame around the window while the game runs. A blue, as the accent is only for selection and focus.
+        inline constexpr Color Playing = { 0.25f, 0.55f, 0.95f, 1.00f };
+
         // Controls tinted with a status color are drawn at these alphas, without and with the pointer over them
         inline constexpr float TintAlpha      = 0.25f;
         inline constexpr float TintHoverAlpha = 0.40f;

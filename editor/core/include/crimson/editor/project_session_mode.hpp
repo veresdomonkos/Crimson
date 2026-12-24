@@ -14,8 +14,10 @@
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/scene_camera_controller.hpp"
 #include "crimson/editor/scene_view.hpp"
+#include "crimson/editor/view_target.hpp"
 #include "crimson/editor/panels/asset_browser_panel.hpp"
 #include "crimson/editor/panels/console_panel.hpp"
+#include "crimson/editor/panels/game_panel.hpp"
 #include "crimson/editor/panels/hierarchy_panel.hpp"
 #include "crimson/editor/panels/notifications.hpp"
 #include "crimson/editor/panels/preferences_panel.hpp"
@@ -33,10 +35,11 @@ namespace crimson::editor
         ProjectSessionMode(EditorServices& services, Project project);
         ~ProjectSessionMode() override;
 
-        void Record(FrameRecorder& frame) override;
         void DrawUI() override;
+        void Record(FrameRecorder& frame) override;
         void Update(float deltaTime) override;
         void RequestClose(std::function<void()> proceed) override;
+        bool TakeEvent(Event& event) override;
 
         [[nodiscard]] EditorContext& GetContext() { return m_context; }
         [[nodiscard]] SceneView& GetSceneView() { return m_sceneView; }
@@ -45,15 +48,14 @@ namespace crimson::editor
         [[nodiscard]] ui::Workspace& GetWorkspace() { return m_workspace; }
     private:
         // --- Setup called from constructor ---
-        void CreateRenderTargets();
         void SetupRenderer();
         void SetupUI();
         void SetupCommands();
 
-        // Gives the renderer the scene's tone mapping, which it ignores when nothing changed
-        void ApplyToneMapping();
-
         void UpdateFrameStats();
+
+        // Play, Pause, Step and Stop, and how long the game has run
+        void DrawPlayToolbar();
         void DrawUnsavedChangesDialog();
         void DrawRecoveryDialog();
         void DrawReloadDialog();
@@ -85,16 +87,15 @@ namespace crimson::editor
         EditorContext m_context;
         std::unique_ptr<SceneRenderer> m_sceneRenderer;
 
-        // Render targets
-        RenderTargetHandle m_mainTarget;
-
-        // Textures
-        TextureHandle m_mainColor;
+        // The pictures of the Scene view and the Game panel
+        ViewTarget m_sceneTarget;
+        ViewTarget m_gameTarget;
 
         FrameStats m_frameStats;
 
         ui::Workspace m_workspace;
         const ViewportPanel* m_sceneViewport = nullptr;
+        GamePanel* m_gamePanel = nullptr;
         AssetBrowserPanel* m_assetBrowser = nullptr;
         HierarchyPanel* m_hierarchy = nullptr;
         ConsolePanel* m_console = nullptr;

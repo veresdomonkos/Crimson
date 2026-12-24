@@ -53,7 +53,7 @@ namespace crimson::editor
         AddCommand({ .Shortcuts = { { Key::R } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Scale; } });
 
         AddCommand({ .Shortcuts = { { Key::Delete } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
                      .Run = [this]
                      {
                          const ConstEntity selected = m_context.Session.GetSelected();
@@ -64,7 +64,7 @@ namespace crimson::editor
         constexpr KeyModifiers kControl = KeyModifiers::Control;
 
         AddCommand({ .Shortcuts = { { Key::D, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session.GetScene(), m_context.Session.GetSelected()); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
                      .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session, m_context.Session.GetSelected()); }); } });
 
         AddCommand({ .Shortcuts = { { Key::C, kControl } },
@@ -77,7 +77,7 @@ namespace crimson::editor
                      } });
 
         AddCommand({ .Shortcuts = { { Key::V, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), false); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), false); },
                      .Run = [this]
                      {
                          m_context.Deferred.emplace_back([this]
@@ -87,7 +87,7 @@ namespace crimson::editor
                      } });
 
         AddCommand({ .Shortcuts = { { Key::V, kControl | KeyModifiers::Shift } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session.GetScene(), m_context.Session.GetSelected(), true); },
+                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), true); },
                      .Run = [this]
                      {
                          m_context.Deferred.emplace_back([this]
@@ -201,7 +201,7 @@ namespace crimson::editor
 
         SceneEditor& editor = m_context.Session.GetSceneEditor();
 
-        const ConstEntity entity = editor.Create(std::filesystem::path(info->Path).stem().string(), m_context.Session.GetScene().GetRoot());
+        const ConstEntity entity = editor.Create(std::filesystem::path(info->Path).stem().string(), m_context.Session.GetTop());
         if (!entity)
             return;
 
@@ -250,8 +250,8 @@ namespace crimson::editor
         ui::Tooltip(local ? "Local axes, click for world axes" : "World axes, click for local axes");
 
         const ConstEntity selected = m_context.Session.GetSelected();
-        const ConstEntity looked = m_view.GetLookThrough();
-        const bool looking = m_view.IsLookingThrough();
+        const ConstEntity looked = m_view.GetLookThrough(m_context.Session.GetScene());
+        const bool looking = static_cast<bool>(looked);
 
         {
             const ui::Disabled disabled(!looking && !(selected && selected.Has<CameraComponent>()));
@@ -279,7 +279,7 @@ namespace crimson::editor
             return;
 
         // The gizmo would be at the eye, and dragging it would move the view under the drag
-        if (entity == m_view.GetLookThrough())
+        if (entity == m_view.GetLookThrough(m_context.Session.GetScene()))
             return;
 
         constexpr float translateSnap = 0.5f;
@@ -314,7 +314,11 @@ namespace crimson::editor
             if (rotation_angles::Same(before, local.Rotation))
                 local.Rotation = before;
 
-            m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = local; }, step);
+            // After the frame, as the handles are drawn where the entity is now, and the scene is recorded after the UI
+            m_context.Deferred.emplace_back([this, entity, local, step]
+            {
+                m_context.Session.GetSceneEditor().Edit<TransformComponent>(entity, [&](TransformComponent& c) { c = local; }, step);
+            });
         }
     }
 }

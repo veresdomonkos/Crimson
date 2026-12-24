@@ -31,13 +31,13 @@ namespace crimson::editor::entity_commands
 
     static size_t ChildCount(ConstEntity entity) { return entity.Get<RelationshipComponent>().Children.size(); }
 
-    // What a paste for the target goes under, which is the target itself as a child. Nothing goes beside the root.
-    static ConstEntity PasteParent(const Scene& scene, ConstEntity target, bool asChild)
+    // What a paste for the target goes under, which is the target itself as a child. Nothing goes beside the top.
+    static ConstEntity PasteParent(const ProjectSession& session, ConstEntity target, bool asChild)
     {
-        if (!target || target == scene.GetRoot())
-            return scene.GetRoot();
+        if (!target || target == session.GetTop())
+            return session.GetTop();
 
-        return asChild ? target : ParentOf(scene, target);
+        return asChild ? target : ParentOf(session.GetScene(), target);
     }
 
     bool CanCopy(ConstEntity entity)
@@ -45,14 +45,14 @@ namespace crimson::editor::entity_commands
         return entity && !entity.Has<InstancedComponent>();
     }
 
-    bool CanMove(const Scene& scene, ConstEntity entity)
+    bool CanMove(const ProjectSession& session, ConstEntity entity)
     {
-        return CanCopy(entity) && entity != scene.GetRoot();
+        return CanCopy(entity) && entity != session.GetTop();
     }
 
-    bool CanPaste(const Scene& scene, ConstEntity target, bool asChild)
+    bool CanPaste(const ProjectSession& session, ConstEntity target, bool asChild)
     {
-        return (target || !asChild) && CanAddTo(PasteParent(scene, target, asChild));
+        return (target || !asChild) && CanAddTo(PasteParent(session, target, asChild));
     }
 
     // The file name of the scene the entity is from, which is that of the nearest instance above it
@@ -73,7 +73,7 @@ namespace crimson::editor::entity_commands
     {
         const std::string name = EntityName(session, entity);
 
-        if (entity == session.GetScene().GetRoot())
+        if (entity == session.GetTop())
             return "The root of the open scene can't be made into a scene";
 
         if (entity.Has<InstancedComponent>())
@@ -131,13 +131,13 @@ namespace crimson::editor::entity_commands
             return false;
 
         const SceneID source = entity.Get<SceneInstanceComponent>().Scene;
-        const SceneID open = session.GetSceneAsset();
+        const SceneID open = session.GetSceneEditor().GetDocument();
         return session.GetAssets().Find(source) && !(open && SceneUses(source, open, session.GetAssets()));
     }
 
     void Duplicate(ProjectSession& session, ConstEntity entity)
     {
-        if (CanMove(session.GetScene(), entity))
+        if (CanMove(session, entity))
             SelectFirst(session, session.GetSceneEditor().Duplicate({ &entity, 1 }));
     }
 
@@ -149,7 +149,7 @@ namespace crimson::editor::entity_commands
     void Paste(ProjectSession& session, std::string_view text, ConstEntity target, bool asChild)
     {
         const Scene& scene = session.GetScene();
-        const ConstEntity parent = PasteParent(scene, target, asChild);
+        const ConstEntity parent = PasteParent(session, target, asChild);
 
         const bool isLast = !target || parent == target;
         const size_t index = isLast ? ChildCount(parent) : scene.GetSiblingIndex(target) + 1;
@@ -170,13 +170,13 @@ namespace crimson::editor::entity_commands
         const Scene& scene = session.GetScene();
         SceneEditor& editor = session.GetSceneEditor();
 
-        if (!target || moved == target || !CanMove(scene, moved))
+        if (!target || moved == target || !CanMove(session, moved))
             return false;
 
         if (zone == RowZone::Into)
             return editor.Place(moved, target, LastUnder(scene, moved, target));
 
-        if (target == scene.GetRoot())
+        if (target == session.GetTop())
             return false;
 
         if (zone == RowZone::After && targetOpen && CanAddTo(target) && ChildCount(target) > 0)

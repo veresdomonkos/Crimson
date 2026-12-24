@@ -10,6 +10,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/editor_icons.hpp
     include/crimson/editor/editor_paths.hpp
     include/crimson/editor/editor_resources.hpp
+    include/crimson/editor/editor_scene.hpp
     include/crimson/editor/editor_settings.hpp
     include/crimson/editor/entity_commands.hpp
     include/crimson/editor/file_dialog.hpp
@@ -30,6 +31,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/entity_drag.hpp
     include/crimson/editor/panels/entity_field.hpp
     include/crimson/editor/panels/entity_look.hpp
+    include/crimson/editor/panels/game_panel.hpp
     include/crimson/editor/panels/hierarchy_panel.hpp
     include/crimson/editor/panels/inspector_panel.hpp
     include/crimson/editor/panels/notifications.hpp
@@ -43,6 +45,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/viewport_panel.hpp
 
     include/crimson/editor/platform.hpp
+    include/crimson/editor/play_mode.hpp
     include/crimson/editor/project_manager_mode.hpp
     include/crimson/editor/project_session.hpp
     include/crimson/editor/project_session_mode.hpp
@@ -56,6 +59,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/script_editor.hpp
     include/crimson/editor/selection.hpp
     include/crimson/editor/system_shell.hpp
+    include/crimson/editor/view_target.hpp
 )
 
 set(EDITOR_CORE_SOURCES
@@ -90,6 +94,7 @@ set(EDITOR_CORE_SOURCES
     src/panels/console_panel.cpp
     src/panels/entity_field.cpp
     src/panels/entity_look.cpp
+    src/panels/game_panel.cpp
     src/panels/hierarchy_panel.cpp
     src/panels/inspector_panel.cpp
     src/panels/notifications.cpp
@@ -102,6 +107,7 @@ set(EDITOR_CORE_SOURCES
     src/panels/stats_panel.cpp
     src/panels/viewport_panel.cpp
 
+    src/play_mode.cpp
     src/project_manager_mode.cpp
     src/project_session.cpp
     src/project_session_mode.cpp
@@ -114,6 +120,7 @@ set(EDITOR_CORE_SOURCES
     src/scene_view.cpp
     src/script_editor.cpp
     src/system_shell.cpp
+    src/view_target.cpp
 )
 
 add_library(crimson_editor_core STATIC ${EDITOR_CORE_HEADERS} ${EDITOR_CORE_SOURCES})
@@ -126,7 +133,7 @@ crimson_embed_resources(crimson_editor_core DIRECTORY resources NAMESPACE crimso
 # No backends: the executable opens the window and backend and passes them in as the core and renderer types
 target_link_libraries(crimson_editor_core
     PUBLIC
-        crimson::scene
+        crimson::runtime
         crimson::editor_ui
     PRIVATE
         nfd

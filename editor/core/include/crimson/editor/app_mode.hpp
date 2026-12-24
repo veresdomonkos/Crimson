@@ -3,6 +3,7 @@
 #include <span>
 
 #include <crimson/core/embedded_resource.hpp>
+#include <crimson/core/events.hpp>
 #include <crimson/core/input.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/renderer/graphics_api.hpp>
@@ -40,14 +41,17 @@ namespace crimson::editor
     public:
         virtual ~AppMode() = default;
 
-        // Fills in the frame: its lighting and passes. The UI pass goes after them.
-        virtual void Record(FrameRecorder& frame) {}
-
-        // Builds the UI, after Record, while the frame is still being recorded
+        // Builds the UI, before anything of the frame is recorded
         virtual void DrawUI() = 0;
+
+        // Fills in the frame: its lighting and passes, for what DrawUI just showed. The UI pass goes after them.
+        virtual void Record(FrameRecorder& frame) {}
 
         // After the frame
         virtual void Update(float deltaTime) {}
+
+        // A window event before the UI gets it. True keeps it from the UI.
+        virtual bool TakeEvent(Event& event) { return false; }
 
         // Something wants to close the mode. A mode with unsaved work can ask first, and calls proceed if it goes ahead.
         virtual void RequestClose(std::function<void()> proceed) { proceed(); }

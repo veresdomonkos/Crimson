@@ -1,11 +1,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -22,6 +24,7 @@
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
 
+#include <glm/gtc/epsilon.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -35,6 +38,7 @@
 #include <crimson/editor/panels/asset_picker.hpp>
 #include <crimson/editor/panels/entity_field.hpp>
 #include <crimson/editor/panels/entity_look.hpp>
+#include <crimson/editor/panels/game_panel.hpp>
 #include <crimson/editor/ui/window.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -50,6 +54,7 @@ using crimson::editor::AssetEditor;
 using crimson::editor::EditorApplication;
 using crimson::editor::EditorContext;
 using crimson::editor::EditorSettings;
+using crimson::editor::GamePanel;
 using crimson::editor::ProjectManagerMode;
 using crimson::editor::ProjectSession;
 using crimson::editor::ProjectSessionMode;
@@ -549,24 +554,253 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
 
     Context().Session.Update(0.0f);
     const uint64_t position = Context().Session.GetHistory().Position();
+    const EntityID id = camera.Get<IdComponent>().Id;
 
     auto& view = Session().GetSceneView();
+    const Scene& scene = Context().Session.GetScene();
     view.LookThrough(camera);
-    REQUIRE(view.IsLookingThrough());
+    REQUIRE(view.GetLookThrough(scene));
     RunFrames(App);
-    CHECK(view.IsLookingThrough());
+    CHECK(view.GetLookThrough(scene));
 
     // Rendering with the entity selected and moving the view write nothing to the scene
     CHECK(Context().Session.GetHistory().Position() == position);
 
     editor.Edit<CameraComponent>(camera, [&](CameraComponent& c) { c.Projection = CameraProjection::Orthographic; });
     RunFrames(App);
-    CHECK(view.IsLookingThrough());
+    CHECK(view.GetLookThrough(scene));
 
     // How the view lets go of a camera is up to its unit tests. This is that the session lets it, before drawing.
     editor.Destroy(camera);
     RunFrames(App);
-    CHECK_FALSE(view.IsLookingThrough());
+
+    // Brought back, it is only looked through if it wasn't let go of
+    Context().Deferred.emplace_back([&] { Context().Session.Undo(); });
+    RunFrames(App);
+    REQUIRE(scene.FindEntity(id));
+    CHECK_FALSE(view.GetLookThrough(scene));
+}
+
+// Frames with time between them, as a panel is only resized once its size stayed the same for a moment
+static void RunSlowFrames(EditorApplication& app)
+{
+    for (int i = 0; i < kFrames; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        app.RunFrame();
+    }
+}
+
+static crimson::editor::ui::Panel& FindPanel(ProjectSessionMode& mode, std::string_view title)
+{
+    const auto& panels = mode.GetWorkspace().Panels();
+    const auto found = std::ranges::find(panels, title, [](const auto& panel) -> std::string_view { return panel->Info().Title; });
+    REQUIRE(found != panels.end());
+    return **found;
+}
+
+static void Send(EditorApplication& app, Event&& event)
+{
+    app.OnEvent(event);
+}
+
+TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input after a click until Shift+Esc", "[editor]")
+{
+    ProjectSession& session = Context().Session;
+    SceneEditor& editor = session.GetSceneEditor();
+
+    const ConstEntity camera = editor.Create("Camera", session.GetTop());
+    editor.Put(camera, AnyValue::Of(CameraComponent{}));
+    editor.Edit<TransformComponent>(camera, [](TransformComponent& c) { c.Position = glm::vec3(0.0f, 2.0f, 6.0f); });
+    RunFrames(App);
+
+    auto& game = dynamic_cast<GamePanel&>(FindPanel(Session(), "Game"));
+
+    // Shown, its picture gets the size of the panel
+    game.Show();
+    RunSlowFrames(App);
+    REQUIRE(game.IsVisible());
+
+    session.SetPlaying(true);
+    RunFrames(App);
+    REQUIRE(session.GetPlayMode().IsPlaying());
+
+    const glm::vec2 middle = game.GetImagePosition() + game.GetImageSize() * 0.5f;
+    Send(App, MouseMoveEvent(middle, glm::vec2(0.0f)));
+    RunFrames(App, 2);
+    Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
+    RunFrames(App, 2);
+    Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
+    RunFrames(App);
+    REQUIRE(game.HasInput());
+
+    // A material's edit can be undone while playing, which Ctrl+Z doesn't do while the game has the input
+    const MaterialID floor = Assets().Database().Find<Material>("materials/floor.mat");
+    const ShaderID unlit = Assets().Database().Find<Shader>("engine/shaders/S_Unlit.hlsl");
+    Context().Deferred.emplace_back([&] { AssetEdits().Edit(floor, [&](Material& material) { material.Shader = unlit; }); });
+    RunFrames(App);
+    REQUIRE(session.GetHistory().CanUndo());
+
+    const auto pressUndo = [&]
+    {
+        Send(App, KeyPressEvent(Key::LeftControl, KeyModifiers::Control, false));
+        Send(App, KeyPressEvent(Key::Z, KeyModifiers::Control, false));
+        RunFrames(App, 2);
+        Send(App, KeyReleaseEvent(Key::Z, KeyModifiers::Control));
+        Send(App, KeyReleaseEvent(Key::LeftControl, KeyModifiers::None));
+        RunFrames(App);
+    };
+
+    pressUndo();
+    CHECK(session.GetHistory().CanUndo());
+
+    Send(App, KeyPressEvent(Key::Escape, KeyModifiers::Shift, false));
+    Send(App, KeyReleaseEvent(Key::Escape, KeyModifiers::Shift));
+    RunFrames(App);
+    CHECK_FALSE(game.HasInput());
+
+    pressUndo();
+    CHECK_FALSE(session.GetHistory().CanUndo());
+
+    session.SetPaused(true);
+    session.Step();
+    RunFrames(App);
+
+    session.SetPlaying(false);
+    RunFrames(App);
+    CHECK_FALSE(session.GetPlayMode().IsPlaying());
+}
+
+namespace
+{
+    // Changes something while the UI is built, as the Inspector does
+    class EditingPanel final : public crimson::editor::ui::Panel
+    {
+    public:
+        explicit EditingPanel(std::function<void()> edit) : Panel({ .Title = "Editing", .Slot = crimson::editor::ui::DockSlot::Floating }), m_edit(std::move(edit)) {}
+    protected:
+        void Draw() override
+        {
+            if (const std::function<void()> edit = std::exchange(m_edit, {}))
+                edit();
+        }
+    private:
+        std::function<void()> m_edit;
+    };
+}
+
+// The scene is recorded after the UI, so moving the entity while the UI is built would leave the handles behind it
+TEST_CASE_METHOD(AssetFixture, "A dragged entity moves after the frame that drew the gizmo, in one snapped step", "[editor]")
+{
+    using crimson::editor::ViewportPanel;
+
+    ProjectSession& session = Context().Session;
+    SceneEditor& editor = session.GetSceneEditor();
+
+    // In the middle of the view, where the handle that moves it freely is
+    const glm::mat4 eye = glm::inverse(Session().GetSceneView().GetView(session.GetScene()).View);
+    const glm::vec3 start = glm::vec3(eye[3]) - glm::vec3(eye[2]) * 8.0f;
+
+    const ConstEntity entity = editor.Create("Dragged", session.GetTop());
+    editor.Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Position = start; });
+    session.SelectEntity(entity);
+
+    auto& scene = dynamic_cast<ViewportPanel&>(FindPanel(Session(), "Scene"));
+    scene.Show();
+    RunFrames(App);
+
+    const glm::vec2 middle = scene.GetImagePosition() + scene.GetImageSize() * 0.5f;
+    const float distance = scene.GetImageSize().y * 0.25f;
+    const auto position = [&] { return entity.Get<TransformComponent>().Position; };
+    const uint64_t before = session.GetHistory().Position();
+
+    Send(App, MouseMoveEvent(middle, glm::vec2(0.0f)));
+    Send(App, KeyPressEvent(Key::LeftControl, KeyModifiers::Control, false));
+    RunFrames(App);
+    Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::Control));
+    RunFrames(App);
+
+    glm::vec3 whileBuilt(0.0f);
+    Session().GetWorkspace().AddPanel<EditingPanel>([&] { whileBuilt = position(); });
+
+    Send(App, MouseMoveEvent(middle + glm::vec2(distance, 0.0f), glm::vec2(distance, 0.0f)));
+    App.RunFrame();
+
+    CHECK(whileBuilt == start);
+    REQUIRE(position() != start);
+
+    Send(App, MouseMoveEvent(middle + glm::vec2(distance * 2.0f, 0.0f), glm::vec2(distance, 0.0f)));
+    RunFrames(App);
+
+    const glm::vec3 dragged = position();
+
+    Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::Control));
+    Send(App, KeyReleaseEvent(Key::LeftControl, KeyModifiers::None));
+    RunFrames(App);
+
+    CHECK(position() == dragged);
+
+    // Snapped to halves
+    const glm::vec3 halves = (dragged - start) * 2.0f;
+    CHECK(glm::all(glm::epsilonEqual(halves, glm::round(halves), 0.001f)));
+
+    CHECK(session.GetHistory().UndoLabel() == "Move");
+    session.Undo();
+    CHECK(position() == start);
+    CHECK(session.GetHistory().Position() == before);
+}
+
+// Told by the passes: only the Scene view outlines what is selected, which takes two more
+TEST_CASE_METHOD(AssetFixture, "A panel that comes to the front is drawn in the same frame", "[editor]")
+{
+    ProjectSession& session = Context().Session;
+    const auto passes = [&] { return App.Services().Graphics.Renderer->GetStats().Passes; };
+
+    const ConstEntity camera = session.GetSceneEditor().Create("Camera", session.GetTop());
+    session.GetSceneEditor().Put(camera, AnyValue::Of(CameraComponent{}));
+    session.SelectEntity(session.GetScene().GetEntity(UnderRoot(session.GetScene()).front()));
+
+    // The layout can be one that another test left
+    FindPanel(Session(), "Scene").Show();
+    RunFrames(App);
+
+    crimson::editor::ui::Panel& game = FindPanel(Session(), "Game");
+    REQUIRE_FALSE(game.IsVisible());
+    const uint32_t before = passes();
+
+    game.Show();
+    for (int i = 0; i < kFrames && !game.IsVisible(); ++i)
+        App.RunFrame();
+
+    // Drawn a frame late, it would still be the passes of the Scene view alone
+    REQUIRE(game.IsVisible());
+    CHECK(passes() != before);
+}
+
+// Told by the passes again, as only an entity whose mesh is on the GPU gets an outline
+TEST_CASE_METHOD(AssetFixture, "A mesh that a panel loads and assigns is drawn in the same frame", "[editor]")
+{
+    ProjectSession& session = Context().Session;
+    const auto passes = [&] { return App.Services().Graphics.Renderer->GetStats().Passes; };
+
+    const MeshID cube = Assets().Database().Find<Mesh>("engine/meshes/SM_Cube.obj");
+    REQUIRE(cube);
+    REQUIRE_FALSE(Assets().Find(cube));
+
+    const ConstEntity entity = session.GetSceneEditor().Create("Cube", session.GetTop());
+    session.SelectEntity(entity);
+    FindPanel(Session(), "Scene").Show();
+    RunFrames(App);
+    const uint32_t before = passes();
+
+    Session().GetWorkspace().AddPanel<EditingPanel>([&]
+    {
+        REQUIRE(AssetEdits().Load(cube));
+        session.GetSceneEditor().Put(entity, AnyValue::Of(MeshRendererComponent{ .MeshAsset = cube }));
+    });
+
+    App.RunFrame();
+    CHECK(passes() == before + 2);
 }
 
 // The panels queue these for after the frame, as they can't change GPU resources in the middle of it

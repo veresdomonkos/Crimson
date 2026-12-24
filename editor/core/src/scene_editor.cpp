@@ -346,6 +346,13 @@ namespace crimson::editor
         return own && CanAddTo(own) ? own : Entity{};
     }
 
+    template <typename Change, typename... Args>
+    void SceneEditor::Record(std::string step, Args&&... args)
+    {
+        if (m_history)
+            m_history->Record(std::make_unique<Change>(m_scene, m_document, std::forward<Args>(args)...), std::move(step));
+    }
+
     void SceneEditor::Write(Entity entity, const TypeInfo& component, AnyValue after, std::string step)
     {
         assert(IsOwn(entity, component) && "What an instance has from its scene isn't changed here");
@@ -354,7 +361,7 @@ namespace crimson::editor
         m_assets.LoadReferences(after.View());
 
         PutComponent(entity, component, after);
-        m_history.Record(std::make_unique<ComponentChange>(m_scene, m_document, entity.Get<IdComponent>().Id, component, std::move(before), std::move(after)), std::move(step));
+        Record<ComponentChange>(std::move(step), entity.Get<IdComponent>().Id, component, std::move(before), std::move(after));
     }
 
     bool SceneEditor::Edit(ConstEntity entity, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change, std::string_view step)
@@ -399,17 +406,23 @@ namespace crimson::editor
 
     void SceneEditor::ChangeContent(Entity entity, const std::function<void()>& change, std::string step)
     {
+        // The copies are only for undo
         SceneEntities before;
-        CopyAsRoot(entity, before, m_assets.Types());
+        if (m_history)
+            CopyAsRoot(entity, before, m_assets.Types());
+
         const EntityID selected = SelectedId(m_selection);
 
         change();
 
         SelectAgain(m_scene, m_selection, selected);
 
+        if (!m_history)
+            return;
+
         SceneEntities after;
         CopyAsRoot(entity, after, m_assets.Types());
-        m_history.Record(std::make_unique<ContentChange>(m_scene, m_document, m_assets, m_selection, std::move(before), std::move(after)), std::move(step));
+        Record<ContentChange>(std::move(step), m_assets, m_selection, std::move(before), std::move(after));
     }
 
     bool SceneEditor::MakeInstance(ConstEntity entity, SceneID source)
@@ -448,7 +461,7 @@ namespace crimson::editor
         std::ranges::stable_sort(inPlace, {}, [this](Entity entity) { return m_scene.GetSiblingIndex(entity); });
 
         for (const Entity entity : inPlace)
-            m_history.Record(std::make_unique<ExistenceChange>(m_scene, m_document, m_assets, m_selection, entity, ExistenceChange::Kind::Created), step);
+            Record<ExistenceChange>(step, m_assets, m_selection, entity, ExistenceChange::Kind::Created);
 
         return { created.begin(), created.end() };
     }
@@ -506,7 +519,7 @@ namespace crimson::editor
         assert(!own.Has<InstancedComponent>() && "What is inside an instance is its scene's");
 
         // While it is still there to be copied
-        m_history.Record(std::make_unique<ExistenceChange>(m_scene, m_document, m_assets, m_selection, own, ExistenceChange::Kind::Destroyed), "Delete");
+        Record<ExistenceChange>("Delete", m_assets, m_selection, own, ExistenceChange::Kind::Destroyed);
         m_scene.DestroyEntity(own);
     }
 
@@ -530,7 +543,7 @@ namespace crimson::editor
             return true;
 
         const char* step = before.Place.Parent == after.Place.Parent ? "Reorder" : "Reparent";
-        m_history.Record(std::make_unique<PlaceChange>(m_scene, m_document, own.Get<IdComponent>().Id, std::move(before), std::move(after)), step);
+        Record<PlaceChange>(step, own.Get<IdComponent>().Id, std::move(before), std::move(after));
         return true;
     }
 
@@ -541,6 +554,6 @@ namespace crimson::editor
             return;
 
         m_scene.SetSettings(settings);
-        m_history.Record(std::make_unique<SettingsChange>(m_scene, m_document, before, settings), "Edit Scene Settings");
+        Record<SettingsChange>("Edit Scene Settings", before, settings);
     }
 }

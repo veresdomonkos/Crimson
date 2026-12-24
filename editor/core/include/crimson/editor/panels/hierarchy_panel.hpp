@@ -43,10 +43,10 @@ namespace crimson::editor
         // Makes the row that was drawn last take entities that are dropped on it
         void AcceptOnRow(ConstEntity entity, bool isOpen);
 
-        // Makes the last item take entities that are dropped on it, which go last under the root, but for one that is
+        // Makes the last item take entities that are dropped on it, which go last under the top, but for one that is
         // there already, which keeps its place
-        void AcceptIntoRoot();
-        void DrawPing(entt::entity handle);
+        void AcceptIntoTop();
+        void DrawPing(ConstEntity entity);
         void DrawCreateMenu(ConstEntity parent);
         void BeginRename(ConstEntity entity);
         void DrawRenameField(ConstEntity entity);
@@ -69,7 +69,7 @@ namespace crimson::editor
         ui::SearchFilter m_filter;
         std::unordered_set<entt::entity> m_shown;
 
-        entt::entity m_pinged = entt::null;
+        EntityID m_pinged;
         double m_pingStart = 0.0;
         bool m_scrollToPinged = false;
         std::unordered_set<entt::entity> m_openOnce; // what the pinged entity is under, opened when it is drawn next

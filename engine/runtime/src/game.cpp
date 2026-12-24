@@ -25,6 +25,11 @@ namespace crimson
         return m_scopes->Engine();
     }
 
+    const Scope& Game::Engine() const
+    {
+        return m_scopes->Engine();
+    }
+
     Scope& Game::AddScope(ConstEntity top)
     {
         Scope& scope = ScopeOf(top);

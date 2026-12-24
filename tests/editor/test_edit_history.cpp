@@ -668,3 +668,114 @@ TEST_CASE_METHOD(Documents, "A step with a change that is refused is neither und
     REQUIRE(History.Redo());
     CHECK(Scene.Value == 1);
 }
+
+TEST_CASE_METHOD(Fixture, "A branch without steps gives back undo and redo as they were", "[edit history]")
+{
+    Set(First, 1, "One");
+    History.Commit();
+    Set(First, 2, "Two");
+    History.Commit();
+    REQUIRE(History.Undo());
+    const uint64_t position = History.Position();
+
+    History.BeginBranch();
+    CHECK_FALSE(History.CanUndo());
+    CHECK_FALSE(History.CanRedo());
+    CHECK(History.Position() == position);
+    History.EndBranch();
+
+    CHECK(History.Position() == position);
+    CHECK(History.UndoLabel() == "One");
+    CHECK(History.RedoLabel() == "Two");
+}
+
+TEST_CASE_METHOD(Documents, "The steps of a branch follow the older ones, with what is saved", "[edit history]")
+{
+    Edit(Scene, "Before");
+    History.MarkSaved(A);
+    Edit(Asset, "Cut off");
+    REQUIRE(History.Undo());
+
+    History.BeginBranch();
+    Edit(Asset, "Meanwhile");
+
+    // Nothing from before is reached
+    REQUIRE(History.Undo());
+    CHECK_FALSE(History.CanUndo());
+    CHECK_FALSE(History.IsUnsaved(B));
+    REQUIRE(History.Redo());
+    History.EndBranch();
+
+    CHECK(History.UndoLabel() == "Meanwhile");
+    CHECK_FALSE(History.CanRedo());
+    CHECK(History.IsUnsaved(B));
+    CHECK_FALSE(History.IsUnsaved(A));
+
+    REQUIRE(History.Undo());
+    CHECK(History.UndoLabel() == "Before");
+    CHECK_FALSE(History.IsUnsaved(B));
+    REQUIRE(History.Undo());
+    CHECK(History.IsUnsaved(A));
+}
+
+TEST_CASE_METHOD(Fixture, "A branch pushes out the oldest steps only once it ends", "[edit history]")
+{
+    for (size_t i = 0; i < EditHistory::kMaxSteps; ++i)
+    {
+        Set(First, First.Value + 1);
+        History.Commit();
+    }
+
+    History.BeginBranch();
+    Set(Second, 1);
+    History.Commit();
+    History.EndBranch();
+
+    size_t undone = 0;
+    while (History.Undo())
+        ++undone;
+
+    CHECK(undone == EditHistory::kMaxSteps);
+    CHECK(First.Value == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "A branch that dropped a step of its own leaves no gap after the older ones", "[edit history]")
+{
+    Set(First, 1);
+    History.Commit();
+
+    History.BeginBranch();
+    for (int i = 1; i <= static_cast<int>(EditHistory::kMaxSteps) + 1; ++i)
+    {
+        Set(Second, i);
+        History.Commit();
+    }
+
+    // Undone and edited, so that the older step would fit in again
+    for (int i = 0; i < 10; ++i)
+        REQUIRE(History.Undo());
+
+    Set(First, 2);
+    History.Commit();
+    History.EndBranch();
+
+    while (History.Undo())
+    {
+    }
+
+    // The older step would take back First and leave Second at what its dropped step made it
+    CHECK(First.Value == 1);
+    CHECK(Second.Value == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "Clearing in a branch forgets what was set aside too", "[edit history]")
+{
+    Set(First, 1);
+    History.Commit();
+
+    History.BeginBranch();
+    History.Clear();
+    History.EndBranch();
+
+    CHECK_FALSE(History.CanUndo());
+}
