@@ -85,7 +85,7 @@ namespace crimson::editor
     void HierarchyPanel::Draw()
     {
         const Scene& scene = m_context.Session.GetScene();
-        const ConstEntity root = m_context.Session.GetTop();
+        const ConstEntity top = m_context.Session.GetTop();
 
         if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(m_context.Session.GetSceneAsset()))
         {
@@ -118,23 +118,23 @@ namespace crimson::editor
 
         if (searching && m_shown.empty())
             ui::EmptyHint("No entity has that in its name");
-        else if (CanAddTo(root) && root.Get<RelationshipComponent>().Children.empty())
+        else if (CanAddTo(top) && top.Get<RelationshipComponent>().Children.empty())
             ui::EmptyHint("Right-click to create an entity, or drop a mesh into the Scene view");
 
-        // The rest of the panel: clicking clears the selection, dropping puts it last under the root, unless it is there already
+        // The rest of the panel: clicking clears the selection, dropping puts it last under the top, unless it is there already
         const glm::vec2 available = ui::Available();
         ui::HitArea("##HierarchyBackground", glm::vec2(std::max(available.x, 1.0f), std::max(available.y, 1.0f)));
 
         if (ui::item::Clicked())
             m_context.Session.SelectEntity({});
 
-        AcceptIntoRoot();
+        AcceptIntoTop();
 
         if (const ui::ContextMenu menu("##HierarchyContext"); menu)
         {
-            const ui::Disabled disabled(!CanAddTo(root));
+            const ui::Disabled disabled(!CanAddTo(top));
 
-            DrawCreateMenu(root);
+            DrawCreateMenu(top);
             ui::Separator();
 
             if (ui::MenuItem("Paste", ToText(kPaste)))
@@ -258,7 +258,7 @@ namespace crimson::editor
         // What comes from an instance's scene can only be looked at
         const bool readOnly = entity.Has<InstancedComponent>();
         const bool isInstance = entity.Has<SceneInstanceComponent>();
-        const bool isRoot = entity == m_context.Session.GetTop();
+        const bool isTop = entity == m_context.Session.GetTop();
 
         // By the entity's id and not its handle, so that what is open stays open in the copy that play mode shows
         const ui::IdScope scope(static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id)));
@@ -273,7 +273,7 @@ namespace crimson::editor
             .Leaf = relationship.Children.empty(),
             .DefaultOpen = true,
             .ForceOpen = searching || m_openOnce.contains(handle),
-            .Muted = readOnly || entity.Has<InactiveInHierarchyComponent>() || (!isRoot && !entity.Has<NameComponent>())
+            .Muted = readOnly || entity.Has<InactiveInHierarchyComponent>() || (!isTop && !entity.Has<NameComponent>())
         });
 
         if (row.Clicked())
@@ -285,8 +285,8 @@ namespace crimson::editor
         DrawPing(entity);
         entity_drag::DragFromLastItem(m_context.Session, entity);
 
-        if (isRoot)
-            AcceptIntoRoot();
+        if (isTop)
+            AcceptIntoTop();
         else if (!readOnly)
             AcceptOnRow(entity, row.IsOpen());
 
@@ -360,7 +360,7 @@ namespace crimson::editor
         }
     }
 
-    void HierarchyPanel::AcceptIntoRoot()
+    void HierarchyPanel::AcceptIntoTop()
     {
         const Scene& scene = m_context.Session.GetScene();
         const auto canDrop = [&](entt::entity payload) { return CanAddTo(m_context.Session.GetTop()) && entity_commands::CanMove(m_context.Session, scene.GetEntity(payload)); };

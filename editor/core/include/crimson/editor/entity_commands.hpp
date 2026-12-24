@@ -20,8 +20,8 @@ namespace crimson::editor
         // Copied or renamed: an instance too, as the entities under it are its scene's, but not what is inside one
         [[nodiscard]] bool CanCopy(ConstEntity entity);
 
-        // Moved, duplicated or deleted: not the scene's root, as nothing goes next to it and it is always there, and not what
-        // is inside an instance
+        // Moved, duplicated or deleted: not the top (ProjectSession::GetTop), as nothing goes next to it, and not what is
+        // inside an instance
         [[nodiscard]] bool CanMove(const ProjectSession& session, ConstEntity entity);
 
         // Whether something can be added (CanAddTo) where Paste puts it, for which there has to be a target only as a child
@@ -34,7 +34,7 @@ namespace crimson::editor
         [[nodiscard]] std::string Copy(const ProjectSession& session, ConstEntity entity);
 
         // Makes the entities of the text, if it is any, and selects the first. They go right after the target, under its
-        // parent, or last under it as a child. For the root and without a target they go last under the root. They stay where
+        // parent, or last under it as a child. For the top and without a target they go last under the top. They stay where
         // they were in the world.
         void Paste(ProjectSession& session, std::string_view text, ConstEntity target, bool asChild);
 
@@ -42,7 +42,7 @@ namespace crimson::editor
         // there already, and beside it for before and after, in the target's parent. After an open row with children is
         // first among them, unless nothing can be added to it. The entity stays where it is in the world. Returns false,
         // and changes nothing, for what can't be done: an entity that can't be moved, onto itself or what is under it,
-        // into an instance, or beside the root.
+        // into an instance, or beside the top.
         bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen);
 
         // Writes the entity and what is under it to a new scene file in the folder, named after it, and makes it an instance of

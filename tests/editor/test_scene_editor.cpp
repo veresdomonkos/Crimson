@@ -1184,7 +1184,7 @@ TEST_CASE_METHOD(Fixture, "Without a history a scene is edited the same, and not
     CHECK(editor.Unpack(crate));
 
     editor.Destroy(crate);
-    CHECK_FALSE(World.GetRoot().Get<RelationshipComponent>().Children.size() != 1);
+    CHECK(World.GetRoot().Get<RelationshipComponent>().Children.size() == 1);
 
     CHECK_FALSE(History.Commit());
 }

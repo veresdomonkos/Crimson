@@ -31,7 +31,7 @@ namespace crimson::editor::entity_commands
 
     static size_t ChildCount(ConstEntity entity) { return entity.Get<RelationshipComponent>().Children.size(); }
 
-    // What a paste for the target goes under, which is the target itself as a child. Nothing goes beside the root.
+    // What a paste for the target goes under, which is the target itself as a child. Nothing goes beside the top.
     static ConstEntity PasteParent(const ProjectSession& session, ConstEntity target, bool asChild)
     {
         if (!target || target == session.GetTop())

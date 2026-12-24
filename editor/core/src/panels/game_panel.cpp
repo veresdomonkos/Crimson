@@ -36,25 +36,16 @@ namespace crimson::editor
             return false;
 
         // Only presses: a key that went down before still has to come up in the UI
-        bool taken = false;
         EventDispatcher dispatcher(event);
-
-        dispatcher.Dispatch<KeyPressEvent>([&](KeyPressEvent& press)
+        const bool isKeyPress = dispatcher.Dispatch<KeyPressEvent>([this](KeyPressEvent& press)
         {
             if (press.GetKey() == Key::Escape && HasModifier(press.GetModifiers(), KeyModifiers::Shift))
                 m_hasInput = false;
 
-            taken = true;
             return false;
         });
 
-        dispatcher.Dispatch<TextInputEvent>([&](TextInputEvent&)
-        {
-            taken = true;
-            return false;
-        });
-
-        return taken;
+        return isKeyPress || event.GetType() == EventType::TextInput;
     }
 
     void GamePanel::Draw()
