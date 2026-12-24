@@ -62,7 +62,7 @@ namespace crimson::backends
 
     void Desktop::OnGamepadAdded(const SDL_Event& event)
     {
-        const auto free = std::ranges::find(m_gamepads, nullptr, &GamepadSlot::Gamepad);
+        const auto free = std::ranges::find_if(m_gamepads, [](const GamepadSlot& slot) { return !slot.Gamepad; });
         if (free == m_gamepads.end())
         {
             LOG_WARN("[Input] No more than {} gamepads can be used at once", kGamepadCount);
