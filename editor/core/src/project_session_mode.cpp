@@ -330,6 +330,9 @@ namespace crimson::editor
         lighting.AmbientColor = m_session.GetSettings().Environment.Ambient.Rgb;
         m_sceneRenderer->BuildLighting(scene, lighting);
 
+        m_sceneTarget.ClearNew(frame);
+        m_gameTarget.ClearNew(frame);
+
         // Only what is seen is drawn
         std::vector<SceneViewInfo> views;
 
@@ -343,6 +346,12 @@ namespace crimson::editor
         }
 
         m_sceneRenderer->Record(frame, scene, views);
+    }
+
+    void ProjectSessionMode::FrameDrawn()
+    {
+        m_sceneTarget.MarkCleared();
+        m_gameTarget.MarkCleared();
     }
 
     void ProjectSessionMode::DrawUI()

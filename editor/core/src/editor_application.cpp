@@ -183,7 +183,8 @@ namespace crimson::editor
         m_ui->Build(deltaTime, [&] { m_mode->DrawUI(); });
         m_ui->RecordPass(frame);
 
-        renderer.Submit(std::move(frame));
+        if (renderer.Submit(std::move(frame)))
+            m_mode->FrameDrawn();
     }
 
 	void EditorApplication::OnEvent(Event& event)

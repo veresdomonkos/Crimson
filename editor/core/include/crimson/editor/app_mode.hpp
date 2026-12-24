@@ -47,6 +47,9 @@ namespace crimson::editor
         // Builds the UI, after Record, while the frame is still being recorded
         virtual void DrawUI() = 0;
 
+        // The frame was drawn. The renderer can drop one, and then what was recorded into it never happened.
+        virtual void FrameDrawn() {}
+
         // After the frame
         virtual void Update(float deltaTime) {}
 
