@@ -23,7 +23,7 @@ Crimson is a small real-time 3D engine in C++23, with an editor. It renders with
 - **Shaders that reload as you save:** HLSL, compiled inside the editor for both backends, with the material's properties and textures read from the shader itself.
 - **Scenes inside scenes:** any scene can be placed in another one as an instance. That's how reusable pieces are made, without a separate prefab type. Drag an entity from the Hierarchy to the Assets panel to make a scene of it, which takes its place, and **Unpack** an instance to make its entities ordinary ones again.
 - **Play mode:** **Play**, **Pause**, a single step and **Stop** in the menu bar run a copy of the open scene, shown in a **Game** panel through the main camera. What is changed in it is gone after Stop, and the scene is as before. The editor runs no systems yet, as they come with scripting.
-- **Input actions:** what a player can do is named once in the project, like Jump or Look, with keys, the mouse and gamepad buttons for it. Keyboard and mouse work now. Gamepads can be bound, but aren't read yet.
+- **Input actions:** what a player can do is named once in the project, like Jump or Look, with keys, the mouse and gamepad buttons for it. Keys are shown as the keyboard layout in use has them, and gamepads can be connected at any time.
 - **glTF models:** a `.gltf` or `.glb` imports as a scene of its nodes, with its meshes, materials and the textures it holds, and is dropped into another scene as an instance.
 - **Built-in meshes:** a cube, sphere, cylinder, capsule, plane and quad, from **Create 3D Object**.
 - **An editor that stays out of the way:**
