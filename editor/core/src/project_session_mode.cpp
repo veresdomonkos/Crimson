@@ -122,6 +122,48 @@ namespace crimson::editor
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
         m_preferences = &m_workspace.AddPanel<PreferencesPanel>(m_services.Settings, m_services.AppWindow);
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context);
+
+        m_workspace.SetToolbar([this] { DrawPlayToolbar(); });
+    }
+
+    void ProjectSessionMode::DrawPlayToolbar()
+    {
+        PlayMode& play = m_session.GetPlayMode();
+        const bool playing = play.IsPlaying();
+
+        {
+            const ui::Disabled disabled(playing);
+            if (ui::Button(ui::icons::kPlay))
+                m_session.SetPlaying(true);
+            ui::Tooltip("Play");
+        }
+
+        {
+            const ui::Disabled disabled(!playing);
+            if (ui::ToggleButton(ui::icons::kPause, playing && play.IsPaused()))
+                play.SetPaused(!play.IsPaused());
+            ui::Tooltip("Pause");
+        }
+
+        {
+            const ui::Disabled disabled(!playing || !play.IsPaused());
+            if (ui::Button(ui::icons::kStep))
+                play.Step();
+            ui::Tooltip("Run one step");
+        }
+
+        {
+            const ui::Disabled disabled(!playing);
+            if (ui::Button(ui::icons::kStop))
+                m_session.SetPlaying(false);
+            ui::Tooltip("Stop");
+        }
+
+        if (playing)
+        {
+            const auto seconds = static_cast<int>(play.Seconds());
+            ui::Text(std::format("{}:{:02}", seconds / 60, seconds % 60), ui::TextStyle::Muted);
+        }
     }
 
     // "Undo", or "Undo Rename" for a step with a label
@@ -189,7 +231,10 @@ namespace crimson::editor
 
         // What went wrong is already in the Console, and on screen, as each failure logs an error
         if (saved)
-            m_notifications.Push(Notifications::Kind::Success, "Saved");
+        {
+            const char* text = m_session.GetPlayMode().IsPlaying() ? "Saved. Changes in the running scene are gone after Stop" : "Saved";
+            m_notifications.Push(Notifications::Kind::Success, text);
+        }
 
         return saved;
     }
@@ -293,12 +338,18 @@ namespace crimson::editor
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
         DrawReloadDialog();
+
+        if (m_session.GetPlayMode().IsPlaying())
+            ui::DrawWindowFrame(ui::theme::Playing, ui::theme::Scaled(ui::theme::AccentLineSize));
     }
 
     void ProjectSessionMode::Update(float deltaTime)
     {
         RunDeferred();
         m_session.Update(deltaTime);
+
+        // Before the sync below, for what the systems loaded and changed to be drawn
+        m_session.RunGame(deltaTime, Input{});
 
         // Once the edits and what the session did are in, for what is drawn to show them
         m_gpuAssets.Sync();

@@ -54,6 +54,9 @@ namespace crimson::editor
         void ApplyToneMapping();
 
         void UpdateFrameStats();
+
+        // Play, Pause, Step and Stop, and how long the game has run
+        void DrawPlayToolbar();
         void DrawUnsavedChangesDialog();
         void DrawRecoveryDialog();
         void DrawReloadDialog();

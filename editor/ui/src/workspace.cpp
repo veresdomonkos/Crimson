@@ -119,6 +119,15 @@ namespace crimson::editor::ui
         ImGui::DockBuilderFinish(dockSpace);
     }
 
+    void DrawWindowFrame(Color color, float thickness)
+    {
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        const float inset = thickness * 0.5f;
+
+        ImGui::GetForegroundDrawList()->AddRect(ImVec2(viewport->Pos.x + inset, viewport->Pos.y + inset),
+            ImVec2(viewport->Pos.x + viewport->Size.x - inset, viewport->Pos.y + viewport->Size.y - inset), ToImU32(color), 0.0f, ImDrawFlags_None, thickness);
+    }
+
     Workspace::Workspace() = default;
     Workspace::~Workspace() = default;
 
@@ -169,6 +178,18 @@ namespace crimson::editor::ui
             DrawMenuNode(menu, true);
 
         DrawViewMenu();
+
+        if (m_toolbar)
+        {
+            // Never over the menus
+            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - m_toolbarWidth) * 0.5f));
+
+            ImGui::BeginGroup();
+            m_toolbar();
+            ImGui::EndGroup();
+
+            m_toolbarWidth = ImGui::GetItemRectSize().x;
+        }
 
         ImGui::EndMainMenuBar();
     }

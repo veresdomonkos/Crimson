@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <span>
 #include <utility>
@@ -6,9 +7,13 @@
 
 #include "crimson/editor/ui/commands.hpp"
 #include "crimson/editor/ui/panel.hpp"
+#include "crimson/editor/ui/types.hpp"
 
 namespace crimson::editor::ui
 {
+    // A frame around the whole window, over everything in it
+    void DrawWindowFrame(Color color, float thickness);
+
     // The editor's window: the main menu, the dock space and the panels in it
     class Workspace
     {
@@ -31,6 +36,9 @@ namespace crimson::editor::ui
         // A command that works whichever panel is focused
         void AddCommand(Command command);
 
+        // Drawn in the middle of the menu bar every frame
+        void SetToolbar(std::function<void()> draw) { m_toolbar = std::move(draw); }
+
         // The main menu and its shortcuts, the dock space, and then every open panel
         void Draw();
 
@@ -49,6 +57,10 @@ namespace crimson::editor::ui
         std::vector<Panel*> m_drawOrder;
 
         std::vector<Command> m_commands;
+
+        std::function<void()> m_toolbar;
+        float m_toolbarWidth = 0.0f; // as of the last frame, to center it by
+
         bool m_resetLayout = false;
     };
 }

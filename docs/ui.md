@@ -31,6 +31,7 @@ The editor's colors, sizes and fonts are named in [`editor_theme.hpp`](../editor
 | Text | `Text`, `TextMuted`, `TextOnAccent` |
 | Accent | `Accent`, `AccentHover`, `AccentPressed`, `Selection`, `TextSelection` |
 | Status | `Success`, `Warning`, `Error`, with `TintAlpha`, `TintHoverAlpha` and `WithAlpha` for tinted controls |
+| Play mode | `Playing`, the frame around the window while the game runs. A blue, as the accent is only for selection and focus |
 | Category | `AssetOther` (what an asset type with no color of its own is drawn in: a type registers its own), `Folder`, `FolderTab`, and `AxisX` to `AxisW` |
 | Rows | `RowHover` (the band behind a row of the Inspector the pointer is over) and `ListTint` (the tint behind the entries of an open list), both a faint white, and `RowInset`, how far the band and the tint reach out from the labels |
 | Spacing | `SpaceXS` 4, `SpaceS` 8, `SpaceM` 12, `SpaceL` 16, `SpaceXL` 24 |
@@ -68,6 +69,10 @@ Inter stays, in Regular and Bold, at its 18 pt optical size, the smallest that i
 - **Lists fold**: the header is as high as a field row, with the arrow in the gutter so the name lines up with the other labels, and its count where the values' text starts. While it is open the entries are a step in, on a `ListTint` that has the same inset as the row bands, and one more step for each list inside it. The same space follows it as between rows.
 - **Text fields** have no length limit. An image preview fits the width and is never taller than it is wide.
 
+## Toolbar
+
+`Workspace::SetToolbar` draws into the middle of the menu bar, where Play, Pause, Step and Stop are, with the running time after them. While the game runs, `ui::DrawWindowFrame` draws a frame in `Playing` around the whole window.
+
 ## Next
 
-The toolbar and status bar (#114) and the empty, loading and error states (#115) take their surfaces and status colors from these tokens.
+The rest of the toolbar and the status bar (#114) and the empty, loading and error states (#115) take their surfaces and status colors from these tokens.

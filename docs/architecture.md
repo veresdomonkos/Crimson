@@ -857,7 +857,7 @@ Play copies the open scene into a second one and runs a `Game` on the copy (`Pla
 | Opening another scene, or the open one's file is deleted | play stops first. Unsaved changes are asked about before, and Cancel goes on playing |
 | The scene's file changed on disk | the edited scene is read again or the question comes, as when editing, and the game goes on with its copy |
 
-The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. The running game gets an `Input`, which is a copy of the state each frame, and the `AssetManager` as services of its engine scope. Paused, it runs one fixed step when asked. What a system changes in an asset changes the real one, as assets are shared.
+The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. Play, Pause, Step and Stop are in the middle of the menu bar (`Workspace::SetToolbar`), and a colored frame around the window shows that the game runs. The running game gets an `Input`, which is a copy of the state each frame, and the `AssetManager` as services of its engine scope. Paused, it runs one fixed step when asked. What a system changes in an asset changes the real one, as assets are shared.
 
 ### Look and layout
 
