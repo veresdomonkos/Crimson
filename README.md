@@ -9,7 +9,7 @@ Crimson is a small real-time 3D engine in C++23, with an editor. It renders with
 <table>
   <tr>
     <td align="center" valign="top"><img src="docs/images/editor-material.png" alt="A material in the Inspector" height="300"><br>Materials show what their shader declares</td>
-    <td align="center" valign="top"><img src="docs/images/editor-assets.png" alt="The Assets panel" height="300"><br>The project's assets</td>
+    <td align="center" valign="top"><img src="docs/images/editor-assets.png" alt="The Assets panel" height="210"><br>The project's assets</td>
     <td align="center" valign="top"><img src="docs/images/project-manager.png" alt="The project manager" height="300"><br>Projects</td>
   </tr>
 </table>

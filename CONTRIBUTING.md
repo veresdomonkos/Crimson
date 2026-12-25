@@ -115,5 +115,5 @@ Three rules keep them short:
 
 Also:
 
-- **Screenshots** come from `tools/capture_screenshots.ps1`.
+- **Screenshots** come from [`crimson_editor_pictures`](docs/development.md#pictures-of-the-editor).
 - **New third-party code or assets** go in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), with their license.
