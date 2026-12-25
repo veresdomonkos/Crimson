@@ -1,7 +1,10 @@
 #pragma once
+#include <format>
 #include <functional>
 #include <optional>
 #include <string>
+
+#include <catch2/catch_message.hpp>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -122,6 +125,16 @@ namespace crimson::tests
         static void Turn(Entity entity, const glm::quat& rotation)
         {
             entity.Patch<TransformComponent>([&](TransformComponent& transform) { transform.Rotation = rotation; });
+        }
+
+        // Says what it is if not, as Catch can't print a vector
+        static bool IsExactly(const glm::vec3& value, const glm::vec3& expected)
+        {
+            if (value == expected)
+                return true;
+
+            UNSCOPED_INFO(std::format("It is ({}, {}, {}) and not ({}, {}, {})", value.x, value.y, value.z, expected.x, expected.y, expected.z));
+            return false;
         }
 
         static glm::vec3 PositionOf(ConstEntity entity) { return glm::vec3(entity.Get<WorldTransformComponent>().Matrix[3]); }

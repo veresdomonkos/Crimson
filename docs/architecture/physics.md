@@ -66,4 +66,5 @@ Between two steps the origin is drawn on a straight line. For a fast spin around
 ## Rest and threads
 
 - **A body that lies still sleeps:** it costs nothing and its transform isn't written. Jolt lets it sleep on when what it rests on goes or changes, so `WakeAround` wakes it.
+- **A kinematic body sleeps too** when nobody moves it, or it would keep awake what lies on it. That is why one that Jolt has exactly where it should be gets no speed and isn't put there again after the step. The comparison has no tolerance, as that would swallow a slow movement, and any other place wakes the body.
 - **Jolt's own threads run during the step only.** They run Jolt and our filters, which read what physics copied from the components, and never the scene, an asset or the log.

@@ -501,8 +501,8 @@ TEST_CASE_METHOD(PhysicsGame, "What is moved and let go in the same Fixed goes o
     Code().Fixed = {};
     Steps(3);
 
-    CHECK(PositionOf(crate) == glm::vec3(isTeleported ? 2.0f : 0.0f, 0.0f, 0.0f));
-    CHECK(Physics().GetVelocity(crate) == glm::vec3(0.0f));
+    CHECK(IsExactly(PositionOf(crate), glm::vec3(isTeleported ? 2.0f : 0.0f, 0.0f, 0.0f)));
+    CHECK(IsExactly(Physics().GetVelocity(crate), glm::vec3(0.0f)));
 }
 
 TEST_CASE("The parts, the place and the push of a new entity come in any order", "[physics]")
@@ -541,7 +541,7 @@ TEST_CASE("The parts, the place and the push of a new entity come in any order",
         const glm::vec3 there = PhysicsGame::PositionOf(entity);
         if (!first)
             first = there;
-        CHECK(there == *first);
+        CHECK(PhysicsGame::IsExactly(there, *first));
         CHECK(there.x == 1.0f);
         CHECK(there.y == 2.0f);
         CHECK(there.z > 3.1f);
@@ -671,7 +671,7 @@ TEST_CASE_METHOD(PhysicsGame, "A kinematic body stays where it is when it leaves
 
     // Where it was after the last step, and not where it was drawn
     CHECK(glm::distance(PositionOf(body), { 0.5f, 2.0f, 0.0f }) < 0.0001f);
-    CHECK(Physics().GetVelocity(body) == glm::vec3(0.0f));
+    CHECK(IsExactly(Physics().GetVelocity(body), glm::vec3(0.0f)));
 }
 
 TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is put under another moving parent in Update stays where it was, and rides with that", "[physics]")
@@ -784,7 +784,7 @@ TEST_CASE_METHOD(PhysicsGame, "A body that loses its Rigid Body leaves from its 
 
     Move(crate, { 9.0f, 0.0f, 0.0f });
     Steps(2);
-    CHECK(PositionOf(crate) == glm::vec3(9.0f, 0.0f, 0.0f));
+    CHECK(IsExactly(PositionOf(crate), glm::vec3(9.0f, 0.0f, 0.0f)));
 }
 
 namespace

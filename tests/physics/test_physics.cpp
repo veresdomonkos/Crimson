@@ -65,6 +65,11 @@ namespace
             return glm::distance(there, position) <= margin;
         }
 
+        bool IsStill(ConstEntity entity)
+        {
+            return IsExactly(Physics().GetVelocity(entity), glm::vec3(0.0f)) && IsExactly(Physics().GetAngularVelocity(entity), glm::vec3(0.0f));
+        }
+
         static glm::vec3 UpOf(ConstEntity entity) { return glm::normalize(glm::vec3(entity.Get<WorldTransformComponent>().Matrix[1])); }
     };
 }
@@ -511,7 +516,7 @@ TEST_CASE_METHOD(Fixture, "A kinematic body that moves in Fixed pushes, and is d
     Code().Fixed = {};
     Steps(4);
     CHECK(PositionOf(pusher).z == 0.5f);
-    CHECK(Physics().GetVelocity(pusher) == glm::vec3(0.0f));
+    CHECK(IsExactly(Physics().GetVelocity(pusher), glm::vec3(0.0f)));
 }
 
 TEST_CASE_METHOD(Fixture, "What is written while physics has the Transform is put back, with one error", "[physics]")
@@ -559,11 +564,11 @@ TEST_CASE_METHOD(Fixture, "What is made can be pushed in the same system", "[phy
     Code().Update = [&](ScenePart& scene, crimson::Physics& physics)
     {
         bullet = scene.CreateEntity(scene.Top());
-        CHECK(physics.GetVelocity(bullet) == glm::vec3(0.0f));
+        CHECK(IsExactly(physics.GetVelocity(bullet), glm::vec3(0.0f)));
         bullet.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Sphere, .Radius = 0.1f });
         bullet.Emplace<RigidBodyComponent>();
         physics.SetVelocity(bullet, { 0.0f, 0.0f, 32.0f });
-        CHECK(physics.GetVelocity(bullet) == glm::vec3(0.0f, 0.0f, 32.0f));
+        CHECK(IsExactly(physics.GetVelocity(bullet), glm::vec3(0.0f, 0.0f, 32.0f)));
 
         rock = scene.CreateEntity(scene.Top());
         Move(rock, { 5.0f, 0.0f, 0.0f });
@@ -599,7 +604,7 @@ TEST_CASE_METHOD(Fixture, "A teleport jumps, and the velocity stays", "[physics]
 
     // Nowhere between the two, not even in a frame without a step
     Playing().RunFrame(kStep / 2.0);
-    CHECK(PositionOf(crate) == glm::vec3(100.0f, 0.0f, 0.0f));
+    CHECK(IsExactly(PositionOf(crate), glm::vec3(100.0f, 0.0f, 0.0f)));
 
     Playing().RunFrame(kStep / 2.0);
     CHECK(PositionOf(crate).x == 100.0f);
@@ -618,7 +623,7 @@ TEST_CASE_METHOD(Fixture, "A kinematic body that is teleported pushes nothing on
 
     Physics().Teleport(pusher, { 0.0f, 0.0f, 6.0f }, glm::identity<glm::quat>());
     Steps(8);
-    CHECK(PositionOf(pusher) == glm::vec3(0.0f, 0.0f, 6.0f));
+    CHECK(IsExactly(PositionOf(pusher), glm::vec3(0.0f, 0.0f, 6.0f)));
     CHECK(IsAt(crate, { 0.0f, 0.0f, 3.0f }));
 
 }
@@ -648,7 +653,7 @@ TEST_CASE_METHOD(Fixture, "A body follows its components while the game runs, an
     Steps(1);
     const glm::vec3 position = PositionOf(crate);
     Steps(10);
-    CHECK(PositionOf(crate) == position);
+    CHECK(IsExactly(PositionOf(crate), position));
 }
 
 TEST_CASE_METHOD(Fixture, "Pushing what physics doesn't move is an error, and nothing for what is gone or off", "[physics]")
@@ -668,7 +673,7 @@ TEST_CASE_METHOD(Fixture, "Pushing what physics doesn't move is an error, and no
     CHECK(errors.Count() == 1);
     CHECK(named.Count() == 1);
     Physics().SetVelocity(lift, kUp);
-    CHECK(Physics().GetVelocity(lift) == glm::vec3(0.0f));
+    CHECK(IsExactly(Physics().GetVelocity(lift), glm::vec3(0.0f)));
     Steps(1);
     CHECK(errors.Count() == 2);
 
@@ -677,10 +682,10 @@ TEST_CASE_METHOD(Fixture, "Pushing what physics doesn't move is an error, and no
         Physics().AddForce(entity, kUp);
         Physics().SetVelocity(entity, kUp);
         Physics().Teleport(entity, kUp, glm::identity<glm::quat>());
-        CHECK(Physics().GetVelocity(entity) == glm::vec3(0.0f));
+        CHECK(IsExactly(Physics().GetVelocity(entity), glm::vec3(0.0f)));
     }
 
-    CHECK(Physics().GetVelocity(wall) == glm::vec3(0.0f));
+    CHECK(IsExactly(Physics().GetVelocity(wall), glm::vec3(0.0f)));
     Steps(1);
     CHECK(errors.Count() == 2);
 }
@@ -776,6 +781,85 @@ TEST_CASE_METHOD(Fixture, "A sleeping crate falls when what it is on goes or mov
     Steps(16);
     CHECK(PositionOf(crate).y < 5.4f);
     CHECK(floor);
+}
+
+TEST_CASE_METHOD(Fixture, "A lift that stands still sleeps with what lies on it, and both wake when it goes on", "[physics]")
+{
+    const Entity lift = Crate("Lift", {}, { .Kinematic = true });
+    const Entity crate = Crate("Crate", { 0.0f, 1.0f, 0.0f });
+
+    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, PositionOf(lift) + glm::vec3(0.0f, 0.0078125f, 0.0f)); };
+    Steps(64);
+    Code().Fixed = {};
+    Steps(1);
+    CHECK(IsStill(lift));
+
+    // What Jolt still simulates on something has a tiny speed
+    Steps(150);
+    CHECK(IsStill(lift));
+    CHECK(IsStill(crate));
+
+    const float between = PositionOf(crate).y - PositionOf(lift).y;
+    glm::vec3 step(0.0f);
+    SECTION("Up") { step = { 0.0f, 0.015625f, 0.0f }; }
+    SECTION("Down") { step = { 0.0f, -0.015625f, 0.0f }; }
+    SECTION("Slower than what Jolt lets fall asleep") { step = { 0.0f, 0.0001f, 0.0f }; }
+
+    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, PositionOf(lift) + step); };
+    Steps(1);
+    CHECK(Physics().GetVelocity(lift).y == Approx(step.y / kStep).epsilon(0.01));
+    Steps(63);
+    CHECK(PositionOf(crate).y - PositionOf(lift).y == Approx(between).margin(0.001));
+}
+
+TEST_CASE_METHOD(Fixture, "A sleeping lift wakes what lies on it however slowly it starts", "[physics]")
+{
+    // At a height of 0, where a float has room for a movement so small
+    const Entity lift = Crate("Lift", {}, { .Kinematic = true });
+    const Entity crate = Crate("Crate", { 0.0f, 1.0f, 0.0f });
+    Steps(200);
+    REQUIRE(IsStill(crate));
+
+    constexpr float kSlow = 0.00000001f;
+    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, PositionOf(lift) + glm::vec3(0.0f, kSlow, 0.0f)); };
+    // The first step, where a woken crate has the lift's speed. Later the solver's noise is larger than that.
+    Steps(1);
+    CHECK(Physics().GetVelocity(crate).y > 0.5f * kSlow / static_cast<float>(kStep));
+}
+
+TEST_CASE_METHOD(Fixture, "A sleeping kinematic body wakes when its parent, SetRotation or its kind moves it", "[physics]")
+{
+    const Entity metro = Crate("Metro", {}, { .Kinematic = true });
+    const Entity seat = Crate("Seat", { 3.0f, 0.0f, 0.0f }, { .Kinematic = true }, metro);
+    const Entity crate = Crate("Crate", { 3.0f, 1.0f, 0.0f });
+    Steps(200);
+    REQUIRE(IsStill(seat));
+    REQUIRE(IsStill(crate));
+
+    SECTION("Its parent")
+    {
+        Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(metro, PositionOf(metro) + glm::vec3(0.0f, 0.015625f, 0.0f)); };
+        Steps(64);
+        CHECK(Physics().GetVelocity(seat).y == Approx(1.0f).epsilon(0.01));
+        CHECK(Physics().GetVelocity(crate).y == Approx(1.0f).epsilon(0.01));
+    }
+
+    SECTION("SetRotation")
+    {
+        Physics().SetRotation(seat, glm::angleAxis(0.01f, kUp));
+        Steps(1);
+        CHECK(Physics().GetAngularVelocity(seat).y == Approx(0.64f).epsilon(0.01));
+        Steps(1);
+        CHECK(IsStill(seat));
+    }
+
+    SECTION("It is let go")
+    {
+        seat.Patch<RigidBodyComponent>([](RigidBodyComponent& body) { body.Kinematic = false; });
+        Steps(32);
+        CHECK(PositionOf(seat).y < -1.0f);
+        CHECK(PositionOf(crate).y < 0.0f);
+    }
 }
 
 TEST_CASE_METHOD(Fixture, "The bodies of an unloaded level go, and the others stay", "[physics]")
@@ -976,10 +1060,10 @@ TEST_CASE_METHOD(Fixture, "A moving body that becomes kinematic stops", "[physic
     const glm::vec3 position = PositionOf(crate);
 
     Steps(100);
-    CHECK(PositionOf(crate) == position);
+    CHECK(IsExactly(PositionOf(crate), position));
     CHECK(IsAt(ahead, { 0.0f, 0.0f, 3.0f }));
-    CHECK(Physics().GetVelocity(crate) == glm::vec3(0.0f));
-    CHECK(Physics().GetAngularVelocity(crate) == glm::vec3(0.0f));
+    CHECK(IsExactly(Physics().GetVelocity(crate), glm::vec3(0.0f)));
+    CHECK(IsExactly(Physics().GetAngularVelocity(crate), glm::vec3(0.0f)));
 }
 
 TEST_CASE_METHOD(Fixture, "Asking for a body whose kind changes doesn't change what it does", "[physics]")

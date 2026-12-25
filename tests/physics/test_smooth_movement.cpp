@@ -83,13 +83,13 @@ TEST_CASE_METHOD(PhysicsGame, "Where a body is teleported in a frame without a s
 
     Physics().Teleport(crate, { 7.0f, 0.0f, 0.0f });
     Playing().RunFrame(kStep / 4.0);
-    CHECK(PositionOf(crate) == glm::vec3(7.0f, 0.0f, 0.0f));
+    CHECK(IsExactly(PositionOf(crate), glm::vec3(7.0f, 0.0f, 0.0f)));
     Playing().RunFrame(kStep / 4.0);
-    CHECK(PositionOf(crate) == glm::vec3(7.0f, 0.0f, 0.0f));
+    CHECK(IsExactly(PositionOf(crate), glm::vec3(7.0f, 0.0f, 0.0f)));
 
     // From where it was teleported, and drawn at the start of the step now
     Playing().RunFrame(kStep / 4.0);
-    CHECK(PositionOf(crate) == glm::vec3(7.0f, 0.0f, 0.0f));
+    CHECK(IsExactly(PositionOf(crate), glm::vec3(7.0f, 0.0f, 0.0f)));
     Playing().RunFrame(kStep / 2.0);
     CHECK(PositionOf(crate).x == 7.0f);
     CHECK(PositionOf(crate).z == Approx(0.05f).margin(0.002f));

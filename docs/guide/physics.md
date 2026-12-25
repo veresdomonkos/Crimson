@@ -125,7 +125,7 @@ There can be 30 layers. The colliders of one body can be in different ones. A co
 - **A collider with a mesh that is missing** is left out too, with an error that names the entity.
 - **The center of mass** is worked out from the shapes. If those aren't around the entity's origin, `GetVelocity` is that of the center of mass, and `GetVelocityAt` gives that of any point.
 - **Changing a body to kinematic** stops it. Read its velocity first if you need it later.
-- **What sleeps** costs nothing, and wakes when what it rests on moves, changes or goes away.
+- **What sleeps** costs nothing, and wakes when what it rests on moves, changes or goes away. A kinematic body that isn't moved sleeps too, with what lies on it.
 
 ## Not there yet
 

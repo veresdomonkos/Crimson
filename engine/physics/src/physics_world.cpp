@@ -187,6 +187,15 @@ namespace crimson
         return creation;
     }
 
+    // Whether Jolt has it exactly where it should be, down to the last bit, as any tolerance would swallow a slow movement. Compared by
+    // the center of mass, which Jolt keeps in place of the origin.
+    static bool IsThereInJolt(const Body& body)
+    {
+        const JPH::Quat rotation = ToJolt(body.World.Rotation);
+        return body.Jolt->GetRotation() == rotation
+            && body.Jolt->GetCenterOfMassPosition() == ToJolt(body.World.Position) + rotation * body.Jolt->GetShape()->GetCenterOfMass();
+    }
+
     // How much faster the push makes it spin
     static glm::vec3 TurnedBy(const Body& body, const Push& push)
     {
@@ -753,7 +762,21 @@ namespace crimson
         body.To = body.InTransform = local;
         body.Space = body.InTransformUnder = parent;
         body.World = world;
-        Interface().MoveKinematic(body.Jolt->GetID(), ToJolt(world.Position), ToJolt(world.Rotation), seconds);
+        MoveInJolt(body, seconds);
+    }
+
+    void PhysicsWorld::MoveInJolt(const Body& body, float seconds)
+    {
+        const JPH::BodyID id = body.Jolt->GetID();
+        if (IsThereInJolt(body))
+        {
+            // Without the rounding that a movement to the same place can have
+            Interface().SetLinearAndAngularVelocity(id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+            return;
+        }
+
+        Interface().ActivateBody(id); // MoveKinematic leaves one asleep that starts very slowly
+        Interface().MoveKinematic(id, ToJolt(body.World.Position), ToJolt(body.World.Rotation), seconds);
     }
 
     void PhysicsWorld::PushAll(const SceneEntities& entities, float seconds)
@@ -800,10 +823,10 @@ namespace crimson
         m_system.GetActiveBodies(JPH::EBodyType::RigidBody, active);
         ReadBack(active);
 
-        // Exactly there, as a velocity only gets it close
+        // Exactly there, as a velocity only gets it close. One that is there already is left alone, as putting it there keeps it awake.
         for (const Body* body : m_moving)
         {
-            if (body->IsKinematic())
+            if (body->IsKinematic() && !IsThereInJolt(*body))
                 PutInJolt(*body, JPH::EActivation::DontActivate);
         }
     }

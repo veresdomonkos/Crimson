@@ -154,6 +154,11 @@ namespace crimson
 
         // Takes what the game did with the body since the last step
         void Take(Body& body, ConstEntity entity, float seconds);
+
+        // Gives a kinematic body the speed that brings it to World in the step, and so wakes it. One that is there has none and can fall
+        // asleep, which lets what lies on it do so too.
+        void MoveInJolt(const Body& body, float seconds);
+
         void ReadBack(const JPH::BodyIDVector& active);
 
         // Measures it from the world from now on, where it stands still at World until the step. The only place that does, as Jolt has to
