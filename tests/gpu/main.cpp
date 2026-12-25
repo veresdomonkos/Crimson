@@ -48,8 +48,10 @@ int main(int argc, char* argv[])
     Catch::Session session;
 
     std::string backend = "gl";
+    std::string windows = "hidden";
 
-    session.cli(session.cli() | Catch::Clara::Opt(backend, "gl|vk")["--backend"]("The graphics backend to test"));
+    session.cli(session.cli() | Catch::Clara::Opt(backend, "gl|vk")["--backend"]("The graphics backend to test")
+                              | Catch::Clara::Opt(windows, "hidden|visible")["--windows"]("Whether the windows are shown, which the [visible] tests need"));
 
     if (const int result = session.applyCommandLine(argc, argv); result != 0)
         return result;
@@ -57,6 +59,12 @@ int main(int argc, char* argv[])
     if (backend != "gl" && backend != "vk")
     {
         std::cerr << "Unknown backend " << backend << "\n";
+        return 1;
+    }
+
+    if (windows != "hidden" && windows != "visible")
+    {
+        std::cerr << "Unknown window mode " << windows << "\n";
         return 1;
     }
 
@@ -73,8 +81,7 @@ int main(int argc, char* argv[])
     // Without a working backend every test would fail the same way, and fixtures can't clean up after it
     try
     {
-        tests::StartDesktop();
-        [[maybe_unused]] GraphicsBackend& gpu = tests::Gpu();
+        tests::StartDesktop(windows == "visible" ? backends::WindowMode::Visible : backends::WindowMode::Hidden);
     }
     catch (const std::exception& e)
     {
@@ -85,7 +92,6 @@ int main(int argc, char* argv[])
 
     int result = session.run();
 
-    tests::ShutdownGpu();
     tests::EndDesktop();
     tests::StopCollectingErrors();
 

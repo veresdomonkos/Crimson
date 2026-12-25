@@ -1,18 +1,25 @@
 #pragma once
 
 #include <functional>
+#include <vector>
 
 #include "vulkan_include.hpp"
 #include "vulkan_allocator.hpp"
 #include "crimson/renderer/graphics_device.hpp"
-#include "window_graphics.hpp"
 
 namespace crimson::vulkan
 {
+    // What the device has to know to show pictures on a desktop. Empty is a device that never does.
+    struct VulkanPresentSupport
+    {
+        std::vector<const char*> Extensions; // for the instance
+        bool (*CanPresent)(VkInstance instance, VkPhysicalDevice device, uint32_t queueFamily) = nullptr;
+    };
+
     class VulkanDevice : public GraphicsDevice
     {
     public:
-        explicit VulkanDevice(WindowGraphics& windowGraphics);
+        explicit VulkanDevice(const VulkanPresentSupport& present);
         ~VulkanDevice() override;
 
         VulkanDevice(const VulkanDevice&) = delete;
@@ -20,10 +27,7 @@ namespace crimson::vulkan
         VulkanDevice(VulkanDevice&&) = delete;
         VulkanDevice& operator=(VulkanDevice&&) = delete;
 
-        [[nodiscard]] WindowGraphics& GetWindowGraphics() const { return m_windowGraphics; }
-
         [[nodiscard]] const vk::raii::Instance& GetInstance() const { return m_instance; }
-        [[nodiscard]] vk::SurfaceKHR GetSurface() const { return *m_surface; }
         [[nodiscard]] const vk::raii::PhysicalDevice& GetPhysicalDevice() const { return m_physicalDevice; }
         [[nodiscard]] const vk::raii::Device& GetDevice() const { return m_device; }
 
@@ -39,17 +43,15 @@ namespace crimson::vulkan
         void WaitIdle() const override;
         inline static constexpr const char* s_validationLayer = "VK_LAYER_KHRONOS_validation";
     private:
-        void CreateInstance();
+        void CreateInstance(std::vector<const char*> extensions);
         void SetupDebugMessenger();
-        void CreateSurface();
-        void PickPhysicalDevice();
-        void CreateLogicalDevice();
+        void PickPhysicalDevice(const VulkanPresentSupport& present);
+        void CreateLogicalDevice(bool canPresent);
         void CreateImmediateCommandPool();
         void CreateAllocator();
 
-        [[nodiscard]] bool IsDeviceSuitable(const vk::raii::PhysicalDevice& device) const;
-        [[nodiscard]] uint32_t FindGraphicsQueueFamily(const vk::raii::PhysicalDevice& device) const;
-        [[nodiscard]] bool CheckDeviceExtensionSupport(const vk::raii::PhysicalDevice& device) const;
+        [[nodiscard]] bool IsDeviceSuitable(const vk::raii::PhysicalDevice& device, const VulkanPresentSupport& present) const;
+        [[nodiscard]] uint32_t FindGraphicsQueueFamily(const vk::raii::PhysicalDevice& device, const VulkanPresentSupport& present) const;
 
         static vk::DebugUtilsMessengerCreateInfoEXT MakeDebugMessengerCreateInfo();
 
@@ -60,13 +62,10 @@ namespace crimson::vulkan
             void* userData);
 
     private:
-        WindowGraphics& m_windowGraphics;
-
         // Declared in creation order, destruction runs in reverse
         vk::raii::Context m_context;
         vk::raii::Instance m_instance{ nullptr };
         vk::raii::DebugUtilsMessengerEXT m_debugMessenger{ nullptr };
-        vk::raii::SurfaceKHR m_surface{ nullptr };
 
         vk::raii::PhysicalDevice m_physicalDevice{ nullptr };
         vk::raii::Device m_device{ nullptr };

@@ -49,7 +49,12 @@ namespace crimson::opengl
         void DestroyTexture(TextureHandle handle) override;
         std::vector<std::byte> ReadColorPixels(TextureHandle texture) override;
 
-        void ReplaceTexture(TextureHandle handle, OpenGLTexture texture) override;
+        // For a window, with the context on it, or nothing for one that is never shown
+        crimson::Surface CreateSurface(OpenGLSurface surface, glm::uvec2 size);
+        void DestroySurface(SurfaceHandle handle) { RemoveSurface(handle); }
+
+        // The back buffer follows the size of its window
+        void ResizeBackBuffer(const OpenGLSurface& surface, glm::uvec2 size);
 
         // 0 when the driver can't draw to these textures together, which is logged once
         GLuint GetOrCreateFramebuffer(const FramebufferKey& key);
@@ -57,7 +62,10 @@ namespace crimson::opengl
         [[nodiscard]] GLuint GetDefaultTexture(ShaderTextureDefault texture) const { return m_textures.Get(m_defaultTextures[static_cast<size_t>(texture)]).GLHandle; }
     private:
         // The cached framebuffers go with their textures, so none names one that is gone
-        void DeleteFramebuffersOf(TextureHandle texture);
+        void ForgetTexture(TextureHandle texture) override;
+
+        [[nodiscard]] static OpenGLTexture MakeTexture(const TextureInfo& info, const void* data);
+        [[nodiscard]] static OpenGLTexture MakeBackBuffer(const OpenGLSurface& surface, glm::uvec2 size);
 
         static GLuint CompileShader(GLenum type, std::string_view source);
         [[nodiscard]] std::optional<OpenGLProgram> LinkProgram(std::span<const uint32_t> vertexSpirv, std::span<const uint32_t> pixelSpirv) const;

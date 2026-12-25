@@ -310,6 +310,45 @@ TEST_CASE("A recorder can't be used once it was moved from", "[frame]")
     CHECK_FALSE(frame.IsValid()); // NOLINT(bugprone-use-after-move): that's what is being checked
 }
 
+TEST_CASE("A surface that is presented twice is shown once", "[frame]")
+{
+    FramePacket packet;
+    FrameRecorder frame(packet);
+    CHECK(packet.GetPresents().empty());
+
+    const Surface first(SurfaceHandle{ 1, 1 }, TextureHandle{ 5, 1 });
+    const Surface second(SurfaceHandle{ 2, 1 }, TextureHandle{ 6, 1 });
+
+    CHECK(frame.Present(first, { 320, 240 }) == TextureHandle{ 5, 1 });
+    CHECK(frame.Present(second, { 64, 64 }) == TextureHandle{ 6, 1 });
+    CHECK(frame.Present(first, { 320, 240 }) == TextureHandle{ 5, 1 });
+
+    REQUIRE(packet.GetPresents().size() == 2);
+    CHECK(packet.GetPresents()[0].Handle == first.Handle());
+    CHECK(packet.GetPresents()[0].Size == glm::uvec2(320, 240));
+    CHECK(packet.GetPresents()[1].Handle == second.Handle());
+
+    // The next frame presents what it asks for
+    packet.Reset();
+    CHECK(packet.GetPresents().empty());
+}
+
+TEST_CASE("A back buffer counts as drawn to by a pass that isn't skipped", "[frame]")
+{
+    FakeTextures textures;
+    const TextureHandle backBuffer = textures.Add(TextureUsage::ColorAttachment, 64, true);
+    const TextureHandle depth = textures.Add(TextureUsage::DepthStencilAttachment);
+
+    FramePacket packet;
+    FrameRecorder frame(packet);
+
+    frame.AddPass({ .Colors = { backBuffer }, .Depth = depth });
+    CHECK_FALSE(IsDrawnTo(packet.GetPasses(), backBuffer, textures));
+
+    frame.AddPass({ .Colors = { backBuffer } });
+    CHECK(IsDrawnTo(packet.GetPasses(), backBuffer, textures));
+}
+
 TEST_CASE("Validation finds passes that sample what they shouldn't", "[frame]")
 {
     FakeTextures textures;
@@ -370,16 +409,6 @@ TEST_CASE("Validation finds passes that sample what they shouldn't", "[frame]")
         FindPassProblems(packet.GetPasses(), textures, problems);
         CHECK(problems.empty());
     }
-
-    SECTION("Sampling a texture that wasn't made for it")
-    {
-        scene.Reads = { backBuffer };
-        frame.AddPass(scene);
-
-        FindPassProblems(packet.GetPasses(), textures, problems);
-        REQUIRE(problems.size() == 1);
-        CHECK(problems[0] == PassProblem{ 0, backBuffer, PassProblemKind::NotSampled, 0 });
-    }
 }
 
 TEST_CASE("Validation finds passes that can't be drawn", "[frame]")
@@ -392,6 +421,8 @@ TEST_CASE("Validation finds passes that can't be drawn", "[frame]")
     const TextureHandle smallDepth = textures.Add(TextureUsage::DepthStencilAttachment, 32);
     const TextureHandle backBuffer = textures.Add(TextureUsage::ColorAttachment, 64, true);
     constexpr TextureHandle kDestroyed{ 99, 1 };
+    const TextureHandle mipped = textures.Add(TextureUsage::ColorAttachment);
+    textures.Textures[mipped.GetRaw()].Info.MipLevels = 4;
 
     const auto find = [&](const PassInfo& info) { return FindAttachmentProblem(info, textures); };
 
@@ -418,6 +449,7 @@ TEST_CASE("Validation finds passes that can't be drawn", "[frame]")
 
         CHECK(find({ .Colors = { depth } }) == PassProblemKind::NotAttachable);
         CHECK(find({ .Depth = color }) == PassProblemKind::NotAttachable);
+        CHECK(find({ .Colors = { mipped } }) == PassProblemKind::NotAttachable);
 
         CHECK(find({ .Colors = { backBuffer }, .Depth = depth }) == PassProblemKind::BackBufferNotAlone);
         CHECK(find({ .Colors = { color, backBuffer } }) == PassProblemKind::BackBufferNotAlone);

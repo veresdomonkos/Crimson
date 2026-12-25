@@ -12,7 +12,7 @@ namespace crimson::vulkan
     // RenderRect counts rows from clip space's -Y edge on every texture, as in OpenGL.
     static vk::Rect2D ToFramebuffer(const RenderRect& rect, const PassTarget& target)
     {
-        const int32_t y = target.IsBackBuffer ? static_cast<int32_t>(target.Size.height) - rect.Y - static_cast<int32_t>(rect.Height) : rect.Y;
+        const int32_t y = target.IsPresented ? static_cast<int32_t>(target.Size.height) - rect.Y - static_cast<int32_t>(rect.Height) : rect.Y;
         return vk::Rect2D{ vk::Offset2D{ rect.X, y }, vk::Extent2D{ rect.Width, rect.Height } };
     }
 
@@ -25,7 +25,7 @@ namespace crimson::vulkan
         const auto height = static_cast<float>(area.extent.height);
 
         // A negative height flips the viewport
-        cmdBuffer.setViewport(0, target.IsBackBuffer
+        cmdBuffer.setViewport(0, target.IsPresented
             ? vk::Viewport{ x, y + height, width, -height, 0.0f, 1.0f }
             : vk::Viewport{ x, y, width, height, 0.0f, 1.0f });
     }
@@ -72,7 +72,6 @@ namespace crimson::vulkan
         for (uint32_t i = 0; i < kMaxFramesInFlight; i++)
         {
             m_inFlight[i].CommandBuffer = std::move(buffers[i]);
-            m_inFlight[i].ImageAvailableSemaphore = device.createSemaphore({});
             m_inFlight[i].InFlightFence = device.createFence(fenceInfo);
         }
 
@@ -346,15 +345,38 @@ namespace crimson::vulkan
         }
     }
 
+    bool VulkanRenderer::IsPresented(TextureHandle handle) const
+    {
+        if (!handle)
+            return false;
+
+        const SurfaceHandle surface = m_resourceManager.GetTexture(handle).Surface;
+        return surface && *m_resourceManager.GetSurface(surface).Handle;
+    }
+
+    bool VulkanRenderer::HasImage(TextureHandle handle) const
+    {
+        if (!IsPresented(handle))
+            return true;
+
+        const std::optional<VulkanSwapchain>& swapchain = m_resourceManager.GetSurface(m_resourceManager.GetTexture(handle).Surface).Swapchain;
+        return swapchain && swapchain->Acquired;
+    }
+
     VulkanTexture& VulkanRenderer::AttachmentOf(TextureHandle handle)
     {
-        VulkanSurface& surface = m_resourceManager.GetSurface();
-        return handle == surface.BackBuffer ? surface.Images[surface.CurrentImageIndex] : m_resourceManager.GetTexture(handle);
+        VulkanTexture& texture = m_resourceManager.GetTexture(handle);
+
+        if (!IsPresented(handle))
+            return texture;
+
+        VulkanSwapchain& swapchain = *m_resourceManager.GetSurface(texture.Surface).Swapchain;
+        return swapchain.Images[*swapchain.Acquired];
     }
 
     PassTarget VulkanRenderer::DescribeTarget(const PassInfo& info)
     {
-        PassTarget target{ .IsBackBuffer = m_resourceManager.IsBackBuffer(info.Colors[0]) };
+        PassTarget target{ .IsPresented = IsPresented(info.Colors[0]) };
 
         // All of them have the same size
         const auto describe = [&](TextureHandle handle, vk::Format& format)
@@ -457,6 +479,10 @@ namespace crimson::vulkan
 
         // Debug builds log why
         if (FindAttachmentProblem(info, [this](TextureHandle texture) { return m_resourceManager.FindPassTexture(texture); }))
+            return;
+
+        // A window that couldn't be drawn to, or that the frame didn't present
+        if (!HasImage(info.Colors[0]))
             return;
 
         CRIMSON_PROFILE_SCOPE_DYNAMIC(info.Name);
@@ -579,8 +605,8 @@ namespace crimson::vulkan
         cmdBuffer.beginRendering(rendering);
 
         // Front faces wind counter-clockwise in OpenGL's window space. Vulkan's framebuffer Y points the other way, so that is
-        // clockwise here, unless the pass is flipped onto a back buffer.
-        cmdBuffer.setFrontFace(target.IsBackBuffer ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise);
+        // clockwise here, unless the pass is flipped onto a swapchain image.
+        cmdBuffer.setFrontFace(target.IsPresented ? vk::FrontFace::eCounterClockwise : vk::FrontFace::eClockwise);
 
         SetViewport(cmdBuffer, area, target);
         SetScissor(cmdBuffer, area, target);
@@ -707,25 +733,18 @@ namespace crimson::vulkan
         m_stats.Triangles += indexCount / 3;
     }
 
-    bool VulkanRenderer::CanRender() const
-    {
-        const glm::uvec2 size = m_device.GetWindowGraphics().GetFramebufferSize();
-        return size.x > 0 && size.y > 0;
-    }
-
-    bool VulkanRenderer::Submit(FrameRecorder frame)
+    void VulkanRenderer::Submit(FrameRecorder frame)
     {
         CRIMSON_PROFILE_FUNCTION();
 
         m_stats = {};
 
-        if (!frame.IsValid() || !CanRender())
-            return false;
+        if (!frame.IsValid())
+            return;
 
         const FramePacket& packet = frame.GetPacket();
 
-        if (!BeginFrame(packet))
-            return false;
+        BeginFrame(packet);
 
 #ifndef NDEBUG
         m_validator.Check(packet, [this](TextureHandle texture) { return m_resourceManager.FindPassTexture(texture); });
@@ -738,22 +757,17 @@ namespace crimson::vulkan
         for (const PassRecord& pass : passes)
             ExecutePass(cmdBuffer, pass, packet);
 
+        ClearUndrawnSurfaces(cmdBuffer, packet);
+
         CRIMSON_PROFILE_PLOT("Draw Calls", m_stats.DrawCalls);
 
         EndFrame();
 
-        // A frame that was dropped has no number, so what it updated is written again by the next one
         m_resourceManager.FinishFrame();
-        return true;
     }
 
-    bool VulkanRenderer::BeginFrame(const FramePacket& packet)
+    void VulkanRenderer::BeginFrame(const FramePacket& packet)
     {
-        VulkanSurface& surface = m_resourceManager.GetSurface();
-
-        if (surface.IsDirty && !m_resourceManager.RecreateSwapchain(surface))
-            return false;
-
         const vk::raii::Device& device = m_device.GetDevice();
         InFlightFrame& frame = m_inFlight[m_inFlightIndex];
 
@@ -781,31 +795,7 @@ namespace crimson::vulkan
 
         PreparePropertyResources(frame, CountMaterialProperties(packet, m_resourceManager, m_device.GetProperties().limits.minUniformBufferOffsetAlignment));
 
-        uint32_t imageIndex = 0;
-        vk::Result result = vk::Result::eSuccess;
-
-        try
-        {
-            CRIMSON_PROFILE_SCOPE("Acquire Swapchain Image");
-            ScopedWaitTimer waitTimer(m_stats);
-            const auto acquired = surface.Swapchain.acquireNextImage(UINT64_MAX, *frame.ImageAvailableSemaphore);
-            result = acquired.result;
-            imageIndex = acquired.value;
-        }
-        catch (const vk::SystemError& error)
-        {
-            LOG_ERROR("[Vulkan Renderer] AcquireNextImage failed: {}", error.what());
-            return false;
-        }
-
-        if (result == vk::Result::eErrorOutOfDateKHR)
-        {
-            surface.IsDirty = true;
-            return false;
-        }
-
-        surface.CurrentImageIndex = imageIndex;
-        device.resetFences(*frame.InFlightFence);
+        PrepareSurfaces(packet);
 
         frame.CommandBuffer.reset();
 
@@ -813,12 +803,87 @@ namespace crimson::vulkan
         begin.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
         frame.CommandBuffer.begin(begin);
 
-        // The texture updates made since the last frame. A frame dropped before this keeps them for the next one.
+        // The texture updates made since the last frame
         m_resourceManager.RecordPendingUploads(*frame.CommandBuffer);
         m_bound = {};
 
         TracyVkCollect(m_tracyContext, static_cast<VkCommandBuffer>(*frame.CommandBuffer));
-        return true;
+    }
+
+    void VulkanRenderer::PrepareSurfaces(const FramePacket& packet)
+    {
+        m_acquired.clear();
+
+        for (const PresentRecord& present : packet.GetPresents())
+        {
+            VulkanSurface* surface = m_resourceManager.FindSurface(present.Handle);
+
+            // Its window was closed after the recording, or has no area
+            if (!surface || present.Size.x == 0 || present.Size.y == 0)
+                continue;
+
+            if (!*surface->Handle)
+                m_resourceManager.ResizeBackBuffer(*surface, present.Size);
+            else if (AcquireImage(*surface, present.Size))
+                m_acquired.push_back(surface);
+        }
+    }
+
+    bool VulkanRenderer::AcquireImage(VulkanSurface& surface, glm::uvec2 size)
+    {
+        CRIMSON_PROFILE_SCOPE("Acquire Swapchain Image");
+
+        try
+        {
+            // A swapchain that turns out to be out of date is made again, once
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                if (!surface.Swapchain || surface.Swapchain->Size != size || surface.Swapchain->IsOutOfDate)
+                    m_resourceManager.RecreateSwapchain(surface, size);
+
+                // None while the window has no area
+                if (!surface.Swapchain)
+                    return false;
+
+                VulkanSwapchain& swapchain = *surface.Swapchain;
+
+                ScopedWaitTimer waitTimer(m_stats);
+                const auto acquired = swapchain.Handle.acquireNextImage(UINT64_MAX, *swapchain.ImageAvailable[m_inFlightIndex]);
+
+                if (acquired.result != vk::Result::eErrorOutOfDateKHR)
+                {
+                    swapchain.Acquired = acquired.value;
+                    return true;
+                }
+
+                swapchain.IsOutOfDate = true;
+            }
+        }
+        catch (const std::exception& error)
+        {
+            LOG_ERROR("[Vulkan Renderer] Can't draw to a window: {}", error.what());
+        }
+
+        return false;
+    }
+
+    void VulkanRenderer::ClearUndrawnSurfaces(const vk::raii::CommandBuffer& cmdBuffer, const FramePacket& packet)
+    {
+        const auto textureOf = [this](TextureHandle texture) { return m_resourceManager.FindPassTexture(texture); };
+
+        for (const PresentRecord& present : packet.GetPresents())
+        {
+            const VulkanSurface* surface = m_resourceManager.FindSurface(present.Handle);
+
+            if (!surface || !HasImage(surface->BackBuffer) || IsDrawnTo(packet.GetPasses(), surface->BackBuffer, textureOf))
+                continue;
+
+            const PassInfo clear{ .Name = "Clear", .Colors = { surface->BackBuffer }, .Clear = { .Flags = ClearFlags::Color } };
+            const PassTarget target = DescribeTarget(clear);
+
+            BeginRendering(cmdBuffer, clear, target, { 0, 0, target.Size.width, target.Size.height });
+            EndPass(cmdBuffer, clear);
+        }
     }
 
     void VulkanRenderer::EndFrame()
@@ -826,55 +891,85 @@ namespace crimson::vulkan
         InFlightFrame& frame = m_inFlight[m_inFlightIndex];
         const vk::raii::CommandBuffer& cmdBuffer = frame.CommandBuffer;
 
-        VulkanSurface& surface = m_resourceManager.GetSurface();
-        const uint32_t imageIndex = surface.CurrentImageIndex;
+        m_waitSemaphores.clear();
+        m_waitStages.clear();
+        m_signalSemaphores.clear();
+        m_swapchains.clear();
+        m_imageIndices.clear();
 
-        // Only now, as any number of passes can have drawn to it
-        TransitionImage(cmdBuffer, surface.Images[imageIndex], vk::ImageLayout::ePresentSrcKHR);
+        for (VulkanSurface* surface : m_acquired)
+        {
+            VulkanSwapchain& swapchain = *surface->Swapchain;
+            const uint32_t imageIndex = *swapchain.Acquired;
+
+            // Only now, as any number of passes can have drawn to it
+            TransitionImage(cmdBuffer, swapchain.Images[imageIndex], vk::ImageLayout::ePresentSrcKHR);
+
+            m_waitSemaphores.push_back(*swapchain.ImageAvailable[m_inFlightIndex]);
+            m_waitStages.emplace_back(vk::PipelineStageFlagBits::eColorAttachmentOutput);
+            m_signalSemaphores.push_back(*swapchain.RenderFinished[imageIndex]);
+            m_swapchains.push_back(*swapchain.Handle);
+            m_imageIndices.push_back(imageIndex);
+        }
+
         cmdBuffer.end();
 
-        const vk::Semaphore waitSemaphore = *frame.ImageAvailableSemaphore;
-        const vk::Semaphore signalSemaphore = *surface.RenderFinishedSemaphores[imageIndex];
         const vk::CommandBuffer rawCmdBuffer = *cmdBuffer;
-        const vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
 
         vk::SubmitInfo submit{};
-        submit.waitSemaphoreCount = 1;
-        submit.pWaitSemaphores = &waitSemaphore;
-        submit.pWaitDstStageMask = &waitStage;
+        submit.waitSemaphoreCount = static_cast<uint32_t>(m_waitSemaphores.size());
+        submit.pWaitSemaphores = m_waitSemaphores.data();
+        submit.pWaitDstStageMask = m_waitStages.data();
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &rawCmdBuffer;
-        submit.signalSemaphoreCount = 1;
-        submit.pSignalSemaphores = &signalSemaphore;
+        submit.signalSemaphoreCount = static_cast<uint32_t>(m_signalSemaphores.size());
+        submit.pSignalSemaphores = m_signalSemaphores.data();
 
         const vk::raii::Queue& queue = m_device.GetGraphicsQueue();
 
         {
             CRIMSON_PROFILE_SCOPE("Queue Submit");
+
+            // Only right before the submit that signals it again, so nothing waits forever for a frame that never ran
+            m_device.GetDevice().resetFences(*frame.InFlightFence);
             queue.submit(submit, *frame.InFlightFence);
         }
 
         frame.Submitted = m_resourceManager.GetFrameNumber();
 
-        const vk::SwapchainKHR swapchain = *surface.Swapchain;
-
-        vk::PresentInfoKHR present{};
-        present.waitSemaphoreCount = 1;
-        present.pWaitSemaphores = &signalSemaphore;
-        present.swapchainCount = 1;
-        present.pSwapchains = &swapchain;
-        present.pImageIndices = &imageIndex;
-
-        vk::Result result;
+        if (!m_acquired.empty())
         {
+            m_presentResults.assign(m_acquired.size(), vk::Result::eSuccess);
+
+            vk::PresentInfoKHR present{};
+            present.waitSemaphoreCount = static_cast<uint32_t>(m_signalSemaphores.size());
+            present.pWaitSemaphores = m_signalSemaphores.data();
+            present.swapchainCount = static_cast<uint32_t>(m_swapchains.size());
+            present.pSwapchains = m_swapchains.data();
+            present.pImageIndices = m_imageIndices.data();
+            present.pResults = m_presentResults.data();
+
             CRIMSON_PROFILE_SCOPE("Queue Present");
             ScopedWaitTimer waitTimer(m_stats);
-            result = queue.presentKHR(present);
+
+            try
+            {
+                (void)queue.presentKHR(present); // each swapchain has its own result
+            }
+            catch (const vk::SurfaceLostKHRError& error)
+            {
+                // Only that window's: the others were presented, and any worse error still leaves here
+                LOG_ERROR("[Vulkan Renderer] Can't draw to a window: {}", error.what());
+            }
         }
 
-        if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR)
+        for (size_t i = 0; i < m_acquired.size(); ++i)
         {
-            surface.IsDirty = true;
+            VulkanSwapchain& swapchain = *m_acquired[i]->Swapchain;
+            swapchain.Acquired.reset();
+
+            if (m_presentResults[i] == vk::Result::eErrorOutOfDateKHR || m_presentResults[i] == vk::Result::eSuboptimalKHR)
+                swapchain.IsOutOfDate = true;
         }
 
         m_lastStats = m_stats;

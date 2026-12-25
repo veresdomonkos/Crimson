@@ -20,9 +20,7 @@ namespace crimson::opengl
         OpenGLRenderer(OpenGLDevice& device, OpenGLResourceManager& resourceManager);
         ~OpenGLRenderer() override;
 
-        [[nodiscard]] bool CanRender() const override;
-        bool Submit(FrameRecorder frame) override;
-        [[nodiscard]] TextureHandle GetBackBuffer() const override { return m_backBuffer; }
+        void Submit(FrameRecorder frame) override;
         void SetShadowAtlas(TextureHandle shadowAtlas) override;
     private:
         void ExecutePass(const PassRecord& pass, const FramePacket& packet);
@@ -30,8 +28,11 @@ namespace crimson::opengl
         std::optional<RenderRect> BindTarget(const PassInfo& info);
         void ClearTarget(const ClearInfo& clear);
 
-        // The size of the back buffer follows the window
-        void UpdateBackBuffer();
+        // The surface of a shown window that the texture is the back buffer of, or null
+        [[nodiscard]] const OpenGLSurface* FindPresentedSurface(TextureHandle texture) const;
+        // A presented surface that no pass drew to shows black, not what its memory held
+        void ClearUndrawnSurfaces(const FramePacket& packet);
+        void PresentSurfaces(const FramePacket& packet);
         // passArea is where a draw lands when its view has no viewport of its own
         void ExecuteDraw(const DrawItem& info, const FramePacket& packet, const RenderRect& passArea, PassKind kind);
         void ResetBoundState();
@@ -52,7 +53,6 @@ namespace crimson::opengl
         // Only Submit uses it. It never forgets a destroyed shader, which is fine: handles aren't reused and only a bug adds one.
         ShaderPropertyWarnings m_propertyWarnings;
         GLuint m_shadowAtlas = 0;
-        TextureHandle m_backBuffer;
 
         OpenGLDevice& m_device;
         OpenGLResourceManager& m_resourceManager;

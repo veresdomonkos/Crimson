@@ -5,6 +5,7 @@ set(RENDERER_HEADERS
     include/crimson/renderer/buffers.hpp
     include/crimson/renderer/camera_data.hpp
     include/crimson/renderer/core.hpp
+    include/crimson/renderer/desktop.hpp
     include/crimson/renderer/draw_material.hpp
     include/crimson/renderer/draw_sort.hpp
     include/crimson/renderer/draw_state.hpp
@@ -36,6 +37,7 @@ set(RENDERER_HEADERS
     include/crimson/renderer/shader_reflection.hpp
     include/crimson/renderer/shader_variant.hpp
     include/crimson/renderer/shadow_atlas.hpp
+    include/crimson/renderer/surface.hpp
     include/crimson/renderer/texture.hpp
     include/crimson/renderer/update_validation.hpp
 )

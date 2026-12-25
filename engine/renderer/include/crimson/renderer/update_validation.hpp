@@ -12,12 +12,11 @@ namespace crimson
     // The rules for what may be done with a buffer or a texture, which both backends follow and report with the same words.
     // Each returns the reason it can't be done, to log as an error, or nothing when it can.
 
-    // Why what is done with other textures is refused for a window's back buffer, which can only be drawn to
+    // Why what is done with other textures is refused for a window's back buffer
     namespace back_buffer_errors
     {
         constexpr std::string_view kDestroy = "A window's back buffer goes with its window";
-        constexpr std::string_view kUpdate  = "A window's back buffer can only be drawn to, not updated";
-        constexpr std::string_view kRead    = "A window's back buffer can only be drawn to, not read back";
+        constexpr std::string_view kRead    = "The back buffer of a shown window can only be drawn to, not read back";
     }
 
     [[nodiscard]] inline std::optional<std::string_view> ValidateBufferUpdate(BufferUsage usage, std::size_t bufferSize, std::size_t dataSize)

@@ -172,15 +172,8 @@ namespace crimson::tests
     class FakeRenderer final : public Renderer
     {
     public:
-        [[nodiscard]] bool CanRender() const override { return true; }
+        void Submit(FrameRecorder frame) override { Submitted = &frame.GetPacket(); }
 
-        bool Submit(FrameRecorder frame) override
-        {
-            Submitted = &frame.GetPacket();
-            return true;
-        }
-
-        [[nodiscard]] TextureHandle GetBackBuffer() const override { return TextureHandle{ 1, 2 }; }
         void SetShadowAtlas(TextureHandle shadowAtlas) override { ShadowAtlas = shadowAtlas; }
 
         // Stays valid until another frame is recorded into the same packet

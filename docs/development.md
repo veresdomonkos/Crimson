@@ -35,7 +35,7 @@ cmake --build build --target crimson_editor
 - **SPIRV-Tools:** glslang uses it to legalize the SPIR-V it makes from HLSL, so `external/SPIRV-Tools` and `external/SPIRV-Headers` are submodules of their own. When glslang is updated, move both to the commits in its `known_good.json`, and raise the version of the `ShaderImporter` ([why](architecture/importing.md#the-import-cache)).
 - **Platform code:** what differs between Windows and Linux goes in files for each platform, which CMake picks, not in `#ifdef` blocks in shared code: `src/os/windows/` and `src/os/posix/` in core, `src/platform/windows/` and `src/platform/posix/` in the editor. Core's compile definitions give every target that links it `NOMINMAX` and `WIN32_LEAN_AND_MEAN` on Windows, so `windows.h` is included plainly.
 - **Measuring performance:** use **Release** (or RelWithDebInfo). Debug builds, especially with validation layers enabled, are many times slower and give misleading numbers.
-- **Choosing a backend:** Vulkan is the default, and the editor falls back to OpenGL, with an error in the log, when Vulkan can't start. `--opengl` (or `--vulkan`) on the command line picks the backend, and `--project <folder>` opens a project straight away.
+- **Choosing a backend:** Vulkan is the default, and the editor falls back to OpenGL, with an error in the log, when Vulkan can't start. When it starts and then can't draw to the window, the editor says so and stops. `--opengl` (or `--vulkan`) on the command line picks the backend, and `--project <folder>` opens a project straight away.
 
 | Setting | Does |
 |:--------|:-----|
@@ -94,14 +94,22 @@ What tests are written with is in `tests/support/`:
 
 ### `crimson_gpu_tests`
 
-This runs the real backends, once with `--backend gl` and once with `--backend vk`, and opens a window to do it. `ctest --label-exclude gpu` skips it.
+This runs the real backends, once with `--backend gl` and once with `--backend vk`. It needs a desktop, but opens only hidden windows, so nothing shows on it. `ctest --label-exclude gpu` skips it.
+
+A few tests need shown windows, for swapchains, the window manager and the clipboard. They are tagged `[visible]`, are skipped by default, and run with `--windows visible`:
+
+```bash
+build/tests/crimson_gpu_tests --backend vk --windows visible "[visible]"
+```
+
+One of them, tagged `[clipboard]`, overwrites what was copied. `"[visible]~[clipboard]"` leaves it out.
 
 - **Rendering:** draws into a target and checks the pixels with `ReadColorPixels`.
 - **The editor:** smoke tests that drive the real `EditorApplication` frame by frame. The panels draw, but nothing clicks on them, except for the Game panel and the Project Settings.
-- **The window and the desktop:** a real cursor, clipboard and keys. Where a locked cursor stays isn't checked, as a real cursor can't be moved from a test.
+- **The window and the desktop:** events, keys, the cursor and several windows at once. Where a locked cursor stays isn't checked, as a real cursor can't be moved from a test.
 - **The import cache:** the whole run shares one, so the built-in assets are imported once. It is the folder `CRIMSON_CACHE` names, or else one of the run's own, and never the user's real cache.
 
-Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu/test_desktop.cpp`, include SDL.
+Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu/test_desktop.cpp` and `test_windows.cpp`, include SDL.
 
 ## CI
 
@@ -112,8 +120,8 @@ Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu
 | `conventions` | Ubuntu 24.04 | checks the branch name, commit messages and whitespace, like the [git hooks](#git-hooks). Only on pull requests. |
 | `windows` | Windows, MinGW | builds Release, runs `crimson_tests`, packages a zip |
 | `linux-package` | Ubuntu 24.04 | packages an AppImage, and checks that it starts |
-| `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs, and builds the engine without the editor |
-| `linux-asan` | Ubuntu 26.04 | builds Debug with AddressSanitizer, runs both test programs |
+| `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs and the `[visible]` tests, and builds the engine without the editor |
+| `linux-asan` | Ubuntu 26.04 | builds Debug with AddressSanitizer, runs both test programs and the `[visible]` tests |
 
 - **No GPU on Linux:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan, on an Xvfb display. A bug in a GPU's driver won't show up there, so `crimson_gpu_tests` is still worth running locally.
 - **Caches:** ccache, the Vulkan SDK, the Git LFS files, the downloaded Ubuntu packages and the import cache are kept between runs. The import cache's key is the commit, like ccache's. A run that finds only an older one still works, as an entry made from other inputs has another key and is only a miss. The Ubuntu mirror can be slow, so the package install stops after 15 minutes. Running the job again goes on from what is in the cache.

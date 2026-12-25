@@ -135,7 +135,8 @@ crimson_link_statically(crimson_tests)
 
 add_test(NAME crimson_tests COMMAND crimson_tests)
 
-# The real backends. They need Vulkan 1.3 and OpenGL 4.5, from a GPU or a software renderer, and they open a window.
+# The real backends. They need Vulkan 1.3 and OpenGL 4.5, from a GPU or a software renderer, and a desktop, though they show
+# nothing on it.
 add_executable(crimson_gpu_tests
     gpu/gpu_test.cpp
     gpu/gpu_test.hpp
@@ -147,6 +148,7 @@ add_executable(crimson_gpu_tests
     gpu/test_input.cpp
     gpu/test_lighting.cpp
     gpu/test_rendering.cpp
+    gpu/test_windows.cpp
 )
 
 # "." is for gpu/gpu_test.hpp and support/, and the UI layer's private headers are for the tests of its glue
@@ -158,7 +160,7 @@ target_link_libraries(crimson_gpu_tests
         crimson::backends
         crimson::editor_core
         crimson::engine_resources
-        SDL3::SDL3-static # only for test_desktop.cpp
+        SDL3::SDL3-static # only for the tests of what SDL does
         imgui
         Catch2::Catch2
 )

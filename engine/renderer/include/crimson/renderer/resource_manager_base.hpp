@@ -13,6 +13,7 @@
 #include "crimson/renderer/handle_registry.hpp"
 #include "crimson/renderer/resource_manager.hpp"
 #include "crimson/renderer/retire_queue.hpp"
+#include "crimson/renderer/surface.hpp"
 #include "crimson/renderer/update_validation.hpp"
 
 namespace crimson
@@ -26,6 +27,7 @@ namespace crimson
         using Shader = PlatformResourceTraits::Shader;
         using Material = PlatformResourceTraits::Material;
         using Texture = PlatformResourceTraits::Texture;
+        using Surface = PlatformResourceTraits::Surface;
     public:
         VertexBuffer& GetVertexBuffer(VertexBufferHandle handle) { return m_vertexBuffers.Get(handle); }
         IndexBuffer& GetIndexBuffer(IndexBufferHandle handle) { return m_indexBuffers.Get(handle); }
@@ -39,6 +41,10 @@ namespace crimson
         const Material& GetMaterial(MaterialHandle handle) const { return  m_materials.Get(handle); }
         const Texture& GetTexture(TextureHandle handle) const { return m_textures.Get(handle); }
 
+        Surface& GetSurface(SurfaceHandle handle) { return m_surfaces.Get(handle); }
+        // Null for a window that was closed
+        Surface* FindSurface(SurfaceHandle handle) { return m_surfaces.Find(handle); }
+
         // The texture as a pass may draw to it, or nothing for a dead handle
         [[nodiscard]] std::optional<PassTexture> FindPassTexture(TextureHandle handle) const
         {
@@ -46,24 +52,37 @@ namespace crimson
             return texture ? std::optional(PassTexture{ texture->Info, IsBackBuffer(handle) }) : std::nullopt;
         }
 
-        // A window's back buffer is a texture that is only drawn to, and that nobody but its window's owner destroys. Its handle
+        // A window's surface with its back buffer, a texture that is only drawn to and that goes with the surface. Its handle
         // stays the same for as long as the window is open.
-        TextureHandle RegisterBackBuffer(Texture texture)
+        crimson::Surface RegisterSurface(Surface surface, Texture backBuffer)
         {
-            return m_backBuffers.emplace_back(m_textures.Register(std::move(texture)));
+            const SurfaceHandle handle = m_surfaces.Register(std::move(surface));
+            backBuffer.Surface = handle;
+
+            const TextureHandle texture = m_textures.Register(std::move(backBuffer));
+            m_surfaces.Get(handle).BackBuffer = texture;
+            return { handle, texture };
         }
 
-        void RemoveBackBuffer(TextureHandle handle)
+        // Hands the surface over, as it has to be freed before its window, when the GPU is done with it
+        Surface RemoveSurface(SurfaceHandle handle)
         {
-            std::erase(m_backBuffers, handle);
-            Retire(m_textures, handle);
+            Surface surface = std::move(*m_surfaces.Take(handle));
+            RetireTexture(surface.BackBuffer);
+            return surface;
         }
 
-        [[nodiscard]] bool IsBackBuffer(TextureHandle handle) const { return std::ranges::contains(m_backBuffers, handle); }
+        [[nodiscard]] bool IsBackBuffer(TextureHandle handle) const
+        {
+            const Texture* texture = m_textures.Find(handle);
+            return texture && texture->Surface;
+        }
 
         // Gives the handle another texture, and retires the one it had
-        virtual void ReplaceTexture(TextureHandle handle, Texture texture)
+        void ReplaceTexture(TextureHandle handle, Texture texture)
         {
+            ForgetTexture(handle);
+            texture.Surface = m_textures.Get(handle).Surface;
             Retire(std::exchange(m_textures.Get(handle), std::move(texture)));
         }
 
@@ -83,7 +102,7 @@ namespace crimson
             return {};
         }
 
-        // The number of the next frame to be submitted. Frames that were dropped have no number.
+        // The number of the next frame to be submitted
         [[nodiscard]] std::uint64_t GetFrameNumber() const { return m_frameNumber; }
         void FinishFrame() { ++m_frameNumber; }
     protected:
@@ -93,6 +112,15 @@ namespace crimson
             MaterialTextures textures = MaterialTexturesOf(GetShaderInterface(shader), values);
             std::erase_if(textures, [&](const auto& entry) { return !SampledOrNone(entry.second, entry.first, shader, warnings); });
             return textures;
+        }
+
+        // What a backend caches of the handle's texture object has to go with the object
+        virtual void ForgetTexture(TextureHandle) {}
+
+        void RetireTexture(TextureHandle handle)
+        {
+            ForgetTexture(handle);
+            Retire(m_textures, handle);
         }
 
         // Destroying kills the handle at once and queues the object under the frame number: the next frame to be submitted,
@@ -120,7 +148,7 @@ namespace crimson
         HandleRegistry<MaterialHandle, Material> m_materials;
         HandleRegistry<TextureHandle, Texture> m_textures;
     private:
-        std::vector<TextureHandle> m_backBuffers;
+        HandleRegistry<SurfaceHandle, Surface> m_surfaces;
         RetireQueue<typename PlatformResourceTraits::RetiredObject> m_retired;
         std::uint64_t m_frameNumber = 0;
     };

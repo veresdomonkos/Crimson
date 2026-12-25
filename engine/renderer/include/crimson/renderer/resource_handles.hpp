@@ -49,4 +49,5 @@ namespace crimson
     using ShaderHandle = Handle<ShaderTag>;
     using MaterialHandle = Handle<MaterialTag>;
     using TextureHandle = Handle<TextureTag>;
+    using SurfaceHandle = Handle<SurfaceTag>;
 }

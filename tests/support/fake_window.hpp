@@ -25,6 +25,8 @@ namespace crimson::tests
         void Restore() override {}
 
         [[nodiscard]] bool IsFocused() const override { return true; }
+        [[nodiscard]] bool IsVisible() const override { return true; }
+        [[nodiscard]] glm::uvec2 PixelSize() const override { return { m_width, m_height }; }
         [[nodiscard]] float GetContentScale() const override { return 1.0f; }
 
         void SetCursorLocked(bool locked) override { m_cursorLocked = locked; }

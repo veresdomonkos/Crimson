@@ -28,8 +28,7 @@ namespace crimson
 
         // What a pass samples wrongly
         ReadsOwnTarget,  // samples a texture it draws to
-        ReadBeforeWrite, // samples a texture that a later pass of the frame writes
-        NotSampled       // samples a texture that was made without TextureUsage::Sampled
+        ReadBeforeWrite  // samples a texture that a later pass of the frame writes
     };
 
     struct PassProblem
@@ -61,6 +60,7 @@ namespace crimson
     [[nodiscard]] std::optional<PassProblemKind> FindAttachmentProblem(const PassInfo& info, const TextureOf& textureOf)
     {
         const auto attachments = info.Attachments();
+        const bool isOnlyOne = std::ranges::count(attachments, TextureHandle{}) == static_cast<std::ptrdiff_t>(attachments.size()) - 1;
         std::optional<TextureInfo> first;
 
         for (size_t i = 0; i < attachments.size(); ++i)
@@ -73,12 +73,12 @@ namespace crimson
             if (!texture)
                 return PassProblemKind::DeadAttachment;
 
-            const bool isAlone = std::ranges::count(attachments, TextureHandle{}) == static_cast<std::ptrdiff_t>(attachments.size()) - 1;
-
-            if (texture->IsBackBuffer && !(i == 0 && isAlone))
+            if (texture->IsBackBuffer && !(i == 0 && isOnlyOne))
                 return PassProblemKind::BackBufferNotAlone;
 
-            if (!HasTextureUsage(texture->Info.Usage, i < kMaxPassColors ? TextureUsage::ColorAttachment : TextureUsage::DepthStencilAttachment))
+            // Vulkan draws through a view of one mip level
+            if (!HasTextureUsage(texture->Info.Usage, i < kMaxPassColors ? TextureUsage::ColorAttachment : TextureUsage::DepthStencilAttachment)
+                || texture->Info.MipLevels > 1)
                 return PassProblemKind::NotAttachable;
 
             if (std::ranges::contains(std::span(attachments).first(i), attachments[i]))
@@ -92,6 +92,16 @@ namespace crimson
         }
 
         return first ? std::nullopt : std::optional(PassProblemKind::NoAttachment);
+    }
+
+    // Whether a pass of the frame that isn't skipped draws to the back buffer
+    template <PassTextureLookup TextureOf>
+    [[nodiscard]] bool IsDrawnTo(std::span<const PassRecord> passes, TextureHandle backBuffer, const TextureOf& textureOf)
+    {
+        return std::ranges::any_of(passes, [&](const PassRecord& pass)
+        {
+            return pass.GetInfo().Colors[0] == backBuffer && !FindAttachmentProblem(pass.GetInfo(), textureOf);
+        });
     }
 
     template <PassTextureLookup TextureOf>
@@ -115,12 +125,6 @@ namespace crimson
             {
                 if (!read)
                     continue;
-
-                if (const auto texture = textureOf(read); texture && !HasTextureUsage(texture->Info.Usage, TextureUsage::Sampled))
-                {
-                    problems.push_back({ pass, read, PassProblemKind::NotSampled, pass });
-                    continue;
-                }
 
                 if (writes(pass, read))
                 {
@@ -181,7 +185,6 @@ namespace crimson
                 case PassProblemKind::SizesDiffer:        LOG_ERROR("[Render Graph] Pass '{}' is skipped, as the textures it draws to differ in size", pass); break;
                 case PassProblemKind::ReadsOwnTarget:     LOG_WARN("[Render Graph] Pass '{}' samples a texture it draws to", pass); break;
                 case PassProblemKind::ReadBeforeWrite:    LOG_WARN("[Render Graph] Pass '{}' samples a texture that the later pass '{}' writes", pass, writer); break;
-                case PassProblemKind::NotSampled:         LOG_WARN("[Render Graph] Pass '{}' samples a texture that wasn't made to be sampled", pass); break;
             }
         }
 

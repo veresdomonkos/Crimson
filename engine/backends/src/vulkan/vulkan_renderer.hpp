@@ -48,7 +48,7 @@ namespace crimson::vulkan
     struct PassTarget
     {
         vk::Extent2D Size;
-        bool IsBackBuffer = false;
+        bool IsPresented = false; // a swapchain image
         AttachmentFormats Formats;
     };
 
@@ -64,7 +64,6 @@ namespace crimson::vulkan
     struct InFlightFrame
     {
         vk::raii::CommandBuffer CommandBuffer{ nullptr };
-        vk::raii::Semaphore ImageAvailableSemaphore{ nullptr };
         vk::raii::Fence InFlightFence{ nullptr };
         std::optional<uint64_t> Submitted; // the frame number it was last submitted as, none before the first
 
@@ -96,19 +95,22 @@ namespace crimson::vulkan
         VulkanRenderer(VulkanRenderer&&) = delete;
         VulkanRenderer& operator=(VulkanRenderer&&) = delete;
 
-        [[nodiscard]] bool CanRender() const override;
-        bool Submit(FrameRecorder frame) override;
-
-        [[nodiscard]] TextureHandle GetBackBuffer() const override { return m_resourceManager.GetSurface().BackBuffer; }
+        void Submit(FrameRecorder frame) override;
         void SetShadowAtlas(TextureHandle shadowAtlas) override;
     private:
         void InitializeSynchronizationAndCommands();
         void InitGlobals();
 
-        // Waits for the frame's slot, uploads its data, acquires the next swapchain image and starts the command buffer.
-        // False when the frame has to be dropped.
-        bool BeginFrame(const FramePacket& packet);
+        // Waits for the frame's slot, uploads its data, acquires the images of what it presents and starts the command buffer
+        void BeginFrame(const FramePacket& packet);
         void EndFrame();
+
+        // Gives each surface the frame presents what is drawn to: a swapchain image, or a texture of the window's size
+        void PrepareSurfaces(const FramePacket& packet);
+        // False when there is nothing to draw to in this frame, as while the window is minimized
+        [[nodiscard]] bool AcquireImage(VulkanSurface& surface, glm::uvec2 size);
+        // A presented surface that no pass drew to shows black, not what its memory held
+        void ClearUndrawnSurfaces(const vk::raii::CommandBuffer& cmdBuffer, const FramePacket& packet);
 
         // Sizes the pool and the buffer of the frame's material properties for what its draws need
         void PreparePropertyResources(InFlightFrame& frame, const MaterialPropertiesBudget& budget);
@@ -120,7 +122,11 @@ namespace crimson::vulkan
         bool GrowFrameBuffer(FrameHostBuffer& buffer, vk::BufferUsageFlagBits usage, vk::DeviceSize size);
         void UploadStorageBuffer(const InFlightFrame& frame, FrameHostBuffer& storage, uint32_t binding, const void* data, std::size_t size);
 
-        // The image behind one of a pass's textures, which for the back buffer is the swapchain's current one
+        // Whether the texture is the back buffer of a shown window
+        [[nodiscard]] bool IsPresented(TextureHandle handle) const;
+        // False for the back buffer of a shown window that has no image in this frame
+        [[nodiscard]] bool HasImage(TextureHandle handle) const;
+        // The image behind one of a pass's textures, which for a presented back buffer is the swapchain's current one
         [[nodiscard]] VulkanTexture& AttachmentOf(TextureHandle handle);
         [[nodiscard]] PassTarget DescribeTarget(const PassInfo& info);
 
@@ -143,6 +149,16 @@ namespace crimson::vulkan
         vk::raii::CommandPool m_commandPool{ nullptr };
         std::array<InFlightFrame, kMaxFramesInFlight> m_inFlight;
         uint32_t m_inFlightIndex = 0;
+
+        // The surfaces whose images the frame being made has, and what submitting and presenting them takes. Kept to reuse
+        // their memory.
+        std::vector<VulkanSurface*> m_acquired;
+        std::vector<vk::Semaphore> m_waitSemaphores;
+        std::vector<vk::PipelineStageFlags> m_waitStages;
+        std::vector<vk::Semaphore> m_signalSemaphores;
+        std::vector<vk::SwapchainKHR> m_swapchains;
+        std::vector<uint32_t> m_imageIndices;
+        std::vector<vk::Result> m_presentResults;
 
         std::vector<DrawSortEntry> m_drawOrder;
         BoundDrawState m_bound;

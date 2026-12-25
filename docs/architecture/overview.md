@@ -4,12 +4,12 @@ For someone who is about to change the engine or the editor: the parts, what may
 
 ```mermaid
 flowchart TD
-    Main[main] --> Desk[backends::Desktop] --> Disp[backends::Display]
+    Main[main] --> Desk[backends::SDLDesktop]
     Main --> App[EditorApplication]
-    Disp --> Win[Window]
-    Disp --> GB[GraphicsBackend]
-    App --> Win
-    App --> GB
+    App -->|Desktop| Desk
+    Desk --> GB[GraphicsBackend]
+    App --> Win[Window and Surface]
+    Desk -->|opens| Win
     GB --> Dev[GraphicsDevice]
     GB --> Res[GpuResourceManager]
     GB --> Ren[Renderer]
@@ -46,8 +46,8 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | Library | What it holds | Depends on |
 |:--------|:--------------|:-----------|
 | core | the log, events, input, the `Window` interface, files, hashing | |
-| renderer | the interfaces to the GPU, frames, the shader compiler, the engine's shaders | core |
-| backends | `backends::Desktop`, and behind it SDL, Vulkan and OpenGL | renderer |
+| renderer | the interfaces to the GPU and the desktop, frames, the shader compiler, the engine's shaders | core |
+| backends | `backends::SDLDesktop`, and behind it SDL, Vulkan and OpenGL | renderer |
 | types | `TypeInfo`, the registry, the kinds of value, checked pointers | core |
 | assets | asset ids, the database, JSON, importing, loading, GPU copies | types, renderer |
 | scene | scenes, entities, projects, the glTF importer, `SceneRenderer` | assets |
@@ -58,7 +58,7 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | editor core | the application, its modes, the panels, the project session | physics, editor ui |
 
 - **A lower library names nothing of a higher one,** not even in a forward declaration. When a higher one has more to say about something, it derives it from a base of the lower one, as with [roles](types.md#roles).
-- **Only programs that open a window link the backends:** the editor's `main.cpp` and the GPU tests. They pass a `Window&` and a `GraphicsBackend&` on, so the editor core sees no SDL, Vulkan or OpenGL. `crimson_tests` links them only for the tests in `tests/backends/`.
+- **Only programs that open a window link the backends:** the editor's `main.cpp` and the GPU tests. They pass the renderer's `Desktop&` on, so the editor core sees no SDL, Vulkan or OpenGL. `crimson_tests` links them only for the tests in `tests/backends/`.
 - **Third-party code is linked privately** where one library uses it. Including Jolt outside of physics, or ImGui outside of the editor's UI layer, fails to build. A game without physics leaves Jolt out.
 - **With and without the editor:** `CRIMSON_BUILD_EDITOR=OFF` builds the engine alone, as a game has it. What only the editor needs of a type (labels, ranges, icons, presets) is declared next to the type, inside `#ifdef CRIMSON_EDITOR` in the headers. The definition changes the layout of `TypeInfo`, so it is one setting for the whole build.
 - **`src/` mirrors the headers.** A `src/` subfolder without a header folder is for one backend or one OS: `sdl`, `opengl`, `vulkan`, `os/windows`, `os/posix`. A test may include the private headers of its own library only.

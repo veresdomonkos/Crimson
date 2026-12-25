@@ -810,10 +810,12 @@ TEST_CASE_METHOD(PassFixture, "One material draws to textures of different forma
 
 TEST_CASE_METHOD(PassFixture, "Several passes of a frame can draw to the back buffer", "[passes]")
 {
-    const TextureHandle backBuffer = Gpu().Renderer->GetBackBuffer();
+    const OpenedWindow window = OpenTestWindow();
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
+        const TextureHandle backBuffer = frame.Present(window.Surface, window.Window->PixelSize());
+
         Draw(frame, { .Colors = { backBuffer }, .Clear = kClearToBlue }, "red.mat");
         Draw(frame, { .Colors = { First.Handle() } }, "green.mat");
         Draw(frame, { .Colors = { backBuffer }, .Kind = PassKind::Overlay }, "green.mat");
@@ -826,7 +828,9 @@ TEST_CASE_METHOD(PassFixture, "Several passes of a frame can draw to the back bu
 TEST_CASE_METHOD(PassFixture, "The back buffer can only be drawn to", "[passes]")
 {
     GpuResourceManager& gpu = *Gpu().GPUResources;
-    const TextureHandle backBuffer = Gpu().Renderer->GetBackBuffer();
+    const OpenedWindow window = OpenTestWindow();
+    TextureHandle backBuffer;
+    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize()); });
 
     SECTION("Not destroyed")
     {
@@ -838,13 +842,7 @@ TEST_CASE_METHOD(PassFixture, "The back buffer can only be drawn to", "[passes]"
     {
         constexpr std::array<unsigned char, 4> kPixel{};
         gpu.UpdateTexture(backBuffer, { 0, 0, 1, 1 }, kPixel.data());
-        CHECK(ExpectLoggedErrors("not updated") == 1);
-    }
-
-    SECTION("Not read back")
-    {
-        CHECK(gpu.ReadColorPixels(backBuffer).empty());
-        CHECK(ExpectLoggedErrors("not read back") == 1);
+        CHECK(ExpectLoggedErrors("Only a color texture that shaders sample can be updated") == 1);
     }
 
     SECTION("Not sampled by a material, which shows the slot's default")
@@ -876,21 +874,6 @@ TEST_CASE_METHOD(PassFixture, "The back buffer can only be drawn to", "[passes]"
 
     // It still works
     RenderOneFrame([](FrameRecorder&) {});
-}
-
-TEST_CASE("The back buffer survives a window resize", "[rendering]")
-{
-    Fixture fixture;
-    const TextureHandle backBuffer = Gpu().Renderer->GetBackBuffer();
-
-    GpuWindow().SetSize(400, 300);
-    RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(fixture.Pass()); });
-
-    GpuWindow().SetSize(320, 240);
-    RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(fixture.Pass()); });
-
-    CHECK(IsNear(fixture.Target.Read().At(0, 0), kBlack));
-    CHECK(Gpu().Renderer->GetBackBuffer() == backBuffer);
 }
 
 TEST_CASE_METHOD(Fixture, "Shaders get the time and the time since the frame before", "[rendering]")

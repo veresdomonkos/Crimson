@@ -7,4 +7,5 @@ namespace crimson
     class ShaderTag {};
     class MaterialTag {};
     class TextureTag {};
+    class SurfaceTag {};
 }

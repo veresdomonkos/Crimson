@@ -1,31 +1,36 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <utility>
 
-// Before SDL's, which declares Vulkan's types itself otherwise
-#include <vulkan/vulkan.h>
-
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
 
 #include "crimson/core/window.hpp"
-#include "crimson/renderer/graphics_api.hpp"
-#include "sdl_runtime.hpp"
-#include "window_graphics.hpp"
+#include "sdl_utils.hpp"
 
 namespace crimson::sdl
 {
-    class SDLWindow : public Window, public WindowGraphics
+    // The size of what is drawn to
+    [[nodiscard]] glm::uvec2 PixelSizeOf(SDL_Window* window);
+
+    class SDLWindow : public Window
     {
     public:
-        // Opens a window made for the API, as OpenGL needs a context and Vulkan has none. It throws when it can't.
-        SDLWindow(std::shared_ptr<SDLRuntime> runtime, GraphicsApi api, const WindowData& data);
+        // The flags are those of the graphics that draw to it. It throws when it can't.
+        SDLWindow(const WindowData& data, SDL_WindowFlags flags);
+        ~SDLWindow() override;
+
+        [[nodiscard]] SDL_Window* Get() const { return m_window.get(); }
+
+        // Called before the window closes, while there still is one
+        void SetCloseCallback(std::function<void()> callback) { m_close = std::move(callback); }
 
         // The window that SDL's belongs to, or null for one that isn't ours
         [[nodiscard]] static SDLWindow* From(SDL_Window* window);
@@ -44,6 +49,8 @@ namespace crimson::sdl
         void Maximize() override;
         void Restore() override;
         [[nodiscard]] bool IsFocused() const override;
+        [[nodiscard]] bool IsVisible() const override;
+        [[nodiscard]] glm::uvec2 PixelSize() const override;
         [[nodiscard]] float GetContentScale() const override;
 
         void SetCursorLocked(bool locked) override;
@@ -57,15 +64,6 @@ namespace crimson::sdl
         void SetClipboardText(const std::string& text) override;
 
         [[nodiscard]] OSWindowHandle GetOSHandle() const override;
-
-        // WindowGraphics
-        [[nodiscard]] std::vector<const char*> GetVulkanInstanceExtensions() const override;
-        [[nodiscard]] VkSurfaceKHR CreateVulkanSurface(VkInstance instance) const override;
-        void MakeContextCurrent() override;
-        void SetSwapInterval(int interval) override;
-        void SwapBuffers() override;
-        [[nodiscard]] glm::uvec2 GetFramebufferSize() const override;
-        [[nodiscard]] GLLoader GetGLLoader() const override;
     private:
         void OnKey(const SDL_KeyboardEvent& key);
         void OnMouseButton(const SDL_MouseButtonEvent& button);
@@ -75,19 +73,10 @@ namespace crimson::sdl
         void Release(MouseButton button, KeyModifiers modifiers);
         void ReleaseAll();
     private:
-        struct Destroy
-        {
-            void operator()(SDL_Window* window) const { SDL_DestroyWindow(window); }
-            void operator()(SDL_GLContext context) const { SDL_GL_DestroyContext(context); }
-            void operator()(SDL_Cursor* cursor) const { SDL_DestroyCursor(cursor); }
-        };
-
         static constexpr std::size_t kCursorShapeCount = static_cast<std::size_t>(CursorShape::NotAllowed) + 1;
 
-        // In the order they are made, as SDL has to outlive the window, and the window its context
-        std::shared_ptr<SDLRuntime> m_runtime;
         std::unique_ptr<SDL_Window, Destroy> m_window;
-        std::unique_ptr<SDL_GLContextState, Destroy> m_context; // null with Vulkan
+        std::function<void()> m_close;
 
         // A shape the platform has no cursor for stays null
         std::array<std::unique_ptr<SDL_Cursor, Destroy>, kCursorShapeCount> m_cursors;
@@ -98,5 +87,21 @@ namespace crimson::sdl
         // switched in between would leave the old key down for whoever listens.
         std::map<KeyPosition, std::optional<Key>> m_heldKeys;
         std::set<MouseButton> m_heldButtons;
+    };
+
+    // What differs for a window that is never shown
+    class SDLHiddenWindow final : public SDLWindow
+    {
+    public:
+        explicit SDLHiddenWindow(const WindowData& data) : SDLWindow(data, SDL_WINDOW_HIDDEN) {}
+
+        // Not the monitor's, so that what is drawn doesn't depend on the machine
+        [[nodiscard]] float GetContentScale() const override { return 1.0f; }
+
+        // Its own, so that the user's stays as it is
+        [[nodiscard]] std::string GetClipboardText() const override { return m_clipboard; }
+        void SetClipboardText(const std::string& text) override { m_clipboard = text; }
+    private:
+        std::string m_clipboard;
     };
 }

@@ -9,9 +9,10 @@
 
 namespace crimson
 {
-    // What a window's graphics API gives it: made by backends::Desktop::OpenDisplay()
+    // What a graphics API gives the program, from Desktop::Graphics
     struct GraphicsBackend
     {
+        GraphicsApi Api{};
         std::unique_ptr<GraphicsDevice> Device;
         std::unique_ptr<GpuResourceManager> GPUResources;
         std::unique_ptr<crimson::Renderer> Renderer;

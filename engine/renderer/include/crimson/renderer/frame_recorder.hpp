@@ -18,6 +18,7 @@
 #include "crimson/renderer/material_properties.hpp"
 #include "crimson/renderer/gpu_mesh.hpp"
 #include "crimson/renderer/shader_variant.hpp"
+#include "crimson/renderer/surface.hpp"
 
 namespace crimson
 {
@@ -109,7 +110,7 @@ namespace crimson
 
         // The textures the pass draws to, all of one size. Colors[i] takes the shader's SV_Target i. An empty one takes nothing,
         // but not all can be empty. A color texture that a draw's shader has no output for keeps what it holds.
-        // A window's back buffer, from Renderer::GetBackBuffer, can only be Colors[0], with nothing next to it.
+        // A window's back buffer, from FrameRecorder::Present, can only be Colors[0], with nothing next to it.
         std::array<TextureHandle, kMaxPassColors> Colors{};
         TextureHandle Depth;
 
@@ -156,6 +157,13 @@ namespace crimson
         std::vector<DrawItem> m_draws;
     };
 
+    // A surface the frame shows, with the size of its window when it was recorded
+    struct PresentRecord
+    {
+        SurfaceHandle Handle;
+        glm::uvec2 Size{};
+    };
+
     // Everything recorded for one frame. The backends keep one per frame in flight and reuse their memory.
     class FramePacket
     {
@@ -171,6 +179,7 @@ namespace crimson
         // What an object of none stands for. It is the first object, so it is index 0 of the uploaded transforms.
         [[nodiscard]] ObjectId IdentityObject() const { return m_identityObject; }
         [[nodiscard]] const FrameLighting& GetLighting() const { return m_lighting; }
+        [[nodiscard]] std::span<const PresentRecord> GetPresents() const { return m_presents; }
 
         // What AddProperties was given: the entries, and the bytes their values are at, which the offsets of the entries are
         // relative to
@@ -191,6 +200,7 @@ namespace crimson
         {
             // The draws are cleared when a record is reused
             m_passCount = 0;
+            m_presents.clear();
 
             m_objects.Clear();
             m_identityObject = m_objects.Add({ glm::mat4(1.0f), glm::mat4(1.0f) });
@@ -212,6 +222,7 @@ namespace crimson
         // Records past m_passCount are left over from earlier frames, kept for their draw lists' capacity
         std::vector<PassRecord> m_passes;
         uint32_t m_passCount = 0;
+        std::vector<PresentRecord> m_presents;
         FrameTable<ObjectTag, GpuObject> m_objects;
         ObjectId m_identityObject;
         FrameTable<ViewTag, FrameView> m_views;
@@ -304,6 +315,16 @@ namespace crimson
         {
             m_packet = std::exchange(other.m_packet, nullptr);
             return *this;
+        }
+
+        // Shows the surface at the end of the frame, and gives the back buffer that passes draw to for it. The handle stays the
+        // same as long as the window is open. A frame can present any number of surfaces, also none.
+        TextureHandle Present(const Surface& surface, glm::uvec2 size)
+        {
+            if (std::ranges::none_of(m_packet->m_presents, [&](const PresentRecord& present) { return present.Handle == surface.m_handle; }))
+                m_packet->m_presents.push_back({ surface.m_handle, size });
+
+            return surface.m_backBuffer;
         }
 
         PassBuilder AddPass(const PassInfo& info)

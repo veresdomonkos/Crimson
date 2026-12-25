@@ -25,11 +25,6 @@ namespace crimson::opengl
         state.SetScissor(scissor ? &rect : nullptr);
     }
 
-    static OpenGLTexture DescribeBackBuffer(glm::uvec2 size)
-    {
-        return { .Info = { .Width = size.x, .Height = size.y, .Usage = TextureUsage::ColorAttachment } };
-    }
-
     OpenGLRenderer::OpenGLRenderer(OpenGLDevice &device, OpenGLResourceManager &resourceManager)
         :m_device(device), m_resourceManager(resourceManager)
     {
@@ -45,15 +40,11 @@ namespace crimson::opengl
 
         glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &m_uniformOffsetAlignment);
 
-        m_backBuffer = m_resourceManager.RegisterBackBuffer(DescribeBackBuffer(m_device.GetWindowGraphics().GetFramebufferSize()));
-
         TracyGpuContext;
     }
 
     OpenGLRenderer::~OpenGLRenderer()
     {
-        m_resourceManager.RemoveBackBuffer(m_backBuffer);
-
         if (m_frameUBO != 0) { glDeleteBuffers(1, &m_frameUBO); m_frameUBO = 0; }
         if (m_propertyBlocks != 0) { glDeleteBuffers(1, &m_propertyBlocks); m_propertyBlocks = 0; }
         if (m_viewsBuffer != 0) { glDeleteBuffers(1, &m_viewsBuffer); m_viewsBuffer = 0; }
@@ -77,36 +68,27 @@ namespace crimson::opengl
             glNamedBufferData(buffer, static_cast<GLsizeiptr>(size), data, GL_STREAM_DRAW);
     }
 
-    bool OpenGLRenderer::CanRender() const
-    {
-        const glm::uvec2 size = m_device.GetWindowGraphics().GetFramebufferSize();
-        return size.x > 0 && size.y > 0;
-    }
-
-    void OpenGLRenderer::UpdateBackBuffer()
-    {
-        const glm::uvec2 size = m_device.GetWindowGraphics().GetFramebufferSize();
-        const TextureInfo& info = m_resourceManager.GetTexture(m_backBuffer).Info;
-
-        if (size != glm::uvec2(info.Width, info.Height))
-            m_resourceManager.ReplaceTexture(m_backBuffer, DescribeBackBuffer(size));
-    }
-
-    bool OpenGLRenderer::Submit(FrameRecorder frame)
+    void OpenGLRenderer::Submit(FrameRecorder frame)
     {
         CRIMSON_PROFILE_FUNCTION();
 
         m_stats = {};
 
         if (!frame.IsValid())
-            return false;
+            return;
 
         const FramePacket& packet = frame.GetPacket();
 
         // What was destroyed since the last frame; GL orders the frees after the commands already issued
         m_resourceManager.ReleaseRetired();
 
-        UpdateBackBuffer();
+        for (const PresentRecord& present : packet.GetPresents())
+        {
+            const OpenGLSurface* surface = m_resourceManager.FindSurface(present.Handle);
+
+            if (surface && present.Size.x > 0 && present.Size.y > 0)
+                m_resourceManager.ResizeBackBuffer(*surface, present.Size);
+        }
 
         // Resource creation may have touched GL state since the last frame
         ResetBoundState();
@@ -141,19 +123,64 @@ namespace crimson::opengl
         for (const PassRecord& pass : passes)
             ExecutePass(pass, packet);
 
+        ClearUndrawnSurfaces(packet);
+
         CRIMSON_PROFILE_PLOT("Draw Calls", m_stats.DrawCalls);
 
-        {
-            CRIMSON_PROFILE_SCOPE("Swap Buffers");
-            ScopedWaitTimer waitTimer(m_stats);
-            m_device.GetWindowGraphics().SwapBuffers();
-        }
+        PresentSurfaces(packet);
 
         TracyGpuCollect;
 
         m_lastStats = m_stats;
         m_resourceManager.FinishFrame();
-        return true;
+    }
+
+    const OpenGLSurface* OpenGLRenderer::FindPresentedSurface(TextureHandle texture) const
+    {
+        if (!texture)
+            return nullptr;
+
+        const SurfaceHandle handle = m_resourceManager.GetTexture(texture).Surface;
+        const OpenGLSurface* surface = handle ? &m_resourceManager.GetSurface(handle) : nullptr;
+
+        return surface && surface->MakeCurrent ? surface : nullptr;
+    }
+
+    void OpenGLRenderer::ClearUndrawnSurfaces(const FramePacket& packet)
+    {
+        const auto textureOf = [this](TextureHandle texture) { return m_resourceManager.FindPassTexture(texture); };
+
+        for (const PresentRecord& present : packet.GetPresents())
+        {
+            const OpenGLSurface* surface = m_resourceManager.FindSurface(present.Handle);
+
+            if (surface && !IsDrawnTo(packet.GetPasses(), surface->BackBuffer, textureOf))
+                BindTarget({ .Name = "Clear", .Colors = { surface->BackBuffer }, .Clear = { .Flags = ClearFlags::Color } });
+        }
+    }
+
+    void OpenGLRenderer::PresentSurfaces(const FramePacket& packet)
+    {
+        CRIMSON_PROFILE_SCOPE("Swap Buffers");
+        ScopedWaitTimer waitTimer(m_stats);
+        bool swapped = false;
+
+        for (const PresentRecord& present : packet.GetPresents())
+        {
+            const OpenGLSurface* surface = m_resourceManager.FindSurface(present.Handle);
+
+            if (!surface || !surface->Swap || present.Size.x == 0 || present.Size.y == 0)
+                continue;
+
+            // Only the current window can be swapped
+            surface->MakeCurrent();
+            surface->Swap();
+            swapped = true;
+        }
+
+        // A swap sends the frame's commands to the GPU, and without one nothing does
+        if (!swapped)
+            glFlush();
     }
 
     void OpenGLRenderer::ExecutePass(const PassRecord& pass, const FramePacket& packet)
@@ -184,9 +211,10 @@ namespace crimson::opengl
 
     std::optional<RenderRect> OpenGLRenderer::BindTarget(const PassInfo& info)
     {
-        if (m_resourceManager.IsBackBuffer(info.Colors[0]))
+        if (const OpenGLSurface* surface = FindPresentedSurface(info.Colors[0]))
         {
             // The window's default framebuffer
+            surface->MakeCurrent();
             m_state.BindFramebuffer(0);
         }
         else

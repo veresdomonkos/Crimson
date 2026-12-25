@@ -119,7 +119,7 @@ namespace crimson::editor
         m_console = &m_workspace.AddPanel<ConsolePanel>();
         m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
         m_workspace.AddPanel<InspectorPanel>(m_context);
-        m_workspace.AddPanel<StatsPanel>(m_frameStats, m_services.RendererType);
+        m_workspace.AddPanel<StatsPanel>(m_frameStats, m_services.Graphics.Api);
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
         m_preferences = &m_workspace.AddPanel<PreferencesPanel>(m_services.Settings, m_services.AppWindow);
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context, m_services.AppInput, m_services.AppWindow);

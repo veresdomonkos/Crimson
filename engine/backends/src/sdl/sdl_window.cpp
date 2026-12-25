@@ -1,60 +1,16 @@
 #include "sdl_window.hpp"
 
-#include <format>
-#include <stdexcept>
-#include <string_view>
-
 #include <SDL3/SDL_clipboard.h>
-#include <SDL3/SDL_error.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_properties.h>
-#include <SDL3/SDL_vulkan.h>
 
 #include "crimson/core/input_names.hpp"
-#include "crimson/core/log.hpp"
 #include "sdl_input.hpp"
 
 namespace crimson::sdl
 {
     // The property of an SDL_Window that has our window
     constexpr const char* kWindowProperty = "crimson.window";
-
-    [[noreturn]] static void Fail(std::string_view what)
-    {
-        throw std::runtime_error(std::format("{}: {}", what, SDL_GetError()));
-    }
-
-    // Logs why a call that the window can go on without failed
-    static void Expect(bool succeeded, std::string_view what)
-    {
-        if (!succeeded)
-            LOG_ERROR("[Window] {}: {}", what, SDL_GetError());
-    }
-
-    static SDL_Window* OpenWindow(GraphicsApi api, const WindowData& data)
-    {
-        SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
-
-        switch (api)
-        {
-            case GraphicsApi::Vulkan:
-                flags |= SDL_WINDOW_VULKAN;
-                break;
-
-            case GraphicsApi::OpenGL:
-                flags |= SDL_WINDOW_OPENGL;
-                SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-                SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 5);
-                SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-                break;
-        }
-
-        SDL_Window* window = SDL_CreateWindow(data.Title.c_str(), static_cast<int>(data.Width), static_cast<int>(data.Height), flags);
-        if (!window)
-            Fail("Can't open a window");
-
-        return window;
-    }
 
     static SDL_SystemCursor ToSystemCursor(CursorShape shape)
     {
@@ -76,26 +32,35 @@ namespace crimson::sdl
 
     // Whether the key types something that can be seen. The others are numbers with a bit of SDL's in them, or control
     // characters, and U+FFFD is a key that types several characters.
-    static bool IsVisible(SDL_Keycode keycode)
+    static bool IsPrintable(SDL_Keycode keycode)
     {
         return keycode > SDLK_SPACE && keycode != SDLK_DELETE && keycode != 0xFFFD && !(keycode & (SDLK_SCANCODE_MASK | SDLK_EXTENDED_MASK));
     }
 
-    SDLWindow::SDLWindow(std::shared_ptr<SDLRuntime> runtime, GraphicsApi api, const WindowData& data)
-        : m_runtime(std::move(runtime)), m_window(OpenWindow(api, data))
+    glm::uvec2 PixelSizeOf(SDL_Window* window)
     {
+        int width = 0, height = 0;
+        SDL_GetWindowSizeInPixels(window, &width, &height);
+        return { static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
+    }
+
+    SDLWindow::SDLWindow(const WindowData& data, SDL_WindowFlags flags)
+        : m_window(SDL_CreateWindow(data.Title.c_str(), static_cast<int>(data.Width), static_cast<int>(data.Height), SDL_WINDOW_RESIZABLE | flags))
+    {
+        if (!m_window)
+            Fail("Can't open a window");
+
         if (!SDL_SetPointerProperty(SDL_GetWindowProperties(m_window.get()), kWindowProperty, this))
             Fail("Can't find the window again");
 
-        if (api == GraphicsApi::OpenGL)
-        {
-            m_context.reset(SDL_GL_CreateContext(m_window.get()));
-            if (!m_context)
-                Fail("Can't make an OpenGL 4.5 context");
-        }
-
         for (std::size_t shape = 0; shape < kCursorShapeCount; ++shape)
             m_cursors[shape].reset(SDL_CreateSystemCursor(ToSystemCursor(static_cast<CursorShape>(shape))));
+    }
+
+    SDLWindow::~SDLWindow()
+    {
+        if (m_close)
+            m_close();
     }
 
     SDLWindow* SDLWindow::From(SDL_Window* window)
@@ -283,6 +248,16 @@ namespace crimson::sdl
         return SDL_GetWindowFlags(m_window.get()) & SDL_WINDOW_INPUT_FOCUS;
     }
 
+    bool SDLWindow::IsVisible() const
+    {
+        return !(SDL_GetWindowFlags(m_window.get()) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED));
+    }
+
+    glm::uvec2 SDLWindow::PixelSize() const
+    {
+        return PixelSizeOf(m_window.get());
+    }
+
     float SDLWindow::GetContentScale() const
     {
         const float scale = SDL_GetWindowDisplayScale(m_window.get());
@@ -341,7 +316,7 @@ namespace crimson::sdl
     {
         const SDL_Keycode keycode = SDL_GetKeyFromScancode(ToScancode(position), SDL_KMOD_NONE, false);
 
-        return IsVisible(keycode) ? SDL_GetKeyName(keycode)
+        return IsPrintable(keycode) ? SDL_GetKeyName(keycode)
                                   : std::string(EnumNames<KeyPosition>::Values[static_cast<std::size_t>(position)].Label);
     }
 
@@ -367,57 +342,5 @@ namespace crimson::sdl
             return { WindowSystem::Cocoa, reinterpret_cast<std::uintptr_t>(window) };
 
         return { WindowSystem::X11, static_cast<std::uintptr_t>(SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0)) };
-    }
-
-    std::vector<const char*> SDLWindow::GetVulkanInstanceExtensions() const
-    {
-        Uint32 count = 0;
-        const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
-        if (!extensions)
-            Fail("Can't get the Vulkan extensions of the window");
-
-        return { extensions, extensions + count };
-    }
-
-    VkSurfaceKHR SDLWindow::CreateVulkanSurface(VkInstance instance) const
-    {
-        VkSurfaceKHR surface = VK_NULL_HANDLE;
-        if (!SDL_Vulkan_CreateSurface(m_window.get(), instance, nullptr, &surface))
-            Fail("Can't make a Vulkan surface");
-
-        return surface;
-    }
-
-    void SDLWindow::MakeContextCurrent()
-    {
-        Expect(SDL_GL_MakeCurrent(m_window.get(), m_context.get()), "Can't use the OpenGL context");
-    }
-
-    void SDLWindow::SetSwapInterval(int interval)
-    {
-        // Not an error, as a driver may decide it alone
-        if (!SDL_GL_SetSwapInterval(interval))
-            LOG_WARN("[Window] Can't change the swap interval: {}", SDL_GetError());
-    }
-
-    void SDLWindow::SwapBuffers()
-    {
-        Expect(SDL_GL_SwapWindow(m_window.get()), "Can't show the frame");
-    }
-
-    glm::uvec2 SDLWindow::GetFramebufferSize() const
-    {
-        // SDL keeps the size from before
-        if (SDL_GetWindowFlags(m_window.get()) & SDL_WINDOW_MINIMIZED)
-            return { 0, 0 };
-
-        int width = 0, height = 0;
-        SDL_GetWindowSizeInPixels(m_window.get(), &width, &height);
-        return { static_cast<uint32_t>(width), static_cast<uint32_t>(height) };
-    }
-
-    WindowGraphics::GLLoader SDLWindow::GetGLLoader() const
-    {
-        return reinterpret_cast<GLLoader>(SDL_GL_GetProcAddress);
     }
 }

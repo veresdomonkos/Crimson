@@ -429,6 +429,11 @@ namespace crimson::opengl
 
     TextureHandle OpenGLResourceManager::CreateTexture(const TextureInfo& info, const void* data)
     {
+        return m_textures.Register(MakeTexture(info, data));
+    }
+
+    OpenGLTexture OpenGLResourceManager::MakeTexture(const TextureInfo& info, const void* data)
+    {
         OpenGLTexture tex{};
         tex.InternalFormat = utils::GetGLInternalFormat(info.Format);
         tex.Info = info;
@@ -451,7 +456,7 @@ namespace crimson::opengl
         glTextureParameteri(tex.GLHandle, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTextureParameteri(tex.GLHandle, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-        return m_textures.Register(tex);
+        return tex;
     }
 
     void OpenGLResourceManager::UpdateTexture(TextureHandle handle, const TextureRegion& region, const void* data)
@@ -461,12 +466,6 @@ namespace crimson::opengl
         if (!texture)
         {
             LOG_ERROR("[OpenGL] The texture to update doesn't exist");
-            return;
-        }
-
-        if (IsBackBuffer(handle))
-        {
-            LOG_ERROR("[OpenGL] {}", back_buffer_errors::kUpdate);
             return;
         }
 
@@ -490,17 +489,32 @@ namespace crimson::opengl
             return;
         }
 
-        DeleteFramebuffersOf(handle);
-        Retire(m_textures, handle);
+        RetireTexture(handle);
     }
 
-    void OpenGLResourceManager::ReplaceTexture(TextureHandle handle, OpenGLTexture texture)
+    crimson::Surface OpenGLResourceManager::CreateSurface(OpenGLSurface surface, glm::uvec2 size)
     {
-        DeleteFramebuffersOf(handle);
-        ResourceManagerBase::ReplaceTexture(handle, std::move(texture));
+        OpenGLTexture backBuffer = MakeBackBuffer(surface, size);
+        return RegisterSurface(std::move(surface), std::move(backBuffer));
     }
 
-    void OpenGLResourceManager::DeleteFramebuffersOf(TextureHandle texture)
+    void OpenGLResourceManager::ResizeBackBuffer(const OpenGLSurface& surface, glm::uvec2 size)
+    {
+        const TextureInfo& info = GetTexture(surface.BackBuffer).Info;
+
+        if (size != glm::uvec2(info.Width, info.Height))
+            ReplaceTexture(surface.BackBuffer, MakeBackBuffer(surface, size));
+    }
+
+    OpenGLTexture OpenGLResourceManager::MakeBackBuffer(const OpenGLSurface& surface, glm::uvec2 size)
+    {
+        const TextureInfo info{ .Width = size.x, .Height = size.y, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::ColorAttachment };
+
+        // A shown window has the default framebuffer, which GL has no texture for
+        return surface.MakeCurrent ? OpenGLTexture{ .Info = info } : MakeTexture(info, nullptr);
+    }
+
+    void OpenGLResourceManager::ForgetTexture(TextureHandle texture)
     {
         std::erase_if(m_framebuffers, [&](const auto& entry)
         {
@@ -514,7 +528,8 @@ namespace crimson::opengl
 
     std::vector<std::byte> OpenGLResourceManager::ReadColorPixels(TextureHandle handle)
     {
-        if (IsBackBuffer(handle))
+        // A shown window's back buffer has no texture of its own
+        if (IsBackBuffer(handle) && m_textures.Get(handle).GLHandle == 0)
         {
             LOG_ERROR("[OpenGL] {}", back_buffer_errors::kRead);
             return {};

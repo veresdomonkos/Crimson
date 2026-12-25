@@ -4,19 +4,20 @@ For someone who changes the renderer, a backend or what is drawn: how a frame ge
 
 ## Two backends, one API
 
-Vulkan 1.3 (dynamic rendering, synchronization2) and OpenGL 4.5 implement the same `GpuResourceManager` and `Renderer`, so nothing above them touches a native API type. `editor/main.cpp` picks one, and falls back from Vulkan to OpenGL.
+Vulkan 1.3 (dynamic rendering, synchronization2) and OpenGL 4.5 implement the same `GpuResourceManager` and `Renderer`, so nothing above them touches a native API type. A program names the ones it can use, and its desktop starts the first that can, so the editor falls back from Vulkan to OpenGL.
 
-`Desktop::OpenDisplay` opens a window for an API and makes the backend that draws to it:
+The graphics start once, with the desktop, and open any number of windows after that:
 
 ```cpp
-backends::Desktop desktop;
-backends::Display display = desktop.OpenDisplay(GraphicsApi::Vulkan, data);
-// display.Window, display.Graphics->Device, ->GPUResources, ->Renderer
+backends::SDLDesktop desktop({ GraphicsApi::Vulkan, GraphicsApi::OpenGL });
+OpenedWindow opened = desktop.OpenWindow(data);
+// opened.Window, opened.Surface, and desktop.Graphics().Device, ->GPUResources, ->Renderer
 ```
 
-- It throws when either can't start, and leaves nothing half-made behind. A window is made for one API, so the fallback opens a new display.
-- The window has to outlive the backend, and the device the resources and the renderer. `Display` and `GraphicsBackend` declare their members in the order that destroys them right.
-- `MakeGraphicsBackend` has the one `switch` over the API.
+- It throws why each API couldn't start when none can. Opening a window throws too when its surface can't be made, and by then there is no falling back, so the editor says why and names `--opengl`.
+- **A `Surface` is what a window is drawn to,** and only names things of the backend. Closing the window waits for the GPU and removes them, so the desktop has to outlive its windows.
+- The device has to outlive the resources and the renderer. `GraphicsBackend` declares its members in the order that destroys them right.
+- **The backends know no window.** `SDLDesktop` hands them what only SDL can make: the Vulkan surface, and on OpenGL how to make a window current and swap it.
 
 ## GPU resources
 
@@ -45,12 +46,9 @@ Buffers, textures, shaders and materials are named by a `Handle<Tag>`: an index 
 
 ## Frames and passes
 
-A frame is recorded into a `FramePacket` through a `FrameRecorder`: an ordered list of passes, the objects' transforms and the lighting. **Recording makes no GPU calls,** and `Submit` does all of the GPU work, from waiting for the frame's slot to presenting.
+A frame is recorded into a `FramePacket` through a `FrameRecorder`: an ordered list of passes, the objects' transforms and the lighting. **Recording makes no GPU calls,** and `Submit` does all of the GPU work, from waiting for the frame's slot to presenting every window.
 
 ```cpp
-if (!renderer.CanRender()) // a minimized window
-    return;
-
 FrameRecorder frame = renderer.BeginRecording();
 frame.Lighting().Lights = lights; // starts empty every frame
 
@@ -68,14 +66,17 @@ for (const ShadowView& shadow : frame.Lighting().Shadows)
 frame.AddPass({ .Name = "Scene", .Colors = { sceneColor }, .Depth = sceneDepth, .View = camera, .Reads = { shadowAtlas } }).DrawMesh(mesh, materials, object);
 
 // What is drawn on top of the scene, in the order it was recorded
-frame.AddPass({ .Name = "UI", .Colors = { renderer.GetBackBuffer() }, .Kind = PassKind::Overlay }).Draw({ .VertexBuffer = vertices, .IndexBuffer = indices, .Material = material, .Scissor = clip });
+TextureHandle backBuffer = frame.Present(opened.Surface, opened.Window->PixelSize());
+frame.AddPass({ .Name = "UI", .Colors = { backBuffer }, .Kind = PassKind::Overlay }).Draw({ .VertexBuffer = vertices, .IndexBuffer = indices, .Material = material, .Scissor = clip });
 
-renderer.Submit(std::move(frame)); // false when the frame was dropped, like for an out of date swapchain
+renderer.Submit(std::move(frame));
 ```
 
 - **Passes run in the order they are added.** A `PassBuilder` refers to its pass by index, so it stays valid while more are added.
 - **A pass names the textures it draws to:** up to `kMaxPassColors` colors, a depth, or both, all of one size. `Colors[i]` is what the shader's `SV_Target<i>` goes to. An empty one keeps its place, and a color that the shader has no output for keeps what it holds.
-- **The back buffer** is a texture too, `Renderer::GetBackBuffer()`. Its handle stays the same when the window is resized. A pass draws to it alone, without other colors or a depth, and it can't be sampled, updated, read back or destroyed.
+- **The back buffer** is a texture too, which `Present` gives for a surface. Its handle stays the same when the window is resized. A pass draws to it alone, without other colors or a depth, and it can't be sampled, updated or destroyed.
+- **A frame shows the surfaces it presents,** with one submit, and needs none. `Present` only records the surface and its size, and the same surface twice is one. One that nothing drew to is black. A window that nobody sees (`Window::IsVisible`) is best left out.
+- **A hidden window's back buffer** is an ordinary texture, which can be read back. A shown window's can't.
 - **A pass says what it samples** in `Reads`, and the Vulkan renderer makes that readable before it starts.
 - **Mistakes are logged once in debug builds** (`frame_validation.hpp`). A pass whose textures can't be drawn to together, or were destroyed, is skipped in every build. One that samples its own textures or what a later pass writes is only warned about.
 - **A pass can draw from many cameras.** A draw may name a view of its own, with a part of the textures as its viewport. That is how one pass draws all shadows. The pass's `Clear` is for its whole area.
@@ -90,7 +91,9 @@ The renderer keeps one `FramePacket` for each frame in flight and reuses its mem
 
 - Vulkan's pipelines are cached by the formats a pass draws to and not by its textures, so resizing a view compiles nothing.
 - OpenGL caches a framebuffer for each set of textures, and deletes it with the first of them that goes.
-- The images of Vulkan's swapchain stay in `VulkanSurface`. The back buffer's handle only describes them, and `VulkanRenderer::AttachmentOf` finds the one of this frame. On OpenGL it stands for the window's default framebuffer.
+- A backend's surface is beside its back buffer in the resources. Vulkan's swapchain images stay in `VulkanSurface`: the back buffer's handle only describes them, and `VulkanRenderer::AttachmentOf` finds the one of this frame. On OpenGL it stands for the window's default framebuffer.
+- A swapchain is made again in `Submit` when the size it is given changed or it is out of date. If that fails, only the passes of that window are left out.
+- **One OpenGL context draws to every window.** It was made on a hidden window of its own, and a pass to a back buffer makes that window current first.
 
 ## Drawing a scene
 

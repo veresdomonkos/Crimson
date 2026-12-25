@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "utils.hpp"
@@ -23,10 +25,6 @@ namespace crimson::vulkan
         CreateSamplers();
         CreateStandardSetLayouts();
         CreateDefaultTextures();
-
-        // There from the start, so that it can be named while the window is minimized and has no swapchain
-        m_primarySurface.BackBuffer = RegisterBackBuffer({ .Info = { .Usage = TextureUsage::ColorAttachment } });
-        CreateSwapchainResources(m_primarySurface);
     }
 
     VulkanResourceManager::~VulkanResourceManager()
@@ -176,11 +174,64 @@ namespace crimson::vulkan
         }
     }
 
-    bool VulkanResourceManager::RecreateSwapchain(VulkanSurface& surface)
+    // What passes are told of the back buffer of a shown window: the swapchain's images, or no size before there are any
+    static VulkanTexture DescribeBackBuffer(const std::optional<VulkanSwapchain>& swapchain)
+    {
+        return { .Info = swapchain ? swapchain->Images.front().Info : TextureInfo{ .Usage = TextureUsage::ColorAttachment } };
+    }
+
+    crimson::Surface VulkanResourceManager::CreateSurface(vk::raii::SurfaceKHR windowSurface, glm::uvec2 size)
+    {
+        VulkanSurface surface{ .Handle = std::move(windowSurface) };
+
+        if (!*surface.Handle)
+            return RegisterSurface(std::move(surface), MakeBackBuffer(size));
+
+        if (!m_device.GetPhysicalDevice().getSurfaceSupportKHR(m_device.GetGraphicsQueueFamily(), *surface.Handle))
+            throw std::runtime_error("The Vulkan device can't present to this window");
+
+        surface.Swapchain = CreateSwapchain(*surface.Handle, size);
+        VulkanTexture backBuffer = DescribeBackBuffer(surface.Swapchain);
+
+        return RegisterSurface(std::move(surface), std::move(backBuffer));
+    }
+
+    void VulkanResourceManager::DestroySurface(SurfaceHandle handle)
+    {
+        // Frames in flight may still draw to it
+        m_device.WaitIdle();
+
+        // The swapchain and the surface end with what is returned
+        RemoveSurface(handle);
+    }
+
+    void VulkanResourceManager::RecreateSwapchain(VulkanSurface& surface, glm::uvec2 size)
     {
         m_device.WaitIdle();
-        DestroySwapchainResources(surface);
-        return CreateSwapchainResources(surface);
+
+        // A surface can only have one
+        surface.Swapchain.reset();
+        surface.Swapchain = CreateSwapchain(*surface.Handle, size);
+
+        ReplaceTexture(surface.BackBuffer, DescribeBackBuffer(surface.Swapchain));
+    }
+
+    void VulkanResourceManager::ResizeBackBuffer(const VulkanSurface& surface, glm::uvec2 size)
+    {
+        const TextureInfo& info = GetTexture(surface.BackBuffer).Info;
+
+        if (size != glm::uvec2(info.Width, info.Height))
+            ReplaceTexture(surface.BackBuffer, MakeBackBuffer(size));
+    }
+
+    VulkanTexture VulkanResourceManager::MakeBackBuffer(glm::uvec2 size) const
+    {
+        std::optional<VulkanTexture> texture = MakeTexture({ .Width = size.x, .Height = size.y, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::ColorAttachment }, false);
+
+        if (!texture)
+            throw std::runtime_error("Failed to create the back buffer of a window that isn't shown");
+
+        return std::move(*texture);
     }
 
     VulkanBufferCopies VulkanResourceManager::CreateBufferWithData(vk::DeviceSize size, vk::BufferUsageFlags usage, BufferUsage bufferUsage, const void* data) const
@@ -514,12 +565,12 @@ namespace crimson::vulkan
         m_device.GetDevice().updateDescriptorSets(write, nullptr);
     }
 
-    TextureHandle VulkanResourceManager::CreateTexture(const TextureInfo& info, const void* data)
+    std::optional<VulkanTexture> VulkanResourceManager::MakeTexture(const TextureInfo& info, bool hasData) const
     {
         const vk::Format format = utils::GetVkFormat(info.Format);
 
         if (format == vk::Format::eUndefined)
-            return TextureHandle::Invalid();
+            return std::nullopt;
 
         vk::ImageUsageFlags usage{};
 
@@ -534,7 +585,7 @@ namespace crimson::vulkan
             usage |= vk::ImageUsageFlagBits::eDepthStencilAttachment;
 
         if (!usage)
-            return TextureHandle::Invalid();
+            return std::nullopt;
 
         VulkanTexture texture{};
         texture.Format = format;
@@ -542,13 +593,13 @@ namespace crimson::vulkan
         texture.Aspect = utils::GetImageAspect(info.Format);
 
         // A texture that can be updated later takes a copy into it
-        if (data || CanUpdateTexture(info))
+        if (hasData || CanUpdateTexture(info))
             usage |= vk::ImageUsageFlagBits::eTransferDst;
 
         texture.Info = info;
 
         // Each mip level is made by blitting from the one above it
-        if (data && info.MipLevels > 1)
+        if (hasData && info.MipLevels > 1)
             usage |= vk::ImageUsageFlagBits::eTransferSrc;
 
         vk::ImageCreateInfo imageInfo{};
@@ -567,7 +618,7 @@ namespace crimson::vulkan
         texture.Allocation = CreateAllocatedImage(m_device.GetAllocator(), imageInfo, isAttachment);
 
         if (!texture.Allocation)
-            return TextureHandle::Invalid();
+            return std::nullopt;
 
         texture.Image = texture.Allocation.Get();
 
@@ -595,10 +646,20 @@ namespace crimson::vulkan
         catch (const vk::SystemError& error)
         {
             LOG_ERROR("[Vulkan] Failed to create image view: {}", error.what());
-            return TextureHandle::Invalid();
+            return std::nullopt;
         }
 
-        TextureHandle handle = m_textures.Register(std::move(texture));
+        return texture;
+    }
+
+    TextureHandle VulkanResourceManager::CreateTexture(const TextureInfo& info, const void* data)
+    {
+        std::optional<VulkanTexture> texture = MakeTexture(info, data != nullptr);
+
+        if (!texture)
+            return TextureHandle::Invalid();
+
+        TextureHandle handle = m_textures.Register(std::move(*texture));
 
         if (data)
         {
@@ -621,12 +682,6 @@ namespace crimson::vulkan
         if (!texture)
         {
             LOG_ERROR("[Vulkan] The texture to update doesn't exist");
-            return;
-        }
-
-        if (IsBackBuffer(handle))
-        {
-            LOG_ERROR("[Vulkan] {}", back_buffer_errors::kUpdate);
             return;
         }
 
@@ -677,14 +732,15 @@ namespace crimson::vulkan
             return;
         }
 
-        Retire(m_textures, handle);
+        RetireTexture(handle);
     }
 
     std::vector<std::byte> VulkanResourceManager::ReadColorPixels(TextureHandle handle)
     {
         constexpr uint32_t kBytesPerPixel = 4;
 
-        if (IsBackBuffer(handle))
+        // A shown window's back buffer has no image of its own
+        if (IsBackBuffer(handle) && !GetTexture(handle).Image)
         {
             LOG_ERROR("[Vulkan] {}", back_buffer_errors::kRead);
             return {};
@@ -1096,107 +1152,92 @@ namespace crimson::vulkan
         return texture;
     }
 
-    bool VulkanResourceManager::CreateSwapchainResources(VulkanSurface& surface)
+    std::optional<VulkanSwapchain> VulkanResourceManager::CreateSwapchain(vk::SurfaceKHR windowSurface, glm::uvec2 size) const
     {
         const vk::raii::PhysicalDevice& physicalDevice = m_device.GetPhysicalDevice();
-        const vk::SurfaceKHR windowSurface = m_device.GetSurface();
 
-        try
+        const vk::SurfaceCapabilitiesKHR capabilities = physicalDevice.getSurfaceCapabilitiesKHR(windowSurface);
+        const std::vector<vk::SurfaceFormatKHR> formats = physicalDevice.getSurfaceFormatsKHR(windowSurface);
+
+        if (formats.empty())
+            throw std::runtime_error("The window has no format to draw in");
+
+        vk::SurfaceFormatKHR surfaceFormat = formats[0];
+
+        for (const vk::SurfaceFormatKHR& format : formats)
         {
-            const vk::SurfaceCapabilitiesKHR capabilities = physicalDevice.getSurfaceCapabilitiesKHR(windowSurface);
-            const std::vector<vk::SurfaceFormatKHR> formats = physicalDevice.getSurfaceFormatsKHR(windowSurface);
-
-            if (formats.empty())
-                return false;
-
-            vk::SurfaceFormatKHR surfaceFormat = formats[0];
-
-            for (const vk::SurfaceFormatKHR& format : formats)
+            if (format.format == vk::Format::eB8G8R8A8Unorm && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear)
             {
-                if (format.format == vk::Format::eB8G8R8A8Unorm && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear)
-                {
-                    surfaceFormat = format;
-                    break;
-                }
+                surfaceFormat = format;
+                break;
             }
-
-            const std::vector<vk::PresentModeKHR> presentModes = physicalDevice.getSurfacePresentModesKHR(windowSurface);
-
-            const auto isSupported = [&](vk::PresentModeKHR mode)
-            {
-                return std::find(presentModes.begin(), presentModes.end(), mode) != presentModes.end();
-            };
-
-            // FIFO is the only mode the spec guarantees
-            vk::PresentModeKHR presentMode = vk::PresentModeKHR::eFifo;
-
-            if (!std::getenv("CRIMSON_VSYNC"))
-            {
-                if (isSupported(vk::PresentModeKHR::eMailbox))
-                    presentMode = vk::PresentModeKHR::eMailbox;
-                else if (isSupported(vk::PresentModeKHR::eImmediate))
-                    presentMode = vk::PresentModeKHR::eImmediate;
-            }
-
-            const vk::Extent2D extent = capabilities.currentExtent;
-
-            if (extent.width == 0 || extent.height == 0 || extent.width == UINT32_MAX)
-                return false;
-
-            uint32_t imageCount = std::max(capabilities.minImageCount + 1, static_cast<uint32_t>(kMaxFramesInFlight));
-
-            if (capabilities.maxImageCount > 0 && imageCount > capabilities.maxImageCount)
-                imageCount = capabilities.maxImageCount;
-
-            vk::SwapchainCreateInfoKHR createInfo{};
-            createInfo.surface = windowSurface;
-            createInfo.minImageCount = imageCount;
-            createInfo.imageFormat = surfaceFormat.format;
-            createInfo.imageColorSpace = surfaceFormat.colorSpace;
-            createInfo.imageExtent = extent;
-            createInfo.imageArrayLayers = 1;
-            createInfo.imageUsage = vk::ImageUsageFlagBits::eColorAttachment;
-            createInfo.imageSharingMode = vk::SharingMode::eExclusive;
-            createInfo.preTransform = capabilities.currentTransform;
-            createInfo.compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque;
-            createInfo.presentMode = presentMode;
-            createInfo.clipped = VK_TRUE;
-
-            surface.Swapchain = m_device.GetDevice().createSwapchainKHR(createInfo);
-
-            LOG_INFO("[Vulkan] Swapchain: {} present mode, {} images requested, {}x{}", vk::to_string(presentMode), imageCount, extent.width, extent.height);
-
-            const std::vector<vk::Image> images = surface.Swapchain.getImages();
-
-            surface.Images.reserve(images.size());
-            surface.RenderFinishedSemaphores.reserve(images.size());
-
-            for (vk::Image image : images)
-            {
-                surface.Images.push_back(WrapSwapchainImage(image, surfaceFormat.format, extent.width, extent.height));
-                surface.RenderFinishedSemaphores.push_back(m_device.GetDevice().createSemaphore({}));
-            }
-
-            ReplaceTexture(surface.BackBuffer, { .Info = surface.Images.front().Info });
-        }
-        catch (const vk::SystemError& error)
-        {
-            LOG_ERROR("[Vulkan] Failed to create swapchain: {}", error.what());
-            DestroySwapchainResources(surface);
-            return false;
         }
 
-        surface.CurrentImageIndex = 0;
-        surface.IsDirty = false;
-        return true;
-    }
+        const std::vector<vk::PresentModeKHR> presentModes = physicalDevice.getSurfacePresentModesKHR(windowSurface);
 
-    void VulkanResourceManager::DestroySwapchainResources(VulkanSurface& surface)
-    {
-        // The GPU is idle, and the image views must go before the swapchain does
-        surface.Images.clear();
-        surface.RenderFinishedSemaphores.clear();
-        surface.Swapchain.clear();
+        const auto isSupported = [&](vk::PresentModeKHR mode)
+        {
+            return std::find(presentModes.begin(), presentModes.end(), mode) != presentModes.end();
+        };
+
+        // FIFO is the only mode the spec guarantees
+        vk::PresentModeKHR presentMode = vk::PresentModeKHR::eFifo;
+
+        if (!std::getenv("CRIMSON_VSYNC"))
+        {
+            if (isSupported(vk::PresentModeKHR::eMailbox))
+                presentMode = vk::PresentModeKHR::eMailbox;
+            else if (isSupported(vk::PresentModeKHR::eImmediate))
+                presentMode = vk::PresentModeKHR::eImmediate;
+        }
+
+        vk::Extent2D extent = capabilities.currentExtent;
+
+        // Some window systems leave the size to the swapchain
+        if (extent.width == UINT32_MAX)
+        {
+            extent.width = std::clamp(size.x, capabilities.minImageExtent.width, capabilities.maxImageExtent.width);
+            extent.height = std::clamp(size.y, capabilities.minImageExtent.height, capabilities.maxImageExtent.height);
+        }
+
+        if (extent.width == 0 || extent.height == 0)
+            return std::nullopt;
+
+        uint32_t imageCount = std::max(capabilities.minImageCount + 1, static_cast<uint32_t>(kMaxFramesInFlight));
+
+        if (capabilities.maxImageCount > 0 && imageCount > capabilities.maxImageCount)
+            imageCount = capabilities.maxImageCount;
+
+        vk::SwapchainCreateInfoKHR createInfo{};
+        createInfo.surface = windowSurface;
+        createInfo.minImageCount = imageCount;
+        createInfo.imageFormat = surfaceFormat.format;
+        createInfo.imageColorSpace = surfaceFormat.colorSpace;
+        createInfo.imageExtent = extent;
+        createInfo.imageArrayLayers = 1;
+        createInfo.imageUsage = vk::ImageUsageFlagBits::eColorAttachment;
+        createInfo.imageSharingMode = vk::SharingMode::eExclusive;
+        createInfo.preTransform = capabilities.currentTransform;
+        createInfo.compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque;
+        createInfo.presentMode = presentMode;
+        createInfo.clipped = VK_TRUE;
+
+        VulkanSwapchain swapchain;
+        swapchain.Handle = m_device.GetDevice().createSwapchainKHR(createInfo);
+        swapchain.Size = size;
+
+        LOG_INFO("[Vulkan] Swapchain: {} present mode, {} images requested, {}x{}", vk::to_string(presentMode), imageCount, extent.width, extent.height);
+
+        for (vk::Image image : swapchain.Handle.getImages())
+        {
+            swapchain.Images.push_back(WrapSwapchainImage(image, surfaceFormat.format, extent.width, extent.height));
+            swapchain.RenderFinished.push_back(m_device.GetDevice().createSemaphore({}));
+        }
+
+        for (uint32_t i = 0; i < kMaxFramesInFlight; ++i)
+            swapchain.ImageAvailable.push_back(m_device.GetDevice().createSemaphore({}));
+
+        return swapchain;
     }
 
     vk::raii::ShaderModule VulkanResourceManager::CreateShaderModule(std::span<const uint32_t> code) const
@@ -1211,9 +1252,6 @@ namespace crimson::vulkan
     void VulkanResourceManager::DestroyResources()
     {
         m_graphicsPipelines.clear();
-
-        DestroySwapchainResources(m_primarySurface);
-        RemoveBackBuffer(m_primarySurface.BackBuffer);
 
         for (auto handle : m_materials.GetHandles())
             DestroyMaterial(handle);

@@ -6,9 +6,9 @@ For someone who changes what comes in from the operating system: windows, keys, 
 
 [SDL](https://www.libsdl.org/) is used for windows, the keyboard, the mouse and gamepads, only in `engine/backends/src/sdl/`. Its audio, rendering and the rest are left out of the build. No public header includes it, the graphics devices don't call it, and the editor doesn't link it. What others need of the OS comes through the engine's own types:
 
-- **`Desktop`** is what a program has one of, and only `main` knows it. It opens displays, takes SDL's one queue of events and hands each window its own, and tells all windows about gamepads. `main` drives the loop: `desktop.PollEvents(); app.RunFrame();`. SDL runs for as long as the desktop or any window lives.
-- **`Window`** is the public interface, in core. It knows nothing of graphics.
-- **`WindowGraphics`** is what a graphics device needs of its window: the size in pixels (zero while minimized), the Vulkan surface, the GL context. It exists only in `engine/backends/src`, and `SDLWindow` implements both.
+- **`Desktop`** is what a program has one of, an interface of the renderer: it starts the graphics, and opens any number of windows that they all draw to. `backends::SDLDesktop` is the one there is, and only `main` and the GPU tests make it. It also takes SDL's one queue of events and hands each window its own, and tells all windows about gamepads. `main` drives the loop: `desktop.PollEvents(); app.RunFrame();`. SDL runs as long as the desktop lives, so windows close before it.
+- **`Window`** is the public interface, in core. It knows nothing of graphics, which draw to its [`Surface`](rendering.md#two-backends-one-api). `PixelSize` is the size of that, and `IsVisible` is false while nothing of the window is seen, as when it is minimized or covered.
+- **A hidden window** (`WindowMode::Hidden`) is never shown, so the tests leave the screen alone. Its scale is 1, its clipboard is its own, and none of the user's input reaches it.
 - **`OSWindowHandle`** names the system's own window for what has to refer to it, as the native file dialogs do for their parent.
 
 ## One path in

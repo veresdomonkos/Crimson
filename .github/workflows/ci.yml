@@ -417,3 +417,14 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0
           CRIMSON_CACHE: ${{ github.workspace }}/.crimson-cache
         run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" ctest --test-dir build --output-on-failure
+
+      # The GPU tests open hidden windows. These are the ones that need shown ones, for swapchains, the window manager and
+      # the clipboard.
+      - name: Test shown windows
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          CRIMSON_CACHE: ${{ github.workspace }}/.crimson-cache
+        run: |
+          for backend in gl vk; do
+            xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" build/tests/crimson_gpu_tests --backend $backend --windows visible "[visible]"
+          done

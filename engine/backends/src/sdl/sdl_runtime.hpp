@@ -2,7 +2,7 @@
 
 namespace crimson::sdl
 {
-    // SDL runs for as long as this lives. The desktop and every window share one, so the last of them ends it.
+    // SDL runs for as long as this lives
     class SDLRuntime
     {
     public:

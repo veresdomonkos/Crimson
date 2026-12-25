@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,6 +29,8 @@ namespace crimson::opengl
 
         // What it was created with: its size, and what decides if it can be updated
         TextureInfo Info;
+
+        SurfaceHandle Surface; // that it is the back buffer of, if any
     };
 
     struct OpenGLVertexBuffer
@@ -86,6 +89,15 @@ namespace crimson::opengl
         bool IsDirty = true;
     };
 
+    // What a window is presented through: the context on the window, and showing what was drawn there
+    struct OpenGLSurface
+    {
+        // Both empty for a window that is never shown, whose back buffer is an ordinary texture
+        std::function<void()> MakeCurrent;
+        std::function<void()> Swap;
+        TextureHandle BackBuffer;
+    };
+
     struct OpenglResourceTraits
     {
         using VertexBuffer = OpenGLVertexBuffer;
@@ -93,6 +105,7 @@ namespace crimson::opengl
         using Shader = OpenGLShader;
         using Material = OpenGLMaterial;
         using Texture = OpenGLTexture;
+        using Surface = OpenGLSurface;
 
         // What waits for the next frame before it is freed
         using RetiredObject = std::variant<VertexBuffer, IndexBuffer, Shader, Material, Texture>;

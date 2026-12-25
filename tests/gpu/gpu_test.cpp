@@ -8,6 +8,8 @@
 #include <optional>
 #include <utility>
 
+#include <SDL3/SDL.h>
+
 #include <crimson/core/log.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -15,46 +17,54 @@
 
 namespace crimson::tests
 {
+    constexpr const char* kTestTitle = "Crimson GPU tests";
+
     static GraphicsApi s_backend = GraphicsApi::OpenGL;
 
-    static std::optional<backends::Desktop> s_desktop;
-    static backends::Display s_display;
+    static std::optional<backends::SDLDesktop> s_desktop;
+    static backends::WindowMode s_windowMode = backends::WindowMode::Hidden;
 
     static uint64_t s_errorSubscription = 0;
     static std::vector<std::string> s_errors;
 
-    static void EnsureGpu()
-    {
-        if (s_display.Graphics)
-            return;
-
-        s_display = s_desktop->OpenDisplay(s_backend, WindowData{ "Crimson GPU tests", 320, 240 });
-    }
-
     GraphicsApi SelectedBackend() { return s_backend; }
     void SelectBackend(GraphicsApi type) { s_backend = type; }
 
-    void StartDesktop() { s_desktop.emplace(); }
+    void StartDesktop(backends::WindowMode mode)
+    {
+        s_windowMode = mode;
+        s_desktop.emplace(std::vector{ s_backend }, mode);
+    }
+
     void EndDesktop() { s_desktop.reset(); }
-    backends::Desktop& TestDesktop() { return *s_desktop; }
+    backends::SDLDesktop& TestDesktop() { return *s_desktop; }
+    bool AreWindowsShown() { return s_windowMode == backends::WindowMode::Visible; }
 
-    GraphicsBackend& Gpu()
+    GraphicsBackend& Gpu() { return s_desktop->Graphics(); }
+
+    OpenedWindow OpenTestWindow()
     {
-        EnsureGpu();
-        return *s_display.Graphics;
+        return s_desktop->OpenWindow({ kTestTitle, 320, 240 });
     }
 
-    Window& GpuWindow()
+    // The title is the only thing both sides know
+    SDL_Window* SDLWindowOf(Window& window)
     {
-        EnsureGpu();
-        return *s_display.Window;
-    }
+        window.SetTitle("Looked for");
 
-    void ShutdownGpu()
-    {
-        // The backend first, as it needs the window while it is destroyed
-        s_display.Graphics.reset();
-        s_display.Window.reset();
+        int count = 0;
+        const std::unique_ptr<SDL_Window*, decltype(&SDL_free)> windows(SDL_GetWindows(&count), SDL_free);
+        for (int index = 0; index < count; ++index)
+        {
+            if (std::string_view(SDL_GetWindowTitle(windows.get()[index])) == "Looked for")
+            {
+                window.SetTitle(kTestTitle);
+                return windows.get()[index];
+            }
+        }
+
+        FAIL("SDL has no such window");
+        return nullptr;
     }
 
     void StartCollectingErrors()
@@ -160,6 +170,11 @@ namespace crimson::tests
         return out;
     }
 
+    Image ReadBackBuffer(TextureHandle backBuffer, glm::uvec2 size)
+    {
+        return { size.x, size.y, Gpu().GPUResources->ReadColorPixels(backBuffer) };
+    }
+
     OffscreenTarget::OffscreenTarget(uint32_t width, uint32_t height)
         : m_width(width), m_height(height)
     {
@@ -182,30 +197,13 @@ namespace crimson::tests
 
     void RenderOneFrame(const std::function<void(FrameRecorder&)>& record, const FrameLighting& lighting)
     {
-        constexpr int kAttempts = 10;
+        TestDesktop().PollEvents();
+
         Renderer& renderer = *Gpu().Renderer;
-
-        // A frame can be skipped, for example when the swapchain was out of date and got recreated
-        for (int attempt = 0; attempt < kAttempts; ++attempt)
-        {
-            TestDesktop().PollEvents();
-
-            if (!renderer.CanRender())
-                continue;
-
-            FrameRecorder frame = renderer.BeginRecording();
-            frame.Lighting() = lighting;
-
-            record(frame);
-
-            // For the window to show a color, and not what is left in its memory
-            frame.AddPass({ .Name = "Present", .Colors = { renderer.GetBackBuffer() }, .Clear = { .Flags = ClearFlags::Color } });
-
-            if (renderer.Submit(std::move(frame)))
-                return;
-        }
-
-        FAIL("The renderer kept skipping frames");
+        FrameRecorder frame = renderer.BeginRecording();
+        frame.Lighting() = lighting;
+        record(frame);
+        renderer.Submit(std::move(frame));
     }
 
     ProjectAssets::ProjectAssets(const std::filesystem::path& root)
