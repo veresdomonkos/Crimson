@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include <SDL3/SDL.h>
+#include <glm/vector_relational.hpp>
 
 namespace crimson::pictures
 {
