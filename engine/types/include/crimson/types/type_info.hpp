@@ -38,6 +38,7 @@ namespace crimson
         Asset,  // the id of an asset of one type
         Entity, // the id of an entity, any or one that has a component
         Action, // the id of one of the project's input actions, of one kind
+        Layer,  // the id of one of the project's collision layers
         List,
         Map,
         Struct

@@ -10,11 +10,14 @@
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/material.hpp"
 #include "crimson/assets/mesh.hpp"
+#include "crimson/assets/physics_material.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/core/enum_names.hpp"
 #include "crimson/renderer/light.hpp"
 #include "crimson/scene/component_builder.hpp"
+#include "crimson/scene/project/physics_settings.hpp"
 #include "crimson/scene/scene_asset.hpp"
+#include "crimson/types/collision_layer_id.hpp"
 #include "crimson/types/entity_id.hpp"
 
 namespace crimson
@@ -120,6 +123,51 @@ namespace crimson
     };
 
     void Describe(ComponentBuilder<MeshRendererComponent>& renderer);
+
+    enum class ColliderShape { Box, Sphere, Capsule, Mesh };
+
+    template <>
+    struct EnumNames<ColliderShape>
+    {
+        static constexpr std::array Values = {
+            EnumName{ "box", "Box" }, EnumName{ "sphere", "Sphere" }, EnumName{ "capsule", "Capsule" }, EnumName{ "mesh", "Mesh" }
+        };
+    };
+
+    // A shape that others can't pass through. It is a part of the nearest rigid body, on its own entity or above it, and stands
+    // still without one. It scales with the entity, where a sphere takes the largest axis. Several shapes are several entities.
+    struct ColliderComponent
+    {
+        ColliderShape Shape = ColliderShape::Box;
+        glm::vec3 Size{1.0f};
+        float Radius = 0.5f;
+        float Height = 2.0f; // of a whole capsule, which stands along Y
+        MeshID Mesh;         // exact without a rigid body that moves by physics, and else its convex hull
+        glm::vec3 Center{0.0f}; // use CenterOf, as a mesh has none
+        PhysicsMaterialID Material;
+        CollisionLayerID Layer = default_layers::kDefault;
+
+        bool operator==(const ColliderComponent&) const = default;
+    };
+
+    void Describe(ComponentBuilder<ColliderComponent>& collider);
+
+    // Where the middle of the shape is, in the entity's own space. A mesh is where its vertices are, whatever was set for
+    // another shape before.
+    [[nodiscard]] glm::vec3 CenterOf(const ColliderComponent& collider);
+
+    // A dynamic one is moved by physics, and not by its parent, while the game runs. A kinematic one is moved by the game in the
+    // fixed stages, through its transform or its parent, and pushes what is in its way.
+    struct RigidBodyComponent
+    {
+        float Mass = 1.0f; // in kg
+        bool Kinematic = false;
+        bool Fast = false; // doesn't pass through thin things, which costs more
+
+        bool operator==(const RigidBodyComponent&) const = default;
+    };
+
+    void Describe(ComponentBuilder<RigidBodyComponent>& body);
 
     // This entity is the root of another scene, which is placed here: it has its name, transform and active flag itself, and
     // what else it has and what is under it come from that scene's file, and are made when this is loaded

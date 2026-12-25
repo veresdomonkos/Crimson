@@ -25,6 +25,7 @@ set(ASSETS_HEADERS
     include/crimson/assets/material.hpp
     include/crimson/assets/mesh.hpp
     include/crimson/assets/meta_file.hpp
+    include/crimson/assets/physics_material.hpp
     include/crimson/assets/shader.hpp
     include/crimson/assets/texture.hpp
     include/crimson/assets/value_json.hpp
@@ -54,6 +55,7 @@ set(ASSETS_SOURCES
     src/meta_file.cpp
     src/mtl_materials.cpp
     src/mtl_materials.hpp
+    src/physics_material.cpp
     src/shader.cpp
     src/shader_cache_format.cpp
     src/shader_cache_format.hpp

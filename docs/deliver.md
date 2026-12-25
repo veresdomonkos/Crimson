@@ -1,6 +1,6 @@
 # Delivering a task with /crimson-deliver
 
-`/crimson-deliver` takes an issue, or a task you describe, from a plan to reviewed commits and an open pull request, following [CONTRIBUTING.md](../CONTRIBUTING.md). It is a [Claude Code](https://claude.com/claude-code) skill in [`.claude/skills/crimson-deliver/`](../.claude/skills/crimson-deliver/SKILL.md), and it is optional: everything it does can be done by hand.
+For someone who works on Crimson with Claude Code. `/crimson-deliver` takes an issue, or a task you describe, from a plan to reviewed commits and an open pull request, following [CONTRIBUTING.md](../CONTRIBUTING.md). It is a [Claude Code](https://claude.com/claude-code) skill in [`.claude/skills/crimson-deliver/`](../.claude/skills/crimson-deliver/SKILL.md), and it is optional: everything it does can be done by hand.
 
 ## How it works
 

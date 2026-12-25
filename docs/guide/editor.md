@@ -1,0 +1,70 @@
+# The editor
+
+For someone who builds scenes: what each panel is for, and how instances, Play, saving and undo work. The keys are in [Shortcuts](shortcuts.md).
+
+## Panels
+
+| Panel | What it's for |
+|:------|:--------------|
+| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, and a camera button that looks through the selected camera. |
+| **Game** | the scene through its main camera, also without **Play**, in the shape of the space it has or a fixed ratio |
+| **Hierarchy** | the entities, and which is under which |
+| **Inspector** | the selected entity or asset |
+| **Assets** | the project's files |
+| **Console** | everything the engine logs. Errors also show in the corner of the window, and a click on one opens the Console. |
+| **Scene Settings** | ambient light, the main camera, exposure and tone mapping, saved with the scene |
+| **Stats**, **Shadow Map** | frame times, draw calls and triangles, and what the lights see |
+
+**Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in.
+
+Every panel but Scene can be closed from its tab and opened from **View**, which also has **Reset Layout**.
+
+## Entities
+
+A scene is a tree of entities, all under one at the top. That one is called what the scene's file is, until you give it another name. An entity moves with the one it is under.
+
+- **Drag onto a row** to put an entity under it, or **between two rows** to reorder. It stays where it is in the world.
+- **Add Component** in the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. What a component has:
+  - Right-click a field to reset it to its default.
+  - Right-click the component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that lacks it.
+- **Pick an asset or an entity** with the button next to a field, or drop one on it. A click on its name shows where it is. A field that asks for a component takes only entities that have it.
+- **The checkbox left of the name** switches an entity off, with all that is under it.
+- **Copy and paste** works between scenes and between two editor windows.
+
+A camera and a light point along their -Z axis. The main camera is the one chosen in Scene Settings, or else the first active one in the Hierarchy.
+
+## Scenes in scenes
+
+Any scene can be placed in another one. That is how a reusable piece is made.
+
+- **Make one** by dragging an entity from the Hierarchy to the Assets panel. It becomes a scene file, and an instance of that takes its place.
+- **Place one** by dragging a scene from the Assets panel into the Scene view. A model is placed the same way.
+- **Change it** with **Open Source** in the instance's Inspector, or **Open** in the Assets panel. Every instance follows.
+- **Unpack** in an instance's menu makes its entities ordinary ones of this scene. They no longer follow the file.
+
+An instance has a name, a transform and an on/off switch of its own. Nothing else of it can be changed from outside yet ([#20](https://github.com/veresdomonkos/Crimson/issues/20)): to add to one, put both under an entity of your own.
+
+## Play
+
+**Play**, **Pause**, **Run one step** and **Stop** are in the middle of the menu bar. A blue frame around the window shows that the game runs.
+
+- **A copy runs,** unsaved changes included. The Hierarchy and the Inspector show the copy, and what you change in it is gone after **Stop**. Those changes can't be undone.
+- **Assets and settings are real.** A material or a project setting that you change while playing stays changed.
+- **A click into the Game panel** gives the game the keyboard and the mouse. `Shift+Esc` takes them back.
+- **Input actions, gravity and collision layers** are read when Play starts.
+- **Saving** saves the scene as it was edited, never the running copy.
+
+What runs is physics. Code of your own can't yet, see [Game code](game-code.md).
+
+## Undo, and what is saved when
+
+`Ctrl+Z` undoes the last change, whether it was to the scene, a material, an asset's import settings or the project's settings. A whole drag, or a name you typed, is one step, and the last 100 are kept. Opening another scene starts over. File operations in the Assets panel, like rename and delete, can't be undone.
+
+| What | Is saved |
+|:-----|:---------|
+| the scene, materials, physics materials | with **Save All**. A `*` marks an unsaved asset. |
+| import settings | with **Apply** in the Inspector, which imports the asset again |
+| project settings, preferences | at once |
+
+- **After a crash** the editor offers the scene's unsaved changes when you open it again: **Restore** or **Discard**. A copy is kept every 30 seconds, and when Play starts. Unsaved materials aren't covered ([#146](https://github.com/veresdomonkos/Crimson/issues/146)).
+- **If a scene's file changes on disk,** say after a `git pull`, the editor reads it again. With unsaved changes it asks first whether to keep yours.

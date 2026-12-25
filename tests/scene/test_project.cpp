@@ -589,3 +589,81 @@ TEST_CASE("Input actions that can't be used are an error that says why", "[proje
     REQUIRE_FALSE(read);
     CHECK_THAT(read.error(), Catch::Matchers::ContainsSubstring(expected));
 }
+
+TEST_CASE("The physics settings survive being written and read, and the starter's aren't written", "[project]")
+{
+    const TempFolder temp;
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    const AssetDatabase& assets = runtime.Assets().Database();
+
+    ProjectSettings settings = project_settings::Read(nlohmann::ordered_json::object(), assets);
+    REQUIRE(settings.Physics);
+    CHECK(*settings.Physics == physics_settings::Starter());
+    CHECK(project_settings::Write(settings, assets) == nlohmann::ordered_json::object());
+
+    const CollisionLayerID ghosts = CollisionLayerID::Generate();
+    settings.Physics->Gravity = { 0.0f, -1.62f, 0.5f };
+    settings.Physics->Layers.push_back({ ghosts, "Ghosts" });
+    physics_settings::SetCollide(*settings.Physics, ghosts, default_layers::kPlayer, false);
+    physics_settings::SetCollide(*settings.Physics, ghosts, ghosts, false);
+
+    const nlohmann::ordered_json written = project_settings::Write(settings, assets);
+    const ProjectSettings read = project_settings::Read(written, assets);
+    CHECK(read == settings);
+    CHECK(project_settings::Write(read, assets) == written);
+}
+
+TEST_CASE("Physics settings that can't be read are kept, whatever the other settings are", "[project]")
+{
+    const TempFolder temp;
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    const AssetDatabase& assets = runtime.Assets().Database();
+
+    nlohmann::ordered_json physics = physics_settings::Write(physics_settings::Starter());
+
+    SECTION("Gravity") { physics["gravity"] = "down"; }
+    SECTION("The name of a layer") { physics["layers"][1].erase("name"); }
+    SECTION("The id of a layer") { physics["layers"][1]["id"] = "typo"; }
+    SECTION("A layer that is there twice") { physics["layers"].push_back(physics["layers"][1]); }
+    SECTION("No default layer") { physics["layers"].erase(0); }
+    SECTION("What it ignores") { physics["ignored"] = { "typo" }; }
+    SECTION("More layers than there can be")
+    {
+        while (physics["layers"].size() <= physics_settings::kMaxLayers)
+            physics["layers"].push_back({ { "id", CollisionLayerID::Generate().ToString() }, { "name", "Layer" } });
+    }
+
+    const nlohmann::ordered_json section = { { "physics", physics } };
+    const ProjectSettings settings = project_settings::Read(section, assets);
+    REQUIRE_FALSE(settings.Physics);
+    CHECK_FALSE(settings.Physics.error().Error.empty());
+    CHECK(settings.Input);
+    CHECK(project_settings::Write(settings, assets) == section);
+}
+
+TEST_CASE("Two layers collide until they are set not to, in either order", "[project]")
+{
+    using namespace default_layers;
+    PhysicsSettings settings = physics_settings::Starter();
+    CHECK(physics_settings::Collide(settings, kDefault, kPlayer));
+
+    physics_settings::SetCollide(settings, kDefault, kPlayer, false);
+    physics_settings::SetCollide(settings, kPlayer, kDefault, false);
+    CHECK_FALSE(physics_settings::Collide(settings, kDefault, kPlayer));
+    CHECK_FALSE(physics_settings::Collide(settings, kPlayer, kDefault));
+    CHECK(physics_settings::Collide(settings, kPlayer, kPlayer));
+    CHECK(settings.Ignored.size() == 1);
+
+    SECTION("Set back, nothing is left")
+    {
+        physics_settings::SetCollide(settings, kPlayer, kDefault, true);
+        CHECK(settings == physics_settings::Starter());
+    }
+
+    SECTION("A removed layer takes what it ignores along")
+    {
+        physics_settings::Remove(settings, kPlayer);
+        CHECK(settings.Layers.size() == 1);
+        CHECK(settings.Ignored.empty());
+    }
+}

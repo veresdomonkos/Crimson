@@ -21,7 +21,7 @@ using namespace crimson;
 using crimson::tests::SceneWith;
 using crimson::tests::TempFolder;
 
-// The small game of docs/architecture.md
+// The small game of docs/architecture/running-a-game.md
 namespace
 {
     struct BulletComponent

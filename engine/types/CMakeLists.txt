@@ -5,9 +5,11 @@ set(TYPES_HEADERS
     include/crimson/types/any_ptr.hpp
     include/crimson/types/any_value.hpp
     include/crimson/types/asset_id.hpp
+    include/crimson/types/collision_layer_id.hpp
     include/crimson/types/entity_id.hpp
     include/crimson/types/erased_access.hpp
     include/crimson/types/hints.hpp
+    include/crimson/types/persistent_id.hpp
     include/crimson/types/type_builder.hpp
     include/crimson/types/type_info.hpp
     include/crimson/types/type_registry.hpp

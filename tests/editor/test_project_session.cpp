@@ -1,8 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <concepts>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -13,6 +15,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
+#include <crimson/physics/physics.hpp>
 #include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/texture.hpp>
@@ -1307,6 +1310,84 @@ TEST_CASE_METHOD(Fixture, "Input actions that can't be read stay in the project 
     CHECK(Session().GetGame()->Engine().FindService<InputService>()->ButtonName(default_actions::kJump.Id).empty());
 }
 
+TEST_CASE_METHOD(Fixture, "Physics settings that can't be read stay in the project file, and the game has the starter's", "[project session]")
+{
+    nlohmann::ordered_json section = MainSceneSection(MainScene(), "scenes/main.scene");
+    section["physics"] = physics_settings::Write(physics_settings::Starter());
+    section["physics"]["layers"][1]["id"] = "typo";
+
+    Project edited = *Project::Load(Created.Root());
+    REQUIRE(edited.SetSettings(section));
+
+    const LogCounter unreadable(LogLevel::Error, "An id is 36 characters");
+    Open.reset();
+    Open.emplace(*Project::Load(Created.Root()), GetEngineResources(), Recents, Screen, [this] { return Editing; });
+    CHECK_FALSE(Session().GetProjectSettings().Physics);
+    CHECK(unreadable.Count() == 1);
+
+    ProjectSettings settings = Session().GetProjectSettings();
+    settings.MainScene = {};
+    Session().SetProjectSettings(settings);
+    CHECK(Project::Load(Created.Root())->GetSettings().at("physics") == section["physics"]);
+
+    Session().SetPlaying(true);
+    Session().Update(0.0f);
+    REQUIRE(Session().GetGame());
+    CHECK(unreadable.Count() == 2);
+    CHECK(Session().GetGame()->Engine().FindService<Physics>());
+}
+
+TEST_CASE_METHOD(Fixture, "A change of the project settings is undone and redone, in the file as well", "[project session]")
+{
+    const auto setGravity = [&](float gravity)
+    {
+        ProjectSettings settings = Session().GetProjectSettings();
+        settings.Physics->Gravity.y = gravity;
+        Session().SetProjectSettings(settings);
+    };
+    const auto gravity = [&] { return Session().GetProjectSettings().Physics->Gravity.y; };
+    const auto saved = [&]
+    {
+        const nlohmann::ordered_json section = Project::Load(Created.Root())->GetSettings();
+        return section.contains("physics") ? section.at("physics").at("gravity").at(1).get<float>() : PhysicsSettings{}.Gravity.y;
+    };
+
+    AddEntity("Before");
+    setGravity(-5.0f);
+    Session().Update(0.0f);
+    CHECK(Session().GetHistory().UndoLabel() == "Change Project Settings");
+    CHECK(saved() == -5.0f);
+
+    // One drag is one step
+    Editing = true;
+    setGravity(-4.0f);
+    Session().Update(0.0f);
+    setGravity(-3.0f);
+    Session().Update(0.0f);
+    Editing = false;
+    Session().Update(0.0f);
+    CHECK(saved() == -3.0f);
+
+    Session().Undo();
+    CHECK(gravity() == -5.0f);
+    CHECK(saved() == -5.0f);
+    Session().Undo();
+    CHECK(gravity() == PhysicsSettings{}.Gravity.y);
+    CHECK(saved() == PhysicsSettings{}.Gravity.y);
+    CHECK(HasEntityNamed(World(), "Before"));
+
+    Session().Redo();
+    Session().Redo();
+    CHECK(gravity() == -3.0f);
+    CHECK(saved() == -3.0f);
+
+    // Nothing is different, so there is no step
+    const uint64_t position = Session().GetHistory().Position();
+    setGravity(-3.0f);
+    Session().Update(0.0f);
+    CHECK(Session().GetHistory().Position() == position);
+}
+
 TEST_CASE_METHOD(Fixture, "Import settings are stored and imported again after the frame", "[project session]")
 {
     FakeGpuResourceManager gpu;
@@ -2189,6 +2270,107 @@ TEST_CASE_METHOD(PlayFixture, "Stop brings back the scene and its history as the
     CHECK(Session().GetHistory().Position() == position);
     CHECK(Session().GetHistory().RedoLabel() == redo);
     CHECK(Session().GetHistory().CanUndo());
+}
+
+TEST_CASE_METHOD(PlayFixture, "A crate falls while playing and is where it was after Stop", "[project session][play]")
+{
+    const ConstEntity crate = AddEntity("Crate");
+    const EntityID id = IdOf(crate);
+    SceneEdits().Put(crate, AnyValue::Of(ColliderComponent{}));
+    SceneEdits().Put(crate, AnyValue::Of(RigidBodyComponent{}));
+    SceneEdits().Edit<TransformComponent>(crate, [](TransformComponent& c) { c.Position.y = 3.0f; });
+
+    const ConstEntity floor = AddEntity("Ground");
+    SceneEdits().Put(floor, AnyValue::Of(ColliderComponent{ .Size = glm::vec3(10.0f, 1.0f, 10.0f) }));
+    Session().Update(0.0f);
+
+    const auto height = [&] { return World().FindEntity(id).Get<TransformComponent>().Position.y; };
+
+    Play();
+    for (int frame = 0; frame < 150; ++frame)
+        Session().RunGame(1.0f / 60.0f, {});
+    CHECK(height() < 1.05f);
+    CHECK(height() > 0.95f);
+
+    Stop();
+    CHECK(height() == 3.0f);
+}
+
+TEST_CASE_METHOD(PlayFixture, "A body that is dragged while playing goes along, and what physics does goes on from there", "[project session][play]")
+{
+    const bool isKinematic = GENERATE(false, true);
+    CAPTURE(isKinematic);
+
+    // Under one that is moved, turned and scaled, so its place in the world is another one than in its Transform
+    const ConstEntity shelf = AddEntity("Shelf");
+    SceneEdits().Edit<TransformComponent>(shelf, [](TransformComponent& c)
+    {
+        c.Position = { 5.0f, 1.0f, 0.0f };
+        c.Rotation = glm::angleAxis(0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
+        c.Scale = glm::vec3(2.0f);
+    });
+    const ConstEntity crate = SceneEdits().Create("Crate", shelf);
+    const EntityID id = IdOf(crate);
+    SceneEdits().Put(crate, AnyValue::Of(ColliderComponent{}));
+    SceneEdits().Put(crate, AnyValue::Of(RigidBodyComponent{ .Kinematic = isKinematic }));
+    Session().Update(0.0f);
+
+    const LogCounter errors(LogLevel::Error, "[Physics]");
+    constexpr float kFrame = 1.0f / 144.0f;
+    const auto position = [&] { return World().FindEntity(id).Get<TransformComponent>().Position; };
+
+    Play();
+    for (int frame = 0; frame < 20; ++frame)
+        Session().RunGame(kFrame, {});
+
+    // Between two frames, as the gizmo and the Inspector do
+    glm::vec3 dragged(0.0f, 3.0f, 0.0f);
+    for (int frame = 0; frame < 60; ++frame)
+    {
+        dragged.x += 0.05f;
+        SceneEdits().Edit<TransformComponent>(World().FindEntity(id), [&](TransformComponent& c) { c.Position = dragged; });
+        CHECK(glm::distance(position(), dragged) < 0.0001f);
+
+        // It falls on for up to a step in the frame, with the speed it has by then
+        Session().RunGame(kFrame, {});
+        CHECK(std::abs(position().x - dragged.x) < 0.0001f);
+        CHECK(std::abs(position().y - dragged.y) < 0.1f);
+    }
+
+    for (int frame = 0; frame < 30; ++frame)
+        Session().RunGame(kFrame, {});
+    CHECK(std::abs(position().x - dragged.x) < 0.0001f);
+    if (isKinematic)
+        CHECK(std::abs(position().y - dragged.y) < 0.0001f);
+    else
+        CHECK(position().y < 2.5f);
+
+    // Paused, it is there at once and stays
+    Session().SetPaused(true);
+    SceneEdits().Edit<TransformComponent>(World().FindEntity(id), [](TransformComponent& c) { c.Position = { 1.0f, 2.0f, 3.0f }; });
+    Session().RunGame(kFrame, {});
+    CHECK(glm::distance(position(), { 1.0f, 2.0f, 3.0f }) < 0.0001f);
+
+    CHECK(errors.Count() == 0);
+    Stop();
+    CHECK(position() == glm::vec3(0.0f));
+}
+
+TEST_CASE_METHOD(PlayFixture, "The project settings that are changed while playing stay, and are undone after Stop", "[project session][play]")
+{
+    Play();
+    ProjectSettings settings = Session().GetProjectSettings();
+    settings.Physics->Gravity.y = -1.0f;
+    Session().SetProjectSettings(settings);
+    Session().Update(0.0f);
+    CHECK(Session().GetHistory().CanUndo());
+
+    Stop();
+    CHECK(Session().GetProjectSettings().Physics->Gravity.y == -1.0f);
+
+    Session().Undo();
+    CHECK(*Session().GetProjectSettings().Physics == physics_settings::Starter());
+    CHECK_FALSE(Session().GetHistory().CanUndo());
 }
 
 TEST_CASE_METHOD(PlayFixture, "An asset's edits are undone back to Play while playing, and further after Stop", "[project session][play]")

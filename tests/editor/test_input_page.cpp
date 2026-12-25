@@ -4,6 +4,9 @@
 #include <vector>
 
 #include <crimson/editor/panels/input_page.hpp>
+#include <crimson/editor/panels/physics_page.hpp>
+
+#include "panels/setting_names.hpp"
 
 using namespace crimson;
 using namespace crimson::editor;
@@ -21,13 +24,13 @@ TEST_CASE("The name of an action is one that a script can have", "[input page]")
 {
     const std::vector<std::string> names = { "Jump", "Grab", "Grab", "Look_2" };
 
-    CHECK(input_page::NameProblem("Jump", names).empty());
-    CHECK(input_page::NameProblem("Look_2", names).empty());
+    CHECK(NameProblem("Jump", names).empty());
+    CHECK(NameProblem("Look_2", names).empty());
 
     for (const char* name : { "", "Grab", "Pick Up", "2nd", "Ugr\xC3\xA1s" })
     {
         CAPTURE(name);
-        CHECK_FALSE(input_page::NameProblem(name, names).empty());
+        CHECK_FALSE(NameProblem(name, names).empty());
     }
 
     // Two maps can have an action of the same name
@@ -37,4 +40,19 @@ TEST_CASE("The name of an action is one that a script can have", "[input page]")
 
     actions.Maps[1].Name = "Gameplay";
     CHECK_FALSE(input_page::NamesAreFine(actions));
+}
+
+TEST_CASE("The name of a collision layer is one that a script can have too", "[input page]")
+{
+    PhysicsSettings settings = physics_settings::Starter();
+    CHECK(physics_page::NamesAreFine(settings));
+
+    settings.Layers[1].Name = "Default";
+    CHECK_FALSE(physics_page::NamesAreFine(settings));
+    settings.Layers[1].Name = "The Player";
+    CHECK_FALSE(physics_page::NamesAreFine(settings));
+
+    settings.Layers[1].Name = FreeName("Default", NamesOf(settings.Layers));
+    CHECK(settings.Layers[1].Name == "Default2");
+    CHECK(physics_page::NamesAreFine(settings));
 }

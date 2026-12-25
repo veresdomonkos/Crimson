@@ -1,3 +1,4 @@
+#include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -5,6 +6,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -52,6 +54,7 @@ namespace
         std::map<std::string, glm::vec4> Values;
         EntityID Owner;
         InputButton Fire;
+        CollisionLayerID Layer;
     };
 
     void Describe(TypeBuilder<Sample>& sample)
@@ -70,7 +73,8 @@ namespace
             .Field("textures", &Sample::Textures)
             .Field("values", &Sample::Values)
             .Field("owner", &Sample::Owner)
-            .Field("fire", &Sample::Fire);
+            .Field("fire", &Sample::Fire)
+            .Field("layer", &Sample::Layer);
     }
 
     struct Links
@@ -188,6 +192,10 @@ namespace
 
 static_assert(!Serializable<LightComponent> && !Serializable<Material>);
 
+// An id of one kind isn't one of another
+static_assert(!std::is_convertible_v<EntityID, ActionID> && !std::is_convertible_v<ActionID, CollisionLayerID> && !std::is_convertible_v<CollisionLayerID, EntityID>);
+static_assert(!std::is_constructible_v<EntityID, ActionID> && !std::is_constructible_v<CollisionLayerID, ActionID>);
+
 // What isn't described as a value can't be a field: an unmarked type, a component, an asset, an importer, or a list of one
 static_assert(CanBeField<&Mixed::Marked>);
 static_assert(!CanBeField<&Mixed::Plain> && !CanBeField<&Mixed::Light> && !CanBeField<&Mixed::Lights>);
@@ -218,6 +226,7 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     sample.Values = { { "Color", glm::vec4(0.1f, 1.0f, 0.0f, 1.0f) } };
     sample.Owner = EntityID::Generate();
     sample.Fire = InputButton{ ActionID::Generate() };
+    sample.Layer = CollisionLayerID::Generate();
 
     const nlohmann::ordered_json written = Write(sample);
 
@@ -248,8 +257,21 @@ TEST_CASE_METHOD(Fixture, "Every kind of value reads back as it was written", "[
     CHECK(read.Values == sample.Values);
     CHECK(read.Owner == sample.Owner);
     CHECK(read.Fire == sample.Fire);
+    CHECK(read.Layer == sample.Layer);
 
     CHECK(Write(read) == written);
+}
+
+TEMPLATE_TEST_CASE("A persistent id reads back from its text, and is a key", "[value types]", EntityID, ActionID, CollisionLayerID)
+{
+    const TestType first = TestType::Generate();
+    const TestType second = TestType::Generate();
+    CHECK(first != second);
+    CHECK_FALSE(TestType{});
+    CHECK(TestType::FromString(first.ToString()) == first);
+
+    const std::unordered_map<TestType, int> byId = { { first, 1 }, { second, 2 } };
+    CHECK(byId.at(second) == 2);
 }
 
 TEST_CASE_METHOD(Fixture, "A key that isn't there keeps what the member was made as", "[value types]")

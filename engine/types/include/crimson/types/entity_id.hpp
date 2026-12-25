@@ -1,36 +1,8 @@
 #pragma once
-#include <functional>
-#include <string>
-#include <string_view>
-
-#include "crimson/types/asset_id.hpp"
+#include "crimson/types/persistent_id.hpp"
 
 namespace crimson
 {
-    // The persistent id of an entity of a scene: it stays the same through saving and loading, and means nothing outside
-    // that scene. It has the same bytes and text as an AssetID, but is not one, so the two can't be mixed up.
-    struct EntityID
-    {
-        AssetID Uuid;
-
-        explicit operator bool() const { return static_cast<bool>(Uuid); }
-        bool operator==(const EntityID&) const = default;
-
-        [[nodiscard]] static EntityID Generate() { return { AssetID::Generate() }; }
-
-        // Lowercase xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
-        [[nodiscard]] std::string ToString() const { return Uuid.ToString(); }
-
-        // Throws std::invalid_argument unless the text is exactly that, in either case
-        [[nodiscard]] static EntityID FromString(std::string_view text) { return { AssetID::FromString(text) }; }
-    };
+    // The persistent id of an entity of a scene, which means nothing outside that scene
+    using EntityID = PersistentID<struct EntityTag>;
 }
-
-template <>
-struct std::hash<crimson::EntityID>
-{
-    size_t operator()(const crimson::EntityID& id) const noexcept
-    {
-        return std::hash<crimson::AssetID>{}(id.Uuid);
-    }
-};

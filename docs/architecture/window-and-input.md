@@ -1,0 +1,39 @@
+# Window and input
+
+For someone who changes what comes in from the operating system: windows, keys, the mouse and gamepads. How a game asks for its actions is in [Running a game](running-a-game.md#input-actions), and how the editor's UI is fed in [The editor's UI](editor-ui.md#how-it-is-drawn-and-fed).
+
+## SDL stays in one folder
+
+[SDL](https://www.libsdl.org/) is used for windows, the keyboard, the mouse and gamepads, only in `engine/backends/src/sdl/`. Its audio, rendering and the rest are left out of the build. No public header includes it, the graphics devices don't call it, and the editor doesn't link it. What others need of the OS comes through the engine's own types:
+
+- **`Desktop`** is what a program has one of, and only `main` knows it. It opens displays, takes SDL's one queue of events and hands each window its own, and tells all windows about gamepads. `main` drives the loop: `desktop.PollEvents(); app.RunFrame();`. SDL runs for as long as the desktop or any window lives.
+- **`Window`** is the public interface, in core. It knows nothing of graphics.
+- **`WindowGraphics`** is what a graphics device needs of its window: the size in pixels (zero while minimized), the Vulkan surface, the GL context. It exists only in `engine/backends/src`, and `SDLWindow` implements both.
+- **`OSWindowHandle`** names the system's own window for what has to refer to it, as the native file dialogs do for their parent.
+
+## One path in
+
+The window sends events, and everything else is derived from them. `Input::OnEvent` keeps what is down and where the mouse is. `Update()`, once a frame after the events, turns the movement of that frame into `GetMouseDelta()`, and what went down in it into `WasPressed()`, also for a key that is up again already. `Input` uses no window, so tests feed it events.
+
+- **What is held when the window loses focus is released then,** keys and mouse buttons, so nothing stays pressed.
+- **A gamepad event** has the gamepad's whole new state, and a disconnected one is at rest. All windows hear of it. What is pressed while none of them has focus is ignored.
+- **Text** comes as an event of its own, only while the window was asked for it (`SetTextInput`), as the layout and the modifiers decide it.
+
+## A key has a position and a meaning
+
+They are two enums (`crimson/core/keys.hpp`), so that mixing them doesn't compile:
+
+- **`KeyPosition`** is where it is, named by what a US layout has there. It is for what has to stay in place, like the keys that move.
+- **`Key`** is what it types or does in the layout in use. It is for shortcuts and text fields. On a Hungarian layout, the key at the position Y is the `Key` Z.
+
+A key of the keypad is what it is used as, a 5 or Home. One that types something else, like an ő, has no `Key`. A release has the same `Key` as its press, also when the layout was switched in between. The window drops a key whose position it can't name.
+
+**Names.** `input_names.hpp` has what each key and button is called in files and where a player reads it. What is printed on a key depends on the layout, so `Window::GetKeyLabel` is asked each time it is shown.
+
+## Gamepads
+
+All of them count as one player's, and `Input` gives what is pushed the furthest on any. Buttons are named by where they are. A stick near its middle and a trigger near its rest count as let go. The state says whether it is a PlayStation controller, and any other counts as an Xbox one, for the names on the buttons.
+
+## The cursor
+
+`SetCursorLocked` hides the cursor and keeps it where it was, while the mouse moves on without stopping at the edge of the screen. This is SDL's relative mode, with the cursor kept in a rect of one pixel. The move events report the locked position with the real movement, so a UI never sees the hidden cursor wander.

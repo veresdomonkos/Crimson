@@ -105,8 +105,8 @@ TEST_CASE("Types are listed in the order they were registered, by what they are"
     for (const TypeInfo& type : Importers(types))
         importers.push_back(type.Id);
 
-    CHECK(components == std::vector<std::string>{ "entityName", "entityInactive", "transform", "light", "camera", "meshRenderer" });
-    CHECK(assets == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene" });
+    CHECK(components == std::vector<std::string>{ "entityName", "entityInactive", "transform", "light", "camera", "meshRenderer", "collider", "rigidBody" });
+    CHECK(assets == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene", "PhysicsMaterial" });
     CHECK(importers == std::vector<std::string>{ "TextureImporter", "ObjImporter", "ShaderImporter", "GltfImporter" });
 
     // All of them, in the order they were registered

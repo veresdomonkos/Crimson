@@ -105,6 +105,7 @@ namespace
         std::map<std::string, TextureID> Textures;
         std::map<std::string, glm::vec4> Values;
         InputButton Fire;
+        CollisionLayerID Layer = default_layers::kDefault;
     };
 
     void Describe(ComponentBuilder<Settings>& settings)
@@ -123,7 +124,8 @@ namespace
             .Field("owner", &Settings::Owner)
             .Field("textures", &Settings::Textures)
             .Field("values", &Settings::Values)
-            .Field("fire", &Settings::Fire);
+            .Field("fire", &Settings::Fire)
+            .Field("layer", &Settings::Layer);
     }
 
     // Two rotations beside each other
@@ -407,6 +409,37 @@ TEST_CASE_METHOD(DrawRig, "An action field offers the actions of its kind, and k
     draw();
     CHECK(text.contains("Missing action"));
     CHECK(Target.Fire == default_actions::kJump);
+}
+
+TEST_CASE_METHOD(DrawRig, "A layer field offers the layers, and keeps its layer when that is renamed or gone", "[component fields]")
+{
+    Open();
+    const std::span<const FieldInfo> layer = Only(TypeOf<Settings>(), "layer");
+    std::string text;
+    const auto draw = [&] { text = Draw(layer, &Target); };
+    draw();
+    draw();
+    CHECK(text.contains("Default"));
+
+    // The second of Default and Player, as a collider is always in one
+    const ImVec2 combo(ValueRight - ImGui::GetFrameHeight() * 0.5f, Table.GetCenter().y);
+    Click(combo, draw);
+    const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
+    const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
+    CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 1.5f), draw));
+    CHECK(Target.Layer == default_layers::kPlayer);
+
+    ProjectSettings settings = Session->GetProjectSettings();
+    settings.Physics->Layers[1].Name = "Hero";
+    Session->SetProjectSettings(settings);
+    draw();
+    CHECK(text.contains("Hero"));
+
+    physics_settings::Remove(*settings.Physics, default_layers::kPlayer);
+    Session->SetProjectSettings(settings);
+    draw();
+    CHECK(text.contains("Missing layer"));
+    CHECK(Target.Layer == default_layers::kPlayer);
 }
 
 TEST_CASE_METHOD(DrawRig, "An action that was picked for a component is undone", "[component fields]")

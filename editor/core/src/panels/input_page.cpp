@@ -18,29 +18,11 @@
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
+#include "setting_names.hpp"
 
 namespace crimson::editor
 {
-    // Of maps or of actions
-    template <typename T>
-    static std::vector<std::string> NamesOf(const std::vector<T>& list)
-    {
-        std::vector<std::string> names;
-        for (const T& entry : list)
-            names.push_back(entry.Name);
-
-        return names;
-    }
-
-    // "Jump", or "Jump2" if there is one already
-    static std::string FreeName(std::string_view wanted, const std::vector<std::string>& names)
-    {
-        std::string name(wanted);
-        for (int number = 2; std::ranges::contains(names, name); ++number)
-            name = std::format("{}{}", wanted, number);
-
-        return name;
-    }
+    constexpr NameRow kNameRow{ .Unsaved = "The input actions" };
 
     // Whether the control was just pressed, or is a stick that is pushed far enough to be meant
     static bool IsChosen(const Input& input, const InputControl& control)
@@ -97,34 +79,6 @@ namespace crimson::editor
         return std::format("{}, or Esc", ListenText(choices));
     }
 
-    // A row under the one it is about
-    static void DrawWarning(std::string_view text)
-    {
-        ui::props::BeginRow("");
-        ui::WrappedText(text, ui::theme::Warning);
-        ui::props::EndRow(false);
-    }
-
-    // A name, and what deletes the thing it is the name of. Returns whether the name changed.
-    static bool DrawName(std::string& name, const std::vector<std::string>& names, bool& remove)
-    {
-        bool changed = false;
-
-        ui::props::BeginRow("Name");
-        {
-            const ui::Row row;
-            ui::NextItemFills(ui::ButtonWidth("Delete") + ui::ItemSpacing().x);
-            changed = ui::InputText("##Name", name);
-            remove = ui::Button("Delete");
-        }
-        ui::props::EndRow(false);
-
-        if (const std::string problem = input_page::NameProblem(name, names); !problem.empty())
-            DrawWarning(problem + ". The input actions aren't saved until this is changed.");
-
-        return changed;
-    }
-
     namespace input_page
     {
         std::vector<InputControl> UsedTwice(const ActionMap& map)
@@ -149,37 +103,9 @@ namespace crimson::editor
             return twice;
         }
 
-        std::string NameProblem(std::string_view name, const std::vector<std::string>& names)
-        {
-            if (name.empty())
-                return "It has no name";
-
-            const auto isDigit = [](unsigned char letter) { return letter >= '0' && letter <= '9'; };
-            const auto isAllowed = [&](unsigned char letter)
-            {
-                return isDigit(letter) || letter == '_' || (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
-            };
-
-            if (!std::ranges::all_of(name, isAllowed) || isDigit(static_cast<unsigned char>(name.front())))
-                return "A name has only letters, digits and _, and doesn't start with a digit";
-
-            if (std::ranges::count(names, name) > 1)
-                return "Another one has this name";
-
-            return {};
-        }
-
-        // Whether every name in the list is
-        template <typename T>
-        static bool AreFine(const std::vector<T>& list)
-        {
-            const std::vector<std::string> names = NamesOf(list);
-            return std::ranges::all_of(names, [&](const std::string& name) { return NameProblem(name, names).empty(); });
-        }
-
         bool NamesAreFine(const InputActions& actions)
         {
-            return AreFine(actions.Maps) && std::ranges::all_of(actions.Maps, [](const ActionMap& map) { return AreFine(map.Actions); });
+            return AreNamesFine(actions.Maps) && std::ranges::all_of(actions.Maps, [](const ActionMap& map) { return AreNamesFine(map.Actions); });
         }
     }
 
@@ -248,7 +174,7 @@ namespace crimson::editor
 
         if (ui::props::BeginTable("##Map"))
         {
-            changed = DrawName(map.Name, mapNames, remove);
+            changed = DrawName(map.Name, mapNames, kNameRow, remove);
             changed = ui::props::Checkbox("On at Start", map.OnAtStart) || changed;
             ui::Tooltip("Whether its actions work while nothing in the game asks for other maps");
 
@@ -295,7 +221,7 @@ namespace crimson::editor
         if (!ui::props::BeginList(action.Name.empty() ? "Action" : action.Name.c_str(), std::nullopt))
             return false;
 
-        bool changed = DrawName(action.Name, actionNames, remove);
+        bool changed = DrawName(action.Name, actionNames, kNameRow, remove);
 
         ui::props::Text("Kind", std::string(EnumNames<ActionKind>::Values[static_cast<size_t>(action.Kind)].Label).c_str());
         DrawValue(action);

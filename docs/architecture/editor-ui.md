@@ -1,0 +1,72 @@
+# The editor's UI
+
+For someone who draws something in the editor: what a panel draws with, how it reaches the screen, and the rules for how it looks. What panels do is in [The editor](editor.md).
+
+## The layer
+
+`crimson_editor_ui` (`editor/ui/`) is the only code in the editor that knows ImGui and ImGuizmo. They are private to it, so a panel that includes `<imgui.h>` doesn't compile. This is how Unreal keeps Slate in modules of their own. **A widget that a panel needs goes into the layer.**
+
+| Header | Has |
+|:-------|:----|
+| `panel.hpp`, `workspace.hpp`, `commands.hpp` | the panel framework: docking, menus, shortcuts |
+| `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, lists, rows, tables, popups |
+| `property_fields.hpp` | the Inspector's rows (`ui::props`) |
+| `painter.hpp`, `drag_drop.hpp`, `gizmo.hpp`, `input.hpp` | drawing by hand, dragging, ImGuizmo as one call, the last item and the mouse |
+| `editor_theme.hpp`, `icons.hpp` | the colors, sizes and icons |
+
+The widgets for assets and entities are the editor's, as the layer knows neither: `AssetField` and `EntityField`.
+
+## How it is drawn and fed
+
+**The engine doesn't link ImGui and has no UI concepts.** `EditorApplication` holds one `ui::Host`, which owns the context and two pieces of glue:
+
+- **`ImGuiPlatform`** turns the window's events into ImGui's. While a text field is typed in, the window is asked for text at its cursor. A key without a `Key` never reaches ImGui, though what it types does.
+- **`ImGuiRenderer`** records ImGui's draw data as an `Overlay` pass, through `GpuResourceManager` and `FrameRecorder` like any other code. It has one material for all of the UI, and each draw sets its texture with `MaterialProperties`.
+
+An `ImTextureID` is a `TextureHandle`, so showing a render target or an asset needs no registering, and a texture can be destroyed without telling ImGui.
+
+**A frame:** the UI is built first (`Host::Build`), then the mode records the scene (`Record`), then the UI's pass (`Host::RecordPass`). The UI goes first as it decides what is seen, so a panel that comes to the front, and what a panel changed, is drawn in the same frame. The gizmo's drag is the exception: its edit waits until after the frame, as its handles were drawn where the entity was.
+
+**Images are made on request.** Thumbnails and icons are [caches](assets.md#gpu-copies) that make only what was asked for, between frames, so an image shows from the frame after it was first drawn.
+
+## The look
+
+The colors, sizes and fonts are named in [`editor_theme.hpp`](../../editor/ui/include/crimson/editor/ui/editor_theme.hpp). A panel writes no color, spacing, radius or font size of its own, and `tests/editor_ui/test_editor_theme.cpp` checks their sources for it.
+
+| Editor | What Crimson takes from it |
+|:-------|:---------------------------|
+| **Unity 6** | Inspector rows and component headers, and a color for each kind of asset |
+| **Godot 4** | a few levels of surface, the accent kept for focus and selection, and flat tabs |
+| **Blender** | dense spacing, 1 px splitters, and regions told apart by contrast rather than by lines |
+| **JetBrains IDEs, New UI** | a 13 to 14 px body, grey hovers, an underline on the active tab, and monochrome muted icons |
+
+- **Hovers and presses are grey** (`Hover`, `Pressed`), never the accent.
+- **The accent** marks selection, focus, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too. The frame while the game runs is blue (`Playing`) for that reason.
+- **Surfaces** go back to front as `AppBackground` (the dock space, tab bars and menu bar), `PanelBackground`, `FrameBackground` (fields, buttons and component headers) and `PopupBackground` (popups, menus and notifications).
+- **One radius** for every corner, and 1 px for borders and splitters.
+- **Spacing comes from the scale,** `SpaceXS` to `SpaceXL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.
+- **Three type sizes and two weights:** `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
+- **One icon size.** An icon is muted unless it carries meaning: a status, a kind of asset or an axis.
+- **Sizes are at 100%.** The style scales them with the monitor when the editor starts. A token used outside of the style, such as a margin, goes through `Scaled`.
+
+**Fonts:** Inter at its 18 pt optical size, the smallest that is shipped, drawn at 14 px and rasterised at the monitor's scale, so text stays sharp at 150%. The [Lucide](https://lucide.dev) icons are merged into it, so a label can hold an icon. Inter is loaded without its private use area, which is where Lucide's are.
+
+## Which widget
+
+- **The main action of a dialog** is a `ui::PrimaryButton`, and there is only one.
+- **A setting that is on or off** as a button is a `ui::ToggleButton`, or a `ui::TintedToggle` if it takes the color of a status.
+- **A slider** always has a number field next to it (`props::Slider`, or `props::SliderField` outside a props table), so a value can be typed too.
+- **A reference to an asset** is an `AssetField` and one to an entity an `EntityField`, never a combo. When disabled, a click on the name still shows what it is.
+- **A long list** draws only the rows on screen, with `ForVisibleRows`.
+- **What is drawn by hand,** such as a thumbnail, goes through `ui::Painter`.
+- **Items in a `Row`** share a line. A row only places the items of the window it was started in, so a tooltip drawn in the middle of it isn't pulled onto its line.
+
+## The Inspector's rows
+
+- **Grey means that it can't be changed,** and nothing else is grey. An asset field that is empty or has an engine asset draws normal text. A read-only text can still be selected and copied.
+- **No lines.** Sections have a title and no separators. Rows are told apart by a faint band that follows the pointer over the whole row, but not on a row that can't be used.
+- **The label column** is about 40% of the width, kept between 5 and 14 em.
+- **Lists fold.** The header is as high as a row, with the arrow in the gutter, so that the name lines up with the other labels. The entries are a step in, on a tint (`ListTint`), and one more step for each list inside.
+- **Text fields** have no length limit. An image preview fits the width and is never taller than it is wide.
+
+The rest of the toolbar and the status bar ([#114](https://github.com/veresdomonkos/Crimson/issues/114)) and the empty, loading and error states ([#115](https://github.com/veresdomonkos/Crimson/issues/115)) are to take their surfaces and status colors from these tokens.

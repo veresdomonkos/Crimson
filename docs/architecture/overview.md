@@ -1,0 +1,71 @@
+# Architecture overview
+
+For someone who is about to change the engine or the editor: the parts, what may depend on what, and where to look. Each part has a page of its own, listed in [the documentation's index](../README.md#the-architecture).
+
+```mermaid
+flowchart TD
+    Main[main] --> Desk[backends::Desktop] --> Disp[backends::Display]
+    Main --> App[EditorApplication]
+    Disp --> Win[Window]
+    Disp --> GB[GraphicsBackend]
+    App --> Win
+    App --> GB
+    GB --> Dev[GraphicsDevice]
+    GB --> Res[GpuResourceManager]
+    GB --> Ren[Renderer]
+    App --> UI[ui::Host]
+    UI --> Win
+    UI --> Res
+    App --> Mode[ProjectSessionMode]
+    Mode --> Session[ProjectSession] --> AM[AssetManager]
+    Session --> Play[PlayMode] --> Game
+    Mode --> GA[GpuAssets]
+    GA --> AM
+    GA --> Res
+    Mode --> SR[SceneRenderer] --> GA
+    Ren --> Dev
+    Ren --> Res
+```
+
+## Where things are
+
+| Folder | What is in it |
+|:-------|:--------------|
+| `engine/` | the engine, one folder for each library |
+| `editor/` | Crimson Editor: `ui/` (the UI layer), `core/` (the application, its modes and panels) and `main.cpp` |
+| `tests/` | one folder for each library (no GPU), `gpu/` (the real backends) and `support/` (fakes and helpers) |
+| `samples/Demo/` | a project with test meshes and materials |
+| `tools/` | scripts that make the built-in meshes and the screenshots, and check the conventions |
+| `cmake/` | embedding files into the executable, linking statically, precompiled headers |
+| `external/` | third-party code, most of it as submodules |
+
+## Libraries
+
+Each library is a folder with its own `CMakeLists.txt`, its public headers in `include/crimson/<library>/` and its sources in `src/`. CMake links it to only what it may depend on, so a header that points the wrong way isn't found and the build fails.
+
+| Library | What it holds | Depends on |
+|:--------|:--------------|:-----------|
+| core | the log, events, input, the `Window` interface, files, hashing | |
+| renderer | the interfaces to the GPU, frames, the shader compiler, the engine's shaders | core |
+| backends | `backends::Desktop`, and behind it SDL, Vulkan and OpenGL | renderer |
+| types | `TypeInfo`, the registry, the kinds of value, checked pointers | core |
+| assets | asset ids, the database, JSON, importing, loading, GPU copies | types, renderer |
+| scene | scenes, entities, projects, the glTF importer, `SceneRenderer` | assets |
+| runtime | what runs a scene: `Game`, scopes, systems, changes | scene |
+| physics | `Physics`, with Jolt behind it | runtime |
+| engine resources | the one embedded table of the engine's shaders, materials, meshes and scenes | |
+| editor ui | the theme, the widgets, the panel framework, the ImGui glue | core, renderer |
+| editor core | the application, its modes, the panels, the project session | physics, editor ui |
+
+- **A lower library names nothing of a higher one,** not even in a forward declaration. When a higher one has more to say about something, it derives it from a base of the lower one, as with [roles](types.md#roles).
+- **Only programs that open a window link the backends:** the editor's `main.cpp` and the GPU tests. They pass a `Window&` and a `GraphicsBackend&` on, so the editor core sees no SDL, Vulkan or OpenGL. `crimson_tests` links them only for the tests in `tests/backends/`.
+- **Third-party code is linked privately** where one library uses it. Including Jolt outside of physics, or ImGui outside of the editor's UI layer, fails to build. A game without physics leaves Jolt out.
+- **With and without the editor:** `CRIMSON_BUILD_EDITOR=OFF` builds the engine alone, as a game has it. What only the editor needs of a type (labels, ranges, icons, presets) is declared next to the type, inside `#ifdef CRIMSON_EDITOR` in the headers. The definition changes the layout of `TypeInfo`, so it is one setting for the whole build.
+- **`src/` mirrors the headers.** A `src/` subfolder without a header folder is for one backend or one OS: `sdl`, `opengl`, `vulkan`, `os/windows`, `os/posix`. A test may include the private headers of its own library only.
+- **`resources/` holds the files a library reads.** `crimson::engine_resources` embeds them into one table, and the programs pass it down as a `std::span<const EmbeddedFile>`, so no library reads a global list.
+
+## Rules that run through all of it
+
+- **What is const can only be read, and changing something is a call of its own** (`Patch`, `Emplace`). That is how changes are noticed, without anyone comparing. It holds for [entities](scenes.md#reading-and-writing), [assets](assets.md#changing-an-asset) and [values of any type](types.md#pointers-that-know-their-type).
+- **The engine knows nothing of undo or of what is unsaved.** The editor has [classes of its own](undo.md) that make a change and record it.
+- **The GPU copies of assets change in one place in the frame** (`GpuAssets::Sync`), and nothing waits for the GPU to destroy something. See [Assets](assets.md#gpu-copies) and [Rendering](rendering.md#gpu-resources).

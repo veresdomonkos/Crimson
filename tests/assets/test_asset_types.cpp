@@ -16,6 +16,7 @@
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/meta_file.hpp>
+#include <crimson/assets/physics_material.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
@@ -278,7 +279,7 @@ TEST_CASE("Only what says what a new file starts as can be made new", "[asset ty
     ProjectRuntime runtime(GetEngineResources(), temp.Path());
     AssetManager& assets = runtime.Assets();
 
-    CHECK(assets.CreatableTypes() == std::vector{ &TypeOf<Shader>(), &TypeOf<Material>(), &TypeOf<SceneAsset>() });
+    CHECK(assets.CreatableTypes() == std::vector{ &TypeOf<Shader>(), &TypeOf<Material>(), &TypeOf<SceneAsset>(), &TypeOf<PhysicsMaterial>() });
 
     const AssetID material = assets.CreateNew(TypeOf<Material>(), "new.mat");
     const AssetID scene = assets.CreateNew(TypeOf<SceneAsset>(), "new.scene");
@@ -297,6 +298,23 @@ TEST_CASE("Only what says what a new file starts as can be made new", "[asset ty
         CHECK_FALSE(assets.CreateNew(TypeOf<Texture>(), "new.png"));
         CHECK(errors.Count() == 1);
     }
+}
+
+TEST_CASE("A physics material survives being saved and loaded", "[asset types]")
+{
+    const TempFolder temp;
+    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    AssetManager& assets = runtime.Assets();
+
+    const AssetID created = assets.CreateNew(TypeOf<PhysicsMaterial>(), "new.physmat");
+    REQUIRE(created);
+    CHECK(assets.Get(assets.As<PhysicsMaterial>(created)) == PhysicsMaterial{});
+
+    const PhysicsMaterial ice{ .Friction = 0.05f, .Bounciness = 0.25f };
+    const std::string text = assets.WriteAsset<PhysicsMaterial>(ice);
+    CHECK(text.contains("\"friction\": 0.05"));
+    CHECK(text.contains("\"bounciness\": 0.25"));
+    CHECK(assets.ParseAsset<PhysicsMaterial>(text, "test") == ice);
 }
 
 TEST_CASE("Each type has a store of its own, and an id of another type finds nothing in it", "[asset types]")
