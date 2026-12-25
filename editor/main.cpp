@@ -1,6 +1,6 @@
 #include "crimson/editor/editor_application.hpp"
 #include "crimson/editor/platform.hpp"
-#include <crimson/backends/desktop.hpp>
+#include <crimson/backends/sdl_desktop.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
@@ -8,7 +8,9 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 int main(int argc, char* argv[])
 {
@@ -45,32 +47,34 @@ int main(int argc, char* argv[])
         }
     }
 
-    crimson::backends::Desktop desktop;
+    std::vector<crimson::GraphicsApi> apis{ apiType };
 
-    // Declared before the editor, which draws to it until it is destroyed
-    crimson::backends::Display display;
+    if (apiType == crimson::GraphicsApi::Vulkan)
+        apis.push_back(crimson::GraphicsApi::OpenGL);
+
+    crimson::backends::SDLDesktop desktop(apis);
+
+    // Declared after the desktop, which its window needs until it is closed
+    std::optional<crimson::editor::EditorApplication> app;
 
     try
     {
-        display = desktop.OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
+        app.emplace(desktop, crimson::GetEngineResources(), projectPath);
     }
     catch (const std::exception& error)
     {
-        if (apiType != crimson::GraphicsApi::Vulkan)
+        if (desktop.Graphics().Api != crimson::GraphicsApi::Vulkan)
             throw;
 
-        // OpenDisplay left nothing behind, so the OpenGL window is the only one
-        LOG_ERROR("[Editor] Vulkan couldn't start ({}), using OpenGL", error.what());
-        apiType = crimson::GraphicsApi::OpenGL;
-        display = desktop.OpenDisplay(apiType, crimson::editor::EditorApplication::StartWindow());
+        // Vulkan started, so it was too late for the desktop to try OpenGL
+        LOG_ERROR("[Editor] Can't start with Vulkan: {}. Start the editor with --opengl to use OpenGL instead.", error.what());
+        return 1;
     }
 
-    crimson::editor::EditorApplication app(*display.Window, *display.Graphics, apiType, crimson::GetEngineResources(), projectPath);
-
-    while (app.IsRunning())
+    while (app->IsRunning())
     {
         desktop.PollEvents();
-        app.RunFrame();
+        app->RunFrame();
     }
 
     return 0;

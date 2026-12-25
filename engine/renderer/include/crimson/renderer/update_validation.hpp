@@ -9,8 +9,15 @@
 
 namespace crimson
 {
-    // The rules for updating what a buffer or a texture holds, which both backends follow and report with the same words.
+    // The rules for what may be done with a buffer or a texture, which both backends follow and report with the same words.
     // Each returns the reason it can't be done, to log as an error, or nothing when it can.
+
+    // Why what is done with other textures is refused for a window's back buffer
+    namespace back_buffer_errors
+    {
+        constexpr std::string_view kDestroy = "A window's back buffer goes with its window";
+        constexpr std::string_view kRead    = "The back buffer of a shown window can only be drawn to, not read back";
+    }
 
     [[nodiscard]] inline std::optional<std::string_view> ValidateBufferUpdate(BufferUsage usage, std::size_t bufferSize, std::size_t dataSize)
     {
@@ -39,6 +46,14 @@ namespace crimson
 
         if (static_cast<uint64_t>(region.X) + region.Width > texture.Width || static_cast<uint64_t>(region.Y) + region.Height > texture.Height)
             return "The region to update is outside the texture";
+
+        return std::nullopt;
+    }
+
+    [[nodiscard]] inline std::optional<std::string_view> ValidateSampled(const TextureInfo& texture)
+    {
+        if (!HasTextureUsage(texture.Usage, TextureUsage::Sampled))
+            return "Only a texture made with TextureUsage::Sampled can be sampled";
 
         return std::nullopt;
     }

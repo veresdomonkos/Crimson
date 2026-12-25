@@ -4,7 +4,6 @@
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
 #include <crimson/scene/project/project.hpp>
-#include <crimson/renderer/graphics_api.hpp>
 #include <nfd.h>
 #include <chrono>
 #include <exception>
@@ -22,16 +21,12 @@ namespace crimson::editor
     constexpr uint32_t kEditorWidth = 1280;
     constexpr uint32_t kEditorHeight = 720;
 
-    WindowData EditorApplication::StartWindow()
+    EditorApplication::EditorApplication(Desktop& desktop, std::span<const EmbeddedFile> engineResources, const std::filesystem::path& projectPath)
+        : m_running(true), m_lastTime(std::chrono::steady_clock::now()), m_graphics(desktop.Graphics()),
+          m_window(desktop.OpenWindow({ "Crimson", kProjectManagerWidth, kProjectManagerHeight }))
     {
-        return WindowData{ "Crimson", kProjectManagerWidth, kProjectManagerHeight };
-    }
-
-    EditorApplication::EditorApplication(Window& window, GraphicsBackend& graphics, GraphicsApi api, std::span<const EmbeddedFile> engineResources,
-                                         const std::filesystem::path& projectPath)
-        : m_running(true), m_lastTime(std::chrono::steady_clock::now()), m_window(window), m_graphics(graphics)
-    {
-        m_window.SetEventCallback([this](Event& event) { OnEvent(event); });
+        Window& window = *m_window.Window;
+        window.SetEventCallback([this](Event& event) { OnEvent(event); });
 
         if (NFD_Init() != NFD_OKAY)
             LOG_ERROR("[Editor] The folder picker is unavailable: {}", NFD_GetError());
@@ -41,7 +36,7 @@ namespace crimson::editor
 
         const std::filesystem::path configFolder = paths::UserConfigFolder();
 
-        m_ui              = std::make_unique<ui::Host>(m_window, *m_graphics.GPUResources, configFolder / "imgui.ini", engineResources);
+        m_ui              = std::make_unique<ui::Host>(window, *m_graphics.GPUResources, configFolder / "imgui.ini", engineResources);
 
         m_input           = std::make_unique<Input>();
         m_icons           = std::make_unique<EditorIcons>(*m_graphics.GPUResources);
@@ -49,11 +44,10 @@ namespace crimson::editor
         m_settings        = std::make_unique<EditorSettings>(configFolder / "settings.json");
 
         m_services = std::make_unique<EditorServices>(EditorServices{
-            .AppWindow = m_window,
+            .AppWindow = window,
             .Graphics = m_graphics,
             .EngineResources = engineResources,
             .AppInput = *m_input,
-            .RendererType = api,
             .Icons = *m_icons,
             .Recents = *m_recentProjects,
             .Settings = *m_settings,
@@ -80,9 +74,6 @@ namespace crimson::editor
         // Before the backend is gone
         m_mode.reset();
 
-        // The window outlives the editor, so its events must no longer reach it
-        m_window.SetEventCallback({});
-
         NFD_Quit();
     }
 
@@ -93,9 +84,9 @@ namespace crimson::editor
         if (!error.empty())
             LOG_ERROR("[Editor] {}", error);
 
-        m_window.SetTitle("Crimson - Projects");
-        m_window.Restore();
-        m_window.SetSize(kProjectManagerWidth, kProjectManagerHeight);
+        m_window.Window->SetTitle("Crimson - Projects");
+        m_window.Window->Restore();
+        m_window.Window->SetSize(kProjectManagerWidth, kProjectManagerHeight);
         m_mode = std::make_unique<ProjectManagerMode>(*m_services, std::move(error));
     }
 
@@ -106,11 +97,11 @@ namespace crimson::editor
 
         m_recentProjects->Add(project);
 
-        m_window.SetTitle(project.Name() + " - Crimson Editor");
+        m_window.Window->SetTitle(project.Name() + " - Crimson Editor");
 
         // The size is what it goes back to when no longer maximized
-        m_window.SetSize(kEditorWidth, kEditorHeight);
-        m_window.Maximize();
+        m_window.Window->SetSize(kEditorWidth, kEditorHeight);
+        m_window.Window->Maximize();
 
         m_mode = std::make_unique<ProjectSessionMode>(*m_services, std::move(project));
     }
@@ -161,7 +152,7 @@ namespace crimson::editor
 
         auto& renderer = *m_graphics.Renderer;
 
-        if (!renderer.CanRender())
+        if (!m_window.Window->IsVisible())
             return;
 
         // First, as only the UI knows which views are seen in this frame
@@ -169,7 +160,7 @@ namespace crimson::editor
 
         FrameRecorder frame = renderer.BeginRecording();
         m_mode->Record(frame);
-        m_ui->RecordPass(frame);
+        m_ui->RecordPass(frame, frame.Present(m_window.Surface, m_window.Window->PixelSize()));
         renderer.Submit(std::move(frame));
     }
 

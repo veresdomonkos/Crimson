@@ -119,6 +119,36 @@ void PSDepth(float4 position : SV_Position) { clip(Mask.Load(int3(0, 0, 0)).a - 
     }
 }
 
+TEST_CASE("A shader's interface says which colors it draws", "[shaders]")
+{
+    const auto outputsOf = [](std::string_view pixelShader)
+    {
+        const std::string source = "float4 VSMain(float3 position : POSITION) : SV_Position { return float4(position, 1.0); }\n" + std::string(pixelShader);
+        const auto binary = shader_compiler::Compile("outputs", source, {}, GetEngineResources());
+        REQUIRE(binary);
+
+        const auto shaderInterface = ReflectShaderInterface(*binary);
+        REQUIRE(shaderInterface);
+        CHECK(shaderInterface->ColorWrites(ShaderVariant::Main) == shaderInterface->ColorOutputs);
+        CHECK(shaderInterface->ColorWrites(ShaderVariant::Depth) == 0);
+        return shaderInterface->ColorOutputs;
+    };
+
+    CHECK(outputsOf("float4 PSMain() : SV_Target { return 1.0; }") == 0b001);
+
+    CHECK(outputsOf(R"(
+struct Output { float4 Color : SV_Target0; float4 Motion : SV_Target1; };
+Output PSMain() { Output output; output.Color = 1.0; output.Motion = 0.5; return output; }
+)") == 0b011);
+
+    CHECK(outputsOf("void PSMain(out float4 first : SV_Target0, out float4 third : SV_Target2) { first = 1.0; third = 0.5; }") == 0b101);
+
+    CHECK(outputsOf("float PSMain() : SV_Depth { return 0.5; }") == 0);
+
+    // Only PSMain counts, as a depth pass has no color texture
+    CHECK(outputsOf("float4 PSMain() : SV_Target { return 1.0; }\nfloat4 PSDepth() : SV_Target1 { return 1.0; }") == 0b001);
+}
+
 constexpr std::string_view kTextureArgumentShader = R"(
 Texture2D HeightMap : register(t0, space1);
 SamplerState LinearWrap : register(s0, space0);

@@ -17,12 +17,14 @@ namespace crimson
 
         void Resize(uint32_t width, uint32_t height); // between frames
 
-        [[nodiscard]] RenderTargetHandle Hdr() const { return m_hdr; }
+        [[nodiscard]] TextureHandle Color() const { return m_color; }
+        [[nodiscard]] TextureHandle Depth() const { return m_depth; }
     private:
         void Create(uint32_t width, uint32_t height);
         void Destroy();
 
         GpuResourceManager& m_resources;
-        RenderTargetHandle m_hdr;
+        TextureHandle m_color;
+        TextureHandle m_depth;
     };
 }

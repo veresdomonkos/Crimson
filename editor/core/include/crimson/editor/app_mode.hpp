@@ -24,7 +24,6 @@ namespace crimson::editor
         GraphicsBackend& Graphics;
         std::span<const EmbeddedFile> EngineResources; // the engine's own files, embedded into the executable
         Input& AppInput;
-        GraphicsApi RendererType;
         EditorIcons& Icons;
         RecentProjects& Recents;
         EditorSettings& Settings;

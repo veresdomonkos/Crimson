@@ -34,33 +34,32 @@ namespace crimson::vulkan
 
         // What it was created with: its size, and the rules of updating it
         TextureInfo Info;
+
+        SurfaceHandle Surface; // that it is the back buffer of, if any
+    };
+
+    // What a window is presented through, for as long as it has an area
+    struct VulkanSwapchain
+    {
+        vk::raii::SwapchainKHR Handle{ nullptr };
+        glm::uvec2 Size{}; // that it was made for, as the window says it
+
+        // The images stay here. What the back buffer's handle names only describes them, so a pass's textures are looked up
+        // with VulkanRenderer::AttachmentOf, which is enough as a back buffer can only be drawn to.
+        std::vector<VulkanTexture> Images;
+        std::vector<vk::raii::Semaphore> ImageAvailable; // one per frame in flight
+        std::vector<vk::raii::Semaphore> RenderFinished; // one per image
+
+        std::optional<uint32_t> Acquired; // the image the frame being made draws to
+        bool IsOutOfDate = false;
     };
 
     struct VulkanSurface
     {
-        vk::raii::SwapchainKHR Swapchain{ nullptr };
-
-        uint32_t CurrentImageIndex = 0;
-
-        vk::Extent2D Extent{};
-        vk::Format Format = vk::Format::eUndefined;
-
-        std::vector<RenderTargetHandle> SwapchainTargetHandles;
-
-        std::vector<vk::raii::Semaphore> RenderFinishedSemaphores;
-
-        bool IsDirty = false;
-    };
-
-    struct VulkanRenderTarget
-    {
-        std::vector<TextureHandle> ColorAttachments;
-        TextureHandle DepthAttachment;
-
-        uint32_t Width = 0;
-        uint32_t Height = 0;
-
-        bool IsSwapchain = false;
+        // Null for a window that is never shown, whose back buffer is an ordinary texture
+        vk::raii::SurfaceKHR Handle{ nullptr };
+        std::optional<VulkanSwapchain> Swapchain; // destroyed before the surface it is made of
+        TextureHandle BackBuffer;
     };
 
     // How many copies of a Dynamic or Stream buffer there are: one for each frame in flight, which may still be reading it,
@@ -162,16 +161,15 @@ namespace crimson::vulkan
 
     struct VulkanResourceTraits
     {
-        using RenderSurface   = VulkanSurface;
-        using RenderTarget    = VulkanRenderTarget;
         using Texture         = VulkanTexture;
         using VertexBuffer    = VulkanVertexBuffer;
         using IndexBuffer     = VulkanIndexBuffer;
         using Shader          = VulkanShader;
         using Material        = VulkanMaterial;
+        using Surface         = VulkanSurface;
 
         // What waits for the frames in flight before it is freed. A cached pipeline and the staging buffer of a texture
         // update have no handle.
-        using RetiredObject   = std::variant<RenderTarget, VertexBuffer, IndexBuffer, Shader, Material, Texture, VulkanGraphicsPipeline, AllocatedBuffer>;
+        using RetiredObject   = std::variant<VertexBuffer, IndexBuffer, Shader, Material, Texture, VulkanGraphicsPipeline, AllocatedBuffer>;
     };
 }

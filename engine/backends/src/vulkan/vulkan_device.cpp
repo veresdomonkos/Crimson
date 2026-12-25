@@ -10,11 +10,6 @@
 
 namespace crimson::vulkan
 {
-    const std::vector<const char*> DeviceExtensions =
-    {
-        VK_KHR_SWAPCHAIN_EXTENSION_NAME
-    };
-
 #ifndef NDEBUG
     constexpr bool EnableValidation = true;
 #else
@@ -32,16 +27,25 @@ namespace crimson::vulkan
         return false;
     }
 
-    VulkanDevice::VulkanDevice(WindowGraphics& windowGraphics)
-        : m_windowGraphics(windowGraphics)
+    static bool HasSwapchainExtension(const vk::raii::PhysicalDevice& device)
+    {
+        for (const auto& extension : device.enumerateDeviceExtensionProperties())
+        {
+            if (std::strcmp(extension.extensionName.data(), VK_KHR_SWAPCHAIN_EXTENSION_NAME) == 0)
+                return true;
+        }
+
+        return false;
+    }
+
+    VulkanDevice::VulkanDevice(const VulkanPresentSupport& present)
     {
         m_validationEnabled = EnableValidation && CheckValidationLayerSupport(m_context);
 
-        CreateInstance();
+        CreateInstance(present.Extensions);
         SetupDebugMessenger();
-        CreateSurface();
-        PickPhysicalDevice();
-        CreateLogicalDevice();
+        PickPhysicalDevice(present);
+        CreateLogicalDevice(present.CanPresent != nullptr);
         CreateImmediateCommandPool();
         CreateAllocator();
     }
@@ -54,7 +58,7 @@ namespace crimson::vulkan
             vmaDestroyAllocator(m_allocator);
     }
 
-    void VulkanDevice::CreateInstance()
+    void VulkanDevice::CreateInstance(std::vector<const char*> extensions)
     {
         vk::ApplicationInfo appInfo{};
         appInfo.pApplicationName = "Crimson";
@@ -62,8 +66,6 @@ namespace crimson::vulkan
         appInfo.pEngineName = "Crimson";
         appInfo.engineVersion = VK_MAKE_VERSION(1, 0, 0);
         appInfo.apiVersion = VK_API_VERSION_1_3;
-
-        std::vector<const char*> extensions = m_windowGraphics.GetVulkanInstanceExtensions();
 
         const bool syncValidation = m_validationEnabled && std::getenv("CRIMSON_VK_SYNC_VALIDATION") != nullptr;
 
@@ -110,12 +112,7 @@ namespace crimson::vulkan
         m_debugMessenger = m_instance.createDebugUtilsMessengerEXT(MakeDebugMessengerCreateInfo());
     }
 
-    void VulkanDevice::CreateSurface()
-    {
-        m_surface = vk::raii::SurfaceKHR(m_instance, m_windowGraphics.CreateVulkanSurface(static_cast<VkInstance>(*m_instance)));
-    }
-
-    void VulkanDevice::PickPhysicalDevice()
+    void VulkanDevice::PickPhysicalDevice(const VulkanPresentSupport& present)
     {
         std::vector<vk::raii::PhysicalDevice> devices = m_instance.enumeratePhysicalDevices();
 
@@ -124,7 +121,7 @@ namespace crimson::vulkan
 
         for (vk::raii::PhysicalDevice& device : devices)
         {
-            if (IsDeviceSuitable(device))
+            if (IsDeviceSuitable(device, present))
             {
                 m_physicalDevice = std::move(device);
                 break;
@@ -134,7 +131,7 @@ namespace crimson::vulkan
         if (!*m_physicalDevice)
             throw std::runtime_error("Failed to find a suitable Vulkan GPU.");
 
-        m_graphicsQueueFamily = FindGraphicsQueueFamily(m_physicalDevice);
+        m_graphicsQueueFamily = FindGraphicsQueueFamily(m_physicalDevice, present);
 
         m_properties = m_physicalDevice.getProperties();
         m_features = m_physicalDevice.getFeatures();
@@ -142,7 +139,7 @@ namespace crimson::vulkan
         LOG_INFO("[Vulkan Device] Selected GPU: {}", m_properties.deviceName.data());
     }
 
-    void VulkanDevice::CreateLogicalDevice()
+    void VulkanDevice::CreateLogicalDevice(bool canPresent)
     {
         float queuePriority = 1.0f;
 
@@ -153,6 +150,7 @@ namespace crimson::vulkan
 
         vk::PhysicalDeviceFeatures deviceFeatures{};
         deviceFeatures.samplerAnisotropy = m_features.samplerAnisotropy;
+        deviceFeatures.independentBlend = VK_TRUE; // each color texture of a pass has its own write mask
 
         vk::PhysicalDeviceVulkan13Features vulkan13Features{};
         vulkan13Features.dynamicRendering = VK_TRUE;
@@ -162,8 +160,9 @@ namespace crimson::vulkan
         createInfo.queueCreateInfoCount = 1;
         createInfo.pQueueCreateInfos = &queueCreateInfo;
         createInfo.pEnabledFeatures = &deviceFeatures;
-        createInfo.enabledExtensionCount = static_cast<uint32_t>(DeviceExtensions.size());
-        createInfo.ppEnabledExtensionNames = DeviceExtensions.data();
+        const char* swapchainExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+        createInfo.enabledExtensionCount = canPresent ? 1 : 0;
+        createInfo.ppEnabledExtensionNames = &swapchainExtension;
         createInfo.pNext = &vulkan13Features;
 
         m_device = m_physicalDevice.createDevice(createInfo);
@@ -199,15 +198,15 @@ namespace crimson::vulkan
             throw std::runtime_error("Failed to create Vulkan memory allocator.");
     }
 
-    bool VulkanDevice::IsDeviceSuitable(const vk::raii::PhysicalDevice& device) const
+    bool VulkanDevice::IsDeviceSuitable(const vk::raii::PhysicalDevice& device, const VulkanPresentSupport& present) const
     {
-        if (FindGraphicsQueueFamily(device) == VK_QUEUE_FAMILY_IGNORED)
+        if (FindGraphicsQueueFamily(device, present) == VK_QUEUE_FAMILY_IGNORED)
             return false;
 
-        if (!CheckDeviceExtensionSupport(device))
+        if (present.CanPresent && !HasSwapchainExtension(device))
             return false;
 
-        if (!device.getFeatures().samplerAnisotropy)
+        if (!device.getFeatures().samplerAnisotropy || !device.getFeatures().independentBlend)
             return false;
 
         const auto features = device.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan13Features>();
@@ -219,7 +218,7 @@ namespace crimson::vulkan
         return true;
     }
 
-    uint32_t VulkanDevice::FindGraphicsQueueFamily(const vk::raii::PhysicalDevice& device) const
+    uint32_t VulkanDevice::FindGraphicsQueueFamily(const vk::raii::PhysicalDevice& device, const VulkanPresentSupport& present) const
     {
         const std::vector<vk::QueueFamilyProperties> queueFamilies = device.getQueueFamilyProperties();
 
@@ -229,35 +228,11 @@ namespace crimson::vulkan
             if (queueFamilies[i].queueCount == 0 || !(queueFamilies[i].queueFlags & vk::QueueFlagBits::eGraphics))
                 continue;
 
-            if (device.getSurfaceSupportKHR(i, *m_surface))
+            if (!present.CanPresent || present.CanPresent(static_cast<VkInstance>(*m_instance), static_cast<VkPhysicalDevice>(*device), i))
                 return i;
         }
 
         return VK_QUEUE_FAMILY_IGNORED;
-    }
-
-    bool VulkanDevice::CheckDeviceExtensionSupport(const vk::raii::PhysicalDevice& device) const
-    {
-        const std::vector<vk::ExtensionProperties> availableExtensions = device.enumerateDeviceExtensionProperties();
-
-        for (const char* requiredExtension : DeviceExtensions)
-        {
-            bool found = false;
-
-            for (const auto& extension : availableExtensions)
-            {
-                if (std::strcmp(requiredExtension, extension.extensionName.data()) == 0)
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
-                return false;
-        }
-
-        return true;
     }
 
     void VulkanDevice::WaitIdle() const

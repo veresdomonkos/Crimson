@@ -35,7 +35,7 @@ cmake --build build --target crimson_editor
 - **SPIRV-Tools:** glslang uses it to legalize the SPIR-V it makes from HLSL, so `external/SPIRV-Tools` and `external/SPIRV-Headers` are submodules of their own. When glslang is updated, move both to the commits in its `known_good.json`, and raise the version of the `ShaderImporter` ([why](architecture/importing.md#the-import-cache)).
 - **Platform code:** what differs between Windows and Linux goes in files for each platform, which CMake picks, not in `#ifdef` blocks in shared code: `src/os/windows/` and `src/os/posix/` in core, `src/platform/windows/` and `src/platform/posix/` in the editor. Core's compile definitions give every target that links it `NOMINMAX` and `WIN32_LEAN_AND_MEAN` on Windows, so `windows.h` is included plainly.
 - **Measuring performance:** use **Release** (or RelWithDebInfo). Debug builds, especially with validation layers enabled, are many times slower and give misleading numbers.
-- **Choosing a backend:** Vulkan is the default, and the editor falls back to OpenGL, with an error in the log, when Vulkan can't start. `--opengl` (or `--vulkan`) on the command line picks the backend, and `--project <folder>` opens a project straight away.
+- **Choosing a backend:** Vulkan is the default, and the editor falls back to OpenGL, with an error in the log, when Vulkan can't start. When it starts and then can't draw to the window, the editor says so and stops. `--opengl` (or `--vulkan`) on the command line picks the backend, and `--project <folder>` opens a project straight away.
 
 | Setting | Does |
 |:--------|:-----|
@@ -66,7 +66,7 @@ sh tools/check_conventions.sh files main...HEAD
 ## Testing
 
 ```bash
-cmake --build build --target crimson_tests crimson_gpu_tests
+cmake --build build --target crimson_tests crimson_gpu_tests crimson_editor_pictures
 ctest --test-dir build --output-on-failure
 ```
 
@@ -94,14 +94,22 @@ What tests are written with is in `tests/support/`:
 
 ### `crimson_gpu_tests`
 
-This runs the real backends, once with `--backend gl` and once with `--backend vk`, and opens a window to do it. `ctest --label-exclude gpu` skips it.
+This runs the real backends, once with `--backend gl` and once with `--backend vk`. It needs a desktop, but opens only hidden windows, so nothing shows on it. `ctest --label-exclude gpu` skips it.
+
+A few tests need shown windows, for swapchains, the window manager and the clipboard. They are tagged `[visible]`, are skipped by default, and run with `--windows visible`:
+
+```bash
+build/tests/crimson_gpu_tests --backend vk --windows visible "[visible]"
+```
+
+One of them, tagged `[clipboard]`, overwrites what was copied. `"[visible]~[clipboard]"` leaves it out.
 
 - **Rendering:** draws into a target and checks the pixels with `ReadColorPixels`.
 - **The editor:** smoke tests that drive the real `EditorApplication` frame by frame. The panels draw, but nothing clicks on them, except for the Game panel and the Project Settings.
-- **The window and the desktop:** a real cursor, clipboard and keys. Where a locked cursor stays isn't checked, as a real cursor can't be moved from a test.
+- **The window and the desktop:** events, keys, the cursor and several windows at once. Where a locked cursor stays isn't checked, as a real cursor can't be moved from a test.
 - **The import cache:** the whole run shares one, so the built-in assets are imported once. It is the folder `CRIMSON_CACHE` names, or else one of the run's own, and never the user's real cache.
 
-Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu/test_desktop.cpp`, include SDL.
+Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu/test_desktop.cpp` and `test_windows.cpp`, include SDL, and `tests/pictures/picture.cpp`, which writes the PNGs with it.
 
 ## CI
 
@@ -112,8 +120,8 @@ Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu
 | `conventions` | Ubuntu 24.04 | checks the branch name, commit messages and whitespace, like the [git hooks](#git-hooks). Only on pull requests. |
 | `windows` | Windows, MinGW | builds Release, runs `crimson_tests`, packages a zip |
 | `linux-package` | Ubuntu 24.04 | packages an AppImage, and checks that it starts |
-| `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs, and builds the engine without the editor |
-| `linux-asan` | Ubuntu 26.04 | builds Debug with AddressSanitizer, runs both test programs |
+| `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs, the [pictures](#pictures-of-the-editor) and the `[visible]` tests, and builds the engine without the editor |
+| `linux-asan` | Ubuntu 26.04 | builds Debug with AddressSanitizer, runs both test programs and the `[visible]` tests |
 
 - **No GPU on Linux:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan, on an Xvfb display. A bug in a GPU's driver won't show up there, so `crimson_gpu_tests` is still worth running locally.
 - **Caches:** ccache, the Vulkan SDK, the Git LFS files, the downloaded Ubuntu packages and the import cache are kept between runs. The import cache's key is the commit, like ccache's. A run that finds only an older one still works, as an entry made from other inputs has another key and is only a miss. The Ubuntu mirror can be slow, so the package install stops after 15 minutes. Running the job again goes on from what is in the cache.
@@ -136,17 +144,25 @@ git push origin v0.1.0
 
 Crimson is instrumented with [Tracy](https://github.com/wolfpld/tracy): CPU zones, per-pass GPU zones on both backends, and a `Draw Calls` plot. To profile, run the editor and connect the [Tracy v0.14.1 viewer](https://github.com/wolfpld/tracy/releases/tag/v0.14.1) to `127.0.0.1`. The viewer version must match the `external/tracy` submodule.
 
-Data is only collected while a viewer is connected, and the client only listens on localhost. Add zones with the macros in `crimson/core/profiler.hpp`. The profiler runs while a `ProfilerSession` from the same header lives, which the editor and the GPU tests make at the start of `main`. A new program that runs profiled code needs one too.
+Data is only collected while a viewer is connected, and the client only listens on localhost. Add zones with the macros in `crimson/core/profiler.hpp`. The profiler runs while a `ProfilerSession` from the same header lives, which the editor, the GPU tests and the pictures make at the start of `main`. A new program that runs profiled code needs one too.
 
-## Screenshots
+## Pictures of the editor
 
-The screenshots in `docs/images/` are taken from the running editor:
+`crimson_editor_pictures` writes a PNG of the editor for each of its scenarios, such as `inspector-list` or `console`, for looking at a change to the UI without clicking through it. The editor runs on a hidden window, so nothing shows on the screen, and on projects, settings and a layout of the program's own.
 
-```powershell
-pwsh tools/capture_screenshots.ps1
+```bash
+cmake --build build --target crimson_editor_pictures
+build/tests/crimson_editor_pictures --list
+build/tests/crimson_editor_pictures --backend vk                 # all of them, into build/editor_pictures/vk
+build/tests/crimson_editor_pictures --out shots inspector-list   # one of them
 ```
 
-- It runs on Windows, with the editor built in Release.
-- It opens the editor on a copy of `samples/Demo`, clicks through it, and saves the images. Leave the mouse and keyboard alone while it does.
-- Your layout, recent projects and settings are put back afterwards.
-- The clicks go where the panels are in the default layout. If the layout changes, move them in the script.
+- **A scenario** is an entry of the table in `tests/pictures/scenarios.cpp`: a name, a window size, and what to do with a `Stage`, such as opening a sample project and selecting an entity. It does only what the editor's public interface and a user can, and finds buttons, rows and panels by their names, so it fails when one isn't there.
+- **ctest** runs the scenarios on both backends, with the label `gpu`, so none stops working unnoticed. A run fails on an error that a scenario doesn't expect. They open projects that the program makes from the engine's own assets and a few files it writes, so they need nothing of `samples/`.
+- **Not for comparing pixels:** views and highlights follow the clock, and the Console shows the time.
+
+The screenshots in `docs/images/` are scenarios of their own, which `--docs` chooses. They show `samples/Demo`, so its [Git LFS](#requirements) files are needed, and ctest doesn't run them. The project manager shows where its project is, so give a folder without a user name in it, which has to be new or empty:
+
+```bash
+build/tests/crimson_editor_pictures --docs --out docs/images --work C:/Crimson
+```

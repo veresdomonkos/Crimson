@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,27 +22,15 @@
 
 namespace crimson::opengl
 {
-    struct OpenGLSurface
-    {
-        RenderTargetHandle BackBufferHandle;
-    };
-
     struct OpenGLTexture
     {
-        GLuint GLHandle = 0;
+        GLuint GLHandle = 0; // none for the window's back buffer, which GL has no texture for
         GLenum InternalFormat = GL_RGBA8;
 
         // What it was created with: its size, and what decides if it can be updated
         TextureInfo Info;
-    };
 
-    struct OpenGLRenderTarget
-    {
-        std::vector<TextureHandle> ColorAttachments;
-        TextureHandle DepthAttachment;
-        uint32_t Width  = 0;
-        uint32_t Height = 0;
-        GLuint FrameBufferHandle = 0;
+        SurfaceHandle Surface; // that it is the back buffer of, if any
     };
 
     struct OpenGLVertexBuffer
@@ -100,17 +89,25 @@ namespace crimson::opengl
         bool IsDirty = true;
     };
 
+    // What a window is presented through: the context on the window, and showing what was drawn there
+    struct OpenGLSurface
+    {
+        // Both empty for a window that is never shown, whose back buffer is an ordinary texture
+        std::function<void()> MakeCurrent;
+        std::function<void()> Swap;
+        TextureHandle BackBuffer;
+    };
+
     struct OpenglResourceTraits
     {
-        using RenderSurface = OpenGLSurface;
-        using RenderTarget = OpenGLRenderTarget;
         using VertexBuffer = OpenGLVertexBuffer;
         using IndexBuffer = OpenGLIndexBuffer;
         using Shader = OpenGLShader;
         using Material = OpenGLMaterial;
         using Texture = OpenGLTexture;
+        using Surface = OpenGLSurface;
 
         // What waits for the next frame before it is freed
-        using RetiredObject = std::variant<RenderTarget, VertexBuffer, IndexBuffer, Shader, Material, Texture>;
+        using RetiredObject = std::variant<VertexBuffer, IndexBuffer, Shader, Material, Texture>;
     };
 }

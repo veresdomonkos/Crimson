@@ -57,7 +57,7 @@ namespace crimson::editor::ui
         inline constexpr Color AxisZ = { 0.27f, 0.45f, 0.85f, 1.00f };
         inline constexpr Color AxisW = { 0.45f, 0.45f, 0.48f, 1.00f };
 
-        // Behind images and render targets, where nothing is drawn yet
+        // Behind images, where nothing is drawn yet
         inline constexpr Color Backdrop = { 0.00f, 0.00f, 0.00f, 1.00f };
 
         // What an asset is drawn in when its type has no color of its own, which a type registers (TypeInfo::Color)

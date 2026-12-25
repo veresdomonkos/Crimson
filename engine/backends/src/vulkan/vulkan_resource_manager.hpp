@@ -29,10 +29,15 @@ namespace crimson::vulkan
         VulkanResourceManager(VulkanResourceManager&&) = delete;
         VulkanResourceManager& operator=(VulkanResourceManager&&) = delete;
 
-        [[nodiscard]] VulkanSurface& GetRenderSurface() { return m_primarySurface; }
+        // For a window, with its surface, or none for one that is never shown. It throws when it can't be drawn to.
+        crimson::Surface CreateSurface(vk::raii::SurfaceKHR windowSurface, glm::uvec2 size);
+        // Waits for the GPU, as this has to happen before the window closes
+        void DestroySurface(SurfaceHandle handle);
 
-        [[nodiscard]] RenderTargetHandle GetCurrentBackBuffer() const;
-        bool RecreateSwapchain(VulkanSurface& surface);
+        // A swapchain for the window's size in place of the one it has, none while the window has no area. It throws when it can't.
+        void RecreateSwapchain(VulkanSurface& surface, glm::uvec2 size);
+        // The back buffer of a window that is never shown is a texture of its size
+        void ResizeBackBuffer(const VulkanSurface& surface, glm::uvec2 size);
 
         VertexBufferHandle CreateVertexBuffer(const VertexBufferInfo& info, const void* data) override;
         void UpdateVertexBuffer(VertexBufferHandle handle, std::span<const std::byte> data) override;
@@ -54,12 +59,6 @@ namespace crimson::vulkan
         void UpdateTexture(TextureHandle texture, const TextureRegion& region, const void* data) override;
         void DestroyTexture(TextureHandle handle) override;
         std::vector<std::byte> ReadColorPixels(TextureHandle texture) override;
-
-        RenderTargetHandle CreateRenderTarget(const RenderTargetInfo& info) override;
-        void DestroyRenderTarget(RenderTargetHandle handle) override;
-
-        TextureHandle GetColorAttachment(RenderTargetHandle handle, uint32_t index) const override;
-        std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle handle) const override;
 
         // From the newest pool, or from a new one when that is full, so there is no limit on how many materials there are
         [[nodiscard]] vk::raii::DescriptorSet AllocateDescriptorSet(vk::DescriptorSetLayout layout);
@@ -88,17 +87,14 @@ namespace crimson::vulkan
 
         void DestroyResources();
 
-        // Retires the cached pipelines whose key matches, before the shader or target they were made for
-        template <typename Match>
-        void RetirePipelinesOf(Match&& match);
-
         VulkanGraphicsPipeline CreateGraphicsPipeline(const GraphicsPipelineInfo& info);
 
-        bool CreateSwapchainResources(VulkanSurface& surface);
-        void DestroySwapchainResources(VulkanSurface& surface);
+        // Empty when it can't be made
+        [[nodiscard]] std::optional<VulkanTexture> MakeTexture(const TextureInfo& info, bool hasData) const;
+        [[nodiscard]] VulkanTexture MakeBackBuffer(glm::uvec2 size) const;
+        [[nodiscard]] std::optional<VulkanSwapchain> CreateSwapchain(vk::SurfaceKHR windowSurface, glm::uvec2 size) const;
 
-        RenderTargetHandle CreateSwapchainRenderTarget(uint32_t width, uint32_t height, vk::Format colorFormat, vk::Image swapchainImage);
-        TextureHandle WrapSwapchainImage(vk::Image image, vk::Format format, uint32_t width, uint32_t height);
+        [[nodiscard]] VulkanTexture WrapSwapchainImage(vk::Image image, vk::Format format, uint32_t width, uint32_t height) const;
 
         [[nodiscard]] vk::raii::ShaderModule CreateShaderModule(std::span<const uint32_t> code) const;
         void WriteMaterialTexture(vk::DescriptorSet set, uint32_t binding, const VulkanTexture& texture) const;
@@ -124,7 +120,6 @@ namespace crimson::vulkan
         vk::raii::DescriptorSetLayout m_frameSetLayout{ nullptr };
         std::vector<vk::raii::DescriptorPool> m_descriptorPools; // a set goes back to its own pool when it is destroyed
         std::array<TextureHandle, kShaderTextureDefaultCount> m_defaultTextures; // what a material's textures show until they are set
-        VulkanSurface m_primarySurface;
         GraphicsPipelineCache<VulkanGraphicsPipeline> m_graphicsPipelines;
         std::vector<PendingTextureUpload> m_pendingUploads;
         ShaderPropertyWarnings m_propertyWarnings; // of CreateMaterial and UpdateMaterial, apart from the renderer's

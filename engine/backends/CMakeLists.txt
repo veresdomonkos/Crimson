@@ -1,16 +1,16 @@
 # The windows and the graphics APIs behind the renderer's interfaces: SDL, OpenGL and Vulkan. Only what opens a window
-# links it, through backends::Desktop.
+# links it, through backends::SDLDesktop.
 find_package(Vulkan REQUIRED)
 
 set(BACKENDS_HEADERS
-    include/crimson/backends/desktop.hpp
-    include/crimson/backends/display.hpp
+    include/crimson/backends/sdl_desktop.hpp
 )
 
 set(BACKENDS_SOURCES
-    src/graphics_backends.cpp
-    src/graphics_backends.hpp
+    src/hash_combine.hpp
 
+    src/opengl/framebuffer_cache.hpp
+    src/opengl/opengl_context.hpp
     src/opengl/opengl_device.cpp
     src/opengl/opengl_device.hpp
     src/opengl/opengl_renderer.cpp
@@ -24,11 +24,14 @@ set(BACKENDS_SOURCES
     src/opengl/utils.hpp
     src/opengl/vertex_array_cache.hpp
 
-    src/sdl/desktop.cpp
+    src/sdl/sdl_desktop.cpp
     src/sdl/sdl_input.cpp
     src/sdl/sdl_input.hpp
+    src/sdl/sdl_opengl_context.cpp
+    src/sdl/sdl_opengl_context.hpp
     src/sdl/sdl_runtime.cpp
     src/sdl/sdl_runtime.hpp
+    src/sdl/sdl_utils.hpp
     src/sdl/sdl_window.cpp
     src/sdl/sdl_window.hpp
 
@@ -44,8 +47,6 @@ set(BACKENDS_SOURCES
     src/vulkan/vulkan_resource_manager.cpp
     src/vulkan/vulkan_resource_manager.hpp
     src/vulkan/vulkan_resources.hpp
-
-    src/window_graphics.hpp
 )
 
 add_library(crimson_backends STATIC ${BACKENDS_HEADERS} ${BACKENDS_SOURCES})

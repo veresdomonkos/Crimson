@@ -63,7 +63,8 @@ TEST_CASE("ImGui draws through the engine, with its own font texture", "[imgui]"
         {
             renderer.Record(frame, *ImGui::GetDrawData(), PassInfo{
                 .Name = "UI",
-                .Target = target.Handle(),
+                .Colors = { target.Color() },
+                .Depth = target.Depth(),
                 .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f) }
             });
         });
@@ -128,7 +129,8 @@ TEST_CASE("ImGui's textures are made, updated and destroyed as it asks, and go w
             {
                 renderer.Record(frame, *ImGui::GetDrawData(), PassInfo{
                     .Name = "UI",
-                    .Target = target.Handle(),
+                    .Colors = { target.Color() },
+                    .Depth = target.Depth(),
                     .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f) }
                 });
             });
@@ -191,7 +193,7 @@ TEST_CASE("The renderer destroys ImGui's textures when it goes, and ImGui is tol
 
         RenderOneFrame([&](FrameRecorder& frame)
         {
-            renderer.Record(frame, *ImGui::GetDrawData(), PassInfo{ .Name = "UI", .Target = target.Handle() });
+            renderer.Record(frame, *ImGui::GetDrawData(), PassInfo{ .Name = "UI", .Colors = { target.Color() }, .Depth = target.Depth() });
         });
 
         fontId = ImGui::GetIO().Fonts->TexData->GetTexID();

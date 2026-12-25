@@ -28,7 +28,7 @@ Follow CONTRIBUTING.md § Design for every choice (complex is fine, convoluted i
 - **Summary:** two or three sentences.
 - **Steps:** numbered. Each: files (`path:line`), what changes, what it reuses; signatures and the tricky parts, not full code. Group into the commits CONTRIBUTING asks for, each with a lowercase present-tense subject. All code is written before anything is committed, so split commits by whole files; steps that edit the same function share a commit.
 - **Tests:** cases to add or change, where (`tests/<library>/` for no-GPU, using `tests/support/fake_gpu.hpp`; `tests/gpu/` for real-backend behavior), and what each asserts.
-- **Docs:** pages to change (`README.md`, `docs/*.md`, `THIRD_PARTY_NOTICES.md`) or "none".
+- **Docs:** pages to change (`README.md`, `docs/**/*.md`, `THIRD_PARTY_NOTICES.md`) or "none".
 - **Acceptance checklist:** `- [ ]` items: the issue's "Done when" items, plus builds, tests pass, conventions check passes, docs updated.
 - **Risks and open questions:** anything needing a user decision, and what you left out of scope. List every new mechanism or data structure the plan introduces (a new container, type-erasure scheme, observer, queue, guard, namespace, template) in one line each, with the alternative you rejected and why, so the user can choose before implementing. Don't list alternatives for routine code.
 

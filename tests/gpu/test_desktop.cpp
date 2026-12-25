@@ -1,15 +1,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
-#include <memory>
 #include <optional>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
 
-#include <crimson/backends/desktop.hpp>
 #include <crimson/core/input.hpp>
 
 #include "gpu/gpu_test.hpp"
@@ -57,23 +54,6 @@ namespace
             });
         }
     };
-
-    // SDL's window of one of ours. The title is the only thing both sides know.
-    SDL_WindowID IdOf(Window& window, const char* title)
-    {
-        window.SetTitle(title);
-
-        int count = 0;
-        const std::unique_ptr<SDL_Window*, decltype(&SDL_free)> windows(SDL_GetWindows(&count), SDL_free);
-        for (int index = 0; index < count; ++index)
-        {
-            if (std::string_view(SDL_GetWindowTitle(windows.get()[index])) == title)
-                return SDL_GetWindowID(windows.get()[index]);
-        }
-
-        FAIL("SDL has no window '" << title << "'");
-        return 0;
-    }
 
     void PushKey(SDL_WindowID window, SDL_Scancode scancode, SDL_Keycode keycode, bool down)
     {
@@ -153,12 +133,11 @@ namespace
 
 TEST_CASE("A key that is released is the one that was pressed, though the layout was switched in between", "[desktop]")
 {
-    ShutdownGpu();
-    const backends::Display display = TestDesktop().OpenDisplay(SelectedBackend(), WindowData{ "Test", 320, 240 });
+    const OpenedWindow window = OpenTestWindow();
     TestDesktop().PollEvents();
 
-    const Heard heard(*display.Window);
-    const SDL_WindowID id = IdOf(*display.Window, "Layout");
+    const Heard heard(*window.Window);
+    const SDL_WindowID id = SDL_GetWindowID(SDLWindowOf(*window.Window));
 
     PushKey(id, SDL_SCANCODE_Y, SDLK_Z, true);
     PushKey(id, SDL_SCANCODE_Y, SDLK_Y, false);
@@ -170,12 +149,11 @@ TEST_CASE("A key that is released is the one that was pressed, though the layout
 
 TEST_CASE("What is held is let go once when the window loses focus", "[desktop]")
 {
-    ShutdownGpu();
-    const backends::Display display = TestDesktop().OpenDisplay(SelectedBackend(), WindowData{ "Test", 320, 240 });
+    const OpenedWindow window = OpenTestWindow();
     TestDesktop().PollEvents();
 
-    Heard heard(*display.Window);
-    const SDL_WindowID id = IdOf(*display.Window, "Focus");
+    Heard heard(*window.Window);
+    const SDL_WindowID id = SDL_GetWindowID(SDLWindowOf(*window.Window));
 
     PushRightButton(id, true);
     PushKey(id, SDL_SCANCODE_W, SDLK_W, true);
@@ -206,9 +184,8 @@ TEST_CASE("What is held is let go once when the window loses focus", "[desktop]"
 
 TEST_CASE("Each window gets only its own keys, and one without a callback drops them", "[desktop]")
 {
-    ShutdownGpu();
-    const backends::Display first = TestDesktop().OpenDisplay(SelectedBackend(), WindowData{ "Test", 320, 240 });
-    const backends::Display second = TestDesktop().OpenDisplay(SelectedBackend(), WindowData{ "Test", 320, 240 });
+    const OpenedWindow first = OpenTestWindow();
+    const OpenedWindow second = OpenTestWindow();
     TestDesktop().PollEvents();
 
     // A focus that really changes meanwhile would let go of the keys
@@ -216,8 +193,8 @@ TEST_CASE("Each window gets only its own keys, and one without a callback drops 
 
     const Heard inFirst(*first.Window);
     const Heard inSecond(*second.Window);
-    const SDL_WindowID firstId = IdOf(*first.Window, "First");
-    const SDL_WindowID secondId = IdOf(*second.Window, "Second");
+    const SDL_WindowID firstId = SDL_GetWindowID(SDLWindowOf(*first.Window));
+    const SDL_WindowID secondId = SDL_GetWindowID(SDLWindowOf(*second.Window));
 
     PushKey(firstId, SDL_SCANCODE_A, SDLK_A, true);
     PushKey(secondId, SDL_SCANCODE_B, SDLK_B, true);
@@ -240,8 +217,9 @@ TEST_CASE("A gamepad is noticed, heard and let go", "[desktop]")
     // The window may not be the focused one while the tests run
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 
+    const OpenedWindow window = OpenTestWindow();
     TestDesktop().PollEvents();
-    const Heard heard(GpuWindow());
+    const Heard heard(*window.Window);
 
     VirtualGamepad gamepad;
     TestDesktop().PollEvents();
@@ -265,53 +243,158 @@ TEST_CASE("A gamepad is noticed, heard and let go", "[desktop]")
     TestDesktop().PollEvents();
     CHECK(heard.Gamepads.back() == std::pair(index, GamepadState{}));
 
-    GpuWindow().SetEventCallback({});
+    window.Window->SetEventCallback({});
     SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS);
 }
 
-TEST_CASE("Nothing is drawn to a minimized window, and one that was maximized gets the size it is given", "[desktop]")
+namespace
 {
-    Window& window = GpuWindow();
-    const Renderer& renderer = *Gpu().Renderer;
-    SDL_Window* sdlWindow = SDL_GetWindowFromID(IdOf(window, "Sizes"));
-    REQUIRE(renderer.CanRender());
+    constexpr glm::ivec3 kBlack(0, 0, 0);
+    constexpr glm::ivec3 kRed(255, 0, 0);
+    constexpr glm::ivec3 kGreen(0, 255, 0);
+    constexpr glm::ivec3 kBlue(0, 0, 255);
 
-    SDL_MinimizeWindow(sdlWindow);
-    SDL_SyncWindow(sdlWindow);
-    if (!(SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_MINIMIZED))
-        SKIP("No window manager to minimize the window");
+    constexpr glm::uvec2 kWindowSize(320, 240);
 
-    CHECK_FALSE(renderer.CanRender());
-    window.Restore();
-    SDL_SyncWindow(sdlWindow);
-    CHECK(renderer.CanRender());
-
-    window.Maximize();
-    SDL_SyncWindow(sdlWindow);
-    CHECK(window.Width() > 400);
-
-    // As the editor does when a project is closed
-    window.Restore();
-    window.SetSize(400, 300);
-    SDL_SyncWindow(sdlWindow);
-    CHECK(window.Width() == 400);
-    CHECK(window.Height() == 300);
-
-    window.SetSize(320, 240);
+    PassInfo ClearTo(TextureHandle target, const glm::ivec3& color)
+    {
+        return { .Colors = { target }, .Clear = { .Flags = ClearFlags::Color, .Color = glm::vec4(glm::vec3(color) / 255.0f, 1.0f) } };
+    }
 }
 
-TEST_CASE("A window still works after the desktop that opened it is gone", "[desktop]")
+// What a shown window holds can't be read back, so these look at hidden ones
+TEST_CASE("A frame draws to any number of windows, each with its own picture", "[surfaces]")
 {
-    ShutdownGpu();
+    if (AreWindowsShown())
+        SKIP("Reads back what only a hidden window has");
 
+    const OpenedWindow first = OpenTestWindow();
+    const OpenedWindow second = TestDesktop().OpenWindow({ "Second", 64, 32 });
+    TextureHandle firstBuffer, secondBuffer;
+
+    // More frames than are in flight
+    for (int i = 0; i < 3; ++i)
     {
-        const backends::Display display = TestDesktop().OpenDisplay(SelectedBackend(), WindowData{ "Test", 320, 240 });
-        EndDesktop();
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            firstBuffer = frame.Present(first.Surface, first.Window->PixelSize());
+            secondBuffer = frame.Present(second.Surface, second.Window->PixelSize());
 
-        display.Window->SetClipboardText("still here");
-        CHECK(display.Window->GetClipboardText() == "still here");
-        CHECK(display.Graphics->Renderer->CanRender());
+            frame.AddPass(ClearTo(firstBuffer, kRed));
+            frame.AddPass(ClearTo(secondBuffer, kGreen));
+
+            // Its lower half, which is the first rows of what is read back
+            PassInfo half = ClearTo(secondBuffer, kBlue);
+            half.Viewport = RenderRect{ 0, 0, 64, 16 };
+            frame.AddPass(half);
+        });
     }
 
-    StartDesktop();
+    CHECK(firstBuffer != secondBuffer);
+    CHECK(IsNear(ReadBackBuffer(firstBuffer, kWindowSize).At(160, 120), kRed));
+
+    const Image picture = ReadBackBuffer(secondBuffer, { 64, 32 });
+    CHECK(IsNear(picture.At(32, 0), kBlue));
+    CHECK(IsNear(picture.At(32, 31), kGreen));
+}
+
+TEST_CASE("A frame needs no window", "[surfaces]")
+{
+    const OffscreenTarget target(8, 8);
+
+    for (int i = 0; i < 3; ++i)
+        RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(ClearTo(target.Color(), kGreen)); });
+
+    CHECK(IsNear(target.Read().At(4, 4), kGreen));
+}
+
+TEST_CASE("A surface that is presented and not drawn to is black", "[surfaces]")
+{
+    if (AreWindowsShown())
+        SKIP("Reads back what only a hidden window has");
+
+    const OpenedWindow window = OpenTestWindow();
+    TextureHandle backBuffer;
+
+    RenderOneFrame([&](FrameRecorder& frame)
+    {
+        backBuffer = frame.Present(window.Surface, kWindowSize);
+        frame.AddPass(ClearTo(backBuffer, kRed));
+    });
+    CHECK(IsNear(ReadBackBuffer(backBuffer, kWindowSize).At(0, 0), kRed));
+
+    RenderOneFrame([&](FrameRecorder& frame)
+    {
+        // Twice is the same surface
+        CHECK(frame.Present(window.Surface, kWindowSize) == backBuffer);
+        CHECK(frame.Present(window.Surface, kWindowSize) == backBuffer);
+    });
+    CHECK(IsNear(ReadBackBuffer(backBuffer, kWindowSize).At(0, 0), kBlack));
+}
+
+TEST_CASE("The back buffer follows the window's size and keeps its handle", "[surfaces]")
+{
+    if (AreWindowsShown())
+        SKIP("Reads back what only a hidden window has");
+
+    const OpenedWindow window = OpenTestWindow();
+    TextureHandle backBuffer;
+
+    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize()); });
+
+    for (const glm::uvec2 size : { glm::uvec2(400, 300), kWindowSize })
+    {
+        window.Window->SetSize(size.x, size.y);
+        // X11 applies a new size later, even to a hidden window
+        SDL_SyncWindow(SDLWindowOf(*window.Window));
+        TestDesktop().PollEvents();
+        REQUIRE(window.Window->PixelSize() == size);
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            CHECK(frame.Present(window.Surface, window.Window->PixelSize()) == backBuffer);
+            frame.AddPass(ClearTo(backBuffer, kGreen));
+        });
+
+        const Image picture = ReadBackBuffer(backBuffer, size);
+        REQUIRE(picture.Pixels.size() == static_cast<size_t>(size.x) * size.y * 4);
+        CHECK(IsNear(picture.At(size.x - 1, size.y - 1), kGreen));
+    }
+}
+
+TEST_CASE("A window that closes after a frame was recorded is left out of it", "[surfaces]")
+{
+    OpenedWindow closed = OpenTestWindow();
+    const OffscreenTarget target(8, 8);
+
+    RenderOneFrame([&](FrameRecorder& frame)
+    {
+        frame.AddPass({ .Name = "Closed", .Colors = { frame.Present(closed.Surface, kWindowSize) }, .Clear = { .Flags = ClearFlags::Color } });
+        frame.AddPass(ClearTo(target.Color(), kGreen));
+        closed.Window.reset();
+    });
+
+    CHECK(IsNear(target.Read().At(4, 4), kGreen));
+
+    // Debug builds say why the pass is skipped
+#ifdef NDEBUG
+    constexpr int kErrors = 0;
+#else
+    constexpr int kErrors = 1;
+#endif
+    CHECK(ExpectLoggedErrors("Pass 'Closed' is skipped, as it draws to a texture that was destroyed") == kErrors);
+}
+
+TEST_CASE("A hidden window keeps its clipboard to itself", "[window]")
+{
+    if (AreWindowsShown())
+        SKIP("A shown window has the user's clipboard");
+
+    const OpenedWindow first = OpenTestWindow();
+    const OpenedWindow second = OpenTestWindow();
+
+    first.Window->SetClipboardText("its own");
+    CHECK(first.Window->GetClipboardText() == "its own");
+    CHECK(second.Window->GetClipboardText().empty());
+    CHECK(first.Window->GetContentScale() == 1.0f);
 }

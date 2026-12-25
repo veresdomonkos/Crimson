@@ -77,10 +77,10 @@ namespace
 
         SceneRenderer Subject;
         SceneTargets Targets{ Gpu, 64, 64 };
-        RenderTargetHandle Mask = Gpu.CreateRenderTarget({ .Width = 64, .Height = 64, .DepthFormat = TextureFormat::Depth32F });
+        TextureHandle Mask{ 60, 7 };
         Scene World;
         FrameLighting Lighting;
-        PassInfo MainPass{ .Target = RenderTargetHandle{ 50, 1 } };
+        PassInfo MainPass{ .Colors = { TextureHandle{ 50, 7 } }, .Depth = TextureHandle{ 51, 7 } };
 
         // As the frame sees it, so after what changed was synced
         [[nodiscard]] MaterialHandle Handle(MaterialID id)
@@ -116,6 +116,13 @@ namespace
             return materials;
         }
     };
+
+    using PassColors = std::array<TextureHandle, kMaxPassColors>;
+
+    bool DrawsOnlyDepth(const PassRecord& pass, TextureHandle depth)
+    {
+        return pass.GetInfo().Colors == PassColors{} && pass.GetInfo().Depth == depth;
+    }
 
     bool HasEntry(std::span<const MaterialPropertyEntry> entries, const char* name)
     {
@@ -156,11 +163,12 @@ TEST_CASE("The shadow atlas is created, handed to the renderer and freed", "[sce
         LoadAll(assets);
         GpuAssets resources(assets, gpu);
         resources.Sync();
+        const int textures = gpu.LiveTextures;
 
         const SceneRenderer sceneRenderer(gpu, renderer, resources, assets.Database());
         CHECK(sceneRenderer.GetShadowAtlas());
         CHECK(renderer.ShadowAtlas == sceneRenderer.GetShadowAtlas());
-        CHECK(gpu.LiveRenderTargets == 1);
+        CHECK(gpu.LiveTextures == textures + 1);
     }
 
     CHECK(gpu.NothingAlive());
@@ -182,13 +190,14 @@ TEST_CASE("Outline resources and the targets of a view are freed too", "[scene r
 
         SceneRenderer sceneRenderer(gpu, renderer, resources, assets.Database());
         const int meshes = gpu.LiveVertexBuffers;
+        const int textures = gpu.LiveTextures;
 
         sceneRenderer.SetOutlineMaterial(assets.Database().Find<Material>("outline.mat"));
         CHECK(gpu.LiveVertexBuffers == meshes + 1);
 
         SceneTargets targets(gpu, 64, 64);
         targets.Resize(32, 32);
-        CHECK(gpu.LiveRenderTargets == 2); // the shadow atlas and the HDR target
+        CHECK(gpu.LiveTextures == textures + 2); // the color and the depth, once each
     }
 
     CHECK(gpu.NothingAlive());
@@ -270,6 +279,7 @@ TEST_CASE("One pass draws every shadow view, then comes the main pass", "[scene 
     // The pass clears the whole atlas, its views keep to their tiles
     const PassRecord& shadows = *passes[0];
     CHECK(std::string_view(shadows.GetInfo().Name) == "Shadows");
+    CHECK(DrawsOnlyDepth(shadows, fixture.Subject.GetShadowAtlas()));
     CHECK_FALSE(shadows.GetInfo().Viewport);
     CHECK(HasClearFlag(shadows.GetInfo().Clear.Flags, ClearFlags::Depth));
 
@@ -297,7 +307,8 @@ TEST_CASE("One pass draws every shadow view, then comes the main pass", "[scene 
     }
 
     const PassRecord& main = *passes.back();
-    CHECK(main.GetInfo().Target == fixture.MainPass.Target);
+    CHECK(main.GetInfo().Colors == fixture.MainPass.Colors);
+    CHECK(main.GetInfo().Depth == fixture.MainPass.Depth);
     REQUIRE(main.GetDraws().size() == 2);
     CHECK(main.GetDraws()[0].Material == fixture.Handle(fixture.Mine));
     CHECK(main.GetDraws()[1].Material == fixture.Handle(fixture.Mine));
@@ -452,18 +463,21 @@ TEST_CASE("Outlining adds a mask pass and a full screen draw", "[scene renderer]
         REQUIRE(passes.size() == 3);
 
         const PassRecord& mask = *passes[0];
+        CHECK(DrawsOnlyDepth(mask, fixture.Mask));
         REQUIRE(mask.GetDraws().size() == 2);
         CHECK(mask.GetDraws()[0].Material == fixture.Handle(fixture.Mine));
         CHECK(mask.GetDraws()[0].Variant == ShaderVariant::Depth);
 
         const PassRecord& main = *passes[1];
         REQUIRE(main.GetDraws().size() == 3);
-        CHECK(main.GetInfo().Target == fixture.MainPass.Target);
+        CHECK(main.GetInfo().Colors == fixture.MainPass.Colors);
+        CHECK(main.GetInfo().Depth == fixture.MainPass.Depth);
 
         const PassRecord& outline = *passes[2];
         REQUIRE(outline.GetDraws().size() == 1);
         CHECK(outline.GetDraws()[0].Material == fixture.Handle(fixture.Outline));
-        CHECK(outline.GetInfo().Target == fixture.MainPass.Target);
+        CHECK(outline.GetInfo().Colors == fixture.MainPass.Colors);
+        CHECK_FALSE(outline.GetInfo().Depth);
     }
 
     SECTION("A selected entity without a mesh of its own, or below it, adds nothing")
@@ -492,10 +506,12 @@ TEST_CASE("Tone mapping renders the scene to an HDR target first", "[scene rende
         const std::vector<const PassRecord*> passes = fixture.Record();
         REQUIRE(passes.size() == 2);
 
-        CHECK(passes[0]->GetInfo().Target != fixture.MainPass.Target);
+        CHECK(passes[0]->GetInfo().Colors == PassColors{ fixture.Targets.Color() });
+        CHECK(passes[0]->GetInfo().Depth == fixture.Targets.Depth());
         CHECK(passes[0]->GetDraws().size() == 1);
 
-        CHECK(passes[1]->GetInfo().Target == fixture.MainPass.Target);
+        CHECK(passes[1]->GetInfo().Colors == fixture.MainPass.Colors);
+        CHECK_FALSE(passes[1]->GetInfo().Depth);
         REQUIRE(passes[1]->GetDraws().size() == 1);
         CHECK(passes[1]->GetDraws()[0].Material == fixture.Handle(fixture.ToneMap));
     }
@@ -508,7 +524,8 @@ TEST_CASE("Tone mapping renders the scene to an HDR target first", "[scene rende
         CHECK(passes[0]->GetDraws()[0].Variant == ShaderVariant::Depth);
         CHECK(passes[2]->GetDraws()[0].Material == fixture.Handle(fixture.ToneMap));
         CHECK(passes[3]->GetDraws()[0].Material == fixture.Handle(fixture.Outline));
-        CHECK(passes[3]->GetInfo().Target == fixture.MainPass.Target);
+        CHECK(passes[3]->GetInfo().Colors == fixture.MainPass.Colors);
+        CHECK_FALSE(passes[3]->GetInfo().Depth);
     }
 
     SECTION("Exposure and the tone mapper go with the tone map draw")
@@ -536,7 +553,8 @@ TEST_CASE("A tone map material that failed to load leaves the scene going straig
 
     const std::vector<const PassRecord*> passes = fixture.Record();
     REQUIRE(passes.size() == 1);
-    CHECK(passes[0]->GetInfo().Target == fixture.MainPass.Target);
+    CHECK(passes[0]->GetInfo().Colors == fixture.MainPass.Colors);
+    CHECK(passes[0]->GetInfo().Depth == fixture.MainPass.Depth);
 }
 
 TEST_CASE("Without an outline material, selecting draws nothing extra", "[scene renderer]")
@@ -577,8 +595,8 @@ TEST_CASE("Passes are named and say what they sample", "[scene renderer]")
     CHECK(std::string_view(passes[4]->GetInfo().Name) == "Outline");
 
     CHECK(passes[2]->GetInfo().Reads[0] == fixture.Subject.GetShadowAtlas());
-    CHECK(passes[3]->GetInfo().Reads[0] == fixture.Gpu.GetColorAttachment(passes[2]->GetInfo().Target, 0));
-    CHECK(passes[4]->GetInfo().Reads[0] == fixture.Gpu.GetDepthAttachment(passes[1]->GetInfo().Target).value());
+    CHECK(passes[3]->GetInfo().Reads[0] == fixture.Targets.Color());
+    CHECK(passes[4]->GetInfo().Reads[0] == fixture.Mask);
 }
 
 TEST_CASE("The scene pass samples the shadow atlas next to what the main pass samples", "[scene renderer]")
@@ -782,7 +800,7 @@ TEST_CASE("Two views draw the shadows once and the scene each, in their own targ
     const Entity entity = AddMesh(fixture, "Mesh");
 
     const SceneTargets other(fixture.Gpu, 32, 32);
-    const PassInfo otherPass{ .Target = RenderTargetHandle{ 51, 1 } };
+    const PassInfo otherPass{ .Colors = { TextureHandle{ 52, 7 } } };
     const std::array views{ SceneViewInfo{ fixture.MainPass, &fixture.Targets, { entity, fixture.Mask } }, SceneViewInfo{ otherPass, &other } };
 
     fixture.Resources.Sync();
@@ -798,8 +816,8 @@ TEST_CASE("Two views draw the shadows once and the scene each, in their own targ
     for (size_t i = 0; i < names.size(); ++i)
         CHECK(std::string_view(passes[i].GetInfo().Name) == names[i]);
 
-    CHECK(passes[2].GetInfo().Target == fixture.Targets.Hdr());
-    CHECK(passes[5].GetInfo().Target == other.Hdr());
-    CHECK(passes[3].GetInfo().Target == fixture.MainPass.Target);
-    CHECK(passes[6].GetInfo().Target == otherPass.Target);
+    CHECK(passes[2].GetInfo().Colors == PassColors{ fixture.Targets.Color() });
+    CHECK(passes[5].GetInfo().Colors == PassColors{ other.Color() });
+    CHECK(passes[3].GetInfo().Colors == fixture.MainPass.Colors);
+    CHECK(passes[6].GetInfo().Colors == otherPass.Colors);
 }

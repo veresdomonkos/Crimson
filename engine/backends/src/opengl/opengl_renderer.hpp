@@ -8,6 +8,7 @@
 #include "crimson/renderer/renderer.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -19,13 +20,19 @@ namespace crimson::opengl
         OpenGLRenderer(OpenGLDevice& device, OpenGLResourceManager& resourceManager);
         ~OpenGLRenderer() override;
 
-        [[nodiscard]] bool CanRender() const override;
-        bool Submit(FrameRecorder frame) override;
+        void Submit(FrameRecorder frame) override;
         void SetShadowAtlas(TextureHandle shadowAtlas) override;
     private:
         void ExecutePass(const PassRecord& pass, const FramePacket& packet);
-        RenderRect BindTarget(const PassInfo& info);
+        // Gives the part of its textures the pass draws to, or nothing when the driver can't draw to them
+        std::optional<RenderRect> BindTarget(const PassInfo& info);
         void ClearTarget(const ClearInfo& clear);
+
+        // The surface of a shown window that the texture is the back buffer of, or null
+        [[nodiscard]] const OpenGLSurface* FindPresentedSurface(TextureHandle texture) const;
+        // A presented surface that no pass drew to shows black, not what its memory held
+        void ClearUndrawnSurfaces(const FramePacket& packet);
+        void PresentSurfaces(const FramePacket& packet);
         // passArea is where a draw lands when its view has no viewport of its own
         void ExecuteDraw(const DrawItem& info, const FramePacket& packet, const RenderRect& passArea, PassKind kind);
         void ResetBoundState();

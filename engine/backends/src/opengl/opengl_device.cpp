@@ -1,21 +1,20 @@
 #include "opengl_device.hpp"
 
-#include <cstdlib>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "crimson/core/log.hpp"
 #include <glad/glad.h>
 
 namespace crimson::opengl
 {
-    OpenGLDevice::OpenGLDevice(WindowGraphics& windowGraphics)
-        : m_windowGraphics(windowGraphics)
+    OpenGLDevice::OpenGLDevice(std::unique_ptr<OpenGLContext> context)
+        : m_context(std::move(context))
     {
-        m_windowGraphics.MakeContextCurrent();
-        m_windowGraphics.SetSwapInterval(std::getenv("CRIMSON_VSYNC") ? 1 : 0);
+        m_context->MakeCurrent();
 
-        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(m_windowGraphics.GetGLLoader())))
+        if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(m_context->GetLoader())))
         {
             throw std::runtime_error("Failed to load OpenGL.");
         }

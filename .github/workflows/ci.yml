@@ -147,7 +147,7 @@ jobs:
           CCACHE_MAXSIZE: 1G
         run: |
           ccache --zero-stats
-          cmake --build build --target crimson_editor crimson_tests crimson_gpu_tests
+          cmake --build build --target crimson_editor crimson_tests crimson_gpu_tests crimson_editor_pictures
           ccache --show-stats
 
       - name: Test
@@ -318,9 +318,12 @@ jobs:
           - flavor: gcc
             flags: ""
             pch_disabled: "ON"
+            ctest_flags: ""
+          # The pictures run in the other job only, as they are slow and go through the same code as the editor tests
           - flavor: asan
             flags: -fsanitize=address -fno-omit-frame-pointer
             pch_disabled: "OFF"
+            ctest_flags: -E crimson_editor_pictures
 
     steps:
       - name: Check out, with the submodules
@@ -397,7 +400,7 @@ jobs:
         env:
           CCACHE_DIR: ${{ github.workspace }}/.ccache
           CCACHE_MAXSIZE: 1G
-        run: cmake --build build --target crimson_editor crimson_tests crimson_gpu_tests
+        run: cmake --build build --target crimson_editor crimson_tests crimson_gpu_tests crimson_editor_pictures
 
       # In its own folder, as leaving out the editor changes the layout of the engine's types
       - name: Build the engine without the editor
@@ -416,4 +419,15 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
           CRIMSON_CACHE: ${{ github.workspace }}/.crimson-cache
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" ctest --test-dir build --output-on-failure
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" ctest --test-dir build --output-on-failure ${{ matrix.ctest_flags }}
+
+      # The GPU tests open hidden windows. These are the ones that need shown ones, for swapchains, the window manager and
+      # the clipboard.
+      - name: Test shown windows
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          CRIMSON_CACHE: ${{ github.workspace }}/.crimson-cache
+        run: |
+          for backend in gl vk; do
+            xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" build/tests/crimson_gpu_tests --backend $backend --windows visible "[visible]"
+          done

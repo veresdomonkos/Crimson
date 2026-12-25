@@ -23,18 +23,18 @@ namespace crimson
 {
     class GpuAssets;
 
-    // An entity that is outlined with what is under it, and the depth target of the view's size that its shape is drawn to
+    // An entity that is outlined with what is under it, and the depth texture of the view's size that its shape is drawn to
     struct OutlineInfo
     {
         ConstEntity Entity;
-        RenderTargetHandle Mask;
+        TextureHandle Mask;
     };
 
     // The scene seen from one place
     struct SceneViewInfo
     {
-        PassInfo Pass; // with the target it ends in
-        const SceneTargets* Targets = nullptr; // without them it is drawn right into the pass's target
+        PassInfo Pass; // with the textures it ends in
+        const SceneTargets* Targets = nullptr; // without them it is drawn right into the pass's textures
         OutlineInfo Outline; // empty for none
     };
 
@@ -52,8 +52,8 @@ namespace crimson
         // OutlineMask texture, which is 1 where there are none.
         void SetOutlineMaterial(MaterialID outline);
 
-        // Enables rendering views with targets to their HDR target, which the material maps to the view's pass target.
-        // The material samples the scene from its SceneColor texture. That target then needs no depth buffer.
+        // Enables rendering views with targets into those, in HDR, which the material maps to the color of the view's pass.
+        // The material samples the scene from its SceneColor texture. The view's pass then needs no depth texture.
         void SetToneMapMaterial(MaterialID material);
 
         // The exposure and tone mapper the tone map draw is given, so it is cheap to call every frame.
@@ -99,7 +99,6 @@ namespace crimson
         Renderer& m_renderer;
         GpuAssets& m_assets;
         ShadowAtlasSettings m_atlas;
-        RenderTargetHandle m_shadowTarget;
         TextureHandle m_shadowAtlas;
 
         // Held by id, and looked up every frame, so they follow the material being made again

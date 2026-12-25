@@ -63,6 +63,12 @@ namespace crimson
 
 	    [[nodiscard]] virtual bool IsFocused() const = 0;
 
+        // False while nothing of it can be seen, as it is minimized or covered, so there is no need to draw
+        [[nodiscard]] virtual bool IsVisible() const = 0;
+
+        // The size of what is drawn to, which can be more than Width and Height on a scaled screen
+        [[nodiscard]] virtual glm::uvec2 PixelSize() const = 0;
+
 	    // How much bigger than at 100% things should be drawn, from the monitor's scaling, such as 1.5 at 150%
 	    [[nodiscard]] virtual float GetContentScale() const = 0;
 

@@ -1,7 +1,9 @@
 #include "opengl_resource_manager.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string_view>
+#include <utility>
 
 #include "spirv_to_glsl.hpp"
 #include "utils.hpp"
@@ -31,9 +33,6 @@ namespace crimson::opengl
             }
 
             void operator()(OpenGLTexture& texture) const { glDeleteTextures(1, &texture.GLHandle); }
-
-            // Its attachments were retired as textures
-            void operator()(OpenGLRenderTarget& target) const { glDeleteFramebuffers(1, &target.FrameBufferHandle); }
         };
     }
 
@@ -364,7 +363,7 @@ namespace crimson::opengl
         mat.Settings = settings;
         WarnMistypedValues(values.Entries(), shaderHandle, shader->Interface, m_propertyWarnings);
         mat.Block = MaterialBlock(shader->Interface, values);
-        mat.Textures = MaterialTexturesOf(shader->Interface, values);
+        mat.Textures = SampledTexturesOf(shaderHandle, values, m_propertyWarnings);
 
         if (!mat.Block.empty())
         {
@@ -390,7 +389,7 @@ namespace crimson::opengl
         WarnMistypedValues(values.Entries(), mat->Shader, shader.Interface, m_propertyWarnings);
         mat->Settings = settings;
         mat->Block = MaterialBlock(shader.Interface, values);
-        mat->Textures = MaterialTexturesOf(shader.Interface, values);
+        mat->Textures = SampledTexturesOf(mat->Shader, values, m_propertyWarnings);
         mat->IsDirty = true;
     }
 
@@ -430,6 +429,11 @@ namespace crimson::opengl
 
     TextureHandle OpenGLResourceManager::CreateTexture(const TextureInfo& info, const void* data)
     {
+        return m_textures.Register(MakeTexture(info, data));
+    }
+
+    OpenGLTexture OpenGLResourceManager::MakeTexture(const TextureInfo& info, const void* data)
+    {
         OpenGLTexture tex{};
         tex.InternalFormat = utils::GetGLInternalFormat(info.Format);
         tex.Info = info;
@@ -452,7 +456,7 @@ namespace crimson::opengl
         glTextureParameteri(tex.GLHandle, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTextureParameteri(tex.GLHandle, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-        return m_textures.Register(tex);
+        return tex;
     }
 
     void OpenGLResourceManager::UpdateTexture(TextureHandle handle, const TextureRegion& region, const void* data)
@@ -479,11 +483,58 @@ namespace crimson::opengl
 
     void OpenGLResourceManager::DestroyTexture(TextureHandle handle)
     {
-        Retire(m_textures, handle);
+        if (IsBackBuffer(handle))
+        {
+            LOG_ERROR("[OpenGL] {}", back_buffer_errors::kDestroy);
+            return;
+        }
+
+        RetireTexture(handle);
+    }
+
+    crimson::Surface OpenGLResourceManager::CreateSurface(OpenGLSurface surface, glm::uvec2 size)
+    {
+        OpenGLTexture backBuffer = MakeBackBuffer(surface, size);
+        return RegisterSurface(std::move(surface), std::move(backBuffer));
+    }
+
+    void OpenGLResourceManager::ResizeBackBuffer(const OpenGLSurface& surface, glm::uvec2 size)
+    {
+        const TextureInfo& info = GetTexture(surface.BackBuffer).Info;
+
+        if (size != glm::uvec2(info.Width, info.Height))
+            ReplaceTexture(surface.BackBuffer, MakeBackBuffer(surface, size));
+    }
+
+    OpenGLTexture OpenGLResourceManager::MakeBackBuffer(const OpenGLSurface& surface, glm::uvec2 size)
+    {
+        const TextureInfo info{ .Width = size.x, .Height = size.y, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::ColorAttachment };
+
+        // A shown window has the default framebuffer, which GL has no texture for
+        return surface.MakeCurrent ? OpenGLTexture{ .Info = info } : MakeTexture(info, nullptr);
+    }
+
+    void OpenGLResourceManager::ForgetTexture(TextureHandle texture)
+    {
+        std::erase_if(m_framebuffers, [&](const auto& entry)
+        {
+            if (entry.first.Depth != texture && !std::ranges::contains(entry.first.Colors, texture))
+                return false;
+
+            glDeleteFramebuffers(1, &entry.second);
+            return true;
+        });
     }
 
     std::vector<std::byte> OpenGLResourceManager::ReadColorPixels(TextureHandle handle)
     {
+        // A shown window's back buffer has no texture of its own
+        if (IsBackBuffer(handle) && m_textures.Get(handle).GLHandle == 0)
+        {
+            LOG_ERROR("[OpenGL] {}", back_buffer_errors::kRead);
+            return {};
+        }
+
         const OpenGLTexture& tex = m_textures.Get(handle);
 
         if (tex.InternalFormat != GL_RGBA8 && tex.InternalFormat != GL_SRGB8_ALPHA8)
@@ -497,93 +548,48 @@ namespace crimson::opengl
         return pixels;
     }
 
-    RenderTargetHandle OpenGLResourceManager::CreateRenderTarget(const RenderTargetInfo& info)
+    GLuint OpenGLResourceManager::GetOrCreateFramebuffer(const FramebufferKey& key)
     {
-        OpenGLRenderTarget rt{};
-        rt.Width  = info.Width;
-        rt.Height = info.Height;
+        const auto [it, inserted] = m_framebuffers.try_emplace(key, 0);
 
-        glCreateFramebuffers(1, &rt.FrameBufferHandle);
+        if (!inserted)
+            return it->second;
 
-        std::vector<GLenum> drawBuffers;
-        drawBuffers.reserve(info.ColorFormats.size());
+        GLuint framebuffer = 0;
+        glCreateFramebuffers(1, &framebuffer);
 
-        for (std::size_t i = 0; i < info.ColorFormats.size(); ++i)
+        std::array<GLenum, kMaxPassColors> drawBuffers{};
+
+        for (uint32_t i = 0; i < kMaxPassColors; ++i)
         {
-            const TextureInfo colorInfo {
-                .Width = info.Width, .Height = info.Height,
-                .Format = info.ColorFormats[i],
-                .Usage = TextureUsage::ColorAttachment | TextureUsage::Sampled,
-                .MipLevels = 1,
-            };
+            drawBuffers[i] = GL_NONE;
 
-            const TextureHandle colorHandle = CreateTexture(colorInfo, nullptr);
-            rt.ColorAttachments.push_back(colorHandle);
+            if (!key.Colors[i])
+                continue;
 
-            const GLenum attachment = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i);
-            glNamedFramebufferTexture(rt.FrameBufferHandle, attachment, m_textures.Get(colorHandle).GLHandle, 0);
-            drawBuffers.push_back(attachment);
+            drawBuffers[i] = GL_COLOR_ATTACHMENT0 + i;
+            glNamedFramebufferTexture(framebuffer, drawBuffers[i], m_textures.Get(key.Colors[i]).GLHandle, 0);
         }
 
-        if (info.DepthFormat)
+        if (key.Depth)
         {
-            const TextureInfo depthInfo {
-                .Width = info.Width, .Height = info.Height,
-                .Format = *info.DepthFormat,
-                .Usage = TextureUsage::DepthStencilAttachment,
-                .MipLevels = 1,
-            };
-
-            const TextureHandle depthHandle = CreateTexture(depthInfo, nullptr);
-            rt.DepthAttachment = depthHandle;
-
-            const GLenum attachment = utils::HasStencil(*info.DepthFormat) ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT;
-            glNamedFramebufferTexture(rt.FrameBufferHandle, attachment, m_textures.Get(depthHandle).GLHandle, 0);
+            const OpenGLTexture& depth = m_textures.Get(key.Depth);
+            glNamedFramebufferTexture(framebuffer, utils::HasStencil(depth.Info.Format) ? GL_DEPTH_STENCIL_ATTACHMENT : GL_DEPTH_ATTACHMENT, depth.GLHandle, 0);
         }
 
-        if (drawBuffers.empty())
-        {
-            glNamedFramebufferDrawBuffer(rt.FrameBufferHandle, GL_NONE);
-            glNamedFramebufferReadBuffer(rt.FrameBufferHandle, GL_NONE);
-        }
-        else
-        {
-            glNamedFramebufferDrawBuffers(rt.FrameBufferHandle, static_cast<GLsizei>(drawBuffers.size()), drawBuffers.data());
-        }
+        // Nothing is read through a framebuffer, and the first color, which GL reads by default, may be empty
+        glNamedFramebufferReadBuffer(framebuffer, GL_NONE);
+        glNamedFramebufferDrawBuffers(framebuffer, static_cast<GLsizei>(drawBuffers.size()), drawBuffers.data());
 
-        if (glCheckNamedFramebufferStatus(rt.FrameBufferHandle, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        if (glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
         {
-            LOG_ERROR("Framebuffer incomplete!");
-            for (auto h : rt.ColorAttachments) DestroyTexture(h);
-            if (rt.DepthAttachment) DestroyTexture(rt.DepthAttachment);
-            glDeleteFramebuffers(1, &rt.FrameBufferHandle);
-            return RenderTargetHandle::Invalid();
+            LOG_ERROR("[OpenGL] The driver can't draw to these textures together");
+            glDeleteFramebuffers(1, &framebuffer);
+            return 0;
         }
 
-        return m_renderTargets.Register(std::move(rt));
-    }
-
-    void OpenGLResourceManager::DestroyRenderTarget(RenderTargetHandle handle)
-    {
-        const OpenGLRenderTarget* rt = m_renderTargets.Find(handle);
-
-        if (!rt)
-            return;
-
-        for (auto h : rt->ColorAttachments) DestroyTexture(h);
-        if (rt->DepthAttachment) DestroyTexture(rt->DepthAttachment);
-
-        Retire(m_renderTargets, handle);
-    }
-
-    TextureHandle OpenGLResourceManager::GetColorAttachment(RenderTargetHandle handle, uint32_t index) const
-    {
-        return m_renderTargets.Get(handle).ColorAttachments.at(index);
-    }
-
-    std::optional<TextureHandle> OpenGLResourceManager::GetDepthAttachment(RenderTargetHandle handle) const
-    {
-        return m_renderTargets.Get(handle).DepthAttachment;
+        it->second = framebuffer;
+        return framebuffer;
     }
 
     OpenGLResourceManager::~OpenGLResourceManager()

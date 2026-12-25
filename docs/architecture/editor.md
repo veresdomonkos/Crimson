@@ -4,7 +4,7 @@ For someone who changes the editor: what lives how long, what a panel may do, an
 
 ## What lives how long
 
-`EditorApplication` owns what lives for the whole run (the UI, input, the recent projects, the user's settings) and shows one `AppMode` at a time. It draws to a window and a backend that `main` opens and keeps alive longer. Modes are swapped only between frames, so a mode can free its GPU resources when it is destroyed.
+`EditorApplication` owns what lives for the whole run (the UI, input, the recent projects, the user's settings) and shows one `AppMode` at a time. It opens its window from a `Desktop` that `main` makes and keeps alive longer. Modes are swapped only between frames, so a mode can free its GPU resources when it is destroyed.
 
 - **`ProjectManagerMode`** is shown on start. `--project <folder>` skips it.
 - **`ProjectSessionMode`** is the editor with one project open. Its session, scene renderer and panels live and die with it.

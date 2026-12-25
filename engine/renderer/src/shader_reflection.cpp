@@ -201,7 +201,33 @@ namespace crimson
             }
         }
 
-        bool ReflectStage(std::span<const uint32_t> spirv, bool vertex, ShaderInterface& result, ShaderNames& seen)
+        uint8_t ReflectColorOutputs(const SpvReflectShaderModule& module)
+        {
+            uint32_t count = 0;
+            spvReflectEnumerateOutputVariables(&module, &count, nullptr);
+            std::vector<SpvReflectInterfaceVariable*> outputs(count);
+            spvReflectEnumerateOutputVariables(&module, &count, outputs.data());
+
+            uint8_t result = 0;
+
+            for (const SpvReflectInterfaceVariable* output : outputs)
+            {
+                // SV_Depth and its like are built in, and have no location
+                if (!(output->decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) && output->location < 8)
+                    result |= static_cast<uint8_t>(1u << output->location);
+            }
+
+            return result;
+        }
+
+        enum class Stage
+        {
+            Vertex,
+            Pixel,
+            PixelDepth
+        };
+
+        bool ReflectStage(std::span<const uint32_t> spirv, Stage stage, ShaderInterface& result, ShaderNames& seen)
         {
             SpvReflectShaderModule module;
             if (spvReflectCreateShaderModule(spirv.size_bytes(), spirv.data(), &module) != SPV_REFLECT_RESULT_SUCCESS)
@@ -221,7 +247,7 @@ namespace crimson
             {
                 if (binding->set == shader_bindings::kMaterialSpace)
                 {
-                    valid = AddMaterialResource(*binding, vertex, result, seen) && valid;
+                    valid = AddMaterialResource(*binding, stage == Stage::Vertex, result, seen) && valid;
                 }
                 else if (binding->set == shader_bindings::kFrameSpace)
                 {
@@ -248,6 +274,9 @@ namespace crimson
                 }
             }
 
+            if (stage == Stage::Pixel)
+                result.ColorOutputs = ReflectColorOutputs(module);
+
             spvReflectDestroyShaderModule(&module);
             return valid;
         }
@@ -269,11 +298,11 @@ namespace crimson
         ShaderInterface result;
         ShaderNames seen;
 
-        if (!ReflectStage(binary.VertexInterface, true, result, seen) || !ReflectStage(binary.PixelInterface, false, result, seen))
+        if (!ReflectStage(binary.VertexInterface, Stage::Vertex, result, seen) || !ReflectStage(binary.PixelInterface, Stage::Pixel, result, seen))
             return std::nullopt;
 
         // What only PSDepth uses has to be in the material's layout too
-        if (!binary.PixelDepthInterface.empty() && !ReflectStage(binary.PixelDepthInterface, false, result, seen))
+        if (!binary.PixelDepthInterface.empty() && !ReflectStage(binary.PixelDepthInterface, Stage::PixelDepth, result, seen))
             return std::nullopt;
 
         for (const auto& [name, annotation] : binary.Annotations)

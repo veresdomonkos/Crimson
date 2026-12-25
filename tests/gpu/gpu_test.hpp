@@ -8,7 +8,7 @@
 
 #include <glm/glm.hpp>
 
-#include <crimson/backends/desktop.hpp>
+#include <crimson/backends/sdl_desktop.hpp>
 #include <crimson/scene/native_types.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/window.hpp>
@@ -16,22 +16,28 @@
 #include <crimson/renderer/graphics_backend.hpp>
 #include <crimson/renderer/frame_recorder.hpp>
 
+struct SDL_Window;
+
 namespace crimson::tests
 {
     // The backend this run tests, chosen on the command line
     [[nodiscard]] GraphicsApi SelectedBackend();
     void SelectBackend(GraphicsApi type);
 
-    // The one desktop of the run, which main starts before anything opens a window and ends after the last one is closed
-    void StartDesktop();
+    // The one desktop of the run, with the graphics of the backend that was chosen. Its windows are hidden unless the run asked
+    // for shown ones.
+    void StartDesktop(backends::WindowMode mode);
     void EndDesktop();
-    [[nodiscard]] backends::Desktop& TestDesktop();
+    [[nodiscard]] backends::SDLDesktop& TestDesktop();
+    [[nodiscard]] bool AreWindowsShown();
 
-    // The window and backend the rendering tests share, created on first use.
-    // Only one can exist at a time, so a test that brings its own has to shut this down first.
     [[nodiscard]] GraphicsBackend& Gpu();
-    [[nodiscard]] Window& GpuWindow();
-    void ShutdownGpu();
+
+    // A window of 320x240 for what needs one, which closes when it goes
+    [[nodiscard]] OpenedWindow OpenTestWindow();
+
+    // SDL's window of a test window
+    [[nodiscard]] SDL_Window* SDLWindowOf(Window& window);
 
     // Every run fails if something logged an error that no test expected, which includes validation errors
     void StartCollectingErrors();
@@ -93,6 +99,9 @@ namespace crimson::tests
         GpuAssets Resources;
     };
 
+    // What the back buffer of a window that is never shown holds, which has the given size
+    [[nodiscard]] Image ReadBackBuffer(TextureHandle backBuffer, glm::uvec2 size);
+
     // A color and depth target to render into and read back
     class OffscreenTarget
     {
@@ -103,11 +112,12 @@ namespace crimson::tests
         OffscreenTarget(const OffscreenTarget&) = delete;
         OffscreenTarget& operator=(const OffscreenTarget&) = delete;
 
-        [[nodiscard]] RenderTargetHandle Handle() const { return m_target; }
+        [[nodiscard]] TextureHandle Color() const { return m_color; }
+        [[nodiscard]] TextureHandle Depth() const { return m_depth; }
         [[nodiscard]] Image Read() const;
     private:
-        RenderTargetHandle m_target;
         TextureHandle m_color;
+        TextureHandle m_depth;
         uint32_t m_width;
         uint32_t m_height;
     };

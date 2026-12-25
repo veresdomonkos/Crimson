@@ -1,6 +1,4 @@
 #pragma once
-#include <optional>
-#include <vector>
 #include <cstdint>
 
 #include "glm/fwd.hpp"
@@ -59,13 +57,5 @@ namespace crimson
         TextureFormat Format = TextureFormat::RGBA8;
         TextureUsage Usage   = TextureUsage::Sampled;
         uint32_t MipLevels   = 1;
-    };
-
-    struct RenderTargetInfo
-    {
-        uint32_t Width  = 0;
-        uint32_t Height = 0;
-        std::vector<TextureFormat> ColorFormats;
-        std::optional<TextureFormat> DepthFormat;
     };
 }

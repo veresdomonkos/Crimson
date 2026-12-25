@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstddef>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -65,11 +64,5 @@ namespace crimson
         // The pixels of an RGBA8 color attachment, row by row, with the first row at the bottom of clip space (y = -1).
         // It waits for the GPU, so it is for tests and tools and not for use while rendering. Can't be called inside a frame.
         [[nodiscard]] virtual std::vector<std::byte> ReadColorPixels(TextureHandle texture) = 0;
-
-        virtual RenderTargetHandle CreateRenderTarget(const RenderTargetInfo& info) = 0;
-        virtual void DestroyRenderTarget(RenderTargetHandle handle) = 0;
-
-        [[nodiscard]] virtual TextureHandle GetColorAttachment(RenderTargetHandle handle, uint32_t index) const = 0;
-        [[nodiscard]] virtual std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle handle) const = 0;
     };
 }
