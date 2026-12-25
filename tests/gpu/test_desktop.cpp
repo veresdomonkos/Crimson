@@ -345,6 +345,8 @@ TEST_CASE("The back buffer follows the window's size and keeps its handle", "[su
     for (const glm::uvec2 size : { glm::uvec2(400, 300), kWindowSize })
     {
         window.Window->SetSize(size.x, size.y);
+        // X11 applies a new size later, even to a hidden window
+        SDL_SyncWindow(SDLWindowOf(*window.Window));
         TestDesktop().PollEvents();
         REQUIRE(window.Window->PixelSize() == size);
 
