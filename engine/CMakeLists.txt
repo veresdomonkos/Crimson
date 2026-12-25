@@ -1,4 +1,4 @@
-# The engine is a few libraries, each in a folder of its own that says what it may depend on (docs/architecture.md):
+# The engine is a few libraries, each in a folder of its own that says what it may depend on (docs/architecture/overview.md):
 # core < renderer < backends, core < types, and types and renderer < assets < scene < runtime < physics.
 
 # Some files have more sections than an object file can hold

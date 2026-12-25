@@ -27,8 +27,9 @@ namespace crimson
     // put back, with an error. Everyone reads: in a fixed stage where the body is, and in the others where it is drawn, between the
     // last two steps.
     //
-    // What the components say and what is asked for here counts in the next step, in any order, and a getter has it counted in. A body
-    // that becomes kinematic stops. One that is let go goes on from where it was at the last step, with its speed.
+    // What the components say and what is asked for here counts in the next step, in any order, and a getter has it counted in. Only a
+    // set velocity replaces the impulses asked for before it, SetVelocity their push and SetAngularVelocity their turn. A body that
+    // becomes kinematic stops. One that is let go goes on from where it was at the last step, with its speed.
     //
     // Nothing happens for an entity that is gone or switched off. Pushing one that isn't a dynamic body when the step begins logs an
     // error.

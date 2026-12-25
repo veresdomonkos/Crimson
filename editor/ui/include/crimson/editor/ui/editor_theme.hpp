@@ -11,7 +11,7 @@ namespace crimson::editor::ui
     };
 
     // The editor's colors and sizes, in one place so the panels agree. Colors are in sRGB, sizes are in pixels at 100%.
-    // docs/ui.md has the rules for using them.
+    // docs/architecture/editor-ui.md has the rules for using them.
     namespace theme
     {
         // Surfaces, from the back to the front. They share one slight cool tint, so they read as one family of greys.

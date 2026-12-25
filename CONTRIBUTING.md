@@ -1,6 +1,6 @@
 # Contributing
 
-How work on Crimson goes, from an issue to a merged pull request. How the engine is put together is in [docs/architecture.md](docs/architecture.md), writing shaders in [docs/shaders.md](docs/shaders.md), and building and testing in [docs/development.md](docs/development.md). The steps below can also be run with Claude Code's `/crimson-deliver`, which [docs/deliver.md](docs/deliver.md) describes.
+For someone who changes Crimson: how work goes, from an issue to a merged pull request, and the conventions of the code. How the engine is put together is in [the architecture](docs/README.md#the-architecture), and building and testing in [docs/development.md](docs/development.md). The steps below can also be run with Claude Code's `/crimson-deliver`, which [docs/deliver.md](docs/deliver.md) describes.
 
 ## Issues
 
@@ -29,16 +29,7 @@ One branch per issue, made from the issue so GitHub links the two:
 gh issue develop <number> --name feature/<short-name> --base main --checkout
 ```
 
-The prefix says what kind of change it is: `feature/`, `improvement/`, `fix/`, `refactor/`, `chore/` or `docs/`. It comes from the issue's `type:` label:
-
-| Label | Prefix |
-|---|---|
-| `type: feature` | `feature/` |
-| `type: improvement` | `improvement/` |
-| `type: bug` | `fix/` |
-| `type: refactor` | `refactor/` |
-| `type: chore` | `chore/` |
-| `type: docs` | `docs/` |
+The prefix comes from the issue's `type:` label. It is the same word (`feature/`, `improvement/`, `refactor/`, `chore/`, `docs/`), but for `type: bug`, which is `fix/`.
 
 The name after it is lowercase, with hyphens between words. Nothing is committed on `main` directly.
 
@@ -76,7 +67,7 @@ C++23, in the style the code already has:
 - **No cost for testability:** nothing gets a virtual function, or anything else that costs per frame, only so a test can fake it. See [Testing](docs/development.md#testing).
 - **GPU resources** only change between frames. Panels queue such changes in `EditorContext::Deferred`.
 - **Editor UI:**
-  - Colors, spacing, radii and font sizes come from `crimson/editor/ui/editor_theme.hpp`, never written out in a panel. [docs/ui.md](docs/ui.md) has the rules.
+  - Colors, spacing, radii and font sizes come from `crimson/editor/ui/editor_theme.hpp`, never written out in a panel. [The editor's UI](docs/architecture/editor-ui.md#the-look) has the rules.
   - Panels and modes use only `crimson/editor/ui/`, never ImGui: it is private to the `crimson_editor_ui` library, so including it fails to build. A widget a panel needs goes into the layer.
   - The main action of a dialog is a `ui::PrimaryButton`.
   - Icons come from `crimson/editor/ui/icons.hpp`.
@@ -109,8 +100,20 @@ What each covers is in [docs/development.md](docs/development.md#testing). CI ru
 
 ## Docs
 
-- **Behavior changes:** a change that alters what the editor does, or how the engine is used, updates the page it belongs to:
-  - the [README](README.md), for what users see
-  - [architecture](docs/architecture.md), [shaders](docs/shaders.md) or [development](docs/development.md), for how it works
+A change that alters what the editor does, how the engine is used or how it works updates the page it belongs to. [docs/README.md](docs/README.md) lists them, by who reads them:
+
+- the [README](README.md), for a visitor
+- `docs/guide/`, for someone who makes a game
+- `docs/architecture/`, for someone who changes the engine or the editor
+- this page, [development](docs/development.md) and [deliver](docs/deliver.md), for how the work goes
+
+Three rules keep them short:
+
+- **A page says in its first sentence who it is for,** and holds what that reader needs. One of more than about 2,500 words is split.
+- **Everything is explained in one place** and linked from the others.
+- **The architecture says why, and how things fit together.** What a header or the code says just as well is left out: lists of members, signatures in prose, a function step by step. A reason, an order that matters, a limit or a measured number that isn't plain from the code stays.
+
+Also:
+
 - **Screenshots** come from `tools/capture_screenshots.ps1`.
 - **New third-party code or assets** go in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), with their license.
