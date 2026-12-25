@@ -56,12 +56,15 @@ add_executable(crimson_tests
     scene/test_scene_upgrades.cpp
 
     runtime/test_changes.cpp
-    runtime/test_fake_physics.cpp
     runtime/test_game.cpp
     runtime/test_game_scene.cpp
     runtime/test_input_service.cpp
     runtime/test_scopes.cpp
     runtime/test_streaming.cpp
+
+    physics/test_body_poses.cpp
+    physics/test_physics.cpp
+    physics/test_smooth_movement.cpp
 
     editor_ui/test_command_menu.cpp
     editor_ui/test_drag_drop.cpp
@@ -107,6 +110,8 @@ target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/as
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/backends/src)
 # - the scene's: scene_internal.hpp, for the scene library's own tests (tests/scene)
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/scene/src)
+# - the editor's: panels/setting_names.hpp, for test_input_page.cpp
+target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/core/src)
 # - the UI layer's: the glue and theme headers, for the tests in editor_ui/ and the editor tests of the inspector
 target_include_directories(crimson_tests PRIVATE ${PROJECT_SOURCE_DIR}/editor/ui/src)
 
@@ -115,7 +120,7 @@ target_compile_definitions(crimson_tests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_S
 
 target_link_libraries(crimson_tests
     PRIVATE
-        crimson::runtime
+        crimson::physics
         crimson::backends
         crimson::editor_core
         crimson::engine_resources
