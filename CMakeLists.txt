@@ -159,6 +159,23 @@ target_compile_definitions(TracyClient PUBLIC TRACY_DELAYED_INIT)
 # vulkan memory allocator
 crimson_add_external(external/VulkanMemoryAllocator)
 
+# Jolt Physics. Its options for the processor and for definitions reach whoever includes its headers, which only our physics
+# library does. An inline function of theirs can still end up as the program's copy, so nothing newer than SSE4.2 is on.
+foreach(part
+        INTERPROCEDURAL_OPTIMIZATION ENABLE_ALL_WARNINGS ENABLE_OBJECT_STREAM ENABLE_INSTALL FLOATING_POINT_EXCEPTIONS_ENABLED
+        DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE USE_STATIC_MSVC_RUNTIME_LIBRARY
+        JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_CPU_COMPUTE
+        USE_AVX USE_AVX2 USE_LZCNT USE_TZCNT USE_F16C USE_FMADD)
+    set(${part} OFF CACHE BOOL "" FORCE)
+endforeach()
+# Its own -g would undo the smaller debug info of crimson_add_external
+set(GENERATE_DEBUG_SYMBOLS OFF CACHE BOOL "" FORCE)
+# Our filters derive from its classes, which needs their type information to link
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+# The set of a body's collision layers, one bit for each
+set(OBJECT_LAYER_BITS 32 CACHE STRING "" FORCE)
+crimson_add_external(external/JoltPhysics/Build)
+
 # native file dialogs
 crimson_add_external(external/nativefiledialog-extended)
 
