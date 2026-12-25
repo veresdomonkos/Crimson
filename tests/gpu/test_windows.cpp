@@ -77,6 +77,40 @@ TEST_CASE("Nothing of a minimized window is seen, and one that was maximized get
     PresentFrames({ &opened });
 }
 
+TEST_CASE("A shown window is drawn while the one beside it is minimized", "[visible]")
+{
+    RequireShownWindows();
+
+    const OpenedWindow minimized = OpenTestWindow();
+    const OpenedWindow drawn = OpenTestWindow();
+    PresentFrames({ &minimized, &drawn });
+
+    SDL_Window* sdlWindow = SDLWindowOf(*minimized.Window);
+    SDL_MinimizeWindow(sdlWindow);
+    SDL_SyncWindow(sdlWindow);
+    TestDesktop().PollEvents();
+    if (!(SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_MINIMIZED))
+        SKIP("No window manager to minimize the window");
+
+    PresentFrames({ &minimized, &drawn });
+
+    // What a shown window holds can't be read back, so a texture drawn in the same frame says that it was submitted
+    const OffscreenTarget target(8, 8);
+    RenderOneFrame([&](FrameRecorder& frame)
+    {
+        for (const OpenedWindow* window : { &minimized, &drawn })
+            frame.AddPass({ .Colors = { frame.Present(window->Surface, window->Window->PixelSize()) }, .Clear = { .Flags = ClearFlags::Color } });
+
+        frame.AddPass({ .Colors = { target.Color() }, .Clear = { .Flags = ClearFlags::Color, .Color = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f) } });
+    });
+    CHECK(IsNear(target.Read().At(4, 4), { 0, 255, 0 }));
+
+    minimized.Window->Restore();
+    SDL_SyncWindow(sdlWindow);
+    TestDesktop().PollEvents();
+    PresentFrames({ &minimized, &drawn });
+}
+
 TEST_CASE("Shown windows are presented together, and one closes while its frames are in flight", "[visible]")
 {
     RequireShownWindows();
