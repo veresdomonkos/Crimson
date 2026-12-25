@@ -19,6 +19,7 @@
 #include "crimson/assets/asset_references.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/types/collision_layer_id.hpp"
 #include "crimson/types/entity_id.hpp"
 
 namespace crimson
@@ -115,16 +116,19 @@ namespace crimson
     }
 
     // Null is none here too, as a list writes it for an unset one
-    static bool ReadEntity(const Json& json, MutAnyPtr value)
+    template <typename ID>
+    static ID ReadId(const Json& json)
     {
-        value.Type()->EntityId.Set(value, json.is_null() ? EntityID{} : EntityID::FromString(json.get<std::string>()));
-        return true;
+        return json.is_null() ? ID{} : ID::FromString(json.get<std::string>());
     }
 
-    static bool ReadAction(const Json& json, MutAnyPtr value)
+    template <typename Tag>
+    static std::optional<Json> WriteId(PersistentID<Tag> id)
     {
-        value.Type()->ActionId.Set(value, json.is_null() ? ActionID{} : ActionID::FromString(json.get<std::string>()));
-        return true;
+        if (!id)
+            return std::nullopt;
+
+        return id.ToString();
     }
 
     bool ReadValue(const Json& json, MutAnyPtr value, const ReadPlace& at)
@@ -143,8 +147,9 @@ namespace crimson
             case ValueKind::String:   value.As<std::string>() = json.get<std::string>(); return true;
             case ValueKind::Enum:     return ReadEnum(json, value, at);
             case ValueKind::Asset:    return ReadAsset(json, value, at);
-            case ValueKind::Entity:   return ReadEntity(json, value);
-            case ValueKind::Action:   return ReadAction(json, value);
+            case ValueKind::Entity:   type.EntityId.Set(value, ReadId<EntityID>(json)); return true;
+            case ValueKind::Action:   type.ActionId.Set(value, ReadId<ActionID>(json)); return true;
+            case ValueKind::Layer:    value.As<CollisionLayerID>() = ReadId<CollisionLayerID>(json); return true;
             case ValueKind::Struct:
                 if (!json.is_object())
                     throw std::runtime_error(std::format("'{}' isn't an object", at.Key));
@@ -199,22 +204,9 @@ namespace crimson
             case ValueKind::String:   return value.As<std::string>();
             case ValueKind::Enum:     return WriteEnum(value);
             case ValueKind::Asset:    return asset_references::Write(assets, type.AssetId.Get(value));
-            case ValueKind::Entity:
-            {
-                const EntityID entity = type.EntityId.Get(value);
-                if (!entity)
-                    return std::nullopt;
-
-                return entity.ToString();
-            }
-            case ValueKind::Action:
-            {
-                const ActionID action = type.ActionId.Get(value);
-                if (!action)
-                    return std::nullopt;
-
-                return action.ToString();
-            }
+            case ValueKind::Entity:   return WriteId(type.EntityId.Get(value));
+            case ValueKind::Action:   return WriteId(type.ActionId.Get(value));
+            case ValueKind::Layer:    return WriteId(value.As<CollisionLayerID>());
             case ValueKind::Struct:
             {
                 Json object = Json::object();
@@ -285,6 +277,7 @@ namespace crimson
             case ValueKind::Enum:
             case ValueKind::Entity:
             case ValueKind::Action:
+            case ValueKind::Layer:
                 break;
             case ValueKind::Asset:
                 changed = visit(json, *type.AssetId.Refers, place);

@@ -6,6 +6,12 @@
 
 namespace crimson::project_settings
 {
+    template <typename T>
+    static std::expected<T, UnreadableSection> OrUnreadable(std::expected<T, std::string> read, const nlohmann::ordered_json& section)
+    {
+        return std::move(read).transform_error([&](std::string error) { return UnreadableSection{ .Error = std::move(error), .Section = section }; });
+    }
+
     // A new setting is one member of ProjectSettings, and a line here and in Write
     ProjectSettings Read(const nlohmann::ordered_json& section, const AssetDatabase& assets)
     {
@@ -18,13 +24,10 @@ namespace crimson::project_settings
             settings.MainScene = asset_references::Read<SceneAsset>(assets, *scene, "project.crimson main scene");
 
         if (const auto input = section.find("input"); input != section.end())
-        {
-            std::expected<InputActions, std::string> actions = input_actions::Read(*input);
-            if (actions)
-                settings.Input = std::move(*actions);
-            else
-                settings.Input = std::unexpected(UnreadableActions{ .Error = std::move(actions.error()), .Section = *input });
-        }
+            settings.Input = OrUnreadable(input_actions::Read(*input), *input);
+
+        if (const auto physics = section.find("physics"); physics != section.end())
+            settings.Physics = OrUnreadable(physics_settings::Read(*physics), *physics);
 
         return settings;
     }
@@ -40,6 +43,11 @@ namespace crimson::project_settings
             section["input"] = settings.Input.error().Section;
         else if (*settings.Input != input_actions::Starter())
             section["input"] = input_actions::Write(*settings.Input);
+
+        if (!settings.Physics)
+            section["physics"] = settings.Physics.error().Section;
+        else if (*settings.Physics != physics_settings::Starter())
+            section["physics"] = physics_settings::Write(*settings.Physics);
 
         return section;
     }

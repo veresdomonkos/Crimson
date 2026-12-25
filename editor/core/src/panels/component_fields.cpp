@@ -189,19 +189,48 @@ namespace crimson::editor
         return true;
     }
 
+    template <typename Tag>
+    struct IdChoice
+    {
+        PersistentID<Tag> Id;
+        std::string Text;
+    };
+
+    // One of the project's things of a kind. Missing names one that isn't there, and the tooltip says what that means.
+    template <typename Tag>
+    static bool DrawIdChoice(PersistentID<Tag>& id, const std::vector<IdChoice<Tag>>& choices, const PersistentID<Tag>& reset, const DrawRow& row,
+                             std::string_view missing, std::string_view tooltip)
+    {
+        const PersistentID<Tag> before = id;
+        const auto current = std::ranges::find(choices, before, &IdChoice<Tag>::Id);
+
+        ui::props::BeginRow(row.Label.c_str());
+
+        if (const ui::Combo combo("##Choice", current != choices.end() ? current->Text : missing); combo)
+        {
+            for (const IdChoice<Tag>& choice : choices)
+            {
+                if (ui::Selectable(choice.Text, choice.Id == before))
+                    id = choice.Id;
+            }
+        }
+
+        if (current == choices.end())
+            ui::Tooltip(tooltip);
+
+        ui::props::ResetTarget();
+
+        if (ui::props::EndRow(row.Hints.Resettable))
+            id = reset;
+
+        return id != before;
+    }
+
     static bool DrawAction(EditorContext& context, MutAnyPtr value, const DrawRow& row)
     {
         const ActionIdAccess& access = value.Type()->ActionId;
-        const ActionID before = access.Get(value);
-        ActionID id = before;
 
-        struct Choice
-        {
-            ActionID Id;
-            std::string Text;
-        };
-
-        std::vector<Choice> choices{ { {}, "None" } };
+        std::vector<IdChoice<ActionTag>> choices{ { {}, "None" } };
         if (const auto& actions = context.Session.GetProjectSettings().Input)
         {
             for (const ActionMap& map : actions->Maps)
@@ -214,32 +243,26 @@ namespace crimson::editor
             }
         }
 
-        const auto current = std::ranges::find(choices, before, &Choice::Id);
-
-        ui::props::BeginRow(row.Label.c_str());
-
-        if (const ui::Combo combo("##Action", current != choices.end() ? current->Text : "Missing action"); combo)
-        {
-            for (const Choice& choice : choices)
-            {
-                if (ui::Selectable(choice.Text, choice.Id == before))
-                    id = choice.Id;
-            }
-        }
-
-        if (current == choices.end())
-            ui::Tooltip("It isn't one of the project's input actions of this kind. The reference is kept, and works again once it is back.");
-
-        ui::props::ResetTarget();
-
-        if (ui::props::EndRow(row.Hints.Resettable))
-            id = access.Get(row.Reset);
-
-        if (id == before)
+        ActionID id = access.Get(value);
+        if (!DrawIdChoice(id, choices, access.Get(row.Reset), row, "Missing action",
+                          "It isn't one of the project's input actions of this kind. The reference is kept, and works again once it is back."))
             return false;
 
         access.Set(value, id);
         return true;
+    }
+
+    static bool DrawLayer(EditorContext& context, MutAnyPtr value, const DrawRow& row)
+    {
+        std::vector<IdChoice<CollisionLayerTag>> choices;
+        if (const auto& physics = context.Session.GetProjectSettings().Physics)
+        {
+            for (const CollisionLayer& layer : physics->Layers)
+                choices.push_back({ layer.Id, layer.Name });
+        }
+
+        return DrawIdChoice(value.As<CollisionLayerID>(), choices, row.Reset.As<CollisionLayerID>(), row, "Missing layer",
+                            "It isn't one of the project's collision layers, so Default counts. The reference is kept, and works again once it is back.");
     }
 
     static bool DrawList(EditorContext& context, MutAnyPtr value, const DrawRow& row)
@@ -315,6 +338,7 @@ namespace crimson::editor
             case ValueKind::Asset:    return DrawAsset(context, value, row);
             case ValueKind::Entity:   return DrawEntity(context, value, row);
             case ValueKind::Action:   return DrawAction(context, value, row);
+            case ValueKind::Layer:    return DrawLayer(context, value, row);
             case ValueKind::List:     return DrawList(context, value, row);
             case ValueKind::Map:      return DrawMap(context, value, row);
             case ValueKind::Struct:   return DrawStruct(context, value, row);

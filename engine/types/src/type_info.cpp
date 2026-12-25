@@ -92,6 +92,7 @@ namespace crimson
             case ValueKind::Asset:    return type.AssetId.Get(a) == type.AssetId.Get(b);
             case ValueKind::Entity:   return type.EntityId.Get(a) == type.EntityId.Get(b);
             case ValueKind::Action:   return type.ActionId.Get(a) == type.ActionId.Get(b);
+            case ValueKind::Layer:    return a.As<CollisionLayerID>() == b.As<CollisionLayerID>();
             case ValueKind::Struct:
                 return std::ranges::all_of(type.Fields, [&](const FieldInfo& field) { return Equal(field.In(a), field.In(b)); });
             case ValueKind::List:
@@ -140,6 +141,7 @@ namespace crimson
             case ValueKind::Asset:
             case ValueKind::Entity:
             case ValueKind::Action:
+            case ValueKind::Layer:
                 visit(value);
                 break;
             case ValueKind::Struct:
@@ -178,6 +180,7 @@ namespace crimson
             case ValueKind::Asset:
             case ValueKind::Entity:
             case ValueKind::Action:
+            case ValueKind::Layer:
                 visit(value);
                 break;
             case ValueKind::Struct:

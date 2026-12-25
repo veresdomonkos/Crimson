@@ -16,6 +16,7 @@
 #include "crimson/core/color.hpp"
 #include "crimson/core/enum_names.hpp"
 #include "crimson/types/action_id.hpp"
+#include "crimson/types/collision_layer_id.hpp"
 #include "crimson/types/entity_id.hpp"
 #include "crimson/types/type_builder.hpp"
 
@@ -31,6 +32,7 @@ namespace crimson
     inline void Describe(TypeBuilder<glm::quat>& type) { type.Named("Rotation").Is(ValueKind::Rotation); }
     inline void Describe(TypeBuilder<Color>& type) { type.Named("Color").Is(ValueKind::Color); }
     inline void Describe(TypeBuilder<std::string>& type) { type.Named("Text").Is(ValueKind::String); }
+    inline void Describe(TypeBuilder<CollisionLayerID>& type) { type.Named("Collision Layer").Is(ValueKind::Layer); }
 
     // Any entity. One that has to have a component is described with the scene (ComponentID).
     inline void Describe(TypeBuilder<EntityID>& type)
