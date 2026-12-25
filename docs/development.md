@@ -38,7 +38,7 @@ cmake --build build --target crimson_editor
 | Setting | Does |
 |:--------|:-----|
 | `-DCRIMSON_BUILD_TESTS=OFF` | leaves the tests out |
-| `-DCRIMSON_BUILD_EDITOR=OFF` | leaves out the editor and the tests, which need it, and what the engine's types have only for the editor (see [Libraries](architecture.md#libraries)). `--target crimson_runtime` builds the whole engine but for the backends. |
+| `-DCRIMSON_BUILD_EDITOR=OFF` | leaves out the editor and the tests, which need it, and what the engine's types have only for the editor (see [Libraries](architecture.md#libraries)). `--target crimson_physics` builds the whole engine but for the backends. |
 | `-DCRIMSON_ENABLE_PROFILER=OFF` | compiles the Tracy instrumentation out |
 | `-DCRIMSON_USE_CCACHE=OFF` | builds without ccache, even when it is installed |
 | `-DCRIMSON_USE_LLD=OFF` | links with the compiler's default linker, even when lld is installed |
@@ -72,10 +72,11 @@ Tests use [Catch2](https://github.com/catchorg/Catch2). **A run fails on any log
 
 ### `crimson_tests`
 
-This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `renderer`, `backends`, `types`, `assets`, `scene`, `runtime`, `editor_ui` and `editor`), and a test may include its own library's private headers through a directory set on the test target. It covers everything above the graphics APIs:
+This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `renderer`, `backends`, `types`, `assets`, `scene`, `runtime`, `physics`, `editor_ui` and `editor`), and a test may include its own library's private headers through a directory set on the test target. It covers everything above the graphics APIs:
 
 - **Scene:** hierarchy, transforms and raycasts.
-- **Running a scene:** the scopes and their services, which entities a system works on, what it hears of changes, the stages and steps of a frame, levels that are loaded and unloaded next to each other, and a pretend physics (`tests/runtime/test_fake_physics.cpp`) made only with what any system can use.
+- **Running a scene:** the scopes and their services, which entities a system works on, what it hears of changes, the stages and steps of a frame, and levels that are loaded and unloaded next to each other.
+- **Physics:** a real `Game` with Jolt and code of the test in its stages (`tests/support/physics_game.hpp`): what falls, rests, slides and is pushed, colliders of every shape, layers and materials, bodies whose components and parents are changed while they move, and smooth movement at different frame rates. What must not depend on when a frame is drawn, or on whether something is asked for, is compared between two runs of the same game.
 - **Input actions:** a real `Game` whose `Input` is fed events, for what a system is told by the `InputService` at different frame rates and numbers of steps, with maps turned on and off, and from each device.
 - **Types:** `TypeOf` and the registry (listing, retiring and reviving a type), the checked pointers (`ConstAnyPtr`, `MutAnyPtr` and `AnyValue`: a wrong type, a copy that can't be made, const never becoming mutable), every kind of value and structs, lists and maps of them, and types made at runtime the way a script engine would (`tests/support/script_types.hpp`).
 - **Assets and projects:** scanning, metas, loading and its failures, shader reloading, and the built-in meshes, using real files in a temporary folder (`tests/support/temp_folder.hpp`).

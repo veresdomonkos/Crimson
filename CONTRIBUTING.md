@@ -102,7 +102,7 @@ The engine's own assets get a prefix for their kind: `S_` for shaders, `M_` for 
 ## Tests
 
 A change comes with tests for what it does:
-- **`tests/<library>/`** (`core`, `renderer`, `backends`, `types`, `assets`, `scene`, `runtime`, `editor_ui` and `editor`) for anything that can run without a GPU, against `tests/support/fake_gpu.hpp` when it needs GPU resources
+- **`tests/<library>/`** (`core`, `renderer`, `backends`, `types`, `assets`, `scene`, `runtime`, `physics`, `editor_ui` and `editor`) for anything that can run without a GPU, against `tests/support/fake_gpu.hpp` when it needs GPU resources
 - **`tests/gpu/`** for what only shows on a real backend, such as what ends up in the pixels
 
 What each covers is in [docs/development.md](docs/development.md#testing). CI runs them all on every pull request.

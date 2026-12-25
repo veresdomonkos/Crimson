@@ -38,7 +38,7 @@ Crimson/
   tools/             scripts that make the built-in meshes and the screenshots
   cmake/             embedding files into the executable, linking statically
   docs/              these pages, and the screenshots
-  external/          SDL, glad, glm, fmt, imgui, entt, glslang, ImGuizmo, cgltf, json, nativefiledialog-extended, spirv-cross, SPIRV-Headers, SPIRV-Tools, spirv-reflect, stb_image, tinyobjloader, tracy, VulkanMemoryAllocator
+  external/          SDL, glad, glm, fmt, imgui, entt, glslang, ImGuizmo, cgltf, JoltPhysics, json, nativefiledialog-extended, spirv-cross, SPIRV-Headers, SPIRV-Tools, spirv-reflect, stb_image, tinyobjloader, tracy, VulkanMemoryAllocator
 ```
 
 ## Libraries
@@ -54,12 +54,14 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | assets | `engine/assets/` | `crimson::assets` | typed asset ids, the database, how values are read and written as JSON, importing and its cache, loading, the assets on the GPU, and the engine's materials and meshes |
 | scene | `engine/scene/` | `crimson::scene` | scenes and entities, projects, the scene asset, the glTF importer, and the engine's scenes |
 | runtime | `engine/runtime/` | `crimson::runtime` | what runs a scene: `Game`, scopes, systems and the changes of components |
+| physics | `engine/physics/` | `crimson::physics` | `Physics`, which moves the rigid bodies of a running scene, with Jolt behind it |
 | engine resources | `engine/engine_resources/` | `crimson::engine_resources` | `GetEngineResources()`, the one embedded table of the resource folders above. Only the programs link it |
 | editor ui | `editor/ui/` | `crimson::editor_ui` | the theme, the widgets, the panel framework and the ImGui glue |
 | editor core | `editor/core/` | `crimson::editor_core` | the editor application, its modes, the panels and the project session |
 
-- **Dependencies:** core < renderer < backends, core < types, types and renderer < assets < scene < runtime, and runtime < editor core. Types depends on core only, so it knows nothing of assets or scenes: they derive what only their types have from its `TypeRole`. A lower library names nothing of a higher one, not even in a forward declaration. The editor's UI layer depends on core and the renderer only, and editor core on it.
+- **Dependencies:** core < renderer < backends, core < types, types and renderer < assets < scene < runtime < physics, and physics < editor core. Types depends on core only, so it knows nothing of assets or scenes: they derive what only their types have from its `TypeRole`. A lower library names nothing of a higher one, not even in a forward declaration. The editor's UI layer depends on core and the renderer only, and editor core on it.
 - **Backends are linked only by the executables that open a window:** the editor's `main.cpp` and the GPU tests have the `backends::Desktop`, open a `backends::Display` with it and pass its `Window&` and `GraphicsBackend&` to `EditorApplication`, so the editor core doesn't link them. `crimson_tests` links them too, for the tests of the GLSL translation and of SDL's keys and gamepads in `tests/backends/`. Nothing else sees SDL, Vulkan or OpenGL.
+- **Jolt is linked privately by physics,** so including one of its headers anywhere else fails the build. A game without physics leaves the library out.
 - **With and without the editor:** `CRIMSON_BUILD_EDITOR=OFF` builds the engine alone, as a game has it. What only the editor needs of a type (labels, ranges, icons, presets) is declared next to the type and is inside `#ifdef CRIMSON_EDITOR` in the headers, so a build without the editor doesn't have it. The definition changes the layout of `TypeInfo`, so it is one setting for the whole build.
 - **`src/` mirrors `include/crimson/<library>/`.** A `src/` subfolder with no header folder holds code for one backend or one OS: `sdl`, `opengl` and `vulkan`, and `os/windows` and `os/posix`. What the other folders hold is private to the library, and a test includes only its own library's, through directories set on the test target.
 - **A library's `resources/` holds the files it reads:** the renderer's shaders, the assets' materials and meshes, and the scene's own scenes. `crimson::engine_resources` embeds them into one table (`crimson_embed_resources`), and the programs that link it pass it down as a `std::span<const EmbeddedFile>`, so no library reads a global list of them.
@@ -371,7 +373,7 @@ Hand-written references can be plain paths. Saving writes both the id and the pa
 
 A `Game` (`crimson/runtime/game.hpp`) runs a `Scene` from Play to Stop. A running game has one scene. Loading another while it runs places it under an entity with `CreateSceneInstance`, as the editor does, and unloading it is destroying that entity, so placed and loaded scenes behave the same. `RunFrame(seconds)` is all that drives it: it has no window, input or clock, so a game's own loop and play mode (#35) use it alike.
 
-**What a game starts from** is made by `OpenGameScene` (`crimson/runtime/game_scene.hpp`), in play mode and in a game without the editor alike: an empty entity at the top, where the engine's scope is, and the scenes it is given under it, each under the one before, so that a scene can have a scope of its own on its top entity. They are copies of open scenes, with the same ids, names and references, and placed scenes expanded, so what runs is what is open, saved or not. The settings are the last scene's. `AddInput` gives it its input ([Input actions](#input-actions)).
+**What a game starts from** is made by `OpenGameScene` (`crimson/runtime/game_scene.hpp`), in play mode and in a game without the editor alike: an empty entity at the top, where the engine's scope is, and the scenes it is given under it, each under the one before, so that a scene can have a scope of its own on its top entity. They are copies of open scenes, with the same ids, names and references, and placed scenes expanded, so what runs is what is open, saved or not. The settings are the last scene's. `AddInput` gives it its input ([Input actions](#input-actions)), and `AddPhysics` its physics ([Physics](#physics)).
 
 ```cpp
 // A component and two services
@@ -456,7 +458,7 @@ A `System` is a constant made from a name, a `Stage` and a function. The functio
 
 - **Which system it is, is the address of the constant,** so it can't be copied. If a scope above has the same one on, that covers the scopes under it, and it runs once for all of them, with the services of the scope above. This is worked out when a stage begins. If a system moves something to another scope, one that runs after it in the same stage can go through that twice, or not at all. From the next stage on it is right again, and `Changes` are right all along.
 - **`Each` may create and destroy** any entity of the part, at once. It goes through the entities there were when the loop began, each at most once, and leaves out one that is gone, lost a component or got an excluded one by its turn. The derived components are current when the loop begins, so a loop that patches transforms reads world transforms with `Get`. After anything was destroyed, the loop may not use the component references it has, not even another entity's: EnTT moves another entity's component into the gap. Copy what is needed after that, or get it again with `Get`.
-- **A system that keeps a service in step with the scene is turned on where the service is.** If a level turned on `SyncBodies` for the engine's `Physics`, unloading the level would stop it before it hears of the bodies that went, and they would stay.
+- **A system that keeps a service in step with the scene is turned on where the service is.** So `AddPhysics` turns `StepPhysics` on in the engine's scope, where `Physics` is. If a level turned it on, unloading the level would stop it before it hears of the bodies that went, and they would stay.
 - **`SystemRegistry`** lists systems by name, for scripts to turn one on (#36). C++ doesn't need it.
 
 ### Changes
@@ -521,11 +523,61 @@ void Walk(ScenePart& scene, const InputService& input)
 - **A map that turns on or off.** A button that was already held does nothing until it is pressed again, while a direction follows its keys at once, so walking goes on after a menu. A held button of a map that turns off is released.
 - **The device.** All of them work at the same time. `Device` is the one that was used last, and `ButtonName` is what an action has on it, like "Space", "A" or "Cross", with the keys as the layout in use has them, for which the service has the game's window. Only what is shown to the player should depend on it.
 
+### Physics
+
+[Jolt Physics](https://github.com/jrouwe/JoltPhysics) does the simulation. It is made for games, uses several threads, and is light to build. `AddPhysics` (`crimson/physics/physics.hpp`) gives the engine's scope the service `Physics` and the systems that keep it in step with the scene. What a body is, is said by two components:
+
+| Component | What it says |
+|:----------|:-------------|
+| `ColliderComponent` | a shape, what it is made of (a `PhysicsMaterial`, a `.physmat` file with friction and bounciness) and its collision layer. On its own it stands still, and others rest on it. It follows its entity when that moves, without pushing. |
+| `RigidBodyComponent` | the entity moves as one, with all the colliders at and under it, down to the next rigid body. A dynamic one is moved by physics, and a kinematic one by the game in the fixed stages, which pushes what is in its way. |
+
+```cpp
+struct Thruster { float Force = 20.0f; };
+
+void Describe(ComponentBuilder<Thruster>& thruster) { thruster.Named("thruster", "Thruster").Field("force", &Thruster::Force); }
+
+void Thrust(ScenePart& scene, Physics& physics)
+{
+    for (const auto [entity, thruster] : scene.Each<Thruster>())
+        physics.AddForce(entity, { 0.0f, thruster.Force, 0.0f });
+}
+
+inline const System kThrust{ "Thrust", Stage::Fixed, Thrust };
+```
+
+| Stage | System | What it does |
+|:------|:-------|:-------------|
+| PreFixed | `kRestorePoses` | puts the exact poses back into the transforms |
+| Fixed | the game's | reads exact poses, adds forces, and moves kinematic bodies by their transforms or their parents |
+| PostFixed | `kStepPhysics` | takes in the components, where the game put the kinematic bodies and what it asked for, makes the step and writes the exact poses |
+| Update | `kShowPoses` | writes the poses between the last two steps, by `Time::StepFraction`, so movement is smooth at any frame rate |
+| PostUpdate | `kHoldPoses` | the same again, for a dynamic body whose parent moved in this frame |
+
+The step is in PostFixed as the engine's systems run before the game's in a stage: in Fixed, each force would count one step late. What is drawn is up to one step behind the simulation.
+
+- **Who writes a transform.** One side has the position and rotation of an entity at a time. Everyone reads them at any time: in the fixed stages they are exact, and in the others smooth.
+  - **Without a rigid body** it is the game's, always.
+  - **A dynamic body** is physics', from its first step on. Code moves it through `Physics`, with forces, impulses and velocities.
+  - **A kinematic body** is the game's in the fixed stages, through its transform or its parent. The step takes it there and pushes what is in the way. In the other stages physics draws it between the steps. So a lift is moved by writing its transform in Fixed.
+  - **`Teleport` and `SetRotation`** work for both kinds, in any stage and at once. `Teleport` jumps without pushing what is between. What is under the entity jumps along by the same movement, at any depth, so a player keeps what is in its hand and a metro its doors, and it can be let go or put elsewhere right after it. Only a dynamic body stays where it is, with all that is under that. `SetRotation` only turns the body, and its movement goes on, so a player is turned smoothly in Update. A kinematic body that turns with it does that in the step, so what a player holds pushes what it swings into. To turn at once without that, `Teleport` with a rotation.
+  - **What is written at another time** is put back, with one error for each body that names it.
+- **Moving things in the frame's stages.** A vehicle needs a kinematic rigid body to be drawn smoothly: without one it is drawn where the last step left it, and so is what is under it. What is placed relative to something that moves, like a crate in a hand, is placed in Fixed, as in Update the other is seen up to a step behind.
+- **Parents.** A kinematic body, and a collider without a body, follow their parent, so the door of a metro needs no code to go along, and opens by its own transform. A dynamic body's place is in the world, so a parent that moves doesn't take it along. A kinematic body that gets another parent outside the fixed stages stays where the last step left it, and follows the new one from the next step on. Physics never changes a body's scale. A collider with a scale of 0 is left out (see Meshes below), so a dynamic body that is scaled to 0 has none and falls. To hide something, switch the entity off.
+- **Spawning.** Components, parents and pushes count in the next step, so what a system makes can get its parts, its place and its push in any order. The getters have what was asked for counted in, and never change anything. Velocity stays when the components change, except that a body that becomes kinematic stops. One that is let go, so becomes dynamic, goes on from where it was at the last step, with its speed. To let it go somewhere else, `Teleport` it.
+- **The `Center` of a collider** moves a box, sphere or capsule away from the entity's origin, and turns and scales with the entity. So a character's origin can be at its feet. A mesh has its own place, so it has none. More shapes in one body are colliders on children.
+- **The center of mass** is worked out from the shapes, and isn't the entity's origin when they aren't around that. Forces, impulses and velocities are at the center of mass, so an impulse of mass times velocity gives that velocity. For a body that spins, `GetVelocityAt` with the entity's position is how fast the origin moves. Poses and `Teleport` are the origin's. Between two steps the origin is drawn on a straight line, which for a fast spin around a center that is far away is a few millimetres off its arc.
+- **Meshes** are exact on what physics doesn't move, and the convex hull of the mesh on a dynamic body, as two exact ones can't be solved well. An exact one is solid from the side its triangles face. A mesh that isn't loaded, or a scale of 0, leaves the collider out, with an error that names the entity.
+- **Collision layers** are in the project's settings (`PhysicsSettings`, `crimson/scene/project/physics_settings.hpp`), with gravity and which pairs ignore each other. There are up to 30, as a body keeps those of all its colliders as bits of one number. The parts of a body can be in different ones, and each pair of parts is checked. A layer that is gone counts as Default, which every project has.
+- **`Fast`** checks a body's whole way in each step, so that a bullet doesn't pass a thin wall.
+- **Rest.** A body that lies still sleeps: it costs nothing and its transform isn't written. It wakes when what it rests on is moved, changed or removed.
+- **Threads.** Jolt's own threads run during the step only. They run Jolt and our filters, which read what physics copied from the components, and never the scene, an asset or the log.
+
 ## Types
 
 Every component, asset type and importer, and every value that is a field of one, has one `TypeInfo` (`types/type_info.hpp`), and a `const TypeInfo*` is the one runtime identity of a type: ids of assets, fields, meta files, stores and plugins all hold or compare that pointer, and there is no other tag, key or enum for a type. It says what a type is once, and reading, writing, comparing, searching and drawing all go by it.
 
-**A value has one of 15 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
+**A value has one of 16 kinds** (`ValueKind`), and each thing that is done with values is one `switch` over them:
 
 | Kind | C++ |
 |:-----|:----|
@@ -535,6 +587,7 @@ Every component, asset type and importer, and every value that is a field of one
 | `Asset` | `TypedAssetID<T>`, the id of an asset of one type |
 | `Entity` | `EntityID`, the saved id of an entity, and `ComponentID<T>`, the same for one that has to have the component |
 | `Action` | `TypedActionID<K>`, the id of one of the project's [input actions](#input-actions) of one kind, such as `InputButton`. The Inspector offers the actions of that kind. |
+| `Layer` | `CollisionLayerID`, the id of one of the project's [collision layers](#physics) |
 | `List` | `std::vector<V>` |
 | `Map` | `std::map<std::string, V>` and `std::unordered_map<std::string, V>`, saved in the order of the keys |
 | `Struct` | a type with fields, each of which is again any of these |
@@ -596,7 +649,9 @@ An importer is a class with `bool Import(ImportSource&, ImportOutputs&) const`. 
 
 **Names.** A name says what it holds: `Typed...` carries in its own type what it refers to (`TypedAssetID<T>`, `TypedActionID<K>`), `Any...` is erased and says its type at runtime (`AnyValue`, `ConstAnyPtr`), and the bare name is one thing of a known type. `ComponentID<T>` isn't `Typed...`, as it isn't an entity's id with a type: an entity has many components, and it names one of them. An **Id** is what files and records name something by (`AssetID`, `EntityID`, a type's `Id`), a **Key** is a name inside one object (a field's key), a **Type** is a `TypeInfo`, a **Handle** is a renderer's index to a GPU resource and has no way back from a raw number, a **Ptr** is a pointer that is checked, and a **Value** is data held by value. The same goes for asking a type of an id: `TryAs<T>(id)` is for an id that comes from outside (a picker, a drop, a file read by path) and gives nothing for another type, and `As<T>(id)` is for an id that is known to be a `T`: it gives an empty id for one that is empty or unknown, and logs and aborts for an asset of another type.
 
-The engine's own types are the asset types `Texture`, `Mesh`, `Shader`, `Material` and `SceneAsset` (the only one with an `Asset` suffix, as it is the only one with a live twin, `Scene`), the importers `TextureImporter`, `ObjImporter`, `GltfImporter` and `ShaderImporter`, and the native components, each described by the file that has it and listed by `RegisterNativeTypes` (`scene/native_types.hpp`). Material and `SceneAsset` are data assets (`.mat`, `.scene`); an image, a model and a shader are imported (a `.glb` makes a `SceneAsset` too), so a `Texture` carries what it was imported as (`Srgb`, `Mips`) and not its settings, which are the importer's and are kept by the manager.
+`EntityID`, `ActionID` and `CollisionLayerID` are each a `PersistentID<Tag>` with a tag of its own (`types/persistent_id.hpp`), so they share their code and one is never taken for another.
+
+The engine's own types are the asset types `Texture`, `Mesh`, `Shader`, `Material`, `PhysicsMaterial` and `SceneAsset` (the only one with an `Asset` suffix, as it is the only one with a live twin, `Scene`), the importers `TextureImporter`, `ObjImporter`, `GltfImporter` and `ShaderImporter`, and the native components, each described by the file that has it and listed by `RegisterNativeTypes` (`scene/native_types.hpp`). `Material`, `PhysicsMaterial` and `SceneAsset` are data assets (`.mat`, `.physmat`, `.scene`); an image, a model and a shader are imported (a `.glb` makes a `SceneAsset` too), so a `Texture` carries what it was imported as (`Srgb`, `Mips`) and not its settings, which are the importer's and are kept by the manager.
 
 ## Asset pipeline
 
@@ -784,7 +839,7 @@ The embedded files are kept in Git LFS, like the editor's, and CI pulls `engine/
 - `ProjectManagerMode` - shown on start. Lists the recent projects, and creates, imports or opens one. `--project <folder>` skips it.
 - `ProjectSessionMode` - the editor with one project open. Its `ProjectSession`, scene renderer and panels all live and die with it, and **File > Close Project** goes back to the project manager. The session holds the project's document without a window or a GPU: the asset manager, the scene and its settings, the editors that change them, undo, what is selected, saving, closing and the recovery copies. The mode draws it, and the dialogs ask it what to do.
 
-A project is a folder with a `project.crimson` file and an `assets/` folder. It opens on the scene that was last open, or on its first one, and one with no scenes gets a new `scenes/main.scene`. `project.crimson` holds the project's name and version, which opening it reads with no assets, and a `settings` section that `project_settings::Read` reads once the assets are there. Its references are read and written like those in asset files, so they follow a moved asset and are kept as missing when their asset is gone. The settings are the main scene, the one a built game starts with, and the [input actions](#input-actions), both set in **Edit > Project Settings**. The main scene is separate from the scene the editor opens, which stays per user. Each is read on its own. Input actions that can't be read, after a typo in a file that was edited by hand, are an error in `ProjectSettings` (`UnreadableActions`), which keeps their section to write it back as it was. The Input page then says what is wrong, and a game runs without actions until the file is corrected and the project opened again. A project whose actions are still the starter's has none in its file, so that opening it doesn't change it. Opening a project also copies the engine's shader headers into its data folder and lists them in `shadertoolsconfig.json`, so code editors with HLSL Tools find them. The data folder also holds `cache/`, what importing the project's files made, and `recovery/`, copies of unsaved scenes.
+A project is a folder with a `project.crimson` file and an `assets/` folder. It opens on the scene that was last open, or on its first one, and one with no scenes gets a new `scenes/main.scene`. `project.crimson` holds the project's name and version, which opening it reads with no assets, and a `settings` section that `project_settings::Read` reads once the assets are there. Its references are read and written like those in asset files, so they follow a moved asset and are kept as missing when their asset is gone. The settings are the main scene, the one a built game starts with, the [input actions](#input-actions), and gravity and the collision layers ([Physics](#physics)), all set in **Edit > Project Settings**. The main scene is separate from the scene the editor opens, which stays per user. Each is read on its own. Input actions or physics settings that can't be read, after a typo in a file that was edited by hand, are an error in `ProjectSettings` (`UnreadableSection`), which keeps their section to write it back as it was. Their page then says what is wrong, and a game runs without actions, or with normal gravity and without collision layers, until the file is corrected and the project opened again. A project where they are still the starter's has none in its file, so that opening it doesn't change it. Opening a project also copies the engine's shader headers into its data folder and lists them in `shadertoolsconfig.json`, so code editors with HLSL Tools find them. The data folder also holds `cache/`, what importing the project's files made, and `recovery/`, copies of unsaved scenes.
 
 ### How the UI is drawn and fed
 
@@ -854,6 +909,7 @@ editor.Edit<TransformComponent>(entity, [&](TransformComponent& transform) { tra
 - **`Patch` changes something, and `Edit` is a `Patch` with undo.** Engine and game code patches, and the editor edits.
 - **Scene:** `SceneEditor` also has `Put` (add or replace a component), `Remove`, `Create`, `CreateInstance`, `Duplicate`, `Paste`, `Destroy`, `Place` (another parent, or place among the siblings), `MakeInstance`, `Unpack` and `SetSettings`. It takes a `ConstEntity` only to say which entity is meant, and one that is gone makes a call do nothing. What an edit refers to is loaded with it.
 - **Assets:** `AssetEditor` has `Edit` for a data asset and `EditSettings` for the import settings of a source. A step holds the asset itself or the settings and not what is imported from them, so a texture's settings don't copy its pixels. It also has the file operations that panels use (`CreateNew`, `Create`, `Extract`, `Rename`, `Delete`, `Refresh`, `Reimport`), which can't be undone.
+- **Project settings:** `ProjectSession::SetProjectSettings` saves them at once and records the change, so they are never unsaved, and undo and redo write the project file again.
 
 **`EditHistory` keeps the steps,** and knows nothing of what is edited. A change is an `EditChange`, given to `Record` right after it was made. What is recorded until `Commit` is one step, and undo goes through its changes in reverse, so edits of the scene and of assets are undone in the order they were made.
 
@@ -876,7 +932,7 @@ editor.Edit<TransformComponent>(entity, [&](TransformComponent& transform) { tra
 A changed file that doesn't import changes nothing: the asset stays the last version that did, and isn't marked, as saving it would write over what somebody may still be editing. Applying import settings leaves nothing unsaved, as the `.meta` is written.
 
 - **What resets it:** opening another scene, which clears the whole history. A scene that changed on disk and is reloaded does too. What was unsaved stays so, but for the scene.
-- **While playing,** the steps from before Play are set aside (`BeginBranch`), so they can't be undone or redone, and `EndBranch` at Stop puts what was recorded meanwhile after them. That is only edits of assets: the running scene's `SceneEditor` has no history. Without any, undo and redo are as they were before Play. With some, what could be redone before Play goes, as after any edit. If play alone made more than 100 steps, the older ones go as well, however many were undone again, as they no longer lead up to what is left. A mark where undo stops wouldn't do, as redo would reach steps from before Play, and 100 edits would push out all of them.
+- **While playing,** the steps from before Play are set aside (`BeginBranch`), so they can't be undone or redone, and `EndBranch` at Stop puts what was recorded meanwhile after them. That is only edits of assets and project settings: the running scene's `SceneEditor` has no history. Without any, undo and redo are as they were before Play. With some, what could be redone before Play goes, as after any edit. If play alone made more than 100 steps, the older ones go as well, however many were undone again, as they no longer lead up to what is left. A mark where undo stops wouldn't do, as redo would reach steps from before Play, and 100 edits would push out all of them.
 - **The shortcuts:** `Ctrl+Z`, and `Ctrl+Y` or `Ctrl+Shift+Z`, except in a text field, which has its own undo. The 100 latest steps are kept.
 
 ### Recovering unsaved scenes
@@ -896,13 +952,13 @@ Play copies the open scene into a second one and runs a `Game` on the copy (`Pla
 | What | While playing |
 |:-----|:--------------|
 | Hierarchy, Inspector, Scene Settings, Scene view, entity picker | the running scene, editable, without undo. The engine's entity at its top isn't shown (`ProjectSession::GetListed`), and new entities go under the open scene's top (`GetTop`) |
-| Materials, import settings, project settings and file operations | as always, and they stay. An asset's edits can be undone back to Play, and after Stop as well |
+| Materials, import settings, project settings and file operations | as always, and they stay. The edits of assets and project settings can be undone back to Play, and after Stop as well |
 | Saving | writes the assets and the edited scene, never the running one |
 | Recovery | the edited scene's copy, which edits of the running one don't write again |
 | Opening another scene, or the open one's file is deleted | play stops first. Unsaved changes are asked about before, and Cancel goes on playing |
 | The scene's file changed on disk | the edited scene is read again or the question comes, as when editing, and the game goes on with its copy |
 
-The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. Play, Pause, Step and Stop are in the middle of the menu bar (`Workspace::SetToolbar`), and a colored frame around the window shows that the game runs. The running game gets the `AssetManager`, an `Input`, which is a copy of the state each frame, and an `InputService` as services of its engine scope. The service has the project's input actions as they were at Play. Paused, it runs one fixed step when asked. Play brings the Game panel to the front.
+The selection goes to the same entity of the other scene at Play and at Stop, by its id, and is cleared for one that only the game had. Play and Stop wait until nothing is being edited. Play, Pause, Step and Stop are in the middle of the menu bar (`Workspace::SetToolbar`), and a colored frame around the window shows that the game runs. The running game gets the `AssetManager`, an `Input`, which is a copy of the state each frame, an `InputService` and `Physics` as services of its engine scope. The last two have the project's settings as they were at Play. A body whose transform is edited is teleported there (`SceneEditor::SetAfterWrite`), as physics would put it back. Paused, it runs one fixed step when asked. Play brings the Game panel to the front.
 
 The game has the input after a click into the Game panel, from when the button is let go, until Shift+Esc, another panel is focused or the game stops. Then the `Input` it gets is the window's, with the mouse measured from the picture (`Input::SeenFrom`), and otherwise empty, so no key stays pressed. Meanwhile key presses and typed text don't reach the UI (`AppMode::TakeEvent`), so that Ctrl+Z in the game never undoes in the editor, while releases do, for a key that went down before to come up there. What a system changes in an asset changes the real one, as assets are shared.
 

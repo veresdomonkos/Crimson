@@ -22,7 +22,8 @@ Crimson is a small real-time 3D engine in C++23, with an editor. It renders with
 - **Built-in shaders:** lit with glTF or mask-map packing, with parallax or triplanar and biplanar projection, unlit, and debug views of normals and UVs.
 - **Shaders that reload as you save:** HLSL, compiled inside the editor for both backends, with the material's properties and textures read from the shader itself.
 - **Scenes inside scenes:** any scene can be placed in another one as an instance. That's how reusable pieces are made, without a separate prefab type. Drag an entity from the Hierarchy to the Assets panel to make a scene of it, which takes its place, and **Unpack** an instance to make its entities ordinary ones again.
-- **Play mode:** **Play**, **Pause**, a single step and **Stop** in the menu bar run a copy of the open scene, shown in a **Game** panel through the main camera. What is changed in it is gone after Stop, and the scene is as before. The editor runs no systems yet, as they come with scripting.
+- **Play mode:** **Play**, **Pause**, a single step and **Stop** in the menu bar run a copy of the open scene, shown in a **Game** panel through the main camera. What is changed in it is gone after Stop, and the scene is as before. Physics runs in it, while code of your own comes with scripting.
+- **Physics:** rigid bodies and box, sphere, capsule and mesh colliders, simulated by Jolt. Physics materials set how things slide and bounce, and collision layers which of them collide.
 - **Input actions:** what a player can do is named once in the project, like Jump or Look, with keys, the mouse and gamepad buttons for it. Keys are shown as the keyboard layout in use has them, and gamepads can be connected at any time.
 - **glTF models:** a `.gltf` or `.glb` imports as a scene of its nodes, with its meshes, materials and the textures it holds, and is dropped into another scene as an instance.
 - **Built-in meshes:** a cube, sphere, cylinder, capsule, plane and quad, from **Create 3D Object**.
@@ -30,7 +31,7 @@ Crimson is a small real-time 3D engine in C++23, with an editor. It renders with
   - Unity-style camera controls and gizmos
   - Hierarchy search
   - duplicate, copy and paste entities (also into another scene or editor window) and the values of a component, and drag entities between rows to reorder them
-  - undo and redo for every change to the scene and its materials
+  - undo and redo for every change to the scene, its materials and the project settings
   - an Inspector where every field resets to its default
   - errors and saves shown in the corner, so nothing goes unnoticed
 - **Your own tools:** shaders open in VS Code, Visual Studio, Rider or CLion, and other files in their usual program, or in Explorer.
@@ -75,7 +76,7 @@ It needs a C++23 compiler, CMake 3.22+, the [Vulkan SDK](https://vulkan.lunarg.c
 | **Assets** | the project's files. Drag them into the scene or the Inspector, drop an entity from the Hierarchy to save it as a scene, and right-click for more: **Open** (scenes too), **New** for each kind that can be made, and **Extract** for what an import made, which copies it to a file that the model uses by default from then on while the imported one stays. **Show Engine Content** adds the engine's built-in ones under an Engine root of their own, named with a prefix for their kind: `S_Lit.hlsl`, `M_Default.mat`, `SM_Cube.obj`. |
 | **Console** | everything the engine logs |
 | **Scene Settings** | ambient light, the main camera and post-processing (exposure and tone mapping), saved with the scene |
-| **Project Settings** | settings saved with the project and shared by everyone on it, the main scene, which a built game starts with, and the input actions: what the player can do, and the keys and gamepad buttons for it. Opened from **Edit > Project Settings**. |
+| **Project Settings** | settings saved with the project and shared by everyone on it, the main scene, which a built game starts with, the input actions: what the player can do, and the keys and gamepad buttons for it, and gravity and the collision layers. They are saved at once, and can be undone. Opened from **Edit > Project Settings**. |
 | **Stats** | frame times, draw calls and triangles |
 
 Every panel but Scene can be closed from its tab and opened again from **View**, which also has **Reset Layout**.
