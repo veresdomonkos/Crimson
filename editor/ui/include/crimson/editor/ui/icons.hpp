@@ -20,6 +20,9 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kPointLight = "\xEE\x87\x82"; // lightbulb, U+E1C2
     inline constexpr const char* kSpotLight = "\xEE\x94\xA3"; // cone, U+E523
     inline constexpr const char* kCamera = "\xEE\x86\xA5"; // video, U+E1A5
+    inline constexpr const char* kCollider = "\xEE\x87\x8B"; // box-select, U+E1CB
+    inline constexpr const char* kRigidBody = "\xEE\x94\xB0"; // weight, U+E530
+    inline constexpr const char* kPhysicsMaterial = "\xEE\x8E\xB9"; // footprints, U+E3B9
     inline constexpr const char* kSceneInstance = "\xEE\x84\xA9"; // package, U+E129
     inline constexpr const char* kMove = "\xEE\x84\xA1"; // move, U+E121
     inline constexpr const char* kRotate = "\xEE\x8B\xAA"; // rotate-3d, U+E2EA
@@ -54,7 +57,8 @@ namespace crimson::editor::ui::icons
             { "folder", kFolder }, { "folder-open", kFolderOpen }, { "box", kMesh }, { "palette", kMaterial },
             { "file-code", kShader }, { "image", kTexture }, { "clapperboard", kScene }, { "file", kFile },
             { "circle-dashed", kEntity }, { "sun", kDirectionalLight }, { "lightbulb", kPointLight },
-            { "cone", kSpotLight }, { "video", kCamera }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
+            { "cone", kSpotLight }, { "video", kCamera }, { "box-select", kCollider }, { "weight", kRigidBody },
+            { "footprints", kPhysicsMaterial }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
             { "scaling", kScale }, { "axis-3d", kLocalSpace }, { "globe", kWorldSpace }, { "move-3d", kTransform },
             { "search", kSearch }, { "circle-alert", kError }, { "triangle-alert", kWarning },
             { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight },

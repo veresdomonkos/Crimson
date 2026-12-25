@@ -2,6 +2,7 @@
 
 #include "crimson/assets/material.hpp"
 #include "crimson/assets/mesh.hpp"
+#include "crimson/assets/physics_material.hpp"
 #include "crimson/assets/shader.hpp"
 #include "crimson/assets/texture.hpp"
 #include "crimson/scene/components.hpp"
@@ -28,5 +29,8 @@ namespace crimson
         types.Register<LightComponent>();
         types.Register<CameraComponent>();
         types.Register<MeshRendererComponent>();
+        types.Register<PhysicsMaterial>();
+        types.Register<ColliderComponent>();
+        types.Register<RigidBodyComponent>();
     }
 }

@@ -14,6 +14,10 @@ namespace crimson
         // The smallest distance the far clip keeps beyond the near one
         constexpr float kMinClipGap = 0.01f;
 
+        // Of a collider's shape, as a flat one has no inside to push out of
+        constexpr float kMinShapeSize = 0.001f;
+        constexpr float kMaxShapeSize = 100000.0f;
+
         // The engine's built-in meshes, in engine/assets/resources/meshes
         struct BuiltInMesh
         {
@@ -122,5 +126,52 @@ namespace crimson
                 component.MeshAsset = assets.Find<Mesh>(path);
             });
         }
+    }
+
+    void Describe(ComponentBuilder<ColliderComponent>& collider)
+    {
+        const auto isBox = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Box; };
+        const auto isCapsule = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Capsule; };
+        const auto isRound = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Sphere || collider.Shape == ColliderShape::Capsule; };
+        const auto isMesh = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Mesh; };
+        const auto isNoMesh = [](const ColliderComponent& collider) { return collider.Shape != ColliderShape::Mesh; };
+
+        collider.Named("collider", "Collider")
+            .Icon("box-select")
+            .Field("shape", &ColliderComponent::Shape)
+            .Field("size", &ColliderComponent::Size).Speed(0.01f).VisibleIf(isBox)
+            .Field("radius", &ColliderComponent::Radius).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isRound)
+            .Field("height", &ColliderComponent::Height).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isCapsule)
+            .Field("mesh", &ColliderComponent::Mesh).VisibleIf(isMesh)
+            .Field("center", &ColliderComponent::Center).Speed(0.01f).VisibleIf(isNoMesh)
+            .Field("material", &ColliderComponent::Material)
+            .Field("layer", &ColliderComponent::Layer)
+            .Constrain([](ColliderComponent& collider)
+            {
+                collider.Size = glm::max(collider.Size, glm::vec3(kMinShapeSize));
+
+                if (collider.Shape == ColliderShape::Capsule)
+                    collider.Height = std::max(collider.Height, 2.0f * collider.Radius);
+            })
+            .Preset("Physics", "Box Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Box; })
+            .Preset("Physics", "Sphere Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Sphere; })
+            .Preset("Physics", "Capsule Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Capsule; })
+            .Preset("Physics", "Mesh Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Mesh; });
+    }
+
+    glm::vec3 CenterOf(const ColliderComponent& collider)
+    {
+        return collider.Shape == ColliderShape::Mesh ? glm::vec3(0.0f) : collider.Center;
+    }
+
+    void Describe(ComponentBuilder<RigidBodyComponent>& body)
+    {
+        const auto isMovedByPhysics = [](const RigidBodyComponent& body) { return !body.Kinematic; };
+
+        body.Named("rigidBody", "Rigid Body")
+            .Icon("weight")
+            .Field("mass", &RigidBodyComponent::Mass).Label("Mass (kg)").Range(0.001f, 1000000.0f).Speed(0.1f).VisibleIf(isMovedByPhysics)
+            .Field("kinematic", &RigidBodyComponent::Kinematic).Tooltip("Moved by the game in the fixed stages and not by physics, and pushes what is in its way")
+            .Field("fast", &RigidBodyComponent::Fast).Tooltip("Keeps something small and fast, like a bullet, from passing through thin walls. It costs more, so leave it off for the rest.").VisibleIf(isMovedByPhysics);
     }
 }

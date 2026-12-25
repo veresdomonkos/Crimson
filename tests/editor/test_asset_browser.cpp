@@ -284,5 +284,5 @@ TEST_CASE("The new asset menu has every type that can be made new, in the order 
     for (const crimson::editor::asset_tiles::NewEntry& entry : crimson::editor::asset_tiles::NewMenu(runtime.Assets()))
         labels.push_back(entry.Label);
 
-    CHECK(labels == std::vector<std::string>{ "New Shader", "New Material", "New Scene", "New Memo" });
+    CHECK(labels == std::vector<std::string>{ "New Shader", "New Material", "New Scene", "New Physics Material", "New Memo" });
 }

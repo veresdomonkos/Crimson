@@ -167,6 +167,30 @@ TEST_CASE_METHOD(Fixture, "A scene survives being saved and loaded", "[scene fil
     CHECK(loaded->Entities.GetEntity(loadedParent.Get<RelationshipComponent>().Children[0]).Get<LightComponent>() == light.Get<LightComponent>());
 }
 
+TEST_CASE_METHOD(Fixture, "A collider and a rigid body survive being saved and loaded", "[scene files]")
+{
+    ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());
+    AssetManager& assets = assetsRuntime.Assets();
+
+    // A layer that no project has is kept as it is
+    SceneAsset scene;
+    const Entity crate = Add(scene, "Crate");
+    crate.Emplace<ColliderComponent>(ColliderComponent{ .Size = glm::vec3(1.0f, 2.0f, 3.0f), .Center = glm::vec3(0.0f, 1.0f, 0.5f), .Layer = CollisionLayerID::Generate() });
+    crate.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 12.5f, .Kinematic = true, .Fast = true });
+
+    const Entity pill = Add(scene, "Pill");
+    pill.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Capsule, .Radius = 0.25f, .Height = 1.5f });
+
+    const std::string text = assets.WriteAsset<SceneAsset>(scene);
+    auto loaded = assets.ParseAsset<SceneAsset>(text, "test");
+    REQUIRE(loaded);
+
+    CHECK(Root(*loaded, 0).Get<ColliderComponent>() == crate.Get<ColliderComponent>());
+    CHECK(Root(*loaded, 0).Get<RigidBodyComponent>() == crate.Get<RigidBodyComponent>());
+    CHECK(Root(*loaded, 1).Get<ColliderComponent>() == pill.Get<ColliderComponent>());
+    CHECK(assets.WriteAsset<SceneAsset>(*loaded) == text);
+}
+
 TEST_CASE_METHOD(Fixture, "Existing text reads into a scene and writes back the same", "[scene files]")
 {
     ProjectRuntime assetsRuntime(GetEngineResources(), Temp.Path());

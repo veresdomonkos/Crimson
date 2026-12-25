@@ -665,7 +665,7 @@ TEST_CASE("Each asset has the type its file is, with a store of its own", "[asse
         for (const TypeInfo& type : AssetTypes(assets.Types()))
             kinds.emplace_back(type.Name);
 
-        CHECK(kinds == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene" });
+        CHECK(kinds == std::vector<std::string>{ "Texture", "Mesh", "Shader", "Material", "Scene", "Physics Material" });
     }
 
     SECTION("An id of one type isn't one of another, and finds nothing in its store")
