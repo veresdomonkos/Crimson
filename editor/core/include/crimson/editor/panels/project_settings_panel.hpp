@@ -4,7 +4,7 @@
 #include <crimson/core/events.hpp>
 #include <crimson/core/input.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/scene/project/input_actions.hpp>
+#include <crimson/scene/project/project_settings.hpp>
 
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/panels/input_page.hpp"
@@ -27,11 +27,14 @@ namespace crimson::editor
         void Draw() override;
         void OnOpened() override { m_inputPage.StopListening(); }
     private:
-        enum class Page { Game, Input };
+        enum class Page { Game, Input, Physics };
 
-        void DrawPage();
-        void DrawGamePage();
-        void DrawInputPage();
+        // Return whether they changed the settings
+        bool DrawPage(ProjectSettings& settings);
+        bool DrawGamePage(ProjectSettings& settings);
+        bool DrawInputPage(ProjectSettings& settings);
+        bool DrawPhysicsPage(ProjectSettings& settings);
+
         void SaveDraft();
     private:
         EditorContext& m_context;
@@ -40,7 +43,13 @@ namespace crimson::editor
         Page m_page = Page::Game;
         InputPage m_inputPage;
 
-        // The input actions that were changed and aren't saved yet, as each letter of a name would write the file otherwise
-        std::optional<InputActions> m_draft;
+        // Settings that were changed and aren't saved yet, as each letter of a name would write the file otherwise
+        struct Draft
+        {
+            ProjectSettings From; // the project's then. Once that has others, as after an undo, the draft is old.
+            ProjectSettings Changed;
+        };
+
+        std::optional<Draft> m_draft;
     };
 }

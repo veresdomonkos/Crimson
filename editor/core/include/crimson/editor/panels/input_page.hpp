@@ -2,7 +2,6 @@
 #include <cstddef>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include <crimson/core/input.hpp>
@@ -16,9 +15,6 @@ namespace crimson::editor
     {
         // The controls that more than one binding of the map has, so that one press does two things
         [[nodiscard]] std::vector<InputControl> UsedTwice(const ActionMap& map);
-
-        // What is wrong with a name, or empty. The names are all of its list, with itself. Scripts get a constant of the name.
-        [[nodiscard]] std::string NameProblem(std::string_view name, const std::vector<std::string>& names);
 
         // Whether no name of a map or an action has a problem
         [[nodiscard]] bool NamesAreFine(const InputActions& actions);

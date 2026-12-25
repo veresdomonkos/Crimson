@@ -36,6 +36,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/input_page.hpp
     include/crimson/editor/panels/inspector_panel.hpp
     include/crimson/editor/panels/notifications.hpp
+    include/crimson/editor/panels/physics_page.hpp
     include/crimson/editor/panels/picker_window.hpp
     include/crimson/editor/panels/preferences_panel.hpp
     include/crimson/editor/panels/project_settings_panel.hpp
@@ -100,12 +101,15 @@ set(EDITOR_CORE_SOURCES
     src/panels/input_page.cpp
     src/panels/inspector_panel.cpp
     src/panels/notifications.cpp
+    src/panels/physics_page.cpp
     src/panels/picker_window.cpp
     src/panels/preferences_panel.cpp
     src/panels/project_settings_panel.cpp
     src/panels/reference_field.cpp
     src/panels/scene_settings_panel.cpp
     src/panels/scene_viewport_panel.cpp
+    src/panels/setting_names.cpp
+    src/panels/setting_names.hpp
     src/panels/stats_panel.cpp
     src/panels/viewport_panel.cpp
 
@@ -135,7 +139,7 @@ crimson_embed_resources(crimson_editor_core DIRECTORY resources NAMESPACE crimso
 # No backends: the executable opens the window and backend and passes them in as the core and renderer types
 target_link_libraries(crimson_editor_core
     PUBLIC
-        crimson::runtime
+        crimson::physics
         crimson::editor_ui
     PRIVATE
         nfd

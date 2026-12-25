@@ -2,11 +2,13 @@
 
 #include <array>
 #include <format>
+#include <string_view>
 #include <utility>
 
 #include <crimson/scene/project/project.hpp>
 
 #include "crimson/editor/panels/asset_field.hpp"
+#include "crimson/editor/panels/physics_page.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -43,29 +45,41 @@ namespace crimson::editor
                     m_page = Page::Game;
                 if (ui::Selectable("Input", m_page == Page::Input))
                     m_page = Page::Input;
+                if (ui::Selectable("Physics", m_page == Page::Physics))
+                    m_page = Page::Physics;
             }
 
             table.NextColumn();
 
             if (const ui::Region page("##Page"); page)
-                DrawPage();
+            {
+                const ProjectSettings& saved = m_context.Session.GetProjectSettings();
+                if (m_draft && m_draft->From != saved)
+                    m_draft.reset();
+
+                ProjectSettings settings = m_draft ? m_draft->Changed : saved;
+                if (DrawPage(settings))
+                    m_draft = Draft{ .From = saved, .Changed = std::move(settings) };
+            }
         }
 
         SaveDraft();
     }
 
-    void ProjectSettingsPanel::DrawPage()
+    bool ProjectSettingsPanel::DrawPage(ProjectSettings& settings)
     {
         switch (m_page)
         {
-            case Page::Game:  DrawGamePage(); break;
-            case Page::Input: DrawInputPage(); break;
+            case Page::Game:    return DrawGamePage(settings);
+            case Page::Input:   return DrawInputPage(settings);
+            case Page::Physics: return DrawPhysicsPage(settings);
         }
+
+        return false;
     }
 
-    void ProjectSettingsPanel::DrawGamePage()
+    bool ProjectSettingsPanel::DrawGamePage(ProjectSettings& settings)
     {
-        ProjectSettings settings = m_context.Session.GetProjectSettings();
         bool changed = false;
 
         ui::SectionTitle("Game");
@@ -86,32 +100,51 @@ namespace crimson::editor
             ui::props::EndTable();
         }
 
-        if (changed)
-            m_context.Session.SetProjectSettings(settings);
+        return changed;
     }
 
-    void ProjectSettingsPanel::DrawInputPage()
+    static void DrawUnreadable(std::string_view what, const UnreadableSection& section)
     {
-        const auto& saved = m_context.Session.GetProjectSettings().Input;
-        if (!saved)
-        {
-            ui::WrappedText(std::format("The input actions in {} can't be read: {}. Correct the file and open the project again.", Project::kFileName,
-                                        saved.error().Error), ui::theme::Warning);
-            return;
-        }
+        ui::WrappedText(std::format("{} in {} can't be read: {}. Correct the file and open the project again.", what, Project::kFileName, section.Error),
+                        ui::theme::Warning);
+    }
 
-        InputActions actions = m_draft.value_or(*saved);
-        if (m_inputPage.Draw(actions, m_input))
-            m_draft = std::move(actions);
+    bool ProjectSettingsPanel::DrawInputPage(ProjectSettings& settings)
+    {
+        if (settings.Input)
+            return m_inputPage.Draw(*settings.Input, m_input);
+
+        DrawUnreadable("The input actions", settings.Input.error());
+        return false;
+    }
+
+    bool ProjectSettingsPanel::DrawPhysicsPage(ProjectSettings& settings)
+    {
+        if (settings.Physics)
+            return physics_page::Draw(*settings.Physics);
+
+        DrawUnreadable("Gravity and the collision layers", settings.Physics.error());
+        return false;
     }
 
     void ProjectSettingsPanel::SaveDraft()
     {
-        if (!m_draft || ui::input::IsEditingItem() || !input_page::NamesAreFine(*m_draft))
+        if (!m_draft || ui::input::IsEditingItem())
             return;
 
-        ProjectSettings settings = m_context.Session.GetProjectSettings();
-        settings.Input = *std::exchange(m_draft, std::nullopt);
+        // A section with a name that can't be stays in the draft, and doesn't keep the others from being saved
+        ProjectSettings settings = m_draft->Changed;
+        if (settings.Input && !input_page::NamesAreFine(*settings.Input))
+            settings.Input = m_draft->From.Input;
+        if (settings.Physics && !physics_page::NamesAreFine(*settings.Physics))
+            settings.Physics = m_draft->From.Physics;
+
         m_context.Session.SetProjectSettings(settings);
+
+        // Also when they can't be written, which would fail again with each frame
+        if (settings == m_draft->Changed || m_context.Session.GetProjectSettings() != settings)
+            m_draft.reset();
+        else
+            m_draft->From = std::move(settings);
     }
 }
