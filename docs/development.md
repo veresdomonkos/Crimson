@@ -157,6 +157,8 @@ build/tests/crimson_editor_pictures --backend vk                 # all of them, 
 build/tests/crimson_editor_pictures --out shots inspector-list   # one of them
 ```
 
+- **The gallery** is parts of the UI layer on their own, without a project (`tests/pictures/gallery.cpp`), for seeing each in each state. `Stage::Point` puts the pointer on an item, and `Stage::SetPanelWidth` narrows a panel.
+- **Comparing with a mockup:** the `Mockup` sample project has the names and places of the approved mockup, so `overview` can be laid beside it. Open the mockup in a browser at the scenario's window size and 100%, such as with `--headless --screenshot` of Edge or Chrome.
 - **A scenario** is an entry of the table in `tests/pictures/scenarios.cpp`: a name, a window size, and what to do with a `Stage`, such as opening a sample project and selecting an entity. It does only what the editor's public interface and a user can, and finds buttons, rows and panels by their names, so it fails when one isn't there.
 - **ctest** runs the scenarios on both backends, with the label `gpu`, so none stops working unnoticed. A run fails on an error that a scenario doesn't expect. They open projects that the program makes from the engine's own assets and a few files it writes, so they need nothing of `samples/`.
 - **Not for comparing pixels:** views and highlights follow the clock, and the Console shows the time.

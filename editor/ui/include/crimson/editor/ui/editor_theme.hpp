@@ -14,31 +14,40 @@ namespace crimson::editor::ui
     // docs/architecture/editor-ui.md has the rules for using them.
     namespace theme
     {
+        // An opaque color from its sRGB bytes, as a design tool and the mockup write it
+        [[nodiscard]] constexpr Color FromRgb(unsigned rgb)
+        {
+            const auto channel = [rgb](int shift) { return static_cast<float>((rgb >> shift) & 0xFFu) / 255.0f; };
+            return { channel(16), channel(8), channel(0), 1.0f };
+        }
+
         // Surfaces, from the back to the front. They share one slight cool tint, so they read as one family of greys.
-        inline constexpr Color AppBackground   = { 0.095f, 0.100f, 0.110f, 1.00f };
-        inline constexpr Color PanelBackground = { 0.135f, 0.140f, 0.150f, 1.00f };
-        inline constexpr Color FrameBackground = { 0.190f, 0.195f, 0.210f, 1.00f };
-        inline constexpr Color PopupBackground = { 0.165f, 0.170f, 0.185f, 1.00f };
+        inline constexpr Color AppBackground   = FromRgb(0x17181b);
+        inline constexpr Color PanelBackground = FromRgb(0x1f2023);
+        inline constexpr Color FrameBackground = FromRgb(0x292a2e);
+        inline constexpr Color PopupBackground = FromRgb(0x26272b);
 
-        // What the pointer does to a surface is told with a lighter grey, never with the accent
-        inline constexpr Color Hover   = { 0.250f, 0.255f, 0.270f, 1.00f };
-        inline constexpr Color Pressed = { 0.300f, 0.305f, 0.320f, 1.00f };
-        inline constexpr Color Border  = { 0.070f, 0.070f, 0.080f, 1.00f };
+        // What the pointer does to a surface is told with a lighter grey, never with the accent. A field, which is lighter
+        // than a panel at rest, has a lighter one.
+        inline constexpr Color Hover      = FromRgb(0x2b2c30);
+        inline constexpr Color FieldHover = FromRgb(0x34353b);
+        inline constexpr Color Pressed    = FromRgb(0x3a3b41);
 
-        inline constexpr Color Text         = { 0.92f, 0.92f, 0.92f, 1.00f };
-        inline constexpr Color TextMuted    = { 0.50f, 0.50f, 0.50f, 1.00f };
-        inline constexpr Color TextOnAccent = { 0.98f, 0.98f, 0.98f, 1.00f };
+        // Every line, one pixel wide
+        inline constexpr Color Border = FromRgb(0x303136);
+
+        inline constexpr Color Text         = FromRgb(0xdcdcdf);
+        inline constexpr Color TextMuted    = FromRgb(0x989aa1);
+        inline constexpr Color TextOnAccent = FromRgb(0xffffff);
 
         // The one accent. It marks selection, focus, the active tab's line and primary buttons, and nothing else.
-        inline constexpr Color Accent        = { 0.75f, 0.20f, 0.25f, 1.00f };
-        inline constexpr Color AccentHover   = { 0.85f, 0.28f, 0.32f, 1.00f };
-        inline constexpr Color AccentPressed = { 0.65f, 0.15f, 0.20f, 1.00f };
-        inline constexpr Color Selection     = { 0.40f, 0.15f, 0.18f, 1.00f };
-        inline constexpr Color TextSelection = { 0.75f, 0.20f, 0.25f, 0.35f };
+        inline constexpr Color Accent        = FromRgb(0xc9364a);
+        inline constexpr Color Selection     = FromRgb(0x4a2027);
+        inline constexpr Color TextSelection = { Accent.R, Accent.G, Accent.B, 0.35f };
 
-        inline constexpr Color Warning = { 1.00f, 0.75f, 0.20f, 1.00f };
-        inline constexpr Color Error   = { 1.00f, 0.35f, 0.35f, 1.00f };
-        inline constexpr Color Success = { 0.40f, 0.80f, 0.45f, 1.00f };
+        inline constexpr Color Warning = FromRgb(0xffbf57);
+        inline constexpr Color Error   = FromRgb(0xff8a5c);
+        inline constexpr Color Success = FromRgb(0x7fb488);
 
         // The frame around the window while the game runs. A blue, as the accent is only for selection and focus.
         inline constexpr Color Playing = { 0.25f, 0.55f, 0.95f, 1.00f };
@@ -48,17 +57,17 @@ namespace crimson::editor::ui
         inline constexpr float TintHoverAlpha = 0.40f;
 
         // Muted and of similar lightness, so no kind of asset shouts over the others
-        inline constexpr Color Folder    = { 0.68f, 0.60f, 0.40f, 1.00f };
-        inline constexpr Color FolderTab = { 0.58f, 0.50f, 0.33f, 1.00f };
+        inline constexpr Color Folder    = FromRgb(0xb39a68);
+        inline constexpr Color FolderTab = FromRgb(0x998459);
 
-        // The stripes on X, Y, Z and W fields, in the gizmo's colors
-        inline constexpr Color AxisX = { 0.80f, 0.27f, 0.27f, 1.00f };
-        inline constexpr Color AxisY = { 0.35f, 0.65f, 0.27f, 1.00f };
-        inline constexpr Color AxisZ = { 0.27f, 0.45f, 0.85f, 1.00f };
+        // The letters and stripes of X, Y, Z and W fields
+        inline constexpr Color AxisX = FromRgb(0xe57982);
+        inline constexpr Color AxisY = FromRgb(0x7fb065);
+        inline constexpr Color AxisZ = FromRgb(0x6d95dc);
         inline constexpr Color AxisW = { 0.45f, 0.45f, 0.48f, 1.00f };
 
         // Behind images, where nothing is drawn yet
-        inline constexpr Color Backdrop = { 0.00f, 0.00f, 0.00f, 1.00f };
+        inline constexpr Color Backdrop = FromRgb(0x0b0b0c);
 
         // What an asset is drawn in when its type has no color of its own, which a type registers (TypeInfo::Color)
         inline constexpr Color AssetOther    = { 0.42f, 0.43f, 0.46f, 1.00f };

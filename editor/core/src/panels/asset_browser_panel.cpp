@@ -452,7 +452,7 @@ namespace crimson::editor
         if (ui::item::DoubleClicked() && info && item.Kind != asset_tiles::TileKind::Sub && m_context.Plugins.CanOpen(*info, m_context))
             m_context.Plugins.Open(*info, m_context);
 
-        ui::Tooltip(info ? AssetTooltip(*info) : item.Path, ui::TooltipDelay::None);
+        ui::Tooltip(info ? AssetTooltip(*info) : item.Path);
 
         if (info)
             asset_drag::DragFromLastItem(*info);

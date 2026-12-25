@@ -11,6 +11,7 @@
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "imgui_convert.hpp"
+#include "look.hpp"
 #include "placement.hpp"
 
 namespace crimson::editor::ui
@@ -78,9 +79,9 @@ namespace crimson::editor::ui
     {
         PlaceItem();
 
-        ImGui::PushStyleColor(ImGuiCol_Button, ToImVec4(theme::Accent));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ToImVec4(theme::AccentHover));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ToImVec4(theme::AccentPressed));
+        ImGui::PushStyleColor(ImGuiCol_Button, ToImVec4(look::MainButton));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ToImVec4(look::MainButtonHover));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ToImVec4(look::MainButton));
         ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme::TextOnAccent));
         const bool clicked = ImGui::Button(std::string(label).c_str());
         ImGui::PopStyleColor(4);
@@ -184,9 +185,9 @@ namespace crimson::editor::ui
         }
         else
         {
-            const Color fill = held ? theme::Pressed : hovered ? theme::Hover : theme::FrameBackground;
+            const Color fill = held ? theme::Pressed : hovered ? theme::FieldHover : theme::FrameBackground;
             drawList->AddRectFilled(boxMin, boxMax, ToImU32(fill), rounding);
-            drawList->AddRect(boxMin, boxMax, ToImU32(hovered ? theme::TextMuted : theme::Hover), rounding, ImDrawFlags_None, theme::Scaled(theme::BorderSize));
+            drawList->AddRect(boxMin, boxMax, ToImU32(hovered ? theme::TextMuted : look::CheckBorder), rounding, ImDrawFlags_None, theme::Scaled(theme::BorderSize));
         }
 
         if (labelSize.x > 0.0f)
@@ -474,11 +475,9 @@ namespace crimson::editor::ui
             ImGui::Image(ToImTextureID(texture), ToImVec2(size));
     }
 
-    void Tooltip(std::string_view text, TooltipDelay delay)
+    void Tooltip(std::string_view text)
     {
-        const ImGuiHoveredFlags flags = delay == TooltipDelay::Normal ? ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled : ImGuiHoveredFlags_None;
-
-        if (ImGui::IsItemHovered(flags))
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
             ImGui::SetTooltip("%.*s", VIEW(text));
     }
 

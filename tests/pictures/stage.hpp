@@ -10,6 +10,7 @@
 #include <crimson/backends/sdl_desktop.hpp>
 #include <crimson/editor/editor_application.hpp>
 #include <crimson/editor/project_session_mode.hpp>
+#include <crimson/editor/ui/host.hpp>
 #include <crimson/renderer/desktop.hpp>
 
 #include "pictures/picture.hpp"
@@ -26,15 +27,22 @@ namespace crimson::pictures
         // first, so one stage can't see what another left.
         Stage(backends::SDLDesktop& desktop, const std::filesystem::path& folder, glm::uvec2 size);
 
-        // Each starts the editor, so a scenario calls one of the two, first
+        // Each starts what is shown, so a scenario calls one of the three, first
         void ShowProjectManager(std::initializer_list<Sample> recent);
         void OpenProject(Sample sample);
+        void ShowGallery(void (*draw)()); // parts of the UI layer, with no editor around them
 
         // Each throws when there is no such thing, so there is no picture of something else
         void SelectEntity(std::string_view name);
         void SelectAsset(std::string_view path);
         void ShowAsset(std::string_view path); // as a reference field does: in the Assets panel, which unfolds for a sub-asset
         void ShowPanel(std::string_view title);
+
+        // Puts the pointer on an item, by its id. Throws when no item with the id can be pointed at.
+        void Point(ImGuiID item);
+
+        // Makes the column of the layout that a panel is docked in this wide
+        void SetPanelWidth(std::string_view title, float width);
 
         // Presses a button or a row, by its id. Throws when nothing was pressed, and names it by what.
         void Press(ImGuiID item, std::string_view what);
@@ -59,10 +67,21 @@ namespace crimson::pictures
             [[nodiscard]] GraphicsBackend& Graphics() override { return m_desktop.Graphics(); }
             [[nodiscard]] OpenedWindow OpenWindow(const WindowData& data) override;
             [[nodiscard]] const Surface& LastSurface() const { return *m_surface; }
+            [[nodiscard]] GpuResourceManager& Gpu() { return *m_desktop.Graphics().GPUResources; }
             void PollEvents() { m_desktop.PollEvents(); }
         private:
             backends::SDLDesktop& m_desktop;
             std::optional<Surface> m_surface;
+        };
+
+        // The UI alone, on a window of its own
+        struct Gallery
+        {
+            Gallery(NotingDesktop& desktop, const std::filesystem::path& layoutFile, glm::uvec2 size, void (*draw)());
+
+            OpenedWindow Opened; // before the UI, which needs it to the end
+            editor::ui::Host Ui;
+            void (*Draw)();
         };
 
         void Start(const std::filesystem::path& project);
@@ -73,5 +92,6 @@ namespace crimson::pictures
         std::filesystem::path m_folder;
         glm::uvec2 m_size;
         std::optional<editor::EditorApplication> m_app;
+        std::optional<Gallery> m_gallery;
     };
 }

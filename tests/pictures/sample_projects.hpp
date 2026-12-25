@@ -7,6 +7,7 @@ namespace crimson::pictures
     enum class Sample
     {
         Demo,   // a copy of samples/Demo
+        Mockup, // with the names and the places of the approved mockup, for laying a picture beside the mockup's
         Models  // made of a .glb with sub-assets, the engine's meshes and a material, with references that are empty and missing
     };
 

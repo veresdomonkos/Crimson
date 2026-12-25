@@ -161,8 +161,8 @@ namespace crimson::editor::ui::props
         ImGui::TextUnformatted(label);
 
         // The column cuts a long label off, so the whole of it is a hover away
-        if (ImGui::IsItemHovered() && ImGui::CalcTextSize(label).x > ImGui::GetColumnWidth())
-            ImGui::SetTooltip("%s", label);
+        if (ImGui::CalcTextSize(label).x > ImGui::GetColumnWidth())
+            ImGui::SetItemTooltip("%s", label);
 
         s_resetClicked = RightClickedLastItem();
 

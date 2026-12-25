@@ -191,14 +191,8 @@ namespace crimson::editor::ui
 
     void Image(TextureHandle texture, glm::vec2 size, bool flipY = false);
 
-    enum class TooltipDelay
-    {
-        Normal,
-        None
-    };
-
     // For the last item
-    void Tooltip(std::string_view text, TooltipDelay delay = TooltipDelay::Normal);
+    void Tooltip(std::string_view text);
 
     // A click in the window on nothing in it
     [[nodiscard]] bool BackgroundClicked();

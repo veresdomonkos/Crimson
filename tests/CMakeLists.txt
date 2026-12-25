@@ -179,6 +179,8 @@ endforeach()
 
 # Writes pictures of the editor from named scenarios, for looking at a change to the UI and for the documentation
 add_executable(crimson_editor_pictures
+    pictures/gallery.cpp
+    pictures/gallery.hpp
     pictures/main.cpp
     pictures/picture.cpp
     pictures/picture.hpp

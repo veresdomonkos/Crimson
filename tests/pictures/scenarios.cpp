@@ -6,6 +6,7 @@
 #include <crimson/core/log.hpp>
 #include <crimson/scene/components.hpp>
 
+#include "pictures/gallery.hpp"
 #include "support/imgui_items.hpp"
 
 namespace crimson::pictures
@@ -20,6 +21,26 @@ namespace crimson::pictures
     {
         stage.OpenProject(Sample::Models);
         stage.SelectEntity(name);
+    }
+
+    // As the mockup starts
+    static void ShowStart(Stage& stage)
+    {
+        stage.OpenProject(Sample::Mockup);
+        stage.ShowAsset("props/house.glb#Walls");
+        stage.SelectEntity("Bunny");
+    }
+
+    static void ShowNarrowInspector(Stage& stage)
+    {
+        ShowEntity(stage, "Ball");
+        stage.SetPanelWidth("Inspector", 270.0f);
+    }
+
+    static void ShowTextGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawText);
+        stage.Point(In(WindowNamed("Gallery").ID, "Button"));
     }
 
     static void ShowPanel(Stage& stage, std::string_view title)
@@ -77,10 +98,11 @@ namespace crimson::pictures
     }
 
     const std::array kScenarios{
-        Scenario{ "overview", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
+        Scenario{ "overview", kWindow, ShowStart },
+        Scenario{ "gallery-text", kWindow, ShowTextGallery },
         Scenario{ "recent-projects", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Models }); } },
         Scenario{ "inspector-light", kWindow, [](Stage& stage) { ShowEntity(stage, "Lamp"); } },
-        Scenario{ "inspector-narrow", { 1000, 900 }, [](Stage& stage) { ShowEntity(stage, "Ball"); } },
+        Scenario{ "inspector-narrow", kWindow, ShowNarrowInspector },
         Scenario{ "inspector-list", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
         Scenario{ "inspector-missing-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Missing Mesh"); } },
         Scenario{ "inspector-empty-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Empty Renderer"); } },

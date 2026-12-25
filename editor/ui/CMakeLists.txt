@@ -37,6 +37,7 @@ set(EDITOR_UI_SOURCES
     src/input.cpp
     src/layout.cpp
     src/linear_color.cpp
+    src/look.hpp
     src/menus.cpp
     src/painter.cpp
     src/panel.cpp

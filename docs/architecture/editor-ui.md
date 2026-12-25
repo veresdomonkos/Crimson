@@ -12,7 +12,8 @@ For someone who draws something in the editor: what a panel draws with, how it r
 | `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, lists, rows, tables, popups |
 | `property_fields.hpp` | the Inspector's rows (`ui::props`) |
 | `painter.hpp`, `drag_drop.hpp`, `gizmo.hpp`, `input.hpp` | drawing by hand, dragging, ImGuizmo as one call, the last item and the mouse |
-| `editor_theme.hpp`, `icons.hpp` | the colors, sizes and icons |
+| `editor_theme.hpp`, `icons.hpp` | what a panel may name of the colors and sizes, and the icons |
+| `src/look.hpp`, private | every measured size, state color and duration of the look |
 
 The widgets for assets and entities are the editor's, as the layer knows neither: `AssetField` and `EntityField`.
 
@@ -31,7 +32,7 @@ An `ImTextureID` is a `TextureHandle`, so showing what a pass drew or an asset n
 
 ## The look
 
-The colors, sizes and fonts are named in [`editor_theme.hpp`](../../editor/ui/include/crimson/editor/ui/editor_theme.hpp). A panel writes no color, spacing, radius or font size of its own, and `tests/editor_ui/test_editor_theme.cpp` checks their sources for it.
+The look is that of an approved mockup, measured in a browser and written down in two places: what a panel may name in [`editor_theme.hpp`](../../editor/ui/include/crimson/editor/ui/editor_theme.hpp), and the rest in [`look.hpp`](../../editor/ui/src/look.hpp), which only the layer includes, so a panel can't tune a pixel by itself. A panel writes no color, spacing, radius or font size of its own, and `tests/editor_ui/test_editor_theme.cpp` checks their sources for it. The same test checks that text has a contrast of 4.5:1 or more on what it rests on, and that what can be clicked is 24 px or more.
 
 | Editor | What Crimson takes from it |
 |:-------|:---------------------------|
@@ -41,15 +42,17 @@ The colors, sizes and fonts are named in [`editor_theme.hpp`](../../editor/ui/in
 | **JetBrains IDEs, New UI** | a 13 to 14 px body, grey hovers, an underline on the active tab, and monochrome muted icons |
 
 - **Hovers and presses are grey** (`Hover`, `Pressed`), never the accent.
-- **The accent** marks selection, focus, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too. The frame while the game runs is blue (`Playing`) for that reason.
-- **Surfaces** go back to front as `AppBackground` (the dock space, tab bars and menu bar), `PanelBackground`, `FrameBackground` (fields, buttons and component headers) and `PopupBackground` (popups, menus and notifications).
-- **One radius** for every corner, and 1 px for borders and splitters.
+- **The accent** marks selection, focus, ticks, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too. The frame while the game runs is blue (`Playing`) for that reason.
+- **Surfaces** go back to front as `AppBackground` (the dock space and menu bar), `PanelBackground` (panels and their tabs), `FrameBackground` (fields, buttons and component headers) and `PopupBackground` (popups, menus and notifications).
+- **One radius** for every corner but those of popups and floating windows, which are rounder, and 1 px for borders and splitters.
 - **Spacing comes from the scale,** `SpaceXS` to `SpaceXL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.
 - **Three type sizes and two weights:** `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
 - **One icon size.** An icon is muted unless it carries meaning: a status, a kind of asset or an axis.
 - **Sizes are at 100%.** The style scales them with the monitor when the editor starts. A token used outside of the style, such as a margin, goes through `Scaled`.
 
-**Fonts:** Inter at its 18 pt optical size, the smallest that is shipped, drawn at 14 px and rasterised at the monitor's scale, so text stays sharp at 150%. The [Lucide](https://lucide.dev) icons are merged into it, so a label can hold an icon. Inter is loaded without its private use area, which is where Lucide's are.
+**Fonts:** IBM Plex Sans, whose digits are all of one width, in its static Regular and Bold files, drawn at 14 px and rasterised at the monitor's scale, so text stays sharp at 150%. ImGui sizes a font by its ascent and descent, where a browser and the mockup use its em, and Plex's are 1.3 em together. So the letters are enlarged by 1.3 while the line stays 14 px, which keeps the heights of rows and fields. ImGui has no line spacing, so wrapped lines stand closer than in a browser. The [Lucide](https://lucide.dev) icons are merged into the font, so a label can hold an icon.
+
+**One tooltip delay,** ImGui's normal one, for everything that has a tooltip.
 
 ## Which widget
 

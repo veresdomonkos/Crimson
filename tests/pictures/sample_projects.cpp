@@ -122,11 +122,92 @@ namespace crimson::pictures
     { "name": "Sun", "rotation": [-50, 30, 0], "light": { "type": "directional", "intensity": 1.5 } }
 ] })");
         }
+        // Flat triangles, given as corners counter-clockwise from the side that shows
+        std::string Obj(std::initializer_list<std::array<glm::vec3, 3>> triangles)
+        {
+            std::string positions, normals, faces;
+            int corner = 0, face = 0;
+
+            for (const std::array<glm::vec3, 3>& triangle : triangles)
+            {
+                const glm::vec3 normal = glm::normalize(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0]));
+                normals += std::format("vn {} {} {}\n", normal.x, normal.y, normal.z);
+                ++face;
+
+                faces += "f";
+                for (const glm::vec3& position : triangle)
+                {
+                    positions += std::format("v {} {} {}\n", position.x, position.y, position.z);
+                    faces += std::format(" {}//{}", ++corner, face);
+                }
+                faces += "\n";
+            }
+
+            return positions + normals + faces;
+        }
+
+        std::string Pyramid()
+        {
+            constexpr glm::vec3 a{ -0.7f, 0.0f, 0.7f }, b{ 0.7f, 0.0f, 0.7f }, c{ 0.7f, 0.0f, -0.7f }, d{ -0.7f, 0.0f, -0.7f }, top{ 0.0f, 1.4f, 0.0f };
+            return Obj({ { a, b, top }, { b, c, top }, { c, d, top }, { d, a, top } });
+        }
+
+        // In the bunny's place, which is in Git LFS
+        std::string Bunny()
+        {
+            constexpr glm::vec3 left{ -1.0f, 1.0f, 0.0f }, right{ 1.0f, 1.0f, 0.0f }, front{ 0.0f, 1.0f, 0.8f }, back{ 0.0f, 1.0f, -0.8f };
+            constexpr glm::vec3 top{ 0.0f, 2.4f, 0.0f }, bottom{ 0.0f, 0.0f, 0.0f };
+            return Obj({ { front, right, top }, { right, back, top }, { back, left, top }, { left, front, top },
+                { right, front, bottom }, { back, right, bottom }, { left, back, bottom }, { front, left, bottom } });
+        }
+
+        std::string Material(std::string_view color, float metallic)
+        {
+            return std::format(R"({{ "shader": "engine/shaders/S_Lit.hlsl", "floats": {{ "Roughness": 0.35, "Metallic": {} }}, "vectors": {{ "Color": [{}, 1.0] }} }})",
+                metallic, color);
+        }
+
+        void MakeMockup(const fs::path& root)
+        {
+            const fs::path assets = root / "assets";
+
+            Write(root / Project::kFileName, R"({ "name": "demo", "version": 1, "settings": { "mainScene": "scenes/demo.scene" } })");
+
+            Write(assets / "materials/glass.mat", Material("0.5, 0.7, 0.77", 0.0f));
+            Write(assets / "materials/grass.mat", Material("0.33, 0.48, 0.2", 0.0f));
+            Write(assets / "materials/metal.mat", Material("0.55, 0.58, 0.61", 1.0f));
+
+            Write(assets / "props/textures/bricks.bmp", gltf::MakeBmp(123, 74, 60));
+            Write(assets / "props/house.glb", House());
+            Write(assets / "props/stanford-bunny.obj", Bunny());
+            Write(assets / "props/pyramid.obj", Pyramid());
+            Write(assets / "props/bunny.mat", Material("1.0, 0.78, 0.34", 1.0f));
+            Write(assets / "props/floor.mat", Material("0.4, 0.4, 0.4", 0.0f));
+            Write(assets / "props/pyramid.mat", Material("0.8, 0.2, 0.2", 0.0f));
+
+            Write(assets / "scenes/player.scene", R"({ "version": 1, "entities": [] })");
+            Write(assets / "scenes/metro_station_entrance.scene", R"({ "version": 1, "entities": [] })");
+            Write(assets / "scenes/demo.scene", R"({ "version": 1, "entities": [
+    { "name": "Floor", "position": [0, -0.5, 0], "scale": [20, 1, 20], "meshRenderer": { "mesh": "engine/meshes/SM_Plane.obj", "materials": [ "props/floor.mat" ] } },
+    { "name": "Pyramid", "position": [-1.5, -0.5, -2], "meshRenderer": { "mesh": "props/pyramid.obj", "materials": [ "props/pyramid.mat" ] } },
+    { "name": "Bunny", "position": [1.2, 0, -0.5], "rotation": [0, 35, 0], "meshRenderer": { "mesh": "props/stanford-bunny.obj", "materials": [ "props/bunny.mat" ] }, "collider": { "shape": "box", "size": [0.8, 1.1, 0.6] } },
+    { "name": "House", "position": [4, -0.5, -3], "rotation": [0, -20, 0], "meshRenderer": { "mesh": "props/house.glb#house", "materials": [ "props/house.glb#Walls", "props/house.glb#Roof", "props/house.glb#Door" ] } },
+    { "name": "Player", "position": [0, 1, 4], "instance": "scenes/player.scene" },
+    { "name": "Camera", "position": [0, 2, 8], "rotation": [-12, 0, 0], "camera": {} },
+    { "name": "Trigger", "position": [3, 1, 0], "collider": { "shape": "box", "size": [2, 2, 2] } },
+    { "name": "Spawn Point", "position": [-12504.436, 0, 23.4355], "rotation": [0, 35, -179.6] },
+    { "name": "Lights", "children": [
+        { "name": "Sun", "position": [0, 10, 0], "rotation": [-50, 30, 0], "light": { "type": "directional", "color": [1.0, 0.9, 0.72], "intensity": 1.5 } },
+        { "name": "Orange Point", "position": [2, 2, 1], "light": { "type": "point", "color": [1.0, 0.32, 0.07], "intensity": 12.0, "range": 16.0 } },
+        { "name": "Blue Spot", "position": [-2, 4, 3], "rotation": [-50, 0, 0], "light": { "type": "spot", "color": [0.1, 0.27, 1.0], "intensity": 25.0, "range": 16.0 } }
+    ] }
+] })");
+        }
     }
 
     fs::path MakeProject(Sample sample, const fs::path& parent)
     {
-        const char* name = sample == Sample::Demo ? "Demo" : "Models";
+        const char* name = sample == Sample::Demo ? "Demo" : sample == Sample::Mockup ? "demo" : "Models";
         const fs::path root = parent / name;
 
         switch (sample)
@@ -138,6 +219,11 @@ namespace crimson::pictures
                 fs::create_directories(root);
                 fs::copy(demo / "assets", root / "assets", fs::copy_options::recursive);
                 fs::copy_file(demo / Project::kFileName, root / Project::kFileName);
+                break;
+            }
+            case Sample::Mockup:
+            {
+                MakeMockup(root);
                 break;
             }
             case Sample::Models:

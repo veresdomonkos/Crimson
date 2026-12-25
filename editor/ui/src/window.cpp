@@ -24,7 +24,14 @@ namespace crimson::editor::ui
                 | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoDocking;
         }
 
+        // What covers the whole window has no corners, and ImGui would round it as it rounds a floating one
+        if (kind == WindowKind::Fullscreen)
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+
         ImGui::Begin(std::string(title).c_str(), nullptr, flags);
+
+        if (kind == WindowKind::Fullscreen)
+            ImGui::PopStyleVar();
     }
 
     WindowScope::~WindowScope()

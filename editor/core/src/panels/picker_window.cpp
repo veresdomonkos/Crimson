@@ -305,7 +305,7 @@ namespace crimson::editor
             Confirm();
 
         if (!entry.Tooltip.empty())
-            ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
+            ui::Tooltip(entry.Tooltip);
 
         ui::Painter painter;
 
@@ -331,14 +331,14 @@ namespace crimson::editor
             Confirm();
 
         if (!entry.Tooltip.empty())
-            ui::Tooltip(entry.Tooltip, ui::TooltipDelay::None);
+            ui::Tooltip(entry.Tooltip);
 
         ui::Painter painter;
 
         if (selected)
             painter.FillRect(row, ui::theme::Selection, ui::FrameRounding());
         else if (ui::item::Hovered())
-            painter.FillRect(row, ui::theme::Hover, ui::FrameRounding());
+            painter.FillRect(row, ui::theme::Pressed, ui::FrameRounding());
 
         float x = row.Min.x + ui::FramePadding().x;
         const float y = row.Min.y + ui::FramePadding().y;

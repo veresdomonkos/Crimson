@@ -37,10 +37,10 @@ namespace crimson::editor
         const float rounding = ui::FrameRounding();
 
         if (m_hovered && !look.Tooltip.empty())
-            ui::Tooltip(look.Tooltip, ui::TooltipDelay::None);
+            ui::Tooltip(look.Tooltip);
 
         ui::Painter painter;
-        painter.FillRect(m_bounds, m_hovered ? ui::theme::Hover : ui::theme::FrameBackground, rounding);
+        painter.FillRect(m_bounds, m_hovered ? ui::theme::FieldHover : ui::theme::FrameBackground, rounding);
 
         if (look.Picking)
             painter.StrokeRect(m_bounds, ui::theme::Accent, rounding, ui::theme::Scaled(ui::theme::BorderSize));
@@ -64,7 +64,7 @@ namespace crimson::editor
         }
 
         if (ui::item::Hovered())
-            painter.FillRect(button, ui::item::Active() ? ui::theme::Pressed : ui::theme::Hover, rounding, ui::Corners::Right);
+            painter.FillRect(button, ui::theme::Pressed, rounding, ui::Corners::Right);
 
         drawIcon(m_nameRight, ui::icons::kPicker, ui::theme::Text);
 
