@@ -1,0 +1,108 @@
+#include "pictures/scenarios.hpp"
+
+#include <array>
+#include <string>
+
+#include <crimson/core/log.hpp>
+#include <crimson/scene/components.hpp>
+
+#include "support/imgui_items.hpp"
+
+namespace crimson::pictures
+{
+    using tests::In;
+    using tests::WindowNamed;
+
+    constexpr glm::uvec2 kWindow{ 1600, 900 };
+    constexpr glm::uvec2 kProjectManager{ 1000, 620 };
+
+    static void ShowEntity(Stage& stage, std::string_view name)
+    {
+        stage.OpenProject(Sample::Models);
+        stage.SelectEntity(name);
+    }
+
+    static void ShowPanel(Stage& stage, std::string_view title)
+    {
+        stage.OpenProject(Sample::Models);
+        stage.ShowPanel(title);
+    }
+
+    static void ShowMaterial(Stage& stage, Sample sample, std::string_view path)
+    {
+        stage.OpenProject(sample);
+        stage.SelectAsset(path);
+        stage.ShowAsset(path);
+    }
+
+    static void ShowDemoMaterial(Stage& stage)
+    {
+        ShowMaterial(stage, Sample::Demo, "materials/bunny.mat");
+    }
+
+    static void ShowConsole(Stage& stage)
+    {
+        ShowPanel(stage, "Console");
+
+        // Without what the program has logged so far, which depends on what ran before
+        stage.Press(In(WindowNamed("Console").ID, "Clear"), "the Console's Clear button");
+
+        LOG_INFO("[Assets] Imported meshes/house.glb");
+        LOG_WARN("[Assets] materials/brick.mat isn't used by any mesh");
+        LOG_ERROR("[Shaders] shaders/water.hlsl doesn't compile\nwater.hlsl:12:18: error: undeclared identifier 'foam'");
+        LOG_INFO("[Editor] Saved scenes/main.scene");
+        stage.Run(0.1f);
+
+        // The error is the third message
+        stage.Press(In(In(In(WindowNamed("Console").ID, "##Logs"), 2), "##Row"), "the error's row");
+    }
+
+    static void ShowProjectSettings(Stage& stage, std::string_view page)
+    {
+        ShowPanel(stage, "Project Settings");
+        stage.Press(In(WindowNamed("##Pages").ID, page), page);
+    }
+
+    static void ShowMeshPicker(Stage& stage)
+    {
+        ShowEntity(stage, "Ball");
+
+        // The picker button of the Mesh Renderer's Mesh field, by the scopes the Inspector puts it in
+        const TypeInfo& renderer = TypeOf<MeshRendererComponent>();
+        const std::string entity = stage.Session().GetSession().GetSelected().Get<IdComponent>().Id.ToString();
+        const ImGuiID section = In(In(WindowNamed("Inspector").ID, entity), renderer.Name);
+        const ImGuiID row = In(In(section, renderer.Id), "Mesh");
+        const ImGuiID field = In(row, "##Asset");
+        stage.Press(In(In(row, static_cast<int>(field)), "##Pick"), "the Mesh field's picker button");
+    }
+
+    const std::array kScenarios{
+        Scenario{ "overview", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
+        Scenario{ "recent-projects", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Models }); } },
+        Scenario{ "inspector-light", kWindow, [](Stage& stage) { ShowEntity(stage, "Lamp"); } },
+        Scenario{ "inspector-narrow", { 1000, 900 }, [](Stage& stage) { ShowEntity(stage, "Ball"); } },
+        Scenario{ "inspector-list", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
+        Scenario{ "inspector-missing-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Missing Mesh"); } },
+        Scenario{ "inspector-empty-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Empty Renderer"); } },
+        Scenario{ "inspector-material", kWindow, [](Stage& stage) { ShowMaterial(stage, Sample::Models, "materials/brick.mat"); } },
+        Scenario{ "inspector-sub-assets", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.SelectAsset("meshes/house.glb"); } },
+        Scenario{ "assets-unfolded", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.ShowAsset("meshes/house.glb#Walls"); } },
+        Scenario{ "console", kWindow, ShowConsole, {}, "shaders/water.hlsl" },
+        Scenario{ "scene-settings", kWindow, [](Stage& stage) { ShowPanel(stage, "Scene Settings"); } },
+        Scenario{ "preferences", kWindow, [](Stage& stage) { ShowPanel(stage, "Preferences"); } },
+        Scenario{ "project-settings-game", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Game"); } },
+        Scenario{ "project-settings-input", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Input"); } },
+        Scenario{ "project-settings-physics", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Physics"); } },
+        Scenario{ "picker", kWindow, ShowMeshPicker }
+    };
+
+    const std::array kDocsScenarios{
+        Scenario{ "editor-overview", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Demo); stage.SelectEntity("Bunny"); } },
+        Scenario{ "editor-material", kWindow, ShowDemoMaterial, "Inspector" },
+        Scenario{ "editor-assets", kWindow, ShowDemoMaterial, "Assets" },
+        Scenario{ "project-manager", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Demo }); } }
+    };
+
+    std::span<const Scenario> Scenarios() { return kScenarios; }
+    std::span<const Scenario> DocsScenarios() { return kDocsScenarios; }
+}

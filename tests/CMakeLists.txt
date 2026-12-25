@@ -97,6 +97,9 @@ add_executable(crimson_tests
     editor/test_script_editor.cpp
     editor/test_system_shell.cpp
     editor/test_type_plugins.cpp
+
+    pictures/picture.hpp
+    pictures/test_picture.cpp
 )
 
 # "." is for support/, the tests' own helpers
@@ -172,4 +175,48 @@ crimson_link_statically(crimson_gpu_tests)
 foreach(backend gl vk)
     add_test(NAME crimson_gpu_tests.${backend} COMMAND crimson_gpu_tests --backend ${backend})
     set_tests_properties(crimson_gpu_tests.${backend} PROPERTIES LABELS gpu TIMEOUT 600)
+endforeach()
+
+# Writes pictures of the editor from named scenarios, for looking at a change to the UI and for the documentation
+add_executable(crimson_editor_pictures
+    pictures/main.cpp
+    pictures/picture.cpp
+    pictures/picture.hpp
+    pictures/sample_projects.cpp
+    pictures/sample_projects.hpp
+    pictures/scenarios.cpp
+    pictures/scenarios.hpp
+    pictures/stage.cpp
+    pictures/stage.hpp
+    support/gltf_files.hpp
+    support/imgui_items.hpp
+    support/redirect_folders.hpp
+    support/temp_folder.hpp
+)
+
+target_include_directories(crimson_editor_pictures PRIVATE .)
+
+target_compile_definitions(crimson_editor_pictures
+    PRIVATE
+        CRIMSON_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+        CRIMSON_PICTURES_DIR="${PROJECT_BINARY_DIR}/editor_pictures"
+)
+
+target_link_libraries(crimson_editor_pictures
+    PRIVATE
+        crimson::backends
+        crimson::editor_core
+        crimson::engine_resources
+        SDL3::SDL3-static # to write the PNGs
+        imgui
+)
+
+crimson_precompile_headers(crimson_editor_pictures ${CRIMSON_PRECOMPILED_ENGINE_DEPS} <imgui.h>)
+
+crimson_link_statically(crimson_editor_pictures)
+
+# On both backends, so that no scenario stops working unnoticed. The documentation's screenshots are made by hand.
+foreach(backend gl vk)
+    add_test(NAME crimson_editor_pictures.${backend} COMMAND crimson_editor_pictures --backend ${backend})
+    set_tests_properties(crimson_editor_pictures.${backend} PROPERTIES LABELS gpu TIMEOUT 600)
 endforeach()

@@ -27,12 +27,12 @@ Build commands are in `docs/development.md`; use the build folder and PATH setup
 While working, and for each commit when you commit as you go, build only the target you need and run only the tests that cover the change. Edit widely included headers in one go, as each change to one rebuilds most of the project. When the engine without the editor has to be checked, build it once at the end, in `cmake-build-game`, and keep that folder. Never build in Docker or another container: Linux and sanitizer builds are CI's. Once at the end:
 
 ```bash
-cmake --build <dir> --target crimson_editor crimson_tests crimson_gpu_tests 2>&1 | tail -30
+cmake --build <dir> --target crimson_editor crimson_tests crimson_gpu_tests crimson_editor_pictures 2>&1 | tail -30
 ctest --test-dir <dir> --output-on-failure 2>&1 | tail -30
 git diff --check HEAD -- . ':!external'
 ```
 
-If GPU tests can't open a window, use `ctest --label-exclude gpu` and say so. Don't finish with a failing build or test; fix it or report exactly why not.
+The GPU tests and the pictures show nothing on the screen. If they can't reach a desktop or a GPU, use `ctest --label-exclude gpu` and say so. After a change to the editor's UI, make the pictures of what it touched with `crimson_editor_pictures` (`docs/development.md`) and look at them. Don't finish with a failing build or test; fix it or report exactly why not.
 
 ## Final step (required)
 You are not done until `.git/deliver/report.md` exists. Write it as your last action, before you reply (overwrite it each round, under 30 lines). The router checks for the file and sends you back if it is missing.

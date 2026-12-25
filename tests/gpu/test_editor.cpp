@@ -45,6 +45,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "gpu/gpu_test.hpp"
+#include "support/imgui_items.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
 #include "support/script_types.hpp"
@@ -681,27 +682,6 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
 
 namespace
 {
-    // The ids of the items of a panel, by the ids they are in, as ImGui makes them
-    ImGuiID In(ImGuiID parent, std::string_view id) { return ImHashStr(id.data(), id.size(), parent); }
-    ImGuiID In(ImGuiID parent, int id) { return ImHashData(&id, sizeof(id), parent); }
-
-    ImGuiID In(ImGuiID parent, std::size_t hash)
-    {
-        const void* id = reinterpret_cast<const void*>(hash);
-        return ImHashData(&id, sizeof(id), parent);
-    }
-
-    // The open window whose name has the text
-    ImGuiWindow& WindowNamed(std::string_view text)
-    {
-        const auto& windows = ImGui::GetCurrentContext()->Windows;
-        const auto found = std::ranges::find_if(windows, [&](const ImGuiWindow* window) { return window->Active && std::string_view(window->Name).contains(text); });
-
-        CAPTURE(text);
-        REQUIRE(found != windows.end());
-        return **found;
-    }
-
     // The Input page of the Project Settings, used by the ids of its items
     struct InputPageFixture : AssetFixture
     {

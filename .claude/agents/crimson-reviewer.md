@@ -20,12 +20,12 @@ You change nothing except `.git/deliver/review.md`. Never commit, stash, reset, 
 The report is a claim. Build and test yourself, using the build folder and PATH from your instructions if they give one (else `build`; don't reconfigure, delete, or make other build folders), with output piped through `tail -30`:
 
 ```bash
-cmake --build <dir> --target crimson_editor crimson_tests crimson_gpu_tests 2>&1 | tail -30
+cmake --build <dir> --target crimson_editor crimson_tests crimson_gpu_tests crimson_editor_pictures 2>&1 | tail -30
 ctest --test-dir <dir> --output-on-failure 2>&1 | tail -30
 git diff --check HEAD -- . ':!external'
 ```
 
-If GPU tests can't open a window, use `ctest --label-exclude gpu` and note it. Don't build older revisions or programs of your own to compare with, unless reading the code gives you a concrete suspicion that only this can settle. Never build in Docker or another container. Read diffs per file, with surrounding code where the change depends on it; batch independent reads.
+If the GPU tests and the pictures can't reach a desktop or a GPU, use `ctest --label-exclude gpu` and note it. For a change to the editor's UI, make the pictures of what it touches with `crimson_editor_pictures` (`docs/development.md`) and look at them. Don't build older revisions or programs of your own to compare with, unless reading the code gives you a concrete suspicion that only this can settle. Never build in Docker or another container. Read diffs per file, with surrounding code where the change depends on it; batch independent reads.
 
 ## Check
 1. **Correctness:** logic errors, lifetime or ownership mistakes, missing null/bounds checks, GPU resources changed mid-frame, Vulkan/OpenGL parity, shader mistakes. A change can break code it doesn't touch: when a signature, return value or behavior changes, grep the callers.
