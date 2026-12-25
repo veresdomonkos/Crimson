@@ -153,6 +153,7 @@ namespace crimson::vulkan
 
         vk::PhysicalDeviceFeatures deviceFeatures{};
         deviceFeatures.samplerAnisotropy = m_features.samplerAnisotropy;
+        deviceFeatures.independentBlend = VK_TRUE; // each color texture of a pass has its own write mask
 
         vk::PhysicalDeviceVulkan13Features vulkan13Features{};
         vulkan13Features.dynamicRendering = VK_TRUE;
@@ -207,7 +208,7 @@ namespace crimson::vulkan
         if (!CheckDeviceExtensionSupport(device))
             return false;
 
-        if (!device.getFeatures().samplerAnisotropy)
+        if (!device.getFeatures().samplerAnisotropy || !device.getFeatures().independentBlend)
             return false;
 
         const auto features = device.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan13Features>();

@@ -21,27 +21,13 @@
 
 namespace crimson::opengl
 {
-    struct OpenGLSurface
-    {
-        RenderTargetHandle BackBufferHandle;
-    };
-
     struct OpenGLTexture
     {
-        GLuint GLHandle = 0;
+        GLuint GLHandle = 0; // none for the window's back buffer, which GL has no texture for
         GLenum InternalFormat = GL_RGBA8;
 
         // What it was created with: its size, and what decides if it can be updated
         TextureInfo Info;
-    };
-
-    struct OpenGLRenderTarget
-    {
-        std::vector<TextureHandle> ColorAttachments;
-        TextureHandle DepthAttachment;
-        uint32_t Width  = 0;
-        uint32_t Height = 0;
-        GLuint FrameBufferHandle = 0;
     };
 
     struct OpenGLVertexBuffer
@@ -102,8 +88,6 @@ namespace crimson::opengl
 
     struct OpenglResourceTraits
     {
-        using RenderSurface = OpenGLSurface;
-        using RenderTarget = OpenGLRenderTarget;
         using VertexBuffer = OpenGLVertexBuffer;
         using IndexBuffer = OpenGLIndexBuffer;
         using Shader = OpenGLShader;
@@ -111,6 +95,6 @@ namespace crimson::opengl
         using Texture = OpenGLTexture;
 
         // What waits for the next frame before it is freed
-        using RetiredObject = std::variant<RenderTarget, VertexBuffer, IndexBuffer, Shader, Material, Texture>;
+        using RetiredObject = std::variant<VertexBuffer, IndexBuffer, Shader, Material, Texture>;
     };
 }

@@ -163,21 +163,16 @@ namespace crimson::tests
     OffscreenTarget::OffscreenTarget(uint32_t width, uint32_t height)
         : m_width(width), m_height(height)
     {
-        const RenderTargetInfo info{
-            .Width = width,
-            .Height = height,
-            .ColorFormats = { TextureFormat::RGBA8 },
-            .DepthFormat = TextureFormat::Depth32F
-        };
-
-        m_target = Gpu().GPUResources->CreateRenderTarget(info);
-        m_color = Gpu().GPUResources->GetColorAttachment(m_target, 0);
+        GpuResourceManager& gpu = *Gpu().GPUResources;
+        m_color = gpu.CreateTexture({ .Width = width, .Height = height, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::ColorAttachment | TextureUsage::Sampled }, nullptr);
+        m_depth = gpu.CreateTexture({ .Width = width, .Height = height, .Format = TextureFormat::Depth32F, .Usage = TextureUsage::DepthStencilAttachment }, nullptr);
     }
 
     OffscreenTarget::~OffscreenTarget()
     {
         Gpu().Device->WaitIdle();
-        Gpu().GPUResources->DestroyRenderTarget(m_target);
+        Gpu().GPUResources->DestroyTexture(m_color);
+        Gpu().GPUResources->DestroyTexture(m_depth);
     }
 
     Image OffscreenTarget::Read() const
@@ -203,8 +198,8 @@ namespace crimson::tests
 
             record(frame);
 
-            // Something has to present the back buffer, and a pass without draws is what leaves it ready for that
-            frame.AddPass({ .Name = "Present", .Clear = { .Flags = ClearFlags::Color } });
+            // For the window to show a color, and not what is left in its memory
+            frame.AddPass({ .Name = "Present", .Colors = { renderer.GetBackBuffer() }, .Clear = { .Flags = ClearFlags::Color } });
 
             if (renderer.Submit(std::move(frame)))
                 return;

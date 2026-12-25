@@ -4,6 +4,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include "framebuffer_cache.hpp"
 #include "opengl_device.hpp"
 #include "opengl_resources.hpp"
 #include "vertex_array_cache.hpp"
@@ -48,19 +49,22 @@ namespace crimson::opengl
         void DestroyTexture(TextureHandle handle) override;
         std::vector<std::byte> ReadColorPixels(TextureHandle texture) override;
 
-        RenderTargetHandle CreateRenderTarget(const RenderTargetInfo& info) override;
-        void DestroyRenderTarget(RenderTargetHandle handle) override;
+        void ReplaceTexture(TextureHandle handle, OpenGLTexture texture) override;
 
-        [[nodiscard]] TextureHandle GetColorAttachment(RenderTargetHandle handle, uint32_t index) const override;
-        [[nodiscard]] std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle handle) const override;
+        // 0 when the driver can't draw to these textures together, which is logged once
+        GLuint GetOrCreateFramebuffer(const FramebufferKey& key);
 
         [[nodiscard]] GLuint GetDefaultTexture(ShaderTextureDefault texture) const { return m_textures.Get(m_defaultTextures[static_cast<size_t>(texture)]).GLHandle; }
     private:
+        // The cached framebuffers go with their textures, so none names one that is gone
+        void DeleteFramebuffersOf(TextureHandle texture);
+
         static GLuint CompileShader(GLenum type, std::string_view source);
         [[nodiscard]] std::optional<OpenGLProgram> LinkProgram(std::span<const uint32_t> vertexSpirv, std::span<const uint32_t> pixelSpirv) const;
         [[nodiscard]] GLuint GetSharedSampler(std::string_view name) const;
     private:
         VertexArrayCache m_vertexArrays;
+        FramebufferCache m_framebuffers;
         std::array<TextureHandle, kShaderTextureDefaultCount> m_defaultTextures; // what a material's textures show until they are set
 
         GLuint m_linearWrapSampler = 0;

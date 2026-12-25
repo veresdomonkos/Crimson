@@ -1,9 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <array>
 #include <chrono>
 #include <limits>
 #include <map>
+#include <optional>
 #include <type_traits>
 #include <string_view>
 #include <vector>
@@ -56,12 +58,23 @@ namespace
         return indices;
     }
 
-    // Render targets and the textures they write, for the validation
-    struct FakeTargets
+    // The textures there are, for the validation
+    struct FakeTextures
     {
-        std::map<uint64_t, std::vector<TextureHandle>> Attachments;
+        std::map<uint64_t, PassTexture> Textures;
 
-        [[nodiscard]] std::vector<TextureHandle> operator()(RenderTargetHandle target) const { return Attachments.at(target.GetRaw()); }
+        TextureHandle Add(TextureUsage usage, uint32_t size = 64, bool isBackBuffer = false)
+        {
+            const TextureHandle handle{ static_cast<uint32_t>(Textures.size()) + 1, 1 };
+            Textures[handle.GetRaw()] = { TextureInfo{ .Width = size, .Height = size, .Usage = usage }, isBackBuffer };
+            return handle;
+        }
+
+        [[nodiscard]] std::optional<PassTexture> operator()(TextureHandle handle) const
+        {
+            const auto found = Textures.find(handle.GetRaw());
+            return found != Textures.end() ? std::optional(found->second) : std::nullopt;
+        }
     };
 }
 
@@ -70,16 +83,11 @@ TEST_CASE("A pass keeps what it was added with", "[frame]")
     FramePacket packet;
     FrameRecorder frame(packet);
 
-    constexpr RenderTargetHandle target{ 9, 1 };
-    const PassBuilder pass = frame.AddPass({ .Name = "Shadows", .Target = target, .Clear = { .Flags = ClearFlags::Depth } });
+    constexpr TextureHandle depth{ 9, 1 };
+    const PassBuilder pass = frame.AddPass({ .Name = "Shadows", .Depth = depth, .Clear = { .Flags = ClearFlags::Depth } });
 
-    CHECK(pass.GetInfo().Target == target);
+    CHECK(pass.GetInfo().Depth == depth);
     CHECK(pass.GetInfo().Clear.Flags == ClearFlags::Depth);
-
-    SECTION("Without a target it stays empty, for the renderer to draw it to the back buffer")
-    {
-        CHECK_FALSE(frame.AddPass({}).GetInfo().Target);
-    }
 
     CHECK(packet.GetPasses().size() >= 1);
     CHECK(std::string_view(packet.GetPasses()[0].GetInfo().Name) == "Shadows");
@@ -304,15 +312,16 @@ TEST_CASE("A recorder can't be used once it was moved from", "[frame]")
 
 TEST_CASE("Validation finds passes that sample what they shouldn't", "[frame]")
 {
-    constexpr RenderTargetHandle kShadowTarget{ 1, 1 };
-    constexpr RenderTargetHandle kSceneTarget{ 2, 1 };
-    constexpr TextureHandle kShadowAtlas{ 10, 1 };
-    constexpr TextureHandle kSceneColor{ 11, 1 };
-    constexpr TextureHandle kSceneDepth{ 12, 1 };
+    FakeTextures textures;
+    const TextureHandle shadowAtlas = textures.Add(TextureUsage::DepthStencilAttachment | TextureUsage::Sampled);
+    const TextureHandle sceneColor = textures.Add(TextureUsage::ColorAttachment | TextureUsage::Sampled);
+    const TextureHandle sceneMotion = textures.Add(TextureUsage::ColorAttachment | TextureUsage::Sampled);
+    const TextureHandle sceneDepth = textures.Add(TextureUsage::DepthStencilAttachment | TextureUsage::Sampled);
+    const TextureHandle picture = textures.Add(TextureUsage::Sampled);
+    const TextureHandle backBuffer = textures.Add(TextureUsage::ColorAttachment, 64, true);
 
-    FakeTargets targets;
-    targets.Attachments[kShadowTarget.GetRaw()] = { kShadowAtlas };
-    targets.Attachments[kSceneTarget.GetRaw()] = { kSceneColor, kSceneDepth };
+    const PassInfo shadows{ .Name = "Shadows", .Depth = shadowAtlas };
+    PassInfo scene{ .Name = "Scene", .Colors = { sceneColor, sceneMotion }, .Depth = sceneDepth };
 
     FramePacket packet;
     FrameRecorder frame(packet);
@@ -320,41 +329,117 @@ TEST_CASE("Validation finds passes that sample what they shouldn't", "[frame]")
 
     SECTION("Nothing wrong with sampling what an earlier pass wrote, or something no pass writes")
     {
-        frame.AddPass({ .Name = "Shadows", .Target = kShadowTarget });
-        frame.AddPass({ .Name = "Scene", .Target = kSceneTarget, .Reads = { kShadowAtlas, TextureHandle{ 99, 1 } } });
-        frame.AddPass({ .Name = "Tone Mapping", .Reads = { kSceneColor } });
+        scene.Reads = { shadowAtlas, picture };
+        frame.AddPass(shadows);
+        frame.AddPass(scene);
+        frame.AddPass({ .Name = "Tone Mapping", .Colors = { backBuffer }, .Reads = { sceneColor } });
 
-        FindPassProblems(packet.GetPasses(), targets, problems);
+        FindPassProblems(packet.GetPasses(), textures, problems);
         CHECK(problems.empty());
     }
 
-    SECTION("Sampling the target the pass draws to")
+    SECTION("Sampling a texture the pass draws to")
     {
-        frame.AddPass({ .Name = "Scene", .Target = kSceneTarget, .Reads = { kSceneDepth } });
+        const TextureHandle own = GENERATE_COPY(sceneColor, sceneMotion, sceneDepth);
+        scene.Reads = { own };
+        frame.AddPass(scene);
 
-        FindPassProblems(packet.GetPasses(), targets, problems);
+        FindPassProblems(packet.GetPasses(), textures, problems);
         REQUIRE(problems.size() == 1);
-        CHECK(problems[0] == PassProblem{ 0, kSceneDepth, PassProblemKind::ReadsOwnTarget, 0 });
+        CHECK(problems[0] == PassProblem{ 0, own, PassProblemKind::ReadsOwnTarget, 0 });
     }
 
     SECTION("Sampling something before the pass that writes it")
     {
-        frame.AddPass({ .Name = "Scene", .Target = kSceneTarget, .Reads = { kShadowAtlas } });
-        frame.AddPass({ .Name = "Shadows", .Target = kShadowTarget });
+        const TextureHandle early = GENERATE_COPY(sceneColor, sceneMotion, sceneDepth);
+        frame.AddPass({ .Name = "Tone Mapping", .Colors = { backBuffer }, .Reads = { early } });
+        frame.AddPass(scene);
 
-        FindPassProblems(packet.GetPasses(), targets, problems);
+        FindPassProblems(packet.GetPasses(), textures, problems);
         REQUIRE(problems.size() == 1);
-        CHECK(problems[0] == PassProblem{ 0, kShadowAtlas, PassProblemKind::ReadBeforeWrite, 1 });
+        CHECK(problems[0] == PassProblem{ 0, early, PassProblemKind::ReadBeforeWrite, 1 });
     }
 
     SECTION("Nothing wrong with sampling what an earlier pass wrote, when a later one writes it again")
     {
-        frame.AddPass({ .Name = "Shadows", .Target = kShadowTarget });
-        frame.AddPass({ .Name = "Scene", .Target = kSceneTarget, .Reads = { kShadowAtlas } });
-        frame.AddPass({ .Name = "More shadows", .Target = kShadowTarget });
+        scene.Reads = { shadowAtlas };
+        frame.AddPass(shadows);
+        frame.AddPass(scene);
+        frame.AddPass({ .Name = "More shadows", .Depth = shadowAtlas });
 
-        FindPassProblems(packet.GetPasses(), targets, problems);
+        FindPassProblems(packet.GetPasses(), textures, problems);
         CHECK(problems.empty());
+    }
+
+    SECTION("Sampling a texture that wasn't made for it")
+    {
+        scene.Reads = { backBuffer };
+        frame.AddPass(scene);
+
+        FindPassProblems(packet.GetPasses(), textures, problems);
+        REQUIRE(problems.size() == 1);
+        CHECK(problems[0] == PassProblem{ 0, backBuffer, PassProblemKind::NotSampled, 0 });
+    }
+}
+
+TEST_CASE("Validation finds passes that can't be drawn", "[frame]")
+{
+    FakeTextures textures;
+    const TextureHandle color = textures.Add(TextureUsage::ColorAttachment);
+    const TextureHandle otherColor = textures.Add(TextureUsage::ColorAttachment);
+    const TextureHandle smallColor = textures.Add(TextureUsage::ColorAttachment, 32);
+    const TextureHandle depth = textures.Add(TextureUsage::DepthStencilAttachment);
+    const TextureHandle smallDepth = textures.Add(TextureUsage::DepthStencilAttachment, 32);
+    const TextureHandle backBuffer = textures.Add(TextureUsage::ColorAttachment, 64, true);
+    constexpr TextureHandle kDestroyed{ 99, 1 };
+
+    const auto find = [&](const PassInfo& info) { return FindAttachmentProblem(info, textures); };
+
+    SECTION("Nothing wrong with colors, a depth or both, and the back buffer on its own")
+    {
+        CHECK(find({ .Colors = { color } }) == std::nullopt);
+        CHECK(find({ .Depth = depth }) == std::nullopt);
+        CHECK(find({ .Colors = { color, otherColor }, .Depth = depth }) == std::nullopt);
+        CHECK(find({ .Colors = { backBuffer } }) == std::nullopt);
+    }
+
+    SECTION("Nothing wrong with an empty color before or between others")
+    {
+        CHECK(find({ .Colors = { TextureHandle{}, color } }) == std::nullopt);
+        CHECK(find({ .Colors = { color, TextureHandle{}, otherColor } }) == std::nullopt);
+    }
+
+    SECTION("What is wrong")
+    {
+        CHECK(find({}) == PassProblemKind::NoAttachment);
+
+        CHECK(find({ .Colors = { color, kDestroyed } }) == PassProblemKind::DeadAttachment);
+        CHECK(find({ .Colors = { color }, .Depth = kDestroyed }) == PassProblemKind::DeadAttachment);
+
+        CHECK(find({ .Colors = { depth } }) == PassProblemKind::NotAttachable);
+        CHECK(find({ .Depth = color }) == PassProblemKind::NotAttachable);
+
+        CHECK(find({ .Colors = { backBuffer }, .Depth = depth }) == PassProblemKind::BackBufferNotAlone);
+        CHECK(find({ .Colors = { color, backBuffer } }) == PassProblemKind::BackBufferNotAlone);
+        CHECK(find({ .Colors = { TextureHandle{}, backBuffer } }) == PassProblemKind::BackBufferNotAlone);
+
+        CHECK(find({ .Colors = { color, otherColor, color } }) == PassProblemKind::AttachedTwice);
+
+        CHECK(find({ .Colors = { color, smallColor } }) == PassProblemKind::SizesDiffer);
+        CHECK(find({ .Colors = { color }, .Depth = smallDepth }) == PassProblemKind::SizesDiffer);
+    }
+
+    SECTION("It is reported once for the pass, and what it samples isn't looked at")
+    {
+        FramePacket packet;
+        FrameRecorder frame(packet);
+        frame.AddPass({ .Colors = { color } });
+        frame.AddPass({ .Colors = { kDestroyed }, .Reads = { color } });
+
+        std::vector<PassProblem> problems;
+        FindPassProblems(packet.GetPasses(), textures, problems);
+        REQUIRE(problems.size() == 1);
+        CHECK(problems[0] == PassProblem{ 1, {}, PassProblemKind::DeadAttachment, 1 });
     }
 }
 

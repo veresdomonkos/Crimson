@@ -31,8 +31,8 @@ namespace crimson::editor::ui
         // Builds the UI of a frame: draw is called once, and everything it draws is kept for RecordPass
         void Build(float deltaTime, const std::function<void()>& draw);
 
-        // Records what the last Build drew as a pass of the frame, over what is there
-        void RecordPass(FrameRecorder& frame);
+        // Records what the last Build drew as a pass of the frame, which clears the target first
+        void RecordPass(FrameRecorder& frame, TextureHandle target);
     private:
         struct Impl;
         std::unique_ptr<Impl> m_impl;

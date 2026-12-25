@@ -10,6 +10,7 @@
 
 #include "crimson/renderer/property_id.hpp"
 #include "crimson/renderer/shader_property_info.hpp"
+#include "crimson/renderer/shader_variant.hpp"
 
 namespace crimson
 {
@@ -66,9 +67,12 @@ namespace crimson
         std::string Name;
     };
 
-    // What a shader's material space contains
+    // What a shader's material space contains, and what its pixel shader draws
     struct ShaderInterface
     {
+        // A bit for each SV_Target that PSMain has
+        uint8_t ColorOutputs = 0;
+
         std::size_t MaterialBlockSize = 0;
         uint32_t MaterialBlockBinding = 0;
         bool MaterialBlockInVertex = false;
@@ -77,6 +81,9 @@ namespace crimson
         // By name, as PropertyId(name), which is how a draw's MaterialProperties names them too
         std::unordered_map<PropertyId, ShaderPropertyInfo, PropertyIdHash> Properties;
         std::unordered_map<PropertyId, ShaderMaterialTexture, PropertyIdHash> Textures;
+
+        // The color textures of a pass that a draw writes, a bit for each. The others keep what they hold.
+        [[nodiscard]] uint8_t ColorWrites(ShaderVariant variant) const { return variant == ShaderVariant::Main ? ColorOutputs : uint8_t{ 0 }; }
     };
 
     namespace shader_bindings

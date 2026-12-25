@@ -35,6 +35,9 @@ namespace crimson
         // dropped, like when the swapchain turned out to be out of date.
         virtual bool Submit(FrameRecorder frame) = 0;
 
+        // What a pass draws to for the window to show it. The handle stays the same as the window is resized.
+        [[nodiscard]] virtual TextureHandle GetBackBuffer() const = 0;
+
         // Bound in every frame, for the shaders that sample shadows. Call between frames. An invalid handle binds a
         // default texture, which is what to set before the atlas is destroyed.
         virtual void SetShadowAtlas(TextureHandle shadowAtlas) = 0;

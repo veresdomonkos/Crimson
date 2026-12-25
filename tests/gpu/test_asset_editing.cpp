@@ -111,7 +111,7 @@ float4 PSMain(VertexOutput input) : SV_Target
             REQUIRE(handle);
 
             // In front of the quad, which faces +Z, for the lighting to see it from the front
-            const PassInfo pass{ .Target = target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth }, .View = { .CameraPosition = glm::vec3(0.0f, 0.0f, 2.0f) } };
+            const PassInfo pass{ .Colors = { target.Color() }, .Depth = target.Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth }, .View = { .CameraPosition = glm::vec3(0.0f, 0.0f, 2.0f) } };
 
             RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(pass).DrawMesh(*mesh, {}, {}, { .MaterialOverride = handle }); }, Lighting);
 
@@ -148,7 +148,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material shows on the next frame", "[asset 
             REQUIRE(mesh);
 
             const MaterialHandle handle = assets.GetMaterial("mine.mat");
-            const PassInfo pass{ .Target = Target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth }, .View = { .CameraPosition = glm::vec3(0.0f, 0.0f, 2.0f) } };
+            const PassInfo pass{ .Colors = { Target.Color() }, .Depth = Target.Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth }, .View = { .CameraPosition = glm::vec3(0.0f, 0.0f, 2.0f) } };
 
             RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(pass).DrawMesh(*mesh, {}, {}, { .MaterialOverride = handle }); }, Lighting);
 
@@ -253,7 +253,7 @@ TEST_CASE("Mipmaps keep a shrunken texture from flickering", "[asset editing]")
         REQUIRE(mesh);
         REQUIRE(material);
 
-        const PassInfo pass{ .Target = target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth } };
+        const PassInfo pass{ .Colors = { target.Color() }, .Depth = target.Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth } };
         RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(pass).DrawMesh(*mesh, {}, {}, { .MaterialOverride = material }); }, lighting);
 
         const Image image = target.Read();

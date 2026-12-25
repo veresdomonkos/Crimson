@@ -1,7 +1,6 @@
 #pragma once
 #include <cstddef>
 #include <map>
-#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -144,15 +143,9 @@ namespace crimson::tests
 
         std::vector<std::byte> ReadColorPixels(TextureHandle) override { return {}; }
 
-        RenderTargetHandle CreateRenderTarget(const RenderTargetInfo&) override { ++LiveRenderTargets; return RenderTargetHandle{ m_nextId++, 1 }; }
-        void DestroyRenderTarget(RenderTargetHandle) override { --LiveRenderTargets; }
-
-        [[nodiscard]] TextureHandle GetColorAttachment(RenderTargetHandle target, uint32_t) const override { return TextureHandle{ target.GetIndex(), 1 }; }
-        [[nodiscard]] std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle target) const override { return TextureHandle{ target.GetIndex(), 1 }; }
-
         [[nodiscard]] bool NothingAlive() const
         {
-            return LiveVertexBuffers == 0 && LiveIndexBuffers == 0 && LiveShaders == 0 && LiveMaterials == 0 && LiveTextures == 0 && LiveRenderTargets == 0;
+            return LiveVertexBuffers == 0 && LiveIndexBuffers == 0 && LiveShaders == 0 && LiveMaterials == 0 && LiveTextures == 0;
         }
 
         int LiveVertexBuffers = 0;
@@ -161,7 +154,6 @@ namespace crimson::tests
         int LiveShaders = 0;
         int LiveMaterials = 0;
         int LiveTextures = 0;
-        int LiveRenderTargets = 0;
 
         int ShadersCreated = 0;
         int TexturesFreedWhileUsed = 0; // freed while a live material still has it
@@ -188,6 +180,7 @@ namespace crimson::tests
             return true;
         }
 
+        [[nodiscard]] TextureHandle GetBackBuffer() const override { return TextureHandle{ 1, 2 }; }
         void SetShadowAtlas(TextureHandle shadowAtlas) override { ShadowAtlas = shadowAtlas; }
 
         // Stays valid until another frame is recorded into the same packet

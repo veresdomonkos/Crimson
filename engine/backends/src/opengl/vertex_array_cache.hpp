@@ -3,6 +3,7 @@
 #include <glad/glad.h>
 
 #include "crimson/renderer/resource_handles.hpp"
+#include "hash_combine.hpp"
 
 namespace crimson::opengl
 {
@@ -24,14 +25,6 @@ namespace crimson::opengl
             HashCombine(hash, key.IndexBuffer.GetRaw());
 
             return hash;
-        }
-    private:
-        static void HashCombine(size_t& seed, size_t value)
-        {
-            seed ^= value
-                + 0x9e3779b9
-                + (seed << 6)
-                + (seed >> 2);
         }
     };
 

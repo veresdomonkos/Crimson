@@ -16,17 +16,16 @@ namespace crimson::editor
 
     void ViewTarget::Create()
     {
-        m_target = m_resources.CreateRenderTarget({ .Width = m_width, .Height = m_height, .ColorFormats = { TextureFormat::RGBA8 } });
-        m_color = m_resources.GetColorAttachment(m_target, 0);
+        m_color = m_resources.CreateTexture({ .Width = m_width, .Height = m_height, .Format = TextureFormat::RGBA8, .Usage = TextureUsage::ColorAttachment | TextureUsage::Sampled }, nullptr);
 
         // The outlined meshes' depth, drawn like a shadow, so their shaders decide their shape there too
-        m_outlineMask = m_resources.CreateRenderTarget({ .Width = m_width, .Height = m_height, .DepthFormat = TextureFormat::Depth32F });
+        m_outlineMask = m_resources.CreateTexture({ .Width = m_width, .Height = m_height, .Format = TextureFormat::Depth32F, .Usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled }, nullptr);
     }
 
     void ViewTarget::Destroy()
     {
-        m_resources.DestroyRenderTarget(m_target);
-        m_resources.DestroyRenderTarget(m_outlineMask);
+        m_resources.DestroyTexture(m_color);
+        m_resources.DestroyTexture(m_outlineMask);
     }
 
     void ViewTarget::FitTo(glm::uvec2 size, float deltaTime)
@@ -55,7 +54,7 @@ namespace crimson::editor
     SceneViewInfo ViewTarget::ViewFrom(const CameraView& view, ConstEntity outlined) const
     {
         const PassInfo pass{
-            .Target = m_target,
+            .Colors = { m_color },
             .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.02f, 0.02f, 0.035f, 1.0f) },
             .View = { .ViewProj = view.GetViewProj(), .CameraPosition = view.Position }
         };

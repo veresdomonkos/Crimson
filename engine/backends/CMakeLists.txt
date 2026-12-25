@@ -10,7 +10,9 @@ set(BACKENDS_HEADERS
 set(BACKENDS_SOURCES
     src/graphics_backends.cpp
     src/graphics_backends.hpp
+    src/hash_combine.hpp
 
+    src/opengl/framebuffer_cache.hpp
     src/opengl/opengl_device.cpp
     src/opengl/opengl_device.hpp
     src/opengl/opengl_renderer.cpp

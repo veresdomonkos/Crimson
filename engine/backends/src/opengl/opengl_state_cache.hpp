@@ -6,6 +6,7 @@
 #include <glad/glad.h>
 
 #include "crimson/renderer/core.hpp"
+#include "crimson/renderer/frame_recorder.hpp"
 #include "crimson/renderer/material_settings.hpp"
 
 namespace crimson::opengl
@@ -30,6 +31,7 @@ namespace crimson::opengl
             m_scissorRectKnown = false;
             m_depthTest = Toggle::Unknown;
             m_depthWrite = Toggle::Unknown;
+            m_colorWritesKnown = false;
             m_blend = Toggle::Unknown;
             m_cullKnown = false;
         }
@@ -149,6 +151,21 @@ namespace crimson::opengl
             glDepthMask(enabled ? GL_TRUE : GL_FALSE);
         }
 
+        // A bit for each color texture of the pass, as in ShaderInterface::ColorWrites
+        void SetColorWrites(uint8_t colors)
+        {
+            if (m_colorWritesKnown && m_colorWrites == colors) return;
+
+            for (GLuint i = 0; i < kMaxPassColors; ++i)
+            {
+                const GLboolean write = (colors >> i) & 1 ? GL_TRUE : GL_FALSE;
+                glColorMaski(i, write, write, write, write);
+            }
+
+            m_colorWrites = colors;
+            m_colorWritesKnown = true;
+        }
+
         void SetBlend(bool enabled)
         {
             if (!Update(m_blend, enabled)) return;
@@ -208,6 +225,8 @@ namespace crimson::opengl
         bool m_scissorRectKnown = false;
         Toggle m_depthTest = Toggle::Unknown;
         Toggle m_depthWrite = Toggle::Unknown;
+        uint8_t m_colorWrites = 0;
+        bool m_colorWritesKnown = false;
         Toggle m_blend = Toggle::Unknown;
         CullMode m_cull = CullMode::Back;
         bool m_cullKnown = false;

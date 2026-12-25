@@ -3,10 +3,12 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -20,6 +22,7 @@
 
 
 #include "gpu/gpu_test.hpp"
+#include "support/asset_loading.hpp"
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -162,7 +165,7 @@ float4 PSMain(VertexOutput input) : SV_Target { return Fetch(Albedo, input.UV); 
 
         [[nodiscard]] PassInfo Pass() const
         {
-            return { .Target = Target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } };
+            return { .Colors = { Target.Color() }, .Depth = Target.Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } };
         }
 
         Image RenderMesh(ProjectAssets& assets, const char* mesh, const char* material)
@@ -493,11 +496,11 @@ TEST_CASE_METHOD(Fixture, "Passes can read what an earlier pass of the frame ren
 
     const MaterialHandle textured = assets.GetMaterial("textured.mat");
     REQUIRE(textured);
-    Gpu().GPUResources->UpdateMaterial(textured, kNoCull, MaterialProperties().SetTexture("Albedo", Gpu().GPUResources->GetColorAttachment(source.Handle(), 0)));
+    Gpu().GPUResources->UpdateMaterial(textured, kNoCull, MaterialProperties().SetTexture("Albedo", source.Color()));
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
-        frame.AddPass({ .Target = source.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f) } });
+        frame.AddPass({ .Colors = { source.Color() }, .Depth = source.Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f) } });
         frame.AddPass(Pass()).DrawMesh(*mesh, {}, {}, { .MaterialOverride = textured });
     });
 
@@ -575,7 +578,7 @@ TEST_CASE_METHOD(Fixture, "Destroying what the last frames drew is safe while th
 
             RenderOneFrame([&](FrameRecorder& frame)
             {
-                frame.AddPass({ .Target = target.Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+                frame.AddPass({ .Colors = { target.Color() }, .Depth = target.Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
                     .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
             });
         }
@@ -591,9 +594,294 @@ TEST_CASE_METHOD(Fixture, "Destroying what the last frames drew is safe while th
     SUCCEED();
 }
 
+namespace
+{
+    // Draws to the color textures at the indices, to each in its own color: red, green, blue and white
+    std::string MakeOutputsShader(std::initializer_list<int> outputs)
+    {
+        constexpr std::array<std::string_view, 4> kOutputColors{ "1.0, 0.0, 0.0", "0.0, 1.0, 0.0", "0.0, 0.0, 1.0", "1.0, 1.0, 1.0" };
+
+        std::string parameters;
+        std::string writes;
+
+        for (const int index : outputs)
+        {
+            parameters += fmt::format("{}out float4 color{} : SV_Target{}", parameters.empty() ? "" : ", ", index, index);
+            writes += fmt::format("    color{} = float4({}, 1.0);\n", index, kOutputColors[index]);
+        }
+
+        return R"(
+#include "crimson/bindings.hlsli"
+
+float4 VSMain(float3 position : POSITION) : SV_Position
+{
+    return mul(GetView().ViewProj, mul(GetObjectData().Transform, float4(position, 1.0)));
+}
+
+void PSMain()" + parameters + ")\n{\n" + writes + "}\n";
+    }
+
+    constexpr glm::ivec3 kBlue(0, 0, 255);
+    constexpr glm::ivec3 kWhite(255, 255, 255);
+
+    // A texture to draw to, on its own
+    class DrawnTexture
+    {
+    public:
+        explicit DrawnTexture(TextureFormat format = TextureFormat::RGBA8)
+            : m_handle(Gpu().GPUResources->CreateTexture({ .Width = kSize, .Height = kSize, .Format = format, .Usage = TextureUsage::ColorAttachment | TextureUsage::Sampled }, nullptr)) {}
+
+        ~DrawnTexture() { Destroy(); }
+
+        DrawnTexture(const DrawnTexture&) = delete;
+        DrawnTexture& operator=(const DrawnTexture&) = delete;
+
+        void Destroy() { Gpu().GPUResources->DestroyTexture(m_handle); }
+
+        [[nodiscard]] TextureHandle Handle() const { return m_handle; }
+        [[nodiscard]] glm::ivec4 Center() const { return Image{ kSize, kSize, Gpu().GPUResources->ReadColorPixels(m_handle) }.AtClip(0.0f, 0.0f); }
+    private:
+        TextureHandle m_handle;
+    };
+
+    struct PassFixture : Fixture
+    {
+        PassFixture()
+        {
+            Project.Write("all_colors.hlsl", MakeOutputsShader({ 0, 1, 2, 3 }));
+            Project.Write("all_colors.mat", R"({ "shader": "all_colors.hlsl", "cull": "none" })");
+            Project.Write("first_two.hlsl", MakeOutputsShader({ 0, 1 }));
+            Project.Write("first_two.mat", R"({ "shader": "first_two.hlsl", "cull": "none" })");
+            Project.Write("only_second.hlsl", MakeOutputsShader({ 1 }));
+            Project.Write("only_second.mat", R"({ "shader": "only_second.hlsl", "cull": "none" })");
+            Project.Write("textured.hlsl", kTexturedShader);
+            Project.Write("textured.mat", R"({ "shader": "textured.hlsl", "cull": "none" })");
+            Project.Write("all.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f));
+            Assets.emplace(Project.Path());
+        }
+
+        // A pass that covers all of its textures with the material
+        void Draw(FrameRecorder& frame, const PassInfo& pass, const char* material, const MaterialProperties& properties = {})
+        {
+            const MaterialHandle handle = Assets->GetMaterial(material);
+            REQUIRE(handle);
+            frame.AddPass(pass).DrawMesh(*Assets->GetMesh("all.obj"), {}, {}, { .MaterialOverride = handle, .Properties = frame.AddProperties(properties) });
+        }
+
+        std::optional<ProjectAssets> Assets;
+        DrawnTexture First, Second, Third, Fourth;
+    };
+
+    constexpr ClearInfo kClearToBlue{ .Flags = ClearFlags::Color, .Color = glm::vec4(0.0f, 0.0f, 1.0f, 1.0f) };
+
+    // A pass that can't be drawn says why in a debug build, and is skipped in all of them
+    constexpr int kErrorsOfSkippedPass =
+#ifdef NDEBUG
+        0;
+#else
+        1;
+#endif
+}
+
+TEST_CASE_METHOD(PassFixture, "Each output of a shader fills its own color texture", "[passes]")
+{
+    SECTION("As many as a pass can have")
+    {
+        RenderOneFrame([&](FrameRecorder& frame) { Draw(frame, { .Colors = { First.Handle(), Second.Handle(), Third.Handle(), Fourth.Handle() } }, "all_colors.mat"); });
+
+        CHECK(IsNear(First.Center(), kRed));
+        CHECK(IsNear(Second.Center(), kGreen));
+        CHECK(IsNear(Third.Center(), kBlue));
+        CHECK(IsNear(Fourth.Center(), kWhite));
+    }
+
+    SECTION("An empty one keeps its place")
+    {
+        RenderOneFrame([&](FrameRecorder& frame) { Draw(frame, { .Colors = { TextureHandle{}, Second.Handle() }, .Clear = kClearToBlue }, "only_second.mat"); });
+
+        CHECK(IsNear(Second.Center(), kGreen));
+    }
+}
+
+TEST_CASE_METHOD(PassFixture, "A color texture that the shader has no output for keeps what it holds", "[passes]")
+{
+    const PassInfo both{ .Colors = { First.Handle(), Second.Handle() }, .Clear = kClearToBlue };
+
+    RenderOneFrame([&](FrameRecorder& frame) { Draw(frame, both, "red.mat"); });
+
+    CHECK(IsNear(First.Center(), kRed));
+    CHECK(IsNear(Second.Center(), kBlue));
+
+    SECTION("A clear after it still clears both")
+    {
+        PassInfo clear = both;
+        clear.Clear.Color = glm::vec4(1.0f, 1.0f, 1.0f, 1.0f);
+
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            Draw(frame, both, "red.mat");
+            frame.AddPass(clear);
+        });
+
+        CHECK(IsNear(First.Center(), kWhite));
+        CHECK(IsNear(Second.Center(), kWhite));
+    }
+
+    SECTION("A draw after it with more outputs still writes both")
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            Draw(frame, both, "red.mat");
+            Draw(frame, { .Colors = both.Colors }, "first_two.mat");
+        });
+
+        CHECK(IsNear(First.Center(), kRed));
+        CHECK(IsNear(Second.Center(), kGreen));
+    }
+}
+
+TEST_CASE_METHOD(PassFixture, "A pass with a texture that was destroyed is skipped", "[passes]")
+{
+    RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass({ .Colors = { First.Handle() }, .Clear = kClearToBlue }); });
+
+    Second.Destroy();
+    RenderOneFrame([&](FrameRecorder& frame) { Draw(frame, { .Name = "Destroyed", .Colors = { First.Handle(), Second.Handle() } }, "red.mat"); });
+
+    CHECK(IsNear(First.Center(), kBlue));
+    CHECK(ExpectLoggedErrors("Pass 'Destroyed' is skipped, as it draws to a texture that was destroyed") == kErrorsOfSkippedPass);
+}
+
+TEST_CASE_METHOD(PassFixture, "Two color textures can be used in turn with one depth texture", "[passes]")
+{
+    Project.Write("left_near.obj", MakeQuad(-1.0f, -1.0f, 0.0f, 1.0f, 0.2f));
+    Project.Write("all_far.obj", MakeQuad(-1.0f, -1.0f, 1.0f, 1.0f, 0.8f));
+    Assets->Refresh();
+    LoadAll(*Assets);
+
+    const GpuMesh* near = Assets->GetMesh("left_near.obj");
+    const GpuMesh* far = Assets->GetMesh("all_far.obj");
+    REQUIRE(near);
+    REQUIRE(far);
+
+    const OffscreenTarget other(kSize, kSize);
+
+    // The second frame has every framebuffer already
+    for (int i = 0; i < 2; ++i)
+    {
+        RenderOneFrame([&](FrameRecorder& frame)
+        {
+            frame.AddPass(Pass()).DrawMesh(*near, {}, {}, { .MaterialOverride = Assets->GetMaterial("red.mat") });
+            frame.AddPass({ .Colors = { other.Color() }, .Depth = Target.Depth(), .Clear = kClearToBlue }).DrawMesh(*far, {}, {}, { .MaterialOverride = Assets->GetMaterial("green.mat") });
+        });
+
+        CHECK(IsNear(Target.Read().AtClip(-0.5f, 0.0f), kRed));
+        CHECK(IsNear(Target.Read().AtClip(0.5f, 0.0f), kBlack));
+        CHECK(IsNear(other.Read().AtClip(-0.5f, 0.0f), kBlue)); // behind what the first pass drew
+        CHECK(IsNear(other.Read().AtClip(0.5f, 0.0f), kGreen));
+    }
+}
+
+TEST_CASE_METHOD(PassFixture, "A texture made after another of its size was destroyed is the one drawn to", "[passes]")
+{
+    for (const auto& [material, color] : { std::pair("red.mat", kRed), std::pair("green.mat", kGreen), std::pair("red.mat", kRed) })
+    {
+        const DrawnTexture texture;
+        RenderOneFrame([&](FrameRecorder& frame) { Draw(frame, { .Colors = { texture.Handle() }, .Depth = Target.Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth } }, material); });
+        CHECK(IsNear(texture.Center(), color));
+    }
+}
+
+TEST_CASE_METHOD(PassFixture, "One material draws to textures of different formats in one frame", "[passes]")
+{
+    const DrawnTexture hdr(TextureFormat::RGBA16F);
+
+    RenderOneFrame([&](FrameRecorder& frame)
+    {
+        Draw(frame, { .Colors = { First.Handle() } }, "green.mat");
+        Draw(frame, { .Colors = { hdr.Handle() } }, "green.mat");
+        Draw(frame, { .Colors = { Second.Handle() }, .Depth = Target.Depth(), .Clear = { .Flags = ClearFlags::Depth } }, "green.mat");
+        Draw(frame, { .Colors = { Third.Handle() }, .Reads = { hdr.Handle() } }, "textured.mat", MaterialProperties().SetTexture("Albedo", hdr.Handle()));
+    });
+
+    CHECK(IsNear(First.Center(), kGreen));
+    CHECK(IsNear(Second.Center(), kGreen));
+    CHECK(IsNear(Third.Center(), kGreen)); // what the HDR texture holds, which can't be read back
+}
+
+TEST_CASE_METHOD(PassFixture, "Several passes of a frame can draw to the back buffer", "[passes]")
+{
+    const TextureHandle backBuffer = Gpu().Renderer->GetBackBuffer();
+
+    RenderOneFrame([&](FrameRecorder& frame)
+    {
+        Draw(frame, { .Colors = { backBuffer }, .Clear = kClearToBlue }, "red.mat");
+        Draw(frame, { .Colors = { First.Handle() } }, "green.mat");
+        Draw(frame, { .Colors = { backBuffer }, .Kind = PassKind::Overlay }, "green.mat");
+    });
+
+    // The run fails on a validation error, which is the check
+    CHECK(IsNear(First.Center(), kGreen));
+}
+
+TEST_CASE_METHOD(PassFixture, "The back buffer can only be drawn to", "[passes]")
+{
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    const TextureHandle backBuffer = Gpu().Renderer->GetBackBuffer();
+
+    SECTION("Not destroyed")
+    {
+        gpu.DestroyTexture(backBuffer);
+        CHECK(ExpectLoggedErrors("back buffer goes with its window") == 1);
+    }
+
+    SECTION("Not updated")
+    {
+        constexpr std::array<unsigned char, 4> kPixel{};
+        gpu.UpdateTexture(backBuffer, { 0, 0, 1, 1 }, kPixel.data());
+        CHECK(ExpectLoggedErrors("not updated") == 1);
+    }
+
+    SECTION("Not read back")
+    {
+        CHECK(gpu.ReadColorPixels(backBuffer).empty());
+        CHECK(ExpectLoggedErrors("not read back") == 1);
+    }
+
+    SECTION("Not sampled by a material, which shows the slot's default")
+    {
+        const MaterialHandle material = Assets->GetMaterial("textured.mat");
+
+        for (int i = 0; i < 2; ++i)
+            gpu.UpdateMaterial(material, kNoCull, MaterialProperties().SetTexture("Albedo", backBuffer));
+
+        RenderOneFrame([&](FrameRecorder& frame) { Draw(frame, { .Colors = { First.Handle() } }, "textured.mat"); });
+
+        CHECK(IsNear(First.Center(), kWhite));
+        CHECK(ExpectLoggedErrors("'Albedo' can't show its texture") == 1);
+    }
+
+    SECTION("Not sampled by a draw's properties, which show the slot's default")
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            RenderOneFrame([&](FrameRecorder& frame)
+            {
+                Draw(frame, { .Name = "Reads the back buffer", .Colors = { First.Handle() }, .Reads = { backBuffer } }, "textured.mat", MaterialProperties().SetTexture("Albedo", backBuffer));
+            });
+        }
+
+        CHECK(IsNear(First.Center(), kWhite));
+        CHECK(ExpectLoggedErrors("'Albedo' can't show its texture") == 1);
+    }
+
+    // It still works
+    RenderOneFrame([](FrameRecorder&) {});
+}
+
 TEST_CASE("The back buffer survives a window resize", "[rendering]")
 {
     Fixture fixture;
+    const TextureHandle backBuffer = Gpu().Renderer->GetBackBuffer();
 
     GpuWindow().SetSize(400, 300);
     RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(fixture.Pass()); });
@@ -602,6 +890,7 @@ TEST_CASE("The back buffer survives a window resize", "[rendering]")
     RenderOneFrame([&](FrameRecorder& frame) { frame.AddPass(fixture.Pass()); });
 
     CHECK(IsNear(fixture.Target.Read().At(0, 0), kBlack));
+    CHECK(Gpu().Renderer->GetBackBuffer() == backBuffer);
 }
 
 TEST_CASE_METHOD(Fixture, "Shaders get the time and the time since the frame before", "[rendering]")
@@ -1061,7 +1350,7 @@ TEST_CASE_METHOD(Fixture, "A texture updated every frame shows what it held when
 
         RenderOneFrame([&](FrameRecorder& frame)
         {
-            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+            frame.AddPass({ .Colors = { targets.back()->Color() }, .Depth = targets.back()->Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
                 .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
         });
     }
@@ -1104,7 +1393,7 @@ TEST_CASE_METHOD(Fixture, "A material updated every frame shows the values it ha
 
         RenderOneFrame([&](FrameRecorder& frame)
         {
-            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+            frame.AddPass({ .Colors = { targets.back()->Color() }, .Depth = targets.back()->Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
                 .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
         });
     }
@@ -1148,7 +1437,7 @@ TEST_CASE_METHOD(Fixture, "A material's texture swapped every frame shows the on
 
         RenderOneFrame([&](FrameRecorder& frame)
         {
-            frame.AddPass({ .Target = targets.back()->Handle(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
+            frame.AddPass({ .Colors = { targets.back()->Color() }, .Depth = targets.back()->Depth(), .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor } })
                 .DrawMesh(*mesh, {}, {}, { .MaterialOverride = material });
         });
     };

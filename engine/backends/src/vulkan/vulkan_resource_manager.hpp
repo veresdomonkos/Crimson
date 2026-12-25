@@ -29,9 +29,8 @@ namespace crimson::vulkan
         VulkanResourceManager(VulkanResourceManager&&) = delete;
         VulkanResourceManager& operator=(VulkanResourceManager&&) = delete;
 
-        [[nodiscard]] VulkanSurface& GetRenderSurface() { return m_primarySurface; }
+        [[nodiscard]] VulkanSurface& GetSurface() { return m_primarySurface; }
 
-        [[nodiscard]] RenderTargetHandle GetCurrentBackBuffer() const;
         bool RecreateSwapchain(VulkanSurface& surface);
 
         VertexBufferHandle CreateVertexBuffer(const VertexBufferInfo& info, const void* data) override;
@@ -54,12 +53,6 @@ namespace crimson::vulkan
         void UpdateTexture(TextureHandle texture, const TextureRegion& region, const void* data) override;
         void DestroyTexture(TextureHandle handle) override;
         std::vector<std::byte> ReadColorPixels(TextureHandle texture) override;
-
-        RenderTargetHandle CreateRenderTarget(const RenderTargetInfo& info) override;
-        void DestroyRenderTarget(RenderTargetHandle handle) override;
-
-        TextureHandle GetColorAttachment(RenderTargetHandle handle, uint32_t index) const override;
-        std::optional<TextureHandle> GetDepthAttachment(RenderTargetHandle handle) const override;
 
         // From the newest pool, or from a new one when that is full, so there is no limit on how many materials there are
         [[nodiscard]] vk::raii::DescriptorSet AllocateDescriptorSet(vk::DescriptorSetLayout layout);
@@ -88,17 +81,12 @@ namespace crimson::vulkan
 
         void DestroyResources();
 
-        // Retires the cached pipelines whose key matches, before the shader or target they were made for
-        template <typename Match>
-        void RetirePipelinesOf(Match&& match);
-
         VulkanGraphicsPipeline CreateGraphicsPipeline(const GraphicsPipelineInfo& info);
 
         bool CreateSwapchainResources(VulkanSurface& surface);
         void DestroySwapchainResources(VulkanSurface& surface);
 
-        RenderTargetHandle CreateSwapchainRenderTarget(uint32_t width, uint32_t height, vk::Format colorFormat, vk::Image swapchainImage);
-        TextureHandle WrapSwapchainImage(vk::Image image, vk::Format format, uint32_t width, uint32_t height);
+        [[nodiscard]] VulkanTexture WrapSwapchainImage(vk::Image image, vk::Format format, uint32_t width, uint32_t height) const;
 
         [[nodiscard]] vk::raii::ShaderModule CreateShaderModule(std::span<const uint32_t> code) const;
         void WriteMaterialTexture(vk::DescriptorSet set, uint32_t binding, const VulkanTexture& texture) const;

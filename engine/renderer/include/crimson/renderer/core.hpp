@@ -52,7 +52,7 @@ namespace crimson
         bool operator==(const RenderRect&) const = default;
     };
 
-    // What a pass clears its target to before drawing, the parts not in Flags keep what was there
+    // What a pass clears its textures to before drawing, the parts not in Flags keep what was there
     struct ClearInfo
     {
         ClearFlags Flags = ClearFlags::None;
@@ -68,7 +68,7 @@ namespace crimson
         glm::vec3 CameraPosition{0.0f};
     };
 
-    // One of a frame's views, and the part of the target its draws land in
+    // One of a frame's views, and the part of the pass's textures its draws land in
     struct FrameView
     {
         ViewData View;

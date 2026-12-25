@@ -5,10 +5,14 @@
 #include "crimson/core/profiler.hpp"
 #include "crimson/renderer/draw_state.hpp"
 
+#include <algorithm>
+
 #include <tracy/TracyOpenGL.hpp>
 
 namespace crimson::opengl
 {
+    constexpr uint8_t kAllColors = (1u << kMaxPassColors) - 1;
+
     static void SetViewport(const RenderRect& rect)
     {
         glViewport(rect.X, rect.Y, static_cast<GLsizei>(rect.Width), static_cast<GLsizei>(rect.Height));
@@ -19,6 +23,11 @@ namespace crimson::opengl
     {
         SetViewport(rect);
         state.SetScissor(scissor ? &rect : nullptr);
+    }
+
+    static OpenGLTexture DescribeBackBuffer(glm::uvec2 size)
+    {
+        return { .Info = { .Width = size.x, .Height = size.y, .Usage = TextureUsage::ColorAttachment } };
     }
 
     OpenGLRenderer::OpenGLRenderer(OpenGLDevice &device, OpenGLResourceManager &resourceManager)
@@ -36,11 +45,15 @@ namespace crimson::opengl
 
         glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &m_uniformOffsetAlignment);
 
+        m_backBuffer = m_resourceManager.RegisterBackBuffer(DescribeBackBuffer(m_device.GetWindowGraphics().GetFramebufferSize()));
+
         TracyGpuContext;
     }
 
     OpenGLRenderer::~OpenGLRenderer()
     {
+        m_resourceManager.RemoveBackBuffer(m_backBuffer);
+
         if (m_frameUBO != 0) { glDeleteBuffers(1, &m_frameUBO); m_frameUBO = 0; }
         if (m_propertyBlocks != 0) { glDeleteBuffers(1, &m_propertyBlocks); m_propertyBlocks = 0; }
         if (m_viewsBuffer != 0) { glDeleteBuffers(1, &m_viewsBuffer); m_viewsBuffer = 0; }
@@ -70,6 +83,15 @@ namespace crimson::opengl
         return size.x > 0 && size.y > 0;
     }
 
+    void OpenGLRenderer::UpdateBackBuffer()
+    {
+        const glm::uvec2 size = m_device.GetWindowGraphics().GetFramebufferSize();
+        const TextureInfo& info = m_resourceManager.GetTexture(m_backBuffer).Info;
+
+        if (size != glm::uvec2(info.Width, info.Height))
+            m_resourceManager.ReplaceTexture(m_backBuffer, DescribeBackBuffer(size));
+    }
+
     bool OpenGLRenderer::Submit(FrameRecorder frame)
     {
         CRIMSON_PROFILE_FUNCTION();
@@ -83,6 +105,8 @@ namespace crimson::opengl
 
         // What was destroyed since the last frame; GL orders the frees after the commands already issued
         m_resourceManager.ReleaseRetired();
+
+        UpdateBackBuffer();
 
         // Resource creation may have touched GL state since the last frame
         ResetBoundState();
@@ -108,14 +132,7 @@ namespace crimson::opengl
         BindFrameResources();
 
 #ifndef NDEBUG
-        m_validator.Check(packet, [this](RenderTargetHandle target)
-        {
-            const OpenGLRenderTarget& rt = m_resourceManager.GetRenderTarget(target);
-            std::vector<TextureHandle> attachments = rt.ColorAttachments;
-            if (rt.DepthAttachment)
-                attachments.push_back(rt.DepthAttachment);
-            return attachments;
-        });
+        m_validator.Check(packet, [this](TextureHandle texture) { return m_resourceManager.FindPassTexture(texture); });
 #endif
 
         const std::span<const PassRecord> passes = packet.GetPasses();
@@ -143,10 +160,17 @@ namespace crimson::opengl
     {
         const PassInfo& info = pass.GetInfo();
 
+        // Debug builds log why
+        if (FindAttachmentProblem(info, [this](TextureHandle texture) { return m_resourceManager.FindPassTexture(texture); }))
+            return;
+
         CRIMSON_PROFILE_SCOPE_DYNAMIC(info.Name);
         TracyGpuZoneTransient(passZone, info.Name, true);
 
-        const RenderRect passArea = BindTarget(info);
+        const std::optional<RenderRect> passArea = BindTarget(info);
+
+        if (!passArea)
+            return;
 
         // BindTarget set the viewport to the pass's area, which the first draw's view may not have
         m_boundView = {};
@@ -155,27 +179,31 @@ namespace crimson::opengl
 
         BuildDrawOrder(draws, m_resourceManager, m_drawOrder, info.Kind);
         for (const DrawSortEntry& sorted : m_drawOrder)
-            ExecuteDraw(draws[sorted.Index], packet, passArea, info.Kind);
+            ExecuteDraw(draws[sorted.Index], packet, *passArea, info.Kind);
     }
 
-    // Returns the part of the target the pass draws to
-    RenderRect OpenGLRenderer::BindTarget(const PassInfo& info)
+    std::optional<RenderRect> OpenGLRenderer::BindTarget(const PassInfo& info)
     {
-        // A pass without a target draws to the window's default framebuffer, whose size is the window's as it is now
-        glm::uvec2 size{};
-        if (info.Target)
+        if (m_resourceManager.IsBackBuffer(info.Colors[0]))
         {
-            const OpenGLRenderTarget& target = m_resourceManager.GetRenderTarget(info.Target);
-            m_state.BindFramebuffer(target.FrameBufferHandle);
-            size = { target.Width, target.Height };
+            // The window's default framebuffer
+            m_state.BindFramebuffer(0);
         }
         else
         {
-            m_state.BindFramebuffer(0);
-            size = m_device.GetWindowGraphics().GetFramebufferSize();
+            const GLuint framebuffer = m_resourceManager.GetOrCreateFramebuffer({ info.Colors, info.Depth });
+
+            if (framebuffer == 0)
+                return std::nullopt;
+
+            m_state.BindFramebuffer(framebuffer);
         }
 
-        const RenderRect rect = info.Viewport.value_or(RenderRect{ 0, 0, size.x, size.y });
+        // All of its textures have the same size
+        const auto attachments = info.Attachments();
+        const TextureInfo& texture = m_resourceManager.GetTexture(*std::ranges::find_if(attachments, &TextureHandle::IsValid)).Info;
+
+        const RenderRect rect = info.Viewport.value_or(RenderRect{ 0, 0, texture.Width, texture.Height });
         SetViewportAndScissor(m_state, rect, info.Viewport.has_value());
 
         ClearTarget(info.Clear);
@@ -187,6 +215,8 @@ namespace crimson::opengl
         GLbitfield clearMask = 0;
         if (HasClearFlag(clear.Flags, ClearFlags::Color))
         {
+            // glClear obeys the color mask, which a draw may have left off for some of the textures
+            m_state.SetColorWrites(kAllColors);
             glClearColor(clear.Color.r, clear.Color.g, clear.Color.b, clear.Color.a);
             clearMask |= GL_COLOR_BUFFER_BIT;
         }
@@ -239,7 +269,8 @@ namespace crimson::opengl
 
         OpenGLIndexBuffer& indexBuffer = m_resourceManager.GetIndexBuffer(info.IndexBuffer);
         OpenGLMaterial& material = m_resourceManager.GetMaterial(info.Material);
-        const OpenGLProgram& program = m_resourceManager.GetShader(material.Shader).For(info.Variant);
+        const OpenGLShader& shader = m_resourceManager.GetShader(material.Shader);
+        const OpenGLProgram& program = shader.For(info.Variant);
 
         if (material.GLBufferHandle != 0 && material.IsDirty)
         {
@@ -247,12 +278,13 @@ namespace crimson::opengl
             material.IsDirty = false;
         }
 
-        // Applied on every draw because clearing depth between passes can change depth write
+        // Applied on every draw because clearing between passes can change what is written
         const DrawState state = ResolveDrawState(kind, material.Settings, info.Variant);
 
         m_state.SetBlend(state.Blend);
         m_state.SetDepthTest(state.DepthTest);
         m_state.SetDepthWrite(state.DepthWrite);
+        m_state.SetColorWrites(shader.Interface.ColorWrites(info.Variant));
         m_state.SetCull(material.Settings.Cull);
 
         bool programChanged = false;
@@ -261,7 +293,6 @@ namespace crimson::opengl
         // material's own block and textures again
         if (info.Material != m_boundMaterial || info.Properties != m_boundProperties || info.Variant != m_boundVariant)
         {
-            const OpenGLShader& shader = m_resourceManager.GetShader(material.Shader);
             const std::span<const MaterialPropertyEntry> entries = info.Properties ? packet.GetPropertyEntries(info.Properties) : std::span<const MaterialPropertyEntry>{};
 
             WarnMistypedValues(entries, material.Shader, shader.Interface, m_propertyWarnings);
@@ -292,7 +323,7 @@ namespace crimson::opengl
 
                 if (!unit.IsShadowAtlas)
                 {
-                    const TextureHandle drawTexture = DrawTexture(unit.Texture, material.Textures, entries);
+                    const TextureHandle drawTexture = m_resourceManager.SampledOrNone(DrawTexture(unit.Texture, material.Textures, entries), unit.Texture, material.Shader, m_propertyWarnings);
                     const auto slot = shader.Interface.Textures.find(unit.Texture);
                     const ShaderTextureDefault fallback = slot != shader.Interface.Textures.end() ? slot->second.Default : ShaderTextureDefault::White;
 

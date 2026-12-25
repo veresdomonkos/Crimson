@@ -20,7 +20,7 @@ backends::Display display = desktop.OpenDisplay(GraphicsApi::Vulkan, data);
 
 ## GPU resources
 
-Buffers, textures, render targets, shaders and materials are named by a `Handle<Tag>`: an index and a generation, so a stale one is noticed. A render target only refers to textures, so any attachment can be sampled or shown in the UI.
+Buffers, textures, shaders and materials are named by a `Handle<Tag>`: an index and a generation, so a stale one is noticed. What a pass draws to is a texture like any other, made with the usage for it, and can be sampled or shown in the UI if it was made with `TextureUsage::Sampled` too.
 
 **Destroying kills the handle at once and frees the object later.** The object goes into a `RetireQueue`, stamped with the last frame that may use it, which is the next one to be submitted. That number never goes down, so the oldest is always in front.
 
@@ -57,7 +57,7 @@ frame.Lighting().Lights = lights; // starts empty every frame
 ObjectId object = frame.AddObject(transform); // usable in every pass of this frame
 
 // One pass draws all of the shadow views, each into its own tile of the atlas
-PassBuilder shadows = frame.AddPass({ .Name = "Shadows", .Target = shadowTarget, .Clear = { .Flags = ClearFlags::Depth } });
+PassBuilder shadows = frame.AddPass({ .Name = "Shadows", .Depth = shadowAtlas, .Clear = { .Flags = ClearFlags::Depth } });
 
 for (const ShadowView& shadow : frame.Lighting().Shadows)
 {
@@ -65,17 +65,20 @@ for (const ShadowView& shadow : frame.Lighting().Shadows)
     shadows.DrawMesh(mesh, materials, object, { .Variant = ShaderVariant::Depth, .View = view });
 }
 
-frame.AddPass({ .Name = "Scene", .Target = sceneTarget, .View = camera, .Reads = { shadowAtlas } }).DrawMesh(mesh, materials, object);
+frame.AddPass({ .Name = "Scene", .Colors = { sceneColor }, .Depth = sceneDepth, .View = camera, .Reads = { shadowAtlas } }).DrawMesh(mesh, materials, object);
 
 // What is drawn on top of the scene, in the order it was recorded
-frame.AddPass({ .Name = "UI", .Kind = PassKind::Overlay }).Draw({ .VertexBuffer = vertices, .IndexBuffer = indices, .Material = material, .Scissor = clip });
+frame.AddPass({ .Name = "UI", .Colors = { renderer.GetBackBuffer() }, .Kind = PassKind::Overlay }).Draw({ .VertexBuffer = vertices, .IndexBuffer = indices, .Material = material, .Scissor = clip });
 
 renderer.Submit(std::move(frame)); // false when the frame was dropped, like for an out of date swapchain
 ```
 
 - **Passes run in the order they are added.** A `PassBuilder` refers to its pass by index, so it stays valid while more are added.
-- **A pass says what it samples** in `Reads`, and the Vulkan renderer makes that readable before it starts. Debug builds log once when a pass samples its own target or what a later pass writes.
-- **A pass can draw from many cameras.** A draw may name a view of its own, with a part of the target as its viewport. That is how one pass draws all shadows. The pass's `Clear` is for its whole area.
+- **A pass names the textures it draws to:** up to `kMaxPassColors` colors, a depth, or both, all of one size. `Colors[i]` is what the shader's `SV_Target<i>` goes to. An empty one keeps its place, and a color that the shader has no output for keeps what it holds.
+- **The back buffer** is a texture too, `Renderer::GetBackBuffer()`. Its handle stays the same when the window is resized. A pass draws to it alone, without other colors or a depth, and it can't be sampled, updated, read back or destroyed.
+- **A pass says what it samples** in `Reads`, and the Vulkan renderer makes that readable before it starts.
+- **Mistakes are logged once in debug builds** (`frame_validation.hpp`). A pass whose textures can't be drawn to together, or were destroyed, is skipped in every build. One that samples its own textures or what a later pass writes is only warned about.
+- **A pass can draw from many cameras.** A draw may name a view of its own, with a part of the textures as its viewport. That is how one pass draws all shadows. The pass's `Clear` is for its whole area.
 - **A `Scene` pass is sorted:** opaque draws first, grouped to rebind little, then transparent ones from the farthest to the nearest. Each mesh sorts as a whole, by the center of its bounds, so ones that cross can blend in the wrong order.
 - **An `Overlay` pass keeps the recorded order,** blends everything and has no depth. That is a setting of the pass and not a render mode, as render modes are saved in `.mat` files and offered in the Inspector.
 - **Ids are of one frame.** `FrameId<Tag>` is an index into a table that starts empty every frame, so it has no generation. A default id means the identity for an object, the pass's view for a view, and the material as it is for properties.
@@ -83,14 +86,20 @@ renderer.Submit(std::move(frame)); // false when the frame was dropped, like for
 
 The renderer keeps one `FramePacket` for each frame in flight and reuses its memory. Fences, semaphores and per-frame buffers stay inside the Vulkan renderer.
 
+**What the backends keep for passes:**
+
+- Vulkan's pipelines are cached by the formats a pass draws to and not by its textures, so resizing a view compiles nothing.
+- OpenGL caches a framebuffer for each set of textures, and deletes it with the first of them that goes.
+- The images of Vulkan's swapchain stay in `VulkanSurface`. The back buffer's handle only describes them, and `VulkanRenderer::AttachmentOf` finds the one of this frame. On OpenGL it stands for the window's default framebuffer.
+
 ## Drawing a scene
 
 `SceneRenderer` reads a scene and records passes. It draws the shadows once, and then the scene from each view it is given, so the editor shows a scene from two places in one frame.
 
 1. Shadows
 2. Outline mask, if the view has something outlined
-3. The scene, into the view's RGBA16F target in linear light. Values can go well above 1.
-4. Tone mapping, into the target of the view's pass: exposure, then GT7 or only clamping, then the sRGB encoding
+3. The scene, into the view's `SceneTargets`, an RGBA16F color and a depth, in linear light. Values can go well above 1.
+4. Tone mapping, into the color of the view's pass: exposure, then GT7 or only clamping, then the sRGB encoding
 5. The outline, after the tone mapping, so that it stays the color it was set to
 
 Meshes and materials are looked up by id every frame, so one that was made again shows at once.

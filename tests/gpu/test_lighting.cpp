@@ -60,7 +60,7 @@ namespace
         std::unique_ptr<ProjectAssets> Assets;
         std::unique_ptr<SceneRenderer> Subject;
         SceneTargets Targets{ *Gpu().GPUResources, kSize, kSize };
-        RenderTargetHandle Mask = Gpu().GPUResources->CreateRenderTarget({ .Width = kSize, .Height = kSize, .DepthFormat = TextureFormat::Depth32F });
+        TextureHandle Mask = Gpu().GPUResources->CreateTexture({ .Width = kSize, .Height = kSize, .Format = TextureFormat::Depth32F, .Usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled }, nullptr);
 
         Fixture()
         {
@@ -81,7 +81,7 @@ namespace
         ~Fixture()
         {
             Gpu().Device->WaitIdle();
-            Gpu().GPUResources->DestroyRenderTarget(Mask);
+            Gpu().GPUResources->DestroyTexture(Mask);
         }
 
         Entity AddMesh(const char* mesh, const glm::vec3& position = glm::vec3(0.0f), const glm::vec3& scale = glm::vec3(1.0f))
@@ -122,7 +122,8 @@ namespace
             Subject->BuildLighting(World, Lighting);
 
             const PassInfo main{
-                .Target = Target.Handle(),
+                .Colors = { Target.Color() },
+                .Depth = Target.Depth(),
                 .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = kClearColor },
                 .View = { .ViewProj = Camera.GetViewProj(), .CameraPosition = Camera.GetPosition() }
             };

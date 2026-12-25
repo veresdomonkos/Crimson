@@ -23,6 +23,9 @@ namespace crimson::vulkan
         CreateSamplers();
         CreateStandardSetLayouts();
         CreateDefaultTextures();
+
+        // There from the start, so that it can be named while the window is minimized and has no swapchain
+        m_primarySurface.BackBuffer = RegisterBackBuffer({ .Info = { .Usage = TextureUsage::ColorAttachment } });
         CreateSwapchainResources(m_primarySurface);
     }
 
@@ -41,23 +44,6 @@ namespace crimson::vulkan
     {
         // Nothing to run: the vk::raii members free themselves when their entry is dropped
         FreeRetired(submitted, [](auto&) {});
-    }
-
-    template <typename Match>
-    void VulkanResourceManager::RetirePipelinesOf(Match&& match)
-    {
-        for (auto it = m_graphicsPipelines.begin(); it != m_graphicsPipelines.end();)
-        {
-            if (match(it->first))
-            {
-                Retire(std::move(it->second));
-                it = m_graphicsPipelines.erase(it);
-            }
-            else
-            {
-                ++it;
-            }
-        }
     }
 
     void VulkanResourceManager::AddDescriptorPool()
@@ -188,11 +174,6 @@ namespace crimson::vulkan
             const auto pixel = shader_textures::DefaultPixel(static_cast<ShaderTextureDefault>(i));
             m_defaultTextures[i] = CreateTexture(info, pixel.data());
         }
-    }
-
-    RenderTargetHandle VulkanResourceManager::GetCurrentBackBuffer() const
-    {
-        return m_primarySurface.SwapchainTargetHandles[m_primarySurface.CurrentImageIndex];
     }
 
     bool VulkanResourceManager::RecreateSwapchain(VulkanSurface& surface)
@@ -401,7 +382,15 @@ namespace crimson::vulkan
     void VulkanResourceManager::DestroyShader(ShaderHandle handle)
     {
         // Its pipelines go first, so they are freed before the layout they were made with
-        RetirePipelinesOf([&](const GraphicsPipelineInfo& key) { return key.Shader == handle; });
+        std::erase_if(m_graphicsPipelines, [&](auto& entry)
+        {
+            if (entry.first.Shader != handle)
+                return false;
+
+            Retire(std::move(entry.second));
+            return true;
+        });
+
         Retire(m_shaders, handle);
         m_propertyWarnings.Forget(handle);
     }
@@ -420,7 +409,7 @@ namespace crimson::vulkan
             material.Settings = settings;
             WarnMistypedValues(values.Entries(), shaderHandle, shader->Interface, m_propertyWarnings);
             material.Block = MaterialBlock(shader->Interface, values);
-            material.Textures = MaterialTexturesOf(shader->Interface, values);
+            material.Textures = SampledTexturesOf(shaderHandle, values, m_propertyWarnings);
 
             for (size_t version = 0; version < kBufferVersions; ++version)
             {
@@ -464,7 +453,7 @@ namespace crimson::vulkan
         WarnMistypedValues(values.Entries(), material->Shader, shader.Interface, m_propertyWarnings);
         material->Settings = settings;
         material->Block = MaterialBlock(shader.Interface, values);
-        material->Textures = MaterialTexturesOf(shader.Interface, values);
+        material->Textures = SampledTexturesOf(material->Shader, values, m_propertyWarnings);
 
         // The copy of this frame that no submitted frame reads, so nothing waits and nothing is allocated
         WriteVersion(*material, AdvanceVersion(material->Current, material->UpdatedFrame, GetFrameNumber(), kBufferVersions), shader);
@@ -635,6 +624,12 @@ namespace crimson::vulkan
             return;
         }
 
+        if (IsBackBuffer(handle))
+        {
+            LOG_ERROR("[Vulkan] {}", back_buffer_errors::kUpdate);
+            return;
+        }
+
         if (const auto error = ValidateTextureUpdate(texture->Info, region))
         {
             LOG_ERROR("[Vulkan] {}", *error);
@@ -676,12 +671,24 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroyTexture(TextureHandle handle)
     {
+        if (IsBackBuffer(handle))
+        {
+            LOG_ERROR("[Vulkan] {}", back_buffer_errors::kDestroy);
+            return;
+        }
+
         Retire(m_textures, handle);
     }
 
     std::vector<std::byte> VulkanResourceManager::ReadColorPixels(TextureHandle handle)
     {
         constexpr uint32_t kBytesPerPixel = 4;
+
+        if (IsBackBuffer(handle))
+        {
+            LOG_ERROR("[Vulkan] {}", back_buffer_errors::kRead);
+            return {};
+        }
 
         // The frames still in flight may be writing to it
         m_device.WaitIdle();
@@ -765,86 +772,6 @@ namespace crimson::vulkan
         return pixels;
     }
 
-    RenderTargetHandle VulkanResourceManager::CreateRenderTarget(const RenderTargetInfo& info)
-    {
-        VulkanRenderTarget target{};
-        target.Width = info.Width;
-        target.Height = info.Height;
-        target.IsSwapchain = false;
-
-        for (const auto& format : info.ColorFormats)
-        {
-            TextureInfo textureInfo{};
-            textureInfo.Width = info.Width;
-            textureInfo.Height = info.Height;
-            textureInfo.Format = format;
-            textureInfo.Usage =  TextureUsage::ColorAttachment | TextureUsage::Sampled;
-
-            TextureHandle texture = CreateTexture(textureInfo, nullptr);
-
-            if (!texture)
-            {
-                for (TextureHandle attachment : target.ColorAttachments)
-                    DestroyTexture(attachment);
-
-                return {};
-            }
-
-            target.ColorAttachments.push_back(texture);
-        }
-
-        if (info.DepthFormat)
-        {
-            TextureInfo depthInfo{};
-            depthInfo.Width = info.Width;
-            depthInfo.Height = info.Height;
-            depthInfo.Format = info.DepthFormat.value();
-            depthInfo.Usage =  TextureUsage::DepthStencilAttachment | TextureUsage::Sampled;
-
-            TextureHandle depth = CreateTexture(depthInfo, nullptr);
-
-            if (!depth)
-            {
-                for (TextureHandle attachment : target.ColorAttachments)
-                    DestroyTexture(attachment);
-
-                return RenderTargetHandle::Invalid();
-            }
-
-            target.DepthAttachment = depth;
-        }
-
-        return m_renderTargets.Register(std::move(target));
-    }
-
-    void VulkanResourceManager::DestroyRenderTarget(RenderTargetHandle handle)
-    {
-        VulkanRenderTarget* target = m_renderTargets.Find(handle);
-
-        if (!target)
-            return;
-
-        RetirePipelinesOf([&](const GraphicsPipelineInfo& key) { return key.Target == handle; });
-
-        for (TextureHandle texture : target->ColorAttachments)
-            DestroyTexture(texture);
-
-        if (target->DepthAttachment)
-            DestroyTexture(target->DepthAttachment);
-
-        Retire(m_renderTargets, handle);
-    }
-
-    TextureHandle VulkanResourceManager::GetColorAttachment(RenderTargetHandle handle, uint32_t index) const
-    {
-        return m_renderTargets.Get(handle).ColorAttachments[index];
-    }
-
-    std::optional<TextureHandle> VulkanResourceManager::GetDepthAttachment(RenderTargetHandle handle) const
-    {
-        return m_renderTargets.Get(handle).DepthAttachment;
-    }
-
     VulkanGraphicsPipeline& VulkanResourceManager::GetOrCreateGraphicsPipeline(const GraphicsPipelineInfo& info)
     {
         auto [it, inserted] = m_graphicsPipelines.try_emplace(info);
@@ -865,17 +792,7 @@ namespace crimson::vulkan
             return {};
         }
 
-        const VulkanRenderTarget& target = GetRenderTarget(info.Target);
-
-        std::vector<vk::Format> colorFormats;
-        colorFormats.reserve(target.ColorAttachments.size());
-        for (TextureHandle colorHandle : target.ColorAttachments)
-        {
-            colorFormats.push_back(GetTexture(colorHandle).Format);
-        }
-
-        const bool hasDepth = static_cast<bool>(target.DepthAttachment);
-        const vk::Format depthFormat = hasDepth ? GetTexture(target.DepthAttachment).Format : vk::Format::eUndefined;
+        const bool hasDepth = info.Formats.Depth != vk::Format::eUndefined;
 
         // A depth pass uses PSDepth, or no fragment stage at all, as depth comes from the vertex shader
         const bool depthPass = info.Variant == ShaderVariant::Depth;
@@ -950,7 +867,7 @@ namespace crimson::vulkan
             case CullMode::Back:  rasterInfo.cullMode = vk::CullModeFlagBits::eBack; break;
             case CullMode::Front: rasterInfo.cullMode = vk::CullModeFlagBits::eFront; break;
         }
-        // The front face is dynamic: a pass sets it, as passes to a swapchain image are flipped
+        // The front face is dynamic: a pass sets it, as passes to a back buffer are flipped
         rasterInfo.depthBiasEnable = VK_FALSE;
 
         vk::PipelineMultisampleStateCreateInfo multisampleState{};
@@ -965,12 +882,22 @@ namespace crimson::vulkan
         depthState.depthBoundsTestEnable = VK_FALSE;
         depthState.stencilTestEnable = VK_FALSE;
 
-        std::vector<vk::PipelineColorBlendAttachmentState> colorBlendAttachments(colorFormats.size());
-        for (auto& attachment : colorBlendAttachments)
+        const uint32_t colorCount = info.Formats.ColorCount();
+        const uint8_t colorWrites = shader.Interface.ColorWrites(info.Variant);
+        std::array<vk::PipelineColorBlendAttachmentState, kMaxPassColors> colorBlendAttachments{};
+
+        for (uint32_t i = 0; i < colorCount; ++i)
         {
-            attachment.colorWriteMask =
-                vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+            vk::PipelineColorBlendAttachmentState& attachment = colorBlendAttachments[i];
+
+            // What the shader writes to a color it has no output for is undefined, so it writes nothing there
+            if (info.Formats.Colors[i] != vk::Format::eUndefined && (colorWrites >> i) & 1)
+            {
+                attachment.colorWriteMask =
+                    vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
+                    vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
+            }
+
             attachment.blendEnable = state.Blend ? VK_TRUE : VK_FALSE;
 
             if (state.Blend)
@@ -986,8 +913,8 @@ namespace crimson::vulkan
         }
 
         vk::PipelineColorBlendStateCreateInfo colorBlendInfo{};
-        colorBlendInfo.attachmentCount = static_cast<uint32_t>(colorBlendAttachments.size());
-        colorBlendInfo.pAttachments = colorBlendAttachments.empty() ? nullptr : colorBlendAttachments.data();
+        colorBlendInfo.attachmentCount = colorCount;
+        colorBlendInfo.pAttachments = colorBlendAttachments.data();
 
         std::array<vk::DynamicState, 3> dynamicStates = { vk::DynamicState::eViewport, vk::DynamicState::eScissor, vk::DynamicState::eFrontFace };
 
@@ -1002,10 +929,10 @@ namespace crimson::vulkan
         {
             vk::PipelineRenderingCreateInfo renderingInfo{};
             renderingInfo.viewMask = 0;
-            renderingInfo.colorAttachmentCount = static_cast<uint32_t>(colorFormats.size());
-            renderingInfo.pColorAttachmentFormats = colorFormats.empty() ? nullptr : colorFormats.data();
-            renderingInfo.depthAttachmentFormat = depthFormat;
-            renderingInfo.stencilAttachmentFormat = utils::HasStencilComponent(depthFormat) ? depthFormat : vk::Format::eUndefined;
+            renderingInfo.colorAttachmentCount = colorCount;
+            renderingInfo.pColorAttachmentFormats = info.Formats.Colors.data();
+            renderingInfo.depthAttachmentFormat = info.Formats.Depth;
+            renderingInfo.stencilAttachmentFormat = utils::HasStencilComponent(info.Formats.Depth) ? info.Formats.Depth : vk::Format::eUndefined;
 
             vk::GraphicsPipelineCreateInfo pipelineInfo{};
             pipelineInfo.pNext = &renderingInfo;
@@ -1148,7 +1075,7 @@ namespace crimson::vulkan
         texture.Layout = vk::ImageLayout::eShaderReadOnlyOptimal;
     }
 
-    TextureHandle VulkanResourceManager::WrapSwapchainImage(vk::Image image, vk::Format format, uint32_t width, uint32_t height)
+    VulkanTexture VulkanResourceManager::WrapSwapchainImage(vk::Image image, vk::Format format, uint32_t width, uint32_t height) const
     {
         VulkanTexture texture{};
         texture.Image = image;
@@ -1156,7 +1083,6 @@ namespace crimson::vulkan
         texture.Aspect = vk::ImageAspectFlagBits::eColor;
         texture.Layout = vk::ImageLayout::eUndefined;
 
-        // Owned by the swapchain, and not for shaders to sample, so it can't be updated
         texture.Info = { .Width = width, .Height = height, .Usage = TextureUsage::ColorAttachment };
 
         vk::ImageViewCreateInfo viewInfo{};
@@ -1167,18 +1093,7 @@ namespace crimson::vulkan
 
         texture.View = m_device.GetDevice().createImageView(viewInfo);
 
-        return m_textures.Register(std::move(texture));
-    }
-
-    RenderTargetHandle VulkanResourceManager::CreateSwapchainRenderTarget(uint32_t width, uint32_t height, vk::Format colorFormat, vk::Image swapchainImage)
-    {
-        VulkanRenderTarget target{};
-        target.Width = width;
-        target.Height = height;
-        target.IsSwapchain = true;
-        target.ColorAttachments.push_back(WrapSwapchainImage(swapchainImage, colorFormat, width, height));
-
-        return m_renderTargets.Register(std::move(target));
+        return texture;
     }
 
     bool VulkanResourceManager::CreateSwapchainResources(VulkanSurface& surface)
@@ -1251,19 +1166,18 @@ namespace crimson::vulkan
 
             LOG_INFO("[Vulkan] Swapchain: {} present mode, {} images requested, {}x{}", vk::to_string(presentMode), imageCount, extent.width, extent.height);
 
-            surface.Extent = extent;
-            surface.Format = surfaceFormat.format;
-
             const std::vector<vk::Image> images = surface.Swapchain.getImages();
 
-            surface.SwapchainTargetHandles.reserve(images.size());
+            surface.Images.reserve(images.size());
             surface.RenderFinishedSemaphores.reserve(images.size());
 
             for (vk::Image image : images)
             {
-                surface.SwapchainTargetHandles.push_back(CreateSwapchainRenderTarget(extent.width, extent.height, surface.Format, image));
+                surface.Images.push_back(WrapSwapchainImage(image, surfaceFormat.format, extent.width, extent.height));
                 surface.RenderFinishedSemaphores.push_back(m_device.GetDevice().createSemaphore({}));
             }
+
+            ReplaceTexture(surface.BackBuffer, { .Info = surface.Images.front().Info });
         }
         catch (const vk::SystemError& error)
         {
@@ -1279,13 +1193,8 @@ namespace crimson::vulkan
 
     void VulkanResourceManager::DestroySwapchainResources(VulkanSurface& surface)
     {
-        for (RenderTargetHandle handle : surface.SwapchainTargetHandles)
-            DestroyRenderTarget(handle);
-
-        // The GPU is idle, and the image views of the swapchain's targets must go before the swapchain does
-        FreeRetired(GetFrameNumber(), [](auto&) {});
-
-        surface.SwapchainTargetHandles.clear();
+        // The GPU is idle, and the image views must go before the swapchain does
+        surface.Images.clear();
         surface.RenderFinishedSemaphores.clear();
         surface.Swapchain.clear();
     }
@@ -1304,12 +1213,10 @@ namespace crimson::vulkan
         m_graphicsPipelines.clear();
 
         DestroySwapchainResources(m_primarySurface);
+        RemoveBackBuffer(m_primarySurface.BackBuffer);
 
         for (auto handle : m_materials.GetHandles())
             DestroyMaterial(handle);
-
-        for (auto handle : m_renderTargets.GetHandles())
-            DestroyRenderTarget(handle);
 
         for (auto handle : m_textures.GetHandles())
             DestroyTexture(handle);

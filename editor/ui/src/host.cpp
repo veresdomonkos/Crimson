@@ -66,12 +66,13 @@ namespace crimson::editor::ui
         ImGui::Render();
     }
 
-    void Host::RecordPass(FrameRecorder& frame)
+    void Host::RecordPass(FrameRecorder& frame, TextureHandle target)
     {
         // Everything the draw data holds is copied while recording
         m_impl->Renderer.Record(frame, *ImGui::GetDrawData(), PassInfo{
             .Name = "UI",
-            .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth,
+            .Colors = { target },
+            .Clear = { .Flags = ClearFlags::Color,
                        .Color = glm::vec4(theme::AppBackground.R, theme::AppBackground.G, theme::AppBackground.B, 1.0f) }
         });
     }

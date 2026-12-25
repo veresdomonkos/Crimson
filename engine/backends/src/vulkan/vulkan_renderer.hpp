@@ -26,7 +26,7 @@ namespace crimson::vulkan
         MaterialSettings Settings;
         ShaderVariant Variant = ShaderVariant::Main;
         PassKind Kind = PassKind::Scene;
-        RenderTargetHandle Target;
+        AttachmentFormats Formats;
         crimson::VertexBufferHandle VertexBufferHandle;
 
         vk::Pipeline Pipeline;
@@ -42,6 +42,14 @@ namespace crimson::vulkan
         // What the push constant holds. A view also sets the viewport, so it starts over with every pass.
         DrawData Draw;
         bool DrawPushed = false;
+    };
+
+    // What a pass draws to
+    struct PassTarget
+    {
+        vk::Extent2D Size;
+        bool IsBackBuffer = false;
+        AttachmentFormats Formats;
     };
 
     // A host-visible buffer of one frame in flight that grows when its contents don't fit. The kind of buffer it is is up to
@@ -91,6 +99,7 @@ namespace crimson::vulkan
         [[nodiscard]] bool CanRender() const override;
         bool Submit(FrameRecorder frame) override;
 
+        [[nodiscard]] TextureHandle GetBackBuffer() const override { return m_resourceManager.GetSurface().BackBuffer; }
         void SetShadowAtlas(TextureHandle shadowAtlas) override;
     private:
         void InitializeSynchronizationAndCommands();
@@ -111,14 +120,21 @@ namespace crimson::vulkan
         bool GrowFrameBuffer(FrameHostBuffer& buffer, vk::BufferUsageFlagBits usage, vk::DeviceSize size);
         void UploadStorageBuffer(const InFlightFrame& frame, FrameHostBuffer& storage, uint32_t binding, const void* data, std::size_t size);
 
+        // The image behind one of a pass's textures, which for the back buffer is the swapchain's current one
+        [[nodiscard]] VulkanTexture& AttachmentOf(TextureHandle handle);
+        [[nodiscard]] PassTarget DescribeTarget(const PassInfo& info);
+
         void TransitionImage(const vk::raii::CommandBuffer& cmd, VulkanTexture& texture, vk::ImageLayout newLayout);
         void ExecutePass(const vk::raii::CommandBuffer& cmdBuffer, const PassRecord& pass, const FramePacket& packet);
-        void EndPass(const vk::raii::CommandBuffer& cmdBuffer, VulkanRenderTarget& rt);
+        void EndPass(const vk::raii::CommandBuffer& cmdBuffer, const PassInfo& info);
+
+        // Makes the texture ready to be sampled, if it was made for that
+        void MakeReadable(const vk::raii::CommandBuffer& cmdBuffer, VulkanTexture& texture);
 
         // passArea is where a draw lands when its view has no viewport of its own
-        void ExecuteDraw(const vk::raii::CommandBuffer& cmdBuffer, const DrawItem& draw, RenderTargetHandle target, const FramePacket& packet, const RenderRect& passArea, PassKind kind);
+        void ExecuteDraw(const vk::raii::CommandBuffer& cmdBuffer, const DrawItem& draw, const PassTarget& target, const FramePacket& packet, const RenderRect& passArea, PassKind kind);
 
-        void BeginRendering(const vk::raii::CommandBuffer& cmd, VulkanRenderTarget& rt, const ClearInfo& clear, const std::optional<RenderRect>& area);
+        void BeginRendering(const vk::raii::CommandBuffer& cmd, const PassInfo& info, const PassTarget& target, const RenderRect& area);
 
         VulkanDevice& m_device;
         VulkanResourceManager& m_resourceManager;

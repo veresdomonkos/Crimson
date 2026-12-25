@@ -15,9 +15,8 @@ namespace crimson
     SceneRenderer::SceneRenderer(GpuResourceManager& resources, Renderer& renderer, GpuAssets& assets, const AssetDatabase& database, ShadowAtlasSettings atlas)
         : m_resources(resources), m_renderer(renderer), m_assets(assets), m_atlas(atlas)
     {
-        const RenderTargetInfo info{ .Width = atlas.AtlasSize, .Height = atlas.AtlasSize, .DepthFormat = TextureFormat::Depth32F };
-        m_shadowTarget = resources.CreateRenderTarget(info);
-        m_shadowAtlas = resources.GetDepthAttachment(m_shadowTarget).value();
+        const TextureInfo info{ .Width = atlas.AtlasSize, .Height = atlas.AtlasSize, .Format = TextureFormat::Depth32F, .Usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled };
+        m_shadowAtlas = resources.CreateTexture(info, nullptr);
 
         renderer.SetShadowAtlas(m_shadowAtlas);
 
@@ -30,7 +29,7 @@ namespace crimson
         // The frames bind the atlas, so they must not keep it once it is destroyed
         m_renderer.SetShadowAtlas({});
 
-        m_resources.DestroyRenderTarget(m_shadowTarget);
+        m_resources.DestroyTexture(m_shadowAtlas);
 
         if (m_screenTriangleVertices)
         {
@@ -162,15 +161,12 @@ namespace crimson
         };
 
         const bool anyOutlined = outline && std::ranges::any_of(m_drawables, isOutlined);
-        TextureHandle outlineMask;
 
         if (anyOutlined)
         {
-            outlineMask = m_resources.GetDepthAttachment(view.Outline.Mask).value();
-
             const PassInfo maskInfo{
                 .Name = "Outline Mask",
-                .Target = view.Outline.Mask,
+                .Depth = view.Outline.Mask,
                 .Clear = { .Flags = ClearFlags::Depth },
                 .View = mainPass.View
             };
@@ -194,7 +190,10 @@ namespace crimson
             *freeRead = m_shadowAtlas;
 
         if (toneMap)
-            sceneInfo.Target = view.Targets->Hdr();
+        {
+            sceneInfo.Colors = { view.Targets->Color() };
+            sceneInfo.Depth = view.Targets->Depth();
+        }
 
         PassBuilder pass = frame.AddPass(sceneInfo);
 
@@ -203,13 +202,12 @@ namespace crimson
 
         if (toneMap)
         {
-            const TextureHandle hdrColor = m_resources.GetColorAttachment(view.Targets->Hdr(), 0);
+            const TextureHandle hdrColor = view.Targets->Color();
 
-            // Depth too, for a target that has it, as this draws in front of whatever is left in there
             const PassInfo toneMapInfo{
                 .Name = "Tone Mapping",
-                .Target = mainPass.Target,
-                .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth },
+                .Colors = mainPass.Colors,
+                .Clear = { .Flags = ClearFlags::Color },
                 .Viewport = mainPass.Viewport,
                 .Reads = { hdrColor }
             };
@@ -227,8 +225,8 @@ namespace crimson
         // In display colors, after the tone mapping, so that it stays the color it was set to
         if (anyOutlined)
         {
-            const PassInfo outlineInfo{ .Name = "Outline", .Target = mainPass.Target, .Viewport = mainPass.Viewport, .Reads = { outlineMask } };
-            const MaterialPropertiesId properties = frame.AddProperties(MaterialProperties().SetTexture("OutlineMask", outlineMask));
+            const PassInfo outlineInfo{ .Name = "Outline", .Colors = mainPass.Colors, .Viewport = mainPass.Viewport, .Reads = { view.Outline.Mask } };
+            const MaterialPropertiesId properties = frame.AddProperties(MaterialProperties().SetTexture("OutlineMask", view.Outline.Mask));
             frame.AddPass(outlineInfo).Draw(DrawItem{ m_screenTriangleVertices, m_screenTriangleIndices, outline, properties });
         }
     }
@@ -240,7 +238,7 @@ namespace crimson
 
         // One pass for the whole atlas, so the number of shadows isn't limited by the frame's passes.
         // It clears every tile, and each view then draws into its own.
-        PassBuilder pass = frame.AddPass({ .Name = "Shadows", .Target = m_shadowTarget, .Clear = { .Flags = ClearFlags::Depth } });
+        PassBuilder pass = frame.AddPass({ .Name = "Shadows", .Depth = m_shadowAtlas, .Clear = { .Flags = ClearFlags::Depth } });
 
         for (const ShadowView& shadow : frame.Lighting().Shadows)
         {

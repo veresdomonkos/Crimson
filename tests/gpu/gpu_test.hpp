@@ -103,11 +103,12 @@ namespace crimson::tests
         OffscreenTarget(const OffscreenTarget&) = delete;
         OffscreenTarget& operator=(const OffscreenTarget&) = delete;
 
-        [[nodiscard]] RenderTargetHandle Handle() const { return m_target; }
+        [[nodiscard]] TextureHandle Color() const { return m_color; }
+        [[nodiscard]] TextureHandle Depth() const { return m_depth; }
         [[nodiscard]] Image Read() const;
     private:
-        RenderTargetHandle m_target;
         TextureHandle m_color;
+        TextureHandle m_depth;
         uint32_t m_width;
         uint32_t m_height;
     };

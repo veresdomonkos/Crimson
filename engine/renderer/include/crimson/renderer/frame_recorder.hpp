@@ -23,6 +23,7 @@ namespace crimson
 {
     constexpr uint32_t kMaxFramesInFlight = 2;
     constexpr uint32_t kMaxPassReads = 4;
+    constexpr uint32_t kMaxPassColors = 4; // what every Vulkan device can draw to at once
 
     // An object transform of the frame, from FrameRecorder::AddObject. None is the identity transform.
     struct ObjectTag;
@@ -58,7 +59,7 @@ namespace crimson
         // The camera it is drawn with: the pass's own when none, or another of the frame's views
         ViewId View;
 
-        // Limits the draw to a rect of the target, in the same space as PassInfo::Viewport. It is cut to the view's area,
+        // Limits the draw to a rect of what the pass draws to, in the same space as PassInfo::Viewport. It is cut to the view's area,
         // and a draw that ends up with nothing left is skipped.
         std::optional<RenderRect> Scissor;
 
@@ -106,11 +107,16 @@ namespace crimson
         // Shown in the profiler. It has to outlive the frame, so it is meant to be a string literal.
         const char* Name = "Pass";
 
-        // The back buffer when empty
-        RenderTargetHandle Target;
+        // The textures the pass draws to, all of one size. Colors[i] takes the shader's SV_Target i. An empty one takes nothing,
+        // but not all can be empty. A color texture that a draw's shader has no output for keeps what it holds.
+        // A window's back buffer, from Renderer::GetBackBuffer, can only be Colors[0], with nothing next to it.
+        std::array<TextureHandle, kMaxPassColors> Colors{};
+        TextureHandle Depth;
+
+        // The color goes to every color texture
         ClearInfo Clear;
 
-        // Limits drawing and clearing to part of the target, the whole target when not set
+        // Limits drawing and clearing to part of the textures, all of them when not set
         std::optional<RenderRect> Viewport;
 
         // The camera of the pass's draws, unless they name a view of their own
@@ -120,6 +126,15 @@ namespace crimson
         std::array<TextureHandle, kMaxPassReads> Reads{};
 
         PassKind Kind = PassKind::Scene;
+
+        // Every texture the pass draws to, some of them empty
+        [[nodiscard]] std::array<TextureHandle, kMaxPassColors + 1> Attachments() const
+        {
+            std::array<TextureHandle, kMaxPassColors + 1> attachments{};
+            std::ranges::copy(Colors, attachments.begin());
+            attachments.back() = Depth;
+            return attachments;
+        }
     };
 
     // One pass of a recorded frame: its info and its draws
@@ -320,7 +335,7 @@ namespace crimson
         }
 
         // Another camera for the frame's draws, besides the one each pass has. With a viewport, its draws only reach
-        // that part of their pass's target. The id stays valid for this frame and can be drawn with in any of its passes.
+        // that part of what their pass draws to. The id stays valid for this frame and can be drawn with in any of its passes.
         ViewId AddView(const ViewData& view, const std::optional<RenderRect>& viewport = std::nullopt)
         {
             return m_packet->m_views.Add({ view, viewport });

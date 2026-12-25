@@ -2,8 +2,6 @@
 
 namespace crimson
 {
-    class RenderSurfaceTag {};
-    class RenderTargetTag {};
     class VertexBufferTag {};
     class IndexBufferTag {};
     class ShaderTag {};

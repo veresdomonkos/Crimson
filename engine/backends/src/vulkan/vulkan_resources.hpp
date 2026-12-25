@@ -40,27 +40,15 @@ namespace crimson::vulkan
     {
         vk::raii::SwapchainKHR Swapchain{ nullptr };
 
+        // The images stay here. What the handle names only describes them, so a pass's textures are looked up with
+        // VulkanRenderer::AttachmentOf, which is enough as a back buffer can only be drawn to.
+        std::vector<VulkanTexture> Images;
         uint32_t CurrentImageIndex = 0;
-
-        vk::Extent2D Extent{};
-        vk::Format Format = vk::Format::eUndefined;
-
-        std::vector<RenderTargetHandle> SwapchainTargetHandles;
+        TextureHandle BackBuffer;
 
         std::vector<vk::raii::Semaphore> RenderFinishedSemaphores;
 
         bool IsDirty = false;
-    };
-
-    struct VulkanRenderTarget
-    {
-        std::vector<TextureHandle> ColorAttachments;
-        TextureHandle DepthAttachment;
-
-        uint32_t Width = 0;
-        uint32_t Height = 0;
-
-        bool IsSwapchain = false;
     };
 
     // How many copies of a Dynamic or Stream buffer there are: one for each frame in flight, which may still be reading it,
@@ -162,8 +150,6 @@ namespace crimson::vulkan
 
     struct VulkanResourceTraits
     {
-        using RenderSurface   = VulkanSurface;
-        using RenderTarget    = VulkanRenderTarget;
         using Texture         = VulkanTexture;
         using VertexBuffer    = VulkanVertexBuffer;
         using IndexBuffer     = VulkanIndexBuffer;
@@ -172,6 +158,6 @@ namespace crimson::vulkan
 
         // What waits for the frames in flight before it is freed. A cached pipeline and the staging buffer of a texture
         // update have no handle.
-        using RetiredObject   = std::variant<RenderTarget, VertexBuffer, IndexBuffer, Shader, Material, Texture, VulkanGraphicsPipeline, AllocatedBuffer>;
+        using RetiredObject   = std::variant<VertexBuffer, IndexBuffer, Shader, Material, Texture, VulkanGraphicsPipeline, AllocatedBuffer>;
     };
 }

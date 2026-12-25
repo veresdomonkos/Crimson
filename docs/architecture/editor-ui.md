@@ -23,7 +23,7 @@ The widgets for assets and entities are the editor's, as the layer knows neither
 - **`ImGuiPlatform`** turns the window's events into ImGui's. While a text field is typed in, the window is asked for text at its cursor. A key without a `Key` never reaches ImGui, though what it types does.
 - **`ImGuiRenderer`** records ImGui's draw data as an `Overlay` pass, through `GpuResourceManager` and `FrameRecorder` like any other code. It has one material for all of the UI, and each draw sets its texture with `MaterialProperties`.
 
-An `ImTextureID` is a `TextureHandle`, so showing a render target or an asset needs no registering, and a texture can be destroyed without telling ImGui.
+An `ImTextureID` is a `TextureHandle`, so showing what a pass drew or an asset needs no registering, and a texture can be destroyed without telling ImGui.
 
 **A frame:** the UI is built first (`Host::Build`), then the mode records the scene (`Record`), then the UI's pass (`Host::RecordPass`). The UI goes first as it decides what is seen, so a panel that comes to the front, and what a panel changed, is drawn in the same frame. The gizmo's drag is the exception: its edit waits until after the frame, as its handles were drawn where the entity was.
 

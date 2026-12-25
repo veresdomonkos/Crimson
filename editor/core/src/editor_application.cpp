@@ -169,7 +169,7 @@ namespace crimson::editor
 
         FrameRecorder frame = renderer.BeginRecording();
         m_mode->Record(frame);
-        m_ui->RecordPass(frame);
+        m_ui->RecordPass(frame, renderer.GetBackBuffer());
         renderer.Submit(std::move(frame));
     }
 

@@ -8,6 +8,7 @@
 #include "crimson/renderer/renderer.hpp"
 
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -21,11 +22,16 @@ namespace crimson::opengl
 
         [[nodiscard]] bool CanRender() const override;
         bool Submit(FrameRecorder frame) override;
+        [[nodiscard]] TextureHandle GetBackBuffer() const override { return m_backBuffer; }
         void SetShadowAtlas(TextureHandle shadowAtlas) override;
     private:
         void ExecutePass(const PassRecord& pass, const FramePacket& packet);
-        RenderRect BindTarget(const PassInfo& info);
+        // Gives the part of its textures the pass draws to, or nothing when the driver can't draw to them
+        std::optional<RenderRect> BindTarget(const PassInfo& info);
         void ClearTarget(const ClearInfo& clear);
+
+        // The size of the back buffer follows the window
+        void UpdateBackBuffer();
         // passArea is where a draw lands when its view has no viewport of its own
         void ExecuteDraw(const DrawItem& info, const FramePacket& packet, const RenderRect& passArea, PassKind kind);
         void ResetBoundState();
@@ -46,6 +52,7 @@ namespace crimson::opengl
         // Only Submit uses it. It never forgets a destroyed shader, which is fine: handles aren't reused and only a bug adds one.
         ShaderPropertyWarnings m_propertyWarnings;
         GLuint m_shadowAtlas = 0;
+        TextureHandle m_backBuffer;
 
         OpenGLDevice& m_device;
         OpenGLResourceManager& m_resourceManager;
