@@ -2,22 +2,54 @@
 
 #include <utility>
 
+#include <crimson/core/log.hpp>
+#include <crimson/physics/physics.hpp>
 #include <crimson/runtime/input_service.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/derived_components.hpp>
+#include <crimson/scene/project/project.hpp>
 
 namespace crimson::editor
 {
-    void PlayMode::Start(std::span<const StartScene> scenes, const InputActions& actions)
+    // Physics puts back what others write to a body's Transform, and what is dragged or typed in the editor has to stay
+    static void TeleportToTransform(Physics& physics, Entity entity)
     {
+        TransformComponent world;
+        world.SetFromMatrix(entity.Get<WorldTransformComponent>().Matrix);
+        physics.Teleport(entity, world.Position, world.Rotation);
+    }
+
+    void PlayMode::Start(std::span<const StartScene> scenes, const ProjectSettings& settings)
+    {
+        // Not the starter's, which would look like the project's
+        const InputActions actions = settings.Input.value_or(InputActions{});
+        const PhysicsSettings physics = settings.Physics.value_or(PhysicsSettings{});
+
+        if (!settings.Input)
+            LOG_ERROR("[Play] The game runs without input actions, as those in {} can't be read: {}", Project::kFileName, settings.Input.error().Error);
+        if (!settings.Physics)
+            LOG_ERROR("[Play] The game runs with normal gravity and without collision layers, as those in {} can't be read: {}", Project::kFileName,
+                      settings.Physics.error().Error);
+
         OpenGameScene(m_scene.Content, scenes, m_assets);
         m_scene.TopId = scenes.back().Root.Get<IdComponent>().Id;
 
         m_game.emplace(m_scene.Content);
         m_game->Engine().LendService(m_assets);
         AddInput(m_game->Engine(), m_input, m_window, actions);
+        AddPhysics(m_game->Engine(), physics, m_assets);
+
+        m_scene.Editor.SetAfterWrite([&service = *m_game->Engine().FindService<Physics>()](Entity entity, const TypeInfo& component)
+        {
+            if (&component == &TypeOf<TransformComponent>() && entity.Has<RigidBodyComponent>())
+                TeleportToTransform(service, entity);
+        });
     }
 
     void PlayMode::Stop()
     {
+        m_scene.Editor.SetAfterWrite({});
+
         // A game's scene can't be cleared
         m_game.reset();
         m_scene.Content.Clear();

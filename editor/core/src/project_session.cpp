@@ -1,6 +1,8 @@
 #include "crimson/editor/project_session.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <unordered_set>
@@ -13,19 +15,54 @@
 
 namespace crimson::editor
 {
-    // The only part of the recovery files that knows they are scenes
-    static std::string RecoveryName(SceneID id)
+    namespace
     {
-        return id.ToString() + ".scene";
-    }
+        // The only part of the recovery files that knows they are scenes
+        std::string RecoveryName(SceneID id)
+        {
+            return id.ToString() + ".scene";
+        }
 
-    // The references in a scene to assets that aren't there, not counting what's inside its instances
-    static size_t CountMissing(const SceneAsset& content, const AssetManager& assets)
-    {
-        size_t missing = 0;
+        // The references in a scene to assets that aren't there, not counting what's inside its instances
+        size_t CountMissing(const SceneAsset& content, const AssetManager& assets)
+        {
+            size_t missing = 0;
 
-        assets.ForEachReference(ConstAnyPtr(&content), [&](AssetID id) { missing += assets.Database().IsMissing(id); });
-        return missing;
+            assets.ForEachReference(ConstAnyPtr(&content), [&](AssetID id) { missing += assets.Database().IsMissing(id); });
+            return missing;
+        }
+
+        class ProjectSettingsChange final : public EditChange
+        {
+        public:
+            using Apply = std::function<bool(const ProjectSettings&)>;
+
+            ProjectSettingsChange(Apply apply, ProjectSettings before, ProjectSettings after)
+                : m_apply(std::move(apply)), m_before(std::move(before)), m_after(std::move(after)) {}
+
+            bool Undo() override { return m_apply(m_before); }
+            bool Redo() override { return m_apply(m_after); }
+
+            bool Merge(EditChange& later) override
+            {
+                auto* same = dynamic_cast<ProjectSettingsChange*>(&later);
+                if (!same)
+                    return false;
+
+                m_after = std::move(same->m_after);
+                return true;
+            }
+
+            bool SetsValue() const override { return true; }
+            bool IsNoOp() const override { return m_before == m_after; }
+
+            // The project file is written at once, so nothing of it is ever unsaved
+            AssetID Document() const override { return {}; }
+        private:
+            Apply m_apply;
+            ProjectSettings m_before;
+            ProjectSettings m_after;
+        };
     }
 
     ProjectSession::ProjectSession(Project project, std::span<const EmbeddedFile> engineResources, RecentProjects& recents, const Window& window,
@@ -50,6 +87,8 @@ namespace crimson::editor
 
         if (!m_projectSettings.Input)
             LOG_ERROR("[Project] Can't read the input actions in {}: {}", Project::kFileName, m_projectSettings.Input.error().Error);
+        if (!m_projectSettings.Physics)
+            LOG_ERROR("[Project] Can't read gravity and the collision layers in {}: {}", Project::kFileName, m_projectSettings.Physics.error().Error);
     }
 
     void ProjectSession::SetProjectSettings(const ProjectSettings& settings)
@@ -57,10 +96,22 @@ namespace crimson::editor
         if (settings == m_projectSettings)
             return;
 
-        ProjectSettings old = std::exchange(m_projectSettings, settings);
+        ProjectSettings before = m_projectSettings;
+        if (!ApplyProjectSettings(settings))
+            return;
 
-        if (!SaveProjectSettings())
-            m_projectSettings = old;
+        m_history.Record(std::make_unique<ProjectSettingsChange>([this](const ProjectSettings& state) { return ApplyProjectSettings(state); },
+                                                                 std::move(before), settings), "Change Project Settings");
+    }
+
+    bool ProjectSession::ApplyProjectSettings(const ProjectSettings& settings)
+    {
+        ProjectSettings old = std::exchange(m_projectSettings, settings);
+        if (SaveProjectSettings())
+            return true;
+
+        m_projectSettings = std::move(old);
+        return false;
     }
 
     void ProjectSession::ReadProjectSettings()
@@ -254,12 +305,8 @@ namespace crimson::editor
         // Code of the game can take the editor with it
         WriteRecovery();
 
-        // Not the starter's, which would look like the project's
-        if (!m_projectSettings.Input)
-            LOG_ERROR("[Play] The game runs without input actions, as those in {} can't be read: {}", Project::kFileName, m_projectSettings.Input.error().Error);
-
         const StartScene open{ std::as_const(m_open.Content).GetRoot(), m_open.Content.GetSettings(), m_sceneAsset };
-        m_play.Start({ &open, 1 }, m_projectSettings.Input.value_or(InputActions{}));
+        m_play.Start({ &open, 1 }, m_projectSettings);
         Show(m_play.GetScene());
     }
 

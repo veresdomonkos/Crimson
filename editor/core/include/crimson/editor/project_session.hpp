@@ -87,7 +87,7 @@ namespace crimson::editor
 
         // The project's settings, which are not the ones of the scene the editor opens. A reference keeps its asset when
         // that moves, and stays as a missing one when its asset is gone, like any reference in an asset file. Setting
-        // writes project.crimson, and keeps the old ones if that fails.
+        // writes project.crimson, and keeps the old ones if that fails. It can be undone.
         [[nodiscard]] const ProjectSettings& GetProjectSettings() const { return m_projectSettings; }
         void SetProjectSettings(const ProjectSettings& settings);
 
@@ -189,6 +189,9 @@ namespace crimson::editor
 
         // Reads the settings from the project file, and writes them back if what they point to changed
         void ReadProjectSettings();
+
+        // Puts them in place and writes them. Returns false, with the old ones back, if the project file can't be written.
+        bool ApplyProjectSettings(const ProjectSettings& settings);
 
         // Logs if the project file can't be written
         bool SaveProjectSettings();

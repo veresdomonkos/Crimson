@@ -491,6 +491,9 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
     for (const CameraProjection projection : { CameraProjection::Perspective, CameraProjection::Orthographic })
         make("Camera", AnyValue::Of(CameraComponent{ .Projection = projection }));
 
+    for (const ColliderShape shape : { ColliderShape::Box, ColliderShape::Sphere, ColliderShape::Capsule, ColliderShape::Mesh })
+        editor.Put(make("Crate", AnyValue::Of(ColliderComponent{ .Shape = shape })), AnyValue::Of(RigidBodyComponent{}));
+
     const ConstEntity guard = make("Guard", AnyValue::New(*health));
 
     // What the Create menu makes, with the mesh renderer's slots named after the mesh's
@@ -772,9 +775,10 @@ namespace
             Activate(In(WindowNamed("##Combo").ID, kind));
         }
 
-        void Rename(ImGuiID scope, std::string_view name)
+        // A row of a name, by what it is called
+        void Rename(ImGuiID scope, std::string_view name, std::string_view row = "Name")
         {
-            Activate(In(In(scope, "Name"), "##Name"));
+            Activate(In(In(scope, row), "##Name"));
             Send(App, TextInputEvent(std::string(name)));
             RunFrames(App);
 
@@ -834,7 +838,7 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
     Rename(ActionScope(0, 4), "Throw");
     CHECK(Actions().Maps[0].Actions[4].Name == "Throw");
 
-    // Ctrl+Z is a shortcut of the editor, and only its key is taken here
+    // Ctrl+Z is a shortcut of the editor, and only its key is taken here. The binding is a step of its own.
     const uint64_t before = Context().Session.GetHistory().Position();
     ScrollToEnd();
     ListenForBinding(ActionScope(0, 4), "KeyboardMouse", "Control", "Press a key...");
@@ -842,7 +846,7 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
     Send(App, KeyReleaseEvent(KeyPosition::Z, Key::Z, KeyModifiers::Control));
     RunFrames(App);
     CHECK(Actions().Maps[0].Actions[4].KeyboardMouse == std::vector<ActionBinding>{ { KeyPosition::Z } });
-    CHECK(Context().Session.GetHistory().Position() == before);
+    CHECK(Context().Session.GetHistory().Position() == before + 1);
 
     ScrollToEnd();
     ListenForBinding(ActionScope(0, 4), "Gamepad", "Control", "Press a button...");
@@ -870,6 +874,34 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
     App.Services().OpenProject(*Project::Load(OpenProject.Root()));
     RunFrames(App);
     CHECK(Actions() == saved);
+}
+
+TEST_CASE_METHOD(InputPageFixture, "A collision layer is added, renamed, set to ignore another and deleted", "[editor]")
+{
+    OpenPage("Physics");
+    const auto physics = [&]() -> const PhysicsSettings& { return Context().Session.GetProjectSettings().Physics.value(); };
+    const auto layerScope = [](std::string_view table, CollisionLayerID layer) { return In(In(Page(), table), std::hash<CollisionLayerID>{}(layer)); };
+    REQUIRE(physics() == physics_settings::Starter());
+
+    Activate(In(Page(), "Add Layer"));
+    REQUIRE(physics().Layers.size() == 3);
+    const CollisionLayerID added = physics().Layers[2].Id;
+
+    // Not saved while it is a name a script can't have
+    Rename(layerScope("##Layers", added), "The Ghosts", "3");
+    CHECK(physics().Layers[2].Name == "Layer");
+    Rename(layerScope("##Layers", added), "Ghosts", "3");
+    CHECK(physics().Layers[2].Name == "Ghosts");
+
+    Activate(In(In(layerScope("##Pairs", added), std::hash<CollisionLayerID>{}(default_layers::kPlayer)), "##Collide"));
+    CHECK_FALSE(physics_settings::Collide(physics(), default_layers::kPlayer, added));
+
+    Activate(In(In(layerScope("##Layers", added), "3"), "Delete"));
+    CHECK(physics() == physics_settings::Starter());
+
+    Context().Session.Undo();
+    RunFrames(App);
+    CHECK(physics().Layers.size() == 3);
 }
 
 TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and by pressing a key, and removed again", "[editor]")

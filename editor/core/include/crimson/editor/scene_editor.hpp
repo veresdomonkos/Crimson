@@ -42,6 +42,10 @@ namespace crimson::editor
         void SetDocument(SceneID document) { m_document = document; }
         [[nodiscard]] SceneID GetDocument() const { return m_document; }
 
+        // Told of each component that was written here, as a running scene has others that write to it too, and have to know. An
+        // empty one ends it.
+        void SetAfterWrite(std::function<void(Entity entity, const TypeInfo& component)> tell) { m_afterWrite = std::move(tell); }
+
         // Runs change on a copy of the component, and writes that back only if it is different, so a frame that changes nothing
         // is no edit. Returns whether it was one, which it isn't for an entity without the component.
         bool Edit(ConstEntity entity, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change, std::string_view step = {});
@@ -101,5 +105,6 @@ namespace crimson::editor
         AssetManager& m_assets;
         Selection& m_selection;
         SceneID m_document;
+        std::function<void(Entity entity, const TypeInfo& component)> m_afterWrite;
     };
 }

@@ -361,6 +361,9 @@ namespace crimson::editor
         m_assets.LoadReferences(after.View());
 
         PutComponent(entity, component, after);
+        if (m_afterWrite)
+            m_afterWrite(entity, component);
+
         Record<ComponentChange>(std::move(step), entity.Get<IdComponent>().Id, component, std::move(before), std::move(after));
     }
 
