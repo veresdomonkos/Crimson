@@ -282,10 +282,14 @@ namespace crimson::editor::ui::props
             char buffer[64] = {};
             full.copy(buffer, sizeof(buffer) - 1);
 
-            const ImRect input(ImVec2(textX - g.Style.FramePadding.x, bb.Min.y), bb.Max);
+            // After a letter the input pads by the gap to it, so that it starts where the letter ends and covers none of it
+            const float inset = lettered ? theme::Scaled(look::VectorLetterGap) : g.Style.FramePadding.x;
+            const ImRect input(ImVec2(textX - inset, bb.Min.y), bb.Max);
+            ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, inset);
             ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
             const bool edited = ImGui::TempInputText(input, id, name.c_str(), buffer, sizeof(buffer), ImGuiInputTextFlags_None);
             ImGui::PopStyleColor();
+            ImGui::PopStyleVar();
 
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             {
