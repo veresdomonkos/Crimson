@@ -51,7 +51,8 @@ namespace
 
     float Contrast(const Color& a, const Color& b)
     {
-        const auto [dark, light] = std::minmax(Luminance(a), Luminance(b));
+        // the list form returns values, the two-argument one references to the temporaries
+        const auto [dark, light] = std::minmax({ Luminance(a), Luminance(b) });
         return (light + 0.05f) / (dark + 0.05f);
     }
 }
