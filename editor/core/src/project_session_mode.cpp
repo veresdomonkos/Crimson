@@ -307,7 +307,11 @@ namespace crimson::editor
             m_session.SetPlaying(!playing);
 
             if (!playing)
+            {
+                m_returnToScene = m_sceneViewport->IsVisible() && !m_gamePanel->IsVisible();
+                m_gameCameUp = false;
                 m_gamePanel->Show();
+            }
         }
         ui::Tooltip(playing ? "Stop" : "Play");
 
@@ -551,6 +555,7 @@ namespace crimson::editor
     {
         RunDeferred();
         m_session.Update(deltaTime);
+        ReturnFromGame();
 
         // Another scene was opened, which the camera and the Hierarchy don't know of yet
         if (m_session.GetSceneAsset() != m_stateScene)
@@ -601,6 +606,25 @@ namespace crimson::editor
             m_cameraController->CancelGesture();
         else
             m_cameraController->Update(deltaTime);
+    }
+
+    void ProjectSessionMode::ReturnFromGame()
+    {
+        if (!m_returnToScene)
+            return;
+
+        if (m_session.GetPlayMode().IsPlaying())
+        {
+            if (m_gamePanel->IsVisible())
+                m_gameCameUp = true;
+            else if (m_gameCameUp)
+                m_returnToScene = false;
+        }
+        else if (m_gameCameUp)
+        {
+            m_sceneViewport->Show();
+            m_returnToScene = false;
+        }
     }
 
     void ProjectSessionMode::UpdateFrameStats()

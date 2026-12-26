@@ -53,7 +53,7 @@ namespace crimson::sdl
     }
 
     SDLWindow::SDLWindow(const WindowData& data, SDL_WindowFlags flags)
-        : m_window(SDL_CreateWindow(data.Title.c_str(), static_cast<int>(data.Width), static_cast<int>(data.Height), SDL_WINDOW_RESIZABLE | flags))
+        : m_window(SDL_CreateWindow(data.Title.c_str(), static_cast<int>(data.Width), static_cast<int>(data.Height), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | flags))
     {
         if (!m_window)
             Fail("Can't open a window");
@@ -215,6 +215,11 @@ namespace crimson::sdl
             Release(m_heldKeys.begin()->first, modifiers);
         while (!m_heldButtons.empty())
             Release(*m_heldButtons.begin(), modifiers);
+    }
+
+    void SDLWindow::Show()
+    {
+        Expect(SDL_ShowWindow(m_window.get()), "Can't show the window");
     }
 
     uint32_t SDLWindow::Width() const

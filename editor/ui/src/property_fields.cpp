@@ -18,6 +18,7 @@
 #include "drag_label.hpp"
 #include "drawn_rows.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/linear_color.hpp"
@@ -380,7 +381,7 @@ namespace crimson::editor::ui::props
             if (bubble)
                 DrawBubble(bb, full);
             else if (!dragging && (cut || full.size() > rounded.size()))
-                ImGui::SetItemTooltip("%s", full.c_str());
+                Tooltip(full);
         }
 
         if (value == start)
@@ -544,7 +545,7 @@ namespace crimson::editor::ui::props
                     tooltip += (tooltip.empty() ? "" : "\n") + s_tooltip;
 
                 if (!tooltip.empty())
-                    ImGui::SetItemTooltip("%s", tooltip.c_str());
+                    Tooltip(tooltip);
 
                 s_resetClicked = RightClickedLastItem();
             }
@@ -614,7 +615,7 @@ namespace crimson::editor::ui::props
             if (RowButton(EntryId(list, *s_row.Entry, "##Remove"), center, icons::kRemove, true))
                 list.Edit = ListEdit{ .What = ListEdit::Change::Remove, .Index = *s_row.Entry };
 
-            ImGui::SetItemTooltip("Remove");
+            Tooltip("Remove");
 
             if (std::exchange(s_row.Faded, false))
                 ImGui::PopStyleVar();
@@ -788,7 +789,7 @@ namespace crimson::editor::ui::props
                 tooltip += (tooltip.empty() ? "" : "\n") + s_tooltip;
 
             if (!tooltip.empty())
-                ImGui::SetItemTooltip("%s", tooltip.c_str());
+                Tooltip(tooltip);
 
             s_tooltip.clear();
         }
@@ -805,7 +806,7 @@ namespace crimson::editor::ui::props
                 storage->SetBool(id, true);
             }
 
-            ImGui::SetItemTooltip("Add an entry");
+            Tooltip("Add an entry");
         }
 
         ImDrawList* drawList = window->DrawList;

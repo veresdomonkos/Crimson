@@ -129,9 +129,6 @@ TEST_CASE("The editor opens a project and draws it", "[editor]")
     CHECK(IsShowing<ProjectSessionMode>(app));
     CHECK(app.Services().Graphics.Renderer->GetStats().DrawCalls > 0);
 
-    // Bigger than the project manager's 1000. Not exactly the editor's 1280, as Windows limits a window to the screen.
-    CHECK(app.Services().AppWindow.Width() > 1000);
-
     // Every panel that can be closed draws again after it was shown again
     ProjectSessionMode& session = dynamic_cast<ProjectSessionMode&>(app.CurrentMode());
 
@@ -248,6 +245,8 @@ namespace
             : OpenProject(MakeAssetProject(Temp)),
               App(TestDesktop(), GetEngineResources(), OpenProject.Root())
         {
+            // A hidden window is never maximized, and these click in the panels, which need the room
+            App.Services().AppWindow.SetSize(1280, 720);
             RunFrames(App);
             REQUIRE(IsShowing<ProjectSessionMode>(App));
         }
@@ -1329,4 +1328,45 @@ TEST_CASE_METHOD(AssetFixture, "One button of the top line starts the game and s
     Click(App, button);
     RunFrames(App);
     CHECK_FALSE(Context().Session.GetPlayMode().IsPlaying());
+}
+
+TEST_CASE_METHOD(AssetFixture, "Stop goes back to the Scene view that Play covered, unless a tab was picked while playing", "[editor]")
+{
+    auto& scene = FindPanel(Session(), "Scene");
+    auto& game = FindPanel(Session(), "Game");
+
+    const ImGuiWindow& bar = crimson::tests::WindowNamed("##MainMenuBar");
+    const ImVec2 button = Require(App, bar, crimson::tests::In(crimson::tests::In(bar.ID, "##MenuBar"), "###Play"));
+
+    const auto playOrStop = [&]
+    {
+        LetDoubleClickPass(App);
+        Click(App, button);
+        RunFrames(App);
+    };
+
+    REQUIRE(scene.IsVisible());
+
+    playOrStop();
+    REQUIRE(game.IsVisible());
+    playOrStop();
+    CHECK(scene.IsVisible());
+
+    // Started from the Game view
+    game.Show();
+    RunFrames(App);
+    playOrStop();
+    playOrStop();
+    CHECK(game.IsVisible());
+
+    // Looked at the Scene view and came back while playing
+    scene.Show();
+    RunFrames(App);
+    playOrStop();
+    scene.Show();
+    RunFrames(App);
+    game.Show();
+    RunFrames(App);
+    playOrStop();
+    CHECK(game.IsVisible());
 }

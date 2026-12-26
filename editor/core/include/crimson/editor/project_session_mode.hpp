@@ -57,6 +57,9 @@ namespace crimson::editor
 
         void UpdateFrameStats();
 
+        // Brings the Scene view back after Stop, where Play took it out of sight
+        void ReturnFromGame();
+
         // Puts the panels as they were left, and keeps how they are now for the next run
         void Restore();
         void Remember();
@@ -130,6 +133,10 @@ namespace crimson::editor
         std::unique_ptr<SceneCameraController> m_cameraController;
 
         float m_sinceShaderCheck = 0.0f;
+
+        // Play was pressed with the Scene view in front, so Stop goes back to it, unless another tab is picked in between
+        bool m_returnToScene = false;
+        bool m_gameCameUp = false; // as it takes a frame or two after Play
 
         ProjectState m_state; // as it was last read or written
         SceneID m_stateScene; // whose part of it the panels show

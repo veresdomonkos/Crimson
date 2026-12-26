@@ -4,9 +4,11 @@
 #include <cmath>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/pages.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
@@ -24,6 +26,12 @@ namespace crimson::editor::ui
             ToImU32(theme::Border));
     }
 
+    // Of the one toolbar that is being drawn, as they don't nest
+    static const ImGuiWindow* s_toolbarWindow = nullptr;
+    static float s_toolbarLine = 0.0f;
+
+    float ToolbarLineHeight() { return ImGui::GetCurrentWindowRead() == s_toolbarWindow ? s_toolbarLine : 0.0f; }
+
     Toolbar::Toolbar(ToolbarKind kind) : m_kind(kind)
     {
         PlaceItem();
@@ -37,11 +45,14 @@ namespace crimson::editor::ui
         const float top = tools ? std::round((height - Pixels(look::ToolHeight)) * 0.5f) : padding;
 
         m_below = start.y + height;
+        s_toolbarWindow = ImGui::GetCurrentWindowRead();
+        s_toolbarLine = Pixels(tools ? look::ToolHeight : look::SearchHeight);
         ImGui::SetCursorScreenPos(ImVec2(start.x + padding, start.y + top));
     }
 
     Toolbar::~Toolbar()
     {
+        s_toolbarWindow = nullptr;
         DrawAcross(m_below);
         m_below += Pixels(theme::BorderSize);
 
@@ -69,6 +80,29 @@ namespace crimson::editor::ui
     {
         ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + Padding(), m_below));
         m_below += Padding() + Pixels(look::SearchHeight);
+    }
+
+    void Toolbar::KeyHint(std::initializer_list<std::string_view> keys, std::string_view text) const
+    {
+        PlaceItem();
+
+        const float x = ImGui::GetWindowPos().x + Pixels(look::TabBarStart + look::TabPadding);
+        const float top = ImGui::GetCursorScreenPos().y;
+        ImGui::SetCursorScreenPos(ImVec2(x, top));
+
+        // As one item, so what follows stays on the line of the toolbar and not on that of the lower badges
+        ImGui::BeginGroup();
+        ImGui::SetCursorScreenPos(ImVec2(x, top + std::round((s_toolbarLine - Pixels(look::KeyCapHeight)) * 0.5f)));
+
+        for (const std::string_view key : keys)
+        {
+            page::KeyCap(key, key);
+            ImGui::SameLine(0.0f, Pixels(look::KeyCapGap));
+        }
+
+        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, top));
+        ui::Text(text, TextStyle::Muted);
+        ImGui::EndGroup();
     }
 
     float Toolbar::Padding() const { return Pixels(look::ToolbarPadding); }

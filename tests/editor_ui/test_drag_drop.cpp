@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -8,10 +9,12 @@
 
 #include <entt/entt.hpp>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <crimson/types/asset_id.hpp>
 
 #include "crimson/editor/ui/drag_drop.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 #include "drag_label.hpp"
 #include "support/imgui_context.hpp"
 
@@ -54,6 +57,7 @@ namespace
             ImGui::SetCursorPos(ImVec2(10.0f, 10.0f));
             ImGui::Button("Source", ImVec2(100.0f, 30.0f));
             drag_drop::Source("TEST", Value, "label");
+            crimson::editor::ui::Tooltip("About the source");
 
             ImGui::BeginDisabled(Disabled);
             ImGui::SetCursorPos(ImVec2(10.0f, 60.0f));
@@ -238,4 +242,33 @@ TEST_CASE("Escape lets go of what is dragged, and nothing is dropped", "[editor]
     rig.Drop();
 
     CHECK(rig.Delivered().empty());
+}
+
+TEST_CASE("No tooltip shows while something is dragged", "[editor][drag drop]")
+{
+    DragRig<entt::entity> rig(entt::entity{ 5 });
+
+    const auto shows = []
+    {
+        return std::ranges::any_of(ImGui::GetCurrentContext()->Windows,
+            [](const ImGuiWindow* window) { return (window->Flags & ImGuiWindowFlags_Tooltip) && window->Active; });
+    };
+
+    // Long enough for the delay of a tooltip
+    const auto rest = [&]
+    {
+        for (int frame = 0; frame < 60; ++frame)
+            rig.Frame();
+    };
+
+    rig.MoveMouse(kSourceCentre);
+    rest();
+    REQUIRE(shows());
+
+    // Carried a little, and still over the source
+    rig.Press();
+    rig.Frame();
+    rig.MoveMouse(ImVec2(kSourceCentre.x + 20.0f, kSourceCentre.y));
+    rest();
+    CHECK_FALSE(shows());
 }

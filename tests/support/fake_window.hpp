@@ -15,6 +15,7 @@ namespace crimson::tests
     {
     public:
         void SetEventCallback(EventCallback) override {}
+        void Show() override {}
         uint32_t Width() const override { return m_width; }
         uint32_t Height() const override { return m_height; }
 

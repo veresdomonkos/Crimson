@@ -9,6 +9,7 @@
 #include <imgui_internal.h>
 
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
@@ -104,7 +105,7 @@ namespace crimson::editor::ui
 
         const Rect box{ FromImVec2(ImGui::GetItemRectMin()), FromImVec2(ImGui::GetItemRectMax()) };
         DrawSurface(box, Surface::Tool, LastItemState());
-        ImGui::SetItemTooltip("Open the Console");
+        Tooltip("Open the Console");
 
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         ImVec2 at(box.Min.x + padding, std::round((box.Min.y + box.Max.y - textSize) * 0.5f));
@@ -147,7 +148,7 @@ namespace crimson::editor::ui
             ImGui::Dummy(ImVec2(shown, size.y));
 
             if (shown < size.x)
-                ImGui::SetItemTooltip("%s", line.c_str());
+                Tooltip(line);
 
             counts = padding + shown + theme::Scaled(look::StatusGap - look::StatusCountPadding);
         }

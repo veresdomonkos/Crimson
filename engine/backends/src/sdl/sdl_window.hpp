@@ -41,6 +41,8 @@ namespace crimson::sdl
 
         void SetEventCallback(EventCallback callback) override { m_callback = std::move(callback); }
 
+        void Show() override;
+
         [[nodiscard]] uint32_t Width() const override;
         [[nodiscard]] uint32_t Height() const override;
 
@@ -96,7 +98,9 @@ namespace crimson::sdl
     class SDLHiddenWindow final : public SDLWindow
     {
     public:
-        explicit SDLHiddenWindow(const WindowData& data) : SDLWindow(data, SDL_WINDOW_HIDDEN) {}
+        explicit SDLHiddenWindow(const WindowData& data) : SDLWindow(data, 0) {}
+
+        void Show() override {}
 
         // Not the monitor's, so that what is drawn doesn't depend on the machine
         [[nodiscard]] float GetContentScale() const override { return 1.0f; }

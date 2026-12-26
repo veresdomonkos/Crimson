@@ -243,7 +243,7 @@ namespace crimson::editor::ui::start
 
         ImGui::Dummy(ImVec2(right - at.x, height));
         if (ImGui::CalcTextSize(value.data(), value.data() + value.size()).x > right - valueX)
-            ImGui::SetItemTooltip("%.*s", static_cast<int>(value.size()), value.data());
+            Tooltip(value);
 
         ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height + Px(12.0f)));
     }

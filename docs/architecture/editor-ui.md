@@ -56,7 +56,7 @@ The look is that of an approved mockup, measured in a browser and written down i
 
 **Fonts:** IBM Plex Sans, whose digits are all of one width, in its static Regular and Bold files, drawn at 14 px and rasterised at the monitor's scale, so text stays sharp at 150%. ImGui sizes a font by its ascent and descent, where a browser and the mockup use its em, and Plex's are 1.3 em together. So the letters are enlarged by 1.3 while the line stays 14 px, which keeps the heights of rows and fields. ImGui has no line spacing, so wrapped lines stand closer than in a browser. The [Lucide](https://lucide.dev) icons are merged into the font, so a label can hold an icon.
 
-**One tooltip delay,** ImGui's normal one, for everything that has a tooltip.
+**One tooltip delay,** ImGui's normal one, for everything that has a tooltip. While something is dragged none shows, so a tooltip is always made with `ui::Tooltip` and not with ImGui's own.
 
 ## States and surfaces
 

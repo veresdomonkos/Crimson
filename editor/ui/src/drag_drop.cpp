@@ -20,6 +20,7 @@ namespace crimson::editor::ui::drag_drop
     // What the label at the pointer says, as the last source gave it
     static struct
     {
+        std::string Type; // of the payload it is for
         std::string Text;
         std::string Icon;
         Color IconColor;
@@ -29,7 +30,7 @@ namespace crimson::editor::ui::drag_drop
 
     void Label(std::string_view label, std::string_view icon, Color iconColor)
     {
-        s_label = { std::string(label), std::string(icon), iconColor };
+        s_label = { {}, std::string(label), std::string(icon), iconColor };
         s_ownDrag = true;
     }
 
@@ -45,7 +46,9 @@ namespace crimson::editor::ui::drag_drop
     void DrawLabel()
     {
         const bool ownDrag = std::exchange(s_ownDrag, false);
-        if (!ownDrag && !ImGui::GetDragDropPayload())
+        // ImGui drags things of its own, such as a panel by its tab, which have no label
+        const ImGuiPayload* payload = ImGui::GetDragDropPayload();
+        if (!ownDrag && !(payload && payload->IsDataType(s_label.Type.c_str())))
             return;
 
         const ImGuiContext& context = *ImGui::GetCurrentContext();
@@ -93,7 +96,7 @@ namespace crimson::editor::ui::drag_drop
                 return;
 
             ImGui::SetDragDropPayload(std::string(type).c_str(), data, size);
-            s_label = { std::string(label), std::string(icon), iconColor };
+            s_label = { std::string(type), std::string(label), std::string(icon), iconColor };
             ImGui::EndDragDropSource();
         }
 

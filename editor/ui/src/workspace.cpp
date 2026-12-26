@@ -1,4 +1,5 @@
 #include "crimson/editor/ui/workspace.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 #include "crimson/editor/ui/menus.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/pages.hpp"
@@ -278,7 +279,7 @@ namespace crimson::editor::ui
             const ImVec2 size = ImGui::CalcTextSize(icon);
             ImGui::GetWindowDrawList()->AddText(ImVec2(std::round(right + (side - size.x) * 0.5f), std::round(top + (side - size.y) * 0.5f)),
                 ToImU32(state.Hovered ? theme::Text : theme::TextMuted), icon);
-            ImGui::SetItemTooltip("%s", tooltip);
+            Tooltip(tooltip);
 
             right -= std::round(theme::Scaled(look::HeadButtonGap));
             return clicked;

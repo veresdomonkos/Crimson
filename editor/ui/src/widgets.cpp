@@ -25,6 +25,16 @@ namespace crimson::editor::ui
     // What a string view is to ImGui's functions that take a format
     #define VIEW(text) static_cast<int>((text).size()), (text).data()
 
+    // Not while something is dragged, as it would be in the way of the label at the pointer and of the drop
+    static void ShowTooltip(std::string_view text)
+    {
+        const bool dragging = ImGui::GetDragDropPayload() || ImGui::IsMouseDragging(ImGuiMouseButton_Left)
+            || ImGui::IsMouseDragging(ImGuiMouseButton_Right) || ImGui::IsMouseDragging(ImGuiMouseButton_Middle);
+
+        if (!dragging)
+            ImGui::SetTooltip("%.*s", VIEW(text));
+    }
+
     // Text that runs past the edge ends in "..." and tells the rest on hover. It takes the room of the whole of it, so what
     // is as wide as what is in it can still grow to it.
     static void DrawLine(std::string_view text)
@@ -34,6 +44,10 @@ namespace crimson::editor::ui
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         if (window->SkipItems)
             return;
+
+        // In a toolbar it sits in the middle of the line as the labels of its buttons do
+        if (const float line = ToolbarLineHeight(); line > 0.0f)
+            window->DC.CurrLineTextBaseOffset = std::max(window->DC.CurrLineTextBaseOffset, (line - ImGui::GetFontSize()) * 0.5f);
 
         const char* end = text.data() + text.size();
         const ImVec2 size = ImGui::CalcTextSize(text.data(), end);
@@ -1019,7 +1033,7 @@ namespace crimson::editor::ui
             ImGui::PopFont();
 
             if (full.x > right - textX && ImGui::IsMouseHoveringRect(at, ImVec2(right, y + size)) && ImGui::IsWindowHovered())
-                ImGui::SetTooltip("%s", whole.c_str());
+                ShowTooltip(whole);
         };
 
         {
@@ -1227,7 +1241,7 @@ namespace crimson::editor::ui
     void Tooltip(std::string_view text)
     {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-            ImGui::SetTooltip("%.*s", VIEW(text));
+            ShowTooltip(text);
     }
 
     bool BackgroundClicked()

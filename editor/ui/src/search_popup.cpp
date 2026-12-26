@@ -8,6 +8,7 @@
 #include <imgui_internal.h>
 
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/widgets.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/painter.hpp"
@@ -156,14 +157,14 @@ namespace crimson::editor::ui
             if (ViewButton("##Lines", false, !*options.Pictures))
                 *options.Pictures = false;
 
-            ImGui::SetItemTooltip("List");
+            Tooltip("List");
 
             x += height + buttonGap;
             ImGui::SetCursorScreenPos(ImVec2(x, field.y));
             if (ViewButton("##Pictures", true, *options.Pictures))
                 *options.Pictures = true;
 
-            ImGui::SetItemTooltip("Pictures");
+            Tooltip("Pictures");
         }
 
         const float lineY = field.y + height + padding;
@@ -265,7 +266,7 @@ namespace crimson::editor::ui
         ListRowResult result{ .Clicked = clicked, .DoubleClicked = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) };
 
         if (!entry.Tooltip.empty())
-            ImGui::SetItemTooltip("%.*s", static_cast<int>(entry.Tooltip.size()), entry.Tooltip.data());
+            ui::Tooltip(entry.Tooltip);
 
         return result;
     }

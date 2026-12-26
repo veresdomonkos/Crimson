@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -12,13 +13,6 @@
 
 namespace crimson
 {
-	struct WindowData
-	{
-		std::string Title;
-		uint32_t Width;
-		uint32_t Height;
-	};
-
     // What the mouse cursor looks like over the window. The diagonals are named by where they point to, up being the top
     // of the screen: ResizeDiagonalUp runs from bottom left to top right, ResizeDiagonalDown from top left to bottom right.
     enum class CursorShape
@@ -52,13 +46,28 @@ namespace crimson
         std::span<const std::byte> Pixels; // RGBA, row by row from the top
     };
 
-	class Window
+    class Window;
+
+    struct WindowData
+    {
+        std::string Title;
+        uint32_t Width;
+        uint32_t Height;
+
+        // Sizes and places the new window before anything is made to draw to it, so that is made only once
+        std::function<void(Window&)> Place = {};
+    };
+
+    class Window
 	{
 	public:
 		virtual ~Window() = default;
 
         // What gets the window's events from now on. None gets them while there is no callback.
         virtual void SetEventCallback(EventCallback callback) = 0;
+
+        // A window opens hidden, so that it is first seen as it is meant to be. Does nothing once it is shown.
+        virtual void Show() = 0;
 
 	    virtual uint32_t Width() const = 0;
 	    virtual uint32_t Height() const = 0;

@@ -1,4 +1,5 @@
 #pragma once
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -36,6 +37,9 @@ namespace crimson::editor::ui
 
         // What is drawn after it goes on another line of the bar, such as what doesn't fit beside the search
         void Wrap();
+
+        // Keys as badges and what pressing them does, starting under the text of the panel's tab
+        void KeyHint(std::initializer_list<std::string_view> keys, std::string_view text) const;
 
         // The room left and right of what is in it
         [[nodiscard]] float Padding() const;

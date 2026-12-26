@@ -67,10 +67,12 @@ namespace crimson::editor
         DrawPicture();
     }
 
-    void GamePanel::DrawTools(const ui::Toolbar&)
+    void GamePanel::DrawTools(const ui::Toolbar& bar)
     {
-        // Also with no input, so the bar's line starts here
-        ui::Text(m_hasInput ? "Shift+Esc gives the input back" : "", ui::TextStyle::Muted);
+        if (m_hasInput)
+            bar.KeyHint({ "Shift", "Esc" }, "gives the input back");
+        else
+            ui::Text(""); // so the bar's line starts here
     }
 
     float GamePanel::ExtraWidth() const { return ui::ToolTextWidth("Stats"); }
