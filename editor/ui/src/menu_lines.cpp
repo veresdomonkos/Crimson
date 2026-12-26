@@ -84,7 +84,7 @@ namespace crimson::editor::ui
 
             if (line.Icon)
             {
-                drawList->AddText(ImVec2(x, textTop), color(line.Icon->Color.value_or(look::Icon)), line.Icon->Icon);
+                drawList->AddText(ImVec2(x, textTop), color(line.Icon->Tint.value_or(look::Icon)), line.Icon->Icon);
                 x += iconWidth + gap;
             }
 

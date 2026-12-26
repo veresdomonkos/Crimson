@@ -24,7 +24,7 @@ namespace crimson::editor::ui
     struct MenuIcon
     {
         const char* Icon = nullptr;
-        std::optional<Color> Color; // none for the plain color of icons
+        std::optional<Color> Tint; // none for the plain color of icons
     };
 
     // Something the user can do, from a menu, a shortcut or both. The workspace builds the main menu from the commands

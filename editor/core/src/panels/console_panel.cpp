@@ -10,6 +10,8 @@
 #include "crimson/editor/ui/split_view.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
+#include <glm/common.hpp>
+
 #include <algorithm>
 #include <chrono>
 #include <ctime>
