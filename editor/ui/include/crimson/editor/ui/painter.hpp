@@ -26,6 +26,9 @@ namespace crimson::editor::ui
 
         void Image(TextureHandle texture, const Rect& rect);
 
+        // A thin dashed line around the rect, along corners of that radius: a circle where the radius is half a square's side
+        void DashedFrame(const Rect& rect, Color color, float rounding);
+
         // A picture as a square centered in the rect, or the icon in its color where there is none
         void Picture(const Rect& rect, TextureHandle picture, std::string_view icon, Color iconColor);
     private:

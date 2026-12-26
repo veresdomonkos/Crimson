@@ -69,7 +69,7 @@ namespace crimson::editor
             look.Tooltip = AssetTooltip(*info);
 
         if (frame.Draw(look))
-            context.Picker.Open(frame.Owner(), asset_picker::Content(context, type), shown, frame.Below());
+            context.Picker.Open(frame.Owner(), asset_picker::Content(context, type, options.Imported), shown, frame.PickerAnchor());
 
         asset_drag::DrawDropHighlight(assets, type, frame.Bounds());
 

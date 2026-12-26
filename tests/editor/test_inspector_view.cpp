@@ -313,7 +313,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
     {
         const auto addon = make();
         addon->FieldChanged(draw, shaderField);
-        Context.Picker.Open(1, {}, AssetID{}, glm::vec2(0.0f));
+        Context.Picker.Open(1, {}, AssetID{}, {});
 
         SectionList sections;
         addon->Sections(sections, draw);
@@ -602,7 +602,7 @@ namespace
     // The entries of the Add Component list, which the panel draws after its button
     std::vector<std::string> AddComponentEntries(const std::string& text)
     {
-        constexpr std::string_view kButton = "[ Add Component ]";
+        constexpr std::string_view kButton = "Add Component";
         const size_t button = text.find(kButton);
         if (button == std::string::npos)
             return {};
@@ -896,6 +896,80 @@ TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off
     CHECK(std::ranges::find(entries, "Camera") != entries.end());
     CHECK(std::ranges::find(entries, "Name") == entries.end());
     CHECK(std::ranges::find(entries, "Inactive") == entries.end());
+}
+
+TEST_CASE_METHOD(PanelRig, "Add Component adds by keyboard what the arrows or the search light, as one step, and Escape adds nothing", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+    Step();
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    const std::string scope = entity.Get<IdComponent>().Id.ToString();
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // What the editor does between frames
+    const auto frame = [&]
+    {
+        Frame(draw);
+
+        for (const std::function<void()>& deferred : std::exchange(Context.Deferred, {}))
+            deferred();
+    };
+
+    const auto open = [&]
+    {
+        Frame([&]
+        {
+            {
+                const ui::IdScope id(scope);
+                ImGui::OpenPopup("AddComponent");
+            }
+
+            Inspector.Draw();
+        });
+
+        frame();
+    };
+
+    const auto key = [&](ImGuiKey pressed)
+    {
+        ImGui::GetIO().AddKeyEvent(pressed, true);
+        frame();
+        ImGui::GetIO().AddKeyEvent(pressed, false);
+        frame();
+    };
+
+    open();
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_Enter);
+    CHECK(entity.Has<CameraComponent>());
+    REQUIRE(Step());
+    CHECK_FALSE(Step());
+
+    // The camera is there now, so the arrows start at the one after it
+    open();
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_Enter);
+    CHECK(entity.Has<ColliderComponent>());
+    REQUIRE(Step());
+
+    open();
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_Escape);
+    key(ImGuiKey_Enter);
+    CHECK_FALSE(entity.Has<LightComponent>());
+    CHECK_FALSE(Step());
+
+    open();
+    ImGui::GetIO().AddInputCharactersUTF8("ligh");
+    frame();
+    key(ImGuiKey_Enter);
+    CHECK(entity.Has<LightComponent>());
+    REQUIRE(Step());
+    Session.Undo();
+    CHECK_FALSE(entity.Has<LightComponent>());
+    CHECK(entity.Has<ColliderComponent>());
 }
 
 TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy gives it one", "[inspector view]")

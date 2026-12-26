@@ -36,6 +36,10 @@ namespace crimson::editor::ui
 
     [[nodiscard]] bool Button(std::string_view label, ButtonSize size = ButtonSize::Fit);
 
+    // What adds something to a panel's end: under a line across the panel, a + and the label in a dashed frame over its
+    // whole width. It is lighter with the pointer on it, and while what it opened is open.
+    [[nodiscard]] bool AddButton(std::string_view label, bool open = false);
+
     // The main action of a dialog or a form. The only button with the accent.
     [[nodiscard]] bool PrimaryButton(std::string_view label);
     [[nodiscard]] bool SmallButton(std::string_view label);

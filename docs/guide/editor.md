@@ -31,13 +31,16 @@ A scene is a tree of entities, all under one at the top. That one is called what
   - A line shows where it goes and how deep. At the end of a group, move a little right to go into it, or left to leave it.
   - Hold it over a closed entity to open it. `Esc` cancels.
 - **Drag an asset** into the Hierarchy to make an entity at that place, as far as the Scene view takes it. A material dropped onto an entity is given to it.
-- **Add Component** in the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. What a component has:
+- **Add Component** at the end of the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. Type to search, choose with the arrow keys and `Enter`, or click. Point at one to see what it does. What the entity already has is listed, but can't be picked.
+- **What a component has:**
   - Drag a number to change it, or click it to type one, with a point or a comma. `Esc` brings back what it was. A number that doesn't fit is shown rounded, and in full when you point at it.
   - Drag the right edge of a label to make the labels' column wider or narrower.
   - A list takes a new entry with **+**, loses one with its **x**, and is put in another order by dragging an entry's grip. Each is one undo step. Where a list's entries have names, such as a mesh's materials, they stay as they are.
   - Right-click a field to reset it to its default.
   - Right-click the component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that lacks it.
 - **Pick an asset or an entity** with the button next to a field, or drop one on it. A click on its name shows where it is. A field that asks for a component takes only entities that have it.
+  - The picker opens under the field, with a search over names and where they are from. A choice applies at once, so the arrow keys try one after another. `Enter` or a double-click keeps it, `Esc` brings back what was.
+  - Assets are shown as a list or as pictures, by the two buttons beside the search, and each kind of asset keeps its own.
 - **The checkbox left of the name** switches an entity off, with all that is under it.
 - **Copy and paste** works between scenes and between two editor windows.
 

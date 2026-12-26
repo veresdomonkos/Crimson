@@ -119,6 +119,12 @@ namespace crimson
             });
         }
 
+        // What the type does, said where one is picked
+        Self& Description(std::string_view description)
+        {
+            return ForEditor(m_type, [&](auto& type) { type.Hints.Description = description; });
+        }
+
         // In sRGB, for what shows the type in lists
         Self& Color(glm::vec3 color)
         {

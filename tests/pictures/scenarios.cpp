@@ -270,17 +270,53 @@ namespace crimson::pictures
         stage.Press(In(WindowNamed("##Pages").ID, page), page);
     }
 
+    // Of the selected entity, by which the Inspector scopes what it draws of it
+    static ImGuiID InspectedEntity(Stage& stage)
+    {
+        return In(WindowNamed("Inspector").ID, stage.Session().GetSession().GetSelected().Get<IdComponent>().Id.ToString());
+    }
+
+    static ImGuiID MeshRendererRows(Stage& stage)
+    {
+        const TypeInfo& renderer = TypeOf<MeshRendererComponent>();
+        return In(In(InspectedEntity(stage), renderer.Name), renderer.Id);
+    }
+
+    // Opens the picker of the asset field in that row
+    static void PressPick(Stage& stage, ImGuiID row, const char* field)
+    {
+        stage.Press(In(In(row, static_cast<int>(In(row, "##Asset"))), "##Pick"), field);
+    }
+
     static void ShowMeshPicker(Stage& stage)
     {
-        ShowEntity(stage, "Ball");
+        ShowStart(stage);
+        stage.SelectEntity("House");
+        PressPick(stage, In(MeshRendererRows(stage), "Mesh"), "the Mesh field's picker button");
+    }
 
-        // The picker button of the Mesh Renderer's Mesh field, by the scopes the Inspector puts it in
-        const TypeInfo& renderer = TypeOf<MeshRendererComponent>();
-        const std::string entity = stage.Session().GetSession().GetSelected().Get<IdComponent>().Id.ToString();
-        const ImGuiID section = In(In(WindowNamed("Inspector").ID, entity), renderer.Name);
-        const ImGuiID row = In(In(section, renderer.Id), "Mesh");
-        const ImGuiID field = In(row, "##Asset");
-        stage.Press(In(In(row, static_cast<int>(field)), "##Pick"), "the Mesh field's picker button");
+    // Materials open as pictures
+    static void ShowMaterialPicker(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SelectEntity("House");
+
+        // The second slot
+        PressPick(stage, In(In(MeshRendererRows(stage), 1), "Roof"), "the Roof's picker button");
+    }
+
+    static void ShowAddComponent(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SelectEntity("House");
+        stage.Press(In(InspectedEntity(stage), "Add Component"), "Add Component");
+    }
+
+    static void ShowAddComponentSearch(Stage& stage)
+    {
+        ShowAddComponent(stage);
+        ImGui::GetIO().AddInputCharactersUTF8("li");
+        stage.Run(0.1f);
     }
 
     const std::array kScenarios{
@@ -336,7 +372,10 @@ namespace crimson::pictures
         Scenario{ "project-settings-game", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Game"); } },
         Scenario{ "project-settings-input", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Input"); } },
         Scenario{ "project-settings-physics", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Physics"); } },
-        Scenario{ "picker", kWindow, ShowMeshPicker }
+        Scenario{ "picker", kWindow, ShowMeshPicker },
+        Scenario{ "picker-pictures", kWindow, ShowMaterialPicker },
+        Scenario{ "add-component", kWindow, ShowAddComponent },
+        Scenario{ "add-component-search", kWindow, ShowAddComponentSearch }
     };
 
     const std::array kDocsScenarios{

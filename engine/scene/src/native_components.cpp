@@ -71,6 +71,7 @@ namespace crimson
         const auto isSpot = [](const LightComponent& light) { return light.Type == LightType::Spot; };
 
         light.Named("light", "Light")
+            .Description("A sun, a lamp or a spot")
             .Icon([](const LightComponent& light) -> std::string_view
             {
                 switch (light.Type)
@@ -102,6 +103,7 @@ namespace crimson
 
         camera.Named("camera", "Camera")
             .Icon("video")
+            .Description("What the player sees through")
             .Field("projection", &CameraComponent::Projection)
             .Field("fov", &CameraComponent::FieldOfViewDegrees).Label("Field of View").Range(1.0f, 179.0f).Speed(0.25f).VisibleIf(isPerspective)
             .Field("orthographicSize", &CameraComponent::OrthographicSize).Label("Size").Range(0.001f, 100000.0f).Speed(0.05f).VisibleIf(isOrthographic)
@@ -115,6 +117,7 @@ namespace crimson
     {
         renderer.Named("meshRenderer", "Mesh Renderer")
             .Icon("box")
+            .Description("Draws a mesh with its materials")
             .Field("mesh", &MeshRendererComponent::MeshAsset).SpawnsFrom()
             .Field("materials", &MeshRendererComponent::MaterialAssets).DropTarget()
             .Field("castsShadows", &MeshRendererComponent::CastsShadows).Label("Cast Shadows");
@@ -138,6 +141,7 @@ namespace crimson
 
         collider.Named("collider", "Collider")
             .Icon("box-select")
+            .Description("The shape other things bump into")
             .Field("shape", &ColliderComponent::Shape)
             .Field("size", &ColliderComponent::Size).Speed(0.01f).VisibleIf(isBox)
             .Field("radius", &ColliderComponent::Radius).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isRound)
@@ -170,6 +174,7 @@ namespace crimson
 
         body.Named("rigidBody", "Rigid Body")
             .Icon("weight")
+            .Description("Falls, gets pushed and rolls")
             .Field("mass", &RigidBodyComponent::Mass).Label("Mass (kg)").Range(0.001f, 1000000.0f).Speed(0.1f).VisibleIf(isMovedByPhysics)
             .Field("kinematic", &RigidBodyComponent::Kinematic).Tooltip("Moved by the game in the fixed stages and not by physics, and pushes what is in its way")
             .Field("fast", &RigidBodyComponent::Fast).Tooltip("Keeps something small and fast, like a bullet, from passing through thin walls. It costs more, so leave it off for the rest.").VisibleIf(isMovedByPhysics);

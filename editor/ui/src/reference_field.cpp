@@ -53,6 +53,13 @@ namespace crimson::editor::ui
         ImGui::PopStyleColor();
     }
 
+    Rect ReferenceFrame::PickerAnchor() const
+    {
+        // The window itself, as the columns of a row are narrower
+        const ImRect content = ImGui::GetCurrentWindow()->WorkRect;
+        return { { content.Min.x, m_bounds.Min.y }, { content.Max.x, m_bounds.Max.y } };
+    }
+
     bool ReferenceFrame::Draw(const ReferenceLook& look) const
     {
         const float height = m_bounds.Size().y;

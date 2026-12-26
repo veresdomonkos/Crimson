@@ -48,6 +48,8 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kAdd = "\xEE\x84\xBD"; // plus, U+E13D
     inline constexpr const char* kGrip = "\xEE\x83\xAB"; // grip-vertical, U+E0EB
 
+    inline constexpr const char* kScript = kShader; // a component of the project's own, without an icon
+
     // An icon by its Lucide name, which is how a component registers its own. Null for a name that isn't here.
     inline const char* Named(std::string_view name)
     {

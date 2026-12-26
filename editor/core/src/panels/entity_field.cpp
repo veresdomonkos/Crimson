@@ -90,7 +90,7 @@ namespace crimson::editor
         }
 
         if (frame.Draw(look))
-            context.Picker.Open(frame.Owner(), entity_picker::Content(context, options.Component, options.None), current, frame.Below());
+            context.Picker.Open(frame.Owner(), entity_picker::Content(context, options.Component, options.None), current, frame.PickerAnchor());
 
         DrawDropHighlight(scene, options.Component, frame.Bounds());
 
@@ -128,7 +128,7 @@ namespace crimson::editor
 
         std::vector<PickerEntry> Entries(const ProjectSession& session, const TypeInfo* component, std::string_view none)
         {
-            std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = std::string(none) } };
+            std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = std::string(none), .Unsearched = true } };
 
             for (const ConstEntity top : session.GetListed())
                 AddEntries(session, top, component, entries);
@@ -139,7 +139,7 @@ namespace crimson::editor
         PickerContent Content(const EditorContext& context, const TypeInfo* component, std::string_view none)
         {
             return {
-                .Title = "Select " + (component ? component->Name : std::string("Entity")),
+                .Kind = component ? component->Name : std::string("Entity"),
                 .Entries = Entries(context.Session, component, none) };
         }
     }

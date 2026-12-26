@@ -1,17 +1,17 @@
 #pragma once
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
 
-#include <glm/vec2.hpp>
-
 #include <crimson/renderer/resource_handles.hpp>
 #include <crimson/types/asset_id.hpp>
 #include <crimson/types/entity_id.hpp>
 
+#include "crimson/editor/ui/search_popup.hpp"
 #include "crimson/editor/ui/types.hpp"
 
 namespace crimson::editor
@@ -23,27 +23,31 @@ namespace crimson::editor
     {
         PickerKey Key; // an empty id for None
         std::string Name;
-        std::string Within;         // what it is in, which the search looks in too: a source file, or the entities above
-        std::string Context;        // the muted text beside the name, which isn't searched
+        std::string Within;         // what it is in, which the search looks in too: a folder, a source file, or the entities above
+        std::string Context;        // the muted text beside the name
         std::string Tooltip;        // what hovering it shows, if anything
         const char* Icon = nullptr; // none for None
         ui::Color IconColor;
+        bool Apart = false;         // of another kind than those before it, such as the engine's own, with a line between
+        bool Unsearched = false;    // stands for no particular thing, such as None, so a search leaves it out
     };
 
     // What the window lists for a field, as it is when the window opens. What is made meanwhile shows the next time.
     struct PickerContent
     {
-        std::string Title;
+        std::string Kind;                 // of what is picked, such as "Material": the search says it, and its view is kept by it
         std::vector<PickerEntry> Entries; // None first, if it can be picked
 
-        // The picture of an entry in the grid, or none for its icon. Without this there is only the list. Asked each frame for
-        // what is on screen, as a picture can still be loading.
+        // The picture of an entry, or none for its icon. Without this there is only the list. Asked each frame for what is on
+        // screen, as a picture can still be loading.
         std::function<TextureHandle(const PickerEntry&)> Picture;
+
+        bool StartsAsPictures = false; // until the other view is chosen for the kind
     };
 
     namespace picker_entries
     {
-        // Those with the search in their name or in what they are in, without regard to case, and None
+        // Those with the search in their name or in what they are in, without regard to case. All of them without a search.
         [[nodiscard]] std::vector<PickerEntry> Matching(const std::vector<PickerEntry>& entries, std::string_view search);
 
         // The index after moving by dx and dy in a grid of that many columns (1 for a list), kept within the entries.
@@ -58,8 +62,9 @@ namespace crimson::editor
     public:
         enum class View { List, Grid };
 
-        // Clears the search and any choice. The owner is the field's id, and below is where its window goes.
-        void Open(ui::WidgetId owner, PickerContent content, PickerKey current, glm::vec2 below);
+        // Clears the search and any choice. The owner is the field's id, and the anchor what its window goes with, as
+        // ui::SearchPopupOptions has it.
+        void Open(ui::WidgetId owner, PickerContent content, PickerKey current, ui::Rect anchor);
 
         // Keeps a choice that wasn't taken yet, so a double-click's choice still reaches its field
         void Close();
@@ -81,10 +86,10 @@ namespace crimson::editor
         // Applies the selection and closes (a double-click, Enter)
         void Confirm();
 
-        // Kept for the next time it opens. Content without pictures is a list either way.
-        void SetView(View view) { m_view = view; }
+        // Of the kind that is open, kept for the next time. Content without pictures is a list either way.
+        void SetView(View view) { m_views[m_content.Kind] = view; }
 
-        [[nodiscard]] View GetView() const { return m_view; }
+        [[nodiscard]] View GetView() const;
         [[nodiscard]] const PickerKey& Selected() const { return m_selected; }
 
         // What was chosen since the last call, once, and only for the field that opened the picker, and only while that
@@ -103,10 +108,9 @@ namespace crimson::editor
 
         void SetSearch(std::string_view search);
 
-        [[nodiscard]] bool IsGrid() const { return m_view == View::Grid && m_content.Picture; }
-        void DrawEntries(int selectedIndex);
-        void DrawTile(const PickerEntry& entry, bool selected, float size);
-        void DrawRow(const PickerEntry& entry, bool selected);
+        [[nodiscard]] bool IsGrid() const { return m_content.Picture && GetView() == View::Grid; }
+        void DrawEntries(ui::SearchPopup& popup, int selectedIndex);
+        void DrawEntry(ui::SearchPopup& popup, int index, bool selected, std::optional<int> column);
 
         ui::WidgetId m_owner = 0;
         PickerContent m_content;
@@ -116,12 +120,12 @@ namespace crimson::editor
         bool m_changed = false; // something was applied since it opened
         std::string m_search;
         std::vector<PickerEntry> m_matching; // of the content's entries, for the search
-        View m_view = View::List;
+        std::map<std::string, View> m_views; // by kind, for those whose view was chosen
         bool m_open = false;
         bool m_wasOpen = false;    // it was open when the panels last finished drawing
         bool m_fieldDrawn = false; // the field that opened it was drawn since the last EndFrame
         bool m_justOpened = false;
         bool m_scrollToSelected = false;
-        glm::vec2 m_position{ 0.0f };
+        ui::Rect m_anchor;
     };
 }

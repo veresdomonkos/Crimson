@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <string>
 #include <vector>
 
 #include <imgui.h>
 
 #include "imgui_convert.hpp"
+#include "look.hpp"
 #include "theme_style.hpp"
 
 namespace crimson::editor::ui
@@ -91,6 +93,49 @@ namespace crimson::editor::ui
     void Painter::Image(TextureHandle texture, const Rect& rect)
     {
         List(m_list)->AddImage(ToImTextureID(texture), ToImVec2(rect.Min), ToImVec2(rect.Max));
+    }
+
+    void Painter::DashedFrame(const Rect& rect, Color color, float rounding)
+    {
+        ImDrawList* list = List(m_list);
+        const float width = theme::Scaled(theme::BorderSize);
+        const float dash = theme::Scaled(look::DashLength);
+
+        // Along the middle of the pixels, so the line stays thin
+        const ImVec2 half(width * 0.5f, width * 0.5f);
+        list->PathRect(ImVec2(rect.Min.x + half.x, rect.Min.y + half.y), ImVec2(rect.Max.x - half.x, rect.Max.y - half.y), rounding);
+
+        const std::vector<ImVec2> points(list->_Path.Data, list->_Path.Data + list->_Path.Size);
+        list->PathClear();
+
+        // How far along the current dash, or the gap after it, the walk is
+        float along = 0.0f;
+        bool drawn = true;
+
+        for (size_t index = 0; index < points.size(); ++index)
+        {
+            const ImVec2 from = points[index];
+            const ImVec2 to = points[(index + 1) % points.size()];
+            const float length = std::hypot(to.x - from.x, to.y - from.y);
+            const auto at = [&](float distance) { return ImVec2(from.x + (to.x - from.x) * distance / length, from.y + (to.y - from.y) * distance / length); };
+
+            for (float done = 0.0f; done < length;)
+            {
+                const float step = std::min(dash - along, length - done);
+
+                if (drawn)
+                    list->AddLine(at(done), at(done + step), ToImU32(color), width);
+
+                done += step;
+                along += step;
+
+                if (along >= dash)
+                {
+                    along = 0.0f;
+                    drawn = !drawn;
+                }
+            }
+        }
     }
 
     void Painter::Picture(const Rect& rect, TextureHandle picture, std::string_view icon, Color iconColor)

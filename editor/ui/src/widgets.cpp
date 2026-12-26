@@ -13,6 +13,7 @@
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/painter.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
 #include "placement.hpp"
@@ -377,6 +378,11 @@ namespace crimson::editor::ui
         }
 
         return 0;
+    }
+
+    bool StringField(const char* label, const char* hint, std::string& text)
+    {
+        return ImGui::InputTextWithHint(label, hint, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, ResizeText, &text);
     }
 
     bool InputText(std::string_view id, std::string& text, InputOptions options)
@@ -929,6 +935,56 @@ namespace crimson::editor::ui
         ImGui::ItemSize(ImVec2(0.0f, theme::Scaled(look::HeadingAbove) + side + theme::Scaled(look::HeadingBelow) - ImGui::GetStyle().ItemSpacing.y));
     }
 
+    // Across the whole window, whatever its padding
+    static void DrawPanelLine(ImGuiWindow* window, float y)
+    {
+        window->DrawList->PushClipRectFullScreen();
+        window->DrawList->PushClipRect(window->InnerClipRect.Min, window->InnerClipRect.Max);
+        window->DrawList->AddLine(ImVec2(window->Pos.x, y), ImVec2(window->Pos.x + window->Size.x, y), ToImU32(theme::Border), theme::Scaled(theme::BorderSize));
+        window->DrawList->PopClipRect();
+        window->DrawList->PopClipRect();
+    }
+
+    bool AddButton(std::string_view label, bool open)
+    {
+        PlaceItem();
+
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (window->SkipItems)
+            return false;
+
+        const std::string text(label);
+        const float margin = std::round(theme::Scaled(look::AddButtonMargin));
+        const float line = std::round(theme::Scaled(theme::BorderSize));
+        const float height = std::round(theme::Scaled(look::AddButtonHeight));
+        const float lineY = window->DC.CursorPos.y;
+        DrawPanelLine(window, lineY);
+
+        const ImVec2 min(window->DC.CursorPos.x, lineY + line + margin);
+        const ImRect box(min, ImVec2(min.x + ImGui::GetContentRegionAvail().x, min.y + height));
+
+        ImGui::SetCursorScreenPos(min);
+        const bool pressed = ImGui::InvisibleButton(text.c_str(), ImVec2(std::max(1.0f, box.GetWidth()), height));
+        ImGui::RenderNavCursor(box, ImGui::GetItemID());
+
+        const bool lit = open || ImGui::IsItemHovered();
+        Painter().DashedFrame({ FromImVec2(box.Min), FromImVec2(box.Max) }, lit ? look::AddButtonBorderActive : look::AddButtonBorder,
+            theme::Scaled(look::AddButtonRadius));
+
+        const float gap = std::round(theme::Scaled(look::RowIconGap));
+        const float iconWidth = std::round(theme::Scaled(look::RowPartWidth));
+        const float width = iconWidth + gap + ImGui::CalcTextSize(text.c_str()).x;
+        const float x = std::round(box.GetCenter().x - width * 0.5f);
+        const float y = std::round(box.GetCenter().y - ImGui::GetFontSize() * 0.5f);
+
+        ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(lit ? theme::Text : theme::TextMuted));
+        ImGui::RenderText(ImVec2(x + std::round((iconWidth - ImGui::CalcTextSize(icons::kAdd).x) * 0.5f), y), icons::kAdd);
+        ImGui::RenderText(ImVec2(x + iconWidth + gap, y), text.c_str());
+        ImGui::PopStyleColor();
+
+        return pressed;
+    }
+
     Section::Section(std::string_view label, const char* icon, std::optional<Color> iconColor)
     {
         PlaceItem();
@@ -942,15 +998,10 @@ namespace crimson::editor::ui
         ImGuiStorage* storage = ImGui::GetStateStorage();
         m_open = storage->GetBool(id, true);
 
-        // A line over it across the whole window, whatever its padding
-        const float spacing = ImGui::GetStyle().ItemSpacing.y;
         const float lineY = window->DC.CursorPos.y;
-        window->DrawList->PushClipRectFullScreen();
-        window->DrawList->PushClipRect(window->InnerClipRect.Min, window->InnerClipRect.Max);
-        window->DrawList->AddLine(ImVec2(window->Pos.x, lineY), ImVec2(window->Pos.x + window->Size.x, lineY), ToImU32(theme::Border), theme::Scaled(theme::BorderSize));
-        window->DrawList->PopClipRect();
-        window->DrawList->PopClipRect();
+        DrawPanelLine(window, lineY);
 
+        const float spacing = ImGui::GetStyle().ItemSpacing.y;
         const ImVec2 min(window->DC.CursorPos.x, lineY + std::round(theme::Scaled(look::SectionAbove)));
         const ImRect bb(min, ImVec2(min.x + ImGui::GetContentRegionAvail().x, min.y + std::round(theme::Scaled(look::SectionHeaderHeight))));
 

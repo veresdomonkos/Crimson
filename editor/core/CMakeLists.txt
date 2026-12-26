@@ -23,6 +23,7 @@ set(EDITOR_CORE_HEADERS
 
     include/crimson/editor/panels/asset_browser_panel.hpp
     include/crimson/editor/panels/asset_drag.hpp
+    include/crimson/editor/panels/add_component_menu.hpp
     include/crimson/editor/panels/asset_field.hpp
     include/crimson/editor/panels/asset_inspector.hpp
     include/crimson/editor/panels/asset_look.hpp
@@ -89,6 +90,7 @@ set(EDITOR_CORE_SOURCES
     src/inspector/type_plugins.cpp
 
     src/panels/asset_browser_panel.cpp
+    src/panels/add_component_menu.cpp
     src/panels/asset_field.cpp
     src/panels/asset_inspector.cpp
     src/panels/asset_look.cpp

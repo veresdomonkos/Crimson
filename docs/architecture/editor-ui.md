@@ -93,6 +93,8 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 - **A setting that is on or off** as a button is a `ui::ToggleButton`, or a `ui::TintedToggle` if it takes the color of a status.
 - **A number** is a `ui::props::NumberField`, never ImGui's drag field. A slider of a value has one next to it (`props::Slider`, or `props::SliderField` outside the rows), so the value can be typed too. `ui::SliderTrack` alone is for what nobody types, such as a tile size.
 - **A reference to an asset** is an `AssetField` and one to an entity an `EntityField`, never a combo. When disabled, a click on the name still shows what it is.
+- **A popup with a search over a list** is a `ui::SearchPopup`: it places itself by what opened it, and has the search, the list's lines and tiles, and reports the arrow keys and `Enter`. What is lit or chosen is the caller's.
+- **What adds to a panel's end** is a `ui::AddButton`.
 - **A long list** draws only the rows on screen, with `ForVisibleRows`.
 - **What is drawn by hand,** such as a thumbnail, goes through `ui::Painter`.
 - **Items in a `Row`** share a line. A row only places the items of the window it was started in, so a tooltip drawn in the middle of it isn't pulled onto its line.

@@ -127,6 +127,9 @@ namespace crimson::editor::ui
 
     // Scrolls to the last item, at the ratio of the window it ends up at: 0 is the top, 1 the bottom
     void ScrollHere(float ratio);
+
+    // Scrolls no further than shows the last item whole, and not at all where it already is
+    void ScrollIntoView();
     [[nodiscard]] bool IsScrolledToBottom();
 
     [[nodiscard]] float FontSize();

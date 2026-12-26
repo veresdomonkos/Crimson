@@ -4,7 +4,9 @@
 
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
+#include <crimson/types/any_value.hpp>
 
+#include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 
@@ -39,6 +41,18 @@ namespace crimson::editor
         }
 
         std::unreachable();
+    }
+
+    const char* ComponentIcon(const TypeInfo& component)
+    {
+        // A light's own depends on which light it is, so it goes by its kind's
+        if (&component == &TypeOf<LightComponent>())
+            return LookOf(EntityKind::Light).Icon;
+
+        // Another's can depend on its values too, so it is the one of a new one
+        const AnyValue fresh = AnyValue::New(component);
+        const char* const icon = TypeIcon(component, fresh.View());
+        return icon ? icon : ui::icons::kScript;
     }
 
     ui::Color ComponentColor(const TypeInfo& component)

@@ -14,6 +14,7 @@ set(EDITOR_UI_HEADERS
     include/crimson/editor/ui/panel.hpp
     include/crimson/editor/ui/property_fields.hpp
     include/crimson/editor/ui/reference_field.hpp
+    include/crimson/editor/ui/search_popup.hpp
     include/crimson/editor/ui/types.hpp
     include/crimson/editor/ui/widgets.hpp
     include/crimson/editor/ui/window.hpp
@@ -50,6 +51,7 @@ set(EDITOR_UI_SOURCES
     src/placement.hpp
     src/property_fields.cpp
     src/reference_field.cpp
+    src/search_popup.cpp
     src/surface.cpp
     src/surface.hpp
     src/theme_style.hpp

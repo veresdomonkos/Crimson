@@ -233,6 +233,46 @@ namespace crimson::editor::ui::look
 
     inline constexpr float ScrollbarWidth = 8.0f;
 
+    // The popup with a search, such as a picker, and its list
+    inline constexpr Color SearchBackground        = FromRgb(0x1b1c1f);
+    inline constexpr Color PopupLine               = FromRgb(0x35363c);
+    inline constexpr Color PopupShadowLayer        = { 0.0f, 0.0f, 0.0f, 0.096f }; // together two thirds black
+    inline constexpr int   PopupShadowLayers       = 11;
+    inline constexpr float PopupShadowSpread       = 22.0f;
+    inline constexpr float PopupShadowOffset       = 14.0f;
+    inline constexpr Color BlankPicture            = FromRgb(0x66676e); // the dashed circle of an entry that stands for nothing
+    inline constexpr float SearchPopupGap          = 4.0f;  // to what opened it
+    inline constexpr float SearchPopupScreenMargin = 8.0f;
+    inline constexpr float SearchBarPadding        = 8.0f;
+    inline constexpr float SearchButtonGap         = 4.0f;  // between its buttons, and between tiles
+    inline constexpr float SearchListLeast         = 120.0f;
+    inline constexpr float SearchListPadding       = 4.0f;
+    inline constexpr float SearchGridPadding       = 6.0f;
+    inline constexpr float SearchLineHeight        = 32.0f;
+    inline constexpr float SearchLinePadding       = 8.0f;
+    inline constexpr float SearchLineGap           = 9.0f;
+    inline constexpr float SearchDisabledAlpha     = 0.45f;
+    inline constexpr float SearchHeadingAbove      = 9.0f;
+    inline constexpr float SearchHeadingBelow      = 4.0f;
+    inline constexpr float SearchSeparatorAbove    = 4.0f;
+    inline constexpr float SearchSeparatorInset    = 6.0f;
+    inline constexpr float SearchNoteSpace         = 16.0f;
+    inline constexpr float SearchTileHeight        = 86.0f;
+    inline constexpr float SearchTileAbove         = 10.0f;
+    inline constexpr float SearchTilePicture       = 46.0f;
+    inline constexpr float SearchTileIcon          = 34.0f;
+    inline constexpr float SearchTileGap           = 7.0f;
+    inline constexpr float SearchTileInset         = 3.0f;
+    inline constexpr float SearchFooterPaddingX    = 12.0f;
+    inline constexpr float SearchFooterPaddingY    = 7.0f;
+
+    // What adds to a panel's end: a dashed frame under a line
+    inline constexpr Color AddButtonBorder       = PopupBorder;
+    inline constexpr Color AddButtonBorderActive = FromRgb(0x77787f);
+    inline constexpr float AddButtonMargin       = 8.0f;
+    inline constexpr float AddButtonRadius       = 6.0f;
+    inline constexpr float DashLength            = 3.0f;
+
     // Popups, menus and dialogs. Every other corner has theme::Radius.
     inline constexpr float PopupRadius  = 7.0f;
     inline constexpr float DialogRadius = 8.0f;

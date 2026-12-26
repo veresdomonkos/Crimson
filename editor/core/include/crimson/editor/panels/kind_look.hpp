@@ -30,4 +30,7 @@ namespace crimson::editor
     // What a component's icon is drawn in: the color of the kind it makes an entity, grey for another of the engine's, and
     // that of text for one of a game's
     [[nodiscard]] ui::Color ComponentColor(const TypeInfo& component);
+
+    // The icon it goes by where components are listed, without a value of it to go by
+    [[nodiscard]] const char* ComponentIcon(const TypeInfo& component);
 }

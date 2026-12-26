@@ -37,8 +37,8 @@ namespace crimson::editor::ui
         [[nodiscard]] const Rect& Bounds() const { return m_bounds; }
         [[nodiscard]] bool NameClicked() const { return m_clicked; }
 
-        // Where a picker opens
-        [[nodiscard]] glm::vec2 Below() const { return { m_bounds.Min.x, m_bounds.Max.y }; }
+        // What a picker goes with: the line of the field, over the whole width of its panel
+        [[nodiscard]] Rect PickerAnchor() const;
 
         // Returns whether the button was clicked
         [[nodiscard]] bool Draw(const ReferenceLook& look) const;

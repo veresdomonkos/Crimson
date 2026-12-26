@@ -12,5 +12,5 @@ namespace crimson::editor::asset_picker
 
     // For a field of assets of the type, with their thumbnails in the grid. The context has to outlive it, as it does the
     // window it has.
-    [[nodiscard]] PickerContent Content(EditorContext& context, const TypeInfo& type);
+    [[nodiscard]] PickerContent Content(EditorContext& context, const TypeInfo& type, AssetID imported = {});
 }

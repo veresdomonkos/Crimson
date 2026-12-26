@@ -193,6 +193,7 @@ namespace crimson::editor::ui
     float ItemWidth() { return ImGui::CalcItemWidth(); }
 
     void ScrollHere(float ratio) { ImGui::SetScrollHereY(ratio); }
+    void ScrollIntoView() { ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY); }
     bool IsScrolledToBottom() { return ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f; }
 
     float FontSize() { return ImGui::GetFontSize(); }

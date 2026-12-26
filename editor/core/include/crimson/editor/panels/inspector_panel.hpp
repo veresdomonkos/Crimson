@@ -7,6 +7,7 @@
 
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"
+#include "crimson/editor/panels/add_component_menu.hpp"
 #include "crimson/editor/panels/asset_inspector.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/panel.hpp"
@@ -32,10 +33,10 @@ namespace crimson::editor
 
         void DrawUnknownComponents(ConstEntity entity);
         void DrawSceneInstance(ConstEntity entity);
-        void DrawAddComponent(ConstEntity entity);
     private:
         EditorContext& m_context;
         AssetInspector m_assetInspector;
+        AddComponentMenu m_addComponent;
 
         ConstEntity m_viewedEntity;
         uint64_t m_viewedTypes = 0;

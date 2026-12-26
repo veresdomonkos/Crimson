@@ -50,7 +50,7 @@ Each entity's component and each asset is drawn by one `InspectorView`, from wha
 - **Things are drawn on a copy** and written back only if it is different afterwards, so a frame that changes nothing is no edit.
 - **Import settings are a draft** until **Apply**, which is one undo step. The draft is dropped when the applied settings change underneath it, as undoing an Apply does.
 - **What a material's shader doesn't have** is taken away once the shader's picker is closed, and not while one looks through the list.
-- **The picker** is one `PickerWindow` for assets and entities, which knows of neither. A choice applies at once, and Escape puts back what the field had. It closes once the field that opened it isn't drawn, and each selection's fields have ids of their own, so a choice never reaches another selection's field.
+- **The picker** is one `PickerWindow` for assets and entities, which knows of neither. It and Add Component (`AddComponentMenu`) are both a `ui::SearchPopup`. A choice applies at once, and Escape puts back what the field had. It closes once the field that opened it isn't drawn, and each selection's fields have ids of their own, so a choice never reaches another selection's field.
 - **What came from a sub-asset** is called by its own name with its source's file, as the same name is in several models.
 
 ### Rotations
