@@ -14,6 +14,7 @@
 #include <crimson/core/profiler.hpp>
 
 #include "pictures/picture.hpp"
+#include "pictures/sample_projects.hpp"
 #include "pictures/scenarios.hpp"
 #include "pictures/stage.hpp"
 #include "support/redirect_folders.hpp"
@@ -33,13 +34,13 @@ namespace
         fs::path Work;
         std::vector<std::string> Names;
         bool List = false;
-        bool Docs = false;
+        fs::path Docs; // the project the documentation's screenshots show
     };
 
     constexpr std::string_view kUsage =
         "Usage: crimson_editor_pictures [options] [name...]\n"
         "Writes a picture of the editor for each named scenario, or for all of them.\n"
-        "  --docs            The documentation's screenshots instead, of samples/Demo, which needs its Git LFS files\n"
+        "  --docs <project>  The documentation's screenshots instead, of a project with Sponza (docs/development.md)\n"
         "  --backend gl|vk   The graphics backend (gl)\n"
         "  --out <folder>    Where the pictures go (editor_pictures/<backend> in the build folder)\n"
         "  --work <folder>   Where the projects are made, a new or empty folder (a temporary one). The project\n"
@@ -63,8 +64,8 @@ namespace
                 options.Work = argv[++i];
             else if (argument == "--list")
                 options.List = true;
-            else if (argument == "--docs")
-                options.Docs = true;
+            else if (argument == "--docs" && hasValue)
+                options.Docs = argv[++i];
             else if (argument.starts_with('-'))
                 return std::nullopt;
             else
@@ -136,7 +137,9 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    const std::span<const Scenario> scenarios = options->Docs ? DocsScenarios() : Scenarios();
+    const std::span<const Scenario> scenarios = options->Docs.empty() ? Scenarios() : DocsScenarios();
+    if (!options->Docs.empty())
+        SetDocsProject(options->Docs);
 
     if (options->List)
     {

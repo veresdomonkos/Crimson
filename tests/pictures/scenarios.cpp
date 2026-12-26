@@ -260,36 +260,85 @@ namespace crimson::pictures
         stage.DragOnto(slider, slider, ImVec2(55.0f, 0.0f));
     }
 
-    static void ShowDemoMaterial(Stage& stage)
+    // The editor itself would open the last scene, or the first by name
+    static void OpenSponza(Stage& stage)
     {
-        ShowMaterial(stage, Sample::Demo, "materials/bunny.mat");
+        stage.OpenProject(Sample::Docs);
+        editor::ProjectSession& session = stage.Session().GetSession();
+        const AssetDatabase& assets = session.GetAssets().Database();
+        session.OpenScene(assets.As<SceneAsset>(assets.FindId("scenes/main.scene")));
+        stage.Run(1.0f);
+
+        // Brighter than one walks it, as a small picture swallows the shadows
+        SceneSettings settings = session.GetScene().GetSettings();
+        settings.Environment.Exposure = 7.0f;
+        session.GetSceneEditor().SetSettings(settings);
     }
 
-    // The demo has no camera, which the game needs, so it gets one for the picture
-    static void ShowDemoPlaying(Stage& stage)
+    // A camera at a place in Sponza, in the model's centimeters, so the pictures don't depend on where the project has it
+    static ConstEntity AddCamera(Stage& stage, glm::vec3 from, glm::vec3 to)
     {
-        stage.OpenProject(Sample::Demo);
+        stage.SelectEntity("sponza");
         editor::ProjectSession& session = stage.Session().GetSession();
         editor::SceneEditor& scene = session.GetSceneEditor();
 
+        const glm::vec3 origin(session.GetSelected().Get<WorldTransformComponent>().Matrix[3]);
+        const glm::vec3 position = origin + from * 0.01f;
+
         const ConstEntity camera = scene.Create("Camera", session.GetScene().GetRoot());
         scene.Put(camera, AnyValue::New(TypeOf<CameraComponent>()));
-        scene.Edit<TransformComponent>(camera, [](TransformComponent& transform)
+        scene.Edit<TransformComponent>(camera, [&](TransformComponent& transform)
         {
-            transform.Position = { 0.4f, 1.6f, 6.2f };
-            transform.Rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.3f, -0.6f, 1.0f) - transform.Position), glm::vec3(0.0f, 1.0f, 0.0f));
+            transform.Position = position;
+            transform.Rotation = glm::quatLookAt(glm::normalize(origin + to * 0.01f - position), glm::vec3(0.0f, 1.0f, 0.0f));
         });
-        session.SelectEntity(camera);
+        stage.Run(0.1f);
+        return camera;
+    }
 
+    static void ShowSponza(Stage& stage, glm::vec3 from, glm::vec3 to)
+    {
+        OpenSponza(stage);
+        stage.Session().GetSceneView().LookThrough(AddCamera(stage, from, to));
+    }
+
+    static void ShowDocsOverview(Stage& stage)
+    {
+        ShowSponza(stage, { 600.0f, 180.0f, 100.0f }, { -600.0f, 420.0f, -250.0f });
+        stage.SelectEntity("Sun");
+    }
+
+    static void ShowDocsMaterial(Stage& stage)
+    {
+        ShowSponza(stage, { -850.0f, 170.0f, -40.0f }, { -1250.0f, 170.0f, -40.0f });
+        stage.SelectAsset("Sponza-master/SM_Sponzan.obj#Material__25");
+        stage.ShowAsset("Sponza-master/SM_Sponzan.obj#Material__25");
+    }
+
+    static void ShowDocsPlaying(Stage& stage)
+    {
+        OpenSponza(stage);
+        const ConstEntity camera = AddCamera(stage, { -950.0f, 600.0f, -40.0f }, { 300.0f, 250.0f, -40.0f });
+        editor::ProjectSession& session = stage.Session().GetSession();
+        SceneSettings settings = session.GetScene().GetSettings();
+        settings.MainCamera = CameraID(camera.Get<IdComponent>().Id);
+        session.GetSceneEditor().SetSettings(settings);
         stage.Press(In(In(WindowNamed("##MainMenuBar").ID, "##MenuBar"), "###Play"), "Play");
         stage.Run(1.5f);
     }
 
-    static void ShowDemoModel(Stage& stage)
+    static void ShowDocsModel(Stage& stage)
     {
-        stage.OpenProject(Sample::Demo);
-        stage.SelectAsset("meshes/stanford-bunny.obj");
-        stage.ShowAsset("meshes/stanford-bunny.obj");
+        ShowSponza(stage, { 1100.0f, 250.0f, -40.0f }, { -200.0f, 260.0f, -40.0f });
+        stage.SelectAsset("Sponza-master/SM_Sponzan.obj");
+        stage.ShowAsset("Sponza-master/SM_Sponzan.obj");
+    }
+
+    // Opened and closed again, so the project has its picture
+    static void ShowDocsProjects(Stage& stage)
+    {
+        ShowDocsOverview(stage);
+        stage.CloseProject();
     }
 
     static void ShowConsole(Stage& stage)
@@ -653,11 +702,11 @@ namespace crimson::pictures
     };
 
     const std::array kDocsScenarios{
-        Scenario{ "editor-overview", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Demo); stage.SelectEntity("Bunny"); } },
-        Scenario{ "editor-material", kWindow, ShowDemoMaterial },
-        Scenario{ "editor-play", kWindow, ShowDemoPlaying },
-        Scenario{ "editor-assets", kWindow, ShowDemoModel },
-        Scenario{ "project-manager", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Demo }); } }
+        Scenario{ "editor-overview", kWindow, ShowDocsOverview },
+        Scenario{ "editor-material", kWindow, ShowDocsMaterial },
+        Scenario{ "editor-play", kWindow, ShowDocsPlaying },
+        Scenario{ "editor-assets", kWindow, ShowDocsModel },
+        Scenario{ "project-manager", kProjectManager, ShowDocsProjects }
     };
 
     std::span<const Scenario> Scenarios() { return kScenarios; }

@@ -292,16 +292,6 @@ namespace crimson::editor::ui
         return pressed;
     }
 
-    void DrawWindowFrame(Color color)
-    {
-        const float thickness = theme::Scaled(look::AccentLineSize);
-        const ImGuiViewport* viewport = ImGui::GetMainViewport();
-        const float inset = thickness * 0.5f;
-
-        ImGui::GetForegroundDrawList()->AddRect(ImVec2(viewport->Pos.x + inset, viewport->Pos.y + inset),
-            ImVec2(viewport->Pos.x + viewport->Size.x - inset, viewport->Pos.y + viewport->Size.y - inset), ToImU32(color), 0.0f, ImDrawFlags_None, thickness);
-    }
-
     Workspace::Workspace() = default;
     Workspace::~Workspace() = default;
 
@@ -840,9 +830,8 @@ namespace crimson::editor::ui
         if (!host)
             return;
 
-        // The head is the dock node's, so the buttons and the shadow are added to its window
+        // The head is the dock node's, so the buttons are added to its window
         ImGui::Begin(host->Name);
-        DrawOutsideShadow({ FromImVec2(min), FromImVec2(max) });
 
         ImGui::PushClipRect(min, max, false);
         ImGui::PushID(static_cast<int>(node.ID));

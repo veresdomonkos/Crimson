@@ -217,20 +217,23 @@ namespace crimson::pictures
         }
     }
 
+    static fs::path s_docsProject;
+
+    void SetDocsProject(const fs::path& project) { s_docsProject = fs::absolute(project / "").parent_path(); }
+
     fs::path MakeProject(Sample sample, const fs::path& parent)
     {
-        const char* name = sample == Sample::Demo ? "Demo" : sample == Sample::Mockup ? "demo" : "Models";
+        const std::string name = sample == Sample::Docs ? s_docsProject.filename().string() : sample == Sample::Mockup ? "demo" : "Models";
         const fs::path root = parent / name;
 
         switch (sample)
         {
-            case Sample::Demo:
+            case Sample::Docs:
             {
-                // Only these, as the sample may have been opened in an editor, which keeps more beside them
-                const fs::path demo = fs::path(CRIMSON_SOURCE_DIR) / "samples/Demo";
+                // Only these, as the project may have been opened in an editor, which keeps more beside them
                 fs::create_directories(root);
-                fs::copy(demo / "assets", root / "assets", fs::copy_options::recursive);
-                fs::copy_file(demo / Project::kFileName, root / Project::kFileName);
+                fs::copy(s_docsProject / "assets", root / "assets", fs::copy_options::recursive);
+                fs::copy_file(s_docsProject / Project::kFileName, root / Project::kFileName);
                 break;
             }
             case Sample::Mockup:

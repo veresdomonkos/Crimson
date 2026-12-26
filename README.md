@@ -3,7 +3,7 @@
 A small real-time 3D engine in C++23 with its own editor, rendering with **Vulkan 1.3** or **OpenGL 4.5** from the same HLSL shaders.
 
 <p align="center">
-  <img src="docs/images/editor-overview.png" alt="Crimson Editor with the demo scene, the bunny selected" width="900">
+  <img src="docs/images/editor-overview.png" alt="Crimson Editor with the Sponza atrium, the sun selected" width="900">
 </p>
 
 ## Materials and shaders
@@ -11,7 +11,7 @@ A small real-time 3D engine in C++23 with its own editor, rendering with **Vulka
 Lighting is physically based, in linear HDR. Shaders are HLSL and reload as you save, and a material shows the properties its shader declares. [Writing shaders](docs/guide/shaders.md)
 
 <p align="center">
-  <img src="docs/images/editor-material.png" alt="The demo scene with the material of the bunny in the Inspector" width="900">
+  <img src="docs/images/editor-material.png" alt="The lion relief in Sponza, with its material in the Inspector" width="900">
 </p>
 
 ## Play mode
@@ -19,7 +19,7 @@ Lighting is physically based, in linear HDR. Shaders are HLSL and reload as you 
 **Play** runs a copy of the open scene in the editor. Pause it, step it, and **Stop** to be back where you were. [The editor](docs/guide/editor.md#play)
 
 <p align="center">
-  <img src="docs/images/editor-play.png" alt="The demo scene running in the Game panel, with frame statistics" width="900">
+  <img src="docs/images/editor-play.png" alt="Sponza running in the Game panel, with frame statistics" width="900">
 </p>
 
 ## Assets

@@ -61,7 +61,7 @@ An instance has a name, a transform and an on/off switch of its own. Nothing els
 
 ## Play
 
-**Play**, **Pause** and **Run one step** are in the middle of the top line, and **Play** turns into **Stop** while the game runs. Play brings the Game view to the front, and Stop goes back to the Scene view if that was in front before, unless you picked a tab while the game ran. A blue frame around the window shows that the game runs.
+**Play**, **Pause** and **Run one step** are in the middle of the top line, and **Play** turns into **Stop** while the game runs. Play brings the Game view to the front, and Stop goes back to the Scene view if that was in front before, unless you picked a tab while the game ran.
 
 - **A copy runs,** unsaved changes included. The Hierarchy and the Inspector show the copy, and what you change in it is gone after **Stop**. Those changes can't be undone.
 - **Assets and settings are real.** A material or a project setting that you change while playing stays changed.

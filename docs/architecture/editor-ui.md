@@ -46,7 +46,7 @@ The look is that of an approved mockup, measured in a browser and written down i
 | **JetBrains IDEs, New UI** | a 13 to 14 px body, grey hovers, an underline on the active tab, and monochrome muted icons |
 
 - **Hovers and presses are grey,** never the accent.
-- **The accent** marks selection, focus, ticks, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too. The frame while the game runs is blue (`Playing`) for that reason.
+- **The accent** marks selection, focus, ticks, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too.
 - **Surfaces** go back to front as `AppBackground` (the dock space, the top line and the status line), `PanelBackground` (panels and their tabs), the grey of fields, buttons and component headers and `PopupBackground` (popups, menus and notifications).
 - **One radius** for the corners of fields, buttons and tiles. Popups and floating windows are rounder, a tool's button a little less round, and a row is square. Borders and splitters are 1 px.
 - **Spacing comes from the scale,** `SpaceXS` to `SpaceL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.

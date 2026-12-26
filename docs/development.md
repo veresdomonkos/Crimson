@@ -163,8 +163,8 @@ build/tests/crimson_editor_pictures --out shots inspector-list   # one of them
 - **ctest** runs the scenarios on both backends, with the label `gpu`, so none stops working unnoticed. A run fails on an error that a scenario doesn't expect. They open projects that the program makes from the engine's own assets and a few files it writes, so they need nothing of `samples/`.
 - **Not for comparing pixels:** views and highlights follow the clock, and the Console shows the time.
 
-The screenshots in `docs/images/` are scenarios of their own, which `--docs` chooses. They show `samples/Demo`, so its [Git LFS](#requirements) files are needed, and ctest doesn't run them. The project manager shows where its project is, so give a folder without a user name in it, which has to be new or empty:
+The screenshots in `docs/images/` are scenarios of their own, which `--docs` chooses, and ctest doesn't run them. They show a project that isn't in the repository: Crytek's Sponza as `assets/Sponza-master/SM_Sponzan.obj`, in `assets/scenes/main.scene` on an entity named `sponza`. The scenarios add their cameras and exposure themselves, and work on a copy of the project. The project manager shows where that copy is, so give a work folder without a user name in it, which has to be new or empty:
 
 ```bash
-build/tests/crimson_editor_pictures --docs --out docs/images --work C:/Crimson
+build/tests/crimson_editor_pictures --docs C:/CrimsonShots/Sponza --out docs/images --work C:/CrimsonShots/work
 ```

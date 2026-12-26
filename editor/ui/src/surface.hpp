@@ -60,6 +60,4 @@ namespace crimson::editor::ui
     // The soft shadow, background and line of a window that is over the editor, such as a dialog
     void DrawFloatingFrame(const Rect& window, Color background);
 
-    // The same shadow around a window that drew itself, on the window being drawn
-    void DrawOutsideShadow(const Rect& window);
 }

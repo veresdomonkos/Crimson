@@ -50,9 +50,6 @@ namespace crimson::editor::ui
         inline constexpr Color KindCamera  = FromRgb(0xb094cf);
         inline constexpr Color KindPhysics = FromRgb(0x7fb488);
 
-        // The frame around the window while the game runs. The soft blue of a scene's icon, as the accent is only for selection and focus.
-        inline constexpr Color Playing = KindScene;
-
         // The letters and stripes of X, Y, Z and W fields
         inline constexpr Color AxisX = FromRgb(0xe57982);
         inline constexpr Color AxisY = FromRgb(0x7fb065);

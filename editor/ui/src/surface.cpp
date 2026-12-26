@@ -156,25 +156,6 @@ namespace crimson::editor::ui
         }
     }
 
-    void DrawOutsideShadow(const Rect& window)
-    {
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const ImVec2 screen = ImGui::GetMainViewport()->Size;
-        const ImVec2 min = ToImVec2(window.Min);
-        const ImVec2 max = ToImVec2(window.Max);
-
-        // Around the window, and not over it
-        const ImRect around[] = { { 0.0f, 0.0f, screen.x, min.y }, { 0.0f, max.y, screen.x, screen.y },
-                                  { 0.0f, min.y, min.x, max.y }, { max.x, min.y, screen.x, max.y } };
-
-        for (const ImRect& part : around)
-        {
-            drawList->PushClipRect(part.Min, part.Max, false);
-            DrawShadow(*drawList, min, max, 0.0f);
-            drawList->PopClipRect();
-        }
-    }
-
     void DrawFloatingFrame(const Rect& window, Color background)
     {
         ImDrawList* drawList = ImGui::GetWindowDrawList();

@@ -6,7 +6,7 @@ For someone who opens Crimson Editor for the first time: from a project to a sce
 
 Start the editor. The project manager lists the projects you had open, makes a **New Project**, and adds an existing one to the list with **Open Folder...**. The selected project's picture, folder and main scene are beside the list; **Find Folder...** finds one that was moved. `samples/Demo` is one to look around in.
 
-![The project manager with the demo project selected](../images/project-manager.png)
+![The project manager with a project selected](../images/project-manager.png)
 
 A project is a folder with a `project.crimson` file and an `assets/` folder. Its `.crimson/` folder can be made again, but for copies of unsaved scenes, so keep it out of version control. The `.meta` files next to the assets do belong there: they hold each asset's id and import settings.
 

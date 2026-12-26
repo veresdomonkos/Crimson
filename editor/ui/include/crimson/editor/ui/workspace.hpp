@@ -9,13 +9,9 @@
 
 #include "crimson/editor/ui/commands.hpp"
 #include "crimson/editor/ui/panel.hpp"
-#include "crimson/editor/ui/types.hpp"
 
 namespace crimson::editor::ui
 {
-    // A frame around the whole window, over everything in it
-    void DrawWindowFrame(Color color);
-
     // What the line at the bottom of the window says
     struct StatusLine
     {
@@ -90,7 +86,7 @@ namespace crimson::editor::ui
         // Double click fills the window with the panel, and a right click opens the menu of its tab
         void HandleTab(Panel& panel, bool hovered);
         void DrawTabMenu();
-        // The shadow, outline and buttons of a panel that floats, in its window and its dock node's
+        // The outline and buttons of a panel that floats, in its window and its dock node's
         void DrawFloating(Panel& panel);
         void RunCommands(const Panel& panel) const;
         void DockWithSiblings(const Panel& panel);

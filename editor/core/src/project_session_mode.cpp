@@ -514,9 +514,6 @@ namespace crimson::editor
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
         DrawReloadDialog();
-
-        if (m_session.GetPlayMode().IsPlaying())
-            ui::DrawWindowFrame(ui::theme::Playing);
     }
 
     void ProjectSessionMode::Record(FrameRecorder& frame)
