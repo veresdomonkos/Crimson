@@ -265,6 +265,33 @@ namespace crimson::pictures
         ShowMaterial(stage, Sample::Demo, "materials/bunny.mat");
     }
 
+    // The demo has no camera, which the game needs, so it gets one for the picture
+    static void ShowDemoPlaying(Stage& stage)
+    {
+        stage.OpenProject(Sample::Demo);
+        editor::ProjectSession& session = stage.Session().GetSession();
+        editor::SceneEditor& scene = session.GetSceneEditor();
+
+        const ConstEntity camera = scene.Create("Camera", session.GetScene().GetRoot());
+        scene.Put(camera, AnyValue::New(TypeOf<CameraComponent>()));
+        scene.Edit<TransformComponent>(camera, [](TransformComponent& transform)
+        {
+            transform.Position = { 0.4f, 1.6f, 6.2f };
+            transform.Rotation = glm::quatLookAt(glm::normalize(glm::vec3(0.3f, -0.6f, 1.0f) - transform.Position), glm::vec3(0.0f, 1.0f, 0.0f));
+        });
+        session.SelectEntity(camera);
+
+        stage.Press(In(In(WindowNamed("##MainMenuBar").ID, "##MenuBar"), "###Play"), "Play");
+        stage.Run(1.5f);
+    }
+
+    static void ShowDemoModel(Stage& stage)
+    {
+        stage.OpenProject(Sample::Demo);
+        stage.SelectAsset("meshes/stanford-bunny.obj");
+        stage.ShowAsset("meshes/stanford-bunny.obj");
+    }
+
     static void ShowConsole(Stage& stage)
     {
         ShowPanel(stage, "Console");
@@ -627,8 +654,9 @@ namespace crimson::pictures
 
     const std::array kDocsScenarios{
         Scenario{ "editor-overview", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Demo); stage.SelectEntity("Bunny"); } },
-        Scenario{ "editor-material", kWindow, ShowDemoMaterial, "Inspector" },
-        Scenario{ "editor-assets", kWindow, ShowDemoMaterial, "Assets" },
+        Scenario{ "editor-material", kWindow, ShowDemoMaterial },
+        Scenario{ "editor-play", kWindow, ShowDemoPlaying },
+        Scenario{ "editor-assets", kWindow, ShowDemoModel },
         Scenario{ "project-manager", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Demo }); } }
     };
 
