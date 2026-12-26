@@ -22,6 +22,7 @@
 #include "crimson/editor/panels/notifications.hpp"
 #include "crimson/editor/panels/preferences_panel.hpp"
 #include "crimson/editor/panels/project_settings_panel.hpp"
+#include "crimson/editor/panels/scene_viewport_panel.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/ui/workspace.hpp"
 
@@ -58,6 +59,9 @@ namespace crimson::editor
         // Play, Pause, Step and Stop, and how long the game has run beside them
         void DrawPlayToolbar();
         void DrawPlayTime();
+
+        // Of a file of the project, by its path in it
+        void OpenCodeAt(const std::string& path, int line);
 
         // What the line at the bottom of the window says
         [[nodiscard]] ui::StatusLine Status();
@@ -102,7 +106,7 @@ namespace crimson::editor
 
         ui::Workspace m_workspace;
         std::string m_title; // as the window has it
-        const ViewportPanel* m_sceneViewport = nullptr;
+        const SceneViewportPanel* m_sceneViewport = nullptr;
         GamePanel* m_gamePanel = nullptr;
         AssetBrowserPanel* m_assetBrowser = nullptr;
         HierarchyPanel* m_hierarchy = nullptr;

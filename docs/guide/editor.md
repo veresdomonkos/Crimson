@@ -6,20 +6,20 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 | Panel | What it's for |
 |:------|:--------------|
-| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, and a camera button that looks through the selected camera. |
-| **Game** | the scene through its main camera, also without **Play**, in the shape of the space it has or a fixed ratio |
+| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, a camera button that looks through the selected camera, and the picture's shape: **Free**, 16:9, 21:9, 4:3 or 1:1. |
+| **Game** | the scene through its main camera, also without **Play**, 16:9 at first, with the same choice of shapes. **Stats** in its toolbar puts the frame's draw calls and triangles in the picture's corner, the frame times too while the game runs, and **More** the rest. |
 | **Hierarchy** | the entities, and which is under which |
 | **Inspector** | the selected entity or asset |
 | **Assets** | the project's files |
-| **Console** | everything the engine logs. Errors also show in the corner of the window, and a click on one opens the Console. |
+| **Console** | everything the engine logs, with the selected message in full beside the list, or under it in a narrow panel. Right-click a message to copy it, and double-click a shader's compile error to open the line in the script editor. |
 | **Scene Settings** | ambient light, the main camera, exposure and tone mapping, saved with the scene |
-| **Stats**, **Shadow Map** | frame times, draw calls and triangles, and what the lights see. Both are closed at first. |
+| **Shadow Map** | what the lights see. Closed at first. |
 
 **Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in.
 
 **View** closes and opens the panels, except the last one of its place, and has **Reset Layout**. Drag a panel's edge to resize it, or its tab to move it. The layout and the tabs in front are kept for the next time.
 
-The line at the bottom of the window has the last message and, once there are any, how many errors and warnings were logged. A click on the count opens the Console. The title of the window names the project and the scene, with a `*` while the scene has unsaved changes.
+The line at the bottom of the window has the last message and, once there are any, how many errors and warnings were logged. A click on the count opens the Console. Errors, and what the editor reports, also show as notifications in the bottom right corner until they fade out or are closed with their x. A click on an error or a warning opens the Console. The title of the window names the project and the scene, with a `*` while the scene has unsaved changes.
 
 ## Entities
 

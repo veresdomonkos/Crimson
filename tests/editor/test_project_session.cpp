@@ -2433,7 +2433,7 @@ TEST_CASE_METHOD(PlayFixture, "The same entity stays selected over Play and Stop
     const EntityID id = IdOf(camera);
     Session().SelectEntity(camera);
 
-    const PerspectiveCamera editorCamera(glm::vec3(0.0f), 70.0f, 1.0f);
+    PerspectiveCamera editorCamera(glm::vec3(0.0f), 70.0f, 1.0f);
     crimson::editor::SceneView view(editorCamera, 1.0f);
     view.LookThrough(camera);
 

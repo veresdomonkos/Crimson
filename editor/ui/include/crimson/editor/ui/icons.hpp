@@ -24,6 +24,8 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kRigidBody = "\xEE\x94\xB0"; // weight, U+E530
     inline constexpr const char* kPhysicsMaterial = "\xEE\x8E\xB9"; // footprints, U+E3B9
     inline constexpr const char* kSceneInstance = "\xEE\x84\xA9"; // package, U+E129
+    inline constexpr const char* kClear = "\xEE\x81\x91"; // ban, U+E051
+    inline constexpr const char* kGroupRepeats = "\xEE\x94\xA9"; // layers-3, U+E529
     inline constexpr const char* kMove = "\xEE\x84\xA1"; // move, U+E121
     inline constexpr const char* kRotate = "\xEE\x8B\xAA"; // rotate-3d, U+E2EA
     inline constexpr const char* kScale = "\xEE\x8B\xAC"; // scaling, U+E2EC
@@ -65,7 +67,7 @@ namespace crimson::editor::ui::icons
             { "file-code", kShader }, { "image", kTexture }, { "clapperboard", kScene }, { "file", kFile },
             { "circle-dashed", kEntity }, { "sun", kDirectionalLight }, { "lightbulb", kPointLight },
             { "cone", kSpotLight }, { "video", kCamera }, { "box-select", kCollider }, { "weight", kRigidBody },
-            { "footprints", kPhysicsMaterial }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
+            { "footprints", kPhysicsMaterial }, { "ban", kClear }, { "layers-3", kGroupRepeats }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
             { "scaling", kScale }, { "axis-3d", kLocalSpace }, { "globe", kWorldSpace }, { "move-3d", kTransform },
             { "search", kSearch }, { "circle-alert", kError }, { "triangle-alert", kWarning },
             { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight }, { "chevron-left", kChevronLeft },

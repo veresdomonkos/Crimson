@@ -100,6 +100,7 @@ add_executable(crimson_tests
     editor/test_scene_editor.cpp
     editor/test_scene_view.cpp
     editor/test_script_editor.cpp
+    editor/test_shader_error.cpp
     editor/test_system_shell.cpp
     editor/test_type_plugins.cpp
 

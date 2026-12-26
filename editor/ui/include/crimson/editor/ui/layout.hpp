@@ -47,9 +47,9 @@ namespace crimson::editor::ui
     {
     public:
         // The sizes a tile's picture can have, in pixels at 100%
-        static constexpr float kLeastPicture = 36.0f;
-        static constexpr float kDefaultPicture = 56.0f;
-        static constexpr float kMostPicture = 84.0f;
+        static constexpr float kLeastPicture = 24.0f;
+        static constexpr float kDefaultPicture = 36.0f;
+        static constexpr float kMostPicture = 64.0f;
 
         explicit TileGrid(float pictureSize);
         ~TileGrid();

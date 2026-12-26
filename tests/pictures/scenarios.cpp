@@ -270,7 +270,7 @@ namespace crimson::pictures
         ShowPanel(stage, "Console");
 
         // Without what the program has logged so far, which depends on what ran before
-        stage.Press(In(WindowNamed("Console").ID, "Clear"), "the Console's Clear button");
+        stage.Press(In(WindowNamed("Console").ID, "###Clear"), "the Console's Clear button");
 
         LOG_INFO("[Assets] Imported meshes/house.glb");
         LOG_WARN("[Assets] materials/brick.mat isn't used by any mesh");
@@ -280,6 +280,30 @@ namespace crimson::pictures
 
         // The error is the third message
         stage.Press(In(In(ChildWindow("##Logs").ID, 2), "##Row"), "the error's row");
+    }
+
+    // The stats only have times while the game runs
+    static void ShowGameStats(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.ShowPanel("Game");
+        stage.Press(In(In(WindowNamed("##MainMenuBar").ID, "##MenuBar"), "###Play"), "Play");
+        stage.Run(1.5f);
+    }
+
+    static void ShowSceneShape(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.Press(In(WindowNamed("Scene").ID, "##Shape"), "the Scene's shape");
+    }
+
+    static void ShowNotifications(Stage& stage)
+    {
+        ShowStart(stage);
+        LOG_ERROR("[Shader] shaders/water.hlsl doesn't compile");
+        LOG_ERROR("[Shader] shaders/water.hlsl doesn't compile");
+        LOG_WARN("[Assets] meshes/house.glb can't be read, as the file is cut off in the middle of its second mesh");
+        stage.Run(0.3f);
     }
 
     static void ShowProjectSettings(Stage& stage, std::string_view page)
@@ -389,6 +413,11 @@ namespace crimson::pictures
         Scenario{ "assets-large-tiles", kWindow, ShowLargeTiles },
         Scenario{ "assets-smallest-window", kWindow, [](Stage& stage) { ShowStartResized(stage, { 900, 600 }); } },
         Scenario{ "console", kWindow, ShowConsole, {}, "shaders/water.hlsl" },
+        Scenario{ "console-narrow", { 900, 600 }, ShowConsole, {}, "shaders/water.hlsl" },
+        Scenario{ "game-stats", kWindow, ShowGameStats },
+        Scenario{ "scene-shape", kWindow, ShowSceneShape },
+        Scenario{ "notifications", kWindow, ShowNotifications, {}, "shaders/water.hlsl" },
+        Scenario{ "shadow-map", kWindow, [](Stage& stage) { ShowPanel(stage, "Shadow Map"); } },
         Scenario{ "scene-settings", kWindow, [](Stage& stage) { ShowPanel(stage, "Scene Settings"); } },
         Scenario{ "preferences", kWindow, [](Stage& stage) { ShowPanel(stage, "Preferences"); } },
         Scenario{ "project-settings-game", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Game"); } },

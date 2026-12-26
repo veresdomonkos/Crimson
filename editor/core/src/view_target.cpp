@@ -28,14 +28,9 @@ namespace crimson::editor
         m_resources.DestroyTexture(m_outlineMask);
     }
 
-    void ViewTarget::FitTo(glm::uvec2 size, float deltaTime)
+    void ViewTarget::FitTo(glm::uvec2 size)
     {
-        constexpr float kSettleSeconds = 0.15f;
-
-        m_sinceAsked = size == m_asked ? m_sinceAsked + deltaTime : 0.0f;
-        m_asked = size;
-
-        if (size == glm::uvec2(m_width, m_height) || m_sinceAsked < kSettleSeconds)
+        if (size == glm::uvec2(m_width, m_height))
             return;
 
         m_width = size.x;

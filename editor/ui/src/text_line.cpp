@@ -79,4 +79,32 @@ namespace crimson::editor::ui
             text.remove_prefix(std::min(text.find_first_not_of(' '), text.size()));
         }
     }
+
+    int ForWrappedLines(std::string_view text, float width, const std::function<void(const char* begin, const char* end)>& line)
+    {
+        const char* at = text.data();
+        const char* end = at + text.size();
+        int lines = 0;
+
+        while (at < end)
+        {
+            const char* breakAt = ImGui::GetFont()->CalcWordWrapPosition(ImGui::GetFontSize(), at, end, width);
+            if (breakAt == at && *at != '\n')
+                ++breakAt;
+
+            line(at, breakAt);
+            ++lines;
+
+            // The line break or the spaces it broke at
+            at = breakAt;
+            while (at < end && *at == ' ')
+                ++at;
+
+            if (at < end && *at == '\n')
+                ++at;
+        }
+
+        return std::max(lines, 1);
+    }
+
 }

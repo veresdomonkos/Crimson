@@ -26,7 +26,6 @@
 #include "crimson/editor/panels/project_settings_panel.hpp"
 #include "crimson/editor/panels/scene_settings_panel.hpp"
 #include "crimson/editor/panels/scene_viewport_panel.hpp"
-#include "crimson/editor/panels/stats_panel.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/script_editor.hpp"
@@ -112,24 +111,34 @@ namespace crimson::editor
 
     void ProjectSessionMode::SetupUI()
     {
-        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget.GetTexture(), 16.0f / 9.0f, m_context, m_sceneView);
+        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget, m_context, m_sceneView);
         m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::Right, .TabOrder = 2, .OpenAtStart = false, .FillsWindow = true },
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
-        m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session);
+        m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session, m_frameStats);
         m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.AppWindow);
-        m_console = &m_workspace.AddPanel<ConsolePanel>();
+        m_console = &m_workspace.AddPanel<ConsolePanel>([this](const std::string& path, int line) { OpenCodeAt(path, line); });
         m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
 
         for (ui::Command& command : m_hierarchy->EntityCommands())
             m_workspace.AddCommand(std::move(command));
         m_workspace.AddPanel<InspectorPanel>(m_context);
-        m_workspace.AddPanel<StatsPanel>(m_frameStats, m_services.Graphics.Api);
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
         m_preferences = &m_workspace.AddPanel<PreferencesPanel>(m_services.Settings, m_services.AppWindow);
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context, m_services.AppInput, m_services.AppWindow);
 
         m_workspace.SetToolbar([this] { DrawPlayToolbar(); }, [this] { DrawPlayTime(); });
         m_workspace.SetStatus([this] { return Status(); });
+    }
+
+    void ProjectSessionMode::OpenCodeAt(const std::string& path, int line)
+    {
+        const std::filesystem::path root = m_session.GetProject().Root();
+
+        // A shader of the engine is part of the program, with no file to open
+        if (!std::filesystem::is_regular_file(root / path))
+            return;
+
+        script_editor::Open(m_services.Settings.GetScriptEditor(), root / path, root, line);
     }
 
     ui::StatusLine ProjectSessionMode::Status()
@@ -407,9 +416,6 @@ namespace crimson::editor
 
         const Input input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : Input{};
         m_session.RunGame(deltaTime, input);
-
-        if (const glm::uvec2 size(m_gamePanel->GetImageSize()); m_gamePanel->IsVisible() && size.x > 0 && size.y > 0)
-            m_gameTarget.FitTo(size, deltaTime);
 
         // Once the edits and what the session did are in, and not in Record, as the UI that was built shows them
         m_assetThumbnails->Sync();

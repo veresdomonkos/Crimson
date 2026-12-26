@@ -4,13 +4,16 @@
 
 namespace crimson::editor
 {
-    // What the Scene view is seen from: the editor camera, or a scene camera that is being looked through. The editor
-    // camera is only read, so it is where it was when looking through ends.
+    // What the Scene view is seen from: the editor camera, or a scene camera that is being looked through. Only the editor
+    // camera's aspect is set here, so it is where it was when looking through ends.
     class SceneView
     {
     public:
-        SceneView(const PerspectiveCamera& editorCamera, float aspect)
+        SceneView(PerspectiveCamera& editorCamera, float aspect)
             : m_editorCamera(editorCamera), m_aspect(aspect) {}
+
+        // Of the picture, which both cameras fill
+        void SetAspect(float aspect);
 
         // Only an entity with a CameraComponent, anything else stops looking through
         void LookThrough(ConstEntity camera);
@@ -25,7 +28,7 @@ namespace crimson::editor
         // The camera's while looking through one, otherwise the editor camera's
         [[nodiscard]] CameraView GetView(const Scene& scene) const;
     private:
-        const PerspectiveCamera& m_editorCamera;
+        PerspectiveCamera& m_editorCamera;
         float m_aspect;
         EntityID m_lookThrough; // by id, as play mode shows a copy with the same ids
     };

@@ -9,11 +9,17 @@
 // The lines across a panel that hold what acts on the whole of it, for a panel that is flush with its window
 namespace crimson::editor::ui
 {
+    enum class ToolbarKind
+    {
+        Search, // with a search box and what goes with it
+        Tools   // over a view, which is lower and has its tools closer
+    };
+
     // At the top, over a line. What is drawn while it lives goes into it.
     class Toolbar
     {
     public:
-        Toolbar();
+        explicit Toolbar(ToolbarKind kind = ToolbarKind::Search);
         ~Toolbar();
 
         Toolbar(const Toolbar&) = delete;
@@ -24,7 +30,17 @@ namespace crimson::editor::ui
 
         // Before the next item on the line
         void Gap() const;
+
+        // The next item, and those after it, end at the right of the bar, so this is their width together
+        void Right(float width) const;
+
+        // What is drawn after it goes on another line of the bar, such as what doesn't fit beside the search
+        void Wrap();
+
+        // The room left and right of what is in it
+        [[nodiscard]] float Padding() const;
     private:
+        ToolbarKind m_kind;
         float m_below;
     };
 

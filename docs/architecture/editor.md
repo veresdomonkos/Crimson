@@ -38,7 +38,9 @@ What isn't plain from a panel's code:
 - **Where a drop in the Hierarchy goes** is a pure function (`hierarchy_drop.hpp`) of the rows as shown, the mouse's height and the wanted level, so that every place of a tree is tested. The panel only draws the line and does the move.
 - **Assets are dropped by the same code** in the Scene view and the Hierarchy (`asset_drop.hpp`), so both take the same ones.
 - **The commands on the selected entity** are the workspace's and not the Hierarchy's, so their keys work before any panel was clicked.
-- **The Console** can be logged to from any thread: entries wait in a queue until it is drawn.
+- **The Console** can be logged to from any thread: entries wait in a queue until it is drawn. Where a shader's error is in its file is read from the logged message (`shader_error.hpp`), and a test compiles a broken shader, so that a change in the compiler's wording shows.
+- **The Scene and Game views** (`CameraViewPanel`) resize their targets while they are drawn, before the picture is added to the frame, so a resized or maximized window never shows a stretched picture.
+- **The frame's numbers** are over the Game view and not in a panel. They are of the whole frame, the editor included.
 - **Project Settings** are edited in a draft, which is saved once nothing is being edited. A section with a name that can't be stays in the draft and doesn't keep the others from being saved.
 
 ## The Inspector

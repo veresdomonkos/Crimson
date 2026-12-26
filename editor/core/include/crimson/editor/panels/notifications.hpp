@@ -10,8 +10,8 @@
 namespace crimson::editor
 {
     // Short messages in the corner of the window, for what shouldn't go unnoticed while the Console is closed:
-    // every error that is logged, and what the editor reports, such as a finished save. They fade out on their own,
-    // stay while the mouse is on them, and clicking one opens the Console.
+    // every error that is logged, and what the editor reports, such as a finished save. They fade out on their own and
+    // stay while the mouse is on them. A click or its x closes one, and a click on a problem opens the Console.
     class Notifications
     {
     public:

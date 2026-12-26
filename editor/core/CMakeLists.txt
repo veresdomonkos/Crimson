@@ -31,6 +31,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/asset_tiles.hpp
     include/crimson/editor/panels/component_fields.hpp
     include/crimson/editor/panels/console_panel.hpp
+    include/crimson/editor/panels/camera_view_panel.hpp
     include/crimson/editor/panels/entity_drag.hpp
     include/crimson/editor/panels/entity_field.hpp
     include/crimson/editor/panels/entity_look.hpp
@@ -45,7 +46,6 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/project_settings_panel.hpp
     include/crimson/editor/panels/scene_settings_panel.hpp
     include/crimson/editor/panels/scene_viewport_panel.hpp
-    include/crimson/editor/panels/stats_panel.hpp
     include/crimson/editor/panels/viewport_panel.hpp
 
     include/crimson/editor/platform.hpp
@@ -60,6 +60,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/scene_editor.hpp
     include/crimson/editor/scene_of_entity.hpp
     include/crimson/editor/scene_view.hpp
+    include/crimson/editor/shader_error.hpp
     include/crimson/editor/script_editor.hpp
     include/crimson/editor/selection.hpp
     include/crimson/editor/system_shell.hpp
@@ -98,6 +99,7 @@ set(EDITOR_CORE_SOURCES
     src/panels/asset_tiles.cpp
     src/panels/component_fields.cpp
     src/panels/console_panel.cpp
+    src/panels/camera_view_panel.cpp
     src/panels/entity_field.cpp
     src/panels/entity_look.cpp
     src/panels/asset_drop.cpp
@@ -116,7 +118,6 @@ set(EDITOR_CORE_SOURCES
     src/panels/scene_viewport_panel.cpp
     src/panels/setting_names.cpp
     src/panels/setting_names.hpp
-    src/panels/stats_panel.cpp
     src/panels/viewport_panel.cpp
 
     src/play_mode.cpp
@@ -130,6 +131,7 @@ set(EDITOR_CORE_SOURCES
     src/scene_editor.cpp
     src/scene_of_entity.cpp
     src/scene_view.cpp
+    src/shader_error.cpp
     src/script_editor.cpp
     src/system_shell.cpp
     src/view_target.cpp

@@ -12,14 +12,14 @@
 
 namespace crimson::editor::ui
 {
-    SplitPanes Split(std::string_view id, const Rect& area, float& firstWidth, float leastFirst, float leastSecond)
+    SplitPanes Split(std::string_view id, const Rect& area, float& firstWidth, float leastFirst, float leastSecond, float stackedShare)
     {
         const float line = std::round(theme::Scaled(theme::BorderSize));
         const glm::vec2 size = area.Size();
 
         if (size.x < theme::Scaled(leastFirst + leastSecond))
         {
-            const float height = std::round(size.y * 0.4f);
+            const float height = std::round(size.y * stackedShare);
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(area.Min.x, area.Min.y + height), ImVec2(area.Max.x, area.Min.y + height + line),
                 ToImU32(theme::Border));
 

@@ -45,6 +45,7 @@ namespace crimson::editor::ui::look
     // Left and right of a button's text
     inline constexpr float ButtonPadding      = 14.0f;
     inline constexpr float SmallButtonPadding = 8.0f;
+    inline constexpr float TogglePadding      = 11.0f; // of a toggle that says how many there are
 
     // Icons that don't say a kind
     inline constexpr Color Icon = theme::KindEmpty;
@@ -87,7 +88,7 @@ namespace crimson::editor::ui::look
     // Heights of the parts of the window
     inline constexpr float TopLineHeight    = 40.0f;
     inline constexpr float TabHeadHeight    = 32.0f;
-    inline constexpr float ToolbarHeight    = 36.0f;
+    inline constexpr float ToolbarHeight    = 36.0f; // over a view
     inline constexpr float StatusLineHeight = 26.0f;
 
     // A panel's tabs. The first name starts twice the padding in, and the names are twice the padding, the spacing and one
@@ -276,7 +277,6 @@ namespace crimson::editor::ui::look
     inline constexpr float TileGridPaddingX = 12.0f;
     inline constexpr float TileGridPaddingY = 10.0f;
     inline constexpr float PartScale        = 0.74f; // of its picture
-    inline constexpr float PartExtraWidth   = 44.0f;
     inline constexpr float PartAbove        = 14.0f;
     inline constexpr float PartInset        = 4.0f;
     inline constexpr float PartBandRadius   = 6.0f;
@@ -295,6 +295,47 @@ namespace crimson::editor::ui::look
     inline constexpr float FooterPadding    = 12.0f;
     inline constexpr float FooterSliderWidth = 110.0f;
     inline constexpr float CrumbGap         = 8.0f;
+
+    // The bar over a view: between its tools, of one with a name, and the line that parts two groups
+    inline constexpr float ViewToolGap       = 4.0f;
+    inline constexpr float ToolTextPadding   = 10.0f;
+    inline constexpr float ToolDividerHeight = 18.0f;
+    inline constexpr float ToolDividerSpace  = 5.0f;
+
+    // A card of numbers in the corner of a view
+    inline constexpr float CardWidth         = 176.0f;
+    inline constexpr float CardInset         = 10.0f;
+    inline constexpr float CardPaddingX      = 12.0f;
+    inline constexpr float CardPaddingY      = 9.0f;
+    inline constexpr float CardRadius        = 6.0f;
+    inline constexpr float CardLine          = 21.0f;
+    inline constexpr float CardHeadline      = 20.0f; // the one text that is not of the type scale
+    inline constexpr float CardHeadlineLine  = 26.0f;
+    inline constexpr float CardHeadlineBelow = 6.0f;
+    inline constexpr float CardFoldGap       = 4.0f;
+    inline constexpr Color CardBackground    = { 0.090f, 0.094f, 0.106f, 0.9f };
+
+    // A notification, and where the newest is from the corner
+    inline constexpr float NotificationWidth        = 330.0f;
+    inline constexpr float NotificationInset        = 14.0f;
+    inline constexpr float NotificationBetween      = 8.0f;
+    inline constexpr float NotificationPaddingLeft  = 12.0f;
+    inline constexpr float NotificationPaddingRight = 8.0f;
+    inline constexpr float NotificationPaddingY     = 10.0f;
+    inline constexpr float NotificationGap          = 10.0f;
+    inline constexpr float NotificationLine         = 19.0f;
+    inline constexpr float BadgeHeight              = 18.0f;
+    inline constexpr float BadgePadding             = 7.0f;
+    inline constexpr Color NotificationHover        = FromRgb(0x2f3035);
+
+    // Text that is read at length, and the most lines a drop-down list shows without scrolling
+    inline constexpr float ParagraphLine = 20.0f;
+    inline constexpr int   ComboLines    = 10;
+
+    // A row of a log, which is roomier than a list's
+    inline constexpr float LogRowHeight  = 26.0f;
+    inline constexpr float LogRowPadding = 12.0f;
+    inline constexpr float LogRowGap     = 9.0f;
 
     // What adds to a panel's end: a dashed frame under a line
     inline constexpr Color AddButtonBorder       = PopupBorder;

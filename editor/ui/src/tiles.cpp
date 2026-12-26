@@ -86,7 +86,8 @@ namespace crimson::editor::ui
 
         const float full = TileSide(grid);
         const float picture = std::round(theme::Scaled(grid.Picture) * (part ? look::PartScale : 1.0f));
-        const ImVec2 size = part ? ImVec2(picture + Pixels(look::PartExtraWidth), picture + Pixels(look::TileExtra)) : ImVec2(full, full);
+        // A part has the same column as any tile, and is only lower, as its picture is smaller
+        const ImVec2 size(full, part ? picture + Pixels(look::TileExtra) : full);
 
         if (!grid.Empty && grid.Next.x + size.x > grid.Right + 0.5f)
             grid.Next = ImVec2(grid.Start.x, grid.Next.y + full + Pixels(look::TileGapY));

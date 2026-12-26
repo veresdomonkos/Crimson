@@ -84,6 +84,25 @@ namespace crimson::editor::ui
         ImGui::PopStyleColor();
     }
 
+    void Paragraph(std::string_view text, Color color)
+    {
+        PlaceItem();
+
+        const float line = std::round(theme::Scaled(look::ParagraphLine));
+        const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        float y = start.y + std::round((line - ImGui::GetFontSize()) * 0.5f);
+        const int lines = ForWrappedLines(text, width, [&](const char* begin, const char* end)
+        {
+            drawList->AddText(ImVec2(start.x, y), ToImU32(color), begin, end);
+            y += line;
+        });
+
+        ImGui::Dummy(ImVec2(width, line * static_cast<float>(lines)));
+    }
+
     void Bullet(std::string_view text)
     {
         PlaceItem();
@@ -187,13 +206,51 @@ namespace crimson::editor::ui
 
     bool TintedToggle(std::string_view label, bool on, Color tint)
     {
-        return PressButton(label, { .Height = look::FieldHeight, .Padding = look::SmallButtonPadding, .Text = on ? tint : theme::TextMuted });
+        return PressButton(label, { .Height = look::FieldHeight, .Padding = look::TogglePadding, .Text = on ? tint : theme::TextMuted });
+    }
+
+    float TintedToggleWidth(std::string_view label)
+    {
+        const char* shown = ImGui::FindRenderedTextEnd(label.data(), label.data() + label.size());
+        return ImGui::CalcTextSize(label.data(), shown).x + theme::Scaled(look::TogglePadding) * 2.0f;
     }
 
     bool ToolButton(std::string_view icon, bool on, std::optional<Color> color)
     {
         return PressButton(icon, { .Kind = Surface::Tool, .Selected = on, .Height = look::ToolHeight, .Padding = 0.0f,
                                    .Text = on ? theme::TextOnAccent : color.value_or(look::Icon), .Size = ImVec2(theme::Scaled(look::ToolWidth), 0.0f) });
+    }
+
+    bool ToolTextButton(std::string_view label, bool on)
+    {
+        return PressButton(label, { .Kind = Surface::Tool, .Selected = on, .Height = look::ToolHeight, .Padding = look::ToolTextPadding,
+                                    .Text = on ? theme::TextOnAccent : theme::Text });
+    }
+
+    float ToolTextWidth(std::string_view label)
+    {
+        return ImGui::CalcTextSize(label.data(), label.data() + label.size()).x + theme::Scaled(look::ToolTextPadding) * 2.0f;
+    }
+
+    void ToolDivider()
+    {
+        PlaceItem();
+
+        const float space = theme::Scaled(look::ToolDividerSpace);
+        const float line = std::round(theme::Scaled(theme::BorderSize));
+        const float height = std::round(theme::Scaled(look::ToolDividerHeight));
+        const float tool = std::round(theme::Scaled(look::ToolHeight));
+
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const ImVec2 min(at.x + space, at.y + std::round((tool - height) * 0.5f));
+
+        ImGui::GetWindowDrawList()->AddRectFilled(min, ImVec2(min.x + line, min.y + height), ToImU32(theme::Border));
+        ImGui::Dummy(ImVec2(space * 2.0f + line, tool));
+    }
+
+    bool IconButton(std::string_view icon)
+    {
+        return PressButton(icon, { .Height = look::FieldHeight, .Padding = 0.0f, .Size = ImVec2(theme::Scaled(look::FieldHeight), 0.0f) });
     }
 
     bool CheckboxControl(std::string_view text, bool& value, bool lit)
@@ -504,6 +561,10 @@ namespace crimson::editor::ui
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(popupPadding, popupPadding));
         ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0.0f);
 
+        // ImGui counts its height in lines of text, which these are taller than
+        const float mostLines = theme::Scaled(look::MenuLineHeight) * static_cast<float>(look::ComboLines);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, mostLines + popupPadding * 2.0f));
+
         PushFieldColors(ImGui::GetID(text.c_str()));
         m_open = ImGui::BeginCombo(text.c_str(), "", ImGuiComboFlags_NoArrowButton);
         ImGui::PopStyleColor(4);
@@ -614,11 +675,11 @@ namespace crimson::editor::ui
 
         const bool menu = IsInPopup();
         const bool detail = !options.Detail.empty();
-        const float usual = detail ? look::DetailRowHeight : menu ? look::MenuLineHeight : look::TreeRowHeight;
+        const float usual = detail ? look::DetailRowHeight : menu ? look::MenuLineHeight : options.Roomy ? look::LogRowHeight : look::TreeRowHeight;
         const float height = std::round(options.Height > 0.0f ? options.Height : theme::Scaled(usual));
 
-        const float padding = theme::Scaled(menu ? look::MenuIconGap : look::RowPadding);
-        const float gap = theme::Scaled(menu ? look::MenuIconGap : look::RowIconGap);
+        const float padding = theme::Scaled(menu ? look::MenuIconGap : options.Roomy ? look::LogRowPadding : look::RowPadding);
+        const float gap = theme::Scaled(menu ? look::MenuIconGap : options.Roomy ? look::LogRowGap : look::RowIconGap);
         const float iconColumn = theme::Scaled(look::RowPartWidth);
         const float pictureSize = std::round(theme::Scaled(look::RowPictureSize));
 
@@ -1056,6 +1117,11 @@ namespace crimson::editor::ui
             return;
 
         ImGui::PopID();
+        SectionEnd();
+    }
+
+    void SectionEnd()
+    {
         // By its size alone, so what was drawn last stays the last item
         ImGui::ItemSize(ImVec2(0.0f, std::max(0.0f, theme::Scaled(look::SectionBelow) - ImGui::GetStyle().ItemSpacing.y)));
     }

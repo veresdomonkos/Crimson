@@ -26,6 +26,9 @@ namespace crimson::editor::ui
     void WrappedText(std::string_view text, Color color, float wrapWidth = 0.0f);
     void Bullet(std::string_view text);
 
+    // Wrapped at the edge of the window, with more room between its lines, for what is read at length
+    void Paragraph(std::string_view text, Color color);
+
     // A muted line of text for when a panel has nothing to show yet, centered in what is left of it
     void EmptyHint(std::string_view text);
 
@@ -50,10 +53,21 @@ namespace crimson::editor::ui
 
     // A toggle whose text is in a status color while it is on, and muted while it is off
     [[nodiscard]] bool TintedToggle(std::string_view label, bool on, Color tint);
+    [[nodiscard]] float TintedToggleWidth(std::string_view label);
 
     // An icon in a bar, which has a background only under the pointer and while what it stands for is on
     // The color is of the icon while off, for the one that stands out. A button whose icon changes has its id after "###".
     [[nodiscard]] bool ToolButton(std::string_view icon, bool on = false, std::optional<Color> color = std::nullopt);
+
+    // A tool that says its name instead of showing an icon
+    [[nodiscard]] bool ToolTextButton(std::string_view label, bool on);
+    [[nodiscard]] float ToolTextWidth(std::string_view label);
+
+    // A short upright line between two groups of tools
+    void ToolDivider();
+
+    // An icon on a field's surface, for what acts once on what the bar it is in is over
+    [[nodiscard]] bool IconButton(std::string_view icon);
 
     // A grey box with a red tick when on, which its label clicks too. A label after "##" isn't shown.
     bool Checkbox(std::string_view label, bool& value);
@@ -134,6 +148,7 @@ namespace crimson::editor::ui
         float Ping = 0.0f; // how much is left, from 1 to 0, of the mark of what was pointed at
         bool Enabled = true;
         float Height = 0.0f; // 0 for the usual one
+        bool Roomy = false; // a line of a log, with more room in it
         std::string_view Tooltip; // without one, a text that is cut off is its own
     };
 
@@ -248,6 +263,9 @@ namespace crimson::editor::ui
 
     // A square tile of a TileGrid, which is the last item afterwards
     TileResult Tile(std::string_view id, const TileOptions& options);
+
+    // The room under a section's rows, for rows that are above the first section and in none
+    void SectionEnd();
 
     // An invisible item over what is left of the window, for clicks and drops on nothing in it
     void RestArea(std::string_view id);

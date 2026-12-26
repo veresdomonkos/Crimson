@@ -10,6 +10,8 @@
 #include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/rotation_angles.hpp"
+#include "crimson/editor/ui/bars.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/gizmo.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
@@ -27,8 +29,8 @@ namespace crimson::editor
         return origin + direction * (toGround > 0.0f ? toGround : kDistanceWithoutGround);
     }
 
-    SceneViewportPanel::SceneViewportPanel(TextureHandle texture, float aspect, EditorContext& context, SceneView& view)
-        : ViewportPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .FillsWindow = true }, texture, aspect),
+    SceneViewportPanel::SceneViewportPanel(ViewTarget& target, EditorContext& context, SceneView& view)
+        : CameraViewPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .FillsWindow = true }, target, std::nullopt),
           m_context(context), m_view(view)
     {
         // While flying, the same keys move the camera
@@ -48,7 +50,6 @@ namespace crimson::editor
             Show();
 
         DrawGizmo(position, size);
-        DrawToolbar(position);
         HandlePicking(position, size);
     }
 
@@ -57,7 +58,7 @@ namespace crimson::editor
         if (!IsHovered() || !ui::input::MouseClicked(MouseButton::Left) || HasModifier(ui::input::Modifiers(), KeyModifiers::Alt))
             return;
 
-        // These clicks belong to the toolbar and the gizmo. A viewport image doesn't count as a hovered item.
+        // These clicks belong to the gizmo and what lies over the picture. A viewport image doesn't count as a hovered item.
         if (ui::input::IsAnyItemHovered() || (m_context.Session.GetSelected() && ui::IsOverGizmo()))
             return;
 
@@ -131,18 +132,24 @@ namespace crimson::editor
         });
     }
 
-    void SceneViewportPanel::DrawToolbar(glm::vec2 position)
+    void SceneViewportPanel::DrawTools(const ui::Toolbar& bar)
     {
-        const float margin = ui::theme::Scaled(ui::theme::SpaceS);
+        bool first = true;
 
-        ui::SetCursor(position + glm::vec2(margin));
-
-        ui::Row row;
-
-        const auto toolButton = [this](const char* icon, const char* name, const char* shortcut, ui::GizmoTool tool)
+        const auto next = [&]
         {
+            if (!first)
+                bar.Gap();
+
+            first = false;
+        };
+
+        const auto toolButton = [&](const char* icon, const char* name, const char* shortcut, ui::GizmoTool tool)
+        {
+            next();
+
             const ui::IdScope scope(name);
-            if (ui::ToggleButton(icon, m_tool == tool))
+            if (ui::ToolButton(icon, m_tool == tool, ui::theme::Text))
                 m_tool = tool;
 
             ui::Tooltip(std::format("{} ({})", name, shortcut));
@@ -152,9 +159,16 @@ namespace crimson::editor
         toolButton(ui::icons::kRotate, "Rotate", "E", ui::GizmoTool::Rotate);
         toolButton(ui::icons::kScale, "Scale", "R", ui::GizmoTool::Scale);
 
+        next();
+        ui::ToolDivider();
+
+        next();
         const bool local = m_space == ui::GizmoSpace::Local;
-        if (ui::Button(local ? ui::icons::kLocalSpace : ui::icons::kWorldSpace))
-            m_space = local ? ui::GizmoSpace::World : ui::GizmoSpace::Local;
+        {
+            const ui::IdScope scope("Space");
+            if (ui::ToolButton(local ? ui::icons::kLocalSpace : ui::icons::kWorldSpace, false, ui::theme::Text))
+                m_space = local ? ui::GizmoSpace::World : ui::GizmoSpace::Local;
+        }
 
         ui::Tooltip(local ? "Local axes, click for world axes" : "World axes, click for local axes");
 
@@ -162,11 +176,12 @@ namespace crimson::editor
         const ConstEntity looked = m_view.GetLookThrough(m_context.Session.GetScene());
         const bool looking = static_cast<bool>(looked);
 
+        next();
         {
             const ui::Disabled disabled(!looking && !(selected && selected.Has<CameraComponent>()));
 
             const ui::IdScope scope("LookThrough");
-            if (ui::ToggleButton(ui::icons::kCamera, looking))
+            if (ui::ToolButton(ui::icons::kCamera, looking, ui::theme::Text))
             {
                 if (looking)
                     m_view.StopLookingThrough();

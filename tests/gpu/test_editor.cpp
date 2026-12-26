@@ -1,7 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -9,7 +8,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -545,16 +543,6 @@ TEST_CASE_METHOD(AssetFixture, "The Scene view draws through a scene camera", "[
     CHECK_FALSE(view.GetLookThrough(scene));
 }
 
-// Frames with time between them, as a panel is only resized once its size stayed the same for a moment
-static void RunSlowFrames(EditorApplication& app)
-{
-    for (int i = 0; i < kFrames; ++i)
-    {
-        std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        RunFrames(app, 1);
-    }
-}
-
 static crimson::editor::ui::Panel& FindPanel(ProjectSessionMode& mode, std::string_view title)
 {
     const auto& panels = mode.GetWorkspace().Panels();
@@ -597,7 +585,7 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
 
     // Shown, its picture gets the size of the panel
     game.Show();
-    RunSlowFrames(App);
+    RunFrames(App);
     REQUIRE(game.IsVisible());
 
     session.SetPlaying(true);

@@ -1,10 +1,12 @@
 #include "crimson/editor/panels/game_panel.hpp"
 
-#include <algorithm>
+#include <format>
+#include <string>
 
 #include <crimson/scene/scene_camera.hpp>
 
-#include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/bars.hpp"
+#include "crimson/editor/ui/cards.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -12,21 +14,21 @@
 
 namespace crimson::editor
 {
-    namespace
+    // Short, as 69k rather than 68934
+    static std::string FormatCount(uint64_t count)
     {
-        struct Shape
-        {
-            const char* Name;
-            std::optional<float> Ratio;
-        };
+        if (count < 10'000)
+            return std::to_string(count);
 
-        const Shape kShapes[] = { { "Free", {} }, { "16:9", 16.0f / 9.0f }, { "16:10", 16.0f / 10.0f }, { "4:3", 4.0f / 3.0f }, { "9:16", 9.0f / 16.0f } };
+        return count < 1'000'000 ? std::format("{:.0f}k", count / 1e3) : std::format("{:.1f}M", count / 1e6);
     }
 
-    GamePanel::GamePanel(const ViewTarget& target, const ProjectSession& session)
-        : ViewportPanel({ .Title = "Game", .Icon = ui::icons::kPlay, .Slot = ui::DockSlot::Center, .TabOrder = 1, .FillsWindow = true },
-                        target.GetTexture(), target.Aspect()),
-          m_target(target), m_session(session)
+    static std::string FormatMs(float milliseconds) { return std::format("{:.1f} ms", milliseconds); }
+
+    GamePanel::GamePanel(ViewTarget& target, const ProjectSession& session, const FrameStats& stats)
+        : CameraViewPanel({ .Title = "Game", .Icon = ui::icons::kPlay, .Slot = ui::DockSlot::Center, .TabOrder = 1, .FillsWindow = true },
+                          target, 16.0f / 9.0f),
+          m_session(session), m_stats(stats)
     {
     }
 
@@ -53,7 +55,7 @@ namespace crimson::editor
         if (!IsFocused() || !m_session.GetPlayMode().IsPlaying())
             m_hasInput = false;
 
-        DrawToolbar();
+        DrawBar();
 
         const Scene& scene = m_session.GetScene();
         if (!FindMainCamera(scene, scene.GetSettings().MainCamera))
@@ -62,41 +64,63 @@ namespace crimson::editor
             return;
         }
 
-        const glm::vec2 available = ui::Available();
-
-        // A resize makes a new texture
-        SetTexture(m_target.GetTexture());
-        SetAspect(m_ratio.value_or(available.x / std::max(available.y, 1.0f)));
-        ViewportPanel::Draw();
+        DrawPicture();
     }
 
-    void GamePanel::DrawToolbar()
+    void GamePanel::DrawTools(const ui::Toolbar&)
     {
-        // The window has no padding, for the picture
-        ui::SetCursor(ui::Cursor() + glm::vec2(ui::theme::Scaled(ui::theme::SpaceXS)));
-
-        const ui::Row row;
-
-        const auto chosen = std::ranges::find(kShapes, m_ratio, &Shape::Ratio);
-        ui::NextItemWidth(ui::FontSize() * 6.0f);
-
-        if (const ui::Combo combo("##Shape", chosen->Name); combo)
-        {
-            for (const Shape& shape : kShapes)
-            {
-                if (ui::ListRow(shape.Name, { .Text = shape.Name, .Selected = shape.Ratio == m_ratio }).Clicked)
-                    m_ratio = shape.Ratio;
-            }
-        }
-
-        if (m_hasInput)
-            ui::Text("Shift+Esc gives the input back", ui::TextStyle::Muted);
+        // Also with no input, so the bar's line starts here
+        ui::Text(m_hasInput ? "Shift+Esc gives the input back" : "", ui::TextStyle::Muted);
     }
 
-    void GamePanel::OnImageDrawn(glm::vec2, glm::vec2)
+    float GamePanel::ExtraWidth() const { return ui::ToolTextWidth("Stats"); }
+
+    void GamePanel::DrawExtra()
+    {
+        if (ui::ToolTextButton("Stats", m_showStats))
+            m_showStats = !m_showStats;
+    }
+
+    void GamePanel::OnImageDrawn(glm::vec2 position, glm::vec2 size)
     {
         // Once the button is let go, or the click that gives the game the input would be a press in it too
         if (ui::CoverLastItem("##Game") && m_session.GetPlayMode().IsPlaying())
             m_hasInput = true;
+
+        if (m_showStats)
+            DrawStats(position, size);
+    }
+
+    void GamePanel::DrawStats(glm::vec2 position, glm::vec2 size)
+    {
+        ui::PictureCard card({ position, position + size });
+
+        // Times only while there is a game to take them
+        if (m_session.GetPlayMode().IsPlaying())
+        {
+            card.Headline(std::format("{:.0f} FPS", m_stats.AverageFps));
+            card.Line("Frame", FormatMs(m_stats.AverageFrameMs));
+        }
+
+        card.Line("Draws", FormatCount(m_stats.Render.DrawCalls));
+        card.Line("Triangles", FormatCount(m_stats.Render.Triangles));
+        card.Line("Passes", FormatCount(m_stats.Render.Passes));
+
+        if (card.Fold("More", m_moreStats))
+            m_moreStats = !m_moreStats;
+
+        if (!m_moreStats)
+            return;
+
+        card.Line("Pipeline binds", FormatCount(m_stats.Render.PipelineBinds));
+        card.Line("Material binds", FormatCount(m_stats.Render.MaterialBinds));
+        card.Line("Buffer binds", FormatCount(m_stats.Render.BufferBinds));
+        card.Line("Worst frame", FormatMs(m_stats.WorstFrameMs));
+        card.Line("CPU", FormatMs(m_stats.AverageCpuMs));
+        card.Line("Waiting", FormatMs(m_stats.AverageWaitMs));
+
+#ifndef NDEBUG
+        card.Line("Debug build", "");
+#endif
     }
 }

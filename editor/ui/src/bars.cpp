@@ -24,21 +24,27 @@ namespace crimson::editor::ui
             ToImU32(theme::Border));
     }
 
-    Toolbar::Toolbar()
+    Toolbar::Toolbar(ToolbarKind kind) : m_kind(kind)
     {
         PlaceItem();
 
         const ImVec2 start = ImGui::GetCursorScreenPos();
         const float padding = Pixels(look::ToolbarPadding);
-        const float line = start.y + padding * 2.0f + Pixels(look::SearchHeight);
+        const bool tools = kind == ToolbarKind::Tools;
 
-        DrawAcross(line);
-        m_below = line + Pixels(theme::BorderSize);
-        ImGui::SetCursorScreenPos(ImVec2(start.x + padding, start.y + padding));
+        // The height over a view has the line in it
+        const float height = tools ? Pixels(look::ToolbarHeight) - Pixels(theme::BorderSize) : padding * 2.0f + Pixels(look::SearchHeight);
+        const float top = tools ? std::round((height - Pixels(look::ToolHeight)) * 0.5f) : padding;
+
+        m_below = start.y + height;
+        ImGui::SetCursorScreenPos(ImVec2(start.x + padding, start.y + top));
     }
 
     Toolbar::~Toolbar()
     {
+        DrawAcross(m_below);
+        m_below += Pixels(theme::BorderSize);
+
         ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x, m_below));
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
         ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x, m_below));
@@ -46,13 +52,26 @@ namespace crimson::editor::ui
 
     float Toolbar::SearchWidth() const
     {
-        return std::max(1.0f, std::min(Pixels(look::SearchWidth), ImGui::GetWindowWidth() - Pixels(look::ToolbarPadding) * 2.0f));
+        return std::max(1.0f, std::min(Pixels(look::SearchWidth), ImGui::GetWindowWidth() - Padding() * 2.0f));
     }
 
     void Toolbar::Gap() const
     {
-        ImGui::SameLine(0.0f, Pixels(look::ToolbarGap));
+        ImGui::SameLine(0.0f, Pixels(m_kind == ToolbarKind::Tools ? look::ViewToolGap : look::ToolbarGap));
     }
+
+    void Toolbar::Right(float width) const
+    {
+        ImGui::SameLine(ImGui::GetWindowWidth() - Padding() - width);
+    }
+
+    void Toolbar::Wrap()
+    {
+        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x + Padding(), m_below));
+        m_below += Padding() + Pixels(look::SearchHeight);
+    }
+
+    float Toolbar::Padding() const { return Pixels(look::ToolbarPadding); }
 
     float Footer::Height() { return Pixels(look::FooterHeight) + Pixels(theme::BorderSize); }
 

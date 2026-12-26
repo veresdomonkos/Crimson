@@ -20,9 +20,8 @@ namespace crimson::editor
         ViewTarget(const ViewTarget&) = delete;
         ViewTarget& operator=(const ViewTarget&) = delete;
 
-        // Resizes once the size asked for stayed the same for a moment, as each size costs new textures. Until then the
-        // picture is drawn scaled. Call between frames.
-        void FitTo(glm::uvec2 size, float deltaTime);
+        // Makes new textures for a size that differs. Call before this frame's picture is used, as the handle changes.
+        void FitTo(glm::uvec2 size);
 
         [[nodiscard]] TextureHandle GetTexture() const { return m_color; }
         [[nodiscard]] float Aspect() const;
@@ -39,8 +38,5 @@ namespace crimson::editor
         TextureHandle m_color;
         TextureHandle m_outlineMask;
         SceneTargets m_scene;
-
-        glm::uvec2 m_asked{ 0 };
-        float m_sinceAsked = 0.0f;
     };
 }

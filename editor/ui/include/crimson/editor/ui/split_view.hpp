@@ -13,6 +13,7 @@ namespace crimson::editor::ui
     };
 
     // Two panes side by side with a line between them, which is dragged to size the first. Where the area is too narrow for
-    // the least of both, the first is above the second. The sizes are in pixels at 100%.
-    [[nodiscard]] SplitPanes Split(std::string_view id, const Rect& area, float& firstWidth, float leastFirst, float leastSecond);
+    // the least of both, the first is above the second, with its share of the height. The sizes are in pixels at 100%.
+    [[nodiscard]] SplitPanes Split(std::string_view id, const Rect& area, float& firstWidth, float leastFirst, float leastSecond,
+                                   float stackedShare = 0.4f);
 }
