@@ -210,8 +210,7 @@ namespace crimson
     void Describe(AssetBuilder<Mesh>& mesh)
     {
         mesh.Named("Mesh", "Mesh")
-            .Icon("box")
-            .Color({ 0.38f, 0.54f, 0.68f });
+            .Icon("box");
     }
 
     void Describe(ImporterBuilder<ObjImporter>& importer)

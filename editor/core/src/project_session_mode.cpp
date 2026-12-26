@@ -65,7 +65,8 @@ namespace crimson::editor
           m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails, .Plugins = m_plugins,
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); },
-                     .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); } },
+                     .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); },
+                     .FocusEntity = [this](ConstEntity entity) { FocusOn(entity); } },
           m_sceneTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_gameTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_notifications([this] { m_console->Show(); })
@@ -118,6 +119,9 @@ namespace crimson::editor
         m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
         m_console = &m_workspace.AddPanel<ConsolePanel>();
         m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
+
+        for (ui::Command& command : m_hierarchy->EntityCommands())
+            m_workspace.AddCommand(std::move(command));
         m_workspace.AddPanel<InspectorPanel>(m_context);
         m_workspace.AddPanel<StatsPanel>(m_frameStats, m_services.Graphics.Api);
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
@@ -231,12 +235,15 @@ namespace crimson::editor
 
         // While flying, F is a key of the camera
         m_workspace.AddCommand({ .Shortcuts = { { Key::F } },
-                                 .Enabled = [this]
-                                 {
-                                     return m_session.GetSelected() && !m_sceneView.GetLookThrough(m_session.GetScene())
-                                         && !m_services.AppInput.IsMouseButtonDown(MouseButton::Right);
-                                 },
-                                 .Run = [this] { m_cameraController->Frame(m_session.GetScene(), m_session.GetSelected(), m_session.GetAssets()); } });
+                                 .Enabled = [this] { return m_session.GetSelected() && !m_services.AppInput.IsMouseButtonDown(MouseButton::Right); },
+                                 .Run = [this] { FocusOn(m_session.GetSelected()); } });
+    }
+
+    // Looking through a camera, the view is the camera's, so there is nothing to move
+    void ProjectSessionMode::FocusOn(ConstEntity entity)
+    {
+        if (!m_sceneView.GetLookThrough(m_session.GetScene()))
+            m_cameraController->Frame(m_session.GetScene(), entity, m_session.GetAssets());
     }
 
     void ProjectSessionMode::RunDeferred()

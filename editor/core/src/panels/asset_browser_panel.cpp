@@ -270,7 +270,9 @@ namespace crimson::editor
             const bool selected = m_currentFolder.empty();
             const ui::TreeRow root("##AssetsRoot", ui::TreeRowOptions{
                 .Icon = selected ? ui::icons::kFolderOpen : ui::icons::kFolder, .IconColor = ui::theme::Folder,
-                .Label = "Assets", .Selected = selected, .DefaultOpen = true });
+                .Label = "Assets", .Selected = selected, .Open = m_openFolders.contains({}) });
+
+            ToggleFolder(root, {});
 
             if (root.Clicked())
                 m_currentFolder.clear();
@@ -294,7 +296,9 @@ namespace crimson::editor
 
         const ui::TreeRow root("##EngineRoot", ui::TreeRowOptions{
             .Icon = selected ? ui::icons::kFolderOpen : ui::icons::kFolder, .IconColor = ui::theme::Folder,
-            .Label = "Engine", .Selected = selected, .DefaultOpen = true, .Muted = true });
+            .Label = "Engine", .Selected = selected, .Open = m_openFolders.contains(engine), .Muted = true });
+
+        ToggleFolder(root, engine);
 
         ui::Tooltip("The engine's built-in assets, which can be used but not changed");
 
@@ -317,7 +321,9 @@ namespace crimson::editor
 
             const ui::TreeRow row(folder, ui::TreeRowOptions{
                 .Icon = current ? ui::icons::kFolderOpen : ui::icons::kFolder, .IconColor = ui::theme::Folder,
-                .Label = AssetFileName(folder), .Selected = current, .Leaf = !hasChildren });
+                .Label = AssetFileName(folder), .Selected = current, .Leaf = !hasChildren, .Open = m_openFolders.contains(folder) });
+
+            ToggleFolder(row, folder);
 
             if (row.Clicked())
                 m_currentFolder = folder;
@@ -331,6 +337,12 @@ namespace crimson::editor
             if (row.IsOpen())
                 DrawFolderTree(folder);
         }
+    }
+
+    void AssetBrowserPanel::ToggleFolder(const ui::TreeRow& row, const std::string& folder)
+    {
+        if (row.Toggled() && !m_openFolders.erase(folder))
+            m_openFolders.insert(folder);
     }
 
     void AssetBrowserPanel::DrawGrid()
@@ -450,7 +462,7 @@ namespace crimson::editor
         ui::Tooltip(info ? AssetTooltip(*info) : item.Path);
 
         if (info)
-            asset_drag::DragFromLastItem(*info);
+            asset_drag::DragFromLastItem(m_context.Session.GetTypes(), *info);
 
         // Only pictures that are on screen get loaded
         TextureHandle picture;

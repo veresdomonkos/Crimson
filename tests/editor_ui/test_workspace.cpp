@@ -171,6 +171,60 @@ TEST_CASE("A plain-key shortcut waits while text is typed, a Ctrl one doesn't un
     CHECK(undo == 0);
 }
 
+TEST_CASE("The workspace's shortcuts don't reach behind a popup", "[editor][workspace]")
+{
+    Frames frames;
+
+    int plain = 0;
+    int control = 0;
+
+    // Draws the popup the test asks for
+    class PopupPanel : public CountingPanel
+    {
+    public:
+        PopupPanel() : CountingPanel({ .Title = "Popups" }) {}
+        bool Dialog = false;
+        bool Open = false;
+    protected:
+        void Draw() override
+        {
+            if (std::exchange(Open, false))
+                ImGui::OpenPopup("Ask");
+
+            if (Dialog ? ImGui::BeginPopupModal("Ask") : ImGui::BeginPopup("Ask"))
+                ImGui::EndPopup();
+        }
+    };
+
+    auto& panel = frames.Workspace.AddPanel<PopupPanel>();
+    frames.Workspace.AddCommand({ .Shortcuts = { { Key::Delete } }, .Run = [&] { ++plain; } });
+    frames.Workspace.AddCommand({ .Shortcuts = { { Key::S, KeyModifiers::Control } }, .Run = [&] { ++control; } });
+    frames.Run(3);
+
+    SECTION("A dialog takes every key")
+    {
+        panel.Dialog = true;
+        panel.Open = true;
+        frames.Run(3);
+
+        frames.Press(Key::Delete);
+        frames.Press(Key::S, KeyModifiers::Control);
+        CHECK(plain == 0);
+        CHECK(control == 0);
+    }
+
+    SECTION("A list takes the plain ones")
+    {
+        panel.Open = true;
+        frames.Run(3);
+
+        frames.Press(Key::Delete);
+        frames.Press(Key::S, KeyModifiers::Control);
+        CHECK(plain == 0);
+        CHECK(control == 1);
+    }
+}
+
 TEST_CASE("A closed panel isn't drawn, its commands neither show nor fire, and Show opens it again", "[editor][workspace]")
 {
     Frames frames;

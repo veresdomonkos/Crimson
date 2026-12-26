@@ -95,6 +95,9 @@ set(EDITOR_CORE_SOURCES
     src/panels/console_panel.cpp
     src/panels/entity_field.cpp
     src/panels/entity_look.cpp
+    src/panels/asset_drop.cpp
+    src/panels/hierarchy_drop.cpp
+    src/panels/kind_look.cpp
     src/panels/game_panel.cpp
     src/panels/hierarchy_panel.cpp
     src/panels/input_page.cpp

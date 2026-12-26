@@ -125,7 +125,7 @@ TEST_CASE("The first plugin that handles a type answers for it, and every one th
     CHECK(plugins.For(other) == nullptr);
     CHECK(plugins.MakeAddons(other).empty());
     CHECK_FALSE(plugins.HasOpen(AssetInfo{ .Type = &TypeOf<Other>() }, types));
-    CHECK_FALSE(plugins.DropsInViewport(TypeOf<Other>(), types));
+    CHECK_FALSE(plugins.MakesFromDrop(TypeOf<Other>(), types));
 }
 
 TEST_CASE("The editor's plugins say which assets can be opened and which are dropped in the Scene view", "[type plugins]")
@@ -135,8 +135,8 @@ TEST_CASE("The editor's plugins say which assets can be opened and which are dro
 
     const TypePlugins plugins = MakeTypePlugins();
 
-    CHECK(plugins.DropsInViewport(TypeOf<SceneAsset>(), types));
-    CHECK_FALSE(plugins.DropsInViewport(TypeOf<Material>(), types));
+    CHECK(plugins.MakesFromDrop(TypeOf<SceneAsset>(), types));
+    CHECK_FALSE(plugins.MakesFromDrop(TypeOf<Material>(), types));
 
     CHECK(plugins.HasOpen(AssetInfo{ .Type = &TypeOf<Mesh>() }, types));
     CHECK_FALSE(plugins.HasOpen(AssetInfo{ .Type = &TypeOf<Material>() }, types));

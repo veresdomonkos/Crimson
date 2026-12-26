@@ -57,6 +57,8 @@ namespace crimson::editor
 
         void DrawToolbar();
         void DrawFolderTree(const std::string& parent);
+        // Turns a folder of the tree round after its row asked for it
+        void ToggleFolder(const ui::TreeRow& row, const std::string& folder);
         void DrawFolderRoots();
         void DrawGrid();
         void DrawFolderTile(const std::string& folder, float tileSize);
@@ -90,6 +92,7 @@ namespace crimson::editor
         std::unordered_set<AssetID> m_unfolded; // the sources whose main asset and sub-assets show after them, for the session
         std::vector<std::string> m_folders;
         std::string m_currentFolder; // empty for the top
+        std::unordered_set<std::string> m_openFolders{ "", "engine" }; // of the tree, with the two roots open at first
 
         ui::SearchFilter m_filter;
 

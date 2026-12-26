@@ -4,32 +4,25 @@
 #include <utility>
 
 #include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
 
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/project_session.hpp"
-#include "crimson/editor/ui/icons.hpp"
 
 namespace crimson::editor
 {
-    const char* EntityIcon(ConstEntity entity, const TypeRegistry& types)
+    KindLook EntityLook(ConstEntity entity, const TypeRegistry& types)
     {
-        if (entity.Has<SceneInstanceComponent>())
-            return ui::icons::kSceneInstance;
+        KindLook look = LookOf(KindOf(entity));
 
-        // The first component with an icon, in the order they were registered, which puts a light before a mesh
-        for (const TypeInfo& type : Components(types))
+        if (KindOf(entity) == EntityKind::Light)
         {
-            if (type.InlineInFile)
-                continue;
-
-            if (const ConstAnyPtr component = entity.Find(type))
-            {
-                if (const char* icon = TypeIcon(type, component))
-                    return icon;
-            }
+            const ConstAnyPtr light = entity.Find(TypeOf<LightComponent>());
+            if (const char* icon = TypeIcon(TypeOf<LightComponent>(), light))
+                look.Icon = icon;
         }
 
-        return ui::icons::kEntity;
+        return look;
     }
 
     static std::string NameOr(ConstEntity entity, std::string whenNone)

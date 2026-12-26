@@ -85,8 +85,7 @@ float4 PSMain(VertexOutput input) : SV_Target
     void Describe(AssetBuilder<Shader>& shader)
     {
         shader.Named("Shader", "Shader")
-            .Icon("file-code")
-            .Color({ 0.52f, 0.46f, 0.70f });
+            .Icon("file-code");
     }
 
     void Describe(ImporterBuilder<ShaderImporter>& importer)

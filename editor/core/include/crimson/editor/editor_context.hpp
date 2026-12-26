@@ -40,6 +40,9 @@ namespace crimson::editor
         // The same for an entity, in the Hierarchy
         std::function<void(ConstEntity)> ShowEntity;
 
+        // Moves the Scene view's camera to look at an entity
+        std::function<void(ConstEntity)> FocusEntity;
+
         // Panels draw in the middle of a frame, when GPU resources can't change. These run right after it.
         std::vector<std::function<void()>> Deferred;
 

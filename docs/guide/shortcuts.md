@@ -25,13 +25,15 @@ The mouse has to be over the Scene panel when a button goes down.
 | Left click | select the nearest mesh under the mouse by its bounds, or nothing. A click inside an instance selects the instance. | Scene |
 | `W` / `E` / `R` | the gizmo that moves / rotates / scales | Scene |
 | `Ctrl` while dragging the gizmo | snap to 0.5 units, 15 degrees or a scale of 0.1 | Scene |
-| `Delete` | delete the selected entity | Scene, Hierarchy |
-| `Ctrl+D` | duplicate it, right after it | Scene, Hierarchy |
-| `Ctrl+C`, `Ctrl+V` | copy it, and paste it after the selected one, where it was in the world | Scene, Hierarchy |
-| `Ctrl+Shift+V` | paste as the last child of the selected one | Scene, Hierarchy |
-| `F2` or double-click | rename | Hierarchy |
+| `Delete` | delete the selected entity | Anywhere |
+| `Ctrl+D` | duplicate it, right after it | Anywhere |
+| `Ctrl+C`, `Ctrl+V` | copy it, and paste it after the selected one, where it was in the world | Anywhere |
+| `Ctrl+Shift+V` | paste as the last child of the selected one | Anywhere |
+| `F2` | rename it in the Hierarchy | Anywhere |
+| Double-click | look at it in the Scene view, as `F` does | Hierarchy |
+| `Esc` while dragging | cancel the drag | Anywhere |
 
-The panel has to have focus.
+`W`, `E`, `R` and `F` need the Scene to have focus. The rest work wherever the focus is, unless you are typing or a dialog is open.
 
 ## Anywhere
 

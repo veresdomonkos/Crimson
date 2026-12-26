@@ -38,7 +38,6 @@ using crimson::tests::WrittenScene;
 using crimson::tests::TempFolder;
 using crimson::tests::UnderRoot;
 namespace entity_commands = crimson::editor::entity_commands;
-using RowZone = crimson::editor::ui::drag_drop::RowZone;
 
 namespace
 {
@@ -288,154 +287,6 @@ TEST_CASE_METHOD(Fixture, "What is inside an instance can't be copied, pasted on
     }
 }
 
-TEST_CASE_METHOD(Fixture, "A dropped entity goes before, after or into the target, as one step", "[entity commands]")
-{
-    const ConstEntity floor = Root(0);
-    const ConstEntity pyramid = Root(1);
-    const ConstEntity sun = Root(2);
-
-    SECTION("Before a row of another parent, which makes it that parent's child")
-    {
-        Editor().Create("Inner", pyramid);
-        Editor().Create("Other", pyramid);
-        Settle();
-
-        const ConstEntity other = Child(pyramid, 1);
-
-        REQUIRE(entity_commands::Reorder(Session, sun, other, RowZone::Before, false));
-        Settle();
-
-        REQUIRE(ChildCount(pyramid) == 3);
-        CHECK(Child(pyramid, 1) == sun);
-        CHECK(Child(pyramid, 2) == other);
-        CHECK(UnderRoot(World()).size() == 2);
-
-        Session.Undo();
-        CHECK(UnderRoot(World()).size() == 3);
-        CHECK(Root(2) == sun);
-        CHECK(ChildCount(pyramid) == 2);
-    }
-
-    SECTION("After a row among the roots")
-    {
-        REQUIRE(entity_commands::Reorder(Session, floor, sun, RowZone::After, false));
-        Settle();
-
-        CHECK(NameAt(0) == "Pyramid");
-        CHECK(NameAt(1) == "Sun");
-        CHECK(NameAt(2) == "Floor");
-
-        Session.Undo();
-        CHECK(NameAt(0) == "Floor");
-        CHECK(NameAt(2) == "Sun");
-    }
-
-    SECTION("After an open row with children is first among them")
-    {
-        Editor().Create("Inner", pyramid);
-        Editor().Create("Other", pyramid);
-
-        REQUIRE(entity_commands::Reorder(Session, floor, pyramid, RowZone::After, true));
-        Settle();
-
-        REQUIRE(ChildCount(pyramid) == 3);
-        CHECK(Child(pyramid, 0) == floor);
-    }
-
-    SECTION("After a row that is closed is a sibling")
-    {
-        Editor().Create("Inner", pyramid);
-
-        REQUIRE(entity_commands::Reorder(Session, floor, pyramid, RowZone::After, false));
-        Settle();
-
-        CHECK(NameAt(0) == "Pyramid");
-        CHECK(NameAt(1) == "Floor");
-        CHECK(ChildCount(pyramid) == 1);
-    }
-
-    SECTION("Into makes it the last child, where it is in the world")
-    {
-        Editor().Edit<TransformComponent>(floor, [&](TransformComponent& c) { c.Position = glm::vec3(2.0f, 0.0f, 0.0f); });
-        Editor().Edit<TransformComponent>(pyramid, [&](TransformComponent& c) { c.Position = glm::vec3(0.0f, 3.0f, 0.0f); });
-
-        REQUIRE(entity_commands::Reorder(Session, floor, pyramid, RowZone::Into, true));
-        Settle();
-
-        CHECK(Child(pyramid, 0) == floor);
-        CHECK(floor.Get<WorldTransformComponent>().Matrix[3] == glm::vec4(2.0f, 0.0f, 0.0f, 1.0f));
-    }
-
-    SECTION("Not onto itself or what is under it")
-    {
-        const ConstEntity inner = Editor().Create("Inner", floor);
-
-        CHECK_FALSE(entity_commands::Reorder(Session, floor, floor, RowZone::Into, false));
-        CHECK_FALSE(entity_commands::Reorder(Session, floor, inner, RowZone::Into, false));
-        CHECK_FALSE(entity_commands::Reorder(Session, floor, inner, RowZone::Before, false));
-        CHECK(NameAt(0) == "Floor");
-        CHECK(inner.Get<RelationshipComponent>().Parent == floor.GetRaw());
-    }
-
-    SECTION("Not into an instance, nor from inside one, but beside an instance root")
-    {
-        const ConstEntity instance = AddInstance();
-        const ConstEntity inside = Child(instance, 0);
-
-        CHECK_FALSE(entity_commands::Reorder(Session, floor, instance, RowZone::Into, false));
-        CHECK_FALSE(entity_commands::Reorder(Session, inside, floor, RowZone::Before, false));
-        CHECK_FALSE(entity_commands::Reorder(Session, floor, inside, RowZone::After, false));
-
-        REQUIRE(entity_commands::Reorder(Session, instance, floor, RowZone::Before, false));
-        CHECK(Root(0) == instance);
-    }
-}
-
-TEST_CASE_METHOD(Fixture, "An entity that is put under a parent is last there, and keeps its place if it is there already", "[entity commands]")
-{
-    const ConstEntity floor = Root(0);
-    const ConstEntity pyramid = Root(1);
-
-    SECTION("From another parent")
-    {
-        Editor().Create("Inner", pyramid);
-        entity_commands::Reorder(Session, floor, pyramid, RowZone::Into, true);
-        Settle();
-
-        REQUIRE(ChildCount(pyramid) == 2);
-        CHECK(Child(pyramid, 1) == floor);
-
-        entity_commands::Reorder(Session, floor, World().GetRoot(), RowZone::Into, true);
-        Settle();
-        CHECK(Root(2) == floor);
-        CHECK(Session.GetHistory().UndoLabel() == "Reparent");
-    }
-
-    SECTION("Where it is already, at the top and under a parent")
-    {
-        entity_commands::Reorder(Session, floor, World().GetRoot(), RowZone::Into, true);
-        CHECK(Root(0) == floor);
-
-        const ConstEntity inner = Editor().Create("Inner", pyramid);
-        Editor().Create("Other", pyramid);
-        Settle();
-
-        const uint64_t position = Session.GetHistory().Position();
-        REQUIRE(entity_commands::Reorder(Session, inner, pyramid, RowZone::Into, false));
-        Settle();
-
-        CHECK(Child(pyramid, 0) == inner);
-        CHECK(Session.GetHistory().Position() == position);
-    }
-
-    SECTION("What is inside an instance stays there")
-    {
-        const ConstEntity instance = AddInstance();
-        entity_commands::Reorder(Session, Child(instance, 0), World().GetRoot(), RowZone::Into, true);
-        CHECK(ChildCount(instance) == 1);
-    }
-}
-
 TEST_CASE_METHOD(Fixture, "The scene's root can be copied and pasted into, but stays the one at the top", "[entity commands]")
 {
     const ConstEntity root = World().GetRoot();
@@ -453,11 +304,6 @@ TEST_CASE_METHOD(Fixture, "The scene's root can be copied and pasted into, but s
         CHECK(Editor().Duplicate(std::vector{ root }).empty());
         Editor().Destroy(root);
         CHECK_FALSE(Editor().Place(root, Root(0), 0));
-        CHECK_FALSE(entity_commands::Reorder(Session, root, Root(0), RowZone::Into, true));
-
-        // Nor goes anything beside it
-        CHECK_FALSE(entity_commands::Reorder(Session, Root(0), root, RowZone::Before, true));
-        CHECK_FALSE(entity_commands::Reorder(Session, Root(0), root, RowZone::After, true));
         CHECK_FALSE(Editor().Place(Root(0), {}, 0));
 
         Settle();
@@ -478,14 +324,6 @@ TEST_CASE_METHOD(Fixture, "The scene's root can be copied and pasted into, but s
 
         Session.Undo();
         CHECK(UnderRoot(World()) == before);
-    }
-
-    SECTION("Dropped into it goes last")
-    {
-        const ConstEntity parent = AddFamily();
-        const ConstEntity child = Child(parent, 0);
-        CHECK(entity_commands::Reorder(Session, child, root, RowZone::Into, true));
-        CHECK(UnderRoot(World()).back() == child.GetRaw());
     }
 }
 

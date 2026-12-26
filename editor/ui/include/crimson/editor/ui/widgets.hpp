@@ -148,17 +148,30 @@ namespace crimson::editor::ui
         std::string_view Label;
         bool Selected = false;
         bool Leaf = false;
-        bool DefaultOpen = false;
-        bool ForceOpen = false;
+        bool Open = false; // kept by the caller, which Toggled tells to turn round
 
         // The label is drawn in the muted color
         bool Muted = false;
 
         float Ping = 0.0f; // as a ListRow's
         bool Renaming = false; // the name is left to Rename's field
+        bool Dragged = false; // it is what is being dragged, which fades it
+        bool DropInto = false; // what is dragged would go into it
+        std::string_view IconTooltip = {};
+
+        // Held over it, something that is dragged opens it after a moment
+        bool OpensWhenHeld = true;
     };
 
-    // A row of a tree, with an icon that has a color of its own. Its rows below it are drawn while it is open.
+    // What the parts of a tree's rows are apart, from a row's left edge, for what is drawn between them
+    namespace tree
+    {
+        [[nodiscard]] float Indent(); // what each level moves a row
+        [[nodiscard]] float IconStart(int depth);
+    }
+
+    // A row of a tree, with an icon that has a color of its own. The caller keeps whether it is open, and draws the rows
+    // below it while it is.
     class TreeRow
     {
     public:
@@ -170,6 +183,9 @@ namespace crimson::editor::ui
 
         [[nodiscard]] bool IsOpen() const { return m_open; }
 
+        // The arrow, the keyboard or what is held over it asks to open or close it
+        [[nodiscard]] bool Toggled() const { return m_toggled; }
+
         // The mouse was pressed on the row, other than on its arrow, and let go there without dragging it. Not on the press, so
         // that dragging a row doesn't select it.
         [[nodiscard]] bool Clicked() const { return m_clicked; }
@@ -178,6 +194,7 @@ namespace crimson::editor::ui
         bool Rename(std::string& name, bool focus) const;
     private:
         bool m_open = false;
+        bool m_toggled = false;
         bool m_clicked = false;
         Rect m_name;
     };

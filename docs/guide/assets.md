@@ -15,7 +15,7 @@ Put files into the project's `assets/` folder, from outside the editor if you li
 
 ## Models
 
-Drag a model into the Scene view. A glTF model is placed as an instance of its scene, with an entity for each of its nodes. An `.obj` makes one entity with the mesh and its materials.
+Drag a model into the Scene view or the Hierarchy. A glTF model is placed as an instance of its scene, with an entity for each of its nodes. An `.obj` makes one entity with the mesh and its materials.
 
 The arrow on a model's tile shows what the import made. These parts belong to the model and can't be edited, as the next import makes them again. To change one:
 

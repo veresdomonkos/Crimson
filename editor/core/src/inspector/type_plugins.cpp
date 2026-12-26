@@ -96,20 +96,19 @@ namespace crimson::editor
         return plugin ? plugin->Thumbnail(asset, editor) : TextureHandle{};
     }
 
-    bool TypePlugins::DropsInViewport(const TypeInfo& assetType, const TypeRegistry& types) const
+    bool TypePlugins::MakesFromDrop(const TypeInfo& assetType, const TypeRegistry& types) const
     {
         const TypeInfo* type = types.Listed(&assetType);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
-        return plugin && plugin->DropsInViewport();
+        return plugin && plugin->MakesFromDrop();
     }
 
-    void TypePlugins::DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const
+    ConstEntity TypePlugins::MakeFromDrop(const AssetInfo& asset, EditorContext& editor, ConstEntity parent) const
     {
         const TypeInfo* type = editor.Session.GetTypes().Listed(asset.Type);
         const TypePlugin* plugin = type ? For(*type) : nullptr;
 
-        if (plugin && plugin->DropsInViewport())
-            plugin->DropInViewport(asset, editor, position);
+        return plugin && plugin->MakesFromDrop() ? plugin->MakeFromDrop(asset, editor, parent) : ConstEntity{};
     }
 }

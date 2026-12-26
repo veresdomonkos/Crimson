@@ -51,6 +51,7 @@ namespace crimson::editor
         void SetupRenderer();
         void SetupUI();
         void SetupCommands();
+        void FocusOn(ConstEntity entity);
 
         void UpdateFrameStats();
 

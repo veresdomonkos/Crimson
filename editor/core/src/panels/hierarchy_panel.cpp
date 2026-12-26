@@ -1,6 +1,7 @@
 #include "crimson/editor/panels/hierarchy_panel.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <string>
 
@@ -8,6 +9,8 @@
 #include <crimson/scene/components.hpp>
 
 #include "crimson/editor/entity_commands.hpp"
+#include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
@@ -45,31 +48,6 @@ namespace crimson::editor
         : ui::Panel({ .Title = "Hierarchy", .Icon = ui::icons::kEntity, .Slot = ui::DockSlot::Left }),
           m_context(context)
     {
-        // A text field doesn't claim Ctrl+D, so typing in the search or rename field must not reach the entities
-        AddCommand({ .MenuPath = "Edit/Copy", .Priority = kCopyPriority, .Shortcuts = { kCopy },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanCopy(m_context.Session.GetSelected()); },
-                     .Run = [this] { CopyToClipboard(m_context.Session.GetSelected()); } });
-
-        AddCommand({ .MenuPath = "Edit/Paste", .Priority = kPastePriority, .Shortcuts = { kPaste },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), false); },
-                     .Run = [this] { PasteFromClipboard(m_context.Session.GetSelected(), false); } });
-
-        AddCommand({ .MenuPath = "Edit/Paste as Child", .Priority = kPasteAsChildPriority, .Shortcuts = { kPasteAsChild },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), true); },
-                     .Run = [this] { PasteFromClipboard(m_context.Session.GetSelected(), true); } });
-
-        AddCommand({ .MenuPath = "Edit/Duplicate", .Priority = kDuplicatePriority, .Shortcuts = { kDuplicate },
-                     .Enabled = [this] { return !ui::input::IsTyping() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
-                     .Run = [this] { DuplicateEntity(m_context.Session.GetSelected()); } });
-
-        AddCommand({ .MenuPath = "Edit/Rename", .Priority = kRenamePriority, .Shortcuts = { kRename },
-                     .Enabled = [this] { return entity_commands::CanCopy(m_context.Session.GetSelected()); },
-                     .Run = [this] { BeginRename(m_context.Session.GetSelected()); } });
-
-        AddCommand({ .MenuPath = "Edit/Delete", .Priority = kDeletePriority, .Shortcuts = { kDelete },
-                     .Enabled = [this] { return entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
-                     .Run = [this] { DeleteEntity(m_context.Session.GetSelected()); } });
-
         const std::vector<CreateOption> options = ListCreateOptions();
 
         for (size_t i = 0; i < options.size(); ++i)
@@ -84,24 +62,51 @@ namespace crimson::editor
         }
     }
 
+    std::vector<ui::Command> HierarchyPanel::EntityCommands()
+    {
+        const auto selected = [this] { return m_context.Session.GetSelected(); };
+
+        // A text field doesn't claim Ctrl+D, so typing in the search or rename field must not reach the entities, and while
+        // flying, the same keys move the camera
+        const auto free = [] { return !ui::input::IsTyping() && !ui::input::MouseDown(MouseButton::Right); };
+
+        return {
+            { .MenuPath = "Edit/Copy", .Priority = kCopyPriority, .Shortcuts = { kCopy },
+              .Enabled = [free, selected] { return free() && entity_commands::CanCopy(selected()); },
+              .Run = [this, selected] { CopyToClipboard(selected()); } },
+
+            { .MenuPath = "Edit/Paste", .Priority = kPastePriority, .Shortcuts = { kPaste },
+              .Enabled = [this, free, selected] { return free() && entity_commands::CanPaste(m_context.Session, selected(), false); },
+              .Run = [this, selected] { PasteFromClipboard(selected(), false); } },
+
+            { .MenuPath = "Edit/Paste as Child", .Priority = kPasteAsChildPriority, .Shortcuts = { kPasteAsChild },
+              .Enabled = [this, free, selected] { return free() && entity_commands::CanPaste(m_context.Session, selected(), true); },
+              .Run = [this, selected] { PasteFromClipboard(selected(), true); } },
+
+            { .MenuPath = "Edit/Duplicate", .Priority = kDuplicatePriority, .Shortcuts = { kDuplicate },
+              .Enabled = [this, free, selected] { return free() && entity_commands::CanMove(m_context.Session, selected()); },
+              .Run = [this, selected] { DuplicateEntity(selected()); } },
+
+            { .MenuPath = "Edit/Rename", .Priority = kRenamePriority, .Shortcuts = { kRename },
+              .Enabled = [free, selected] { return free() && entity_commands::CanCopy(selected()); },
+              .Run = [this, selected] { BeginRename(selected()); } },
+
+            { .MenuPath = "Edit/Delete", .Priority = kDeletePriority, .Shortcuts = { kDelete },
+              .Enabled = [this, free, selected] { return free() && entity_commands::CanMove(m_context.Session, selected()); },
+              .Run = [this, selected] { DeleteEntity(selected()); } }
+        };
+    }
+
     void HierarchyPanel::Draw()
     {
         const Scene& scene = m_context.Session.GetScene();
         const ConstEntity top = m_context.Session.GetTop();
 
-        if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(m_context.Session.GetSceneAsset()))
-        {
-            const std::string name = std::filesystem::path(info->Path).stem().string();
-            ui::Text((m_context.Session.IsSceneChanged() ? "* " : "") + name, ui::TextStyle::Muted);
-            ui::Tooltip(info->Path);
-        }
-        else
-        {
+        if (!m_context.Session.GetAssets().Database().GetInfo(m_context.Session.GetSceneAsset()))
             ui::Text("No scene is open, this won't be saved", ui::TextStyle::Muted);
-        }
 
         DrawSearch();
-        ui::Separator();
+        ui::SetCursor(ui::Cursor() + glm::vec2(0.0f, ui::theme::Scaled(ui::theme::SpaceS) - ui::ItemSpacing().y));
 
         const bool searching = m_filter.IsActive();
         m_shown.clear();
@@ -114,22 +119,23 @@ namespace crimson::editor
                 CollectMatches(top.GetRaw());
         }
 
+        m_rows.clear();
+
         for (const ConstEntity top : listed)
-            DrawEntity(top.GetRaw());
-        m_openOnce.clear();
+            DrawEntity(top.GetRaw(), 0);
+
+        DropOnRows();
 
         if (searching && m_shown.empty())
             ui::EmptyHint("No entity has that in its name");
         else if (CanAddTo(top) && top.Get<RelationshipComponent>().Children.empty())
-            ui::EmptyHint("Right-click to create an entity, or drop a mesh into the Scene view");
+            ui::EmptyHint("Right-click to create an entity, or drop a mesh here or into the Scene view");
 
-        // The rest of the panel: clicking clears the selection, dropping puts it last under the top, unless it is there already
+        // The rest of the panel: clicking clears the selection
         ui::RestArea("##HierarchyBackground");
 
         if (ui::item::Clicked())
             m_context.Session.SelectEntity({});
-
-        AcceptIntoTop();
 
         if (const ui::ContextMenu menu("##HierarchyContext"); menu)
         {
@@ -159,30 +165,35 @@ namespace crimson::editor
         if (!entity)
             return;
 
+        Reveal(entity);
+        m_pinged = entity.Get<IdComponent>().Id;
+        m_pingStart = ui::input::Time();
+    }
+
+    void HierarchyPanel::Reveal(ConstEntity entity)
+    {
         if (m_filter.IsActive() && !m_shown.contains(entity.GetRaw()))
             m_filter.Clear();
 
         const Scene& scene = m_context.Session.GetScene();
 
         for (ConstEntity above = scene.GetEntity(entity.Get<RelationshipComponent>().Parent); above; above = scene.GetEntity(above.Get<RelationshipComponent>().Parent))
-            m_openOnce.insert(above.GetRaw());
+            m_closed.erase(above.Get<IdComponent>().Id);
 
-        m_pinged = entity.Get<IdComponent>().Id;
-        m_pingStart = ui::input::Time();
-        m_scrollToPinged = true;
+        m_revealed = entity.Get<IdComponent>().Id;
 
         // Opens the panel if it is closed, and brings its tab to the front
         Show();
     }
 
-    // Scrolls to the row that was drawn last if it is the entity a field pointed at
+    // Scrolls to the row that was drawn last if it is one to be shown
     void HierarchyPanel::DrawPing(ConstEntity entity)
     {
-        if (entity.Get<IdComponent>().Id != m_pinged || !m_scrollToPinged)
+        if (entity.Get<IdComponent>().Id != m_revealed)
             return;
 
         ui::ScrollHere(0.5f);
-        m_scrollToPinged = false;
+        m_revealed = {};
     }
 
     // How much is left of the mark of the entity a field pointed at
@@ -196,7 +207,8 @@ namespace crimson::editor
 
     void HierarchyPanel::DeleteEntity(ConstEntity entity)
     {
-        m_deferred.emplace_back([this, entity] { m_context.Session.GetSceneEditor().Destroy(entity); });
+        // Not the panel's own list, as the panel may be closed when the key is pressed
+        m_context.Deferred.emplace_back([this, entity] { m_context.Session.GetSceneEditor().Destroy(entity); });
     }
 
     // They wait for the end of the frame like the Scene view's do, as a menu runs them while the panel may not be drawn. The
@@ -247,7 +259,7 @@ namespace crimson::editor
         return shown;
     }
 
-    void HierarchyPanel::DrawEntity(entt::entity handle)
+    void HierarchyPanel::DrawEntity(entt::entity handle, int depth)
     {
         // A search shows only what matches and what leads to it, opened up to it
         const bool searching = m_filter.IsActive();
@@ -259,42 +271,53 @@ namespace crimson::editor
 
         const auto& relationship = entity.Get<RelationshipComponent>();
         const std::string name = EntityName(m_context.Session, entity);
+        const EntityID id = entity.Get<IdComponent>().Id;
 
         // What comes from an instance's scene can only be looked at
         const bool readOnly = entity.Has<InstancedComponent>();
         const bool isInstance = entity.Has<SceneInstanceComponent>();
         const bool isTop = entity == m_context.Session.GetTop();
 
-        // By the entity's id and not its handle, so that what is open stays open in the copy that play mode shows
-        const ui::IdScope scope(static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id)));
+        const ui::IdScope scope(static_cast<int>(std::hash<EntityID>{}(id)));
         const bool renaming = handle == m_renaming;
 
-        // Double-clicking renames, so only the arrow opens and closes
+        const KindLook look = EntityLook(entity, m_context.Session.GetTypes());
+        const std::string tooltip = IconTooltip(entity);
+        const auto dragged = ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload);
+
+        // Double-clicking looks at it, so only the arrow opens and closes. Held over, a row opens by DropOnRows.
         const ui::TreeRow row("##Entity", ui::TreeRowOptions{
-            .Icon = EntityIcon(entity, m_context.Session.GetTypes()),
-            .Label = isInstance ? name + " [scene]" : name,
+            .Icon = look.Icon,
+            .IconColor = look.Color,
+            .Label = name,
             .Selected = m_context.Session.GetSelected() == entity,
             .Leaf = relationship.Children.empty(),
-            .DefaultOpen = true,
-            .ForceOpen = searching || m_openOnce.contains(handle),
+            .Open = searching || !m_closed.contains(id),
             .Muted = readOnly || entity.Has<InactiveInHierarchyComponent>() || (!isTop && !entity.Has<NameComponent>()),
             .Ping = PingLeft(entity),
-            .Renaming = renaming
+            .Renaming = renaming,
+            .Dragged = dragged == handle,
+            .DropInto = m_dropInto == id,
+            .IconTooltip = tooltip,
+            .OpensWhenHeld = false
         });
+
+        m_rows.push_back({ .Entity = handle, .Box = ui::item::Bounds(), .Depth = depth, .Closed = !row.IsOpen() && !relationship.Children.empty() });
+
+        if (row.Toggled() && !m_closed.erase(id))
+            m_closed.insert(id);
 
         if (row.Clicked())
             m_context.Session.SelectEntity(entity);
 
-        if (!readOnly && !renaming && ui::item::DoubleClicked() && !ui::item::ToggledOpen())
-            BeginRename(entity);
+        if (!renaming && ui::item::DoubleClicked() && !ui::item::ToggledOpen())
+        {
+            m_context.Session.SelectEntity(entity);
+            m_context.FocusEntity(entity);
+        }
 
         DrawPing(entity);
         entity_drag::DragFromLastItem(m_context.Session, entity);
-
-        if (isTop)
-            AcceptIntoTop();
-        else if (!readOnly)
-            AcceptOnRow(entity, row.IsOpen());
 
         if (!readOnly)
         {
@@ -351,42 +374,227 @@ namespace crimson::editor
         if (row.IsOpen())
         {
             for (const entt::entity child : relationship.Children)
-                DrawEntity(child);
+                DrawEntity(child, depth + 1);
         }
     }
 
-    // Dropping between rows puts the entity there, and onto one makes it a child, which an instance has no room for
-    void HierarchyPanel::AcceptOnRow(ConstEntity entity, bool isOpen)
+    std::string HierarchyPanel::IconTooltip(ConstEntity entity) const
     {
-        const Scene& scene = m_context.Session.GetScene();
-        const auto canDrop = [&](entt::entity payload) { return payload != entity.GetRaw() && entity_commands::CanMove(m_context.Session, scene.GetEntity(payload)); };
-
-        if (const auto dropped = ui::drag_drop::AcceptRow<entt::entity>(entity_drag::kPayload, CanAddTo(entity), canDrop))
+        if (const auto* instance = entity.TryGet<SceneInstanceComponent>())
         {
-            m_deferred.emplace_back([this, moved = dropped->first, zone = dropped->second, entity, isOpen]
-            {
-                entity_commands::Reorder(m_context.Session, m_context.Session.GetScene().GetEntity(moved), entity, zone, isOpen);
-            });
+            const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(instance->Scene);
+            return info ? info->Path : "A placed scene that is missing";
+        }
+
+        std::string components;
+
+        for (const TypeInfo& type : Components(m_context.Session.GetTypes()))
+        {
+            if (type.InlineInFile || !entity.Find(type))
+                continue;
+
+            components += (components.empty() ? "" : "\n") + std::string(type.Name);
+        }
+
+        return components.empty() ? "No components" : components;
+    }
+
+    std::vector<hierarchy_drop::Row> HierarchyPanel::DropRows(entt::entity dragged, const std::function<bool(ConstEntity)>& holds,
+        const std::function<bool(ConstEntity)>& takes) const
+    {
+        std::vector<hierarchy_drop::Row> rows;
+        int draggedDepth = -1; // while walking what is under what is dragged
+
+        for (const ShownRow& shown : m_rows)
+        {
+            const ConstEntity entity = m_context.Session.GetScene().GetEntity(shown.Entity);
+
+            if (shown.Depth <= draggedDepth)
+                draggedDepth = -1;
+            if (shown.Entity == dragged)
+                draggedDepth = shown.Depth;
+
+            const bool isDragged = shown.Entity == dragged || (draggedDepth >= 0 && shown.Depth > draggedDepth);
+            rows.push_back({ .Depth = shown.Depth, .Holds = holds(entity), .Takes = takes(entity), .Dragged = isDragged });
+        }
+
+        return rows;
+    }
+
+    std::optional<hierarchy_drop::Target> HierarchyPanel::ChooseDrop(std::span<const hierarchy_drop::Row> rows, int depth, bool between)
+    {
+        const ui::Rect& first = m_rows.front().Box;
+
+        m_target = hierarchy_drop::Choose(rows, { .Y = ui::input::MousePosition().y - first.Min.y, .RowHeight = first.Size().y,
+                                                  .Hold = ui::theme::Scaled(3.0f), .Depth = depth, .Between = between }, m_hover);
+        return m_target;
+    }
+
+    void HierarchyPanel::DropOnRows()
+    {
+        const auto dragged = ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload);
+        const auto asset = ui::drag_drop::Dragged<AssetID>(asset_drag::kPayload);
+        m_target.reset();
+        m_dropInto = {};
+
+        if ((!dragged && !asset) || m_rows.empty())
+        {
+            m_hover = {};
+            m_heldOver = {};
+            return;
+        }
+
+        const Scene& scene = m_context.Session.GetScene();
+        const ui::Rect& first = m_rows.front().Box;
+
+        // From the first row to the bottom of the panel, and at least to under the last row
+        const float bottom = std::max(ui::Cursor().y + ui::Available().y, m_rows.back().Box.Max.y + first.Size().y * 0.5f);
+        const ui::Rect area{ first.Min, glm::vec2(first.Max.x, bottom) };
+
+        if (dragged)
+        {
+            const bool canMove = entity_commands::CanMove(m_context.Session, scene.GetEntity(*dragged));
+            const auto holds = [](ConstEntity entity) { return CanAddTo(entity); };
+            const std::vector<hierarchy_drop::Row> rows = DropRows(*dragged, holds, holds);
+
+            // It keeps the level it has, until it is moved sideways from where it was grabbed
+            const auto own = std::ranges::find(m_rows, *dragged, &ShownRow::Entity);
+            const int depth = (own == m_rows.end() ? 1 : own->Depth)
+                + hierarchy_drop::LevelsMoved(ui::input::MousePosition().x - ui::drag_drop::GrabbedAt().x, ui::tree::Indent());
+
+            const auto dropped = ui::drag_drop::AcceptArea<entt::entity>(entity_drag::kPayload, area,
+                [&](entt::entity) { return canMove && ChooseDrop(rows, depth, true).has_value(); });
+
+            if (dropped)
+                Move(*dropped, *m_target);
+        }
+        else if (const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(*asset); info && asset_drop::Takes(m_context, *info->Type))
+        {
+            const bool makes = asset_drop::MakesEntity(m_context, *info->Type);
+            const bool can = !makes || asset_drop::CanMake(m_context, *info);
+
+            const auto holds = [can](ConstEntity entity) { return can && CanAddTo(entity); };
+            const auto takes = [&](ConstEntity entity) { return makes ? holds(entity) : asset_drop::CanGive(m_context, entity, *info->Type); };
+            const std::vector<hierarchy_drop::Row> rows = DropRows(entt::null, holds, takes);
+
+            // An asset has no level of its own, so the mouse's place says which
+            const float fromFirst = ui::input::MousePosition().x - first.Min.x - ui::tree::IconStart(1);
+            const int depth = 1 + static_cast<int>(std::lround(fromFirst / ui::tree::Indent()));
+
+            const auto dropped = ui::drag_drop::AcceptArea<AssetID>(asset_drag::kPayload, area,
+                [&](const AssetID&) { return ChooseDrop(rows, depth, makes).has_value(); });
+
+            if (dropped)
+                DropAsset(*dropped, *m_target);
+        }
+
+        ui::drag_drop::ScrollAtEdges();
+        OpenHeldRow();
+
+        if (!m_target)
+            return;
+
+        if (m_target->Into)
+            m_dropInto = scene.GetEntity(m_rows[m_target->Parent].Entity).Get<IdComponent>().Id;
+        else
+            ui::drag_drop::InsertionLine(first.Min.x + ui::tree::IconStart(m_target->Depth), first.Min.y + static_cast<float>(m_target->Line) * first.Size().y);
+    }
+
+    void HierarchyPanel::OpenHeldRow()
+    {
+        constexpr double kSeconds = 0.5;
+
+        if (!m_target || !m_target->Into || !m_rows[m_target->Parent].Closed)
+        {
+            m_heldOver = {};
+            return;
+        }
+
+        const EntityID id = m_context.Session.GetScene().GetEntity(m_rows[m_target->Parent].Entity).Get<IdComponent>().Id;
+
+        if (id != m_heldOver)
+        {
+            m_heldOver = id;
+            m_heldSince = ui::input::Time();
+        }
+        else if (ui::input::Time() - m_heldSince >= kSeconds)
+        {
+            m_closed.erase(id);
         }
     }
 
-    void HierarchyPanel::AcceptIntoTop()
+    // Among the parent's children without the one that is moved, as SceneEditor::Place counts them
+    size_t HierarchyPanel::IndexUnder(ConstEntity parent, const hierarchy_drop::Target& target, entt::entity moved) const
+    {
+        std::vector<entt::entity> children = parent.Get<RelationshipComponent>().Children;
+
+        // After itself is where it is
+        if (!target.Into && target.After >= 0 && m_rows[target.After].Entity == moved)
+            return static_cast<size_t>(std::ranges::find(children, moved) - children.begin());
+
+        std::erase(children, moved);
+
+        if (target.Into)
+            return children.size();
+        if (target.After < 0)
+            return 0;
+
+        return static_cast<size_t>(std::ranges::find(children, m_rows[target.After].Entity) - children.begin()) + 1;
+    }
+
+    void HierarchyPanel::Move(entt::entity moved, const hierarchy_drop::Target& target)
     {
         const Scene& scene = m_context.Session.GetScene();
-        const auto canDrop = [&](entt::entity payload) { return CanAddTo(m_context.Session.GetTop()) && entity_commands::CanMove(m_context.Session, scene.GetEntity(payload)); };
+        const ConstEntity entity = scene.GetEntity(moved);
+        const ConstEntity parent = scene.GetEntity(m_rows[target.Parent].Entity);
 
-        if (const auto dropped = ui::drag_drop::Accept<entt::entity>(entity_drag::kPayload, canDrop))
+        m_context.Deferred.emplace_back([this, entity, parent, index = IndexUnder(parent, target, moved)]
         {
-            m_deferred.emplace_back([this, moved = *dropped]
+            if (!entity || !parent || !m_context.Session.GetSceneEditor().Place(entity, parent, index))
+                return;
+
+            m_closed.erase(parent.Get<IdComponent>().Id);
+            m_context.Session.SelectEntity(entity);
+        });
+    }
+
+    void HierarchyPanel::DropAsset(AssetID asset, const hierarchy_drop::Target& target)
+    {
+        const Scene& scene = m_context.Session.GetScene();
+        const ConstEntity parent = scene.GetEntity(m_rows[target.Parent].Entity);
+        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
+        if (!info)
+            return;
+
+        const bool makes = asset_drop::MakesEntity(m_context, *info->Type);
+        const size_t index = makes ? IndexUnder(parent, target, entt::null) : 0;
+
+        m_context.Deferred.emplace_back([this, asset, parent, index, makes]
+        {
+            if (!parent)
+                return;
+
+            if (!makes)
             {
-                entity_commands::Reorder(m_context.Session, m_context.Session.GetScene().GetEntity(moved), m_context.Session.GetTop(), ui::drag_drop::RowZone::Into, true);
-            });
-        }
+                asset_drop::Give(m_context, asset, parent);
+                m_context.Session.SelectEntity(parent);
+                return;
+            }
+
+            const ConstEntity made = asset_drop::Make(m_context, asset, parent);
+            if (!made)
+                return;
+
+            m_context.Session.GetSceneEditor().Place(made, parent, index);
+            m_closed.erase(parent.Get<IdComponent>().Id);
+            m_context.Session.SelectEntity(made);
+        });
     }
 
     // It starts with what the row shows, also for an entity without a name
     void HierarchyPanel::BeginRename(ConstEntity entity)
     {
+        Reveal(entity);
         m_renameName = EntityName(m_context.Session, entity);
         m_renaming = entity.GetRaw();
         m_focusRename = true;

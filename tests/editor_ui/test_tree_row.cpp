@@ -25,7 +25,7 @@ namespace
         crimson::tests::ImGuiContextGuard Context;
         std::vector<std::string> Clicked;
         std::vector<Rect> Rows; // of the last frame, as they are drawn
-        bool ParentOpen = false;
+        bool ParentOpen = true;
 
         TreeRig()
         {
@@ -39,16 +39,17 @@ namespace
 
         void Row(std::string_view name, bool leaf, bool& open)
         {
-            const TreeRow row(name, TreeRowOptions{ .Label = name, .Leaf = leaf, .DefaultOpen = true });
+            const TreeRow row(name, TreeRowOptions{ .Label = name, .Leaf = leaf, .Open = open });
 
             if (row.Clicked())
                 Clicked.emplace_back(name);
 
             Rows.push_back({ glm::vec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y), glm::vec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y) });
             drag_drop::Source("TEST", 1, name);
-            open = row.IsOpen();
+            if (row.Toggled())
+                open = !open;
 
-            if (open && !leaf)
+            if (row.IsOpen())
             {
                 bool childOpen = false;
                 Row("Child", true, childOpen);

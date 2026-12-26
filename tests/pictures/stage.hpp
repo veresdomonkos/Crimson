@@ -47,6 +47,9 @@ namespace crimson::pictures
         // Makes the column of the layout that a panel is docked in this wide
         void SetPanelWidth(std::string_view title, float width);
 
+        // Grabs an item and holds it that far from the middle of another, with the button still down
+        void DragOnto(ImGuiID item, ImGuiID target, ImVec2 offset);
+
         // Right-clicks an item, by its id, which opens its context menu
         void RightClick(ImGuiID item);
 

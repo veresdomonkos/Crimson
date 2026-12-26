@@ -75,7 +75,7 @@ namespace crimson::pictures::gallery
     // A tree as the Hierarchy has one, then the lists of the other panels
     static void DrawTree()
     {
-        const ui::TreeRow root("demo", { .Icon = ui::icons::kScene, .Label = "demo", .DefaultOpen = true });
+        const ui::TreeRow root("demo", { .Icon = ui::icons::kScene, .Label = "demo", .Open = true });
         if (!root.IsOpen())
             return;
 

@@ -7,6 +7,7 @@
 #include <ImGuizmo.h>
 
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "drag_label.hpp"
 #include "imgui_platform.hpp"
 #include "imgui_renderer.hpp"
 #include "theme_style.hpp"
@@ -66,7 +67,13 @@ namespace crimson::editor::ui
         ImGui::NewFrame();
         FollowWindowSize(m_impl->DisplaySize);
         ImGuizmo::BeginFrame();
+
+        // Before anything takes a drop, so a cancelled drag drops nothing
+        drag_drop::CancelOnEscape();
         draw();
+
+        // After everything that can take a drop has said so
+        drag_drop::DrawLabel();
         ImGui::Render();
     }
 

@@ -157,41 +157,6 @@ namespace crimson::editor::entity_commands
         SelectFirst(session, session.GetSceneEditor().Paste(text, parent, index));
     }
 
-    // The index for the last place under the parent, or where the entity is if it is under it already
-    static size_t LastUnder(const Scene& scene, ConstEntity moved, ConstEntity parent)
-    {
-        return ParentOf(scene, moved) == parent ? scene.GetSiblingIndex(moved) : ChildCount(parent);
-    }
-
-    bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen)
-    {
-        using ui::drag_drop::RowZone;
-
-        const Scene& scene = session.GetScene();
-        SceneEditor& editor = session.GetSceneEditor();
-
-        if (!target || moved == target || !CanMove(session, moved))
-            return false;
-
-        if (zone == RowZone::Into)
-            return editor.Place(moved, target, LastUnder(scene, moved, target));
-
-        if (target == session.GetTop())
-            return false;
-
-        if (zone == RowZone::After && targetOpen && CanAddTo(target) && ChildCount(target) > 0)
-            return editor.Place(moved, target, 0);
-
-        // Where the target is without the entity, as it is taken out first
-        const ConstEntity parent = ParentOf(scene, target);
-
-        std::vector<entt::entity> siblings = parent.Get<RelationshipComponent>().Children;
-        std::erase(siblings, moved.GetRaw());
-
-        const size_t at = static_cast<size_t>(std::ranges::find(siblings, target.GetRaw()) - siblings.begin());
-        return editor.Place(moved, parent, zone == RowZone::After ? at + 1 : at);
-    }
-
     void PutAt(ProjectSession& session, ConstEntity entity, const glm::vec3& position)
     {
         const TransformComponent local = session.GetScene().ToLocal(entity, glm::translate(glm::mat4(1.0f), position));

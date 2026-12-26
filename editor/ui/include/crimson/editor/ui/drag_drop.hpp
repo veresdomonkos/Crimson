@@ -5,8 +5,10 @@
 #include <optional>
 #include <string_view>
 #include <type_traits>
-#include <utility>
 
+#include <glm/vec2.hpp>
+
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/types.hpp"
 
 namespace crimson::editor::ui::drag_drop
@@ -19,34 +21,25 @@ namespace crimson::editor::ui::drag_drop
         None
     };
 
-    // Where on a row something is dropped: before it, onto it, or after it
-    enum class RowZone
-    {
-        Before,
-        Into,
-        After
-    };
-
     namespace detail
     {
-        void Source(std::string_view type, const void* data, std::size_t size, std::string_view label);
+        void Source(std::string_view type, const void* data, std::size_t size, std::string_view label, std::string_view icon, Color iconColor);
 
         // Copies what is dropped into out, on the frame it is dropped, if the function takes it. ImGui clears its copy as
         // the target ends, so nothing may point into it afterwards.
         bool Accept(std::string_view type, void* out, std::size_t size, DropLook look, const std::function<bool(const void*)>& accepts);
 
-        // Accept on a row, which also says the zone it is dropped in, and draws where it goes while the mouse is over it
-        bool AcceptRow(std::string_view type, void* out, std::size_t size, bool into, RowZone& zone, const std::function<bool(const void*)>& accepts);
+        bool AcceptArea(std::string_view type, void* out, std::size_t size, const Rect& area, const std::function<bool(const void*)>& takes);
 
         // What is being dragged, if it is of the type
         const void* Peek(std::string_view type, std::size_t size);
     }
 
-    // Makes the last item a thing to drag, which is shown as the label while dragged
+    // Makes the last item a thing to drag, which is shown as its icon and the label beside the pointer while dragged
     template <typename T> requires std::is_trivially_copyable_v<T>
-    void Source(std::string_view type, const T& payload, std::string_view label)
+    void Source(std::string_view type, const T& payload, std::string_view label, std::string_view icon = {}, Color iconColor = theme::Text)
     {
-        detail::Source(type, &payload, sizeof(T), label);
+        detail::Source(type, &payload, sizeof(T), label, icon, iconColor);
     }
 
     // Makes the last item accept what is dropped on it, unless it is disabled. Returns it on the frame it is dropped, if the
@@ -74,30 +67,34 @@ namespace crimson::editor::ui::drag_drop
         return Accept<T>(type, [](const T&) { return true; }, look);
     }
 
-    // The zone of a row the mouse is at. A row that takes things onto it has its top quarter as before and its bottom quarter
-    // as after, and the rest as into. One that doesn't has its top half as before and the rest as after.
-    [[nodiscard]] RowZone ZoneAt(const Rect& row, float mouseY, bool into);
-
-    // Makes the last item, a row of a list, accept what is dropped on it, by where in the row it is: the line a drop between
-    // rows would go at is drawn for before and after, and a highlight for into, which only a row that takes things onto it
-    // (into) has. Returns it and its zone on the frame it is dropped, if the predicate takes it.
-    template <typename T, typename Accepts> requires std::is_trivially_copyable_v<T>
-    [[nodiscard]] std::optional<std::pair<T, RowZone>> AcceptRow(std::string_view type, bool into, Accepts accepts)
+    // Makes the area of the window being drawn accept what is dragged over it, for what decides itself where it goes, by
+    // the mouse's place in it. takes is asked each frame the mouse is there and says whether letting go now would drop it,
+    // which is what the label at the pointer tells. Returns it on the frame it is dropped.
+    template <typename T, typename Takes> requires std::is_trivially_copyable_v<T>
+    [[nodiscard]] std::optional<T> AcceptArea(std::string_view type, const Rect& area, Takes takes)
     {
         T value;
-        RowZone zone = RowZone::Into;
-        const bool dropped = detail::AcceptRow(type, &value, sizeof(T), into, zone, [&accepts](const void* payload)
+        const bool dropped = detail::AcceptArea(type, &value, sizeof(T), area, [&takes](const void* payload)
         {
             T candidate;
             std::memcpy(&candidate, payload, sizeof(T));
-            return accepts(candidate);
+            return takes(candidate);
         });
 
         if (!dropped)
             return std::nullopt;
 
-        return std::pair(value, zone);
+        return value;
     }
+
+    // Where the drag that is going on was grabbed
+    [[nodiscard]] glm::vec2 GrabbedAt();
+
+    // While something is dragged, scrolls the window being drawn when the mouse is at its top or bottom edge
+    void ScrollAtEdges();
+
+    // The line between two rows that what is dragged would go to, from x to the right edge of the window
+    void InsertionLine(float x, float y);
 
     // What is being dragged right now, if it is of the type, wherever the mouse is
     template <typename T> requires std::is_trivially_copyable_v<T>

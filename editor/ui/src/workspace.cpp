@@ -46,8 +46,15 @@ namespace crimson::editor::ui
 
         const ImGuiIO& io = ImGui::GetIO();
 
+        // Nothing reaches behind a dialog, and a key without Ctrl or Alt is the popup's while one is open
+        const bool dialog = !scoped && ImGui::GetTopMostPopupModal() != nullptr;
+        const bool popup = !scoped && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
+
         for (const Shortcut& shortcut : command.Shortcuts)
         {
+            if (dialog || (popup && !HasModifier(shortcut.Modifiers, KeyModifiers::Control | KeyModifiers::Alt)))
+                continue;
+
             // A key without Ctrl or Alt is a letter in a text field
             if (io.WantTextInput && !HasModifier(shortcut.Modifiers, KeyModifiers::Control | KeyModifiers::Alt))
                 continue;

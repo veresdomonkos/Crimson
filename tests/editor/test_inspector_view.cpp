@@ -32,6 +32,8 @@
 #include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/hierarchy_panel.hpp"
 #include "crimson/editor/panels/inspector_panel.hpp"
 #include "crimson/editor/project_session.hpp"
@@ -47,6 +49,7 @@
 #include "support/gltf_files.hpp"
 #include "support/health_components.hpp"
 #include "support/imgui_context.hpp"
+#include "support/imgui_items.hpp"
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
@@ -427,13 +430,13 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
     Session.GetAssetEditor().Refresh();
 
     const AssetInfo& prop = *Session.GetAssets().Database().GetInfo(Id("scenes/prop.scene"));
-    REQUIRE(Plugins.DropsInViewport(*prop.Type, Session.GetTypes()));
+    REQUIRE(Plugins.MakesFromDrop(*prop.Type, Session.GetTypes()));
 
     // The mouse is somewhere in the world, whatever the root's transform is
     Session.GetSceneEditor().Edit<TransformComponent>(Session.GetScene().GetRoot(), [](TransformComponent& c) { c.Position.x = 10.0f; });
     Step();
 
-    Plugins.DropInViewport(prop, Context, glm::vec3(1.0f, 2.0f, 3.0f));
+    asset_drop::MakeAt(Context, prop.Id, glm::vec3(1.0f, 2.0f, 3.0f));
 
     const ConstEntity entity = Session.GetSelected();
     REQUIRE(entity);
@@ -498,6 +501,15 @@ namespace
     public:
         using HierarchyPanel::HierarchyPanel;
         using HierarchyPanel::Draw;
+
+        // Runs what the Edit menu and the key for it do
+        void Rename()
+        {
+            std::vector<ui::Command> commands = EntityCommands();
+            const auto rename = std::ranges::find(commands, "Edit/Rename", &ui::Command::MenuPath);
+            REQUIRE(rename != commands.end());
+            rename->Run();
+        }
     };
 
     struct PanelRig : Rig
@@ -797,9 +809,7 @@ TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy g
 
     Frame(draw);
 
-    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
-    REQUIRE(rename != hierarchy.Commands().end());
-    rename->Run();
+    hierarchy.Rename();
 
     Frame(draw);
     Type("Scout", draw);
@@ -824,9 +834,7 @@ TEST_CASE_METHOD(PanelRig, "Confirming the rename of an entity without a name as
 
     Frame(draw);
 
-    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
-    REQUIRE(rename != hierarchy.Commands().end());
-    rename->Run();
+    hierarchy.Rename();
 
     Frame(draw);
     Key(ImGuiKey_Enter, draw);
@@ -895,23 +903,20 @@ TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is o
         const auto draw = [&] { hierarchy.Draw(); };
         Frame(draw);
 
-        const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
-        REQUIRE(rename != hierarchy.Commands().end());
-
-        rename->Run();
+        hierarchy.Rename();
         Frame(draw);
         Key(ImGuiKey_Enter, draw);
         CHECK_FALSE(Step());
         CHECK_FALSE(root.Has<NameComponent>());
 
-        rename->Run();
+        hierarchy.Rename();
         Frame(draw);
         Type("Everything", draw);
         REQUIRE(root.Has<NameComponent>());
         CHECK(root.Get<NameComponent>().Name == "Everything");
         CHECK(Step());
 
-        rename->Run();
+        hierarchy.Rename();
         Frame(draw);
         Type(file.c_str(), draw);
         CHECK_FALSE(root.Has<NameComponent>());
@@ -1851,4 +1856,295 @@ TEST_CASE_METHOD(FollowRig, "Pinging an entity opens what it is under and leaves
     // Opened once, so it can be closed again
     Click(arrow, draw);
     CHECK_FALSE(FindRow(Inside, draw));
+}
+
+namespace
+{
+    // The Hierarchy, with what a hand does in it: it grabs a name, moves over several frames, a little unsteadily, and lets go
+    struct HierarchyRig : PanelRig
+    {
+        DrawnHierarchy Hierarchy{ Context };
+        std::function<void()> Draw = [this] { Hierarchy.Draw(); };
+        ConstEntity Focused;
+
+        HierarchyRig()
+        {
+            Context.FocusEntity = [this](ConstEntity entity) { Focused = entity; };
+        }
+
+        [[nodiscard]] ImGuiID RowId(ConstEntity entity) const
+        {
+            const ConstEntity parent = Session.GetScene().GetEntity(entity.Get<RelationshipComponent>().Parent);
+            const ImGuiID under = parent ? RowId(parent) : ImGui::FindWindowByName("Rig")->ID;
+            const int scope = static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id));
+
+            return crimson::tests::In(crimson::tests::In(under, scope), "##Entity");
+        }
+
+        void Move(ImVec2 to)
+        {
+            ImGui::GetIO().AddMousePosEvent(to.x, to.y);
+            Frame(Draw);
+        }
+
+        // The middle of the entity's row, at the name, as the pointer finds it going down the panel
+        ImVec2 Row(ConstEntity entity)
+        {
+            Frame(Draw);
+
+            for (float y = 0.0f; y < 560.0f; y += 2.0f)
+            {
+                Move(ImVec2(120.0f, y));
+                Frame(Draw);
+
+                if (ImGui::GetCurrentContext()->HoveredId == RowId(entity))
+                    return ImVec2(120.0f, y + 11.0f);
+            }
+
+            FAIL("The entity has no row");
+            return {};
+        }
+
+        void Press(ImVec2 at)
+        {
+            Move(at);
+            Frame(Draw);
+            ImGui::GetIO().AddMouseButtonEvent(0, true);
+            Frame(Draw);
+        }
+
+        void Glide(ImVec2 from, ImVec2 to)
+        {
+            constexpr int kSteps = 20;
+            for (int step = 1; step <= kSteps; ++step)
+            {
+                const float t = static_cast<float>(step) / kSteps;
+                const float wobble = step < kSteps ? static_cast<float>(step % 3) - 1.0f : 0.0f;
+                Move(ImVec2(from.x + (to.x - from.x) * t + wobble, from.y + (to.y - from.y) * t));
+            }
+        }
+
+        void Release()
+        {
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+            Frame(Draw);
+            Frame(Draw);
+        }
+
+        void Drag(ImVec2 from, ImVec2 to)
+        {
+            Press(from);
+            Glide(from, to);
+            Release();
+        }
+
+        [[nodiscard]] std::vector<std::string> Children(ConstEntity of) const
+        {
+            std::vector<std::string> names;
+            for (const entt::entity child : of.Get<RelationshipComponent>().Children)
+                names.push_back(Session.GetScene().GetEntity(child).Get<NameComponent>().Name);
+
+            return names;
+        }
+
+        ConstEntity Under(const char* name, ConstEntity parent)
+        {
+            const ConstEntity entity = Session.GetSceneEditor().Create(name, parent);
+            Step();
+            return entity;
+        }
+    };
+
+    using Names = std::vector<std::string>;
+}
+
+TEST_CASE_METHOD(HierarchyRig, "Entities are dragged about the Hierarchy by their names", "[inspector view][hierarchy]")
+{
+    const ConstEntity root = Session.GetScene().GetRoot();
+    const ConstEntity floor = Make("Floor");
+    const ConstEntity lights = Make("Lights");
+    const ConstEntity sun = Under("Sun", lights);
+    const ConstEntity spot = Under("Spot", lights);
+    const ConstEntity camera = Make("Camera");
+
+    // The new project's scene has entities of its own, so the order is checked among those made here
+    const auto made = [this](ConstEntity of)
+    {
+        Names names = Children(of);
+        std::erase_if(names, [](const std::string& name) { return name != "Floor" && name != "Lights" && name != "Spot" && name != "Camera" && name != "model"; });
+        return names;
+    };
+
+    SECTION("Between two rows, as one step, and it ends up selected")
+    {
+        const ImVec2 to = Row(sun);
+        const ImVec2 from = Row(camera);
+        Drag(from, ImVec2(to.x + 2.0f, to.y + 10.0f));
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun", "Camera", "Spot" });
+        CHECK(Session.GetSelected() == camera);
+
+        Session.Undo();
+        CHECK(Children(lights) == Names{ "Sun", "Spot" });
+        CHECK(made(root) == Names{ "Floor", "Lights", "Camera" });
+    }
+
+    SECTION("Onto a row, as its child")
+    {
+        const ImVec2 to = Row(floor);
+        Drag(Row(camera), to);
+        CHECK(Step());
+
+        CHECK(Children(floor) == Names{ "Camera" });
+    }
+
+    SECTION("The last of a group is moved left on its own row to leave it")
+    {
+        const ImVec2 at = Row(spot);
+        Drag(at, ImVec2(at.x - 16.0f, at.y + 3.0f));
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun" });
+        CHECK(made(root) == Names{ "Floor", "Lights", "Spot", "Camera" });
+    }
+
+    SECTION("And moved right it goes into the one above")
+    {
+        const ImVec2 at = Row(camera);
+        Drag(at, ImVec2(at.x + 16.0f, at.y - 3.0f));
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun", "Spot", "Camera" });
+    }
+
+    SECTION("Moved sideways by less than it takes, it stays")
+    {
+        const ImVec2 at = Row(spot);
+        Drag(at, ImVec2(at.x - 8.0f, at.y + 2.0f));
+        CHECK_FALSE(Step());
+    }
+
+    SECTION("Below all rows, sideways says how deep")
+    {
+        const ImVec2 at = Row(floor);
+        const ImVec2 last = Row(camera);
+
+        Drag(at, ImVec2(at.x + 16.0f, last.y + 100.0f));
+        CHECK(Step());
+
+        CHECK(made(root) == Names{ "Lights", "Camera", "Floor" });
+    }
+
+    SECTION("Onto itself or what is under it, nothing is done")
+    {
+        const ImVec2 to = Row(sun);
+        Drag(Row(lights), to);
+        CHECK_FALSE(Step());
+    }
+
+    SECTION("A closed row opens when something is held onto it for a moment")
+    {
+        // Closed by its arrow, which is left of its icon
+        const ImVec2 row = Row(lights);
+        const float arrow = First.x + ImGui::GetStyle().IndentSpacing + 16.0f;
+        Press(ImVec2(arrow, row.y));
+        Release();
+
+        const ImVec2 from = Row(camera);
+        const ImVec2 to = Row(lights);
+        Press(from);
+        Glide(from, to);
+
+        // The rows of what is closed aren't drawn until then
+        const float below = to.y + 24.0f;
+        for (int frame = 0; frame < 10; ++frame)
+            Frame(Draw);
+        Move(ImVec2(to.x, below));
+        CHECK(ImGui::GetCurrentContext()->HoveredId != RowId(sun));
+
+        Move(to);
+        for (int frame = 0; frame < 40; ++frame)
+            Frame(Draw);
+        Release();
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun", "Spot", "Camera" });
+    }
+
+    SECTION("A double click looks at it, and doesn't rename it")
+    {
+        const ImVec2 at = Row(sun);
+        for (int click = 0; click < 2; ++click)
+        {
+            Press(at);
+            Release();
+        }
+
+        CHECK(Focused == sun);
+        CHECK(Session.GetSelected() == sun);
+    }
+}
+
+TEST_CASE_METHOD(HierarchyRig, "An asset is dropped into the Hierarchy where the line is", "[inspector view][hierarchy]")
+{
+    const ConstEntity root = Session.GetScene().GetRoot();
+    const ConstEntity floor = Make("Floor", AnyValue::Of(MeshRendererComponent{}));
+    const ConstEntity camera = Make("Camera");
+
+    // What the Assets panel drags, from a button in place of its tile
+    AssetID dragged;
+    const auto source = [&]
+    {
+        ImGui::SetCursorPos(ImVec2(8.0f, 500.0f));
+        ImGui::Button("Asset", ImVec2(100.0f, 24.0f));
+        ui::drag_drop::Source(asset_drag::kPayload, dragged, "asset");
+        ImGui::SetCursorPos(ImVec2(8.0f, 8.0f));
+        Hierarchy.Draw();
+    };
+
+    const ImVec2 first = Row(floor);
+    const ImVec2 second = Row(camera);
+    Draw = source;
+    const ImVec2 asset(60.0f, 512.0f);
+
+    SECTION("A mesh between two rows makes an entity there")
+    {
+        dragged = Id("model/model.obj");
+        const Names before = Children(root);
+
+        Drag(asset, ImVec2(first.x, first.y + 10.0f));
+        CHECK(Step());
+
+        Names expected = before;
+        expected.insert(std::ranges::find(expected, "Camera"), "model");
+        CHECK(Children(root) == expected);
+        CHECK(Session.GetSelected().Get<NameComponent>().Name == "model");
+
+        Session.Undo();
+        CHECK(Children(root) == before);
+    }
+
+    SECTION("A material onto a row is given to it")
+    {
+        dragged = Id("mine.mat");
+
+        Drag(asset, first);
+        CHECK(Step());
+
+        const auto& materials = floor.Get<MeshRendererComponent>().MaterialAssets;
+        REQUIRE(materials.size() >= 1);
+        CHECK(AssetID(materials[0]) == dragged);
+    }
+
+    SECTION("A material between rows, or onto what takes none, does nothing")
+    {
+        dragged = Id("mine.mat");
+
+        Drag(asset, second);
+        CHECK_FALSE(Step());
+
+        Drag(asset, ImVec2(second.x, second.y + 100.0f));
+        CHECK_FALSE(Step());
+    }
 }

@@ -25,7 +25,12 @@ The line at the bottom of the window has the last message and, once there are an
 
 A scene is a tree of entities, all under one at the top. That one is called what the scene's file is, until you give it another name. An entity moves with the one it is under.
 
-- **Drag onto a row** to put an entity under it, or **between two rows** to reorder. It stays where it is in the world.
+- **The icon** of an entity says what it is: a placed scene, a camera, a light, a mesh, something only physics sees, or nothing yet. Point at it for the list of its components.
+- **Double-click** an entity to look at it in the Scene view, as `F` does. `F2` renames it in its row.
+- **Drag onto a row** to put an entity under it, or **between two rows** to move it there. It stays where it is in the world.
+  - A line shows where it goes and how deep. At the end of a group, move a little right to go into it, or left to leave it.
+  - Hold it over a closed entity to open it. `Esc` cancels.
+- **Drag an asset** into the Hierarchy to make an entity at that place, as far as the Scene view takes it. A material dropped onto an entity is given to it.
 - **Add Component** in the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. What a component has:
   - Right-click a field to reset it to its default.
   - Right-click the component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that lacks it.
@@ -40,7 +45,7 @@ A camera and a light point along their -Z axis. The main camera is the one chose
 Any scene can be placed in another one. That is how a reusable piece is made.
 
 - **Make one** by dragging an entity from the Hierarchy to the Assets panel. It becomes a scene file, and an instance of that takes its place.
-- **Place one** by dragging a scene from the Assets panel into the Scene view. A model is placed the same way.
+- **Place one** by dragging a scene from the Assets panel into the Scene view or the Hierarchy. A model is placed the same way.
 - **Change it** with **Open Source** in the instance's Inspector, or **Open** in the Assets panel. Every instance follows.
 - **Unpack** in an instance's menu makes its entities ordinary ones of this scene. They no longer follow the file.
 

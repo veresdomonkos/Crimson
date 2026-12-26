@@ -84,18 +84,66 @@ namespace crimson::pictures
             throw std::runtime_error("The Create menu has no 3D Object on its second line");
     }
 
+    // The id of an entity's row in the Hierarchy, which is under those of the rows it is in. The entity ends up selected.
+    static ImGuiID RowOf(Stage& stage, std::string_view name)
+    {
+        stage.SelectEntity(name);
+        editor::ProjectSession& session = stage.Session().GetSession();
+
+        const auto row = [&](const auto& self, ConstEntity entity) -> ImGuiID
+        {
+            const ConstEntity parent = session.GetScene().GetEntity(entity.Get<RelationshipComponent>().Parent);
+            const ImGuiID under = parent ? self(self, parent) : WindowNamed("Hierarchy").ID;
+            return In(In(under, static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id))), "##Entity");
+        };
+
+        return row(row, session.GetSelected());
+    }
+
+    static void ShowHierarchy(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.Point(RowOf(stage, "Camera"));
+        stage.SelectEntity("Bunny");
+    }
+
+    static void ShowSearchedHierarchy(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.Press(In(WindowNamed("Hierarchy").ID, "##Search"), "the Hierarchy's search");
+        ImGui::GetIO().AddInputCharactersUTF8("sp");
+        stage.Run(0.1f);
+    }
+
+    static void ShowSlimHierarchy(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SetPanelWidth("Hierarchy", 170.0f);
+    }
+
+    static void ShowRename(Stage& stage)
+    {
+        ShowStart(stage);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_F2, true);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_F2, false);
+        stage.Run(0.2f);
+    }
+
+    // With an entity held, and the other rows as they would take it
+    static void ShowDrop(Stage& stage, std::string_view held, std::string_view over, ImVec2 offset)
+    {
+        ShowStart(stage);
+        const ImGuiID target = RowOf(stage, over);
+        const ImGuiID row = RowOf(stage, held);
+        stage.SelectEntity("Bunny");
+        stage.DragOnto(row, target, offset);
+    }
+
     static void ShowEntityMenu(Stage& stage)
     {
         ShowStart(stage);
 
-        // The row's id is under the rows it is in, which here is the scene's own
-        editor::ProjectSession& session = stage.Session().GetSession();
-        const auto row = [](ImGuiID under, ConstEntity entity)
-        {
-            return In(In(under, static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id))), "##Entity");
-        };
-
-        stage.RightClick(row(row(WindowNamed("Hierarchy").ID, session.GetTop()), session.GetSelected()));
+        stage.RightClick(RowOf(stage, "Bunny"));
     }
 
     static void ShowViewMenu(Stage& stage)
@@ -189,6 +237,13 @@ namespace crimson::pictures
         Scenario{ "menu-create", kWindow, ShowCreateMenu },
         Scenario{ "menu-entity", kWindow, ShowEntityMenu },
         Scenario{ "menu-view", kWindow, ShowViewMenu },
+        Scenario{ "hierarchy", kWindow, ShowHierarchy },
+        Scenario{ "hierarchy-search", kWindow, ShowSearchedHierarchy },
+        Scenario{ "hierarchy-slim", kWindow, ShowSlimHierarchy },
+        Scenario{ "hierarchy-rename", kWindow, ShowRename },
+        Scenario{ "hierarchy-drop-between", kWindow, [](Stage& stage) { ShowDrop(stage, "Camera", "Bunny", ImVec2(0.0f, -10.0f)); } },
+        Scenario{ "hierarchy-drop-into", kWindow, [](Stage& stage) { ShowDrop(stage, "Camera", "Lights", ImVec2(0.0f, 0.0f)); } },
+        Scenario{ "hierarchy-drop-end", kWindow, [](Stage& stage) { ShowDrop(stage, "Trigger", "Blue Spot", ImVec2(20.0f, 10.0f)); } },
         Scenario{ "gallery-text", kWindow, ShowTextGallery },
         Scenario{ "gallery-rows", kWindow, ShowRowGallery },
         Scenario{ "gallery-controls", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Button"); } },

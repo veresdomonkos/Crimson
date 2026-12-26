@@ -6,10 +6,8 @@
 #include <format>
 #include <optional>
 
-#include "crimson/editor/component_edits.hpp"
-#include "crimson/editor/entity_commands.hpp"
-#include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/gizmo.hpp"
@@ -29,18 +27,6 @@ namespace crimson::editor
         return origin + direction * (toGround > 0.0f ? toGround : kDistanceWithoutGround);
     }
 
-    // Whether dropping an asset of this type does anything: its plugin may do something of its own, others need a component
-    // that makes an entity from them or takes them
-    static bool CanDrop(const EditorContext& context, const TypeInfo& type)
-    {
-        const TypeRegistry& types = context.Session.GetTypes();
-
-        if (context.Plugins.DropsInViewport(type, types) || FindSpawnField(types, type))
-            return true;
-
-        return std::ranges::any_of(Components(types), [&type](const TypeInfo& component) { return FindDropField(component, type) != nullptr; });
-    }
-
     SceneViewportPanel::SceneViewportPanel(TextureHandle texture, float aspect, EditorContext& context, SceneView& view)
         : ViewportPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .FillsWindow = true }, texture, aspect),
           m_context(context), m_view(view)
@@ -51,50 +37,6 @@ namespace crimson::editor
         AddCommand({ .Shortcuts = { { Key::W } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Move; } });
         AddCommand({ .Shortcuts = { { Key::E } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Rotate; } });
         AddCommand({ .Shortcuts = { { Key::R } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Scale; } });
-
-        AddCommand({ .Shortcuts = { { Key::Delete } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
-                     .Run = [this]
-                     {
-                         const ConstEntity selected = m_context.Session.GetSelected();
-                         m_context.Deferred.emplace_back([this, selected] { m_context.Session.GetSceneEditor().Destroy(selected); });
-                     } });
-
-        // The same as the Hierarchy's, which has them in its menu. Pasting goes after the selection, like it does there.
-        constexpr KeyModifiers kControl = KeyModifiers::Control;
-
-        AddCommand({ .Shortcuts = { { Key::D, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
-                     .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session, m_context.Session.GetSelected()); }); } });
-
-        AddCommand({ .Shortcuts = { { Key::C, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session.GetSelected()); },
-                     .Run = [this]
-                     {
-                         const std::string text = entity_commands::Copy(m_context.Session, m_context.Session.GetSelected());
-                         if (!text.empty())
-                             ui::input::SetClipboard(text);
-                     } });
-
-        AddCommand({ .Shortcuts = { { Key::V, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), false); },
-                     .Run = [this]
-                     {
-                         m_context.Deferred.emplace_back([this]
-                         {
-                             entity_commands::Paste(m_context.Session, ui::input::GetClipboard(), m_context.Session.GetSelected(), false);
-                         });
-                     } });
-
-        AddCommand({ .Shortcuts = { { Key::V, kControl | KeyModifiers::Shift } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), true); },
-                     .Run = [this]
-                     {
-                         m_context.Deferred.emplace_back([this]
-                         {
-                             entity_commands::Paste(m_context.Session, ui::input::GetClipboard(), m_context.Session.GetSelected(), true);
-                         });
-                     } });
     }
 
     void SceneViewportPanel::OnImageDrawn(glm::vec2 position, glm::vec2 size)
@@ -158,18 +100,14 @@ namespace crimson::editor
     void SceneViewportPanel::HandleAssetDrop(glm::vec2 position, glm::vec2 size)
     {
         AssetID dropped;
-        const TypeInfo* droppedType = nullptr;
 
         for (const TypeInfo& type : AssetTypes(m_context.Session.GetTypes()))
         {
-            if (!CanDrop(m_context, type))
+            if (!asset_drop::Takes(m_context, type))
                 continue;
 
             if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets().Database(), type))
-            {
                 dropped = id;
-                droppedType = &type;
-            }
         }
 
         if (!dropped)
@@ -180,46 +118,17 @@ namespace crimson::editor
         if (!GetRayUnderMouse(position, size, origin, direction))
             return;
 
-        m_context.Deferred.emplace_back([this, dropped, droppedType, origin, direction]
+        m_context.Deferred.emplace_back([this, dropped, origin, direction]
         {
             const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(dropped);
+            if (!info)
+                return;
 
-            if (info && m_context.Plugins.DropsInViewport(*droppedType, m_context.Session.GetTypes()))
-                m_context.Plugins.DropInViewport(*info, m_context, GetDropPosition(origin, direction));
-            else if (const FieldInfo* spawn = FindSpawnField(m_context.Session.GetTypes(), *droppedType))
-                CreateEntityFromAsset(*spawn, dropped, origin, direction);
+            if (asset_drop::MakesEntity(m_context, *info->Type))
+                asset_drop::MakeAt(m_context, dropped, GetDropPosition(origin, direction));
             else
-                AssignAssetToEntity(dropped, *droppedType, origin, direction);
+                asset_drop::Give(m_context, dropped, m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets()));
         });
-    }
-
-    void SceneViewportPanel::CreateEntityFromAsset(const FieldInfo& spawn, AssetID asset, const glm::vec3& origin, const glm::vec3& direction)
-    {
-        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
-        if (!info)
-            return;
-
-        SceneEditor& editor = m_context.Session.GetSceneEditor();
-
-        const ConstEntity entity = editor.Create(std::filesystem::path(info->Path).stem().string(), m_context.Session.GetTop());
-        if (!entity)
-            return;
-
-        entity_commands::PutAt(m_context.Session, entity, GetDropPosition(origin, direction));
-        editor.Put(entity, AnyValue::New(*spawn.Owner));
-        AssignAsset(m_context.Plugins, spawn, entity, asset, editor, m_context.Session.GetAssetEditor());
-
-        m_context.Session.SelectEntity(entity);
-    }
-
-    void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
-    {
-        const ConstEntity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
-        if (!entity)
-            return;
-
-        if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
-            AssignAsset(m_context.Plugins, *target, entity, asset, m_context.Session.GetSceneEditor(), m_context.Session.GetAssetEditor());
     }
 
     void SceneViewportPanel::DrawToolbar(glm::vec2 position)

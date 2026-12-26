@@ -516,6 +516,7 @@ namespace crimson::editor::ui
         SurfaceText DrawRow(const RowBox& row, bool selected, float ping)
         {
             const Rect box{ FromImVec2(row.Box.Min), FromImVec2(row.Box.Max) };
+
             const SurfaceText ink = DrawSurface(box, row.Menu ? Surface::MenuLine : Surface::Row, LastItemState(selected));
 
             if (ping > 0.0f)
@@ -662,6 +663,17 @@ namespace crimson::editor::ui
         return result;
     }
 
+    namespace tree
+    {
+        float Indent() { return ImGui::GetStyle().IndentSpacing; }
+
+        float IconStart(int depth)
+        {
+            return theme::Scaled(look::RowPadding) + static_cast<float>(depth) * Indent()
+                + theme::Scaled(look::RowPartWidth) + theme::Scaled(look::RowIconGap);
+        }
+    }
+
     TreeRow::TreeRow(std::string_view id, const TreeRowOptions& options)
     {
         PlaceItem();
@@ -671,18 +683,18 @@ namespace crimson::editor::ui
             return;
 
         ImGuiContext& context = *ImGui::GetCurrentContext();
-        ImGuiStorage* storage = window->DC.StateStorage;
         const ImGuiID nodeId = window->GetID(id.data(), id.data() + id.size());
         const float indent = window->DC.CursorPos.x - window->DC.CursorStartPos.x;
 
-        bool open = options.Leaf || options.ForceOpen || storage->GetBool(nodeId, options.DefaultOpen);
-        if (options.ForceOpen)
-            storage->SetBool(nodeId, true);
+        m_open = options.Open && !options.Leaf;
 
         // A rename field is drawn over it
         ImGui::SetNextItemAllowOverlap();
-        const RowBox row = AddRow(nodeId, std::round(theme::Scaled(look::TreeRowHeight)), 0.0f,
-            ImGuiButtonFlags_PressedOnClickRelease | ImGuiButtonFlags_PressedOnDragDropHold);
+        ImGuiButtonFlags flags = ImGuiButtonFlags_PressedOnClickRelease;
+        if (options.OpensWhenHeld)
+            flags |= ImGuiButtonFlags_PressedOnDragDropHold;
+
+        const RowBox row = AddRow(nodeId, std::round(theme::Scaled(look::TreeRowHeight)), 0.0f, flags);
 
         const float column = theme::Scaled(look::RowPartWidth);
         const float gap = theme::Scaled(look::RowIconGap);
@@ -708,50 +720,61 @@ namespace crimson::editor::ui
             // right do too, and so does holding something that is dragged over it.
             const bool pressedArrow = row.Visible && ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)
                 && ImGui::GetIO().MousePos.x < arrowRight;
-            const bool held = context.DragDropHoldJustPressedId == nodeId && !open;
-            const bool key = context.NavId == nodeId && ((context.NavMoveDir == ImGuiDir_Left && open) || (context.NavMoveDir == ImGuiDir_Right && !open));
+            const bool held = options.OpensWhenHeld && context.DragDropHoldJustPressedId == nodeId && !m_open;
+            const bool key = context.NavId == nodeId && ((context.NavMoveDir == ImGuiDir_Left && m_open) || (context.NavMoveDir == ImGuiDir_Right && !m_open));
 
             if (key)
                 ImGui::NavMoveRequestCancel();
 
-            if (pressedArrow || held || key)
-            {
-                open = !open;
-                storage->SetBool(nodeId, open);
+            m_toggled = pressedArrow || held || key;
+            if (m_toggled)
                 context.LastItemData.StatusFlags |= ImGuiItemStatusFlags_ToggledOpen;
-            }
         }
 
         if (row.Visible)
         {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            ImGui::PushStyleVar(ImGuiStyleVar_Alpha, options.Dragged ? style.Alpha * look::DraggedAlpha : style.Alpha);
+
             const SurfaceText ink = DrawRow(row, options.Selected, options.Ping);
+            if (options.DropInto)
+                ImGui::GetWindowDrawList()->AddRectFilled(row.Box.Min, row.Box.Max, ToImU32(look::DropInto));
+
+            const bool white = options.Selected || options.DropInto;
             const float y = std::round((row.Box.Min.y + row.Box.Max.y - ImGui::GetFontSize()) * 0.5f);
             float x = arrowRight + gap;
 
             ImGui::GetWindowDrawList()->PushClipRect(row.Box.Min, row.Box.Max, true);
 
             if (!options.Leaf)
-                DrawRowIcon(arrowLeft, y, open ? icons::kChevronDown : icons::kChevronRight, options.Selected ? theme::TextOnAccent : look::Icon);
+                DrawRowIcon(arrowLeft, y, m_open ? icons::kChevronDown : icons::kChevronRight, white ? theme::TextOnAccent : look::Icon);
 
+            const float iconLeft = x;
             if (options.Icon && *options.Icon)
             {
-                DrawRowIcon(x, y, options.Icon, options.Selected ? theme::TextOnAccent : options.IconColor.value_or(look::Icon));
+                DrawRowIcon(x, y, options.Icon, white ? theme::TextOnAccent : options.IconColor.value_or(look::Icon));
                 x += column + gap;
             }
 
             const float right = row.Box.Max.x - theme::Scaled(look::RowPadding);
             m_name = Rect{ glm::vec2(x, row.Box.Min.y), glm::vec2(right, row.Box.Max.y) };
 
-            const bool cut = !options.Renaming
-                && DrawRowText(x, right, y, options.Label, options.Muted && !options.Selected ? ink.Muted : ink.Text);
+            const Color text = white ? theme::TextOnAccent : options.Muted ? ink.Muted : ink.Text;
+            const bool cut = !options.Renaming && DrawRowText(x, right, y, options.Label, text);
 
             ImGui::GetWindowDrawList()->PopClipRect();
+            ImGui::PopStyleVar();
 
-            if (cut)
-                Tooltip(options.Label);
+            if (!options.Renaming)
+            {
+                const float mouse = ImGui::GetIO().MousePos.x;
+                if (!options.IconTooltip.empty() && mouse >= iconLeft && mouse < iconLeft + column)
+                    Tooltip(options.IconTooltip);
+                else if (cut)
+                    Tooltip(options.Label);
+            }
         }
 
-        m_open = open;
         if (m_open)
         {
             ImGui::TreePushOverrideID(nodeId);

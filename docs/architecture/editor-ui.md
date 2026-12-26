@@ -86,6 +86,8 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 ## Which widget
 
 - **A line of a list** is a `ui::ListRow`, in a popup too, and a line of a tree a `ui::TreeRow`. Both are as wide as their window, so what can be clicked is the whole line.
+- **What is open in a tree is the caller's.** `TreeRow` draws it as told and reports a click on its arrow (`Toggled`), so a panel can open rows for a ping, a search or a drag, and keep them by its own ids.
+- **Every drag has the same label** at the pointer, drawn by the host after the UI (`src/drag_label.hpp`), fainter where nothing takes it, and `Esc` ends it. A source says only the label's text and icon.
 - **A button that is only an icon** in a toolbar is a `ui::ToolButton`.
 - **The main action of a dialog** is a `ui::PrimaryButton`, and there is only one.
 - **A setting that is on or off** as a button is a `ui::ToggleButton`, or a `ui::TintedToggle` if it takes the color of a status.

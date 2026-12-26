@@ -22,7 +22,6 @@ namespace crimson
             .File(".scene")
             .Upgrades({ SceneRotationToQuaternion, SceneEntitiesUnderRoot })
             .Icon("clapperboard")
-            .Color({ 0.70f, 0.50f, 0.36f })
             .Field("environment", &SceneAsset::Environment)
             .Field("mainCamera", &SceneAsset::MainCamera)
             .Body({

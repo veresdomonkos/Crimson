@@ -68,9 +68,11 @@ namespace crimson::editor
         if (frame.NameClicked() && shown)
             context.ShowEntity(shown);
 
+        const KindLook kind = shown ? EntityLook(shown, context.Session.GetTypes()) : LookOf(EntityKind::Empty);
+
         ui::ReferenceLook look{
-            .Icon = shown ? EntityIcon(shown, context.Session.GetTypes()) : ui::icons::kEntity,
-            .IconColor = ui::theme::TextMuted,
+            .Icon = kind.Icon,
+            .IconColor = shown ? kind.Color : ui::theme::TextMuted,
             .Text = EntityFieldText(context.Session, current, options),
             .Missing = current && !shown,
             .Picking = context.Picker.IsOpenFor(frame.Owner()) };
@@ -108,13 +110,15 @@ namespace crimson::editor
         {
             if (Fits(entity, component))
             {
+                const KindLook kind = EntityLook(entity, session.GetTypes());
+
                 entries.push_back({
                     .Key = entity.Get<IdComponent>().Id,
                     .Name = EntityName(session, entity),
                     .Within = EntityPath(session, entity),
                     .Context = EntityLocation(session, entity),
-                    .Icon = EntityIcon(entity, session.GetTypes()),
-                    .IconColor = ui::theme::TextMuted });
+                    .Icon = kind.Icon,
+                    .IconColor = kind.Color });
             }
 
             for (const entt::entity child : entity.Get<RelationshipComponent>().Children)

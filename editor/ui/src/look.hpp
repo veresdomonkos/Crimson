@@ -55,7 +55,29 @@ namespace crimson::editor::ui::look
     inline constexpr float SmallButtonPadding = 8.0f;
 
     // Icons that don't say a kind
-    inline constexpr Color Icon = FromRgb(0x8f9096);
+    inline constexpr Color Icon = theme::KindEmpty;
+
+    // The row that what is dragged is held onto, stronger than a selected one, which it may be
+    inline constexpr Color DropInto = FromRgb(0x6b2f39);
+
+    // What is left of a row while it is dragged, and of the label at the pointer where it can't be dropped
+    inline constexpr float DraggedAlpha = 0.4f;
+    inline constexpr float RefusedAlpha = 0.45f;
+
+    // The label at the pointer, from the pointer and inside
+    inline constexpr Color DragLabelBackground = { 0.149f, 0.153f, 0.169f, 0.9f };
+    inline constexpr Color DragLabelText = FromRgb(0xc4c5ca);
+    inline constexpr float DragLabelRight = 16.0f;
+    inline constexpr float DragLabelDown = 8.0f;
+    inline constexpr float DragLabelPaddingX = 8.0f;
+    inline constexpr float DragLabelPaddingY = 2.0f;
+    inline constexpr float DragLabelGap = 6.0f;
+    inline constexpr float DragLabelHeight = 20.0f;
+
+    // Seconds something is held over a closed row until it opens, and how near the edge a list starts to scroll
+    inline constexpr float HoldToOpen = 0.5f;
+    inline constexpr float ScrollEdge = 24.0f;
+    inline constexpr float ScrollSpeed = 360.0f; // pixels a second
 
     // Around popups, and behind a tooltip
     inline constexpr Color PopupBorder       = FromRgb(0x45464c);

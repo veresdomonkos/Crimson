@@ -224,6 +224,30 @@ namespace crimson::pictures
             throw std::runtime_error(std::format("The panel {} can't be {} wide", title, width));
     }
 
+    void Stage::DragOnto(ImGuiID item, ImGuiID target, ImVec2 offset)
+    {
+        ImGuiIO& io = ImGui::GetIO();
+
+        Point(target);
+        const ImVec2 to(io.MousePos.x + offset.x, io.MousePos.y + offset.y);
+
+        Point(item);
+        const ImVec2 from = io.MousePos;
+
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        RunFrames(2);
+
+        constexpr int kSteps = 8;
+        for (int step = 1; step <= kSteps; ++step)
+        {
+            const float t = static_cast<float>(step) / kSteps;
+            io.AddMousePosEvent(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+            RunFrames(1);
+        }
+
+        RunFrames(3);
+    }
+
     void Stage::RightClick(ImGuiID item)
     {
         Point(item);

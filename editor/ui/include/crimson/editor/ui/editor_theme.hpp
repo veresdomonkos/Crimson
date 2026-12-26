@@ -45,6 +45,9 @@ namespace crimson::editor::ui
         inline constexpr Color FolderTab = FromRgb(0x998459);
 
         // What the icon of something is drawn in, by its kind
+        inline constexpr Color KindScene    = FromRgb(0x7ba3cc);
+        inline constexpr Color KindMaterial = FromRgb(0xe0935a);
+        inline constexpr Color KindEmpty    = FromRgb(0x8f9096); // also of an icon that says no kind
         inline constexpr Color KindMesh    = FromRgb(0xa5a6ac);
         inline constexpr Color KindLight   = FromRgb(0xd8bc6a);
         inline constexpr Color KindCamera  = FromRgb(0xb094cf);
