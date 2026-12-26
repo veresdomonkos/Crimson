@@ -37,25 +37,6 @@ namespace crimson::editor::ui
         ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(left, y), ImVec2(right, y + Scaled(theme::BorderSize)), ToImU32(color));
     }
 
-    // Soft, from layers that each reach less far, so they add up towards the window
-    static void DrawShadow(const ImRect& window)
-    {
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const float spread = theme::Scaled(look::PopupShadowSpread);
-        const float down = theme::Scaled(look::PopupShadowOffset);
-
-        drawList->PushClipRectFullScreen();
-
-        for (int layer = 0; layer < look::PopupShadowLayers; ++layer)
-        {
-            const float grow = spread - 2.0f * spread * static_cast<float>(layer) / static_cast<float>(look::PopupShadowLayers - 1);
-            drawList->AddRectFilled(ImVec2(window.Min.x - grow, window.Min.y + down - grow), ImVec2(window.Max.x + grow, window.Max.y + down + grow),
-                ToImU32(look::PopupShadowLayer), std::max(0.0f, theme::Scaled(look::DialogRadius) + grow));
-        }
-
-        drawList->PopClipRect();
-    }
-
     // The button for one way of showing the entries, with its picture: lines, or four squares
     static bool ViewButton(const char* id, bool pictures, bool selected)
     {
@@ -136,11 +117,7 @@ namespace crimson::editor::ui
         const ImRect box = window->Rect();
         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-        DrawShadow(box);
-        drawList->PushClipRectFullScreen();
-        drawList->AddRectFilled(box.Min, box.Max, ToImU32(theme::PopupBackground), theme::Scaled(look::DialogRadius));
-        drawList->AddRect(box.Min, box.Max, ToImU32(look::PopupBorder), theme::Scaled(look::DialogRadius), ImDrawFlags_None, border);
-        drawList->PopClipRect();
+        DrawFloatingFrame({ FromImVec2(box.Min), FromImVec2(box.Max) }, theme::PopupBackground);
 
         // The search, and the buttons for the view right of it
         const float padding = Scaled(look::SearchBarPadding);

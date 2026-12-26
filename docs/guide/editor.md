@@ -6,7 +6,7 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 | Panel | What it's for |
 |:------|:--------------|
-| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, a camera button that looks through the selected camera, and the picture's shape: **Free**, 16:9, 21:9, 4:3 or 1:1. |
+| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, a camera button that looks through the selected camera, and the picture's shape: **Free**, 16:9, 16:10 or 21:9. |
 | **Game** | the scene through its main camera, also without **Play**, 16:9 at first, with the same choice of shapes. **Stats** in its toolbar puts the frame's draw calls and triangles in the picture's corner, the frame times too while the game runs, and **More** the rest. |
 | **Hierarchy** | the entities, and which is under which |
 | **Inspector** | the selected entity or asset |
@@ -15,7 +15,7 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 | **Scene Settings** | ambient light, the main camera, exposure and tone mapping, saved with the scene |
 | **Shadow Map** | what the lights see. Closed at first. |
 
-**Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in.
+**Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in. Both are windows over the editor, with their pages on the left.
 
 **View** closes and opens the panels, except the last one of its place, and has **Reset Layout**. Drag a panel's edge to resize it, or its tab to move it. The layout and the tabs in front are kept for the next time.
 

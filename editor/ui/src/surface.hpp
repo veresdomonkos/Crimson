@@ -35,6 +35,9 @@ namespace crimson::editor::ui
         Check,
         Button,
         MainButton,  // the one filled button of a dialog
+        DialogButton, // the others of a dialog, on its lighter background
+        KeyCap,      // a key or a button of a gamepad, and a small choice
+        Cell,        // of a table that is clicked
         Tool,        // an icon in a bar, with no background at rest
         RowButton,   // an icon in a row, such as the x of a list's entry
         Tile,
@@ -53,4 +56,7 @@ namespace crimson::editor::ui
     };
 
     SurfaceText DrawSurface(const Rect& rect, Surface surface, const ItemState& state);
+
+    // The soft shadow, background and line of a window that is over the editor, such as a dialog
+    void DrawFloatingFrame(const Rect& window, Color background);
 }

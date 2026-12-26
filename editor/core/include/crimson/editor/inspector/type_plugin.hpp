@@ -99,6 +99,9 @@ namespace crimson::editor
         [[nodiscard]] virtual bool CanOpen(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; return HasOpen(); }
         virtual void Open(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; }
 
+        // Whether the Inspector shows the picture large, so that the heading over it has the icon
+        [[nodiscard]] virtual bool ShowsPictureLarge() const { return false; }
+
         // The picture the asset is shown as, or none for its icon. Only for what is on screen.
         [[nodiscard]] virtual TextureHandle Thumbnail(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; return {}; }
 

@@ -17,7 +17,7 @@ namespace crimson::editor
             std::optional<float> Ratio;
         };
 
-        const Shape kShapes[] = { { "Free", {} }, { "16:9", 16.0f / 9.0f }, { "21:9", 21.0f / 9.0f }, { "4:3", 4.0f / 3.0f }, { "1:1", 1.0f } };
+        const Shape kShapes[] = { { "Free", {} }, { "16:9", 16.0f / 9.0f }, { "16:10", 16.0f / 10.0f }, { "21:9", 21.0f / 9.0f } };
 
         constexpr float kShapeWidth = 112.0f;
     }

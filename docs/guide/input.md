@@ -15,13 +15,13 @@ For someone who makes a game that is played with a keyboard, a mouse or a gamepa
 | Direction | walking | right and up, no longer than 1 together |
 | Motion | looking around | the degrees to turn in this frame, the same for a mouse and a stick at any frame rate |
 
-Under **Keyboard and Mouse** and **Gamepad** is what does it on each. **Listen** takes the next key or button you press, and **Now** shows what the action gives while you try it.
+Click an action to unfold it. Under **Keyboard and Mouse** and **Gamepad** is what does it on each, and next to them what the action gives while you try it. **+** takes the next key or button you press, and a right click on it offers a list to pick from. Click a key to remove it.
 
 A key is bound by where it is on the keyboard. `W`, `A`, `S` and `D` stay next to each other on a French layout, and the page shows what is printed on them there.
 
 ## Maps
 
-Actions are in **maps**, which are on and off together, like one for walking and one for a menu. A map with **On at Start** is on until the game asks for others.
+Actions are in **maps**, which are on and off together, like one for walking and one for a menu. A map with **On at start** is on until the game asks for others.
 
 ## Asking in code
 

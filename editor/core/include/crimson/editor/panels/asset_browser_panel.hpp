@@ -70,6 +70,8 @@ namespace crimson::editor
         void DrawFolderMenu(const std::string& folder);
         void DrawBackgroundMenu();
         void DrawDialogs();
+        // What is wrong with the name typed into the open dialog, or empty
+        [[nodiscard]] std::string DialogNameProblem() const;
         void AcceptMovedAsset(const std::string& folder, ui::drag_drop::DropLook look);
         void AcceptEntity(const std::string& folder, ui::drag_drop::DropLook look);
         void AcceptIntoFolder(const std::string& folder, ui::drag_drop::DropLook look);

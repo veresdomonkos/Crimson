@@ -4,10 +4,15 @@
 #include <utility>
 
 #include <imgui.h>
+#include <imgui_internal.h>
+
+#include "crimson/editor/ui/editor_theme.hpp"
 
 #include "imgui_convert.hpp"
+#include "look.hpp"
 #include "menu_lines.hpp"
 #include "placement.hpp"
+#include "surface.hpp"
 
 namespace crimson::editor::ui
 {
@@ -111,7 +116,35 @@ namespace crimson::editor::ui
             flags = ImGuiWindowFlags_NoSavedSettings;
         }
 
+        const bool framed = options.FramedWidth > 0.0f;
+
+        if (framed)
+        {
+            // Every frame, so it stays in the middle as the window is resized
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(ImVec2(theme::Scaled(options.FramedWidth), 0.0f));
+
+            // No keyboard navigation, which would let Enter press whichever button has it
+            flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove
+                | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoScrollbar;
+
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(theme::Scaled(look::DialogPaddingX), theme::Scaled(look::DialogPaddingBottom)));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+        }
+
         m_open = ImGui::BeginPopupModal(name.c_str(), nullptr, flags);
+
+        if (framed)
+        {
+            ImGui::PopStyleVar(3);
+
+            if (m_open)
+            {
+                const ImRect window = ImGui::GetCurrentWindow()->Rect();
+                DrawFloatingFrame({ FromImVec2(window.Min), FromImVec2(window.Max) }, theme::PopupBackground);
+            }
+        }
 
         // Nothing wants it open anymore
         if (m_open && !m_shown())

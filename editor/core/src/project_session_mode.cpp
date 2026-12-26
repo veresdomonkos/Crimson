@@ -29,6 +29,7 @@
 #include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/script_editor.hpp"
+#include "crimson/editor/ui/dialog.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
@@ -65,6 +66,7 @@ namespace crimson::editor
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); },
                      .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); },
+                     .ShowAction = [this](ActionID action) { m_projectSettings->ShowAction(action); },
                      .FocusEntity = [this](ConstEntity entity) { FocusOn(entity); } },
           m_sceneTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_gameTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
@@ -294,69 +296,73 @@ namespace crimson::editor
 
     void ProjectSessionMode::DrawUnsavedChangesDialog()
     {
-        const ui::Modal modal("Unsaved Changes", "UnsavedChanges", [this] { return m_session.IsClosePending(); });
-        if (!modal)
+        ui::Dialog dialog("Unsaved Changes", "UnsavedChanges", [this] { return m_session.IsClosePending(); });
+        if (!dialog)
             return;
 
-        ui::Text("The scene or some assets have changes that aren't saved.");
-        ui::Spacing();
+        std::vector<AssetID> unsaved = m_session.UnsavedAssets();
+        if (m_session.IsSceneChanged())
+            unsaved.insert(unsaved.begin(), m_session.GetSceneAsset());
 
-        const ui::Row row;
-
-        if (ui::PrimaryButton("Save All"))
+        std::string names;
+        for (const AssetID id : unsaved)
         {
-            // Stays if something couldn't be saved, as it is better than losing the edit
-            if (m_session.SaveAllAndClose())
-                m_notifications.Push(Notifications::Kind::Success, "Saved");
+            if (const AssetInfo* info = m_session.GetAssets().Database().GetInfo(id))
+                names += (names.empty() ? "" : "\n") + info->Path;
         }
 
-        if (ui::Button("Discard"))
-            m_session.DiscardAllAndClose();
+        dialog.Paragraph("These have changes that aren't saved:");
+        dialog.Paragraph(names);
 
-        if (ui::Button("Cancel") || ui::input::KeyPressed(Key::Escape))
+        const std::optional<ui::DialogRole> pressed =
+            dialog.Buttons({ { "Save All" }, { "Discard", ui::DialogRole::Discard }, { "Cancel", ui::DialogRole::Cancel } });
+
+        // Stays if something couldn't be saved, as it is better than losing the edit
+        if (pressed == ui::DialogRole::Main && m_session.SaveAllAndClose())
+            m_notifications.Push(Notifications::Kind::Success, "Saved");
+        else if (pressed == ui::DialogRole::Discard)
+            m_session.DiscardAllAndClose();
+        else if (pressed == ui::DialogRole::Cancel)
             m_session.CancelClose();
     }
 
     void ProjectSessionMode::DrawRecoveryDialog()
     {
-        const ui::Modal modal("Recover Scene", "RecoverScene", [this] { return m_session.GetOfferedRecovery().has_value(); });
-        if (!modal)
+        ui::Dialog dialog("Recover Scene", "RecoverScene", [this] { return m_session.GetOfferedRecovery().has_value(); });
+        if (!dialog)
             return;
 
         const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset());
 
-        ui::Text(std::format("The editor didn't close normally after changes to {} that were never saved.", info ? info->Path : "this scene"));
-        ui::Text(std::format("A copy of them from {} was kept.", FormatTime(*m_session.GetOfferedRecovery())));
-        ui::Spacing();
+        dialog.Paragraph(std::format("The editor didn't close normally after changes to {} that were never saved.", info ? info->Path : "this scene"));
+        dialog.Paragraph(std::format("A copy of them from {} was kept.", FormatTime(*m_session.GetOfferedRecovery())));
 
-        const ui::Row row;
+        const std::optional<ui::DialogRole> pressed = dialog.Buttons({ { "Restore" }, { "Discard", ui::DialogRole::Discard } });
 
-        if (ui::PrimaryButton("Restore"))
+        if (pressed == ui::DialogRole::Main)
             m_session.RestoreRecovery();
-
-        if (ui::Button("Discard"))
+        else if (pressed == ui::DialogRole::Discard)
             m_session.DiscardRecovery();
     }
 
     void ProjectSessionMode::DrawReloadDialog()
     {
-        const ui::Modal modal("Scene Changed on Disk", "SceneChangedOnDisk", [this] { return m_session.IsReloadPending(); });
-        if (!modal)
+        ui::Dialog dialog("Scene Changed on Disk", "SceneChangedOnDisk", [this] { return m_session.IsReloadPending(); });
+        if (!dialog)
             return;
 
         const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset());
 
-        ui::Text(std::format("{} was changed outside the editor, and the scene has changes that aren't saved.", info ? info->Path : "The scene"));
-        ui::Text("Keeping your changes replaces what the file says the next time you save.");
-        ui::Spacing();
+        dialog.Paragraph(std::format("{} was changed outside the editor, and the scene has changes that aren't saved.", info ? info->Path : "The scene"));
+        dialog.Paragraph("Keeping your changes replaces what the file says the next time you save.");
 
-        const ui::Row row;
+        const std::optional<ui::DialogRole> pressed = dialog.Buttons({ { "Keep My Changes" }, { "Reload", ui::DialogRole::Discard } });
 
-        if (ui::PrimaryButton("Keep My Changes"))
+        if (pressed == ui::DialogRole::Main)
             m_session.KeepSceneEdits();
 
         // The scene is drawn from, so it is replaced between frames
-        if (ui::Button("Reload"))
+        if (pressed == ui::DialogRole::Discard)
             m_context.Deferred.emplace_back([this] { m_session.ReloadScene(); });
     }
 

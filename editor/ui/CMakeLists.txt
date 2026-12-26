@@ -57,6 +57,8 @@ set(EDITOR_UI_SOURCES
     src/property_fields.cpp
     src/reference_field.cpp
     src/search_popup.cpp
+    src/dialog.cpp
+    src/pages.cpp
     src/split_view.cpp
     src/surface.cpp
     src/surface.hpp

@@ -18,6 +18,7 @@
 #include "crimson/editor/panels/asset_drag.hpp"
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/ui/dialog.hpp"
 #include "crimson/editor/ui/bars.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
@@ -632,6 +633,58 @@ namespace crimson::editor
         m_dialogName = std::move(name);
     }
 
+    std::string AssetBrowserPanel::DialogNameProblem() const
+    {
+        if (std::string problem = Project::ValidateName(m_dialogName); !problem.empty())
+            return problem;
+
+        const AssetDatabase& database = m_context.Session.GetAssets().Database();
+        std::string path;
+        std::string current;
+
+        switch (m_dialog)
+        {
+            case Dialog::NewFolder:
+                path = JoinToCurrent(m_dialogName);
+                break;
+
+            case Dialog::NewAsset:
+                path = JoinToCurrent(m_dialogName + asset_tiles::NewFileExtension(m_context.Session.GetTypes(), m_dialogType));
+                break;
+
+            case Dialog::Extract:
+                path = asset_tiles::ExtractPath(database, m_context.Session.GetTypes(), m_dialogAsset, m_dialogName);
+                break;
+
+            case Dialog::RenameAsset:
+                if (const AssetInfo* info = database.GetInfo(m_dialogAsset))
+                {
+                    const std::string folder = ParentOf(info->Path);
+                    const std::string file = m_dialogName + fs::path(info->Path).extension().string();
+                    path = folder.empty() ? file : folder + "/" + file;
+                    current = info->Path;
+                }
+                break;
+
+            case Dialog::RenameFolder:
+            {
+                const std::string parent = ParentOf(m_dialogFolder);
+                path = parent.empty() ? m_dialogName : parent + "/" + m_dialogName;
+                current = m_dialogFolder;
+                break;
+            }
+
+            default:
+                break;
+        }
+
+        std::error_code error;
+        if (path != current && fs::exists(database.GetRoot() / fs::path(path), error))
+            return "There is already one with this name";
+
+        return {};
+    }
+
     void AssetBrowserPanel::DrawDialogs()
     {
         const auto getTitle = [this]() -> std::string
@@ -645,59 +698,43 @@ namespace crimson::editor
                 case Dialog::RenameAsset:
                 case Dialog::RenameFolder: return "Rename";
                 case Dialog::DeleteAsset:
-                case Dialog::DeleteFolder: return "Delete";
+                case Dialog::DeleteFolder: return "Delete " + m_dialogName + "?";
                 case Dialog::None:         break;
             }
 
             return "";
         };
 
-        const ui::Modal modal(getTitle(), "AssetDialog", [this] { return m_dialog != Dialog::None; });
-        if (!modal)
+        ui::Dialog dialog(getTitle(), "AssetDialog", [this] { return m_dialog != Dialog::None; });
+        if (!dialog)
             return;
 
-        const bool deleting = m_dialog == Dialog::DeleteAsset || m_dialog == Dialog::DeleteFolder;
-        const bool extractingAll = m_dialog == Dialog::ExtractAll;
-        std::string problem;
+        std::optional<ui::DialogRole> pressed;
 
-        if (extractingAll)
+        if (m_dialog == Dialog::DeleteAsset || m_dialog == Dialog::DeleteFolder)
         {
-            ui::Text("Extract " + std::to_string(ExtractableSubAssets(m_dialogAsset).size()) + " from " + m_dialogName + "?");
-            ui::Text("Each becomes a file of its own next to it, named after it.", ui::TextStyle::Muted);
+            dialog.Paragraph(m_dialog == Dialog::DeleteFolder ? "Everything in it goes too. This can't be undone." : "This can't be undone.");
+            pressed = dialog.Buttons({ { "Delete", ui::DialogRole::Delete }, { "Cancel", ui::DialogRole::Cancel } });
         }
-        else if (deleting)
+        else if (m_dialog == Dialog::ExtractAll)
         {
-            ui::Text("Delete " + m_dialogName + "?");
-            ui::Text(m_dialog == Dialog::DeleteFolder ? "Everything in it goes too. This can't be undone." : "This can't be undone.", ui::TextStyle::Muted);
+            dialog.Paragraph("Extract " + std::to_string(ExtractableSubAssets(m_dialogAsset).size()) + " from " + m_dialogName + "?");
+            dialog.Paragraph("Each becomes a file of its own next to it, named after it.");
+            pressed = dialog.Buttons({ { "Extract" }, { "Cancel", ui::DialogRole::Cancel } });
         }
         else
         {
-            ui::NextItemWidth(ui::FontSize() * 18.0f);
-            ui::InputText("##Name", m_dialogName, ui::InputOptions{ .Focus = modal.IsAppearing() });
+            dialog.Name(m_dialogName, DialogNameProblem());
 
-            problem = Project::ValidateName(m_dialogName);
-            if (!problem.empty())
-                ui::Text(problem, ui::TextStyle::Muted);
+            const std::string_view action = m_dialog == Dialog::RenameAsset || m_dialog == Dialog::RenameFolder ? "Rename"
+                                          : m_dialog == Dialog::Extract ? "Extract" : "Create";
+            pressed = dialog.Buttons({ { action }, { "Cancel", ui::DialogRole::Cancel } });
         }
 
-        bool accepted = false;
-        bool cancelled = false;
-
-        {
-            const ui::Row row;
-
-            {
-                const ui::Disabled disabled(!problem.empty());
-                accepted = (deleting ? ui::Button("Delete") : ui::PrimaryButton(extractingAll ? "Extract" : "OK")) || (!deleting && problem.empty() && ui::input::KeyPressed(Key::Enter));
-            }
-
-            cancelled = ui::Button("Cancel") || ui::input::KeyPressed(Key::Escape);
-        }
-
-        if (accepted)
+        if (pressed == ui::DialogRole::Main || pressed == ui::DialogRole::Delete)
             Confirm();
 
-        if (accepted || cancelled)
+        if (pressed)
             m_dialog = Dialog::None;
     }
 

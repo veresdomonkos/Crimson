@@ -200,7 +200,7 @@ namespace crimson::editor
     // One of the project's things of a kind. Missing names one that isn't there, and the tooltip says what that means.
     template <typename Tag>
     static bool DrawIdChoice(PersistentID<Tag>& id, const std::vector<IdChoice<Tag>>& choices, const PersistentID<Tag>& reset, const DrawRow& row,
-                             std::string_view missing, std::string_view tooltip)
+                             std::string_view missing, std::string_view tooltip, const std::function<void()>& footer = {})
     {
         const PersistentID<Tag> before = id;
         const auto current = std::ranges::find(choices, before, &IdChoice<Tag>::Id);
@@ -214,6 +214,9 @@ namespace crimson::editor
                 if (ui::ListRow(choice.Text, { .Text = choice.Text, .Selected = choice.Id == before }).Clicked)
                     id = choice.Id;
             }
+
+            if (footer)
+                footer();
         }
 
         if (current == choices.end())
@@ -245,8 +248,16 @@ namespace crimson::editor
         }
 
         ActionID id = access.Get(value);
+        const auto openSettings = [&context, current = id]
+        {
+            ui::Separator();
+
+            if (ui::ListRow("Open Input Settings", { .Text = "Open Input Settings" }).Clicked && context.ShowAction)
+                context.ShowAction(current);
+        };
+
         if (!DrawIdChoice(id, choices, access.Get(row.Reset), row, "Missing action",
-                          "It isn't one of the project's input actions of this kind. The reference is kept, and works again once it is back."))
+                          "It isn't one of the project's input actions of this kind. The reference is kept, and works again once it is back.", openSettings))
             return false;
 
         access.Set(value, id);

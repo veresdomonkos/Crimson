@@ -108,9 +108,9 @@ What is held pushes what it runs into, and isn't stopped by a wall itself. Witho
 
 ## Layers
 
-A collider is in one collision layer. **Edit > Project Settings > Physics** has the project's layers, and a table of which ones collide. A new project has **Default** and **Player**, and everything collides until you turn a pair off.
+A collider is in one collision layer. **Edit > Project Settings > Physics** has the project's layers, and a table of which ones collide: point at a box to read which two it is about. A new project has **Default** and **Player**, and everything collides until you turn a pair off.
 
-There can be 30 layers. The colliders of one body can be in different ones. A collider whose layer was removed counts as Default, with an error. Gravity is on the same page.
+There can be 30 layers. The colliders of one body can be in different ones. A collider whose layer was removed counts as Default, with an error. Gravity is on the same page, with the values of the Earth, the Moon and Mars.
 
 ## Materials
 

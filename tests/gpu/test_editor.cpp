@@ -651,6 +651,8 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     CHECK_FALSE(session.GetPlayMode().IsPlaying());
 }
 
+static ImVec2 Require(EditorApplication& app, const ImGuiWindow& window, ImGuiID item);
+
 namespace
 {
     // The Input page of the Project Settings, used by the ids of its items
@@ -663,7 +665,11 @@ namespace
             OpenPage("Input");
         }
 
-        void OpenPage(std::string_view name) { Activate(In(WindowNamed("##Pages").ID, name)); }
+        void OpenPage(std::string_view name)
+        {
+            Activate(In(WindowNamed("##Pages").ID, name));
+            m_page = "/##" + std::string(name) + "_";
+        }
 
         void Activate(ImGuiID item)
         {
@@ -671,27 +677,16 @@ namespace
             RunFrames(App);
         }
 
-        static ImGuiID Page() { return WindowNamed("##Page_").ID; }
+        ImGuiID Page() const { return WindowNamed(m_page).ID; }
         const InputActions& Actions() { return Context().Session.GetProjectSettings().Input.value(); }
         ImGuiID MapScope(size_t map) { return In(Page(), std::hash<AssetID>{}(Actions().Maps.at(map).Id.Uuid)); }
-
-        // In the table of the map's rows
-        ImGuiID ActionScope(size_t map, size_t action)
-        {
-            return In(In(MapScope(map), "##Map"), std::hash<ActionID>{}(Actions().Maps.at(map).Actions.at(action).Id));
-        }
+        ImGuiID ActionScope(size_t map, size_t action) { return In(MapScope(map), std::hash<ActionID>{}(Actions().Maps.at(map).Actions.at(action).Id)); }
 
         // A list only stays open while it is in view
         void ScrollToEnd()
         {
-            ImGuiWindow& page = WindowNamed("##Page_");
+            ImGuiWindow& page = WindowNamed(m_page);
             ImGui::SetScrollY(&page, page.ScrollMax.y);
-            RunFrames(App);
-        }
-
-        void ScrollPageTo(float y)
-        {
-            ImGui::SetScrollY(&WindowNamed("##Page_"), y);
             RunFrames(App);
         }
 
@@ -699,47 +694,46 @@ namespace
         void AddAction(std::string_view kind)
         {
             ScrollToEnd();
-            Activate(In(MapScope(Actions().Maps.size() - 1), "##AddAction"));
-            Activate(In(WindowNamed("##Combo").ID, kind));
+            Activate(In(In(MapScope(Actions().Maps.size() - 1), "Add Action"), "##Line"));
+            Activate(In(WindowNamed("##Popup").ID, kind));
         }
 
-        // A row of a name, by what it is called
-        void Rename(ImGuiID scope, std::string_view name, std::string_view row = "Name")
+        // Its name can only be changed while it is unfolded
+        void Unfold(size_t action) { Activate(In(In(ActionScope(0, action), "##Action"), "##Fold")); }
+
+        // A name's field, by the line it is on
+        void Rename(ImGuiID line, std::string_view name)
         {
-            Activate(In(In(scope, row), "##Name"));
+            Activate(In(line, "##Name"));
             Send(App, TextInputEvent(std::string(name)));
             RunFrames(App);
-
-            Send(App, KeyPressEvent(KeyPosition::Enter, Key::Enter, KeyModifiers::None, false));
-            Send(App, KeyReleaseEvent(KeyPosition::Enter, Key::Enter, KeyModifiers::None));
-            RunFrames(App);
+            Press(KeyPosition::Enter, Key::Enter);
         }
 
-        // Of the row of one of the part's bindings, or of the first row, which also has the list that adds one
-        static ImGuiID BindingScope(ImGuiID action, std::string_view device, std::string_view part, int index = 0)
-        {
-            return In(In(In(In(action, device), part), index), index == 0 ? part : "");
-        }
+        static ImGuiID PartScope(ImGuiID action, std::string_view device, ActionPart part) { return In(In(action, device), static_cast<int>(part)); }
 
-        // A control in the list that is open
-        void Pick(const InputControl& control)
+        static ImGuiID Cap(ImGuiID part, int index) { return In(In(part, index), "##Binding"); }
+
+        // Takes what is pressed next
+        void Listen(ImGuiID part) { Activate(In(part, "##Add")); }
+
+        // From the list that a right click opens
+        void Pick(ImGuiID part, const InputControl& control)
         {
+            ImGuiWindow& page = WindowNamed(m_page);
+            const ImVec2 at = Require(App, page, In(part, "##Add"));
+            ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+            RunFrames(App, 2);
+
+            for (const bool down : { true, false })
+            {
+                ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, down);
+                RunFrames(App);
+            }
+
             const std::span<const InputControl> all = input_actions::Controls();
             const int index = static_cast<int>(std::ranges::find(all, control) - all.begin());
-            Activate(In(In(WindowNamed("##Combo").ID, index), input_actions::Label(control, InputDevice::Xbox, App.Services().AppWindow)));
-        }
-
-        void AddBinding(ImGuiID action, std::string_view device, std::string_view part, const InputControl& picked)
-        {
-            Activate(In(BindingScope(action, device, part), "##Add"));
-            Pick(picked);
-        }
-
-        // One that is pressed after, by what the entry for that says
-        void ListenForBinding(ImGuiID action, std::string_view device, std::string_view part, std::string_view entry)
-        {
-            Activate(In(BindingScope(action, device, part), "##Add"));
-            Activate(In(WindowNamed("##Combo").ID, entry));
+            Activate(In(In(WindowNamed("##Popup").ID, index), input_actions::Label(control, InputDevice::Xbox, App.Services().AppWindow)));
         }
 
         void Press(KeyPosition position, Key key)
@@ -748,6 +742,8 @@ namespace
             Send(App, KeyReleaseEvent(position, key, KeyModifiers::None));
             RunFrames(App);
         }
+    private:
+        std::string m_page;
     };
 }
 
@@ -755,21 +751,24 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
 {
     REQUIRE(Actions() == input_actions::Starter());
 
+    // It is added unfolded
     AddAction("Button");
     REQUIRE(Actions().Maps[0].Actions.size() == 5);
     CHECK(Actions().Maps[0].Actions[4].Name == "Button");
     const ActionID added = Actions().Maps[0].Actions[4].Id;
 
     // Not saved while it is a name a script can't have
-    Rename(ActionScope(0, 4), "Pick Up");
+    ScrollToEnd();
+    Rename(In(ActionScope(0, 4), "##Action"), "Pick Up");
     CHECK(Actions().Maps[0].Actions[4].Name == "Button");
-    Rename(ActionScope(0, 4), "Throw");
+    ScrollToEnd();
+    Rename(In(ActionScope(0, 4), "##Action"), "Throw");
     CHECK(Actions().Maps[0].Actions[4].Name == "Throw");
 
     // Ctrl+Z is a shortcut of the editor, and only its key is taken here. The binding is a step of its own.
     const uint64_t before = Context().Session.GetHistory().Position();
     ScrollToEnd();
-    ListenForBinding(ActionScope(0, 4), "KeyboardMouse", "Control", "Press a key...");
+    Listen(PartScope(ActionScope(0, 4), "KeyboardMouse", ActionPart::Whole));
     Send(App, KeyPressEvent(KeyPosition::Z, Key::Z, KeyModifiers::Control, false));
     Send(App, KeyReleaseEvent(KeyPosition::Z, Key::Z, KeyModifiers::Control));
     RunFrames(App);
@@ -777,7 +776,7 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
     CHECK(Context().Session.GetHistory().Position() == before + 1);
 
     ScrollToEnd();
-    ListenForBinding(ActionScope(0, 4), "Gamepad", "Control", "Press a button...");
+    Listen(PartScope(ActionScope(0, 4), "Gamepad", ActionPart::Whole));
     GamepadState pad;
     pad.Buttons.set(static_cast<size_t>(GamepadButton::West));
     Send(App, GamepadEvent(0, pad));
@@ -785,16 +784,19 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
     CHECK(Actions().Maps[0].Actions[4].Gamepad == std::vector<ActionBinding>{ { GamepadButton::West } });
 
     // Esc leaves it as it was
-    Activate(In(BindingScope(ActionScope(0, 4), "KeyboardMouse", "Control"), "Listen"));
+    ScrollToEnd();
+    Listen(PartScope(ActionScope(0, 4), "KeyboardMouse", ActionPart::Whole));
     Press(KeyPosition::Escape, Key::Escape);
     Press(KeyPosition::X, Key::X);
     CHECK(Actions().Maps[0].Actions[4].KeyboardMouse == std::vector<ActionBinding>{ { KeyPosition::Z } });
 
     // Jump
-    Activate(In(In(ActionScope(0, 2), "Name"), "Delete"));
+    ScrollToEnd();
+    Activate(In(In(ActionScope(0, 2), "##Action"), "##RemoveAction"));
     REQUIRE(Actions().Maps[0].Actions.size() == 4);
     CHECK(Actions().Maps[0].Actions[3].Id == added);
 
+    ScrollToEnd();
     Activate(In(Page(), "Add Map"));
     REQUIRE(Actions().Maps.size() == 2);
 
@@ -808,23 +810,27 @@ TEST_CASE_METHOD(InputPageFixture, "A collision layer is added, renamed, set to 
 {
     OpenPage("Physics");
     const auto physics = [&]() -> const PhysicsSettings& { return Context().Session.GetProjectSettings().Physics.value(); };
-    const auto layerScope = [](std::string_view table, CollisionLayerID layer) { return In(In(Page(), table), std::hash<CollisionLayerID>{}(layer)); };
+    const auto line = [&](CollisionLayerID layer) { return In(In(Page(), std::hash<CollisionLayerID>{}(layer)), "##Layer"); };
     REQUIRE(physics() == physics_settings::Starter());
 
-    Activate(In(Page(), "Add Layer"));
+    Activate(In(In(Page(), "Add Layer"), "##Line"));
     REQUIRE(physics().Layers.size() == 3);
     const CollisionLayerID added = physics().Layers[2].Id;
 
     // Not saved while it is a name a script can't have
-    Rename(layerScope("##Layers", added), "The Ghosts", "3");
+    Rename(line(added), "The Ghosts");
     CHECK(physics().Layers[2].Name == "Layer");
-    Rename(layerScope("##Layers", added), "Ghosts", "3");
+    Rename(line(added), "Ghosts");
     CHECK(physics().Layers[2].Name == "Ghosts");
 
-    Activate(In(In(layerScope("##Pairs", added), std::hash<CollisionLayerID>{}(default_layers::kPlayer)), "##Collide"));
+    // The third layer's row of the table, under the second's column
+    ScrollToEnd();
+    Activate(In(In(In(Page(), 1), 2), "##Collide"));
     CHECK_FALSE(physics_settings::Collide(physics(), default_layers::kPlayer, added));
 
-    Activate(In(In(layerScope("##Layers", added), "3"), "Delete"));
+    ImGui::SetScrollY(&WindowNamed("##Physics_"), 0.0f);
+    RunFrames(App);
+    Activate(In(line(added), "##Remove"));
     CHECK(physics() == physics_settings::Starter());
 
     Context().Session.Undo();
@@ -835,12 +841,7 @@ TEST_CASE_METHOD(InputPageFixture, "A collision layer is added, renamed, set to 
 TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and by pressing a key, and removed again", "[editor]")
 {
     const auto moves = [this] { return Actions().Maps[0].Actions[0].KeyboardMouse; };
-    const auto add = [this](KeyPosition key) { AddBinding(ActionScope(0, 0), "KeyboardMouse", "Up", key); };
-    const auto listen = [this] { ListenForBinding(ActionScope(0, 0), "KeyboardMouse", "Up", "Press a key..."); };
-    const auto remove = [this](int index)
-    {
-        Activate(In(BindingScope(ActionScope(0, 0), "KeyboardMouse", "Up", index), crimson::editor::ui::icons::kRemove));
-    };
+    const auto up = [this] { return PartScope(ActionScope(0, 0), "KeyboardMouse", ActionPart::Up); };
 
     const std::vector<ActionBinding> first = moves();
     REQUIRE(first.size() == 4);
@@ -849,28 +850,30 @@ TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and 
     std::vector<ActionBinding> both = first;
     both.push_back({ KeyPosition::Up, ActionPart::Up });
 
-    add(KeyPosition::Up);
+    Unfold(0);
+    Pick(up(), KeyPosition::Up);
     CHECK(moves() == both);
-    remove(1);
+    Activate(Cap(up(), 4));
     CHECK(moves() == first);
 
-    listen();
+    // One that the part already has isn't taken, and the next one is
+    Listen(up());
+    CHECK(moves() == first);
+    Press(KeyPosition::W, Key::W);
     CHECK(moves() == first);
     Press(KeyPosition::Up, Key::Up);
     CHECK(moves() == both);
-    remove(1);
+    Activate(Cap(up(), 4));
     CHECK(moves() == first);
 
     // Neither Esc nor a click that can't be bound changes anything, and the page can be used again
-    listen();
+    Listen(up());
     Press(KeyPosition::Escape, Key::Escape);
     Press(KeyPosition::Up, Key::Up);
     CHECK(moves() == first);
 
-    // The gamepad's rows are under what the page shows at first
     const std::vector<ActionBinding> gamepad = Actions().Maps[0].Actions[0].Gamepad;
-    ScrollPageTo(150.0f);
-    ListenForBinding(ActionScope(0, 0), "Gamepad", "Up", "Press a button...");
+    Listen(PartScope(ActionScope(0, 0), "Gamepad", ActionPart::Up));
     Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
     Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
     RunFrames(App);
@@ -879,47 +882,12 @@ TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and 
     Send(App, GamepadEvent(0, pad));
     RunFrames(App);
     CHECK(Actions().Maps[0].Actions[0].Gamepad == gamepad);
-    ScrollPageTo(0.0f);
 
     // The only one of its part too
-    remove(0);
+    Activate(Cap(up(), 0));
     CHECK(moves() == std::vector<ActionBinding>(first.begin() + 1, first.end()));
-    add(KeyPosition::W);
+    Pick(up(), KeyPosition::W);
     CHECK(moves().back() == first[0]);
-}
-
-TEST_CASE_METHOD(InputPageFixture, "A binding can't be changed into another one of its part", "[editor]")
-{
-    const auto up = [this] { return Actions().Maps[0].Actions[0].KeyboardMouse.back().Control; };
-    AddBinding(ActionScope(0, 0), "KeyboardMouse", "Up", KeyPosition::Up);
-    REQUIRE(up() == InputControl(KeyPosition::Up));
-
-    const ImGuiID second = BindingScope(ActionScope(0, 0), "KeyboardMouse", "Up", 1);
-    const auto pick = [&](KeyPosition key)
-    {
-        Activate(In(second, "##Control"));
-        Pick(key);
-    };
-
-    // W is on the first one, so it isn't in the list, which stays open
-    pick(KeyPosition::W);
-    CHECK(up() == InputControl(KeyPosition::Up));
-    Press(KeyPosition::Escape, Key::Escape);
-    pick(KeyPosition::X);
-    CHECK(up() == InputControl(KeyPosition::X));
-
-    // The next key that can be taken is
-    Activate(In(second, "Listen"));
-    Press(KeyPosition::W, Key::W);
-    CHECK(up() == InputControl(KeyPosition::X));
-    Press(KeyPosition::Up, Key::Up);
-    CHECK(up() == InputControl(KeyPosition::Up));
-
-    // Its own one ends the listening
-    Activate(In(second, "Listen"));
-    Press(KeyPosition::Up, Key::Up);
-    Press(KeyPosition::X, Key::X);
-    CHECK(up() == InputControl(KeyPosition::Up));
 }
 
 TEST_CASE_METHOD(InputPageFixture, "A main scene that is picked is saved while an action has a name that can't be", "[editor]")
@@ -927,12 +895,12 @@ TEST_CASE_METHOD(InputPageFixture, "A main scene that is picked is saved while a
     const auto mainScene = [this] { return Context().Session.GetProjectSettings().MainScene; };
     REQUIRE_FALSE(mainScene());
 
-    Rename(ActionScope(0, 2), "Pick Up");
+    Unfold(2);
+    Rename(In(ActionScope(0, 2), "##Action"), "Pick Up");
     CHECK(Actions() == input_actions::Starter());
 
     OpenPage("Game");
-    const ImGuiID row = In(In(Page(), "##ProjectSettings"), "Main Scene");
-    Activate(In(In(row, static_cast<int>(In(row, "##MainScene"))), "##Pick"));
+    Activate(In(In(Page(), static_cast<int>(In(Page(), "##MainScene"))), "##Pick"));
     Press(KeyPosition::Down, Key::Down); // None is the first
     Press(KeyPosition::Enter, Key::Enter);
     CHECK(mainScene() == Assets().Database().Find<SceneAsset>("scenes/main.scene"));
@@ -941,7 +909,7 @@ TEST_CASE_METHOD(InputPageFixture, "A main scene that is picked is saved while a
     // The name is still there to be corrected
     OpenPage("Input");
     CHECK(Actions() == input_actions::Starter());
-    Rename(ActionScope(0, 2), "Hop");
+    Rename(In(ActionScope(0, 2), "##Action"), "Hop");
     CHECK(Actions().Maps[0].Actions[2].Name == "Hop");
     CHECK(mainScene());
 }

@@ -354,6 +354,74 @@ namespace crimson::editor::ui::look
     inline constexpr float DisabledAlpha = 0.4f;
     inline constexpr float ReadOnlyAlpha = 0.55f;
 
+    // A dialog: how wide, what is around its content, and between its parts
+    inline constexpr float DialogWidth          = 440.0f;
+    inline constexpr float DialogPaddingX       = 20.0f;
+    inline constexpr float DialogPaddingTop     = 18.0f;
+    inline constexpr float DialogPaddingBottom  = 16.0f;
+    inline constexpr float DialogTitleBelow     = 8.0f;
+    inline constexpr float DialogParagraphGap   = 5.0f;
+    inline constexpr float DialogFieldAbove     = 12.0f;
+    inline constexpr float DialogProblemAbove   = 6.0f;
+    inline constexpr float DialogProblemLine    = 16.0f;
+    inline constexpr float DialogButtonsAbove   = 18.0f;
+    inline constexpr Color DialogButtonHover    = FromRgb(0x404148);
+    inline constexpr Color DialogDelete         = FromRgb(0xff7a8c);
+
+    // A window of settings: its title line, the column of pages, and a page
+    inline constexpr float WindowTitleHeight    = 36.0f;
+    inline constexpr float WindowTitleStart     = 14.0f;
+    inline constexpr float WindowCloseRight     = 6.0f;
+    inline constexpr float WindowCloseSize      = 26.0f;
+    inline constexpr float PageNavWidth         = 180.0f;
+    inline constexpr float PageNavTop           = 12.0f;
+    inline constexpr float PageNavRow           = 32.0f;
+    inline constexpr float PageNavStart         = 18.0f;
+    inline constexpr float PagePaddingX         = 28.0f;
+    inline constexpr float PagePaddingY         = 22.0f;
+    inline constexpr float PageTitleBelow       = 7.0f;
+    inline constexpr float PageIntroBelow       = 20.0f;
+
+    // A setting on a line: its name, its field and what it is for
+    inline constexpr float SettingLabelWidth    = 190.0f;
+    inline constexpr float SettingFieldWidth    = 260.0f;
+    inline constexpr float SettingGap           = 12.0f;
+    inline constexpr float SettingHeight        = 36.0f;
+
+    // A box of lines, and what is in them
+    inline constexpr float BoxRadius            = 6.0f;
+    inline constexpr float BoxBelow             = 12.0f;
+    inline constexpr float BoxLineHeight        = 38.0f;
+    inline constexpr float BoxTallLine          = 45.0f;
+    inline constexpr Color BoxLineOpen          = FromRgb(0x24252a);
+    inline constexpr Color BoxDetail            = FromRgb(0x1a1b1e);
+    inline constexpr Color KeyCap               = FromRgb(0x33343a);
+    inline constexpr Color KeyCapShade          = FromRgb(0x1b1c1f);
+    inline constexpr Color KeyCapHover          = FromRgb(0x44454c);
+    inline constexpr Color KeyCapGamepad        = FromRgb(0x9fbde0);
+    inline constexpr Color KeyCapRemove         = FromRgb(0x4a4b53);
+    inline constexpr Color KeyCapRemoveHover    = FromRgb(0x5a5b64);
+    inline constexpr Color KeyCapListening      = FromRgb(0x331a20);
+    inline constexpr float KeyCapHeight         = 20.0f;
+    inline constexpr float KeyCapLeast          = 30.0f;
+    inline constexpr float KeyCapPadding        = 8.0f;
+    inline constexpr float KeyCapGap            = 5.0f;
+    inline constexpr float FoldSize             = 22.0f;
+    inline constexpr float RemoveSize           = 26.0f;
+    inline constexpr Color CircleLine           = FromRgb(0x45464c);
+    inline constexpr float StickSize            = 92.0f;
+    inline constexpr float StickDot             = 14.0f;
+    inline constexpr float LampSize             = 46.0f;
+    inline constexpr float DropHeight           = 104.0f;
+    inline constexpr float DropBall             = 16.0f;
+    inline constexpr Color DropBallColor        = FromRgb(0xb9bac0);
+
+    // The table of which layers collide
+    inline constexpr float MatrixNameWidth      = 110.0f;
+    inline constexpr float MatrixCell           = 30.0f;
+    inline constexpr float MatrixGap            = 2.0f;
+    inline constexpr float MatrixHeadHeight     = 78.0f;
+
     // Seconds
     inline constexpr float HoverFade        = 0.10f;
     inline constexpr float PopupFade        = 0.15f;

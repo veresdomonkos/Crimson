@@ -68,6 +68,8 @@ add_executable(crimson_tests
     physics/test_smooth_movement.cpp
 
     editor_ui/test_command_menu.cpp
+    editor_ui/test_dialog.cpp
+    editor_ui/test_wrap_name.cpp
     editor_ui/test_drag_drop.cpp
     editor_ui/test_editor_theme.cpp
     editor_ui/test_imgui_platform.cpp

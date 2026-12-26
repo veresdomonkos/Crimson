@@ -1,5 +1,7 @@
 #include "crimson/editor/ui/workspace.hpp"
 #include "crimson/editor/ui/menus.hpp"
+#include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/pages.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +18,7 @@
 #include "imgui_convert.hpp"
 #include "look.hpp"
 #include "menu_lines.hpp"
+#include "surface.hpp"
 #include "top_line.hpp"
 
 namespace crimson::editor::ui
@@ -477,6 +480,41 @@ namespace crimson::editor::ui
         }
     }
 
+    // The frame of a floating window and its title line, with what closes it. False once that is clicked.
+    static bool DrawWindowTitle(const PanelInfo& info)
+    {
+        const ImRect window = ImGui::GetCurrentWindow()->Rect();
+        DrawFloatingFrame({ FromImVec2(window.Min), FromImVec2(window.Max) }, theme::PanelBackground);
+
+        const float height = std::round(theme::Scaled(look::WindowTitleHeight));
+        const float border = std::round(theme::Scaled(theme::BorderSize));
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        {
+            const FontScope bold(Font::Bold, theme::FontBody);
+            drawList->AddText(ImVec2(window.Min.x + theme::Scaled(look::WindowTitleStart), std::round(window.Min.y + (height - ImGui::GetFontSize()) * 0.5f)),
+                ToImU32(theme::Text), info.Title.c_str());
+        }
+
+        drawList->AddRectFilled(ImVec2(window.Min.x, window.Min.y + height), ImVec2(window.Max.x, window.Min.y + height + border), ToImU32(theme::Border));
+
+        bool stays = true;
+
+        if (info.Closable)
+        {
+            const float side = std::round(theme::Scaled(look::WindowCloseSize));
+            ImGui::SetCursorScreenPos(ImVec2(window.Max.x - theme::Scaled(look::WindowCloseRight) - side, std::round(window.Min.y + (height - side) * 0.5f)));
+            stays = !page::Remove("##Close", "Close");
+        }
+
+        // The item keeps ImGui from asserting on a panel that draws nothing
+        const ImVec2 content(window.Min.x, window.Min.y + height + border);
+        ImGui::SetCursorScreenPos(content);
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        ImGui::SetCursorScreenPos(content);
+        return stays;
+    }
+
     void Workspace::DrawPanel(Panel& panel)
     {
         if (!panel.m_open)
@@ -497,10 +535,17 @@ namespace crimson::editor::ui
 
         DockWithSiblings(panel);
 
-        if (info.DefaultSize.x != 0.0f || info.DefaultSize.y != 0.0f)
+        const bool floating = info.Slot == DockSlot::Floating;
+        if (floating)
         {
+            // In the middle each time it is opened, and never larger than the window it is over
+            const ImGuiViewport* viewport = ImGui::GetMainViewport();
             const float fontSize = ImGui::GetFontSize();
-            ImGui::SetNextWindowSize(ImVec2(info.DefaultSize.x * fontSize, info.DefaultSize.y * fontSize), ImGuiCond_FirstUseEver);
+            const float margin = theme::Scaled(theme::SpaceL);
+
+            ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(ImVec2(std::min(info.DefaultSize.x * fontSize, viewport->Size.x - margin),
+                                            std::min(info.DefaultSize.y * fontSize, viewport->Size.y - margin)), ImGuiCond_Appearing);
         }
 
         // Without it each panel takes the focus when it first appears, and the tab bar puts that one in front of the saved one
@@ -515,18 +560,34 @@ namespace crimson::editor::ui
         if (info.FillsWindow)
             flags |= ImGuiWindowFlags_NoNavInputs;
 
-        // A floating window has a close button, while a docked panel is closed from View
-        bool open = true;
-        const bool closeButton = info.Closable && info.Slot == DockSlot::Floating;
+        // A floating window has a title line and a frame of its own, and doesn't dock
+        if (floating)
+        {
+            flags |= ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings
+                | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar;
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        }
 
         PushTabStyle();
-        panel.m_visible = ImGui::Begin(info.Title.c_str(), closeButton ? &open : nullptr, flags);
+        panel.m_visible = ImGui::Begin(info.Title.c_str(), nullptr, flags);
         PopTabStyle();
 
         if (unpadded)
             ImGui::PopStyleVar();
 
-        StyleTab(*ImGui::GetCurrentWindow());
+        // A floating window has a close button, while a docked panel is closed from View
+        bool open = true;
+
+        if (floating)
+        {
+            ImGui::PopStyleVar(2);
+            open = DrawWindowTitle(info);
+        }
+        else
+        {
+            StyleTab(*ImGui::GetCurrentWindow());
+        }
 
         panel.m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
         panel.m_hovered = ImGui::IsWindowHovered();
@@ -544,7 +605,7 @@ namespace crimson::editor::ui
 
         ImGui::End();
 
-        if (closeButton)
+        if (floating && info.Closable)
             panel.m_open = open;
     }
 }

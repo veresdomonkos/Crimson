@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <string_view>
+#include <vector>
 
 #include <imgui.h>
 
@@ -17,7 +18,12 @@ namespace crimson::editor::ui
     // Calls line with each line the text wraps to at the width in the current font, and returns how many there are, at least one
     int ForWrappedLines(std::string_view text, float width, const std::function<void(const char* begin, const char* end)>& line);
 
-    // Draws a name in the current font, centered in the width, in up to `lines` lines. It breaks after a space, '_' or '-'
-    // where it can, and the last line ends in "..." where there is more.
+    // The lines a name is shown in, `lines` at most. A line ends after a space, '_' or '-' or before a capital where that
+    // leaves it at least half full, and else at the last letter that fits. A last line that is too long keeps both its
+    // start and its end, with "..." between them, as the end tells names apart.
+    [[nodiscard]] std::vector<std::string> WrapName(std::string_view text, float width, int lines,
+                                                    const std::function<float(std::string_view)>& measure);
+
+    // Draws a name in the current font, centered in the width, in the lines of WrapName
     void DrawWrappedName(ImDrawList* drawList, ImVec2 at, float width, float lineHeight, int lines, std::string_view text, ImU32 color);
 }

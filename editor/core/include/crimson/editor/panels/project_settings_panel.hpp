@@ -8,6 +8,7 @@
 
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/panels/input_page.hpp"
+#include "crimson/editor/panels/physics_page.hpp"
 #include "crimson/editor/ui/panel.hpp"
 
 namespace crimson::editor
@@ -18,8 +19,11 @@ namespace crimson::editor
     {
     public:
         ProjectSettingsPanel(EditorContext& context, const Input& input, const Window& window)
-            : ui::Panel({ .Title = "Project Settings", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .DefaultSize = { 52.0f, 36.0f } }),
+            : ui::Panel({ .Title = "Project Settings", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .Flush = true, .DefaultSize = { 70.0f, 55.7f } }),
               m_context(context), m_input(input), m_inputPage(window) {}
+
+        // Opens the window on the Input page, with the action unfolded and scrolled to
+        void ShowAction(ActionID action);
 
         // True for a press that the UI mustn't get, as it is being bound to an action
         bool TakeEvent(Event& event);
@@ -42,6 +46,7 @@ namespace crimson::editor
 
         Page m_page = Page::Game;
         InputPage m_inputPage;
+        PhysicsPage m_physicsPage;
 
         // Settings that were changed and aren't saved yet, as each letter of a name would write the file otherwise
         struct Draft

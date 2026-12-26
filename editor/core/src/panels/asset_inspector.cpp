@@ -47,7 +47,10 @@ namespace crimson::editor
         const std::string name = AssetDisplayName(info);
         const std::string where = info.IsSubAsset() ? "part of " + AssetSourceName(info) : info.ReadOnly ? "engine, read-only" : info.Path;
 
-        ui::Heading(m_context.Plugins.Thumbnail(info, m_context), AssetIcon(types, info.Type), AssetColor(types, info.Type),
+        const TypePlugin* plugin = m_context.Plugins.For(*info.Type);
+        const TextureHandle picture = plugin && plugin->ShowsPictureLarge() ? TextureHandle{} : m_context.Plugins.Thumbnail(info, m_context);
+
+        ui::Heading(picture, AssetIcon(types, info.Type), AssetColor(types, info.Type),
             m_context.Session.IsUnsaved(info.Id) ? name + " *" : name, info.Type->Name + "  \xC2\xB7  " + where);
     }
 }

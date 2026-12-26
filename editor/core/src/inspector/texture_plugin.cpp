@@ -6,6 +6,7 @@
 #include <crimson/assets/texture.hpp>
 #include <crimson/core/file_read.hpp>
 
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
@@ -25,6 +26,8 @@ namespace crimson::editor
 
             return std::to_string(bytes / (1024 * 1024)) + " MB";
         }
+
+        constexpr float kMostPreviewHeight = 240.0f; // at 100%
 
         class TextureAddon final : public InspectorAddon
         {
@@ -65,8 +68,7 @@ namespace crimson::editor
                 m_size = textures::ReadImageSize(std::as_bytes(std::span(*contents)));
             }
 
-            // As large as the width allows, but never taller than it is wide, so a tall image doesn't fill the panel, and
-            // in the middle
+            // As large as the width allows, but no taller than leaves room for what is under it, and in the middle
             void DrawPreview(InspectorDraw& draw)
             {
                 const TextureID id = draw.Editor.Session.GetAssets().Database().As<Texture>(draw.Asset->Id);
@@ -84,7 +86,7 @@ namespace crimson::editor
                 const float available = ui::Available().x;
                 const float aspect = m_size && m_size->second > 0 ? static_cast<float>(m_size->first) / static_cast<float>(m_size->second) : 1.0f;
 
-                const float height = std::min(available / aspect, available);
+                const float height = std::min(available / aspect, ui::theme::Scaled(kMostPreviewHeight));
                 const float width = height * aspect;
 
                 const glm::vec2 cursor = ui::Cursor();
@@ -119,6 +121,7 @@ namespace crimson::editor
             std::unique_ptr<InspectorAddon> MakeAddon() const override { return std::make_unique<TextureAddon>(); }
 
             bool HasOpen() const override { return true; }
+            bool ShowsPictureLarge() const override { return true; }
 
             // An engine texture has no file to open
             bool CanOpen(const AssetInfo& asset, EditorContext& editor) const override

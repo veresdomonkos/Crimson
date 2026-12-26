@@ -171,11 +171,23 @@ namespace crimson::pictures
         {
             const fs::path assets = root / "assets";
 
-            Write(root / Project::kFileName, R"({ "name": "demo", "version": 1, "settings": { "mainScene": "scenes/demo.scene" } })");
+            Write(root / Project::kFileName, R"({ "name": "demo", "version": 1, "settings": { "mainScene": "scenes/demo.scene",
+    "input": { "maps": [
+        { "id": "a0000000-0000-4000-8000-000000000001", "name": "Player", "onAtStart": true, "actions": [ { "id": "a0000000-0000-4000-8000-000000000011", "name": "Move", "kind": "direction", "keyboardMouse": [ { "control": "keyboard/w", "part": "up" }, { "control": "keyboard/a", "part": "left" }, { "control": "keyboard/s", "part": "down" }, { "control": "keyboard/d", "part": "right" } ], "gamepad": [ { "control": "gamepad/leftStick" } ] },
+            { "id": "a0000000-0000-4000-8000-000000000012", "name": "Look", "kind": "motion", "keyboardMouse": [ { "control": "mouse/move" } ], "gamepad": [ { "control": "gamepad/rightStick" } ] },
+            { "id": "a0000000-0000-4000-8000-000000000013", "name": "Jump", "kind": "button", "keyboardMouse": [ { "control": "keyboard/space" } ], "gamepad": [ { "control": "gamepad/south" } ] },
+            { "id": "a0000000-0000-4000-8000-000000000014", "name": "Grab", "kind": "button", "keyboardMouse": [ { "control": "mouse/left" } ], "gamepad": [ { "control": "gamepad/rightTrigger" } ] },
+            { "id": "a0000000-0000-4000-8000-000000000015", "name": "Sprint", "kind": "button", "keyboardMouse": [ { "control": "keyboard/leftShift" }, { "control": "keyboard/w" } ], "gamepad": [  ] } ] },
+        { "id": "a0000000-0000-4000-8000-000000000002", "name": "Menu", "onAtStart": false, "actions": [ { "id": "a0000000-0000-4000-8000-000000000021", "name": "Back", "kind": "button", "keyboardMouse": [ { "control": "keyboard/escape" } ], "gamepad": [ { "control": "gamepad/east" } ] } ] }
+    ] },
+    "physics": { "gravity": [0, -9.81, 0], "layers": [ { "id": "392e5c83-0c92-4cd4-be00-bc8d34a55b5e", "name": "Default" }, { "id": "236e33b7-f906-4f36-add3-cf574e75d42e", "name": "Player" }, { "id": "a0000000-0000-4000-8000-000000000033", "name": "Triggers" }, { "id": "a0000000-0000-4000-8000-000000000034", "name": "Enemies" }, { "id": "a0000000-0000-4000-8000-000000000035", "name": "Props" }, { "id": "a0000000-0000-4000-8000-000000000036", "name": "Doors" } ], "ignored": [ [ "a0000000-0000-4000-8000-000000000033", "a0000000-0000-4000-8000-000000000033" ], [ "a0000000-0000-4000-8000-000000000034", "a0000000-0000-4000-8000-000000000034" ], [ "a0000000-0000-4000-8000-000000000035", "a0000000-0000-4000-8000-000000000036" ], [ "a0000000-0000-4000-8000-000000000033", "a0000000-0000-4000-8000-000000000035" ] ] }
+} })");
 
             Write(assets / "materials/glass.mat", Material("0.5, 0.7, 0.77", 0.0f));
             Write(assets / "materials/grass.mat", Material("0.33, 0.48, 0.2", 0.0f));
             Write(assets / "materials/metal.mat", Material("0.55, 0.58, 0.61", 1.0f));
+            Write(assets / "materials/S_DebugNormals.mat", Material("0.5, 0.5, 1.0", 0.0f));
+            Write(assets / "materials/wet_stone_floor_of_the_courtyard_02.mat", Material("0.3, 0.3, 0.35", 0.0f));
 
             Write(assets / "props/textures/bricks.bmp", gltf::MakeBmp(123, 74, 60));
             Write(assets / "props/house.glb", House());

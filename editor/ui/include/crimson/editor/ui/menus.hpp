@@ -96,6 +96,9 @@ namespace crimson::editor::ui
     {
         // 0 sizes the window to its content. Otherwise it is centered, as wide as this much of the screen.
         float ScreenWidth = 0.0f;
+
+        // A window of this width at 100%, centered, with no title bar and a look of its own, such as a Dialog. 0 for none.
+        float FramedWidth = 0.0f;
     };
 
     // A window that blocks the rest until it is closed. It opens on the frame that shown turns true, and closes itself in the

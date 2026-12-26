@@ -308,8 +308,101 @@ namespace crimson::pictures
 
     static void ShowProjectSettings(Stage& stage, std::string_view page)
     {
-        ShowPanel(stage, "Project Settings");
+        stage.ShowPanel("Project Settings");
         stage.Press(In(WindowNamed("##Pages").ID, page), page);
+    }
+
+    // The settings of the mockup's project, at a page
+    static void ShowSettings(Stage& stage, std::string_view page)
+    {
+        ShowStart(stage);
+        ShowProjectSettings(stage, page);
+    }
+
+    // The id of an action's line and what is under it, on the Input page
+    static ImGuiID ActionScope(Stage& stage, size_t map, size_t action)
+    {
+        const InputActions& actions = *stage.Session().GetSession().GetProjectSettings().Input;
+        const ImGuiID body = WindowNamed("##Input").ID;
+
+        return In(In(body, std::hash<AssetID>{}(actions.Maps[map].Id.Uuid)), std::hash<ActionID>{}(actions.Maps[map].Actions[action].Id));
+    }
+
+    static ImGuiID UnfoldAction(Stage& stage, size_t action)
+    {
+        ShowSettings(stage, "Input");
+
+        const ImGuiID scope = ActionScope(stage, 0, action);
+        stage.Press(In(In(scope, "##Action"), "##Fold"), "the action's arrow");
+        return scope;
+    }
+
+    static void ShowUnfoldedAction(Stage& stage)
+    {
+        UnfoldAction(stage, 0);
+    }
+
+    static void ShowListening(Stage& stage)
+    {
+        const ImGuiID scope = UnfoldAction(stage, 2);
+        stage.Press(In(In(In(scope, "KeyboardMouse"), static_cast<int>(ActionPart::Whole)), "##Add"), "the + after the keys");
+    }
+
+    static void ShowPointedKey(Stage& stage)
+    {
+        UnfoldAction(stage, 0);
+        stage.PointAt({ 613.0f, 315.0f }); // the W after Up
+    }
+
+    // Scrolled to the end, with the pointer on a box of the table
+    static void ShowCollisions(Stage& stage)
+    {
+        ShowSettings(stage, "Physics");
+
+        ImGuiWindow& body = WindowNamed("##Physics");
+        ImGui::SetScrollY(&body, body.ScrollMax.y);
+        stage.Run(0.1f);
+        stage.PointAt({ 660.0f, 676.0f });
+    }
+
+    static void ShowUnsavedDialog(Stage& stage)
+    {
+        ShowStart(stage);
+
+        auto& session = stage.Session().GetSession();
+        session.GetSceneEditor().Create("Unsaved", session.GetScene().GetRoot());
+        stage.Session().RequestClose([] {});
+        stage.Run(0.3f);
+    }
+
+    // The Assets panel's menu of the tile at that place of the grid, and then the menu's line of that name
+    static void PickAssetMenu(Stage& stage, ImVec2 tile, const char* line)
+    {
+        ShowStart(stage);
+
+        const ImVec2 grid = ChildWindow("##Grid").Pos;
+        stage.PointAt({ grid.x + tile.x, grid.y + tile.y });
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, down);
+            stage.Run(0.1f);
+        }
+
+        stage.Press(In(In(WindowNamed("##Popup").ID, std::string("##") + line), ""), line);
+        stage.Run(0.3f);
+    }
+
+    static void ShowDeleteDialog(Stage& stage)
+    {
+        PickAssetMenu(stage, { 145.0f, 51.0f }, "Delete...");
+    }
+
+    static void ShowNameProblem(Stage& stage)
+    {
+        PickAssetMenu(stage, { 145.0f, 51.0f }, "Rename...");
+        ImGui::GetIO().AddInputCharactersUTF8("floor");
+        stage.Run(0.3f);
     }
 
     // Of the selected entity, by which the Inspector scopes what it draws of it
@@ -419,10 +512,19 @@ namespace crimson::pictures
         Scenario{ "notifications", kWindow, ShowNotifications, {}, "shaders/water.hlsl" },
         Scenario{ "shadow-map", kWindow, [](Stage& stage) { ShowPanel(stage, "Shadow Map"); } },
         Scenario{ "scene-settings", kWindow, [](Stage& stage) { ShowPanel(stage, "Scene Settings"); } },
-        Scenario{ "preferences", kWindow, [](Stage& stage) { ShowPanel(stage, "Preferences"); } },
-        Scenario{ "project-settings-game", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Game"); } },
-        Scenario{ "project-settings-input", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Input"); } },
-        Scenario{ "project-settings-physics", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Physics"); } },
+        Scenario{ "preferences", kWindow, [](Stage& stage) { ShowStart(stage); stage.ShowPanel("Preferences"); } },
+        Scenario{ "project-settings-game", kWindow, [](Stage& stage) { ShowSettings(stage, "Game"); } },
+        Scenario{ "project-settings-input", kWindow, [](Stage& stage) { ShowSettings(stage, "Input"); } },
+        Scenario{ "project-settings-physics", kWindow, [](Stage& stage) { ShowSettings(stage, "Physics"); } },
+        Scenario{ "project-settings-input-open", kWindow, ShowUnfoldedAction },
+        Scenario{ "project-settings-input-listening", kWindow, ShowListening },
+        Scenario{ "project-settings-input-key-hovered", kWindow, ShowPointedKey },
+        Scenario{ "project-settings-collisions", kWindow, ShowCollisions },
+        Scenario{ "dialog-unsaved", kWindow, ShowUnsavedDialog },
+        Scenario{ "dialog-delete", kWindow, ShowDeleteDialog },
+        Scenario{ "dialog-rename-problem", kWindow, ShowNameProblem },
+        Scenario{ "inspector-texture", kWindow, [](Stage& stage) { ShowStart(stage); stage.SelectAsset("props/textures/bricks.bmp"); } },
+        Scenario{ "assets-names", kWindow, [](Stage& stage) { ShowStart(stage); stage.ShowAsset("materials/S_DebugNormals.mat"); } },
         Scenario{ "picker", kWindow, ShowMeshPicker },
         Scenario{ "picker-pictures", kWindow, ShowMaterialPicker },
         Scenario{ "add-component", kWindow, ShowAddComponent },

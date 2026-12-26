@@ -194,6 +194,11 @@ namespace crimson::editor::ui
         return PressButton(label, { .Kind = Surface::MainButton });
     }
 
+    bool DialogButtonControl(std::string_view label, bool main, std::optional<Color> text)
+    {
+        return PressButton(label, { .Kind = main ? Surface::MainButton : Surface::DialogButton, .Text = text });
+    }
+
     bool SmallButton(std::string_view label)
     {
         return PressButton(label, { .Height = look::MinClickSize, .Padding = look::SmallButtonPadding });
@@ -253,6 +258,15 @@ namespace crimson::editor::ui
         return PressButton(icon, { .Height = look::FieldHeight, .Padding = 0.0f, .Size = ImVec2(theme::Scaled(look::FieldHeight), 0.0f) });
     }
 
+    void DrawTick(const Rect& box)
+    {
+        // The tick's points in the mockup's box of 12, which sits in the middle of the box
+        const float unit = box.Size().x / look::CheckboxSize;
+        const auto at = [&](float x, float y) { return ImVec2(box.Min.x + (x + 2.0f) * unit, box.Min.y + (y + 2.0f) * unit); };
+        const std::array tick = { at(2.4f, 6.3f), at(4.9f, 8.8f), at(9.6f, 3.4f) };
+        ImGui::GetWindowDrawList()->AddPolyline(tick.data(), static_cast<int>(tick.size()), ToImU32(look::Tick), ImDrawFlags_None, 2.2f * unit);
+    }
+
     bool CheckboxControl(std::string_view text, bool& value, bool lit)
     {
         PlaceItem();
@@ -302,13 +316,7 @@ namespace crimson::editor::ui
         ImGui::RenderNavCursor(ImRect(boxMin, boxMax), id);
 
         if (value)
-        {
-            // The tick's points in the mockup's box of 12, which sits in the middle of the box
-            const float unit = box / look::CheckboxSize;
-            const auto at = [&](float x, float y) { return ImVec2(boxMin.x + (x + 2.0f) * unit, boxMin.y + (y + 2.0f) * unit); };
-            const std::array tick = { at(2.4f, 6.3f), at(4.9f, 8.8f), at(9.6f, 3.4f) };
-            window->DrawList->AddPolyline(tick.data(), static_cast<int>(tick.size()), ToImU32(look::Tick), ImDrawFlags_None, 2.2f * unit);
-        }
+            DrawTick(Rect{ FromImVec2(boxMin), FromImVec2(boxMax) });
 
         if (labelSize.x > 0.0f)
         {

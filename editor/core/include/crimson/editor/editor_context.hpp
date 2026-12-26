@@ -40,6 +40,9 @@ namespace crimson::editor
         // The same for an entity, in the Hierarchy
         std::function<void(ConstEntity)> ShowEntity;
 
+        // Opens the Input page of the Project Settings at an action, or at its start for none
+        std::function<void(ActionID)> ShowAction;
+
         // Moves the Scene view's camera to look at an entity
         std::function<void(ConstEntity)> FocusEntity;
 

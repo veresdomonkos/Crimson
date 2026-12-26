@@ -32,16 +32,6 @@ namespace crimson::editor
         return std::ranges::all_of(names, [&](const std::string& name) { return NameProblem(name, names).empty(); });
     }
 
-    // A row under the one it is about
-    void DrawWarning(std::string_view text);
-
-    struct NameRow
-    {
-        const char* Label = "Name";
-        std::string_view Unsaved; // what isn't saved while the name can't be
-        bool CanRemove = true;
-    };
-
-    // A name, and what deletes the thing it is the name of. Returns whether the name changed.
-    bool DrawName(std::string& name, const std::vector<std::string>& names, const NameRow& row, bool& remove);
+    // A line in a box under the one of the name, saying what is wrong with it and what isn't saved until it is changed
+    void DrawNameProblem(std::string_view name, const std::vector<std::string>& names, std::string_view unsaved);
 }

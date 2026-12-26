@@ -1,5 +1,7 @@
 #include "surface.hpp"
 
+#include <algorithm>
+
 #include <imgui_internal.h>
 
 #include "crimson/editor/ui/editor_theme.hpp"
@@ -71,6 +73,16 @@ namespace crimson::editor::ui
             case Surface::MainButton:
                 return hovered && !held ? look::MainButtonHover : look::MainButton;
 
+            case Surface::DialogButton:
+                return hovered && !held ? look::DialogButtonHover : look::FieldHover;
+
+            case Surface::KeyCap:
+                if (state.Selected) return look::Selection;
+                return hovered ? look::KeyCapHover : look::KeyCap;
+
+            case Surface::Cell:
+                return hovered ? look::Pressed : look::FrameBackground;
+
             case Surface::Tool:
                 if (state.Selected) return look::Selection;
                 if (held) return look::Pressed;
@@ -128,5 +140,29 @@ namespace crimson::editor::ui
         const Color text = state.Selected || surface == Surface::MainButton ? theme::TextOnAccent : theme::Text;
 
         return { .Text = text, .Muted = lit ? look::MutedOnLit : theme::TextMuted };
+    }
+
+    void DrawFloatingFrame(const Rect& window, Color background)
+    {
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        const float spread = theme::Scaled(look::PopupShadowSpread);
+        const float down = theme::Scaled(look::PopupShadowOffset);
+        const float radius = theme::Scaled(look::DialogRadius);
+        const ImVec2 min = ToImVec2(window.Min);
+        const ImVec2 max = ToImVec2(window.Max);
+
+        drawList->PushClipRectFullScreen();
+
+        // Layers that each reach less far, so they add up towards the window
+        for (int layer = 0; layer < look::PopupShadowLayers; ++layer)
+        {
+            const float grow = spread - 2.0f * spread * static_cast<float>(layer) / static_cast<float>(look::PopupShadowLayers - 1);
+            drawList->AddRectFilled(ImVec2(min.x - grow, min.y + down - grow), ImVec2(max.x + grow, max.y + down + grow),
+                ToImU32(look::PopupShadowLayer), std::max(0.0f, radius + grow));
+        }
+
+        drawList->AddRectFilled(min, max, ToImU32(background), radius);
+        drawList->AddRect(min, max, ToImU32(look::PopupBorder), radius, ImDrawFlags_None, theme::Scaled(theme::BorderSize));
+        drawList->PopClipRect();
     }
 }

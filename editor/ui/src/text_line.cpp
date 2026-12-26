@@ -40,43 +40,117 @@ namespace crimson::editor::ui
         font->RenderChar(drawList, size, ImVec2(std::trunc(at.x + shownWidth), std::trunc(at.y)), color, font->EllipsisChar, &clip);
     }
 
-    void DrawWrappedName(ImDrawList* drawList, ImVec2 at, float width, float lineHeight, int lines, std::string_view text, ImU32 color)
+    // Where the letter after `at` starts, and the letter before it
+    static size_t NextLetter(std::string_view text, size_t at)
     {
-        ImFont* font = ImGui::GetFont();
-        const float size = ImGui::GetFontSize();
-        const float top = at.y + std::round((lineHeight - size) * 0.5f);
-        const auto centered = [&](std::string_view line)
-        {
-            const float lineWidth = ImGui::CalcTextSize(line.data(), line.data() + line.size()).x;
-            return std::round(at.x + std::max(0.0f, (width - lineWidth) * 0.5f));
-        };
+        do
+            ++at;
+        while (at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80);
 
-        for (int line = 0; line < lines && !text.empty(); ++line)
-        {
-            const float y = top + lineHeight * static_cast<float>(line);
-            const char* end = text.data() + text.size();
-            const char* fits = text.data();
-            font->CalcTextSizeA(size, width, 0.0f, text.data(), end, &fits);
+        return at;
+    }
 
-            if (fits == end || line + 1 == lines)
+    static size_t PreviousLetter(std::string_view text, size_t at)
+    {
+        do
+            --at;
+        while (at > 0 && (static_cast<unsigned char>(text[at]) & 0xC0) == 0x80);
+
+        return at;
+    }
+
+    // How much of the start fits, and at least one letter, or nothing would be left of the name
+    static size_t FittingStart(std::string_view text, float width, const std::function<float(std::string_view)>& measure)
+    {
+        size_t length = NextLetter(text, 0);
+        while (length < text.size() && measure(text.substr(0, NextLetter(text, length))) <= width)
+            length = NextLetter(text, length);
+
+        return length;
+    }
+
+    static bool IsBreak(std::string_view text, size_t at)
+    {
+        const auto isCapital = [](char letter) { return letter >= 'A' && letter <= 'Z'; };
+        const char before = text[at - 1];
+
+        return before == ' ' || before == '_' || before == '-' || (isCapital(text[at]) && !isCapital(before));
+    }
+
+    static std::string_view Trimmed(std::string_view text)
+    {
+        return text.substr(0, text.find_last_not_of(' ') + 1);
+    }
+
+    static std::string ShortenedInTheMiddle(std::string_view text, float width, const std::function<float(std::string_view)>& measure)
+    {
+        constexpr std::string_view kDots = "\xE2\x80\xA6";
+        const float room = (width - measure(kDots)) * 0.5f;
+
+        size_t tail = PreviousLetter(text, text.size());
+        while (tail > 0 && measure(text.substr(PreviousLetter(text, tail))) <= room)
+            tail = PreviousLetter(text, tail);
+
+        const std::string end = std::string(kDots) + std::string(text.substr(tail));
+
+        size_t head = 0;
+        while (head < tail && measure(std::string(text.substr(0, NextLetter(text, head))) + end) <= width)
+            head = NextLetter(text, head);
+
+        return std::string(text.substr(0, head)) + end;
+    }
+
+    std::vector<std::string> WrapName(std::string_view text, float width, int lines, const std::function<float(std::string_view)>& measure)
+    {
+        std::vector<std::string> wrapped;
+
+        while (!text.empty() && static_cast<int>(wrapped.size()) < lines)
+        {
+            if (measure(text) <= width)
             {
-                DrawShortenedText(drawList, ImVec2(fits == end ? centered(text) : at.x, y), at.x + width, text, color);
-                return;
+                wrapped.emplace_back(text);
+                break;
             }
 
-            // A character wider than the line still takes one, or nothing would be left of the name
-            size_t length = std::max<size_t>(fits - text.data(), 1);
-            while (length < text.size() && (static_cast<unsigned char>(text[length]) & 0xC0) == 0x80)
-                ++length;
+            if (static_cast<int>(wrapped.size()) + 1 == lines)
+            {
+                wrapped.push_back(ShortenedInTheMiddle(text, width, measure));
+                break;
+            }
 
-            if (const size_t space = text.substr(0, length).find_last_of(" _-"); space != std::string_view::npos && space > 0)
-                length = space + 1;
+            const size_t fits = FittingStart(text, width, measure);
+            size_t length = fits;
 
-            const std::string_view shown = text.substr(0, length);
-            drawList->AddText(ImVec2(centered(shown), y), color, shown.data(), shown.data() + shown.size());
+            for (size_t at = std::min(fits, text.size() - 1); at > 0; --at)
+            {
+                if (IsBreak(text, at) && measure(Trimmed(text.substr(0, at))) >= width * 0.5f)
+                {
+                    length = at;
+                    break;
+                }
+            }
+
+            wrapped.emplace_back(Trimmed(text.substr(0, length)));
 
             text.remove_prefix(length);
             text.remove_prefix(std::min(text.find_first_not_of(' '), text.size()));
+        }
+
+        return wrapped;
+    }
+
+    void DrawWrappedName(ImDrawList* drawList, ImVec2 at, float width, float lineHeight, int lines, std::string_view text, ImU32 color)
+    {
+        const float top = at.y + std::round((lineHeight - ImGui::GetFontSize()) * 0.5f);
+        const auto measure = [](std::string_view line) { return ImGui::CalcTextSize(line.data(), line.data() + line.size()).x; };
+
+        const std::vector<std::string> wrapped = WrapName(text, width, lines, measure);
+
+        for (size_t index = 0; index < wrapped.size(); ++index)
+        {
+            const std::string& line = wrapped[index];
+            const ImVec2 position(std::round(at.x + std::max(0.0f, (width - measure(line)) * 0.5f)), top + lineHeight * static_cast<float>(index));
+            drawList->AddText(position, color, line.data(), line.data() + line.size());
         }
     }
 
