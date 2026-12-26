@@ -1379,3 +1379,18 @@ TEST_CASE_METHOD(AssetFixture, "In the Assets panel a double-click enters a fold
     RunFrames(App);
     CHECK(AssetID(Context().Session.GetSceneAsset()) == other);
 }
+
+TEST_CASE_METHOD(AssetFixture, "One button of the top line starts the game and stops it", "[editor]")
+{
+    const ImGuiWindow& bar = crimson::tests::WindowNamed("##MainMenuBar");
+    const ImVec2 button = Require(App, bar, crimson::tests::In(crimson::tests::In(bar.ID, "##MenuBar"), "###Play"));
+
+    Click(App, button);
+    RunFrames(App);
+    CHECK(Context().Session.GetPlayMode().IsPlaying());
+
+    LetDoubleClickPass(App);
+    Click(App, button);
+    RunFrames(App);
+    CHECK_FALSE(Context().Session.GetPlayMode().IsPlaying());
+}

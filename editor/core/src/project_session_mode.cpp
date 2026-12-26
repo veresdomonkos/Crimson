@@ -160,13 +160,16 @@ namespace crimson::editor
         const PlayMode& play = m_session.GetPlayMode();
         const bool playing = play.IsPlaying();
 
-        // Stays lit while the game runs, rather than dimmed
-        if (ui::ToolButton(ui::icons::kPlay, playing, ui::theme::TextOnAccent) && !playing)
+        // One button to play and to stop, with an id of its own as its icon changes. Stays lit while the game runs, rather than dimmed.
+        const std::string playOrStop = std::string(playing ? ui::icons::kStop : ui::icons::kPlay) + "###Play";
+        if (ui::ToolButton(playOrStop, playing, ui::theme::TextOnAccent))
         {
-            m_session.SetPlaying(true);
-            m_gamePanel->Show();
+            m_session.SetPlaying(!playing);
+
+            if (!playing)
+                m_gamePanel->Show();
         }
-        ui::Tooltip("Play");
+        ui::Tooltip(playing ? "Stop" : "Play");
 
         {
             const ui::Disabled disabled(!playing);
@@ -180,13 +183,6 @@ namespace crimson::editor
             if (ui::ToolButton(ui::icons::kStep))
                 m_session.Step();
             ui::Tooltip("Run one step");
-        }
-
-        {
-            const ui::Disabled disabled(!playing);
-            if (ui::ToolButton(ui::icons::kStop))
-                m_session.SetPlaying(false);
-            ui::Tooltip("Stop");
         }
     }
 

@@ -37,9 +37,6 @@ namespace crimson::editor::ui
         inline constexpr Color Error   = FromRgb(0xff8a5c);
         inline constexpr Color Success = FromRgb(0x7fb488);
 
-        // The frame around the window while the game runs. A blue, as the accent is only for selection and focus.
-        inline constexpr Color Playing = { 0.25f, 0.55f, 0.95f, 1.00f };
-
         // Muted and of similar lightness, so no kind of asset shouts over the others
         inline constexpr Color Folder    = FromRgb(0xb39a68);
         inline constexpr Color FolderTab = FromRgb(0x998459);
@@ -52,6 +49,9 @@ namespace crimson::editor::ui
         inline constexpr Color KindLight   = FromRgb(0xd8bc6a);
         inline constexpr Color KindCamera  = FromRgb(0xb094cf);
         inline constexpr Color KindPhysics = FromRgb(0x7fb488);
+
+        // The frame around the window while the game runs. The soft blue of a scene's icon, as the accent is only for selection and focus.
+        inline constexpr Color Playing = KindScene;
 
         // The letters and stripes of X, Y, Z and W fields
         inline constexpr Color AxisX = FromRgb(0xe57982);

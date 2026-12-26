@@ -314,6 +314,8 @@ namespace crimson::editor::ui
             if (m_afterToolbar)
             {
                 ImGui::SameLine(0.0f, theme::Scaled(theme::SpaceM));
+                // SameLine brings back the text offset of the buttons' line, which would put the text below their middle
+                bar.DC.CurrLineTextBaseOffset = 0.0f;
                 // As a group, which may draw nothing
                 ImGui::SetCursorPosY(std::round((height - ImGui::GetFontSize()) * 0.5f));
                 ImGui::BeginGroup();
