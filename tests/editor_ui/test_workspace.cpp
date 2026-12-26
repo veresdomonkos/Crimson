@@ -6,6 +6,7 @@
 #include <imgui_internal.h>
 
 #include "imgui_platform.hpp"
+#include "theme_style.hpp"
 #include "crimson/editor/ui/workspace.hpp"
 #include "support/fake_window.hpp"
 #include "support/imgui_context.hpp"
@@ -243,7 +244,7 @@ TEST_CASE("A command's text is what its menu item reads, under the id of its pat
     const ImGuiWindow* popup = context.OpenPopupStack.back().Window;
     REQUIRE(popup);
 
-    const ImVec2 inside(popup->Pos.x + 20.0f, popup->Pos.y + ImGui::GetFrameHeight() * 0.5f + popup->WindowPadding.y);
+    const ImVec2 inside(popup->Pos.x + 20.0f, popup->Pos.y + popup->WindowPadding.y + ImGui::GetFontSize() * 0.5f);
     ImGui::GetIO().AddMousePosEvent(inside.x, inside.y);
     frames.Run();
     ImGui::GetIO().AddMouseButtonEvent(0, true);
@@ -252,6 +253,134 @@ TEST_CASE("A command's text is what its menu item reads, under the id of its pat
     frames.Run();
 
     CHECK(ran == 1);
+}
+
+TEST_CASE("The arrow keys and Enter work in a menu, and don't run a dimmed item", "[editor][workspace]")
+{
+    Frames frames;
+
+    int dimmed = 0;
+    int plain = 0;
+
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/Dimmed", .Enabled = [] { return false; }, .Run = [&] { ++dimmed; } });
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/Plain", .Priority = 1, .Run = [&] { ++plain; } });
+    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+
+    frames.OpenFirstMenu();
+
+    // Onto the first line, and down
+    frames.Press(Key::Down);
+    frames.Press(Key::Enter);
+    CHECK(dimmed == 0);
+
+    if (plain == 0)
+    {
+        frames.Press(Key::Down);
+        frames.Press(Key::Enter);
+    }
+
+    CHECK(dimmed == 0);
+    CHECK(plain == 1);
+}
+
+TEST_CASE("Menu lines are 28 pixels high in a menu at least 210 wide, with a line between groups", "[editor][workspace]")
+{
+    Frames frames;
+
+    theme::Apply(); // the lines are around the editor's text size
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/One", .Run = [] {} });
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/Two", .Priority = 1, .Run = [] {} });
+    frames.OpenFirstMenu();
+
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    REQUIRE_FALSE(context.OpenPopupStack.empty());
+
+    // The padding and the border around the lines are 6
+    const ImGuiWindow& menu = *context.OpenPopupStack.back().Window;
+    CHECK(menu.Size.x == 210.0f);
+    CHECK(menu.Size.y == 2.0f * 28.0f + 12.0f);
+
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/Apart", .Priority = 20, .Run = [] {} });
+    frames.Run(3);
+
+    CHECK(menu.Size.y == 3.0f * 28.0f + 11.0f + 12.0f);
+}
+
+TEST_CASE("Pointing at a submenu's line opens it beside the menu", "[editor][workspace]")
+{
+    Frames frames;
+
+    int ran = 0;
+
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/One", .Run = [] {} });
+    frames.Workspace.AddCommand({ .MenuPath = "Edit/More/Item", .Priority = 1, .Run = [&] { ++ran; } });
+    theme::Apply();
+    frames.OpenFirstMenu();
+
+    const ImGuiContext& context = *ImGui::GetCurrentContext();
+    const ImGuiWindow& menu = *context.OpenPopupStack.back().Window;
+
+    ImGui::GetIO().AddMousePosEvent(menu.Pos.x + 40.0f, menu.Pos.y + 6.0f + 28.0f * 1.5f);
+    frames.Run(4);
+
+    REQUIRE(context.OpenPopupStack.Size == 2);
+    const ImGuiWindow& submenu = *context.OpenPopupStack.back().Window;
+
+    // Over the menu's edge, with its first line level with the one that opened it
+    CHECK(submenu.Pos.x == menu.Pos.x + menu.Size.x - 4.0f);
+    CHECK(submenu.Pos.y == menu.Pos.y + 28.0f);
+
+    ImGui::GetIO().AddMousePosEvent(submenu.Pos.x + 40.0f, submenu.Pos.y + 20.0f);
+    frames.Run(2);
+    ImGui::GetIO().AddMouseButtonEvent(0, true);
+    frames.Run();
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    frames.Run(2);
+
+    CHECK(ran == 1);
+}
+
+TEST_CASE("View opens and closes panels, and keeps the last one of a tab head", "[editor][workspace]")
+{
+    Frames frames;
+
+    auto& alone = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Alone", .Slot = DockSlot::Left });
+    auto& one = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "One", .Slot = DockSlot::Right });
+    auto& two = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Two", .Slot = DockSlot::Right, .TabOrder = 1 });
+    frames.Run(3);
+
+    // View is the only menu, and lists the panels by name
+    const auto pick = [&](int line)
+    {
+        frames.OpenFirstMenu();
+
+        const ImGuiWindow& menu = *ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+        ImGui::GetIO().AddMousePosEvent(menu.Pos.x + 20.0f, menu.Pos.y + 6.0f + 28.0f * static_cast<float>(line) + 14.0f);
+        frames.Run();
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frames.Run();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frames.Run(3);
+
+        // A dimmed line leaves the menu open
+        ImGui::GetIO().AddMousePosEvent(700.0f, 500.0f);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        frames.Run();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        frames.Run(2);
+    };
+
+    pick(0);
+    CHECK(alone.IsOpen());
+
+    pick(1);
+    CHECK_FALSE(one.IsOpen());
+
+    pick(2);
+    CHECK(two.IsOpen());
+
+    pick(1);
+    CHECK(one.IsOpen());
 }
 
 TEST_CASE("A panel behind another tab isn't visible", "[editor][workspace]")

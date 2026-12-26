@@ -1,9 +1,12 @@
 #pragma once
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include <crimson/core/keys.hpp>
+
+#include "crimson/editor/ui/types.hpp"
 
 namespace crimson::editor::ui
 {
@@ -16,6 +19,13 @@ namespace crimson::editor::ui
 
     // How a shortcut reads in a menu: "Ctrl+Shift+Z", "F2", "Delete"
     [[nodiscard]] std::string ToText(const Shortcut& shortcut);
+
+    // Before an item of a menu that makes something, in the color of what it makes
+    struct MenuIcon
+    {
+        const char* Icon = nullptr;
+        std::optional<Color> Color; // none for the plain color of icons
+    };
 
     // Something the user can do, from a menu, a shortcut or both. The workspace builds the main menu from the commands
     // and runs them when their keys are pressed. A command of a panel is in the menu while the panel is open, and its
@@ -42,5 +52,9 @@ namespace crimson::editor::ui
         std::function<std::string()> Text;
 
         std::function<void()> Run;
+
+        // Of the menu item, and of the submenu it is in
+        std::optional<MenuIcon> Icon;
+        std::optional<MenuIcon> SubmenuIcon;
     };
 }

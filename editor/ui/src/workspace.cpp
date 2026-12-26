@@ -1,9 +1,12 @@
 #include "crimson/editor/ui/workspace.hpp"
+#include "crimson/editor/ui/menus.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <span>
 #include <string>
+#include <vector>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -12,6 +15,7 @@
 #include "dock_limits.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
+#include "menu_lines.hpp"
 #include "top_line.hpp"
 
 namespace crimson::editor::ui
@@ -63,7 +67,7 @@ namespace crimson::editor::ui
     static void DrawMenuNode(const MenuNode& node, bool inBar)
     {
         if (node.SeparatorBefore && !inBar)
-            ImGui::Separator();
+            MenuSeparator();
 
         if (node.Item)
         {
@@ -74,13 +78,25 @@ namespace crimson::editor::ui
             // Text that changes keeps the item's id, which is what follows the ###
             const std::string label = command.Text ? command.Text() + "###" + node.Name : node.Name;
 
-            if (ImGui::MenuItem(label.c_str(), shortcut.empty() ? nullptr : shortcut.c_str(), false, enabled))
+            if (DrawMenuLine({ .Label = label, .Shortcut = shortcut, .Icon = command.Icon, .Enabled = enabled }))
                 command.Run();
 
             return;
         }
 
-        if (!(inBar ? BeginBarMenu(node.Name.c_str()) : ImGui::BeginMenu(node.Name.c_str())))
+        bool open = false;
+        if (inBar)
+        {
+            PushMenuWindowStyle();
+            open = BeginBarMenu(node.Name.c_str());
+            PopMenuWindowStyle();
+        }
+        else
+        {
+            open = BeginSubmenuLine(node.Name, node.Icon);
+        }
+
+        if (!open)
             return;
 
         for (const MenuNode& child : node.Children)
@@ -326,32 +342,53 @@ namespace crimson::editor::ui
 
     void Workspace::DrawViewMenu()
     {
-        if (!BeginBarMenu("View"))
+        PushMenuWindowStyle();
+        const bool open = BeginBarMenu("View");
+        PopMenuWindowStyle();
+
+        if (!open)
             return;
 
-        for (Panel* panel : m_drawOrder)
+        // By name, as that is how one is looked for. A floating window is opened by what it is for.
+        std::vector<Panel*> panels;
+        std::ranges::copy_if(m_drawOrder, std::back_inserter(panels),
+            [](const Panel* panel) { return panel->Info().Closable && panel->Info().Slot != DockSlot::Floating; });
+        std::ranges::sort(panels, {}, [](const Panel* panel) -> const std::string& { return panel->Info().Title; });
+
+        for (Panel* panel : panels)
         {
-            const PanelInfo& info = panel->Info();
-            if (!info.Closable)
-                continue;
+            // A tab head keeps its last panel, as nothing else would be left where it was
+            const bool shown = panel->IsOpen();
+            const bool alone = shown && IsAloneInItsDock(*panel);
 
-            const std::string label = info.Icon ? std::string(info.Icon) + "  " + info.Title : info.Title;
-
-            if (ImGui::MenuItem(label.c_str(), nullptr, panel->IsOpen()))
+            if (DrawMenuLine({ .Label = panel->Info().Title, .Enabled = !alone, .Ticked = shown }))
             {
-                if (panel->IsOpen())
+                if (shown)
                     panel->Close();
                 else
                     panel->Show();
             }
         }
 
-        ImGui::Separator();
+        MenuSeparator();
 
-        if (ImGui::MenuItem("Reset Layout"))
+        if (DrawMenuLine({ .Label = "Reset Layout", .Ticked = false }))
             m_resetLayout = true;
 
         ImGui::EndMenu();
+    }
+
+    bool Workspace::IsAloneInItsDock(const Panel& panel) const
+    {
+        const ImGuiWindow* window = ImGui::FindWindowByName(panel.Info().Title.c_str());
+        if (!window || !window->DockNode)
+            return false;
+
+        return std::ranges::none_of(m_drawOrder, [&](const Panel* other)
+        {
+            const ImGuiWindow* sibling = other != &panel && other->IsOpen() ? ImGui::FindWindowByName(other->Info().Title.c_str()) : nullptr;
+            return sibling && sibling->DockNode == window->DockNode;
+        });
     }
 
     void Workspace::DrawDockSpace()

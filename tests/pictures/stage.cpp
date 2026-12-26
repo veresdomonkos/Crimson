@@ -224,6 +224,17 @@ namespace crimson::pictures
             throw std::runtime_error(std::format("The panel {} can't be {} wide", title, width));
     }
 
+    void Stage::RightClick(ImGuiID item)
+    {
+        Point(item);
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, down);
+            RunFrames(3);
+        }
+    }
+
     void Stage::Press(ImGuiID item, std::string_view what)
     {
         ImGui::ActivateItemByID(item);

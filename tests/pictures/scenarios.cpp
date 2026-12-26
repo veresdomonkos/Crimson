@@ -62,6 +62,48 @@ namespace crimson::pictures
         throw std::runtime_error(std::format("There is no area {}", id));
     }
 
+    static void PressInBar(Stage& stage, const char* menu)
+    {
+        stage.Press(In(In(WindowNamed("##MainMenuBar").ID, "##MenuBar"), menu), menu);
+    }
+
+    static void ShowCreateMenu(Stage& stage)
+    {
+        ShowStart(stage);
+        PressInBar(stage, "Create");
+
+        // By where the second line is, as Point moves the focus, which closes a menu of the bar
+        const ImGuiWindow& menu = ChildWindow("###Menu_00");
+        // Twice, as ImGui takes the pointer to have moved only from where it already was
+        ImGui::GetIO().AddMousePosEvent(menu.Pos.x + 30.0f, menu.Pos.y + 6.0f + 28.0f * 1.5f);
+        stage.Run(0.1f);
+        ImGui::GetIO().AddMousePosEvent(menu.Pos.x + 40.0f, menu.Pos.y + 6.0f + 28.0f * 1.5f);
+        stage.Run(0.2f);
+
+        if (ImGui::GetCurrentContext()->HoveredId != In(menu.ID, "##3D Object"))
+            throw std::runtime_error("The Create menu has no 3D Object on its second line");
+    }
+
+    static void ShowEntityMenu(Stage& stage)
+    {
+        ShowStart(stage);
+
+        // The row's id is under the rows it is in, which here is the scene's own
+        editor::ProjectSession& session = stage.Session().GetSession();
+        const auto row = [](ImGuiID under, ConstEntity entity)
+        {
+            return In(In(under, static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id))), "##Entity");
+        };
+
+        stage.RightClick(row(row(WindowNamed("Hierarchy").ID, session.GetTop()), session.GetSelected()));
+    }
+
+    static void ShowViewMenu(Stage& stage)
+    {
+        ShowStart(stage);
+        PressInBar(stage, "View");
+    }
+
     static void ShowRowGallery(Stage& stage)
     {
         stage.ShowGallery(gallery::DrawRows);
@@ -144,6 +186,9 @@ namespace crimson::pictures
         Scenario{ "overview-720", kWindow, [](Stage& stage) { ShowStartResized(stage, { 1280, 720 }); } },
         Scenario{ "overview-1080", kWindow, [](Stage& stage) { ShowStartResized(stage, { 1920, 1080 }); } },
         Scenario{ "gallery-tabs", kWindow, [](Stage& stage) { ShowStart(stage); stage.Point(WindowNamed("Game").TabId); } },
+        Scenario{ "menu-create", kWindow, ShowCreateMenu },
+        Scenario{ "menu-entity", kWindow, ShowEntityMenu },
+        Scenario{ "menu-view", kWindow, ShowViewMenu },
         Scenario{ "gallery-text", kWindow, ShowTextGallery },
         Scenario{ "gallery-rows", kWindow, ShowRowGallery },
         Scenario{ "gallery-controls", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Button"); } },

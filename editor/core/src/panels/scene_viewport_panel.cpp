@@ -42,7 +42,7 @@ namespace crimson::editor
     }
 
     SceneViewportPanel::SceneViewportPanel(TextureHandle texture, float aspect, EditorContext& context, SceneView& view)
-        : ViewportPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .Closable = false, .FillsWindow = true }, texture, aspect),
+        : ViewportPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .FillsWindow = true }, texture, aspect),
           m_context(context), m_view(view)
     {
         // While flying, the same keys move the camera

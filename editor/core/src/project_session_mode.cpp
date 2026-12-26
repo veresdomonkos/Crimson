@@ -209,7 +209,7 @@ namespace crimson::editor
         m_workspace.AddCommand({ .MenuPath = "File/Save All", .Priority = 0, .Shortcuts = { { Key::S, KeyModifiers::Control } },
                                  .Run = [this] { SaveAll(); } });
 
-        m_workspace.AddCommand({ .MenuPath = "File/Close Project", .Priority = 1,
+        m_workspace.AddCommand({ .MenuPath = "File/Close Project", .Priority = 20,
                                  .Run = [this] { RequestClose(m_services.CloseProject); } });
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Undo", .Priority = 100, .Shortcuts = { { Key::Z, KeyModifiers::Control } }, .Repeats = true,

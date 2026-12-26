@@ -108,7 +108,7 @@ namespace crimson
             .Field("near", &CameraComponent::NearClip).Label("Near Clip").Range(0.001f, 10000.0f).Speed(0.01f)
             .Field("far", &CameraComponent::FarClip).Label("Far Clip").Range(0.01f, 100000.0f).Speed(1.0f)
             .Constrain([](CameraComponent& camera) { camera.FarClip = std::max(camera.FarClip, camera.NearClip + kMinClipGap); })
-            .Preset("Camera", "Camera", [](CameraComponent&, const AssetDatabase&) {});
+            .Preset("", "Camera", [](CameraComponent&, const AssetDatabase&) {});
     }
 
     void Describe(ComponentBuilder<MeshRendererComponent>& renderer)

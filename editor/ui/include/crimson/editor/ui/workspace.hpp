@@ -67,6 +67,8 @@ namespace crimson::editor::ui
         void Add(std::unique_ptr<Panel> panel);
         void DrawMainMenu();
         void DrawViewMenu();
+        // Whether the panel is the only one of its tab head, which View then can't hide
+        [[nodiscard]] bool IsAloneInItsDock(const Panel& panel) const;
         void DrawStatusLine();
         void DrawDockSpace();
         void DrawPanel(Panel& panel);

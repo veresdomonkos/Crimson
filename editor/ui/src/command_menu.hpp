@@ -22,6 +22,9 @@ namespace crimson::editor::ui
 
         bool SeparatorBefore = false;
 
+        // Of a submenu. An item's is its command's.
+        std::optional<MenuIcon> Icon;
+
         // The command of an item. Null for a menu, which has its Children.
         const Command* Item = nullptr;
         std::vector<MenuNode> Children;

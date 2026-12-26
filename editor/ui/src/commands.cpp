@@ -19,6 +19,10 @@ namespace crimson::editor::ui
         if (HasModifier(shortcut.Modifiers, KeyModifiers::Super))
             text += "Super+";
 
+        // As the key itself has it, which keeps the menus narrow
+        if (shortcut.Key == Key::Delete)
+            return text + "Del";
+
         return text + std::string(kKeyLabels[static_cast<std::size_t>(shortcut.Key)]);
     }
 }

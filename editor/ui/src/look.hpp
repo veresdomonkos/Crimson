@@ -121,6 +121,17 @@ namespace crimson::editor::ui::look
     inline constexpr float StatusPadding    = 14.0f;
     inline constexpr float StatusGap        = 43.0f; // from the message to the counts
     inline constexpr float StatusCountPadding = 7.0f;
+
+    // A menu: its least width, the parts of a line, and the line between two groups
+    inline constexpr float MenuMinWidth       = 210.0f;
+    inline constexpr float MenuLinePadding    = 9.0f;
+    inline constexpr float MenuLineGap        = 9.0f;
+    inline constexpr float MenuIconWidth      = 16.0f;
+    inline constexpr float MenuTickWidth      = 14.0f;
+    inline constexpr float MenuShortcutGap    = 33.0f; // at the least, from the label
+    inline constexpr float MenuSeparatorSpace = 5.0f; // above and below the line
+    inline constexpr float MenuSeparatorInset = 4.0f;
+    inline constexpr float SubmenuOverlap     = 4.0f;
     inline constexpr float StatusIconGap    = 5.0f; // from an icon to its number
     inline constexpr float StatusCountGap   = 11.0f; // from a number to the next icon
     inline constexpr float StatusCountHeight  = 17.0f;

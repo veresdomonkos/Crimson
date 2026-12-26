@@ -6,13 +6,14 @@
 #include <imgui.h>
 
 #include "imgui_convert.hpp"
+#include "menu_lines.hpp"
 #include "placement.hpp"
 
 namespace crimson::editor::ui
 {
-    Menu::Menu(std::string_view label)
+    Menu::Menu(std::string_view label, std::optional<MenuIcon> icon)
     {
-        m_open = ImGui::BeginMenu(std::string(label).c_str());
+        m_open = BeginSubmenuLine(label, icon);
     }
 
     Menu::~Menu()
@@ -21,18 +22,18 @@ namespace crimson::editor::ui
             ImGui::EndMenu();
     }
 
-    bool MenuItem(std::string_view label, std::string_view shortcut, bool enabled, bool checked)
+    bool MenuItem(std::string_view label, std::string_view shortcut, bool enabled, std::optional<MenuIcon> icon)
     {
-        const std::string labelText(label);
-        const std::string shortcutText(shortcut);
-
-        return ImGui::MenuItem(labelText.c_str(), shortcutText.empty() ? nullptr : shortcutText.c_str(), checked, enabled);
+        return DrawMenuLine({ .Label = label, .Shortcut = shortcut, .Icon = icon, .Enabled = enabled });
     }
 
     ContextMenu::ContextMenu(std::string_view id)
     {
         const std::string name(id);
+
+        PushMenuWindowStyle();
         m_open = ImGui::BeginPopupContextItem(name.empty() ? nullptr : name.c_str());
+        PopMenuWindowStyle();
     }
 
     ContextMenu::~ContextMenu()
@@ -44,7 +45,10 @@ namespace crimson::editor::ui
     BackgroundContextMenu::BackgroundContextMenu(std::string_view id)
     {
         constexpr ImGuiPopupFlags flags = ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems;
+
+        PushMenuWindowStyle();
         m_open = ImGui::BeginPopupContextWindow(std::string(id).c_str(), flags);
+        PopMenuWindowStyle();
     }
 
     BackgroundContextMenu::~BackgroundContextMenu()

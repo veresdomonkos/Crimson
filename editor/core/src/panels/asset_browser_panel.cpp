@@ -472,20 +472,20 @@ namespace crimson::editor
             return;
         }
 
+        // An engine asset is built into the editor, so there is no file to open or show
+        const fs::path file = database.GetFilePath(item.Id);
+        const bool onDisk = !file.empty();
+        const bool opens = info && m_context.Plugins.HasOpen(*info, m_context.Session.GetTypes());
+
+        // The menu leaves out what never applies, and an empty one isn't shown
+        if (!onDisk && !opens && item.ReadOnly)
+            return;
+
         const ui::ContextMenu menu("##AssetMenu");
         if (!menu)
             return;
 
-        // An engine asset is built into the editor, so there is no file to open or show
-        const fs::path file = database.GetFilePath(item.Id);
-        const bool onDisk = !file.empty();
-        const auto explainIfBuiltIn = [onDisk]
-        {
-            if (!onDisk)
-                ui::Tooltip("Built into the editor, so there is no file");
-        };
-
-        if (info && m_context.Plugins.HasOpen(*info, m_context.Session.GetTypes()))
+        if (opens)
         {
             const bool canOpen = m_context.Plugins.CanOpen(*info, m_context);
 
@@ -496,23 +496,18 @@ namespace crimson::editor
                 ui::Tooltip("Built into the editor, so it can only be used");
         }
 
-        if (ui::MenuItem(shell::RevealInFileManagerLabel(), {}, onDisk))
+        if (onDisk && ui::MenuItem(shell::RevealInFileManagerLabel()))
             shell::RevealInFileManager(file);
-
-        explainIfBuiltIn();
-
-        // Imports it again from its file, so what its file gained since shows, such as a material in an .mtl, and what
-        // was edited and not saved is given up
-        if (ui::MenuItem("Reimport", {}, !item.ReadOnly))
-            m_context.Reimport(item.Id);
-
-        if (item.ReadOnly)
-            ui::Tooltip("Built into the editor, so there is nothing to import again");
-        else
-            ui::Tooltip("Imports it again from its file, so what its file gained since shows, like a material the .mtl gained");
 
         if (item.ReadOnly)
             return;
+
+        // Imports it again from its file, so what its file gained since shows, such as a material in an .mtl, and what
+        // was edited and not saved is given up
+        if (ui::MenuItem("Reimport"))
+            m_context.Reimport(item.Id);
+
+        ui::Tooltip("Imports it again from its file, so what its file gained since shows, like a material the .mtl gained");
 
         if (!ExtractableSubAssets(item.Id).empty() && ui::MenuItem("Extract All..."))
         {
@@ -522,15 +517,15 @@ namespace crimson::editor
 
         ui::Tooltip("Copies each material the import made that isn't set yet to a file next to this one, which the model hands out from then on. The imported ones stay.");
 
-        ui::Separator();
+        ui::MenuSeparator();
 
-        if (ui::MenuItem("Rename"))
+        if (ui::MenuItem("Rename..."))
         {
             m_dialogAsset = item.Id;
             OpenDialog(Dialog::RenameAsset, fs::path(item.Path).stem().string());
         }
 
-        if (ui::MenuItem("Delete"))
+        if (ui::MenuItem("Delete..."))
         {
             m_dialogAsset = item.Id;
             OpenDialog(Dialog::DeleteAsset, AssetFileName(item.Path));
@@ -570,7 +565,7 @@ namespace crimson::editor
         const AssetInfo* source = m_context.Session.GetAssets().Database().GetInfo(item.Source);
         const bool canExtract = type && IsDataAsset(*type) && source && !source->ReadOnly;
 
-        if (ui::MenuItem("Extract", {}, canExtract))
+        if (ui::MenuItem(canExtract ? "Extract..." : "Extract", {}, canExtract))
         {
             m_dialogAsset = item.Id;
             OpenDialog(Dialog::Extract, item.Name);
@@ -587,7 +582,7 @@ namespace crimson::editor
     {
         for (const asset_tiles::NewEntry& entry : asset_tiles::NewMenu(m_context.Session.GetAssets()))
         {
-            if (ui::MenuItem(entry.Label))
+            if (ui::MenuItem(entry.Label + "..."))
             {
                 if (folder)
                     m_currentFolder = *folder;
@@ -604,29 +599,29 @@ namespace crimson::editor
         if (!menu)
             return;
 
-        if (ui::MenuItem(shell::RevealInFileManagerLabel()))
-            shell::RevealInFileManager(m_context.Session.GetAssets().Database().GetRoot() / fs::path(folder));
-
-        ui::Separator();
-
         // New things go where the folder is, so that is where the grid shows them
         DrawNewMenu(&folder);
 
-        if (ui::MenuItem("New Folder"))
+        if (ui::MenuItem("New Folder..."))
         {
             m_currentFolder = folder;
             OpenDialog(Dialog::NewFolder, "New Folder");
         }
 
-        ui::Separator();
+        ui::MenuSeparator();
 
-        if (ui::MenuItem("Rename"))
+        if (ui::MenuItem(shell::RevealInFileManagerLabel()))
+            shell::RevealInFileManager(m_context.Session.GetAssets().Database().GetRoot() / fs::path(folder));
+
+        ui::MenuSeparator();
+
+        if (ui::MenuItem("Rename..."))
         {
             m_dialogFolder = folder;
             OpenDialog(Dialog::RenameFolder, AssetFileName(folder));
         }
 
-        if (ui::MenuItem("Delete"))
+        if (ui::MenuItem("Delete..."))
         {
             m_dialogFolder = folder;
             OpenDialog(Dialog::DeleteFolder, AssetFileName(folder));
@@ -642,16 +637,16 @@ namespace crimson::editor
         if (!menu)
             return;
 
+        DrawNewMenu(nullptr);
+
+        if (ui::MenuItem("New Folder..."))
+            OpenDialog(Dialog::NewFolder, "New Folder");
+
+        ui::MenuSeparator();
+
         // The folder being shown, opened in the file manager
         if (ui::MenuItem(shell::RevealInFileManagerLabel()))
             shell::OpenInDefaultApp(m_context.Session.GetAssets().Database().GetRoot() / fs::path(m_currentFolder));
-
-        ui::Separator();
-
-        DrawNewMenu(nullptr);
-
-        if (ui::MenuItem("New Folder"))
-            OpenDialog(Dialog::NewFolder, "New Folder");
     }
 
     void AssetBrowserPanel::OpenDialog(Dialog dialog, std::string name)

@@ -5,13 +5,15 @@
 
 #include <glm/vec2.hpp>
 
+#include "crimson/editor/ui/commands.hpp"
+
 namespace crimson::editor::ui
 {
     // A submenu, whose items are drawn while it is open
     class Menu
     {
     public:
-        explicit Menu(std::string_view label);
+        explicit Menu(std::string_view label, std::optional<MenuIcon> icon = std::nullopt);
         ~Menu();
 
         Menu(const Menu&) = delete;
@@ -23,7 +25,10 @@ namespace crimson::editor::ui
     };
 
     // An item of a menu. Returns true when it was picked.
-    bool MenuItem(std::string_view label, std::string_view shortcut = {}, bool enabled = true, bool checked = false);
+    bool MenuItem(std::string_view label, std::string_view shortcut = {}, bool enabled = true, std::optional<MenuIcon> icon = std::nullopt);
+
+    // The line between two groups of items
+    void MenuSeparator();
 
     // The menu of the item drawn last, opened by right-clicking it
     class ContextMenu

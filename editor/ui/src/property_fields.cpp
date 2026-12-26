@@ -17,6 +17,7 @@
 #include "crimson/editor/ui/widgets.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
+#include "menu_lines.hpp"
 
 namespace crimson::editor::ui::props
 {
@@ -189,9 +190,13 @@ namespace crimson::editor::ui::props
             if (s_resetClicked)
                 ImGui::OpenPopup(kResetPopup);
 
-            if (ImGui::BeginPopup(kResetPopup))
+            PushMenuWindowStyle();
+            const bool open = ImGui::BeginPopup(kResetPopup);
+            PopMenuWindowStyle();
+
+            if (open)
             {
-                picked = ImGui::MenuItem("Reset to default");
+                picked = DrawMenuLine({ .Label = "Reset to default" });
                 ImGui::EndPopup();
             }
         }

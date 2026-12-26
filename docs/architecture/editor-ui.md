@@ -74,6 +74,15 @@ The look is that of an approved mockup, measured in a browser and written down i
 - **When the window is resized,** open menus and popups close and dialogs are centered again (`src/window_resize.cpp`).
 - **The editor's window has a smallest size,** 900x600 times the monitor's scaling, and never more than fits on the monitor. Some Linux window managers ignore it, so the layout works below it too.
 
+## Menus
+
+The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp` is the one place that draws their lines. ImGui's own item is under each line, so the mouse and the arrow keys, Enter and Esc work as in its menus. A menu is made of `ui::MenuItem`, `ui::Menu` and `ui::MenuSeparator`.
+
+- **A context menu leaves out what never applies** to the thing it is of, and dims what only isn't possible now. A dimmed line doesn't light up.
+- **"..."** follows what opens a dialog.
+- **Only what makes something has an icon,** in the color of its kind. A command says it with `Command::Icon`, and `SubmenuIcon` for the line of the submenu it is in.
+- **View** ticks the panels that are open, and dims the only panel of a tab head, which would leave nothing there.
+
 ## Which widget
 
 - **A line of a list** is a `ui::ListRow`, in a popup too, and a line of a tree a `ui::TreeRow`. Both are as wide as their window, so what can be clicked is the whole line.

@@ -5,11 +5,14 @@
 #include <string>
 
 #include <crimson/scene/component_types.hpp>
+#include <crimson/scene/components.hpp>
 
 #include "crimson/editor/entity_commands.hpp"
+#include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -30,8 +33,8 @@ namespace crimson::editor
     constexpr int kPastePriority = 113;
     constexpr int kPasteAsChildPriority = 114;
     constexpr int kDuplicatePriority = 115;
-    constexpr int kRenamePriority = 120;
-    constexpr int kDeletePriority = 121;
+    constexpr int kRenamePriority = 130;
+    constexpr int kDeletePriority = 131;
     constexpr int kCreateEmptyPriority = 200;
     constexpr int kCreatePresetPriority = 210;
 
@@ -72,11 +75,12 @@ namespace crimson::editor
         for (size_t i = 0; i < options.size(); ++i)
         {
             const CreateOption option = options[i];
-            const std::string path = option.Menu.empty() ? "Create/" + option.Name : "Create/Create " + option.Menu + "/" + option.Name;
+            const std::string path = option.Menu.empty() ? "Create/" + option.Name : "Create/" + option.Menu + "/" + option.Name;
 
             AddCommand({ .MenuPath = path, .Priority = i == 0 ? kCreateEmptyPriority : kCreatePresetPriority + static_cast<int>(i) - 1,
                          .Enabled = [this] { return CanAddTo(m_context.Session.GetTop()); },
-                         .Run = [this, option] { Create(option, m_context.Session.GetTop()); } });
+                         .Run = [this, option] { Create(option, m_context.Session.GetTop()); },
+                         .Icon = option.Icon, .SubmenuIcon = option.SubmenuIcon });
         }
     }
 
@@ -131,8 +135,10 @@ namespace crimson::editor
         {
             const ui::Disabled disabled(!CanAddTo(top));
 
-            DrawCreateMenu(top);
-            ui::Separator();
+            if (const ui::Menu create("Create"); create)
+                DrawCreateMenu(top);
+
+            ui::MenuSeparator();
 
             if (ui::MenuItem("Paste", ToText(kPaste)))
                 PasteFromClipboard({}, false);
@@ -298,8 +304,10 @@ namespace crimson::editor
 
                 if (CanAddTo(entity))
                 {
-                    DrawCreateMenu(entity);
-                    ui::Separator();
+                    if (const ui::Menu create("Create"); create)
+                        DrawCreateMenu(entity);
+
+                    ui::MenuSeparator();
                 }
 
                 if (ui::MenuItem("Copy", ToText(kCopy)))
@@ -316,6 +324,8 @@ namespace crimson::editor
 
                 if (isInstance)
                 {
+                    ui::MenuSeparator();
+
                     const bool canUnpack = entity_commands::CanUnpack(m_context.Session, entity);
 
                     if (ui::MenuItem("Unpack", {}, canUnpack))
@@ -325,7 +335,7 @@ namespace crimson::editor
                         ui::Tooltip("Its scene is missing, can't be read or contains this one, so there is nothing to unpack");
                 }
 
-                ui::Separator();
+                ui::MenuSeparator();
 
                 if (ui::MenuItem("Rename", ToText(kRename)))
                     BeginRename(entity);
@@ -417,7 +427,7 @@ namespace crimson::editor
 
     std::vector<HierarchyPanel::CreateOption> HierarchyPanel::ListCreateOptions() const
     {
-        std::vector<CreateOption> options{ CreateOption{ .Name = "Create Empty" } };
+        std::vector<CreateOption> options{ CreateOption{ .Name = "Empty", .Icon = ui::MenuIcon{ ui::icons::kEntity } } };
 
         // A submenu for each menu the components' presets name, in the order the components were registered
         const TypeRegistry& types = m_context.Session.GetTypes();
@@ -432,19 +442,78 @@ namespace crimson::editor
             }
         }
 
+        // What is looked for the most comes first, and what is registered later at the end
+        const auto rank = [](const CreateOption& option)
+        {
+            const TypeInfo* const order[] = { &TypeOf<MeshRendererComponent>(), &TypeOf<LightComponent>(), &TypeOf<CameraComponent>(),
+                                              &TypeOf<ColliderComponent>() };
+            return std::ranges::find(order, option.Type) - std::begin(order);
+        };
+
+        std::vector<std::vector<CreateOption>> groups;
+
         for (const std::string_view menu : menus)
         {
+            std::vector<CreateOption>& group = groups.emplace_back();
+
             for (const TypeInfo& type : Components(types))
             {
                 for (const ComponentPreset& preset : ComponentOf(type)->Presets)
                 {
                     if (preset.Menu == menu)
-                        options.push_back(CreateOption{ .Menu = std::string(menu), .Name = preset.Name, .Type = &type, .Preset = &preset });
+                        group.push_back(CreateOption{ .Menu = std::string(menu), .Name = preset.Name, .Type = &type, .Preset = &preset,
+                                                      .Icon = PresetIcon(type, preset) });
                 }
+            }
+
+            // In a submenu it is on the submenu's line, and on the items only where it tells them apart, like the kinds of light
+            if (menu.empty())
+                continue;
+
+            const std::optional<ui::MenuIcon> first = group.front().Icon;
+            const bool differ = std::ranges::any_of(group, [&](const CreateOption& option)
+            {
+                return option.Icon && first && option.Icon->Icon != first->Icon;
+            });
+
+            for (CreateOption& option : group)
+            {
+                option.SubmenuIcon = first;
+
+                if (!differ)
+                    option.Icon.reset();
             }
         }
 
+        std::ranges::stable_sort(groups, {}, [&](const std::vector<CreateOption>& group) { return rank(group.front()); });
+
+        for (const std::vector<CreateOption>& group : groups)
+            options.insert(options.end(), group.begin(), group.end());
+
         return options;
+    }
+
+    // The icon of what the preset makes, in the color of its kind
+    std::optional<ui::MenuIcon> HierarchyPanel::PresetIcon(const TypeInfo& type, const ComponentPreset& preset) const
+    {
+        AnyValue component = AnyValue::New(type);
+        component.Patch([&](MutAnyPtr target) { preset.Apply(target, m_context.Session.GetAssets().Database()); });
+
+        const char* const icon = TypeIcon(type, component.View());
+        if (!icon)
+            return std::nullopt;
+
+        std::optional<ui::Color> color;
+        if (&type == &TypeOf<MeshRendererComponent>())
+            color = ui::theme::KindMesh;
+        else if (&type == &TypeOf<LightComponent>())
+            color = ui::theme::KindLight;
+        else if (&type == &TypeOf<CameraComponent>())
+            color = ui::theme::KindCamera;
+        else if (&type == &TypeOf<ColliderComponent>())
+            color = ui::theme::KindPhysics;
+
+        return ui::MenuIcon{ icon, color };
     }
 
     void HierarchyPanel::Create(const CreateOption& option, ConstEntity parent)
@@ -476,7 +545,7 @@ namespace crimson::editor
         {
             if (options[i].Menu.empty())
             {
-                if (ui::MenuItem(options[i].Name))
+                if (ui::MenuItem(options[i].Name, {}, true, options[i].Icon))
                     Create(options[i], parent);
 
                 ++i;
@@ -488,11 +557,11 @@ namespace crimson::editor
             while (end < options.size() && options[end].Menu == options[i].Menu)
                 ++end;
 
-            if (const ui::Menu menu("Create " + options[i].Menu); menu)
+            if (const ui::Menu menu(options[i].Menu, options[i].SubmenuIcon); menu)
             {
                 for (size_t j = i; j < end; ++j)
                 {
-                    if (ui::MenuItem(options[j].Name))
+                    if (ui::MenuItem(options[j].Name, {}, true, options[j].Icon))
                         Create(options[j], parent);
                 }
             }

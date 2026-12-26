@@ -26,14 +26,17 @@ namespace crimson::editor
         // What the Create menus offer: Create Empty, and a preset of a component for each of the components'
         struct CreateOption
         {
-            std::string Menu; // empty for Create Empty
+            std::string Menu; // the submenu, empty for an item of Create itself
             std::string Name;
             const TypeInfo* Type = nullptr;
             const ComponentPreset* Preset = nullptr;
+            std::optional<ui::MenuIcon> Icon;
+            std::optional<ui::MenuIcon> SubmenuIcon;
         };
 
-        // Grouped by menu, in the order the menus and the components were registered
+        // Empty first, then grouped by menu: meshes, lights, cameras and colliders, then the others as registered
         [[nodiscard]] std::vector<CreateOption> ListCreateOptions() const;
+        [[nodiscard]] std::optional<ui::MenuIcon> PresetIcon(const TypeInfo& type, const ComponentPreset& preset) const;
         void Create(const CreateOption& option, ConstEntity parent);
 
         void DrawSearch();

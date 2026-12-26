@@ -44,6 +44,12 @@ namespace crimson::editor::ui
         inline constexpr Color Folder    = FromRgb(0xb39a68);
         inline constexpr Color FolderTab = FromRgb(0x998459);
 
+        // What the icon of something is drawn in, by its kind
+        inline constexpr Color KindMesh    = FromRgb(0xa5a6ac);
+        inline constexpr Color KindLight   = FromRgb(0xd8bc6a);
+        inline constexpr Color KindCamera  = FromRgb(0xb094cf);
+        inline constexpr Color KindPhysics = FromRgb(0x7fb488);
+
         // The letters and stripes of X, Y, Z and W fields
         inline constexpr Color AxisX = FromRgb(0xe57982);
         inline constexpr Color AxisY = FromRgb(0x7fb065);

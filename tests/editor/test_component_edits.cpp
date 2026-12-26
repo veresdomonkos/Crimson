@@ -232,7 +232,7 @@ TEST_CASE_METHOD(Fixture, "Presets set up a component", "[component edits]")
     SECTION("A camera")
     {
         const TypeInfo& camera = Type("camera");
-        CHECK(preset(camera, "Camera").Menu == "Camera");
+        CHECK(preset(camera, "Camera").Menu.empty()); // an item of Create itself
 
         const AnyValue made = make(camera, preset(camera, "Camera"));
         CHECK(made.View().As<CameraComponent>() == CameraComponent{});

@@ -222,7 +222,7 @@ namespace crimson::editor
 
                 if (ComponentOf(type)->Addable)
                 {
-                    ui::Separator();
+                    ui::MenuSeparator();
 
                     if (ui::MenuItem("Remove Component"))
                         removed = true;
