@@ -182,7 +182,7 @@ namespace crimson::editor::ui
         // Whether it is open, and its content is to be drawn
         explicit operator bool() const { return m_open; }
     private:
-        bool m_open;
+        bool m_open = false; // also where the window skips its items, as nothing was begun there
     };
 
     // The labels of the sections that are folded, for them to be remembered. Set replaces them all.

@@ -1,7 +1,10 @@
 #include <catch2/catch_session.hpp>
 #include <catch2/internal/catch_clara.hpp>
+#include <catch2/reporters/catch_reporter_event_listener.hpp>
+#include <catch2/reporters/catch_reporter_registrars.hpp>
 
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -13,6 +16,22 @@
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
+
+static std::filesystem::path s_userConfig;
+
+namespace
+{
+    // An editor saves its layout as it closes, and the next test's would open with it, so what is seen would hang on their order
+    class FreshUserConfig final : public Catch::EventListenerBase
+    {
+    public:
+        using EventListenerBase::EventListenerBase;
+
+        void testCasePartialStarting(const Catch::TestCaseInfo&, uint64_t) override { std::filesystem::remove_all(s_userConfig); }
+    };
+
+    CATCH_REGISTER_LISTENER(FreshUserConfig)
+}
 
 int main(int argc, char* argv[])
 {
@@ -43,11 +62,12 @@ int main(int argc, char* argv[])
 
     tests::SelectBackend(backend == "vk" ? GraphicsApi::Vulkan : GraphicsApi::OpenGL);
 
-    const tests::TempFolder config;
-    tests::RedirectUserConfig(config.Path());
+    const tests::TempFolder folder;
+    s_userConfig = folder.Path() / "config";
+    tests::RedirectUserConfig(s_userConfig);
 
     // The tests that don't start an editor use it too
-    ImportCache::Engine().SetFolder(tests::RedirectCache(config.Path() / "cache"));
+    ImportCache::Engine().SetFolder(tests::RedirectCache(folder.Path() / "cache"));
 
     tests::StartCollectingErrors();
 
