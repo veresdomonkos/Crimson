@@ -134,7 +134,7 @@ namespace crimson::editor
 
         {
             const ui::Disabled disabled(playing);
-            if (ui::Button(ui::icons::kPlay))
+            if (ui::ToolButton(ui::icons::kPlay))
             {
                 m_session.SetPlaying(true);
                 m_gamePanel->Show();
@@ -144,21 +144,21 @@ namespace crimson::editor
 
         {
             const ui::Disabled disabled(!playing);
-            if (ui::ToggleButton(ui::icons::kPause, play.IsPaused()))
+            if (ui::ToolButton(ui::icons::kPause, play.IsPaused()))
                 m_session.SetPaused(!play.IsPaused());
             ui::Tooltip("Pause");
         }
 
         {
             const ui::Disabled disabled(!playing || !play.IsPaused());
-            if (ui::Button(ui::icons::kStep))
+            if (ui::ToolButton(ui::icons::kStep))
                 m_session.Step();
             ui::Tooltip("Run one step");
         }
 
         {
             const ui::Disabled disabled(!playing);
-            if (ui::Button(ui::icons::kStop))
+            if (ui::ToolButton(ui::icons::kStop))
                 m_session.SetPlaying(false);
             ui::Tooltip("Stop");
         }
@@ -337,7 +337,7 @@ namespace crimson::editor
         DrawReloadDialog();
 
         if (m_session.GetPlayMode().IsPlaying())
-            ui::DrawWindowFrame(ui::theme::Playing, ui::theme::Scaled(ui::theme::AccentLineSize));
+            ui::DrawWindowFrame(ui::theme::Playing);
     }
 
     void ProjectSessionMode::Record(FrameRecorder& frame)

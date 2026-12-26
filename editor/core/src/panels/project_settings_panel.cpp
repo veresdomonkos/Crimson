@@ -41,12 +41,15 @@ namespace crimson::editor
 
             if (const ui::Region pages("##Pages"); pages)
             {
-                if (ui::Selectable("Game", m_page == Page::Game))
-                    m_page = Page::Game;
-                if (ui::Selectable("Input", m_page == Page::Input))
-                    m_page = Page::Input;
-                if (ui::Selectable("Physics", m_page == Page::Physics))
-                    m_page = Page::Physics;
+                const auto pageRow = [this](std::string_view name, Page listed)
+                {
+                    if (ui::ListRow(name, { .Text = name, .Selected = m_page == listed }).Clicked)
+                        m_page = listed;
+                };
+
+                pageRow("Game", Page::Game);
+                pageRow("Input", Page::Input);
+                pageRow("Physics", Page::Physics);
             }
 
             table.NextColumn();

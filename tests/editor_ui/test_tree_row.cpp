@@ -75,7 +75,7 @@ namespace
 
         // Where the names are, and where the arrow of a row is
         glm::vec2 Name(size_t row) const { return { Rows[row].Min.x + 80.0f, (Rows[row].Min.y + Rows[row].Max.y) * 0.5f }; }
-        glm::vec2 Arrow(size_t row) const { return { Rows[row].Min.x + 6.0f, Name(row).y }; }
+        glm::vec2 Arrow(size_t row) const { return { Rows[row].Min.x + 16.0f, Name(row).y }; }
 
         void MoveTo(glm::vec2 position)
         {

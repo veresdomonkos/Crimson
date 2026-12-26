@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -42,16 +43,22 @@ namespace crimson::editor::ui
     // A button that stays pressed while its setting is on
     [[nodiscard]] bool ToggleButton(std::string_view label, bool on, glm::vec2 size = {});
 
-    // A toggle that is tinted with a status color while it is on
+    // A toggle whose text is in a status color while it is on, and muted while it is off
     [[nodiscard]] bool TintedToggle(std::string_view label, bool on, Color tint);
 
-    // A text-sized rounded box, filled with the selection color and ticked when on. A label after "##" isn't shown.
+    // An icon in a bar, which has a background only under the pointer and while what it stands for is on
+    [[nodiscard]] bool ToolButton(std::string_view icon, bool on = false);
+
+    // A grey box with a red tick when on, which its label clicks too. A label after "##" isn't shown.
     bool Checkbox(std::string_view label, bool& value);
 
     struct InputOptions
     {
         std::string_view Hint;
         bool AutoSelectAll = false;
+
+        // Looks like a SearchBox, for a search whose text the caller keeps
+        bool Search = false;
 
         // Only Enter counts as a change, and the field returns true then
         bool EnterConfirms = false;
@@ -86,7 +93,7 @@ namespace crimson::editor::ui
         std::unique_ptr<Impl> m_impl;
     };
 
-    // A text field for a filter, which Escape clears. Returns true when what is searched for changed.
+    // A text field for a filter, with a magnifier in it, which Escape clears. Returns true when what is searched for changed.
     bool SearchBox(std::string_view id, SearchFilter& filter, std::string_view hint);
 
     // A drop-down list, which has its items to draw while it is open. The label is shown after it, unless it is after "##".
@@ -104,27 +111,39 @@ namespace crimson::editor::ui
         bool m_open;
     };
 
-    struct SelectableOptions
+    struct ListRowOptions
     {
-        float Height = 0.0f;
-
-        // Also true on the double click, which is told by the item's DoubleClicked
-        bool DoubleClick = false;
-
-        // The highlight covers the row of a table
-        bool SpanColumns = false;
-
-        // Items drawn over it can be used
-        bool AllowOverlap = false;
+        const char* Icon = nullptr;
+        std::optional<Color> IconColor;
+        TextureHandle Picture;
+        std::string_view Before; // muted
+        std::string_view Text;
+        std::optional<Color> TextColor; // such as a status color
+        std::string_view After; // muted and small, at the right end
+        std::string_view Detail; // a muted second line
+        std::optional<Color> DetailColor;
+        int Count = 0; // shown at the right end from two on
+        bool Muted = false;
+        bool Selected = false;
+        float Ping = 0.0f; // how much is left, from 1 to 0, of the mark of what was pointed at
+        bool Enabled = true;
+        float Height = 0.0f; // 0 for the usual one
+        std::string_view Tooltip; // without one, a text that is cut off is its own
     };
 
-    // A row that can be selected. Returns true when it was clicked.
-    bool Selectable(std::string_view label, bool selected, SelectableOptions options = {});
+    struct ListRowResult
+    {
+        bool Clicked = false;
+        bool DoubleClicked = false;
+    };
+
+    // A row of a list over the whole width of the window, or a line of the popup it is in, which a click closes
+    ListRowResult ListRow(std::string_view id, const ListRowOptions& options);
 
     struct TreeRowOptions
     {
         const char* Icon = nullptr;
-        Color IconColor;
+        std::optional<Color> IconColor;
         std::string_view Label;
         bool Selected = false;
         bool Leaf = false;
@@ -133,6 +152,9 @@ namespace crimson::editor::ui
 
         // The label is drawn in the muted color
         bool Muted = false;
+
+        float Ping = 0.0f; // as a ListRow's
+        bool Renaming = false; // the name is left to Rename's field
     };
 
     // A row of a tree, with an icon that has a color of its own. Its rows below it are drawn while it is open.
@@ -150,9 +172,13 @@ namespace crimson::editor::ui
         // The mouse was pressed on the row, other than on its arrow, and let go there without dragging it. Not on the press, so
         // that dragging a row doesn't select it.
         [[nodiscard]] bool Clicked() const { return m_clicked; }
+
+        // A field in the place of the name, which is the last item afterwards. Returns true when Enter was pressed.
+        bool Rename(std::string& name, bool focus) const;
     private:
-        bool m_open;
-        bool m_clicked;
+        bool m_open = false;
+        bool m_clicked = false;
+        Rect m_name;
     };
 
     // Where a tile is in a group: the first is the parent, whose own tint is stronger, and the smaller tiles after it sit on
@@ -170,6 +196,7 @@ namespace crimson::editor::ui
         float Scale = 1.0f; // of the tile's width, which it keeps the row's height at and is centered in. Below 1 the name is small too.
         TileGroup Group = TileGroup::None;
         float GroupScale = 1.0f; // of the group's smaller tiles, which its band is as tall as
+        float Ping = 0.0f; // as a ListRow's
     };
 
     struct TileLayout
@@ -179,15 +206,23 @@ namespace crimson::editor::ui
         glm::vec2 LabelPosition{ 0.0f };
         float LabelWidth = 0.0f;
         float LabelSize = 0.0f; // of the font the name is drawn in
+        Color LabelColor;
         bool Clicked = false;
     };
 
-    // A tile of a grid: the frame is drawn here, and where its picture and its name go is told. The frame is drawn rather
-    // than a Selectable, whose highlight reaches past the tile into the spacing around it.
+    // A tile of a grid: the frame is drawn here, and where its picture and its name go is told. One that is a part of a group,
+    // but not its first, is drawn as a part.
     [[nodiscard]] TileLayout Tile(std::string_view id, float width, bool selected, TileStyle style = {});
 
-    // An invisible item of a size, for what is drawn over it. Returns true when it was clicked.
-    bool HitArea(std::string_view id, glm::vec2 size, bool allowOverlap = false);
+    // An invisible item over what is left of the window, for clicks and drops on nothing in it
+    void RestArea(std::string_view id);
+
+    // An invisible item over the item drawn last, so that dragging on it doesn't move the window. Returns true when it was
+    // clicked.
+    bool CoverLastItem(std::string_view id);
+
+    // A picture of the scene, on the backdrop that fills the rest of the area. The picture is the last item.
+    void PictureArea(const Rect& area, TextureHandle texture, const Rect& picture);
 
     void Image(TextureHandle texture, glm::vec2 size, bool flipY = false);
 

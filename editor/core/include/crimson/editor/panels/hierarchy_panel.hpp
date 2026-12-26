@@ -47,9 +47,10 @@ namespace crimson::editor
         // there already, which keeps its place
         void AcceptIntoTop();
         void DrawPing(ConstEntity entity);
+        [[nodiscard]] float PingLeft(ConstEntity entity) const;
         void DrawCreateMenu(ConstEntity parent);
         void BeginRename(ConstEntity entity);
-        void DrawRenameField(ConstEntity entity);
+        void DrawRenameField(ConstEntity entity, const ui::TreeRow& row);
         void DeleteEntity(ConstEntity entity);
         void CopyToClipboard(ConstEntity entity);
         void PasteFromClipboard(ConstEntity target, bool asChild);

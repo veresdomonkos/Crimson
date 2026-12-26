@@ -7,6 +7,53 @@ namespace crimson::editor::ui::look
 {
     using theme::FromRgb;
 
+    // The surfaces of fields, check boxes and buttons at rest
+    inline constexpr Color FrameBackground = FromRgb(0x292a2e);
+
+    // What the pointer does to a surface is told with a lighter grey, never with the accent. A field, which is lighter than
+    // a panel at rest, has a lighter one.
+    inline constexpr Color Hover      = FromRgb(0x2b2c30);
+    inline constexpr Color FieldHover = FromRgb(0x34353b);
+    inline constexpr Color Pressed    = FromRgb(0x3a3b41);
+    inline constexpr Color PartHover        = FromRgb(0x36373d); // a tile on the band of an asset's parts
+    inline constexpr Color FieldButtonHover = FromRgb(0x3d3e44); // a button inside a field, on its hover
+
+    // Muted text on what is lit, where the muted color would be too faint to read
+    inline constexpr Color MutedOnLit = FromRgb(0xabadb4);
+
+    // The one accent. It marks selection, focus, the active tab's line and primary buttons, and nothing else.
+    inline constexpr Color Accent        = FromRgb(0xc9364a);
+    inline constexpr Color Selection     = FromRgb(0x4a2027);
+    inline constexpr Color TextSelection = { Accent.R, Accent.G, Accent.B, 0.35f };
+
+    inline constexpr float AccentLineSize = 2.0f;
+
+    // How much of the accent is over what was pointed at, at first
+    inline constexpr float PingAlpha = 0.4f;
+
+    // A row of the Inspector the pointer is over, and the tint behind the entries of an open list. Both are a faint white over
+    // what is behind them, so a list inside a list is one step stronger.
+    inline constexpr Color RowHover = { 1.00f, 1.00f, 1.00f, 0.05f };
+    inline constexpr Color ListTint = { 1.00f, 1.00f, 1.00f, 0.025f };
+
+    // How far the band of a row and the tint of a list reach out past the row's arrow column and its right end, the same for both
+    inline constexpr float RowInset = 4.0f;
+
+    // Corners. Rows have none.
+    inline constexpr float Radius     = 4.0f;
+    inline constexpr float ToolRadius = 3.0f;
+
+    // Inside a row: from its edge to what is in it, the column of a tree's arrow and of an icon, and a picture in a row
+    inline constexpr float RowPadding      = 8.0f;
+    inline constexpr float RowPartWidth    = 16.0f;
+    inline constexpr float RowPictureSize  = 22.0f;
+    inline constexpr float DetailRowHeight = 44.0f;
+    inline constexpr float MenuIconGap     = 9.0f;
+
+    // Left and right of a button's text
+    inline constexpr float ButtonPadding      = 14.0f;
+    inline constexpr float SmallButtonPadding = 8.0f;
+
     // Icons that don't say a kind
     inline constexpr Color Icon = FromRgb(0x8f9096);
 

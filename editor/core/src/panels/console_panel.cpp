@@ -9,6 +9,7 @@
 #include <chrono>
 #include <ctime>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -188,7 +189,7 @@ namespace crimson::editor
             else
                 ui::NextItemFills();
 
-            ui::SearchBox("##Search", m_Filter, std::string(ui::icons::kSearch) + "  Search");
+            ui::SearchBox("##Search", m_Filter, "Search");
 
             if (oneLine)
                 drawToggles(row);
@@ -204,12 +205,8 @@ namespace crimson::editor
 
     void ConsolePanel::DrawLogList(const std::vector<LogEntry>& logs, const std::vector<int>& visible, float height)
     {
-        std::vector<ui::Column> columns = { { "Level", ui::FontSize() }, { "Time" }, { "Message", 0.0f, true } };
-        if (m_Collapse)
-            columns.push_back({ "Count" });
-
-        ui::Table table("##Logs", columns, ui::TableOptions{ .OuterBorders = true, .RowBackgrounds = true, .ScrollY = true, .FixedFit = true, .Height = height });
-        if (!table)
+        const ui::Region list("##Logs", glm::vec2(0.0f, height));
+        if (!list)
             return;
 
         // Stays at the newest message, unless scrolled up to read an older one
@@ -221,37 +218,16 @@ namespace crimson::editor
             const LogEntry& log = logs[index];
 
             const ui::IdScope scope(index);
-            table.NextRow();
-
-            // The whole row selects, and selecting it again closes the details
-            table.NextColumn();
-            {
-                ui::Row line;
-                if (ui::Selectable("##Row", m_SelectedIndex == index, ui::SelectableOptions{ .SpanColumns = true, .AllowOverlap = true }))
-                    m_SelectedIndex = m_SelectedIndex == index ? -1 : index;
-
-                line.Gap(0.0f);
-                ui::Text(LevelIcon(log.Level), LevelColor(log.Level));
-            }
-
-            table.NextColumn();
-            ui::Text(log.Timestamp, ui::TextStyle::Muted);
 
             // The first line only, the details have all of it
-            table.NextColumn();
             const std::string_view firstLine = std::string_view(log.Message).substr(0, log.Message.find('\n'));
+            const std::optional<ui::Color> color = log.Level == LogLevel::Info ? std::nullopt : std::optional(LevelColor(log.Level));
 
-            if (log.Level != LogLevel::Info)
-                ui::Text(firstLine, LevelColor(log.Level));
-            else
-                ui::Text(firstLine);
-
-            if (m_Collapse)
-            {
-                table.NextColumn();
-                if (log.Count > 1)
-                    ui::Text(std::to_string(log.Count), ui::TextStyle::Muted);
-            }
+            // Selecting it again closes the details
+            if (ui::ListRow("##Row", { .Icon = LevelIcon(log.Level), .IconColor = LevelColor(log.Level), .Before = log.Timestamp,
+                                       .Text = firstLine, .TextColor = color, .Count = m_Collapse ? log.Count : 0,
+                                       .Selected = m_SelectedIndex == index }).Clicked)
+                m_SelectedIndex = m_SelectedIndex == index ? -1 : index;
         });
 
         if (atBottom)

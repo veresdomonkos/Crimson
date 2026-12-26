@@ -5,4 +5,10 @@ namespace crimson::pictures::gallery
 {
     // The type scale, the text colors and the plain controls
     void DrawText();
+
+    // Rows of lists and trees, and tiles, in the states that don't need the pointer
+    void DrawRows();
+
+    // Buttons, tools, check boxes and fields, in the states that don't need the pointer
+    void DrawControls();
 }

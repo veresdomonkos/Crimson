@@ -7,11 +7,22 @@
 
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "imgui_convert.hpp"
+#include "look.hpp"
 
 namespace crimson::editor::ui::drag_drop
 {
     // ImGui lets a disabled item take a drop, which would change what can't be changed
     static bool IsLastItemDisabled() { return (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) != 0; }
+
+    static void DrawHighlight(const Rect& rect, float rounding)
+    {
+        if (IsLastItemDisabled() || !ImGui::IsMouseHoveringRect(ToImVec2(rect.Min), ToImVec2(rect.Max)))
+            return;
+
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(ToImVec2(rect.Min), ToImVec2(rect.Max), ImGui::GetColorU32(ImGuiCol_DragDropTargetBg), rounding);
+        drawList->AddRect(ToImVec2(rect.Min), ToImVec2(rect.Max), ImGui::GetColorU32(ImGuiCol_DragDropTarget), rounding, 0, ImGui::GetStyle().DragDropTargetBorderSize);
+    }
 
     namespace detail
     {
@@ -63,12 +74,12 @@ namespace crimson::editor::ui::drag_drop
 
                 if (zone == RowZone::Into)
                 {
-                    Highlight(row, 0.0f);
+                    DrawHighlight(row, 0.0f);
                 }
                 else
                 {
                     const float y = zone == RowZone::Before ? row.Min.y : row.Max.y;
-                    ImGui::GetWindowDrawList()->AddLine(ImVec2(row.Min.x, y), ImVec2(row.Max.x, y), ToImU32(theme::Accent), theme::AccentLineSize);
+                    ImGui::GetWindowDrawList()->AddLine(ImVec2(row.Min.x, y), ImVec2(row.Max.x, y), ToImU32(look::Accent), look::AccentLineSize);
                 }
 
                 if (ImGui::AcceptDragDropPayload(name.c_str(), ImGuiDragDropFlags_AcceptNoDrawDefaultRect))
@@ -107,13 +118,8 @@ namespace crimson::editor::ui::drag_drop
         return mouseY > row.Max.y - height * kEdge ? RowZone::After : RowZone::Into;
     }
 
-    void Highlight(const Rect& rect, float rounding)
+    void Highlight(const Rect& rect)
     {
-        if (IsLastItemDisabled() || !ImGui::IsMouseHoveringRect(ToImVec2(rect.Min), ToImVec2(rect.Max)))
-            return;
-
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->AddRectFilled(ToImVec2(rect.Min), ToImVec2(rect.Max), ImGui::GetColorU32(ImGuiCol_DragDropTargetBg), rounding);
-        drawList->AddRect(ToImVec2(rect.Min), ToImVec2(rect.Max), ImGui::GetColorU32(ImGuiCol_DragDropTarget), rounding, 0, ImGui::GetStyle().DragDropTargetBorderSize);
+        DrawHighlight(rect, theme::Scaled(look::Radius));
     }
 }

@@ -54,20 +54,19 @@ namespace crimson::editor
 
                 if (combo)
                 {
-                    if (ui::Selectable(kSystemDefault, current.Program.empty()))
+                    if (ui::ListRow(kSystemDefault, { .Text = kSystemDefault, .Selected = current.Program.empty() }).Clicked)
                         m_settings.SetScriptEditor({});
 
                     for (const CodeEditor& editor : m_found)
                     {
                         const ui::IdScope scope(PathToUtf8(editor.Program));
-                        if (ui::Selectable(editor.Name, editor.Program == current.Program))
+                        const std::string program = PathToUtf8(editor.Program);
+                        if (ui::ListRow(editor.Name, { .Text = editor.Name, .Selected = editor.Program == current.Program, .Tooltip = program }).Clicked)
                             m_settings.SetScriptEditor({ .Program = editor.Program, .Arguments = editor.Arguments });
-
-                        ui::Tooltip(PathToUtf8(editor.Program));
                     }
 
                     ui::Separator();
-                    browse = ui::Selectable("Browse...", false);
+                    browse = ui::ListRow("Browse...", { .Text = "Browse..." }).Clicked;
                 }
             }
 

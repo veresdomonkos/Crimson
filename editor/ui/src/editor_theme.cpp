@@ -84,7 +84,7 @@ namespace crimson::editor::ui
         colors[ImGuiCol_Text]                  = ToImVec4(Text);
         colors[ImGuiCol_TextDisabled]          = ToImVec4(TextMuted);
         colors[ImGuiCol_TextLink]              = ToImVec4(Text);
-        colors[ImGuiCol_TextSelectedBg]        = ToImVec4(TextSelection);
+        colors[ImGuiCol_TextSelectedBg]        = ToImVec4(look::TextSelection);
         colors[ImGuiCol_InputTextCursor]       = ToImVec4(Text);
 
         colors[ImGuiCol_WindowBg]              = ToImVec4(PanelBackground);
@@ -93,9 +93,9 @@ namespace crimson::editor::ui
         colors[ImGuiCol_Border]                = ToImVec4(Border);
         colors[ImGuiCol_BorderShadow]          = ToImVec4(WithAlpha(Border, 0.0f));
 
-        colors[ImGuiCol_FrameBg]               = ToImVec4(FrameBackground);
-        colors[ImGuiCol_FrameBgHovered]        = ToImVec4(FieldHover);
-        colors[ImGuiCol_FrameBgActive]         = ToImVec4(FieldHover);
+        colors[ImGuiCol_FrameBg]               = ToImVec4(look::FrameBackground);
+        colors[ImGuiCol_FrameBgHovered]        = ToImVec4(look::FieldHover);
+        colors[ImGuiCol_FrameBgActive]         = ToImVec4(look::FieldHover);
 
         // The bar of a panel's tabs
         colors[ImGuiCol_TitleBg]               = ToImVec4(PanelBackground);
@@ -104,23 +104,23 @@ namespace crimson::editor::ui
         colors[ImGuiCol_MenuBarBg]             = ToImVec4(AppBackground);
 
         colors[ImGuiCol_ScrollbarBg]           = ToImVec4(WithAlpha(PanelBackground, 0.0f));
-        colors[ImGuiCol_ScrollbarGrab]         = ToImVec4(Pressed);
+        colors[ImGuiCol_ScrollbarGrab]         = ToImVec4(look::Pressed);
         colors[ImGuiCol_ScrollbarGrabHovered]  = ToImVec4(look::SplitterHover);
         colors[ImGuiCol_ScrollbarGrabActive]   = ToImVec4(look::SplitterHover);
 
         colors[ImGuiCol_CheckMark]             = ToImVec4(look::Tick);
-        colors[ImGuiCol_CheckboxSelectedBg]    = ToImVec4(FrameBackground);
+        colors[ImGuiCol_CheckboxSelectedBg]    = ToImVec4(look::FrameBackground);
         colors[ImGuiCol_SliderGrab]            = ToImVec4(TextMuted);
         colors[ImGuiCol_SliderGrabActive]      = ToImVec4(Text);
 
-        colors[ImGuiCol_Button]                = ToImVec4(FrameBackground);
-        colors[ImGuiCol_ButtonHovered]         = ToImVec4(FieldHover);
-        colors[ImGuiCol_ButtonActive]          = ToImVec4(Pressed);
+        colors[ImGuiCol_Button]                = ToImVec4(look::FrameBackground);
+        colors[ImGuiCol_ButtonHovered]         = ToImVec4(look::FieldHover);
+        colors[ImGuiCol_ButtonActive]          = ToImVec4(look::Pressed);
 
         // Selected rows, tiles and menu items
-        colors[ImGuiCol_Header]                = ToImVec4(Selection);
-        colors[ImGuiCol_HeaderHovered]         = ToImVec4(Hover);
-        colors[ImGuiCol_HeaderActive]          = ToImVec4(Pressed);
+        colors[ImGuiCol_Header]                = ToImVec4(look::Selection);
+        colors[ImGuiCol_HeaderHovered]         = ToImVec4(look::Hover);
+        colors[ImGuiCol_HeaderActive]          = ToImVec4(look::Pressed);
 
         colors[ImGuiCol_Separator]             = ToImVec4(Border);
         colors[ImGuiCol_SeparatorHovered]      = ToImVec4(look::SplitterHover);
@@ -132,15 +132,15 @@ namespace crimson::editor::ui
 
         // Tabs are the panel's own color, and the selected one has the accent line, whether or not its panel has focus
         colors[ImGuiCol_Tab]                       = ToImVec4(PanelBackground);
-        colors[ImGuiCol_TabHovered]                = ToImVec4(Hover);
+        colors[ImGuiCol_TabHovered]                = ToImVec4(look::Hover);
         colors[ImGuiCol_TabSelected]               = ToImVec4(PanelBackground);
-        colors[ImGuiCol_TabSelectedOverline]       = ToImVec4(Accent);
+        colors[ImGuiCol_TabSelectedOverline]       = ToImVec4(look::Accent);
         colors[ImGuiCol_TabDimmed]                 = ToImVec4(PanelBackground);
         colors[ImGuiCol_TabDimmedSelected]         = ToImVec4(PanelBackground);
-        colors[ImGuiCol_TabDimmedSelectedOverline] = ToImVec4(Accent);
+        colors[ImGuiCol_TabDimmedSelectedOverline] = ToImVec4(look::Accent);
         colors[ImGuiCol_UnsavedMarker]             = ToImVec4(Text);
 
-        colors[ImGuiCol_DockingPreview]        = ToImVec4(WithAlpha(Accent, 0.50f));
+        colors[ImGuiCol_DockingPreview]        = ToImVec4(WithAlpha(look::Accent, 0.50f));
         colors[ImGuiCol_DockingEmptyBg]        = ToImVec4(AppBackground);
 
         colors[ImGuiCol_PlotLines]             = ToImVec4(TextMuted);
@@ -148,7 +148,7 @@ namespace crimson::editor::ui
         colors[ImGuiCol_PlotHistogram]         = ToImVec4(TextMuted);
         colors[ImGuiCol_PlotHistogramHovered]  = ToImVec4(Warning);
 
-        colors[ImGuiCol_TableHeaderBg]         = ToImVec4(FrameBackground);
+        colors[ImGuiCol_TableHeaderBg]         = ToImVec4(look::FrameBackground);
         colors[ImGuiCol_TableBorderStrong]     = ToImVec4(Border);
         colors[ImGuiCol_TableBorderLight]      = ToImVec4(Border);
         colors[ImGuiCol_TableRowBg]            = ToImVec4(WithAlpha(Text, 0.0f));
@@ -156,8 +156,8 @@ namespace crimson::editor::ui
         colors[ImGuiCol_TreeLines]             = ToImVec4(Border);
 
         // A drop target is where the pointer is about to act, so it is drawn like focus
-        colors[ImGuiCol_DragDropTarget]        = ToImVec4(Accent);
-        colors[ImGuiCol_DragDropTargetBg]      = ToImVec4(WithAlpha(Accent, 0.15f));
+        colors[ImGuiCol_DragDropTarget]        = ToImVec4(look::Accent);
+        colors[ImGuiCol_DragDropTargetBg]      = ToImVec4(WithAlpha(look::Accent, 0.15f));
 
         colors[ImGuiCol_NavCursor]             = ToImVec4(look::Focus);
         colors[ImGuiCol_NavWindowingHighlight] = ToImVec4(WithAlpha(Text, 0.70f));
@@ -178,19 +178,19 @@ namespace crimson::editor::ui
             ImGuiStyle& style = ImGui::GetStyle();
 
             style.WindowRounding         = look::DialogRadius; // of a floating window, as a docked one has no corners
-            style.ChildRounding          = Radius;
-            style.FrameRounding          = Radius;
+            style.ChildRounding          = look::Radius;
+            style.FrameRounding          = look::Radius;
             style.PopupRounding          = look::PopupRadius;
-            style.GrabRounding           = Radius;
-            style.ScrollbarRounding      = Radius;
-            style.TabRounding            = Radius;
+            style.GrabRounding           = look::Radius;
+            style.ScrollbarRounding      = look::Radius;
+            style.TabRounding            = look::Radius;
             style.DragDropTargetRounding = 0.0f; // a highlight takes the shape of what it is on, so rounded targets draw their own
 
             style.WindowPadding     = ImVec2(SpaceS, SpaceS);
             style.FramePadding      = ImVec2(SpaceS, (look::FieldHeight - FontBody) * 0.5f);
             style.ItemSpacing       = ImVec2(SpaceS, SpaceXS);
             style.ItemInnerSpacing  = ImVec2(SpaceXS, SpaceXS);
-            style.IndentSpacing     = SpaceL;
+            style.IndentSpacing     = look::TreeIndent;
             style.ScrollbarSize     = look::ScrollbarWidth;
             style.ScrollbarPadding  = 0.0f;
             style.GrabMinSize       = SpaceS;
@@ -202,7 +202,7 @@ namespace crimson::editor::ui
             style.FrameBorderSize      = 0.0f;
             style.TabBorderSize        = 0.0f;
             style.TabBarBorderSize     = BorderSize;
-            style.TabBarOverlineSize   = AccentLineSize;
+            style.TabBarOverlineSize   = look::AccentLineSize;
             style.DockingSeparatorSize = BorderSize;
 
             // One delay for every tooltip

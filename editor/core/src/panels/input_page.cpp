@@ -204,7 +204,7 @@ namespace crimson::editor
             for (size_t index = 0; index < EnumNames<ActionKind>::Values.size(); ++index)
             {
                 const std::string_view kind = EnumNames<ActionKind>::Values[index].Label;
-                if (!ui::Selectable(kind, false))
+                if (!ui::ListRow(kind, { .Text = kind }).Clicked)
                     continue;
 
                 map.Actions.push_back({ .Id = ActionID::Generate(), .Name = FreeName(kind, names), .Kind = static_cast<ActionKind>(index) });
@@ -345,7 +345,8 @@ namespace crimson::editor
 
         if (const ui::Combo combo("##Add", "+"); combo)
         {
-            if (HasChoice(choices) && ui::Selectable(std::format("{}...", ListenText(choices)), false))
+            const std::string listen = std::format("{}...", ListenText(choices));
+            if (HasChoice(choices) && ui::ListRow(listen, { .Text = listen }).Clicked)
                 m_listening = part;
 
             for (const InputControl& control : free)
@@ -431,7 +432,8 @@ namespace crimson::editor
         const std::span<const InputControl> all = input_actions::Controls();
         const ui::IdScope scope(static_cast<int>(std::ranges::find(all, control) - all.begin()));
 
-        return ui::Selectable(LabelOf(control), isChosen);
+        const std::string label = LabelOf(control);
+        return ui::ListRow(label, { .Text = label, .Selected = isChosen }).Clicked;
     }
 
     std::string InputPage::LabelOf(const InputControl& control) const

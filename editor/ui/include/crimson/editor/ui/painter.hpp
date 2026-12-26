@@ -10,25 +10,11 @@
 
 namespace crimson::editor::ui
 {
-    enum class Corners
-    {
-        All,
-        None,
-        Left,
-        Right
-    };
-
     // Draws shapes and text on the window being drawn, in screen space, over what the items drew before
     class Painter
     {
     public:
         Painter();
-
-        void FillRect(const Rect& rect, Color color, float rounding = 0.0f, Corners corners = Corners::All);
-        void StrokeRect(const Rect& rect, Color color, float rounding, float thickness);
-
-        // A size of 0 is the current one, in pixels
-        void Text(glm::vec2 position, Color color, std::string_view text, Font font = Font::Regular, float size = 0.0f);
 
         // A name centered in the width, shortened with "..." if it is wider. The tooltip has the whole name. A size of 0 is
         // the current one.

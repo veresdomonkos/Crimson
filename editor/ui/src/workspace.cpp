@@ -9,6 +9,7 @@
 
 #include "command_menu.hpp"
 #include "imgui_convert.hpp"
+#include "look.hpp"
 
 namespace crimson::editor::ui
 {
@@ -119,8 +120,9 @@ namespace crimson::editor::ui
         ImGui::DockBuilderFinish(dockSpace);
     }
 
-    void DrawWindowFrame(Color color, float thickness)
+    void DrawWindowFrame(Color color)
     {
+        const float thickness = theme::Scaled(look::AccentLineSize);
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         const float inset = thickness * 0.5f;
 

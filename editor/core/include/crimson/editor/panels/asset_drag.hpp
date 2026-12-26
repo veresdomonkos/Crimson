@@ -44,7 +44,7 @@ namespace crimson::editor
 
         // The highlight of a drop target with rounded corners, while an asset of the type is dragged over it. The default one is
         // square, which suits windows and rows, so a rounded target accepts with DropLook::None and draws this.
-        inline void DrawDropHighlight(const AssetDatabase& assets, const TypeInfo& type, const ui::Rect& rect, float rounding)
+        inline void DrawDropHighlight(const AssetDatabase& assets, const TypeInfo& type, const ui::Rect& rect)
         {
             const auto dragged = ui::drag_drop::Dragged<AssetID>(kPayload);
             if (!dragged)
@@ -52,7 +52,7 @@ namespace crimson::editor
 
             const AssetInfo* info = assets.GetInfo(*dragged);
             if (info && info->Type == &type)
-                ui::drag_drop::Highlight(rect, rounding);
+                ui::drag_drop::Highlight(rect);
         }
 
         // The same, for when the type is known when compiling

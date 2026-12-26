@@ -5,7 +5,7 @@
 
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
-#include "crimson/editor/panels/reference_field.hpp"
+#include "crimson/editor/ui/reference_field.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
@@ -39,7 +39,7 @@ namespace crimson::editor
     {
         const auto dragged = ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload);
         if (dragged && Fits(scene.GetEntity(*dragged), component))
-            ui::drag_drop::Highlight(rect, ui::FrameRounding());
+            ui::drag_drop::Highlight(rect);
     }
 
     std::string EntityFieldText(const ProjectSession& session, EntityID id, const EntityFieldOptions& options)
@@ -59,7 +59,7 @@ namespace crimson::editor
     bool EntityField(const char* id, EditorContext& context, EntityID& current, const EntityFieldOptions& options)
     {
         const Scene& scene = context.Session.GetScene();
-        const ReferenceFrame frame(id);
+        const ui::ReferenceFrame frame(id);
 
         const ConstEntity dropped = AcceptOnLastItem(scene, options.Component);
 
@@ -68,7 +68,7 @@ namespace crimson::editor
         if (frame.NameClicked() && shown)
             context.ShowEntity(shown);
 
-        ReferenceLook look{
+        ui::ReferenceLook look{
             .Icon = shown ? EntityIcon(shown, context.Session.GetTypes()) : ui::icons::kEntity,
             .IconColor = ui::theme::TextMuted,
             .Text = EntityFieldText(context.Session, current, options),

@@ -106,7 +106,7 @@ namespace crimson::editor
         [[nodiscard]] bool IsGrid() const { return m_view == View::Grid && m_content.Picture; }
         void DrawEntries(int selectedIndex);
         void DrawTile(const PickerEntry& entry, bool selected, float size);
-        void DrawRow(const PickerEntry& entry, bool selected, float width);
+        void DrawRow(const PickerEntry& entry, bool selected);
 
         ui::WidgetId m_owner = 0;
         PickerContent m_content;

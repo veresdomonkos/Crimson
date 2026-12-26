@@ -8,7 +8,7 @@
 #include "crimson/editor/panels/asset_look.hpp"
 #include "crimson/editor/panels/asset_picker.hpp"
 #include "crimson/editor/panels/asset_tiles.hpp"
-#include "crimson/editor/panels/reference_field.hpp"
+#include "crimson/editor/ui/reference_field.hpp"
 #include "crimson/editor/ui/layout.hpp"
 
 namespace crimson::editor
@@ -44,7 +44,7 @@ namespace crimson::editor
     bool AssetField(const char* id, EditorContext& context, const TypeInfo& type, AssetID& current, AssetID whenEmpty, AssetFieldOptions options)
     {
         const AssetDatabase& assets = context.Session.GetAssets().Database();
-        const ReferenceFrame frame(id);
+        const ui::ReferenceFrame frame(id);
 
         const AssetID dropped = asset_drag::AcceptOnLastItem(assets, type, ui::drag_drop::DropLook::None);
 
@@ -56,7 +56,7 @@ namespace crimson::editor
         if (frame.NameClicked() && shown)
             context.ShowAsset(shown);
 
-        ReferenceLook look{
+        ui::ReferenceLook look{
             .Icon = AssetIcon(assets.Types(), &type),
             .IconColor = AssetColor(assets.Types(), &type),
             // Not for a missing one, as the empty thumbnail would be kept after the file is back
@@ -79,7 +79,7 @@ namespace crimson::editor
         if (frame.Draw(look))
             context.Picker.Open(frame.Owner(), asset_picker::Content(context, type), shown, frame.Below());
 
-        asset_drag::DrawDropHighlight(assets, type, frame.Bounds(), ui::FrameRounding());
+        asset_drag::DrawDropHighlight(assets, type, frame.Bounds());
 
         const AssetID before = current;
 

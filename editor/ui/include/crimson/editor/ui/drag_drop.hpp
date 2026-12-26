@@ -115,5 +115,5 @@ namespace crimson::editor::ui::drag_drop
     // The highlight of a drop target with rounded corners, while the mouse is over it. ImGui's own is square, which suits
     // windows and rows, so a rounded target accepts with DropLook::None and draws this. Nothing while the last item is
     // disabled, as it takes no drop.
-    void Highlight(const Rect& rect, float rounding);
+    void Highlight(const Rect& rect);
 }

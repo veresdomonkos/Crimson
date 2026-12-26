@@ -9,6 +9,7 @@
 #include <imgui_internal.h>
 
 #include "imgui_convert.hpp"
+#include "look.hpp"
 #include "placement.hpp"
 #include "theme_style.hpp"
 
@@ -213,13 +214,12 @@ namespace crimson::editor::ui
 
     float ButtonWidth(std::string_view label)
     {
-        return ImGui::CalcTextSize(label.data(), label.data() + label.size(), true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        return ImGui::CalcTextSize(label.data(), label.data() + label.size(), true).x + theme::Scaled(look::ButtonPadding) * 2.0f;
     }
 
     glm::vec2 ItemSpacing() { return FromImVec2(ImGui::GetStyle().ItemSpacing); }
     glm::vec2 InnerSpacing() { return FromImVec2(ImGui::GetStyle().ItemInnerSpacing); }
     glm::vec2 FramePadding() { return FromImVec2(ImGui::GetStyle().FramePadding); }
-    float FrameRounding() { return ImGui::GetStyle().FrameRounding; }
     glm::vec2 WindowPadding() { return FromImVec2(ImGui::GetStyle().WindowPadding); }
     float ScrollbarSize() { return ImGui::GetStyle().ScrollbarSize; }
 

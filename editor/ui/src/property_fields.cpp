@@ -11,10 +11,12 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "controls.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/linear_color.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 #include "imgui_convert.hpp"
+#include "look.hpp"
 
 namespace crimson::editor::ui::props
 {
@@ -65,7 +67,7 @@ namespace crimson::editor::ui::props
         ImGuiTable* table = ImGui::GetCurrentTable();
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         const ImU32 fill = ToImU32(color);
-        const float radius = theme::Scaled(theme::Radius);
+        const float radius = theme::Scaled(look::Radius);
 
         if (!table)
         {
@@ -101,12 +103,12 @@ namespace crimson::editor::ui::props
     // The row's whole width, from the inset left of its arrow column, which is where the entries of a list start theirs
     static ImVec2 BandMin(float rowX)
     {
-        return ImVec2(rowX - theme::Scaled(theme::RowInset), ImGui::GetCurrentTable()->RowPosY1);
+        return ImVec2(rowX - theme::Scaled(look::RowInset), ImGui::GetCurrentTable()->RowPosY1);
     }
 
     static ImVec2 BandMax(float bottom)
     {
-        return ImVec2(ImGui::GetCurrentTable()->WorkRect.Max.x + theme::Scaled(theme::RowInset), bottom);
+        return ImVec2(ImGui::GetCurrentTable()->WorkRect.Max.x + theme::Scaled(look::RowInset), bottom);
     }
 
     // The band behind the row, when the pointer is anywhere over it, the label too, and the row can be used
@@ -121,7 +123,7 @@ namespace crimson::editor::ui::props
         const ImVec2 max = BandMax(s_lastRowBottom);
 
         if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseHoveringRect(min, max, false))
-            FillBehindCells(min, max, theme::RowHover);
+            FillBehindCells(min, max, look::RowHover);
     }
 
     // Starts a row with its arrow column, a step in for each list that is open, and leaves the cursor where its label goes
@@ -220,7 +222,7 @@ namespace crimson::editor::ui::props
 
         if (hovered)
         {
-            FillBehindCells(min, max, theme::RowHover);
+            FillBehindCells(min, max, look::RowHover);
 
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             {
@@ -264,11 +266,11 @@ namespace crimson::editor::ui::props
 
         // Behind the entries, from under the header to the last of them, and as wide as a row's band, which starts at the
         // header's arrow column
-        const ImVec2 min(list.RowX - theme::Scaled(theme::RowInset), list.TopY);
+        const ImVec2 min(list.RowX - theme::Scaled(look::RowInset), list.TopY);
         const ImVec2 max = BandMax(s_lastRowBottom);
 
         if (max.y > min.y)
-            FillBehindCells(min, max, theme::ListTint);
+            FillBehindCells(min, max, look::ListTint);
 
         // The space a row has under it
         ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetStyle().CellPadding.y * 2.0f);
@@ -365,7 +367,7 @@ namespace crimson::editor::ui::props
         ImDrawList* drawList = window->DrawList;
         ImGui::RenderNavCursor(bb, id);
         drawList->AddRectFilled(ImVec2(trackLeft, centerY - trackHalf), ImVec2(bb.Max.x - kGrabPadding, centerY + trackHalf),
-            ToImU32(theme::FrameBackground), trackHalf);
+            ToImU32(look::FrameBackground), trackHalf);
         drawList->AddRectFilled(ImVec2(trackLeft, centerY - trackHalf), ImVec2(handleX, centerY + trackHalf),
             ToImU32(theme::TextMuted), trackHalf);
         drawList->AddCircleFilled(ImVec2(handleX, centerY), handleRadius,
@@ -486,8 +488,38 @@ namespace crimson::editor::ui::props
 
     bool Checkbox(const char* label, bool& value, const bool* reset)
     {
-        BeginRow(label);
-        bool changed = ui::Checkbox("##Value", value);
+        NextRowLabel();
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+
+        // The label clicks the box too, and lights it while the pointer is on it. It takes no room of its own, and the
+        // keyboard has the box itself.
+        const ImRect text(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        const ImGuiID id = ImGui::GetID(label);
+        bool labelHovered = false;
+        bool labelClicked = false;
+
+        if (ImGui::ItemAdd(text, id, nullptr, ImGuiItemFlags_NoNav))
+        {
+            bool held = false;
+            labelClicked = ImGui::ButtonBehavior(text, id, &labelHovered, &held);
+        }
+
+        if (text.GetWidth() > ImGui::GetColumnWidth())
+            ImGui::SetItemTooltip("%s", label);
+
+        s_resetClicked = RightClickedLastItem();
+
+        ImGui::TableNextColumn();
+        ImGui::PushID(label);
+
+        bool changed = CheckboxControl("##Value", value, labelHovered);
+        if (labelClicked)
+        {
+            value = !value;
+            changed = true;
+        }
         ResetTarget();
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);
@@ -497,7 +529,19 @@ namespace crimson::editor::ui::props
     bool Combo(const char* label, int& value, const char* const* items, int count, const int* reset)
     {
         BeginRow(label);
-        bool changed = ImGui::Combo("##Value", &value, items, count);
+        bool changed = false;
+
+        if (const ui::Combo combo("##Value", value >= 0 && value < count ? items[value] : ""); combo)
+        {
+            for (int item = 0; item < count; ++item)
+            {
+                if (ui::ListRow(items[item], { .Text = items[item], .Selected = item == value }).Clicked)
+                {
+                    changed = value != item;
+                    value = item;
+                }
+            }
+        }
         ResetTarget();
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);

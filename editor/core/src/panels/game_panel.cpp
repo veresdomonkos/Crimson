@@ -84,7 +84,7 @@ namespace crimson::editor
         {
             for (const Shape& shape : kShapes)
             {
-                if (ui::Selectable(shape.Name, shape.Ratio == m_ratio))
+                if (ui::ListRow(shape.Name, { .Text = shape.Name, .Selected = shape.Ratio == m_ratio }).Clicked)
                     m_ratio = shape.Ratio;
             }
         }
@@ -93,13 +93,10 @@ namespace crimson::editor
             ui::Text("Shift+Esc gives the input back", ui::TextStyle::Muted);
     }
 
-    void GamePanel::OnImageDrawn(glm::vec2 position, glm::vec2 size)
+    void GamePanel::OnImageDrawn(glm::vec2, glm::vec2)
     {
-        // An item over the picture, so that dragging on it doesn't move the panel's window
-        ui::SetCursor(position);
-
         // Once the button is let go, or the click that gives the game the input would be a press in it too
-        if (ui::HitArea("##Game", size) && m_session.GetPlayMode().IsPlaying())
+        if (ui::CoverLastItem("##Game") && m_session.GetPlayMode().IsPlaying())
             m_hasInput = true;
     }
 }

@@ -86,7 +86,7 @@ TEST_CASE("The accent appears only on selection, focus, ticks, the active tab li
     };
 
     const ImVec4 accents[] = {
-        ToImVec4(theme::Accent), ToImVec4(theme::Selection), ToImVec4(theme::TextSelection), ToImVec4(look::Focus),
+        ToImVec4(look::Accent), ToImVec4(look::Selection), ToImVec4(look::TextSelection), ToImVec4(look::Focus),
         ToImVec4(look::Tick), ToImVec4(look::MainButton), ToImVec4(look::MainButtonHover)
     };
 
@@ -156,8 +156,8 @@ TEST_CASE("Text reads on every surface", "[editor][theme]")
 
     // What text rests on. Muted text is also on these.
     const std::array surfaces = {
-        theme::AppBackground, theme::PanelBackground, theme::FrameBackground, theme::PopupBackground, theme::Hover,
-        theme::Selection, look::TooltipBackground
+        theme::AppBackground, theme::PanelBackground, look::FrameBackground, theme::PopupBackground, look::Hover,
+        look::Selection, look::TooltipBackground
     };
 
     for (const Color& surface : surfaces)
@@ -167,12 +167,15 @@ TEST_CASE("Text reads on every surface", "[editor][theme]")
     }
 
     // What the pointer is on, for a moment
-    for (const Color& surface : { theme::FieldHover, theme::Pressed })
+    for (const Color& surface : { look::FieldHover, look::Pressed, look::PartHover, look::FieldButtonHover })
+    {
         CHECK(Contrast(theme::Text, surface) >= kReadable);
+        CHECK(Contrast(look::MutedOnLit, surface) >= kReadable);
+    }
 
     CHECK(Contrast(theme::TextOnAccent, look::MainButton) >= kReadable);
     CHECK(Contrast(theme::TextOnAccent, look::MainButtonHover) >= kReadable);
-    CHECK(Contrast(theme::TextOnAccent, theme::Selection) >= kReadable);
+    CHECK(Contrast(theme::TextOnAccent, look::Selection) >= kReadable);
 }
 
 TEST_CASE("What can be clicked is at least 24 px", "[editor][theme]")
@@ -196,7 +199,7 @@ TEST_CASE("Popups are rounder than the rest and every border is 1 px", "[editor]
 
         const ImGuiStyle& style = ImGui::GetStyle();
         for (const float rounding : roundings(style))
-            CHECK(rounding == theme::Radius);
+            CHECK(rounding == look::Radius);
 
         CHECK(style.PopupRounding == look::PopupRadius);
         CHECK(style.WindowRounding == look::DialogRadius);
@@ -208,7 +211,7 @@ TEST_CASE("Popups are rounder than the rest and every border is 1 px", "[editor]
         CHECK(style.PopupBorderSize == theme::BorderSize);
         CHECK(style.DockingSeparatorSize == theme::BorderSize);
         CHECK(style.TabBarBorderSize == theme::BorderSize);
-        CHECK(style.TabBarOverlineSize == theme::AccentLineSize);
+        CHECK(style.TabBarOverlineSize == look::AccentLineSize);
     }
 
     SECTION("At 200% the corners grow with the screen")
@@ -217,7 +220,7 @@ TEST_CASE("Popups are rounder than the rest and every border is 1 px", "[editor]
         theme::Apply(2.0f);
 
         for (const float rounding : roundings(ImGui::GetStyle()))
-            CHECK(rounding == theme::Radius * 2.0f);
+            CHECK(rounding == look::Radius * 2.0f);
     }
 }
 
@@ -227,7 +230,7 @@ TEST_CASE("Panels write out no colors, radii or font sizes", "[editor][theme]")
     REQUIRE(std::filesystem::is_directory(folder));
 
     const std::regex forbidden(
-        R"(\bColor\s*[({]\s*-?[0-9.]|\bFromRgb\b|\.(FillRect|StrokeRect)\s*\([^;]*,\s*[0-9.]+f?\s*[,)]|FontScope\s*\([^;]*,\s*-?[0-9.])");
+        R"(\bColor\s*[({]\s*-?[0-9.]|\bFromRgb\b|FontScope\s*\([^;]*,\s*-?[0-9.])");
 
     int checked = 0;
     for (const auto& entry : std::filesystem::directory_iterator(folder))

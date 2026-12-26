@@ -6,13 +6,13 @@
 
 #include "crimson/editor/ui/types.hpp"
 
-namespace crimson::editor
+namespace crimson::editor::ui
 {
     // What the frame of a reference shows
     struct ReferenceLook
     {
         const char* Icon = nullptr;
-        ui::Color IconColor;
+        Color IconColor;
         TextureHandle Picture; // in place of the icon, if there is one
         std::string Text;
         std::string Context; // muted after the text
@@ -31,9 +31,9 @@ namespace crimson::editor
         explicit ReferenceFrame(std::string_view id);
 
         // The field's own id, by which the picker knows it
-        [[nodiscard]] ui::WidgetId Owner() const { return m_owner; }
+        [[nodiscard]] WidgetId Owner() const { return m_owner; }
 
-        [[nodiscard]] const ui::Rect& Bounds() const { return m_bounds; }
+        [[nodiscard]] const Rect& Bounds() const { return m_bounds; }
         [[nodiscard]] bool NameClicked() const { return m_clicked; }
 
         // Where a picker opens
@@ -42,8 +42,8 @@ namespace crimson::editor
         // Returns whether the button was clicked
         [[nodiscard]] bool Draw(const ReferenceLook& look) const;
     private:
-        ui::WidgetId m_owner;
-        ui::Rect m_bounds;
+        WidgetId m_owner;
+        Rect m_bounds;
         float m_nameRight = 0.0f; // where the name ends and the button starts
         bool m_hovered = false;   // the name, and not the button
         bool m_clicked = false;

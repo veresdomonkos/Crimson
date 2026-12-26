@@ -40,7 +40,6 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/panels/picker_window.hpp
     include/crimson/editor/panels/preferences_panel.hpp
     include/crimson/editor/panels/project_settings_panel.hpp
-    include/crimson/editor/panels/reference_field.hpp
     include/crimson/editor/panels/scene_settings_panel.hpp
     include/crimson/editor/panels/scene_viewport_panel.hpp
     include/crimson/editor/panels/stats_panel.hpp
@@ -105,7 +104,6 @@ set(EDITOR_CORE_SOURCES
     src/panels/picker_window.cpp
     src/panels/preferences_panel.cpp
     src/panels/project_settings_panel.cpp
-    src/panels/reference_field.cpp
     src/panels/scene_settings_panel.cpp
     src/panels/scene_viewport_panel.cpp
     src/panels/setting_names.cpp

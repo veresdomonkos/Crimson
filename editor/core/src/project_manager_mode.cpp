@@ -14,7 +14,6 @@
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/menus.hpp"
-#include "crimson/editor/ui/painter.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 #include "crimson/editor/ui/window.hpp"
 
@@ -116,34 +115,22 @@ namespace crimson::editor
             if (m_projects.empty())
                 ui::Text("No projects yet. Create a new one, or import an existing one.", ui::TextStyle::Muted);
 
-            const float rowHeight = ui::LineHeightWithSpacing() * 2.0f + ui::ItemSpacing().y;
-
             for (const ListedProject& project : m_projects)
             {
                 if (!m_filter.Matches(project.Name) && !m_filter.Matches(project.PathText))
                     continue;
 
                 const ui::IdScope scope(project.PathText);
+                const std::string detail = project.Missing ? "Missing: " + project.PathText : project.PathText;
 
-                if (ui::Selectable("##Row", project.Path == m_selected, ui::SelectableOptions{ .Height = rowHeight, .DoubleClick = true }))
+                const ui::ListRowResult row = ui::ListRow("##Row", { .Text = project.Name, .Detail = detail,
+                    .DetailColor = project.Missing ? std::optional(ui::theme::Error) : std::nullopt, .Selected = project.Path == m_selected });
+
+                if (row.Clicked)
                 {
                     m_selected = project.Path;
-                    open = ui::input::MouseDoubleClicked(MouseButton::Left);
+                    open = row.DoubleClicked;
                 }
-
-                // Drawn on top of the row, so the two lines stay part of one clickable item
-                const ui::Rect row = ui::item::Bounds();
-                const glm::vec2 spacing = ui::ItemSpacing();
-                const glm::vec2 namePosition(row.Min.x + spacing.x, row.Min.y + spacing.y * 0.5f);
-                const glm::vec2 pathPosition(namePosition.x, namePosition.y + ui::LineHeightWithSpacing());
-
-                ui::Painter painter;
-                painter.Text(namePosition, ui::theme::Text, project.Name);
-
-                if (project.Missing)
-                    painter.Text(pathPosition, ui::theme::Error, "Missing: " + project.PathText);
-                else
-                    painter.Text(pathPosition, ui::theme::TextMuted, project.PathText);
             }
         }
 

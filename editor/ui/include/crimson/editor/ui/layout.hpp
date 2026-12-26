@@ -144,7 +144,6 @@ namespace crimson::editor::ui
     [[nodiscard]] glm::vec2 ItemSpacing();
     [[nodiscard]] glm::vec2 InnerSpacing();
     [[nodiscard]] glm::vec2 FramePadding();
-    [[nodiscard]] float FrameRounding();
     [[nodiscard]] glm::vec2 WindowPadding();
     [[nodiscard]] float ScrollbarSize();
 

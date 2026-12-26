@@ -38,7 +38,7 @@ namespace
             ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
             {
                 const ui::Disabled scope(disabled);
-                const bool clicked = ui::HitArea("Item", glm::vec2(120.0f, 40.0f));
+                const bool clicked = ui::ListRow("Item", { .Text = "Item", .Height = 40.0f }).Clicked;
                 clicks += clicked || ui::item::ClickedWhileDisabled() ? 1 : 0;
             }
 
@@ -84,4 +84,27 @@ TEST_CASE("An item is clicked once also while it is disabled, and never by a pre
         CHECK(ClicksFor(disabled, kOnIt, kOnIt, Popup::Beside) == 0);
         CHECK(ClicksFor(disabled, kOnIt, kOnIt, Popup::OnIt) == 0);
     }
+}
+
+TEST_CASE("A list row is as wide as its window", "[item click]")
+{
+    const crimson::tests::ImGuiContextGuard context;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(400.0f, 300.0f);
+    io.DeltaTime = 1.0f / 60.0f;
+
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(ImVec2(300.0f, 200.0f));
+    ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ui::ListRow("First", { .Text = "First" });
+    CHECK(ImGui::GetItemRectMin().x == 0.0f);
+    CHECK(ImGui::GetItemRectMax().x == 300.0f);
+    const float bottom = ImGui::GetItemRectMax().y;
+
+    // Rows follow each other with nothing between them
+    ui::ListRow("Second", { .Text = "Second" });
+    CHECK(ImGui::GetItemRectMin().y == bottom);
+    ImGui::End();
+    ImGui::EndFrame();
 }

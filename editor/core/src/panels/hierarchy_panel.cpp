@@ -9,13 +9,11 @@
 #include "crimson/editor/entity_commands.hpp"
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
-#include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/menus.hpp"
-#include "crimson/editor/ui/painter.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace crimson::editor
@@ -122,8 +120,7 @@ namespace crimson::editor
             ui::EmptyHint("Right-click to create an entity, or drop a mesh into the Scene view");
 
         // The rest of the panel: clicking clears the selection, dropping puts it last under the top, unless it is there already
-        const glm::vec2 available = ui::Available();
-        ui::HitArea("##HierarchyBackground", glm::vec2(std::max(available.x, 1.0f), std::max(available.y, 1.0f)));
+        ui::RestArea("##HierarchyBackground");
 
         if (ui::item::Clicked())
             m_context.Session.SelectEntity({});
@@ -172,21 +169,23 @@ namespace crimson::editor
         Show();
     }
 
-    // Marks the row that was drawn last if it is the entity a field pointed at
+    // Scrolls to the row that was drawn last if it is the entity a field pointed at
     void HierarchyPanel::DrawPing(ConstEntity entity)
     {
-        if (entity.Get<IdComponent>().Id != m_pinged)
+        if (entity.Get<IdComponent>().Id != m_pinged || !m_scrollToPinged)
             return;
 
-        const float left = 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds;
-        if (left > 0.0f)
-            ui::Painter().FillRect(ui::item::Bounds(), ui::WithAlpha(ui::theme::Accent, ui::theme::TintHoverAlpha * left), ui::FrameRounding());
+        ui::ScrollHere(0.5f);
+        m_scrollToPinged = false;
+    }
 
-        if (m_scrollToPinged)
-        {
-            ui::ScrollHere(0.5f);
-            m_scrollToPinged = false;
-        }
+    // How much is left of the mark of the entity a field pointed at
+    float HierarchyPanel::PingLeft(ConstEntity entity) const
+    {
+        if (entity.Get<IdComponent>().Id != m_pinged)
+            return 0.0f;
+
+        return std::max(0.0f, 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds);
     }
 
     void HierarchyPanel::DeleteEntity(ConstEntity entity)
@@ -222,7 +221,7 @@ namespace crimson::editor
     void HierarchyPanel::DrawSearch()
     {
         ui::NextItemFills();
-        ui::SearchBox("##Search", m_filter, std::string(ui::icons::kSearch) + "  Search");
+        ui::SearchBox("##Search", m_filter, "Search");
     }
 
     // Marks an entity to be shown when its name matches or something under it does, and says whether it is
@@ -267,13 +266,14 @@ namespace crimson::editor
         // Double-clicking renames, so only the arrow opens and closes
         const ui::TreeRow row("##Entity", ui::TreeRowOptions{
             .Icon = EntityIcon(entity, m_context.Session.GetTypes()),
-            .IconColor = ui::theme::TextMuted,
-            .Label = renaming ? std::string() : isInstance ? name + " [scene]" : name,
+            .Label = isInstance ? name + " [scene]" : name,
             .Selected = m_context.Session.GetSelected() == entity,
             .Leaf = relationship.Children.empty(),
             .DefaultOpen = true,
             .ForceOpen = searching || m_openOnce.contains(handle),
-            .Muted = readOnly || entity.Has<InactiveInHierarchyComponent>() || (!isTop && !entity.Has<NameComponent>())
+            .Muted = readOnly || entity.Has<InactiveInHierarchyComponent>() || (!isTop && !entity.Has<NameComponent>()),
+            .Ping = PingLeft(entity),
+            .Renaming = renaming
         });
 
         if (row.Clicked())
@@ -336,7 +336,7 @@ namespace crimson::editor
         }
 
         if (renaming)
-            DrawRenameField(entity);
+            DrawRenameField(entity, row);
 
         if (row.IsOpen())
         {
@@ -383,16 +383,9 @@ namespace crimson::editor
     }
 
     // Enter or clicking away keeps the new name, Escape keeps the old one
-    void HierarchyPanel::DrawRenameField(ConstEntity entity)
+    void HierarchyPanel::DrawRenameField(ConstEntity entity, const ui::TreeRow& row)
     {
-        // The icon is drawn over the node and takes no room, so the field starts after it
-        const char* icon = EntityIcon(entity, m_context.Session.GetTypes());
-
-        ui::Row row(true);
-        row.Gap(ui::TextSize(icon).x + ui::InnerSpacing().x * 2.0f);
-        ui::NextItemFills();
-
-        const bool entered = ui::InputText("##Rename", m_renameName, ui::InputOptions{ .AutoSelectAll = true, .EnterConfirms = true, .Focus = m_focusRename });
+        const bool entered = row.Rename(m_renameName, m_focusRename);
         m_focusRename = false;
 
         if (!entered && !ui::item::Deactivated())

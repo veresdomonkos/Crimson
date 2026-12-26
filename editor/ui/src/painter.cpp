@@ -30,29 +30,6 @@ namespace crimson::editor::ui
     {
     }
 
-    void Painter::FillRect(const Rect& rect, Color color, float rounding, Corners corners)
-    {
-        ImDrawFlags flags = ImDrawFlags_None;
-        if (corners == Corners::None)
-            flags = ImDrawFlags_RoundCornersNone;
-        else if (corners == Corners::Left)
-            flags = ImDrawFlags_RoundCornersLeft;
-        else if (corners == Corners::Right)
-            flags = ImDrawFlags_RoundCornersRight;
-
-        List(m_list)->AddRectFilled(ToImVec2(rect.Min), ToImVec2(rect.Max), ToImU32(color), rounding, flags);
-    }
-
-    void Painter::StrokeRect(const Rect& rect, Color color, float rounding, float thickness)
-    {
-        List(m_list)->AddRect(ToImVec2(rect.Min), ToImVec2(rect.Max), ToImU32(color), rounding, ImDrawFlags_None, thickness);
-    }
-
-    void Painter::Text(glm::vec2 position, Color color, std::string_view text, Font font, float size)
-    {
-        List(m_list)->AddText(theme::FontOf(font), size, ToImVec2(position), ToImU32(color), text.data(), text.data() + text.size());
-    }
-
     void Painter::ClippedText(glm::vec2 position, float width, std::string_view text, Color color, float size)
     {
         static constexpr const char* kEllipsis = "...";

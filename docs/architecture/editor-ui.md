@@ -9,8 +9,9 @@ For someone who draws something in the editor: what a panel draws with, how it r
 | Header | Has |
 |:-------|:----|
 | `panel.hpp`, `workspace.hpp`, `commands.hpp` | the panel framework: docking, menus, shortcuts |
-| `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, lists, rows, tables, popups |
+| `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, rows, trees, tiles, tables, popups |
 | `property_fields.hpp` | the Inspector's rows (`ui::props`) |
+| `reference_field.hpp` | the frame of a field that names something else |
 | `painter.hpp`, `drag_drop.hpp`, `gizmo.hpp`, `input.hpp` | drawing by hand, dragging, ImGuizmo as one call, the last item and the mouse |
 | `editor_theme.hpp`, `icons.hpp` | what a panel may name of the colors and sizes, and the icons |
 | `src/look.hpp`, private | every measured size, state color and duration of the look |
@@ -41,10 +42,10 @@ The look is that of an approved mockup, measured in a browser and written down i
 | **Blender** | dense spacing, 1 px splitters, and regions told apart by contrast rather than by lines |
 | **JetBrains IDEs, New UI** | a 13 to 14 px body, grey hovers, an underline on the active tab, and monochrome muted icons |
 
-- **Hovers and presses are grey** (`Hover`, `Pressed`), never the accent.
+- **Hovers and presses are grey,** never the accent.
 - **The accent** marks selection, focus, ticks, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too. The frame while the game runs is blue (`Playing`) for that reason.
-- **Surfaces** go back to front as `AppBackground` (the dock space and menu bar), `PanelBackground` (panels and their tabs), `FrameBackground` (fields, buttons and component headers) and `PopupBackground` (popups, menus and notifications).
-- **One radius** for every corner but those of popups and floating windows, which are rounder, and 1 px for borders and splitters.
+- **Surfaces** go back to front as `AppBackground` (the dock space and menu bar), `PanelBackground` (panels and their tabs), the grey of fields, buttons and component headers and `PopupBackground` (popups, menus and notifications).
+- **One radius** for the corners of fields, buttons and tiles. Popups and floating windows are rounder, a tool's button a little less round, and a row is square. Borders and splitters are 1 px.
 - **Spacing comes from the scale,** `SpaceXS` to `SpaceXL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.
 - **Three type sizes and two weights:** `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
 - **One icon size.** An icon is muted unless it carries meaning: a status, a kind of asset or an axis.
@@ -54,8 +55,19 @@ The look is that of an approved mockup, measured in a browser and written down i
 
 **One tooltip delay,** ImGui's normal one, for everything that has a tooltip.
 
+## States and surfaces
+
+**One place turns a state into a background,** `DrawSurface` in [`src/surface.cpp`](../../editor/ui/src/surface.cpp). A widget says what it is (a row, a field, a button, a tile) and the state of its item, and gets the fill and the color of the text on it. A panel has no call that fills a rectangle or names a highlight, so it can't pick one of its own, and a new widget looks like the rest by asking.
+
+- **Only what can be pressed lights up.** The state is read from the item, so a label and a disabled item never do.
+- **Selected wins over hovered.**
+- **Grey text gets lighter on a lit surface,** as it would fall under 4.5:1 there.
+- **Text that is cut off** ends in "..." and shows all of itself in a tooltip.
+
 ## Which widget
 
+- **A line of a list** is a `ui::ListRow`, in a popup too, and a line of a tree a `ui::TreeRow`. Both are as wide as their window, so what can be clicked is the whole line.
+- **A button that is only an icon** in a toolbar is a `ui::ToolButton`.
 - **The main action of a dialog** is a `ui::PrimaryButton`, and there is only one.
 - **A setting that is on or off** as a button is a `ui::ToggleButton`, or a `ui::TintedToggle` if it takes the color of a status.
 - **A slider** always has a number field next to it (`props::Slider`, or `props::SliderField` outside a props table), so a value can be typed too.

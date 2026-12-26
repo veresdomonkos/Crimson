@@ -7,7 +7,6 @@
 
 #include <crimson/core/lowercase.hpp>
 
-#include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -202,12 +201,11 @@ namespace crimson::editor
         }
 
         // The buttons for the view, for what has pictures to show in a grid
-        const float buttonWidth = ui::TextSize("Grid").x + ui::FramePadding().x * 2.0f;
+        const float buttonWidth = ui::ButtonWidth("Grid");
         const float buttonsWidth = m_content.Picture ? (buttonWidth + spacing.x) * 2.0f : 0.0f;
 
-        const std::string hint = std::string(ui::icons::kSearch) + " Search";
         ui::NextItemWidth(bodyWidth - buttonsWidth);
-        if (std::string search = m_search; ui::InputText("##Search", search, ui::InputOptions{ .Hint = hint, .Focus = popup.IsAppearing() }))
+        if (std::string search = m_search; ui::InputText("##Search", search, ui::InputOptions{ .Hint = "Search", .Search = true, .Focus = popup.IsAppearing() }))
             SetSearch(search);
 
         const bool typing = ui::item::Active() && !m_search.empty();
@@ -282,7 +280,7 @@ namespace crimson::editor
                 if (grid)
                     DrawTile(m_matching[index], selected, tileSize);
                 else
-                    DrawRow(m_matching[index], selected, rowWidth);
+                    DrawRow(m_matching[index], selected);
 
                 if (selected && m_scrollToSelected)
                     ui::ScrollHere(0.5f);
@@ -313,51 +311,18 @@ namespace crimson::editor
         if (entry.Icon)
             painter.Picture(tile.Icon, ui::item::Visible() ? m_content.Picture(entry) : TextureHandle{}, entry.Icon, entry.IconColor);
 
-        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, entry.Name, ui::theme::Text);
+        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, entry.Name, tile.LabelColor);
     }
 
-    void PickerWindow::DrawRow(const PickerEntry& entry, bool selected, float width)
+    void PickerWindow::DrawRow(const PickerEntry& entry, bool selected)
     {
-        // Drawn rather than a Selectable, whose highlight is square and reaches past the row into the spacing, where
-        // the child cuts it off at the top and on the left
-        const float rowHeight = ui::LineHeight() + ui::FramePadding().y * 2.0f;
-        const bool clicked = ui::HitArea("##Row", glm::vec2(width, rowHeight));
-        const ui::Rect row = ui::item::Bounds();
+        const ui::ListRowResult row = ui::ListRow("##Row", { .Icon = entry.Icon, .IconColor = entry.IconColor, .Text = entry.Name,
+            .After = entry.Context, .Selected = selected, .Tooltip = entry.Tooltip });
 
-        if (clicked)
+        if (row.Clicked)
             Choose(entry.Key);
 
-        if (ui::item::DoubleClicked())
+        if (row.DoubleClicked)
             Confirm();
-
-        if (!entry.Tooltip.empty())
-            ui::Tooltip(entry.Tooltip);
-
-        ui::Painter painter;
-
-        if (selected)
-            painter.FillRect(row, ui::theme::Selection, ui::FrameRounding());
-        else if (ui::item::Hovered())
-            painter.FillRect(row, ui::theme::Pressed, ui::FrameRounding());
-
-        float x = row.Min.x + ui::FramePadding().x;
-        const float y = row.Min.y + ui::FramePadding().y;
-
-        if (entry.Icon)
-        {
-            painter.Text(glm::vec2(x, y), entry.IconColor, entry.Icon);
-            x += ui::TextSize(entry.Icon).x + ui::InnerSpacing().x;
-        }
-
-        painter.Text(glm::vec2(x, y), ui::theme::Text, entry.Name);
-
-        // What the name doesn't say, small and muted beside it
-        if (!entry.Context.empty())
-        {
-            x += ui::TextSize(entry.Name).x + ui::InnerSpacing().x;
-
-            const float size = ui::theme::Scaled(ui::theme::FontSmall);
-            painter.Text(glm::vec2(x, row.Min.y + (rowHeight - size) * 0.5f), ui::theme::TextMuted, entry.Context, ui::Font::Regular, size);
-        }
     }
 }

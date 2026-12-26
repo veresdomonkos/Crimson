@@ -370,10 +370,13 @@ TEST_CASE_METHOD(DrawRig, "An enum is drawn at its value, and a new choice sets 
     CHECK_FALSE(Click(combo, draw));
     CHECK(Target.Kind == LightType::Point);
 
-    // The third of the choices in the list that opened under it
-    const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
-    const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
-    CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 2.5f), draw));
+    // The third of the three choices in the list that opened, which has its size from the second frame on
+    draw();
+    draw();
+    REQUIRE(ImGui::GetCurrentContext()->OpenPopupStack.Size == 1);
+    const ImGuiWindow* list = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    const float third = list->DC.CursorStartPos.y + list->ContentSize.y * 5.0f / 6.0f;
+    CHECK(Click(ImVec2(list->Rect().GetCenter().x, third), draw));
     CHECK(Target.Kind == LightType::Spot);
 }
 

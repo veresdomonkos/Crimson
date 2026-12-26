@@ -43,6 +43,39 @@ namespace crimson::pictures
         stage.Point(In(WindowNamed("Gallery").ID, "Button"));
     }
 
+    // A scrolling area or a popup, by part of the name ImGui gives it
+    static const ImGuiWindow& ChildWindow(std::string_view id)
+    {
+        for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+        {
+            if (std::string_view(window->Name).find(id) != std::string_view::npos)
+                return *window;
+        }
+
+        throw std::runtime_error(std::format("There is no area {}", id));
+    }
+
+    static void ShowRowGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawRows);
+        stage.Point(In(ChildWindow("##Column").ID, "Physics"));
+    }
+
+    static void ShowControlGallery(Stage& stage, const char* pointed)
+    {
+        stage.ShowGallery(gallery::DrawControls);
+        stage.Point(In(WindowNamed("Gallery").ID, pointed));
+    }
+
+    // With the list open and the pointer on a line of it
+    static void ShowListGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawControls);
+        stage.Press(In(WindowNamed("Gallery").ID, "##Shape"), "the list");
+        stage.Run(0.1f);
+        stage.Point(In(ChildWindow("##Combo").ID, "Sphere"));
+    }
+
     static void ShowPanel(Stage& stage, std::string_view title)
     {
         stage.OpenProject(Sample::Models);
@@ -75,7 +108,7 @@ namespace crimson::pictures
         stage.Run(0.1f);
 
         // The error is the third message
-        stage.Press(In(In(In(WindowNamed("Console").ID, "##Logs"), 2), "##Row"), "the error's row");
+        stage.Press(In(In(ChildWindow("##Logs").ID, 2), "##Row"), "the error's row");
     }
 
     static void ShowProjectSettings(Stage& stage, std::string_view page)
@@ -100,6 +133,11 @@ namespace crimson::pictures
     const std::array kScenarios{
         Scenario{ "overview", kWindow, ShowStart },
         Scenario{ "gallery-text", kWindow, ShowTextGallery },
+        Scenario{ "gallery-rows", kWindow, ShowRowGallery },
+        Scenario{ "gallery-controls", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Button"); } },
+        Scenario{ "gallery-controls-field", kWindow, [](Stage& stage) { ShowControlGallery(stage, "##Name"); } },
+        Scenario{ "gallery-controls-check", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Use Gravity"); } },
+        Scenario{ "gallery-list", kWindow, ShowListGallery },
         Scenario{ "recent-projects", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Models }); } },
         Scenario{ "inspector-light", kWindow, [](Stage& stage) { ShowEntity(stage, "Lamp"); } },
         Scenario{ "inspector-narrow", kWindow, ShowNarrowInspector },

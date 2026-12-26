@@ -73,7 +73,8 @@ namespace crimson::editor
             {
                 for (int mapper = 0; mapper < static_cast<int>(names.size()); ++mapper)
                 {
-                    if (ui::Selectable(names[static_cast<size_t>(mapper)].Label, mapper == current))
+                    const std::string_view label = names[static_cast<size_t>(mapper)].Label;
+                    if (ui::ListRow(label, { .Text = label, .Selected = mapper == current }).Clicked)
                     {
                         environment.ToneMapper = static_cast<ToneMapper>(mapper);
                     }

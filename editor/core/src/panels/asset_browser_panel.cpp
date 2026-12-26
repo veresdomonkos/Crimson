@@ -236,7 +236,7 @@ namespace crimson::editor
                 MoveAssetToFolder(dropped, folder);
 
             if (look == ui::drag_drop::DropLook::None)
-                asset_drag::DrawDropHighlight(assets, type, ui::item::Bounds(), ui::theme::Scaled(ui::theme::Radius));
+                asset_drag::DrawDropHighlight(assets, type, ui::item::Bounds());
         }
     }
 
@@ -253,7 +253,7 @@ namespace crimson::editor
         }
 
         if (look == ui::drag_drop::DropLook::None && ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload))
-            ui::drag_drop::Highlight(ui::item::Bounds(), ui::theme::Scaled(ui::theme::Radius));
+            ui::drag_drop::Highlight(ui::item::Bounds());
     }
 
     // Everything a folder takes
@@ -388,7 +388,7 @@ namespace crimson::editor
 
         ui::Painter painter;
         painter.Icon(tile.Icon, ui::icons::kFolder, ui::theme::Folder);
-        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, AssetFileName(folder), ui::theme::Text);
+        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, AssetFileName(folder), tile.LabelColor);
 
         if (!IsEngineFolder(folder))
         {
@@ -408,7 +408,9 @@ namespace crimson::editor
 
         // What an import made is smaller, on a band that runs out of its source, so they read as a parent and its children
         const bool isSub = item.Kind != asset_tiles::TileKind::File;
-        const ui::TileLayout tile = ui::Tile("##Asset", tileSize, selected, ui::TileStyle{ .Scale = isSub ? kSubTileScale : 1.0f, .Group = group, .GroupScale = kSubTileScale });
+        const float ping = item.Id == m_pinged ? 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds : 0.0f;
+        const ui::TileLayout tile = ui::Tile("##Asset", tileSize, selected,
+            ui::TileStyle{ .Scale = isSub ? kSubTileScale : 1.0f, .Group = group, .GroupScale = kSubTileScale, .Ping = ping });
 
         // The arrow of a source with sub-assets is at the right edge of its tile, centered, in the room the icon leaves
         // there, and the tile is no item of its own there
@@ -431,17 +433,10 @@ namespace crimson::editor
 
         ui::Painter painter;
 
-        if (item.Id == m_pinged)
+        if (item.Id == m_pinged && m_scrollToPinged)
         {
-            const float left = 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds;
-            if (left > 0.0f)
-                painter.FillRect(tile.Frame, ui::WithAlpha(ui::theme::Accent, ui::theme::TintHoverAlpha * left), ui::theme::Scaled(ui::theme::Radius));
-
-            if (m_scrollToPinged)
-            {
-                ui::ScrollHere(0.5f);
-                m_scrollToPinged = false;
-            }
+            ui::ScrollHere(0.5f);
+            m_scrollToPinged = false;
         }
 
         const AssetDatabase& database = m_context.Session.GetAssets().Database();

@@ -12,7 +12,7 @@
 namespace crimson::editor::ui
 {
     // A frame around the whole window, over everything in it
-    void DrawWindowFrame(Color color, float thickness);
+    void DrawWindowFrame(Color color);
 
     // The editor's window: the main menu, the dock space and the panels in it
     class Workspace

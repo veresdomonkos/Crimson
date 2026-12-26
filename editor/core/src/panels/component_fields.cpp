@@ -210,7 +210,7 @@ namespace crimson::editor
         {
             for (const IdChoice<Tag>& choice : choices)
             {
-                if (ui::Selectable(choice.Text, choice.Id == before))
+                if (ui::ListRow(choice.Text, { .Text = choice.Text, .Selected = choice.Id == before }).Clicked)
                     id = choice.Id;
             }
         }
