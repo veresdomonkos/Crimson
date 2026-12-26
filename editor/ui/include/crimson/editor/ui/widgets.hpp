@@ -47,7 +47,8 @@ namespace crimson::editor::ui
     [[nodiscard]] bool TintedToggle(std::string_view label, bool on, Color tint);
 
     // An icon in a bar, which has a background only under the pointer and while what it stands for is on
-    [[nodiscard]] bool ToolButton(std::string_view icon, bool on = false);
+    // The color is of the icon while off, for the one that stands out.
+    [[nodiscard]] bool ToolButton(std::string_view icon, bool on = false, std::optional<Color> color = std::nullopt);
 
     // A grey box with a red tick when on, which its label clicks too. A label after "##" isn't shown.
     bool Checkbox(std::string_view label, bool& value);

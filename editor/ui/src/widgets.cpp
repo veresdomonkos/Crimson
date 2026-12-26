@@ -188,10 +188,10 @@ namespace crimson::editor::ui
         return PressButton(label, { .Height = look::FieldHeight, .Padding = look::SmallButtonPadding, .Text = on ? tint : theme::TextMuted });
     }
 
-    bool ToolButton(std::string_view icon, bool on)
+    bool ToolButton(std::string_view icon, bool on, std::optional<Color> color)
     {
         return PressButton(icon, { .Kind = Surface::Tool, .Selected = on, .Height = look::ToolHeight, .Padding = 0.0f,
-                                   .Text = on ? theme::TextOnAccent : look::Icon, .Size = ImVec2(theme::Scaled(look::ToolWidth), 0.0f) });
+                                   .Text = on ? theme::TextOnAccent : color.value_or(look::Icon), .Size = ImVec2(theme::Scaled(look::ToolWidth), 0.0f) });
     }
 
     bool CheckboxControl(std::string_view text, bool& value, bool lit)

@@ -130,9 +130,9 @@ namespace crimson::editor::ui
         colors[ImGuiCol_ResizeGripHovered]     = ToImVec4(look::SplitterHover);
         colors[ImGuiCol_ResizeGripActive]      = ToImVec4(look::SplitterHover);
 
-        // Tabs are the panel's own color, and the selected one has the accent line, whether or not its panel has focus
+        // Tabs are the panel's own color, under the pointer too, where only their name lights up
         colors[ImGuiCol_Tab]                       = ToImVec4(PanelBackground);
-        colors[ImGuiCol_TabHovered]                = ToImVec4(look::Hover);
+        colors[ImGuiCol_TabHovered]                = ToImVec4(PanelBackground);
         colors[ImGuiCol_TabSelected]               = ToImVec4(PanelBackground);
         colors[ImGuiCol_TabSelectedOverline]       = ToImVec4(look::Accent);
         colors[ImGuiCol_TabDimmed]                 = ToImVec4(PanelBackground);
@@ -183,7 +183,7 @@ namespace crimson::editor::ui
             style.PopupRounding          = look::PopupRadius;
             style.GrabRounding           = look::Radius;
             style.ScrollbarRounding      = look::Radius;
-            style.TabRounding            = look::Radius;
+            style.TabRounding            = 0.0f;
             style.DragDropTargetRounding = 0.0f; // a highlight takes the shape of what it is on, so rounded targets draw their own
 
             style.WindowPadding     = ImVec2(SpaceS, SpaceS);
@@ -202,7 +202,8 @@ namespace crimson::editor::ui
             style.FrameBorderSize      = 0.0f;
             style.TabBorderSize        = 0.0f;
             style.TabBarBorderSize     = BorderSize;
-            style.TabBarOverlineSize   = look::AccentLineSize;
+            style.TabBarOverlineSize   = 0.0f; // the workspace draws the line as wide as the name
+            style.WindowMenuButtonPosition = ImGuiDir_None;
             style.DockingSeparatorSize = BorderSize;
 
             // One delay for every tooltip

@@ -189,7 +189,7 @@ TEST_CASE("Popups are rounder than the rest and every border is 1 px", "[editor]
 {
     const auto roundings = [](const ImGuiStyle& style)
     {
-        return std::vector<float>{ style.ChildRounding, style.FrameRounding, style.GrabRounding, style.ScrollbarRounding, style.TabRounding };
+        return std::vector<float>{ style.ChildRounding, style.FrameRounding, style.GrabRounding, style.ScrollbarRounding };
     };
 
     SECTION("At 100%")
@@ -211,7 +211,8 @@ TEST_CASE("Popups are rounder than the rest and every border is 1 px", "[editor]
         CHECK(style.PopupBorderSize == theme::BorderSize);
         CHECK(style.DockingSeparatorSize == theme::BorderSize);
         CHECK(style.TabBarBorderSize == theme::BorderSize);
-        CHECK(style.TabBarOverlineSize == look::AccentLineSize);
+        CHECK(style.TabBarOverlineSize == 0.0f);
+        CHECK(style.TabRounding == 0.0f);
     }
 
     SECTION("At 200% the corners grow with the screen")

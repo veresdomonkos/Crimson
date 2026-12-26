@@ -25,6 +25,9 @@ namespace crimson::editor
 
         void Push(Kind kind, std::string text);
 
+        // The text of the newest message, also after it has faded out
+        [[nodiscard]] const std::string& Last() const { return m_last; }
+
         // Call last in the frame, so the messages are above the panels
         void Draw();
     private:
@@ -47,6 +50,7 @@ namespace crimson::editor
         std::vector<Message> m_pending;
 
         std::vector<Message> m_shown;
+        std::string m_last;
         uint64_t m_nextId = 1;
     };
 }

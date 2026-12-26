@@ -74,6 +74,18 @@ namespace crimson::editor
         }
     }
 
+    int ConsolePanel::WarningCount()
+    {
+        DrainPending();
+        return m_WarningCount;
+    }
+
+    int ConsolePanel::ErrorCount()
+    {
+        DrainPending();
+        return m_ErrorCount;
+    }
+
     void ConsolePanel::Clear()
     {
         m_RawLogs.clear();

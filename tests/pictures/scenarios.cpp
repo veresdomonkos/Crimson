@@ -31,6 +31,13 @@ namespace crimson::pictures
         stage.SelectEntity("Bunny");
     }
 
+    // In a window of that size after the one it opened at, as after leaving the maximized window
+    static void ShowStartResized(Stage& stage, glm::uvec2 size)
+    {
+        ShowStart(stage);
+        stage.Resize(size);
+    }
+
     static void ShowNarrowInspector(Stage& stage)
     {
         ShowEntity(stage, "Ball");
@@ -132,6 +139,11 @@ namespace crimson::pictures
 
     const std::array kScenarios{
         Scenario{ "overview", kWindow, ShowStart },
+        Scenario{ "overview-small", kWindow, [](Stage& stage) { ShowStartResized(stage, { 900, 600 }); } },
+        Scenario{ "overview-smaller-than-allowed", kWindow, [](Stage& stage) { ShowStartResized(stage, { 800, 500 }); } },
+        Scenario{ "overview-720", kWindow, [](Stage& stage) { ShowStartResized(stage, { 1280, 720 }); } },
+        Scenario{ "overview-1080", kWindow, [](Stage& stage) { ShowStartResized(stage, { 1920, 1080 }); } },
+        Scenario{ "gallery-tabs", kWindow, [](Stage& stage) { ShowStart(stage); stage.Point(WindowNamed("Game").TabId); } },
         Scenario{ "gallery-text", kWindow, ShowTextGallery },
         Scenario{ "gallery-rows", kWindow, ShowRowGallery },
         Scenario{ "gallery-controls", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Button"); } },

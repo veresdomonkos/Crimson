@@ -54,8 +54,14 @@ namespace crimson::editor
 
         void UpdateFrameStats();
 
-        // Play, Pause, Step and Stop, and how long the game has run
+        // Play, Pause, Step and Stop, and how long the game has run beside them
         void DrawPlayToolbar();
+        void DrawPlayTime();
+
+        // What the line at the bottom of the window says
+        [[nodiscard]] ui::StatusLine Status();
+        // The window's title has the project and the scene, with a * while it has unsaved changes
+        void UpdateTitle();
         void DrawUnsavedChangesDialog();
         void DrawRecoveryDialog();
         void DrawReloadDialog();
@@ -94,6 +100,7 @@ namespace crimson::editor
         FrameStats m_frameStats;
 
         ui::Workspace m_workspace;
+        std::string m_title; // as the window has it
         const ViewportPanel* m_sceneViewport = nullptr;
         GamePanel* m_gamePanel = nullptr;
         AssetBrowserPanel* m_assetBrowser = nullptr;

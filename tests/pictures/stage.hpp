@@ -38,6 +38,9 @@ namespace crimson::pictures
         void ShowAsset(std::string_view path); // as a reference field does: in the Assets panel, which unfolds for a sub-asset
         void ShowPanel(std::string_view title);
 
+        // Gives the editor's window another size, as maximizing it or dragging its edge would
+        void Resize(glm::uvec2 size);
+
         // Puts the pointer on an item, by its id. Throws when no item with the id can be pointed at.
         void Point(ImGuiID item);
 

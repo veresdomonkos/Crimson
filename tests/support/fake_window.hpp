@@ -21,6 +21,8 @@ namespace crimson::tests
         void SetTitle(const std::string& title) override { Title = title; }
         void SetSize(uint32_t width, uint32_t height) override { m_width = width; m_height = height; }
 
+        void SetMinimumSize(uint32_t width, uint32_t height) override { MinimumSize = { width, height }; }
+
         void Maximize() override {}
         void Restore() override {}
 
@@ -48,6 +50,7 @@ namespace crimson::tests
         [[nodiscard]] OSWindowHandle GetOSHandle() const override { return { WindowSystem::Win32, 0 }; }
 
         std::string Title;
+        glm::uvec2 MinimumSize{ 0 };
         std::string Clipboard;
         CursorShape Shape = CursorShape::Arrow;
         std::optional<TextInputArea> TextInput;       // none while no text is wanted

@@ -21,6 +21,10 @@ namespace crimson::editor
     constexpr uint32_t kEditorWidth = 1280;
     constexpr uint32_t kEditorHeight = 720;
 
+    // Before the monitor's scaling. Below this the docked panels can't all have their least size.
+    constexpr float kMinimumWidth = 900.0f;
+    constexpr float kMinimumHeight = 600.0f;
+
     EditorApplication::EditorApplication(Desktop& desktop, std::span<const EmbeddedFile> engineResources, const std::filesystem::path& projectPath)
         : m_running(true), m_lastTime(std::chrono::steady_clock::now()), m_graphics(desktop.Graphics()),
           m_window(desktop.OpenWindow({ "Crimson", kProjectManagerWidth, kProjectManagerHeight }))
@@ -33,6 +37,8 @@ namespace crimson::editor
 
         ImportCache::Engine().SetFolder(paths::EngineCacheFolder());
         ImportCache::Engine().Sweep({});
+
+        LimitWindowSize();
 
         const std::filesystem::path configFolder = paths::UserConfigFolder();
 
@@ -97,8 +103,6 @@ namespace crimson::editor
 
         m_recentProjects->Add(project);
 
-        m_window.Window->SetTitle(project.Name() + " - Crimson Editor");
-
         // The size is what it goes back to when no longer maximized
         m_window.Window->SetSize(kEditorWidth, kEditorHeight);
         m_window.Window->Maximize();
@@ -135,6 +139,7 @@ namespace crimson::editor
         const auto deltaTime = std::chrono::duration<float>(currentTime - m_lastTime).count();
         m_lastTime = currentTime;
 
+        LimitWindowSize();
         RenderFrame(deltaTime);
 
         m_input->Update();
@@ -144,6 +149,23 @@ namespace crimson::editor
         ApplyRequestedMode();
 
         CRIMSON_PROFILE_FRAME();
+    }
+
+    void EditorApplication::LimitWindowSize()
+    {
+        Window& window = *m_window.Window;
+
+        const float scale = window.GetContentScale();
+        if (scale == m_limitedScale || window.Width() == 0)
+            return;
+
+        m_limitedScale = scale;
+
+        // The window's unit is pixels on Windows and X11, and points where the screen has more pixels than those
+        const float density = static_cast<float>(window.PixelSize().x) / static_cast<float>(window.Width());
+        const float unit = density > 0.0f ? scale / density : scale;
+
+        window.SetMinimumSize(static_cast<uint32_t>(kMinimumWidth * unit), static_cast<uint32_t>(kMinimumHeight * unit));
     }
 
     void EditorApplication::RenderFrame(float deltaTime)

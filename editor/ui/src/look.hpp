@@ -78,17 +78,26 @@ namespace crimson::editor::ui::look
     inline constexpr float ToolbarHeight    = 36.0f;
     inline constexpr float StatusLineHeight = 26.0f;
 
-    // A panel's tabs: where the first starts, and the gap to the next
-    inline constexpr float TabInset = 12.0f;
-    inline constexpr float TabGap   = 18.0f;
+    // A panel's tabs. The first name starts twice the padding in, and the names are twice the padding, the spacing and one
+    // pixel ImGui adds apart, which makes the mockup's 12 and 18.
+    inline constexpr float TabPadding = 5.5f;
+    inline constexpr float TabSpacing = 6.0f;
 
-    // The sides of the default layout, and the least each can be dragged to
-    inline constexpr float LeftWidth     = 270.0f;
-    inline constexpr float RightWidth    = 370.0f;
-    inline constexpr float BottomHeight  = 290.0f;
-    inline constexpr float MinLeftWidth  = 170.0f;
-    inline constexpr float MinRightWidth = 250.0f;
-    inline constexpr float MinBottom     = 150.0f;
+    // The sides of the default layout. A height here has no line in it, which the mockup's has.
+    inline constexpr float LeftWidth    = 270.0f;
+    inline constexpr float RightWidth   = 370.0f;
+    inline constexpr float BottomHeight = 289.0f;
+
+    // The least a docked panel can be, by where it belongs: any one, the right side, and the middle, which keeps the room for
+    // the Scene
+    inline constexpr float MinPanelWidth   = 170.0f;
+    inline constexpr float MinPanelHeight  = 149.0f;
+    inline constexpr float MinRightWidth   = 250.0f;
+    inline constexpr float MinCenterWidth  = 418.0f;
+    inline constexpr float MinCenterHeight = 178.0f;
+
+    // What of a splitter lights up, though its line is one pixel
+    inline constexpr float SplitterGrab = 5.0f;
 
     // Rows and fields
     inline constexpr float TreeRowHeight       = 24.0f;
@@ -105,6 +114,28 @@ namespace crimson::editor::ui::look
     inline constexpr float CheckboxSize        = 16.0f;
     inline constexpr float ToolWidth           = 32.0f;
     inline constexpr float ToolHeight          = 26.0f;
+
+    // The group of play buttons, and the status line's text and counts
+    inline constexpr float ToolGroupPadding = 2.0f;
+    inline constexpr float ToolGap          = 2.0f;
+    inline constexpr float StatusPadding    = 14.0f;
+    inline constexpr float StatusGap        = 43.0f; // from the message to the counts
+    inline constexpr float StatusCountPadding = 7.0f;
+    inline constexpr float StatusIconGap    = 5.0f; // from an icon to its number
+    inline constexpr float StatusCountGap   = 11.0f; // from a number to the next icon
+    inline constexpr float StatusCountHeight  = 17.0f;
+    inline constexpr float StatusIconSize     = 13.0f;
+
+    // The top line: the logo, where the first menu starts, and the menus' names in it
+    inline constexpr float LogoSize        = 22.0f;
+    inline constexpr float TopLinePadding  = 14.0f;
+    inline constexpr float MenuBarStart    = 48.0f;
+    inline constexpr float MenuBarPadding  = 8.0f;
+    inline constexpr float MenuBarHeight   = 26.0f; // of a name's background
+    inline constexpr float MenuBarGap      = 4.0f;
+
+    // The logo's five faces, from the top right one around
+    inline constexpr Color Logo[] = { FromRgb(0xf0637a), FromRgb(0xe04a62), FromRgb(0xc9364f), FromRgb(0xab2a43), FromRgb(0x8f2039) };
 
     // The least anything that can be clicked is, also where its picture is smaller
     inline constexpr float MinClickSize = 24.0f;

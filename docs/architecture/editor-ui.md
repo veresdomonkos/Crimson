@@ -44,7 +44,7 @@ The look is that of an approved mockup, measured in a browser and written down i
 
 - **Hovers and presses are grey,** never the accent.
 - **The accent** marks selection, focus, ticks, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too. The frame while the game runs is blue (`Playing`) for that reason.
-- **Surfaces** go back to front as `AppBackground` (the dock space and menu bar), `PanelBackground` (panels and their tabs), the grey of fields, buttons and component headers and `PopupBackground` (popups, menus and notifications).
+- **Surfaces** go back to front as `AppBackground` (the dock space, the top line and the status line), `PanelBackground` (panels and their tabs), the grey of fields, buttons and component headers and `PopupBackground` (popups, menus and notifications).
 - **One radius** for the corners of fields, buttons and tiles. Popups and floating windows are rounder, a tool's button a little less round, and a row is square. Borders and splitters are 1 px.
 - **Spacing comes from the scale,** `SpaceXS` to `SpaceXL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.
 - **Three type sizes and two weights:** `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
@@ -63,6 +63,16 @@ The look is that of an approved mockup, measured in a browser and written down i
 - **Selected wins over hovered.**
 - **Grey text gets lighter on a lit surface,** as it would fall under 4.5:1 there.
 - **Text that is cut off** ends in "..." and shows all of itself in a tooltip.
+
+## The window's layout
+
+`ui::Workspace` draws the whole window: the line at the top with the menus and the play buttons, the dock space, the status line and the panels. The mode says what goes in them (`SetToolbar`, `SetStatus`).
+
+- **The tabs** are taller than ImGui's, and only their name and the line under the one in front say which that is. Docked panels have no close button, and are closed from **View**.
+- **The sides keep their pixels** when the window is resized, and the Scene takes the change. A panel is docked by its `DockSlot`, which also says how small it can get.
+- **Least sizes are the layer's** (`src/dock_limits.cpp`), as ImGui has one for every docked window. While a splitter is dragged the pointer is held where it would make a panel too small, so nothing is drawn smaller and then corrected. In a window too small for all of them the right side gives way first, down to its least, then the left one, and only then the Scene. What a side gives up isn't remembered, so it comes back with the window.
+- **When the window is resized,** open menus and popups close and dialogs are centered again (`src/window_resize.cpp`).
+- **The editor's window has a smallest size,** 900x600 times the monitor's scaling, and never more than fits on the monitor. Some Linux window managers ignore it, so the layout works below it too.
 
 ## Which widget
 
@@ -84,4 +94,4 @@ The look is that of an approved mockup, measured in a browser and written down i
 - **Lists fold.** The header is as high as a row, with the arrow in the gutter, so that the name lines up with the other labels. The entries are a step in, on a tint (`ListTint`), and one more step for each list inside.
 - **Text fields** have no length limit. An image preview fits the width and is never taller than it is wide.
 
-The rest of the toolbar and the status bar ([#114](https://github.com/veresdomonkos/Crimson/issues/114)) and the empty, loading and error states ([#115](https://github.com/veresdomonkos/Crimson/issues/115)) are to take their surfaces and status colors from these tokens.
+The rest of the toolbar ([#114](https://github.com/veresdomonkos/Crimson/issues/114)) and the empty, loading and error states ([#115](https://github.com/veresdomonkos/Crimson/issues/115)) are to take their surfaces and status colors from these tokens.

@@ -80,6 +80,8 @@ namespace crimson::editor
 
             for (Message& message : m_pending)
             {
+                m_last = message.Text;
+
                 // The same message again counts up on the one already shown, instead of filling the corner
                 const auto same = std::ranges::find_if(m_shown, [&](const Message& shown) { return shown.Type == message.Type && shown.Text == message.Text; });
 

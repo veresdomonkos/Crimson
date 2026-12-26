@@ -10,6 +10,7 @@
 #include "imgui_platform.hpp"
 #include "imgui_renderer.hpp"
 #include "theme_style.hpp"
+#include "window_resize.hpp"
 
 namespace crimson::editor::ui
 {
@@ -43,6 +44,8 @@ namespace crimson::editor::ui
         ContextOwner Context;
         ImGuiPlatform Platform;
         ImGuiRenderer Renderer;
+
+        ImVec2 DisplaySize{ 0.0f, 0.0f }; // of the last frame
     };
 
     Host::Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources)
@@ -61,6 +64,7 @@ namespace crimson::editor::ui
     {
         m_impl->Platform.NewFrame(deltaTime);
         ImGui::NewFrame();
+        FollowWindowSize(m_impl->DisplaySize);
         ImGuizmo::BeginFrame();
         draw();
         ImGui::Render();

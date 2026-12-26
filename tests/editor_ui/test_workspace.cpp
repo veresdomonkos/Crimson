@@ -98,7 +98,7 @@ namespace
         void OpenFirstMenu()
         {
             Run(2);
-            ImGui::GetIO().AddMousePosEvent(12.0f, 8.0f);
+            ImGui::GetIO().AddMousePosEvent(60.0f, ImGui::GetFrameHeight() * 0.5f);
             Run();
             ImGui::GetIO().AddMouseButtonEvent(0, true);
             Run();
@@ -150,7 +150,7 @@ TEST_CASE("A plain-key shortcut waits while text is typed, a Ctrl one doesn't un
     int save = 0;
     int undo = 0;
 
-    frames.Workspace.AddPanel<TypingPanel>();
+    frames.Workspace.AddPanel<TypingPanel>().Show(); // no panel takes the focus by appearing
     frames.Workspace.AddCommand({ .Shortcuts = { { Key::F } }, .Run = [&] { ++frame; } });
     frames.Workspace.AddCommand({ .Shortcuts = { { Key::S, KeyModifiers::Control } }, .Run = [&] { ++save; } });
     frames.Workspace.AddCommand({ .Shortcuts = { { Key::Z, KeyModifiers::Control } }, .Repeats = true, .Run = [&] { ++undo; } });

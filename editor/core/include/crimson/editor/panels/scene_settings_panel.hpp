@@ -11,7 +11,7 @@ namespace crimson::editor
     {
     public:
         explicit SceneSettingsPanel(EditorContext& context)
-            : ui::Panel({ .Title = "Scene Settings", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::RightBottom, .TabOrder = 2, .DefaultSize = { 15.0f, 0.0f } }),
+            : ui::Panel({ .Title = "Scene Settings", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Right, .TabOrder = 1, .DefaultSize = { 15.0f, 0.0f } }),
               m_context(context) {}
     protected:
         void Draw() override;

@@ -78,11 +78,23 @@ namespace crimson::pictures
         // The editor sized the window for itself, and this is before the first frame, which lays the panels out
         Window& window = m_app->Services().AppWindow;
         window.Restore();
-        window.SetSize(m_size.x, m_size.y);
+
+        // Some window managers ignore the editor's smallest size, and what a smaller window shows is pictured too
+        window.SetMinimumSize(0, 0);
+        RunFrames(1);
+        Resize(m_size);
+    }
+
+    void Stage::Resize(glm::uvec2 size)
+    {
+        Window& window = m_app->Services().AppWindow;
+        window.SetSize(size.x, size.y);
         RunFrames(3);
 
-        if (window.PixelSize() != m_size)
-            throw std::runtime_error(std::format("The window can't be {}x{} on this screen", m_size.x, m_size.y));
+        if (window.PixelSize() != size)
+            throw std::runtime_error(std::format("The window can't be {}x{} on this screen", size.x, size.y));
+
+        m_size = size;
     }
 
     editor::ProjectSessionMode& Stage::Session()

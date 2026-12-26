@@ -11,7 +11,7 @@ namespace crimson::editor
     {
     public:
         StatsPanel(const FrameStats& stats, GraphicsApi api)
-            : ui::Panel({ .Title = "Stats", .Icon = ui::icons::kInfo, .Slot = ui::DockSlot::RightBottom, .TabOrder = 1, .DefaultSize = { 15.0f, 0.0f } }),
+            : ui::Panel({ .Title = "Stats", .Icon = ui::icons::kInfo, .Slot = ui::DockSlot::Right, .TabOrder = 3, .OpenAtStart = false, .DefaultSize = { 15.0f, 0.0f } }),
               m_stats(stats), m_api(api) {}
     protected:
         void Draw() override;

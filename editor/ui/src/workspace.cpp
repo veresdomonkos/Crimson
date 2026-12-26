@@ -1,6 +1,7 @@
 #include "crimson/editor/ui/workspace.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <span>
 #include <string>
 
@@ -8,8 +9,10 @@
 #include <imgui_internal.h>
 
 #include "command_menu.hpp"
+#include "dock_limits.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
+#include "top_line.hpp"
 
 namespace crimson::editor::ui
 {
@@ -77,7 +80,7 @@ namespace crimson::editor::ui
             return;
         }
 
-        if (!ImGui::BeginMenu(node.Name.c_str()))
+        if (!(inBar ? BeginBarMenu(node.Name.c_str()) : ImGui::BeginMenu(node.Name.c_str())))
             return;
 
         for (const MenuNode& child : node.Children)
@@ -86,18 +89,32 @@ namespace crimson::editor::ui
         ImGui::EndMenu();
     }
 
-    // The same splits as the layout has always had. Panels are docked in the order they are drawn in.
+    // Names of the bar stand apart, which ImGui's own spacing can't say
+    static void SpaceBarMenu()
+    {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + theme::Scaled(look::MenuBarGap));
+    }
+
+    // Where a panel is in a layout that nobody has changed. Panels are docked in the order they are drawn in.
     static void BuildDefaultLayout(ImGuiID dockSpace, const ImVec2& size, std::span<Panel* const> panels)
     {
         ImGui::DockBuilderRemoveNode(dockSpace);
-        ImGui::DockBuilderAddNode(dockSpace, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+        ImGui::DockBuilderAddNode(dockSpace, static_cast<int>(ImGuiDockNodeFlags_DockSpace) | static_cast<int>(ImGuiDockNodeFlags_PassthruCentralNode));
         ImGui::DockBuilderSetNodeSize(dockSpace, size);
 
+        const float leftWidth = std::round(theme::Scaled(look::LeftWidth));
+        const float rightWidth = std::round(theme::Scaled(look::RightWidth));
+        const float bottomHeight = std::round(theme::Scaled(look::BottomHeight));
+
+        // The sides keep their sizes and the middle takes the rest, also when the window is resized
         ImGuiID center = dockSpace;
         const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.2f, nullptr, &center);
-        ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25f, nullptr, &center);
+        const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.3f, nullptr, &center);
         const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.3f, nullptr, &center);
-        const ImGuiID rightBottom = ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.35f, nullptr, &right);
+
+        ImGui::DockBuilderSetNodeSize(left, ImVec2(leftWidth, size.y));
+        ImGui::DockBuilderSetNodeSize(right, ImVec2(rightWidth, size.y));
+        ImGui::DockBuilderSetNodeSize(bottom, ImVec2(size.x, bottomHeight));
 
         for (const Panel* panel : panels)
         {
@@ -109,7 +126,6 @@ namespace crimson::editor::ui
                 case DockSlot::Center: node = center; break;
                 case DockSlot::Bottom: node = bottom; break;
                 case DockSlot::Right: node = right; break;
-                case DockSlot::RightBottom: node = rightBottom; break;
                 case DockSlot::Floating: break;
             }
 
@@ -118,6 +134,50 @@ namespace crimson::editor::ui
         }
 
         ImGui::DockBuilderFinish(dockSpace);
+    }
+
+    // The tab heads are taller than ImGui's frames. Both the dock space, which draws them, and each panel's window, which
+    // leaves room for them, need this.
+    static void PushTabStyle()
+    {
+        const float height = theme::Scaled(look::TabHeadHeight);
+        const ImGuiStyle& style = ImGui::GetStyle();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(theme::Scaled(look::TabPadding), std::round((height - ImGui::GetFontSize()) * 0.5f)));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(theme::Scaled(look::TabSpacing), style.ItemInnerSpacing.y));
+    }
+
+    static void PopTabStyle()
+    {
+        ImGui::PopStyleVar(2);
+    }
+
+    // A panel's tab: its name is grey until it is in front or pointed at, and the one in front has a line under it
+    static void StyleTab(ImGuiWindow& window)
+    {
+        const ImGuiDockNode* node = window.DockNode;
+        if (!node || !node->HostWindow || !node->TabBar)
+            return;
+
+        const bool front = window.DockTabIsVisible;
+        const bool lit = front || ImGui::GetCurrentContext()->HoveredId == window.TabId;
+
+        // Read by the tab bar of the next frame
+        window.DockStyle.Colors[ImGuiWindowDockStyleCol_Text] = ImGui::ColorConvertFloat4ToU32(ToImVec4(lit ? theme::Text : theme::TextMuted));
+
+        if (!front || node->IsHiddenTabBar() || node->IsNoTabBar())
+            return;
+
+        const ImRect tab = window.DC.DockTabItemRect;
+        const float start = tab.Min.x + theme::Scaled(look::TabPadding);
+        const float width = ImGui::CalcTextSize(window.Name, nullptr, true).x;
+        const float end = std::min(start + width, tab.Max.x - theme::Scaled(look::TabPadding));
+        const float bottom = node->Pos.y + theme::Scaled(look::TabHeadHeight);
+
+        ImDrawList* drawList = node->HostWindow->DrawList;
+        drawList->PushClipRect(node->TabBar->BarRect.Min, node->TabBar->BarRect.Max, false);
+        drawList->AddRectFilled(ImVec2(start, bottom - theme::Scaled(look::AccentLineSize)), ImVec2(end, bottom), ToImU32(look::Accent));
+        drawList->PopClipRect();
     }
 
     void DrawWindowFrame(Color color)
@@ -152,6 +212,7 @@ namespace crimson::editor::ui
             RunIfPressed(command, false);
 
         DrawMainMenu();
+        DrawStatusLine();
         DrawDockSpace();
 
         for (Panel* panel : m_drawOrder)
@@ -160,8 +221,19 @@ namespace crimson::editor::ui
 
     void Workspace::DrawMainMenu()
     {
-        if (!ImGui::BeginMainMenuBar())
+        // ImGui makes the main menu bar as tall as a frame, and would draw a frame around it
+        const float height = theme::Scaled(look::TopLineHeight);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, std::round((height - ImGui::GetFontSize()) * 0.5f)));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        const bool open = ImGui::BeginMainMenuBar();
+        ImGui::PopStyleVar(2);
+
+        if (!open)
             return;
+
+        DrawLogo(glm::vec2(theme::Scaled(look::TopLinePadding), (height - theme::Scaled(look::LogoSize)) * 0.5f));
+        // ImGui starts a name of the bar half its spacing after the cursor
+        ImGui::SetCursorPosX(theme::Scaled(look::MenuBarStart + look::MenuBarPadding * 0.5f));
 
         std::vector<const Command*> commands;
         for (const Command& command : m_commands)
@@ -177,28 +249,84 @@ namespace crimson::editor::ui
         }
 
         for (const MenuNode& menu : BuildMenu(commands).Children)
+        {
             DrawMenuNode(menu, true);
+            SpaceBarMenu();
+        }
 
         DrawViewMenu();
 
         if (m_toolbar)
         {
-            // Never over the menus
-            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowWidth() - m_toolbarWidth) * 0.5f));
+            const float padding = theme::Scaled(look::ToolGroupPadding);
+            const float toolHeight = theme::Scaled(look::ToolHeight);
 
+            // Never over the menus
+            const float x = std::max(ImGui::GetCursorPosX() + padding, std::round((ImGui::GetWindowWidth() - m_toolbarWidth) * 0.5f));
+            ImGui::SetCursorPos(ImVec2(x, std::round((height - toolHeight) * 0.5f)));
+
+            // The bar's line goes on otherwise, and the tools after the first would be at its top
+            ImGuiWindow& bar = *ImGui::GetCurrentWindow();
+            bar.DC.IsSameLine = false;
+            bar.DC.CurrLineTextBaseOffset = 0.0f;
+
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            drawList->ChannelsSplit(2);
+            drawList->ChannelsSetCurrent(1);
+
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(theme::Scaled(look::ToolGap), 0.0f));
             ImGui::BeginGroup();
             m_toolbar();
             ImGui::EndGroup();
+            ImGui::PopStyleVar();
 
+            const ImVec2 min(ImGui::GetItemRectMin().x - padding, ImGui::GetItemRectMin().y - padding);
+            const ImVec2 max(ImGui::GetItemRectMax().x + padding, ImGui::GetItemRectMax().y + padding);
             m_toolbarWidth = ImGui::GetItemRectSize().x;
+
+            drawList->ChannelsSetCurrent(0);
+            drawList->AddRectFilled(min, max, ToImU32(theme::PanelBackground), theme::Scaled(look::Radius));
+            drawList->ChannelsMerge();
+
+            if (m_afterToolbar)
+            {
+                ImGui::SameLine(0.0f, theme::Scaled(theme::SpaceM));
+                // As a group, which may draw nothing
+                ImGui::SetCursorPosY(std::round((height - ImGui::GetFontSize()) * 0.5f));
+                ImGui::BeginGroup();
+                m_afterToolbar();
+                ImGui::EndGroup();
+            }
         }
 
         ImGui::EndMainMenuBar();
     }
 
+    void Workspace::DrawStatusLine()
+    {
+        if (!m_status)
+            return;
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ToImVec4(theme::AppBackground));
+
+        const float height = std::round(theme::Scaled(look::StatusLineHeight));
+        const bool open = ImGui::BeginViewportSideBar("##StatusLine", ImGui::GetMainViewport(), ImGuiDir_Down, height,
+            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+
+        if (open)
+            DrawStatus(m_status(), height);
+
+        ImGui::End();
+    }
+
     void Workspace::DrawViewMenu()
     {
-        if (!ImGui::BeginMenu("View"))
+        if (!BeginBarMenu("View"))
             return;
 
         for (Panel* panel : m_drawOrder)
@@ -237,19 +365,48 @@ namespace crimson::editor::ui
             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
             ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus |
-            ImGuiWindowFlags_NoBackground;
+            ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar;
 
-        const ImGuiID dockSpace = ImGui::GetID("MyDockSpace");
+        // Named for the layout of its time: one saved under an older name is left behind
+        const ImGuiID dockSpace = ImGui::GetID("EditorDockSpace");
+
+        // A line above the dock space and one below it
+        const float line = theme::Scaled(theme::BorderSize);
+        const ImVec2 size(viewport->WorkSize.x, viewport->WorkSize.y - line * 2.0f);
 
         // A layout saved in imgui.ini already created the node, so this only runs on a first start
         if (m_resetLayout || !ImGui::DockBuilderGetNode(dockSpace))
         {
-            BuildDefaultLayout(dockSpace, viewport->WorkSize, m_drawOrder);
+            BuildDefaultLayout(dockSpace, size, m_drawOrder);
             m_resetLayout = false;
         }
 
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, line));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
         ImGui::Begin("DockSpaceHost", nullptr, flags);
-        ImGui::DockSpace(dockSpace, ImVec2(0, 0), ImGuiDockNodeFlags_PassthruCentralNode);
+        ImGui::PopStyleVar(2);
+
+        const ImVec2 min = viewport->WorkPos;
+        const ImVec2 max(min.x + viewport->WorkSize.x, min.y + viewport->WorkSize.y);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled(min, ImVec2(max.x, min.y + line), ToImU32(theme::Border));
+        drawList->AddRectFilled(ImVec2(min.x, max.y - line), max, ToImU32(theme::Border));
+
+        {
+            // The line under the tabs is in the color of a selected one while the dock space draws them
+            ImGui::PushStyleColor(ImGuiCol_TabSelected, ToImVec4(theme::Border));
+            ImGui::PushStyleColor(ImGuiCol_TabDimmedSelected, ToImVec4(theme::Border));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+            PushTabStyle();
+
+            DockSpaceWithLimits(dockSpace, size, ImGuiDockNodeFlags_PassthruCentralNode, m_drawOrder);
+
+            PopTabStyle();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(2);
+        }
+
+        DrawSplitterHighlight(dockSpace);
         ImGui::End();
     }
 
@@ -300,18 +457,26 @@ namespace crimson::editor::ui
             ImGui::SetNextWindowSize(ImVec2(info.DefaultSize.x * fontSize, info.DefaultSize.y * fontSize), ImGuiCond_FirstUseEver);
         }
 
-        ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
+        // Without it each panel takes the focus when it first appears, and the tab bar puts that one in front of the saved one
+        ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing;
         if (info.FillsWindow)
         {
             flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNavInputs;
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         }
 
+        // A floating window has a close button, while a docked panel is closed from View
         bool open = true;
-        panel.m_visible = ImGui::Begin(info.Title.c_str(), info.Closable ? &open : nullptr, flags);
+        const bool closeButton = info.Closable && info.Slot == DockSlot::Floating;
+
+        PushTabStyle();
+        panel.m_visible = ImGui::Begin(info.Title.c_str(), closeButton ? &open : nullptr, flags);
+        PopTabStyle();
 
         if (info.FillsWindow)
             ImGui::PopStyleVar();
+
+        StyleTab(*ImGui::GetCurrentWindow());
 
         panel.m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
         panel.m_hovered = ImGui::IsWindowHovered();
@@ -329,7 +494,7 @@ namespace crimson::editor::ui
 
         ImGui::End();
 
-        if (info.Closable)
+        if (closeButton)
             panel.m_open = open;
     }
 }

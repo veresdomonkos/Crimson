@@ -131,10 +131,10 @@ TEST_CASE("Panels draw in tab order within each slot, whatever order they were a
     std::vector<std::unique_ptr<Panel>> owned;
     owned.push_back(std::make_unique<TestPanel>("Inspector", DockSlot::Right, 0));
     owned.push_back(std::make_unique<TestPanel>("Console", DockSlot::Bottom, 1));
-    owned.push_back(std::make_unique<TestPanel>("Stats", DockSlot::RightBottom, 1));
+    owned.push_back(std::make_unique<TestPanel>("Stats", DockSlot::Right, 3));
     owned.push_back(std::make_unique<TestPanel>("Hierarchy", DockSlot::Left, 0));
     owned.push_back(std::make_unique<TestPanel>("Assets", DockSlot::Bottom, 0));
-    owned.push_back(std::make_unique<TestPanel>("Shadow Map", DockSlot::RightBottom, 0));
+    owned.push_back(std::make_unique<TestPanel>("Shadow Map", DockSlot::Right, 2));
 
     std::vector<Panel*> panels;
     for (const auto& panel : owned)

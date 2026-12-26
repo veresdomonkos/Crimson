@@ -13,11 +13,13 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 | **Assets** | the project's files |
 | **Console** | everything the engine logs. Errors also show in the corner of the window, and a click on one opens the Console. |
 | **Scene Settings** | ambient light, the main camera, exposure and tone mapping, saved with the scene |
-| **Stats**, **Shadow Map** | frame times, draw calls and triangles, and what the lights see |
+| **Stats**, **Shadow Map** | frame times, draw calls and triangles, and what the lights see. Both are closed at first. |
 
 **Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in.
 
-Every panel but Scene can be closed from its tab and opened from **View**, which also has **Reset Layout**.
+Every panel but Scene is closed and opened from **View**, which also has **Reset Layout**. Drag a panel's edge to resize it, or its tab to move it. The layout and the tabs in front are kept for the next time.
+
+The line at the bottom of the window has the last message and, once there are any, how many errors and warnings were logged. A click on the count opens the Console. The title of the window names the project and the scene, with a `*` while the scene has unsaved changes.
 
 ## Entities
 
@@ -46,7 +48,7 @@ An instance has a name, a transform and an on/off switch of its own. Nothing els
 
 ## Play
 
-**Play**, **Pause**, **Run one step** and **Stop** are in the middle of the menu bar. A blue frame around the window shows that the game runs.
+**Play**, **Pause**, **Run one step** and **Stop** are in the middle of the top line. A blue frame around the window shows that the game runs.
 
 - **A copy runs,** unsaved changes included. The Hierarchy and the Inspector show the copy, and what you change in it is gone after **Stop**. Those changes can't be undone.
 - **Assets and settings are real.** A material or a project setting that you change while playing stays changed.

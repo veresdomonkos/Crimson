@@ -112,7 +112,7 @@ namespace crimson::editor
     void ProjectSessionMode::SetupUI()
     {
         m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget.GetTexture(), 16.0f / 9.0f, m_context, m_sceneView);
-        m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::RightBottom, .FillsWindow = true },
+        m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::Right, .TabOrder = 2, .OpenAtStart = false, .FillsWindow = true },
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
         m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session);
         m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
@@ -124,7 +124,31 @@ namespace crimson::editor
         m_preferences = &m_workspace.AddPanel<PreferencesPanel>(m_services.Settings, m_services.AppWindow);
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context, m_services.AppInput, m_services.AppWindow);
 
-        m_workspace.SetToolbar([this] { DrawPlayToolbar(); });
+        m_workspace.SetToolbar([this] { DrawPlayToolbar(); }, [this] { DrawPlayTime(); });
+        m_workspace.SetStatus([this] { return Status(); });
+    }
+
+    ui::StatusLine ProjectSessionMode::Status()
+    {
+        return { .Message = m_notifications.Last(), .Errors = m_console->ErrorCount(), .Warnings = m_console->WarningCount(),
+                 .Info = m_services.Graphics.Api == GraphicsApi::Vulkan ? "Vulkan" : "OpenGL",
+                 .ShowProblems = [this] { m_console->Show(); } };
+    }
+
+    void ProjectSessionMode::UpdateTitle()
+    {
+        std::string title = m_session.GetProject().Name();
+
+        if (const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset()))
+            title += " / " + std::filesystem::path(info->Path).filename().string() + (m_session.IsSceneChanged() ? " *" : "");
+
+        title += " - Crimson";
+
+        if (title == m_title)
+            return;
+
+        m_services.AppWindow.SetTitle(title);
+        m_title = std::move(title);
     }
 
     void ProjectSessionMode::DrawPlayToolbar()
@@ -132,15 +156,13 @@ namespace crimson::editor
         const PlayMode& play = m_session.GetPlayMode();
         const bool playing = play.IsPlaying();
 
+        // Stays lit while the game runs, rather than dimmed
+        if (ui::ToolButton(ui::icons::kPlay, playing, ui::theme::TextOnAccent) && !playing)
         {
-            const ui::Disabled disabled(playing);
-            if (ui::ToolButton(ui::icons::kPlay))
-            {
-                m_session.SetPlaying(true);
-                m_gamePanel->Show();
-            }
-            ui::Tooltip("Play");
+            m_session.SetPlaying(true);
+            m_gamePanel->Show();
         }
+        ui::Tooltip("Play");
 
         {
             const ui::Disabled disabled(!playing);
@@ -162,8 +184,13 @@ namespace crimson::editor
                 m_session.SetPlaying(false);
             ui::Tooltip("Stop");
         }
+    }
 
-        if (playing)
+    void ProjectSessionMode::DrawPlayTime()
+    {
+        const PlayMode& play = m_session.GetPlayMode();
+
+        if (play.IsPlaying())
         {
             const auto seconds = static_cast<int>(play.Seconds());
             ui::Text(std::format("{}:{:02}", seconds / 60, seconds % 60), ui::TextStyle::Muted);
@@ -327,6 +354,7 @@ namespace crimson::editor
         m_context.GizmoInUse = false;
 
         m_workspace.Draw();
+        UpdateTitle();
 
         // Above the panels
         m_notifications.Draw();

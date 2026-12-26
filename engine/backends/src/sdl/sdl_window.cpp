@@ -1,5 +1,7 @@
 #include "sdl_window.hpp"
 
+#include <algorithm>
+
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_properties.h>
@@ -231,6 +233,22 @@ namespace crimson::sdl
     void SDLWindow::SetSize(uint32_t width, uint32_t height)
     {
         Expect(SDL_SetWindowSize(m_window.get(), static_cast<int>(width), static_cast<int>(height)), "Can't change the size");
+    }
+
+    void SDLWindow::SetMinimumSize(uint32_t width, uint32_t height)
+    {
+        SDL_Rect screen{};
+        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(m_window.get()), &screen))
+        {
+            // The title bar and the edges, where the platform can say how big they are
+            int top = 0, left = 0, bottom = 0, right = 0;
+            SDL_GetWindowBordersSize(m_window.get(), &top, &left, &bottom, &right);
+
+            width = std::min(width, static_cast<uint32_t>(std::max(screen.w - left - right, 0)));
+            height = std::min(height, static_cast<uint32_t>(std::max(screen.h - top - bottom, 0)));
+        }
+
+        Expect(SDL_SetWindowMinimumSize(m_window.get(), static_cast<int>(width), static_cast<int>(height)), "Can't limit the size");
     }
 
     void SDLWindow::Maximize()

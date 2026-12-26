@@ -16,7 +16,6 @@ namespace crimson::editor::ui
         Center,
         Bottom,
         Right,
-        RightBottom,
         Floating
     };
 

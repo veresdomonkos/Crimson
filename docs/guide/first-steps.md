@@ -28,7 +28,7 @@ To make a shader of your own, choose **New Shader** and double-click it. It relo
 
 1. Select the plane, **Add Component > Collider**, and make its **Size** 10, 0.1, 10, with a **Center** of 0, -0.05, 0.
 2. Give the cube a **Collider** too, which is a cube of 1 by default, and a **Rigid Body**.
-3. Press **Play** in the menu bar. The Game panel comes to the front, and the cube falls on the floor.
+3. Press **Play** at the top of the window. The Game panel comes to the front, and the cube falls on the floor.
 4. Press **Stop**, and the scene is as it was before.
 
 [Physics](physics.md) goes on from here.

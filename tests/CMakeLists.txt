@@ -18,6 +18,7 @@ add_executable(crimson_tests
     renderer/test_shadow_atlas.cpp
 
     backends/test_sdl_input.cpp
+    backends/test_sdl_window.cpp
     backends/test_shaders.cpp
 
     types/test_any_ptr.cpp
@@ -75,6 +76,7 @@ add_executable(crimson_tests
     editor_ui/test_property_fields.cpp
     editor_ui/test_surface.cpp
     editor_ui/test_tree_row.cpp
+    editor_ui/test_docking.cpp
     editor_ui/test_workspace.cpp
 
     editor/test_asset_browser.cpp

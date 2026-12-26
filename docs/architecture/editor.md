@@ -24,7 +24,7 @@ A project is a folder with a `project.crimson` file and an `assets/` folder. `pr
 A panel derives from `ui::Panel` and shares an `EditorContext` with the others. It reaches everything through the context's `Session`, which gives a `const Scene&` and a `const AssetManager&` to read, and a `SceneEditor` and an `AssetEditor` to change them. **So a change that undo doesn't know of doesn't compile.**
 
 - **Changes that destroy what the UI shows wait.** The UI is built before the scene is drawn, so what it shows may not go until the frame is submitted. `EditorContext::Deferred` runs after it. Undo and redo wait too, as they can create entities.
-- **A panel's title is its key in `imgui.ini`,** so it never changes. Its slot is an area of the default layout. One that a saved layout doesn't know docks next to another of its slot.
+- **A panel's title is its key in `imgui.ini`,** so it never changes. Its slot is an area of the default layout. One that a saved layout doesn't know docks next to another of its slot. A dock space with a new name starts everyone from the default layout.
 - **Which panels are closed isn't saved,** as ImGui doesn't save it.
 - **Commands** have a menu path, a priority, shortcuts and an action, and the workspace builds the main menu from them. One given to the workspace is global. One that a panel adds is in the menu while the panel is open, and its shortcut fires only while it has focus. Menus and items come in the order of their priority, with a separator after a gap of more than 10, as in Unity's `MenuItem`.
 - **Shortcuts while typing:** one with Ctrl goes through ImGui's routing, so an active text field keeps those it uses, while `Ctrl+S` still saves. One without Ctrl or Alt never fires then.

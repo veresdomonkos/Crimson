@@ -26,6 +26,10 @@ namespace crimson::editor
         // From any thread. The entry shows up in the Console the next time it is drawn.
         void AddLog(LogLevel level, const std::string& message, const std::string& stackTrace = "");
         void Clear();
+
+        // Logged since it was last cleared, also while the Console is closed. On the main thread.
+        [[nodiscard]] int WarningCount();
+        [[nodiscard]] int ErrorCount();
     protected:
         void Draw() override;
     private:
