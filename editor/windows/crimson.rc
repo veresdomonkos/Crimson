@@ -1,0 +1,2 @@
+// The icon of CrimsonEditor.exe, of which Windows shows the size it needs. The window sets its own while it runs.
+1 ICON "crimson.ico"

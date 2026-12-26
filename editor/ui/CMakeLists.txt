@@ -1,5 +1,7 @@
 # The editor's UI layer: the theme, the widgets, the panel framework and the ImGui glue. Only this library knows ImGui.
 set(EDITOR_UI_HEADERS
+    include/crimson/editor/ui/bars.hpp
+    include/crimson/editor/ui/cards.hpp
     include/crimson/editor/ui/commands.hpp
     include/crimson/editor/ui/drag_drop.hpp
     include/crimson/editor/ui/editor_theme.hpp
@@ -13,6 +15,10 @@ set(EDITOR_UI_HEADERS
     include/crimson/editor/ui/painter.hpp
     include/crimson/editor/ui/panel.hpp
     include/crimson/editor/ui/property_fields.hpp
+    include/crimson/editor/ui/reference_field.hpp
+    include/crimson/editor/ui/search_popup.hpp
+    include/crimson/editor/ui/split_view.hpp
+    include/crimson/editor/ui/start_page.hpp
     include/crimson/editor/ui/types.hpp
     include/crimson/editor/ui/widgets.hpp
     include/crimson/editor/ui/window.hpp
@@ -20,9 +26,14 @@ set(EDITOR_UI_HEADERS
 )
 
 set(EDITOR_UI_SOURCES
+    src/bars.cpp
+    src/cards.cpp
     src/command_menu.cpp
     src/command_menu.hpp
+    src/controls.hpp
     src/commands.cpp
+    src/dock_limits.cpp
+    src/dock_limits.hpp
     src/drag_drop.cpp
     src/editor_theme.cpp
     src/gizmo.cpp
@@ -37,15 +48,34 @@ set(EDITOR_UI_SOURCES
     src/input.cpp
     src/layout.cpp
     src/linear_color.cpp
+    src/look.hpp
+    src/menu_lines.cpp
+    src/menu_lines.hpp
     src/menus.cpp
+    src/motion.cpp
     src/painter.cpp
     src/panel.cpp
     src/placement.hpp
     src/property_fields.cpp
+    src/reference_field.cpp
+    src/search_popup.cpp
+    src/dialog.cpp
+    src/pages.cpp
+    src/split_view.cpp
+    src/start_page.cpp
+    src/surface.cpp
+    src/surface.hpp
+    src/text_line.cpp
+    src/text_line.hpp
     src/theme_style.hpp
+    src/tiles.cpp
+    src/top_line.cpp
+    src/top_line.hpp
     src/ui_resources.hpp
     src/widgets.cpp
     src/window.cpp
+    src/window_resize.cpp
+    src/window_resize.hpp
     src/workspace.cpp
 )
 

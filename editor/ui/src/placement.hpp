@@ -6,6 +6,6 @@ namespace crimson::editor::ui
     // places the items of the window it was started in, so a tooltip or a popup drawn in the middle of it stays where it is.
     void PlaceItem();
 
-    // Called after a tile is drawn, to continue the line of its grid when the next tile fits
-    void ContinueTileLine();
+    // How tall the controls of the toolbar are that is being drawn into the current window, or zero where none is
+    [[nodiscard]] float ToolbarLineHeight();
 }

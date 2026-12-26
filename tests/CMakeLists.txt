@@ -18,6 +18,7 @@ add_executable(crimson_tests
     renderer/test_shadow_atlas.cpp
 
     backends/test_sdl_input.cpp
+    backends/test_sdl_window.cpp
     backends/test_shaders.cpp
 
     types/test_any_ptr.cpp
@@ -67,13 +68,18 @@ add_executable(crimson_tests
     physics/test_smooth_movement.cpp
 
     editor_ui/test_command_menu.cpp
+    editor_ui/test_dialog.cpp
+    editor_ui/test_wrap_name.cpp
     editor_ui/test_drag_drop.cpp
     editor_ui/test_editor_theme.cpp
     editor_ui/test_imgui_platform.cpp
     editor_ui/test_item_click.cpp
     editor_ui/test_linear_color.cpp
     editor_ui/test_property_fields.cpp
+    editor_ui/test_surface.cpp
+    editor_ui/test_section.cpp
     editor_ui/test_tree_row.cpp
+    editor_ui/test_docking.cpp
     editor_ui/test_workspace.cpp
 
     editor/test_asset_browser.cpp
@@ -84,17 +90,21 @@ add_executable(crimson_tests
     editor/test_edit_history.cpp
     editor/test_entity_commands.cpp
     editor/test_entity_field.cpp
+    editor/test_hierarchy_drop.cpp
+    editor/test_kind_look.cpp
     editor/test_input_page.cpp
     editor/test_inspector_view.cpp
     editor/test_picker_window.cpp
     editor/test_platform.cpp
     editor/test_project_session.cpp
+    editor/test_project_state.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp
     editor/test_rotation_angles.cpp
     editor/test_scene_editor.cpp
     editor/test_scene_view.cpp
     editor/test_script_editor.cpp
+    editor/test_shader_error.cpp
     editor/test_system_shell.cpp
     editor/test_type_plugins.cpp
 
@@ -179,6 +189,8 @@ endforeach()
 
 # Writes pictures of the editor from named scenarios, for looking at a change to the UI and for the documentation
 add_executable(crimson_editor_pictures
+    pictures/gallery.cpp
+    pictures/gallery.hpp
     pictures/main.cpp
     pictures/picture.cpp
     pictures/picture.hpp

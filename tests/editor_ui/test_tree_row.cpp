@@ -25,7 +25,7 @@ namespace
         crimson::tests::ImGuiContextGuard Context;
         std::vector<std::string> Clicked;
         std::vector<Rect> Rows; // of the last frame, as they are drawn
-        bool ParentOpen = false;
+        bool ParentOpen = true;
 
         TreeRig()
         {
@@ -39,16 +39,17 @@ namespace
 
         void Row(std::string_view name, bool leaf, bool& open)
         {
-            const TreeRow row(name, TreeRowOptions{ .Label = name, .Leaf = leaf, .DefaultOpen = true });
+            const TreeRow row(name, TreeRowOptions{ .Label = name, .Leaf = leaf, .Open = open });
 
             if (row.Clicked())
                 Clicked.emplace_back(name);
 
             Rows.push_back({ glm::vec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y), glm::vec2(ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y) });
             drag_drop::Source("TEST", 1, name);
-            open = row.IsOpen();
+            if (row.Toggled())
+                open = !open;
 
-            if (open && !leaf)
+            if (row.IsOpen())
             {
                 bool childOpen = false;
                 Row("Child", true, childOpen);
@@ -75,7 +76,7 @@ namespace
 
         // Where the names are, and where the arrow of a row is
         glm::vec2 Name(size_t row) const { return { Rows[row].Min.x + 80.0f, (Rows[row].Min.y + Rows[row].Max.y) * 0.5f }; }
-        glm::vec2 Arrow(size_t row) const { return { Rows[row].Min.x + 6.0f, Name(row).y }; }
+        glm::vec2 Arrow(size_t row) const { return { Rows[row].Min.x + 16.0f, Name(row).y }; }
 
         void MoveTo(glm::vec2 position)
         {

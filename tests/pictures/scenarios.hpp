@@ -21,6 +21,6 @@ namespace crimson::pictures
     // Of projects that the program makes itself, which ctest runs
     [[nodiscard]] std::span<const Scenario> Scenarios();
 
-    // The documentation's screenshots, of samples/Demo, which needs its Git LFS files
+    // The documentation's screenshots, of the project that SetDocsProject names
     [[nodiscard]] std::span<const Scenario> DocsScenarios();
 }

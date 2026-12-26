@@ -1,10 +1,18 @@
 #include "sdl_window.hpp"
 
+#include <algorithm>
+
+#include <memory>
+#include <vector>
+
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_video.h>
 
 #include "crimson/core/input_names.hpp"
+#include "crimson/core/log.hpp"
 #include "sdl_input.hpp"
 
 namespace crimson::sdl
@@ -45,7 +53,7 @@ namespace crimson::sdl
     }
 
     SDLWindow::SDLWindow(const WindowData& data, SDL_WindowFlags flags)
-        : m_window(SDL_CreateWindow(data.Title.c_str(), static_cast<int>(data.Width), static_cast<int>(data.Height), SDL_WINDOW_RESIZABLE | flags))
+        : m_window(SDL_CreateWindow(data.Title.c_str(), static_cast<int>(data.Width), static_cast<int>(data.Height), SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN | flags))
     {
         if (!m_window)
             Fail("Can't open a window");
@@ -209,6 +217,11 @@ namespace crimson::sdl
             Release(*m_heldButtons.begin(), modifiers);
     }
 
+    void SDLWindow::Show()
+    {
+        Expect(SDL_ShowWindow(m_window.get()), "Can't show the window");
+    }
+
     uint32_t SDLWindow::Width() const
     {
         int width = 0;
@@ -231,6 +244,70 @@ namespace crimson::sdl
     void SDLWindow::SetSize(uint32_t width, uint32_t height)
     {
         Expect(SDL_SetWindowSize(m_window.get(), static_cast<int>(width), static_cast<int>(height)), "Can't change the size");
+    }
+
+    void SDLWindow::SetIcon(std::span<const WindowIcon> sizes)
+    {
+        using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+        std::vector<Surface> surfaces;
+
+        for (const WindowIcon& size : sizes)
+        {
+            // SDL only reads from it, though it takes it as if it might write
+            Surface surface(SDL_CreateSurfaceFrom(static_cast<int>(size.Width), static_cast<int>(size.Height), SDL_PIXELFORMAT_RGBA32,
+                                                  const_cast<std::byte*>(size.Pixels.data()), static_cast<int>(size.Width * 4)), SDL_DestroySurface);
+            Expect(surface != nullptr, "Can't make the icon");
+
+            if (surface && (surfaces.empty() || SDL_AddSurfaceAlternateImage(surfaces.front().get(), surface.get())))
+                surfaces.push_back(std::move(surface));
+        }
+
+        // Not on every platform, where the window then keeps what it has
+        if (!surfaces.empty() && !SDL_SetWindowIcon(m_window.get(), surfaces.front().get()))
+            LOG_WARN("[Window] Can't set the icon: {}", SDL_GetError());
+    }
+
+    // The largest the inside of the window can be on its monitor, where the platform can say
+    static std::optional<glm::uvec2> LargestSize(SDL_Window* window)
+    {
+        SDL_Rect screen{};
+        if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &screen))
+            return std::nullopt;
+
+        // The title bar and the edges, where the platform can say how big they are
+        int top = 0, left = 0, bottom = 0, right = 0;
+        SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right);
+
+        return glm::uvec2(std::max(screen.w - left - right, 0), std::max(screen.h - top - bottom, 0));
+    }
+
+    void SDLWindow::FitToScreen(uint32_t width, uint32_t height)
+    {
+        if (const std::optional<glm::uvec2> largest = LargestSize(m_window.get()))
+        {
+            const float shrink = std::min({ 1.0f, static_cast<float>(largest->x) / static_cast<float>(width),
+                                            static_cast<float>(largest->y) / static_cast<float>(height) });
+
+            width = static_cast<uint32_t>(static_cast<float>(width) * shrink);
+            height = static_cast<uint32_t>(static_cast<float>(height) * shrink);
+        }
+
+        SetSize(width, height);
+
+        const int centered = static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForWindow(m_window.get())));
+        // Not where the window system places windows itself, as on Wayland
+        SDL_SetWindowPosition(m_window.get(), centered, centered);
+    }
+
+    void SDLWindow::SetMinimumSize(uint32_t width, uint32_t height)
+    {
+        if (const std::optional<glm::uvec2> largest = LargestSize(m_window.get()))
+        {
+            width = std::min(width, largest->x);
+            height = std::min(height, largest->y);
+        }
+
+        Expect(SDL_SetWindowMinimumSize(m_window.get(), static_cast<int>(width), static_cast<int>(height)), "Can't limit the size");
     }
 
     void SDLWindow::Maximize()

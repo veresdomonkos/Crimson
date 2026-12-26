@@ -24,6 +24,8 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kRigidBody = "\xEE\x94\xB0"; // weight, U+E530
     inline constexpr const char* kPhysicsMaterial = "\xEE\x8E\xB9"; // footprints, U+E3B9
     inline constexpr const char* kSceneInstance = "\xEE\x84\xA9"; // package, U+E129
+    inline constexpr const char* kClear = "\xEE\x81\x91"; // ban, U+E051
+    inline constexpr const char* kGroupRepeats = "\xEE\x94\xA9"; // layers-3, U+E529
     inline constexpr const char* kMove = "\xEE\x84\xA1"; // move, U+E121
     inline constexpr const char* kRotate = "\xEE\x8B\xAA"; // rotate-3d, U+E2EA
     inline constexpr const char* kScale = "\xEE\x8B\xAC"; // scaling, U+E2EC
@@ -36,13 +38,22 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kSuccess = "\xEE\x88\xA6"; // circle-check, U+E226
     inline constexpr const char* kInfo = "\xEE\x83\xB9"; // info, U+E0F9
     inline constexpr const char* kPicker = "\xEE\x8D\x85"; // circle-dot, U+E345
+    inline constexpr const char* kChevronLeft = "\xEE\x81\xAE"; // chevron-left, U+E06E
     inline constexpr const char* kChevronRight = "\xEE\x81\xAF"; // chevron-right, U+E06F
     inline constexpr const char* kChevronDown = "\xEE\x81\xAD"; // chevron-down, U+E06D
     inline constexpr const char* kPlay = "\xEE\x84\xBC"; // play, U+E13C
+    inline constexpr const char* kFill = "\xEE\x84\x92"; // maximize-2, U+E112
+    inline constexpr const char* kRestore = "\xEE\x84\x9B"; // minimize-2, U+E11B
     inline constexpr const char* kPause = "\xEE\x84\xAE"; // pause, U+E12E
     inline constexpr const char* kStep = "\xEE\x8F\xAA"; // step-forward, U+E3EA
     inline constexpr const char* kStop = "\xEE\x85\xA7"; // square, U+E167
     inline constexpr const char* kRemove = "\xEE\x86\xB2"; // x, U+E1B2
+    inline constexpr const char* kTick = "\xEE\x81\xAC"; // check, U+E06C
+
+    inline constexpr const char* kAdd = "\xEE\x84\xBD"; // plus, U+E13D
+    inline constexpr const char* kGrip = "\xEE\x83\xAB"; // grip-vertical, U+E0EB
+
+    inline constexpr const char* kScript = kShader; // a component of the project's own, without an icon
 
     // An icon by its Lucide name, which is how a component registers its own. Null for a name that isn't here.
     inline const char* Named(std::string_view name)
@@ -58,12 +69,12 @@ namespace crimson::editor::ui::icons
             { "file-code", kShader }, { "image", kTexture }, { "clapperboard", kScene }, { "file", kFile },
             { "circle-dashed", kEntity }, { "sun", kDirectionalLight }, { "lightbulb", kPointLight },
             { "cone", kSpotLight }, { "video", kCamera }, { "box-select", kCollider }, { "weight", kRigidBody },
-            { "footprints", kPhysicsMaterial }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
+            { "footprints", kPhysicsMaterial }, { "ban", kClear }, { "layers-3", kGroupRepeats }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
             { "scaling", kScale }, { "axis-3d", kLocalSpace }, { "globe", kWorldSpace }, { "move-3d", kTransform },
             { "search", kSearch }, { "circle-alert", kError }, { "triangle-alert", kWarning },
-            { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight },
+            { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight }, { "chevron-left", kChevronLeft },
             { "chevron-down", kChevronDown }, { "play", kPlay }, { "pause", kPause }, { "step-forward", kStep }, { "square", kStop },
-            { "x", kRemove },
+            { "x", kRemove }, { "check", kTick }, { "plus", kAdd }, { "grip-vertical", kGrip },
         };
 
         for (const Entry& entry : kEntries)

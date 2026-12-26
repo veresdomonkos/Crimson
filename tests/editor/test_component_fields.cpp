@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <functional>
 #include <map>
 #include <optional>
@@ -33,6 +34,7 @@
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
+#include "drawn_rows.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
@@ -140,7 +142,7 @@ namespace
         joint.Named("test.joint", "Joint").Field("first", &Joint::First).Field("second", &Joint::Second);
     }
 
-    // The numbers with decimals in the text that was drawn, in order
+    // The numbers in the text that was drawn, in order
     std::vector<float> NumbersIn(const std::string& text)
     {
         std::vector<float> numbers;
@@ -148,8 +150,11 @@ namespace
 
         for (std::string word; stream >> word;)
         {
-            if (word.contains('.'))
-                numbers.push_back(std::stof(word));
+            float number = 0.0f;
+            const auto [end, error] = std::from_chars(word.data(), word.data() + word.size(), number);
+
+            if (error == std::errc() && end == word.data() + word.size())
+                numbers.push_back(number);
         }
 
         return numbers;
@@ -189,7 +194,7 @@ namespace
 
         Settings Target;
 
-        // Of the frame drawn last: which fields changed, where the table of rows is and where its values start and end
+        // Of the frame drawn last: which fields changed, where the rows are and where their values start and end
         std::vector<bool> Changed;
         ImRect Table;
         float ValueLeft = 0.0f;
@@ -218,14 +223,19 @@ namespace
             ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
             ImGui::LogToBuffer();
 
-            if (ui::props::BeginTable("##Fields"))
+            if (ui::props::BeginRows("##Fields"))
             {
                 drawRows();
 
-                ValueLeft = ImGui::GetCurrentTable()->Columns[1].WorkMinX;
-                ValueRight = ImGui::GetCurrentTable()->Columns[1].WorkMaxX;
-                ui::props::EndTable();
-                Table = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+                ui::props::EndRows();
+
+                const std::span<const ui::props::DrawnRow> rows = ui::props::DrawnRows();
+                if (!rows.empty())
+                {
+                    ValueLeft = rows.front().Value.Min.x;
+                    ValueRight = rows.front().Value.Max.x;
+                    Table = ImRect(ImVec2(rows.front().Value.Min.x, rows.front().Value.Min.y), rows.back().Value.Max);
+                }
             }
 
             text = ImGui::GetCurrentContext()->LogBuffer.c_str();
@@ -280,16 +290,15 @@ namespace
             draw();
         }
 
-        // Picks the asset in the last row of a list, which has its space under it
+        // Picks the asset in the last entry of a list, whose x is right of its field
         bool PickInLastEntry(AssetID asset, const std::function<void()>& draw)
         {
             draw();
             draw();
 
-            const float height = ImGui::GetFrameHeight();
-            const float padding = ImGui::GetStyle().CellPadding.y;
-
-            Click(ImVec2(ValueRight - height * 0.5f, Table.Max.y - padding * 3.0f - height * 0.5f), draw);
+            const ImRect last = ui::props::DrawnRows().back().Value;
+            constexpr float kRemoveColumn = 26.0f;
+            Click(ImVec2(last.Max.x - kRemoveColumn - ImGui::GetFrameHeight() * 0.5f, last.GetCenter().y), draw);
             REQUIRE(Context->Picker.IsOpen());
             Context->Picker.Choose(AssetID(asset));
 
@@ -319,8 +328,8 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
 
     // In the order they are declared in, each label with what its widget shows
     size_t at = 0;
-    for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Turn", "0.000", "Title", "hello", "Tint",
-                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner",
+    for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Turn", "0", "Title", "hello", "Tint",
+                                         "Kind", "Point", "Image", "Materials", "2", "0", "None", "1", "None", "Owner",
                                          "Textures", "ColorMap", "Values", "Edge", "7", "Glow" })
     {
         INFO(part << " in:\n" << text);
@@ -370,10 +379,13 @@ TEST_CASE_METHOD(DrawRig, "An enum is drawn at its value, and a new choice sets 
     CHECK_FALSE(Click(combo, draw));
     CHECK(Target.Kind == LightType::Point);
 
-    // The third of the choices in the list that opened under it
-    const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
-    const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
-    CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 2.5f), draw));
+    // The third of the three choices in the list that opened, which has its size from the second frame on
+    draw();
+    draw();
+    REQUIRE(ImGui::GetCurrentContext()->OpenPopupStack.Size == 1);
+    const ImGuiWindow* list = ImGui::GetCurrentContext()->OpenPopupStack.back().Window;
+    const float third = list->DC.CursorStartPos.y + list->ContentSize.y * 5.0f / 6.0f;
+    CHECK(Click(ImVec2(list->Rect().GetCenter().x, third), draw));
     CHECK(Target.Kind == LightType::Spot);
 }
 
@@ -391,7 +403,8 @@ TEST_CASE_METHOD(DrawRig, "An action field offers the actions of its kind, and k
     const ImVec2 combo(ValueRight - ImGui::GetFrameHeight() * 0.5f, Table.GetCenter().y);
     Click(combo, draw);
     const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
-    const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
+    // The first line of the list that opens under the field
+    const float first = Table.Max.y + ImGui::GetStyle().WindowPadding.y;
     CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 1.5f), draw));
     CHECK(Target.Fire == default_actions::kJump);
 
@@ -425,7 +438,8 @@ TEST_CASE_METHOD(DrawRig, "A layer field offers the layers, and keeps its layer 
     const ImVec2 combo(ValueRight - ImGui::GetFrameHeight() * 0.5f, Table.GetCenter().y);
     Click(combo, draw);
     const float row = ImGui::GetFontSize() + ImGui::GetStyle().ItemSpacing.y;
-    const float first = Table.Min.y + ImGui::GetStyle().CellPadding.y + ImGui::GetFrameHeight() + ImGui::GetStyle().WindowPadding.y;
+    // The first line of the list that opens under the field
+    const float first = Table.Max.y + ImGui::GetStyle().WindowPadding.y;
     CHECK(Click(ImVec2(combo.x - ImGui::GetFontSize() * 3.0f, first + row * 1.5f), draw));
     CHECK(Target.Layer == default_layers::kPlayer);
 
@@ -488,8 +502,7 @@ TEST_CASE_METHOD(DrawRig, "A rotation is drawn as its angles, and drawing it cha
 
     const std::string text = Draw(Only(TypeOf<Settings>(), "turn"), &Target);
     INFO(text);
-    CHECK(text.find("30.000") != std::string::npos);
-    CHECK(text.find("90.000") != std::string::npos);
+    CHECK(NumbersIn(text) == std::vector{ 30.0f, 90.0f, 0.0f });
 
     CHECK_FALSE(std::ranges::contains(Changed, true));
     CHECK(Target.Turn == turn);
@@ -524,7 +537,7 @@ TEST_CASE_METHOD(DrawRig, "A typed angle stays as it was typed, until the rotati
 
     Type(AxisField(0), "-0.0001", draw);
     INFO(text);
-    CHECK_FALSE(text.contains("-0.000"));
+    CHECK_FALSE(text.contains("-0"));
 }
 
 TEST_CASE_METHOD(DrawRig, "Two rotations of a component each keep what was typed", "[component fields]")

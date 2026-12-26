@@ -12,6 +12,7 @@
 #include "crimson/editor/frame_stats.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/project_session.hpp"
+#include "crimson/editor/project_state.hpp"
 #include "crimson/editor/scene_camera_controller.hpp"
 #include "crimson/editor/scene_view.hpp"
 #include "crimson/editor/view_target.hpp"
@@ -22,6 +23,7 @@
 #include "crimson/editor/panels/notifications.hpp"
 #include "crimson/editor/panels/preferences_panel.hpp"
 #include "crimson/editor/panels/project_settings_panel.hpp"
+#include "crimson/editor/panels/scene_viewport_panel.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/ui/workspace.hpp"
 
@@ -51,11 +53,34 @@ namespace crimson::editor
         void SetupRenderer();
         void SetupUI();
         void SetupCommands();
+        void FocusOn(ConstEntity entity);
 
         void UpdateFrameStats();
 
-        // Play, Pause, Step and Stop, and how long the game has run
+        // Brings the Scene view back after Stop, where Play took it out of sight
+        void ReturnFromGame();
+
+        // Puts the panels as they were left, and keeps how they are now for the next run
+        void Restore();
+        void Remember();
+        // Of the scene in m_stateScene: from the panels into the project's state, and back
+        void KeepSceneState();
+        void ShowSceneState();
+        // The Scene view's last picture, which the project manager shows
+        void SavePreview();
+        [[nodiscard]] std::filesystem::path StateFile() const;
+
+        // Play, Pause, Step and Stop, and how long the game has run beside them
         void DrawPlayToolbar();
+        void DrawPlayTime();
+
+        // Of a file of the project, by its path in it
+        void OpenCodeAt(const std::string& path, int line);
+
+        // What the line at the bottom of the window says
+        [[nodiscard]] ui::StatusLine Status();
+        // The window's title has the project and the scene, with a * while it has unsaved changes
+        void UpdateTitle();
         void DrawUnsavedChangesDialog();
         void DrawRecoveryDialog();
         void DrawReloadDialog();
@@ -94,7 +119,8 @@ namespace crimson::editor
         FrameStats m_frameStats;
 
         ui::Workspace m_workspace;
-        const ViewportPanel* m_sceneViewport = nullptr;
+        std::string m_title; // as the window has it
+        SceneViewportPanel* m_sceneViewport = nullptr;
         GamePanel* m_gamePanel = nullptr;
         AssetBrowserPanel* m_assetBrowser = nullptr;
         HierarchyPanel* m_hierarchy = nullptr;
@@ -107,5 +133,14 @@ namespace crimson::editor
         std::unique_ptr<SceneCameraController> m_cameraController;
 
         float m_sinceShaderCheck = 0.0f;
+
+        // Play was pressed with the Scene view in front, so Stop goes back to it, unless another tab is picked in between
+        bool m_returnToScene = false;
+        bool m_gameCameUp = false; // as it takes a frame or two after Play
+
+        ProjectState m_state; // as it was last read or written
+        SceneID m_stateScene; // whose part of it the panels show
+        float m_sinceRemembered = 0.0f;
+        bool m_sceneDrawn = false;
     };
 }

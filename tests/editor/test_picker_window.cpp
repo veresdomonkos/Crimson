@@ -70,10 +70,14 @@ TEST_CASE("The picker lists None first, then the project's assets, then the engi
     CHECK(entries[0].Key == PickerKey(AssetID{}));
     CHECK(entries[0].Name == "None");
 
-    CHECK(NamesOf(entries) == std::vector<std::string>{ "None", "alpha.mat", "Brick.mat", "wood.mat", "M_Default.mat" });
+    CHECK(NamesOf(entries) == std::vector<std::string>{ "None", "alpha", "Brick", "wood", "M_Default" });
 
-    CHECK(entries[3].Context.empty());
+    // Where each is from, and only the engine's are apart
+    CHECK(entries[2].Context.empty());
+    CHECK(entries[3].Context == "materials");
     CHECK(entries[4].Context == "Engine");
+    CHECK(entries[4].Apart);
+    CHECK_FALSE(entries[3].Apart);
     CHECK(entries[4].Tooltip == "engine/materials/M_Default.mat");
 }
 
@@ -97,10 +101,10 @@ TEST_CASE("A sub-asset is listed by its own name, with its model's file name bes
     const std::vector<PickerEntry> entries = asset_picker::Entries(types, Pointers(assets));
 
     // Same names keep to the order of their sources
-    CHECK(NamesOf(entries) == std::vector<std::string>{ "None", "Paint", "Paint", "wood.mat" });
+    CHECK(NamesOf(entries) == std::vector<std::string>{ "None", "Paint", "Paint", "wood" });
     CHECK(entries[1].Context == "boat.glb");
     CHECK(entries[2].Context == "car.glb");
-    CHECK(entries[3].Context.empty());
+    CHECK(entries[3].Context == "materials");
 
     // Hovering names the sub-asset, with the model's file after it
     CHECK(entries[2].Tooltip == "Paint (models/car.glb)");
@@ -109,26 +113,23 @@ TEST_CASE("A sub-asset is listed by its own name, with its model's file name bes
     SECTION("Searching for the model finds what it made")
     {
         const std::vector<PickerEntry> found = picker_entries::Matching(asset_picker::Entries(types, Pointers(assets)), "CAR");
-        CHECK(NamesOf(found) == std::vector<std::string>{ "None", "Paint" });
-        CHECK(found[1].Context == "car.glb");
+        CHECK(NamesOf(found) == std::vector<std::string>{ "Paint" });
+        CHECK(found[0].Context == "car.glb");
     }
 }
 
-TEST_CASE("The picker's search matches names, ignoring case", "[picker window]")
+TEST_CASE("The picker's search matches names and where they are from, ignoring case, and leaves None out", "[picker window]")
 {
     const std::vector<AssetInfo> assets = { MaterialInfo("materials/wood.mat"), MaterialInfo("materials/stone.mat"), MaterialInfo("engine/materials/M_Default.mat", true) };
     const TypeRegistry types;
-    const std::vector<const AssetInfo*> pointers = Pointers(assets);
+    const std::vector<PickerEntry> entries = asset_picker::Entries(types, Pointers(assets));
+    const auto found = [&](const char* search) { return NamesOf(picker_entries::Matching(entries, search)); };
 
-    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "WOOD")) == std::vector<std::string>{ "None", "wood.mat" });
-
-    // The folder isn't part of the name
-    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "materials")) == std::vector<std::string>{ "None" });
-
-    // The label of the engine's own is only shown
-    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "engine")) == std::vector<std::string>{ "None" });
-    CHECK(NamesOf(picker_entries::Matching(asset_picker::Entries(types, pointers), "nothing like it")) == std::vector<std::string>{ "None" });
-    CHECK(asset_picker::Entries(types, pointers).size() == 4);
+    CHECK(found("WOOD") == std::vector<std::string>{ "wood" });
+    CHECK(found("materials") == std::vector<std::string>{ "stone", "wood" });
+    CHECK(found("engine") == std::vector<std::string>{ "M_Default" });
+    CHECK(found("none").empty());
+    CHECK(found("").size() == 4);
 }
 
 TEST_CASE("Arrow keys move the selection within the entries", "[picker window]")
@@ -348,7 +349,7 @@ TEST_CASE("The picker is in use until the panels have drawn once after it closed
     CHECK_FALSE(picker.IsInUse());
 }
 
-TEST_CASE("A field names its asset, None by type, or what is missing", "[picker window]")
+TEST_CASE("A field names its asset without the extension, None, or what is missing", "[picker window]")
 {
     const TempFolder temp;
     temp.Write("floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
@@ -359,24 +360,23 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[picker 
     const MaterialID floor = assets.Database().Find<Material>("floor.mat");
     REQUIRE(floor);
 
-    CHECK(AssetFieldText(assets.Database(), floor, TypeOf<Material>()) == "floor.mat");
-    CHECK(AssetFieldText(assets.Database(), {}, TypeOf<Material>()) == "None (Material)");
-    CHECK(AssetFieldText(assets.Database(), {}, TypeOf<Texture>()) == "None (Texture)");
+    CHECK(AssetFieldText(assets.Database(), floor) == "floor");
+    CHECK(AssetFieldText(assets.Database(), {}) == "None");
 
     const AssetID gone = AssetID::Generate();
     assets.Database().RememberMissing(gone, { .Path = "textures/a.png", .Type = &TypeOf<Texture>() });
-    CHECK(AssetFieldText(assets.Database(), gone, TypeOf<Texture>()) == "Missing: textures/a.png");
+    CHECK(AssetFieldText(assets.Database(), gone) == "Missing: textures/a.png");
 
     const AssetID goneSub = AssetID::Generate();
     assets.Database().RememberMissing(goneSub, { .Path = "models/car.glb#Paint", .Type = &TypeOf<Material>() });
-    CHECK(AssetFieldText(assets.Database(), goneSub, TypeOf<Material>()) == "Missing: Paint (models/car.glb)");
+    CHECK(AssetFieldText(assets.Database(), goneSub) == "Missing: Paint (models/car.glb)");
 
     const AssetID goneHashed = AssetID::Generate();
     assets.Database().RememberMissing(goneHashed, { .Path = "models/car.glb#Paint#2", .Type = &TypeOf<Material>() });
-    CHECK(AssetFieldText(assets.Database(), goneHashed, TypeOf<Material>()) == "Missing: Paint#2 (models/car.glb)");
+    CHECK(AssetFieldText(assets.Database(), goneHashed) == "Missing: Paint#2 (models/car.glb)");
 }
 
-TEST_CASE("A field names a sub-asset by its own name, and marks the imported one among its source's fields", "[picker window]")
+TEST_CASE("A field names a sub-asset by its own name, and says so for the one an import made for it", "[picker window]")
 {
     const TempFolder temp;
     temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
@@ -389,8 +389,8 @@ TEST_CASE("A field names a sub-asset by its own name, and marks the imported one
     const AssetID stone = AssetID::FromName(mesh, "stone");
     REQUIRE(database.GetInfo(stone));
 
-    CHECK(AssetFieldText(database, stone, TypeOf<Material>()) == "stone");
-    CHECK(AssetFieldText(database, stone, TypeOf<Material>(), mesh) == "stone (imported)");
+    CHECK(AssetFieldText(database, stone) == "stone");
+    CHECK(AssetFieldText(database, stone, stone) == "As imported");
 }
 
 namespace
@@ -431,7 +431,7 @@ namespace
     // None, and that many things
     std::vector<PickerEntry> Things(int count)
     {
-        std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = "None" } };
+        std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = "None", .Unsearched = true } };
         for (int i = 1; i <= count; ++i)
             entries.push_back({ .Key = EntityID::Generate(), .Name = "Thing " + std::to_string(i), .Icon = "T" });
 
@@ -439,41 +439,40 @@ namespace
     }
 }
 
-TEST_CASE_METHOD(DrawnPicker, "Content without pictures is a list, and the view chosen for the rest is kept", "[picker window]")
+TEST_CASE_METHOD(DrawnPicker, "Content without pictures is a list, and the view chosen for a kind is kept for it", "[picker window]")
 {
-    Picker.SetView(PickerWindow::View::Grid);
-
     int pictures = 0;
     bool askedForNone = false;
 
-    const auto draw = [&]
+    const auto content = [&](const char* kind)
     {
-        Draw(2);
-        (void)Picker.TakeChoice(1);
-        ImGui::NewFrame();
-        ImGui::LogToBuffer();
-        Picker.Draw();
-        const std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
-        ImGui::LogFinish();
-        ImGui::EndFrame();
-        return text;
+        return crimson::editor::PickerContent{ .Kind = kind, .Entries = Things(1), .Picture = [&](const PickerEntry& entry)
+        {
+            ++pictures;
+            askedForNone |= entry.Name == "None";
+            return TextureHandle{};
+        } };
     };
 
-    Picker.Open(1, { .Title = "Select Entity", .Entries = Things(1) }, EntityID{}, {});
-    CHECK_FALSE(draw().contains("Grid"));
-
-    Picker.Open(1, { .Title = "Select Mesh", .Entries = Things(1), .Picture = [&](const PickerEntry& entry)
-    {
-        ++pictures;
-        askedForNone |= entry.Name == "None";
-        return TextureHandle{};
-    } }, EntityID{}, {});
-    CHECK(draw().contains("Grid"));
-    CHECK(Picker.GetView() == PickerWindow::View::Grid);
+    Picker.Open(1, content("Material"), EntityID{}, {});
+    CHECK(Picker.GetView() == PickerWindow::View::List);
+    Picker.SetView(PickerWindow::View::Grid);
+    Draw();
 
     // Not asked for None, which has none
     CHECK(pictures > 0);
     CHECK_FALSE(askedForNone);
+
+    Picker.Open(1, content("Mesh"), EntityID{}, {});
+    CHECK(Picker.GetView() == PickerWindow::View::List);
+    Picker.Open(1, content("Material"), EntityID{}, {});
+    CHECK(Picker.GetView() == PickerWindow::View::Grid);
+
+    Picker.Open(1, { .Kind = "Entity", .Entries = Things(1), .StartsAsPictures = true }, EntityID{}, {});
+    CHECK(Picker.GetView() == PickerWindow::View::Grid);
+    pictures = 0;
+    Draw();
+    CHECK(pictures == 0);
 }
 
 TEST_CASE_METHOD(DrawnPicker, "The picker opens at what the field has, and draws only what is on screen", "[picker window]")
@@ -481,12 +480,11 @@ TEST_CASE_METHOD(DrawnPicker, "The picker opens at what the field has, and draws
     std::vector<std::string> drawn;
 
     const std::vector<PickerEntry> things = Things(1000);
-    Picker.SetView(PickerWindow::View::Grid);
-    Picker.Open(1, { .Title = "Select Mesh", .Entries = things, .Picture = [&](const PickerEntry& entry)
+    Picker.Open(1, { .Kind = "Mesh", .Entries = things, .Picture = [&](const PickerEntry& entry)
     {
         drawn.push_back(entry.Name);
         return TextureHandle{};
-    } }, things.at(900).Key, {});
+    }, .StartsAsPictures = true }, things.at(900).Key, {});
 
     const auto shows = [&](const std::string& name) { return std::ranges::find(drawn, name) != drawn.end(); };
 
@@ -508,10 +506,10 @@ TEST_CASE_METHOD(DrawnPicker, "The picker opens at what the field has, and draws
     CHECK(shows("Thing 980"));
 }
 
-TEST_CASE_METHOD(DrawnPicker, "The arrow keys go through what the search finds", "[picker window]")
+TEST_CASE_METHOD(DrawnPicker, "The arrow keys go through what the search finds, Enter keeps it and Escape puts back what was", "[picker window]")
 {
     const std::vector<PickerEntry> things = Things(20);
-    Picker.Open(1, { .Title = "Select Entity", .Entries = things }, EntityID{}, {});
+    Picker.Open(1, { .Kind = "Entity", .Entries = things }, EntityID{}, {});
     Draw();
 
     // Typed in the box, which has the keyboard
@@ -525,16 +523,26 @@ TEST_CASE_METHOD(DrawnPicker, "The arrow keys go through what the search finds",
     ImGui::GetIO().AddInputCharacter('9');
     Draw(1);
     Press(ImGuiKey_DownArrow);
-    CHECK(Picker.Selected() == PickerKey(EntityID{}));
-    Press(ImGuiKey_DownArrow);
     CHECK(Picker.Selected() == things.at(19).Key);
 
     // Opening it again starts without a search
     Picker.Close();
     Draw();
-    Picker.Open(1, { .Title = "Select Entity", .Entries = things }, EntityID{}, {});
+    Picker.Open(1, { .Kind = "Entity", .Entries = things }, EntityID{}, {});
     Draw();
     Press(ImGuiKey_DownArrow);
     Press(ImGuiKey_DownArrow);
+    CHECK(Picker.Selected() == things.at(2).Key);
+
+    Press(ImGuiKey_Enter);
+    CHECK_FALSE(Picker.IsOpen());
+    CHECK(Picker.Selected() == things.at(2).Key);
+
+    Draw();
+    Picker.Open(1, { .Kind = "Entity", .Entries = things }, things.at(2).Key, {});
+    Draw();
+    Press(ImGuiKey_DownArrow);
+    Press(ImGuiKey_Escape);
+    CHECK_FALSE(Picker.IsOpen());
     CHECK(Picker.Selected() == things.at(2).Key);
 }

@@ -5,7 +5,7 @@
 
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
-#include "crimson/editor/panels/reference_field.hpp"
+#include "crimson/editor/ui/reference_field.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
@@ -39,7 +39,7 @@ namespace crimson::editor
     {
         const auto dragged = ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload);
         if (dragged && Fits(scene.GetEntity(*dragged), component))
-            ui::drag_drop::Highlight(rect, ui::FrameRounding());
+            ui::drag_drop::Highlight(rect);
     }
 
     std::string EntityFieldText(const ProjectSession& session, EntityID id, const EntityFieldOptions& options)
@@ -59,7 +59,7 @@ namespace crimson::editor
     bool EntityField(const char* id, EditorContext& context, EntityID& current, const EntityFieldOptions& options)
     {
         const Scene& scene = context.Session.GetScene();
-        const ReferenceFrame frame(id);
+        const ui::ReferenceFrame frame(id);
 
         const ConstEntity dropped = AcceptOnLastItem(scene, options.Component);
 
@@ -68,11 +68,14 @@ namespace crimson::editor
         if (frame.NameClicked() && shown)
             context.ShowEntity(shown);
 
-        ReferenceLook look{
-            .Icon = shown ? EntityIcon(shown, context.Session.GetTypes()) : ui::icons::kEntity,
-            .IconColor = ui::theme::TextMuted,
+        const KindLook kind = shown ? EntityLook(context.Session, shown) : LookOf(EntityKind::Empty);
+
+        ui::ReferenceLook look{
+            .Icon = kind.Icon,
+            .IconColor = shown ? kind.Color : ui::theme::TextMuted,
             .Text = EntityFieldText(context.Session, current, options),
             .Missing = current && !shown,
+            .Empty = !shown,
             .Picking = context.Picker.IsOpenFor(frame.Owner()) };
 
         if (shown)
@@ -87,7 +90,7 @@ namespace crimson::editor
         }
 
         if (frame.Draw(look))
-            context.Picker.Open(frame.Owner(), entity_picker::Content(context, options.Component, options.None), current, frame.Below());
+            context.Picker.Open(frame.Owner(), entity_picker::Content(context, options.Component, options.None), current, frame.PickerAnchor());
 
         DrawDropHighlight(scene, options.Component, frame.Bounds());
 
@@ -108,13 +111,15 @@ namespace crimson::editor
         {
             if (Fits(entity, component))
             {
+                const KindLook kind = EntityLook(session, entity);
+
                 entries.push_back({
                     .Key = entity.Get<IdComponent>().Id,
                     .Name = EntityName(session, entity),
                     .Within = EntityPath(session, entity),
                     .Context = EntityLocation(session, entity),
-                    .Icon = EntityIcon(entity, session.GetTypes()),
-                    .IconColor = ui::theme::TextMuted });
+                    .Icon = kind.Icon,
+                    .IconColor = kind.Color });
             }
 
             for (const entt::entity child : entity.Get<RelationshipComponent>().Children)
@@ -123,7 +128,7 @@ namespace crimson::editor
 
         std::vector<PickerEntry> Entries(const ProjectSession& session, const TypeInfo* component, std::string_view none)
         {
-            std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = std::string(none) } };
+            std::vector<PickerEntry> entries{ PickerEntry{ .Key = EntityID{}, .Name = std::string(none), .Unsearched = true } };
 
             for (const ConstEntity top : session.GetListed())
                 AddEntries(session, top, component, entries);
@@ -134,7 +139,7 @@ namespace crimson::editor
         PickerContent Content(const EditorContext& context, const TypeInfo* component, std::string_view none)
         {
             return {
-                .Title = "Select " + (component ? component->Name : std::string("Entity")),
+                .Kind = component ? component->Name : std::string("Entity"),
                 .Entries = Entries(context.Session, component, none) };
         }
     }

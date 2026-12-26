@@ -44,7 +44,9 @@ namespace crimson::tests
 
     OpenedWindow OpenTestWindow()
     {
-        return s_desktop->OpenWindow({ kTestTitle, 320, 240 });
+        OpenedWindow opened = s_desktop->OpenWindow({ kTestTitle, 320, 240 });
+        opened.Window->Show(); // does nothing to the hidden ones
+        return opened;
     }
 
     // The title is the only thing both sides know

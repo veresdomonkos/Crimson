@@ -2,17 +2,16 @@
 
 #include <array>
 #include <format>
+#include <optional>
 #include <string_view>
 #include <utility>
 
 #include <crimson/scene/project/project.hpp>
 
 #include "crimson/editor/panels/asset_field.hpp"
-#include "crimson/editor/panels/physics_page.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/input.hpp"
-#include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/property_fields.hpp"
+#include "crimson/editor/ui/pages.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace crimson::editor
@@ -27,41 +26,30 @@ namespace crimson::editor
         return type == EventType::KeyPress || type == EventType::TextInput || type == EventType::MouseButtonPress;
     }
 
+    void ProjectSettingsPanel::ShowAction(ActionID action)
+    {
+        Show();
+        m_page = Page::Input;
+        m_inputPage.Open(action);
+    }
+
     void ProjectSettingsPanel::Draw()
     {
         if (!IsFocused())
             m_inputPage.StopListening();
 
-        const std::array columns = { ui::Column{ "Pages", ui::FontSize() * 8.0f }, ui::Column{ "Settings", 0.0f, true } };
+        static constexpr std::array<std::string_view, 3> kPages = { "Game", "Input", "Physics" };
 
-        if (ui::Table table("##Layout", columns, { .Resizable = true, .InnerBorders = true }); table)
-        {
-            table.NextRow();
-            table.NextColumn();
+        if (const std::optional<size_t> picked = ui::page::Navigation(kPages, static_cast<size_t>(m_page)))
+            m_page = static_cast<Page>(*picked);
 
-            if (const ui::Region pages("##Pages"); pages)
-            {
-                if (ui::Selectable("Game", m_page == Page::Game))
-                    m_page = Page::Game;
-                if (ui::Selectable("Input", m_page == Page::Input))
-                    m_page = Page::Input;
-                if (ui::Selectable("Physics", m_page == Page::Physics))
-                    m_page = Page::Physics;
-            }
+        const ProjectSettings& saved = m_context.Session.GetProjectSettings();
+        if (m_draft && m_draft->From != saved)
+            m_draft.reset();
 
-            table.NextColumn();
-
-            if (const ui::Region page("##Page"); page)
-            {
-                const ProjectSettings& saved = m_context.Session.GetProjectSettings();
-                if (m_draft && m_draft->From != saved)
-                    m_draft.reset();
-
-                ProjectSettings settings = m_draft ? m_draft->Changed : saved;
-                if (DrawPage(settings))
-                    m_draft = Draft{ .From = saved, .Changed = std::move(settings) };
-            }
-        }
+        ProjectSettings settings = m_draft ? m_draft->Changed : saved;
+        if (DrawPage(settings))
+            m_draft = Draft{ .From = saved, .Changed = std::move(settings) };
 
         SaveDraft();
     }
@@ -80,25 +68,13 @@ namespace crimson::editor
 
     bool ProjectSettingsPanel::DrawGamePage(ProjectSettings& settings)
     {
-        bool changed = false;
+        const ui::page::Body body("##Game", "Game", "What a built game starts with.");
+        if (!body)
+            return false;
 
-        ui::SectionTitle("Game");
-
-        if (ui::props::BeginTable("##ProjectSettings"))
-        {
-            ui::props::BeginRow("Main Scene");
-            changed = AssetField("##MainScene", m_context, settings.MainScene);
-            ui::Tooltip("The scene a built game starts with");
-            ui::props::ResetTarget();
-
-            if (ui::props::EndRow(bool(settings.MainScene)))
-            {
-                settings.MainScene = {};
-                changed = true;
-            }
-
-            ui::props::EndTable();
-        }
+        const ui::page::Setting setting("Main Scene", "The first scene that opens");
+        const bool changed = AssetField("##MainScene", m_context, settings.MainScene);
+        ui::Tooltip("The scene a built game starts with");
 
         return changed;
     }
@@ -111,6 +87,10 @@ namespace crimson::editor
 
     bool ProjectSettingsPanel::DrawInputPage(ProjectSettings& settings)
     {
+        const ui::page::Body body("##Input", "Input", "What the player can do, and the keys for it.");
+        if (!body)
+            return false;
+
         if (settings.Input)
             return m_inputPage.Draw(*settings.Input, m_input);
 
@@ -120,8 +100,12 @@ namespace crimson::editor
 
     bool ProjectSettingsPanel::DrawPhysicsPage(ProjectSettings& settings)
     {
+        const ui::page::Body body("##Physics", "Physics", "How things fall and what they bump into.");
+        if (!body)
+            return false;
+
         if (settings.Physics)
-            return physics_page::Draw(*settings.Physics);
+            return m_physicsPage.Draw(*settings.Physics);
 
         DrawUnreadable("Gravity and the collision layers", settings.Physics.error());
         return false;

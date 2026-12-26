@@ -100,6 +100,9 @@ namespace crimson::editor
         // Whether the asset was changed since it was saved, as the history says
         [[nodiscard]] bool IsUnsaved(AssetID id) const { return m_history.IsUnsaved(id); }
 
+        // What is unsaved besides the open scene, whose asset is as its file says until it is saved
+        [[nodiscard]] std::vector<AssetID> UnsavedAssets() const;
+
         // One thing is selected at a time: an entity or an asset, and selecting one clears the other. An asset that is
         // selected is loaded, to be shown.
         [[nodiscard]] ConstEntity GetSelected() const { return m_selection.GetEntity(); }
@@ -201,8 +204,6 @@ namespace crimson::editor
         // Deletes the open scene's copy if this session wrote or restored it
         void ForgetRecovery();
 
-        // What is unsaved besides the open scene, whose asset is as its file says until it is saved
-        [[nodiscard]] std::vector<AssetID> UnsavedAssets() const;
 
         // Declared so that whatever uses something is destroyed before it
         Project m_project;

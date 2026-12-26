@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
 
 #include <glm/vec2.hpp>
@@ -11,13 +13,6 @@
 
 namespace crimson
 {
-	struct WindowData
-	{
-		std::string Title;
-		uint32_t Width;
-		uint32_t Height;
-	};
-
     // What the mouse cursor looks like over the window. The diagonals are named by where they point to, up being the top
     // of the screen: ResizeDiagonalUp runs from bottom left to top right, ResizeDiagonalDown from top left to bottom right.
     enum class CursorShape
@@ -43,7 +38,27 @@ namespace crimson
         float LineHeight = 0.0f;
     };
 
-	class Window
+    // One size of a window's icon
+    struct WindowIcon
+    {
+        uint32_t Width = 0;
+        uint32_t Height = 0;
+        std::span<const std::byte> Pixels; // RGBA, row by row from the top
+    };
+
+    class Window;
+
+    struct WindowData
+    {
+        std::string Title;
+        uint32_t Width;
+        uint32_t Height;
+
+        // Sizes and places the new window before anything is made to draw to it, so that is made only once
+        std::function<void(Window&)> Place = {};
+    };
+
+    class Window
 	{
 	public:
 		virtual ~Window() = default;
@@ -51,11 +66,25 @@ namespace crimson
         // What gets the window's events from now on. None gets them while there is no callback.
         virtual void SetEventCallback(EventCallback callback) = 0;
 
+        // A window opens hidden, so that it is first seen as it is meant to be. Does nothing once it is shown.
+        virtual void Show() = 0;
+
 	    virtual uint32_t Width() const = 0;
 	    virtual uint32_t Height() const = 0;
 
 	    virtual void SetTitle(const std::string& title) = 0;
 	    virtual void SetSize(uint32_t width, uint32_t height) = 0;
+
+        // Makes it this size, or the largest of the same shape that fits on its monitor, and puts it in the middle of that
+        virtual void FitToScreen(uint32_t width, uint32_t height) = 0;
+
+        // What the window can't be made smaller than, in the unit of SetSize, though never more than fits on its monitor.
+        // Zero is no limit. Some Linux window managers ignore it.
+        virtual void SetMinimumSize(uint32_t width, uint32_t height) = 0;
+
+        // The picture of the window in the taskbar and the window switcher, in as many sizes as there are, largest first.
+        // Some platforms have no icon per window.
+        virtual void SetIcon(std::span<const WindowIcon> sizes) = 0;
 
 	    // A normal window filling the screen, with its title bar and the taskbar still there
 	    virtual void Maximize() = 0;

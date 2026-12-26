@@ -58,27 +58,18 @@ namespace crimson::editor
         class MeshRendererAddon final : public InspectorAddon
         {
         public:
-            void Sections(SectionList& sections, InspectorDraw& draw) override
+            // A list with a line per slot, named by the mesh, where an empty one shows the default material, as that is what
+            // it draws
+            void DrawField(InspectorDraw& draw, const FieldInfo& field) override
             {
-                const std::vector<std::string> slots = MaterialSlots(draw.Target.As<MeshRendererComponent>(), draw.Editor.Session.GetAssets());
-                sections.Add("Materials", true, [slots, &draw] { DrawMaterials(slots, draw); });
-            }
-        private:
-            // One row per slot, where an empty one shows the default material, as that is what it draws
-            static void DrawMaterials(const std::vector<std::string>& slots, InspectorDraw& draw)
-            {
-                // The field has no row of its own, so nothing else would say that it is there
-                if (slots.empty())
-                {
-                    ui::Text("No material slots", ui::TextStyle::Muted);
-                    return;
-                }
-
-                if (!ui::props::BeginTable("##MaterialSlots"))
-                    return;
-
                 const AssetManager& assets = draw.Editor.Session.GetAssets();
-                std::vector<MaterialID>& materials = draw.Target.As<MeshRendererComponent>().MaterialAssets;
+                auto& renderer = draw.Target.As<MeshRendererComponent>();
+                const std::vector<std::string> slots = MaterialSlots(renderer, assets);
+
+                if (slots.empty() || !ui::props::BeginList(field.Hints.Label.c_str(), slots.size()))
+                    return;
+
+                std::vector<MaterialID>& materials = renderer.MaterialAssets;
                 const MaterialID whenEmpty = engine_materials::Default(assets.Database());
 
                 for (size_t slot = 0; slot < slots.size(); ++slot)
@@ -97,7 +88,7 @@ namespace crimson::editor
                     draw.Changed = true;
                 }
 
-                ui::props::EndTable();
+                static_cast<void>(ui::props::EndList());
             }
         };
 

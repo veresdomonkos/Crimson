@@ -22,10 +22,12 @@
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/editor/inspector/type_plugin.hpp>
 #include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/panels/entity_look.hpp>
 #include <crimson/editor/asset_thumbnails.hpp>
 #include <crimson/editor/editor_context.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
+#include <crimson/editor/ui/icons.hpp>
 #include <crimson/editor/scene_view.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -1214,7 +1216,7 @@ TEST_CASE_METHOD(Fixture, "A project's main scene is kept, and followed when it 
 
         CHECK(Session().GetProjectSettings().MainScene == other);
         CHECK(Assets().Database().IsMissing(other));
-        CHECK(AssetFieldText(Assets().Database(), other, TypeOf<SceneAsset>()) == "Missing: scenes/other.scene");
+        CHECK(AssetFieldText(Assets().Database(), other) == "Missing: scenes/other.scene");
         CHECK(MainScenePath(Created.Root()) == "scenes/other.scene");
         CHECK(Project::Load(Created.Root())->GetSettings().at("mainScene").at("guid") == AssetID(other).ToString());
         CHECK(warnings.Count() == 0);
@@ -1257,7 +1259,7 @@ TEST_CASE_METHOD(Fixture, "A main scene that is missing at open is kept as missi
     const SceneID missing = Session().GetProjectSettings().MainScene;
     CHECK(AssetID(missing) == guid);
     CHECK(Assets().Database().IsMissing(missing));
-    CHECK(AssetFieldText(Assets().Database(), missing, TypeOf<SceneAsset>()) == "Missing: scenes/gone.scene");
+    CHECK(AssetFieldText(Assets().Database(), missing) == "Missing: scenes/gone.scene");
     CHECK(warnings.Count() == 1);
     CHECK(errors.Count() == 0);
     CHECK(ReadBytes(Created.Root() / Project::kFileName) == before);
@@ -2433,7 +2435,7 @@ TEST_CASE_METHOD(PlayFixture, "The same entity stays selected over Play and Stop
     const EntityID id = IdOf(camera);
     Session().SelectEntity(camera);
 
-    const PerspectiveCamera editorCamera(glm::vec3(0.0f), 70.0f, 1.0f);
+    PerspectiveCamera editorCamera(glm::vec3(0.0f), 70.0f, 1.0f);
     crimson::editor::SceneView view(editorCamera, 1.0f);
     view.LookThrough(camera);
 
@@ -2529,4 +2531,18 @@ TEST_CASE_METHOD(PlayFixture, "Another scene stops the game, and the open one's 
         Stop();
         CHECK(HasEntityNamed(World(), "From Disk"));
     }
+}
+
+TEST_CASE_METHOD(Fixture, "The open scene is shown as a scene while the game runs", "[project session]")
+{
+    const auto icon = [&] { return std::string_view(crimson::editor::EntityLook(Session(), Session().GetTop()).Icon); };
+    REQUIRE(icon() == crimson::editor::ui::icons::kScene);
+
+    Session().SetPlaying(true);
+    Session().Update(0.0f);
+    REQUIRE(Session().GetGame());
+
+    // The game has a root of its own over it
+    REQUIRE(Session().GetTop() != Session().GetScene().GetRoot());
+    CHECK(icon() == crimson::editor::ui::icons::kScene);
 }

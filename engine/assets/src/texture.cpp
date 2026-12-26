@@ -69,8 +69,7 @@ namespace crimson
     void Describe(AssetBuilder<Texture>& texture)
     {
         texture.Named("Texture", "Texture")
-            .Icon("image")
-            .Color({ 0.40f, 0.62f, 0.48f });
+            .Icon("image");
     }
 
     void Describe(ImporterBuilder<TextureImporter>& importer)

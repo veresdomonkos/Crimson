@@ -6,11 +6,10 @@
 #include <glm/vec3.hpp>
 
 #include "crimson/editor/project_session.hpp"
-#include "crimson/editor/ui/drag_drop.hpp"
 
 namespace crimson::editor
 {
-    // What the panels do with entities: duplicate, copy, paste, reorder, and make a scene of one or unpack it. What comes from
+    // What the panels do with entities: duplicate, copy, paste, and make a scene of one or unpack it. What comes from
     // an instance's scene can only be looked at, so none of them touches it but unpacking, which makes it the open scene's own.
     namespace entity_commands
     {
@@ -37,13 +36,6 @@ namespace crimson::editor
         // parent, or last under it as a child. For the top and without a target they go last under the top. They stay where
         // they were in the world.
         void Paste(ProjectSession& session, std::string_view text, ConstEntity target, bool asChild);
-
-        // Puts the entity where it was dropped on the target's row, which is under the target for into, last unless it is
-        // there already, and beside it for before and after, in the target's parent. After an open row with children is
-        // first among them, unless nothing can be added to it. The entity stays where it is in the world. Returns false,
-        // and changes nothing, for what can't be done: an entity that can't be moved, onto itself or what is under it,
-        // into an instance, or beside the top.
-        bool Reorder(ProjectSession& session, ConstEntity moved, ConstEntity target, ui::drag_drop::RowZone zone, bool targetOpen);
 
         // Writes the entity and what is under it to a new scene file in the folder, named after it, and makes it an instance of
         // that scene. The new scene is returned, or an empty id for what is refused or fails, which is logged and leaves the

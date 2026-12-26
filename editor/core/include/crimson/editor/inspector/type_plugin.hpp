@@ -6,8 +6,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include <glm/vec3.hpp>
-
 #include <crimson/assets/asset_types.hpp>
 #include <crimson/renderer/resource_handles.hpp>
 #include <crimson/scene/entity.hpp>
@@ -68,6 +66,10 @@ namespace crimson::editor
 
         virtual void Sections(SectionList& sections, InspectorDraw& draw) { (void)sections; (void)draw; }
 
+        // For a field the plugin draws (DrawsField), at the field's place among the others. Nothing for one that a section
+        // shows.
+        virtual void DrawField(InspectorDraw& draw, const FieldInfo& field) { (void)draw; (void)field; }
+
         // When the view goes, as another object is selected. It can still change the object.
         virtual void Leave(InspectorDraw& draw) { (void)draw; }
     };
@@ -85,7 +87,7 @@ namespace crimson::editor
         // What it adds to the view of an object of a type it handles. Null for nothing.
         [[nodiscard]] virtual std::unique_ptr<InspectorAddon> MakeAddon() const { return nullptr; }
 
-        // Whether its addon's sections draw the field, so it has no row among the others
+        // Whether its addon draws the field, at its place (DrawField) or in a section, so it has no generic row
         [[nodiscard]] virtual bool DrawsField(const FieldInfo& field) const { (void)field; return false; }
 
         // After the editor gave a component's field a value, in the Inspector or with an asset dropped in the Scene view, to set
@@ -97,13 +99,16 @@ namespace crimson::editor
         [[nodiscard]] virtual bool CanOpen(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; return HasOpen(); }
         virtual void Open(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; }
 
+        // Whether the Inspector shows the picture large, so that the heading over it has the icon
+        [[nodiscard]] virtual bool ShowsPictureLarge() const { return false; }
+
         // The picture the asset is shown as, or none for its icon. Only for what is on screen.
         [[nodiscard]] virtual TextureHandle Thumbnail(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; return {}; }
 
-        // Whether dropping an asset of the type in the Scene view does something of its own, which is what DropInViewport
-        // does at the place on the ground that was dropped at
-        [[nodiscard]] virtual bool DropsInViewport() const { return false; }
-        virtual void DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const { (void)asset; (void)editor; (void)position; }
+        // Whether dropping an asset of the type makes an entity in its own way, which MakeFromDrop does under the parent. It
+        // gives nothing where it can't, and the caller puts it where it was dropped and selects it.
+        [[nodiscard]] virtual bool MakesFromDrop() const { return false; }
+        [[nodiscard]] virtual ConstEntity MakeFromDrop(const AssetInfo& asset, EditorContext& editor, ConstEntity parent) const { (void)asset; (void)editor; (void)parent; return {}; }
     };
 
     // The plugins, which the editor lists once (MakeTypePlugins). They are asked in that order, and the first that handles
@@ -127,8 +132,8 @@ namespace crimson::editor
         [[nodiscard]] bool CanOpen(const AssetInfo& asset, EditorContext& editor) const;
         void Open(const AssetInfo& asset, EditorContext& editor) const;
         [[nodiscard]] TextureHandle Thumbnail(const AssetInfo& asset, EditorContext& editor) const;
-        [[nodiscard]] bool DropsInViewport(const TypeInfo& type, const TypeRegistry& types) const;
-        void DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const;
+        [[nodiscard]] bool MakesFromDrop(const TypeInfo& type, const TypeRegistry& types) const;
+        [[nodiscard]] ConstEntity MakeFromDrop(const AssetInfo& asset, EditorContext& editor, ConstEntity parent) const;
     private:
         std::vector<std::unique_ptr<TypePlugin>> m_plugins;
         mutable std::unordered_map<const TypeInfo*, const TypePlugin*> m_cache;

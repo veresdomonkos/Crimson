@@ -42,6 +42,10 @@ namespace crimson::editor
 	private:
 	    // --- Frame ---
         void RenderFrame(float deltaTime);
+        // Sets the smallest window again when the monitor's scaling is another
+        void LimitWindowSize();
+        void SetWindowIcon();
+
 
 	    // --- Modes ---
 	    void ShowProjectManager(std::string error = {});
@@ -50,6 +54,7 @@ namespace crimson::editor
 	private:
 	    bool m_running;
         std::chrono::steady_clock::time_point m_lastTime;
+        float m_limitedScale = 0.0f; // the scaling the smallest window size was set for
 
         GraphicsBackend& m_graphics;
 

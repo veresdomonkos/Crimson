@@ -4,6 +4,12 @@
 
 namespace crimson::editor
 {
+    void SceneView::SetAspect(float aspect)
+    {
+        m_aspect = aspect;
+        m_editorCamera.SetAspect(aspect);
+    }
+
     void SceneView::LookThrough(ConstEntity camera)
     {
         m_lookThrough = camera && camera.Has<CameraComponent>() ? camera.Get<IdComponent>().Id : EntityID{};

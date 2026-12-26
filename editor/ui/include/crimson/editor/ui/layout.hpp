@@ -2,6 +2,8 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <set>
+#include <string>
 #include <span>
 #include <string_view>
 
@@ -42,11 +44,16 @@ namespace crimson::editor::ui
         const void* m_window;
     };
 
-    // Equal cells in lines, a new line when the next cell doesn't fit. The cells are drawn with Tile.
+    // Tiles in lines, with room around them, a new line where the next doesn't fit. Its tiles are drawn with Tile.
     class TileGrid
     {
     public:
-        explicit TileGrid(float cellWidth);
+        // The sizes a tile's picture can have, in pixels at 100%
+        static constexpr float kLeastPicture = 24.0f;
+        static constexpr float kDefaultPicture = 36.0f;
+        static constexpr float kMostPicture = 64.0f;
+
+        explicit TileGrid(float pictureSize);
         ~TileGrid();
 
         TileGrid(const TileGrid&) = delete;
@@ -72,41 +79,6 @@ namespace crimson::editor::ui
         bool m_visible;
     };
 
-    struct Column
-    {
-        std::string_view Name;
-        float Width = 0.0f; // fixed, if the column isn't stretched
-        bool Stretch = false;
-    };
-
-    struct TableOptions
-    {
-        bool Resizable = false;
-        bool InnerBorders = false;
-        bool OuterBorders = false;
-        bool RowBackgrounds = false;
-        bool ScrollY = false;
-        bool FixedFit = false; // columns are as wide as what is in them
-        float Height = 0.0f;
-    };
-
-    class Table
-    {
-    public:
-        Table(std::string_view id, std::span<const Column> columns, TableOptions options = {});
-        ~Table();
-
-        Table(const Table&) = delete;
-        Table& operator=(const Table&) = delete;
-
-        explicit operator bool() const { return m_visible; }
-
-        void NextRow();
-        void NextColumn();
-    private:
-        bool m_visible;
-    };
-
     // Calls draw for each row of count that is on screen, so a long list costs what is shown. Also for the row that is to be
     // scrolled to, if any, as ScrollHere needs it to be drawn. All rows have to be of the same height.
     void ForVisibleRows(int count, const std::function<void(int)>& draw, std::optional<int> scrollTo = std::nullopt);
@@ -122,29 +94,20 @@ namespace crimson::editor::ui
     void NextItemWidth(float width);
     void NextItemFills(float reserve = 0.0f);
 
-    // The width the next item has: what was asked for, or the usual one
-    [[nodiscard]] float ItemWidth();
-
     // Scrolls to the last item, at the ratio of the window it ends up at: 0 is the top, 1 the bottom
     void ScrollHere(float ratio);
+
+    // Scrolls no further than shows the last item whole, and not at all where it already is
+    void ScrollIntoView();
     [[nodiscard]] bool IsScrolledToBottom();
 
     [[nodiscard]] float FontSize();
     [[nodiscard]] float LineHeight();
-    [[nodiscard]] float LineHeightWithSpacing();
-    [[nodiscard]] float FrameHeight();
-    [[nodiscard]] float FrameHeightWithSpacing();
-    [[nodiscard]] glm::vec2 TextSize(std::string_view text);
-
-    // What is left of the line past the last item and the usual space, for an item that joins it
-    [[nodiscard]] float AvailableAfterItem();
 
     // What a button with the label is wide, which is its text and its padding
     [[nodiscard]] float ButtonWidth(std::string_view label);
     [[nodiscard]] glm::vec2 ItemSpacing();
-    [[nodiscard]] glm::vec2 InnerSpacing();
     [[nodiscard]] glm::vec2 FramePadding();
-    [[nodiscard]] float FrameRounding();
     [[nodiscard]] glm::vec2 WindowPadding();
     [[nodiscard]] float ScrollbarSize();
 
@@ -172,6 +135,18 @@ namespace crimson::editor::ui
         Disabled& operator=(const Disabled&) = delete;
     };
 
+    // Items drawn while it lives show what can only be read: they can't be used, and are grayed less than what is switched
+    // off, as they are there to be looked at
+    class ReadOnly
+    {
+    public:
+        explicit ReadOnly(bool readOnly);
+        ~ReadOnly();
+
+        ReadOnly(const ReadOnly&) = delete;
+        ReadOnly& operator=(const ReadOnly&) = delete;
+    };
+
     // A font and size for one scope. The size is a type token, before the monitor's scale, and 0 keeps the current one.
     class FontScope
     {
@@ -193,12 +168,12 @@ namespace crimson::editor::ui
         FontScope m_font;
     };
 
-    // A collapsible section of the Inspector, open at first, with a bold title and an optional icon before it. Its id is
-    // the label, so it stays open or closed when its icon changes, and sections of the same name share that state.
+    // A collapsible section of the Inspector, open at first, under a line, with a bold title and an optional icon before it. Its id is
+    // the label, so it stays open or closed when its icon changes, and sections of the same name share that state (FoldedSections).
     class Section
     {
     public:
-        explicit Section(std::string_view label, const char* icon = nullptr);
+        explicit Section(std::string_view label, const char* icon = nullptr, std::optional<Color> iconColor = {});
         ~Section();
 
         Section(const Section&) = delete;
@@ -207,11 +182,12 @@ namespace crimson::editor::ui
         // Whether it is open, and its content is to be drawn
         explicit operator bool() const { return m_open; }
     private:
-        bool m_open;
+        bool m_open = false; // also where the window skips its items, as nothing was begun there
     };
 
-    // A bold title on a separator line, above a group of fields
-    void SectionTitle(std::string_view text);
+    // The labels of the sections that are folded, for them to be remembered. Set replaces them all.
+    [[nodiscard]] const std::set<std::string>& FoldedSections();
+    void SetFoldedSections(std::set<std::string> labels);
 
     // What the editor remembers for a window, by an id in it, and doesn't save. Reads give the fallback for what was
     // never written.

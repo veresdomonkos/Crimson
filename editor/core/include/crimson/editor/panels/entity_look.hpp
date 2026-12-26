@@ -2,14 +2,16 @@
 #include <string>
 
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/type_registry.hpp>
+
+#include "crimson/editor/panels/kind_look.hpp"
 
 namespace crimson::editor
 {
     class ProjectSession;
 
-    // What kind of entity it is, at a glance: the icon of its first component that has one
-    [[nodiscard]] const char* EntityIcon(ConstEntity entity, const TypeRegistry& types);
+    // The look of the entity's kind, with the icon of its own light type for a light. The top (GetTop) is the open scene,
+    // also in a running game, which has a root of its own over it.
+    [[nodiscard]] KindLook EntityLook(const ProjectSession& session, ConstEntity entity);
 
     // What an entity of the open scene is called while it has no name: the top (GetTop) is called what the scene's file is.
     // Anything else, like what a runtime spawned, is "Unnamed", and so is the top of a scene without a file. It is never

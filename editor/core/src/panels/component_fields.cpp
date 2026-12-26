@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "crimson/editor/list_edits.hpp"
 #include "crimson/editor/panels/asset_field.hpp"
 #include "crimson/editor/panels/entity_field.hpp"
 #include "crimson/editor/rotation_angles.hpp"
@@ -148,7 +149,7 @@ namespace crimson::editor
         ui::props::BeginRow(label.c_str());
 
         // The stored id is compared with the pick, so choosing what an empty one shows stores it
-        bool changed = AssetField("##Asset", context, type, id, options.WhenEmpty, { .Within = options.Within });
+        bool changed = AssetField("##Asset", context, type, id, options.WhenEmpty, { .Imported = options.Imported });
         ui::props::ResetTarget();
 
         if (ui::props::EndRow(options.Resettable) && id != options.Reset)
@@ -199,7 +200,7 @@ namespace crimson::editor
     // One of the project's things of a kind. Missing names one that isn't there, and the tooltip says what that means.
     template <typename Tag>
     static bool DrawIdChoice(PersistentID<Tag>& id, const std::vector<IdChoice<Tag>>& choices, const PersistentID<Tag>& reset, const DrawRow& row,
-                             std::string_view missing, std::string_view tooltip)
+                             std::string_view missing, std::string_view tooltip, const std::function<void()>& footer = {})
     {
         const PersistentID<Tag> before = id;
         const auto current = std::ranges::find(choices, before, &IdChoice<Tag>::Id);
@@ -210,9 +211,12 @@ namespace crimson::editor
         {
             for (const IdChoice<Tag>& choice : choices)
             {
-                if (ui::Selectable(choice.Text, choice.Id == before))
+                if (ui::ListRow(choice.Text, { .Text = choice.Text, .Selected = choice.Id == before }).Clicked)
                     id = choice.Id;
             }
+
+            if (footer)
+                footer();
         }
 
         if (current == choices.end())
@@ -244,8 +248,16 @@ namespace crimson::editor
         }
 
         ActionID id = access.Get(value);
+        const auto openSettings = [&context, current = id]
+        {
+            ui::Separator();
+
+            if (ui::ListRow("Open Input Settings", { .Text = "Open Input Settings" }).Clicked && context.ShowAction)
+                context.ShowAction(current);
+        };
+
         if (!DrawIdChoice(id, choices, access.Get(row.Reset), row, "Missing action",
-                          "It isn't one of the project's input actions of this kind. The reference is kept, and works again once it is back."))
+                          "It isn't one of the project's input actions of this kind. The reference is kept, and works again once it is back.", openSettings))
             return false;
 
         access.Set(value, id);
@@ -270,7 +282,7 @@ namespace crimson::editor
         const ListAccess& list = value.Type()->List;
         const size_t count = list.Size(value);
 
-        if (!ui::props::BeginList(row.Label.c_str(), count))
+        if (!ui::props::BeginList(row.Label.c_str(), count, ui::props::ListKind::Editable))
             return false;
 
         const AnyValue reset = AnyValue::New(*list.Element);
@@ -281,10 +293,18 @@ namespace crimson::editor
             // The elements' widgets don't share an id
             const ui::IdScope scope(static_cast<int>(index));
             const DrawRow element{ std::format("{} {}", row.Label, index), reset.View(), row.Hints };
+
+            ui::props::NextEntry(index);
             changed = DrawValue(context, list.MutableAt(value, index), element) || changed;
         }
 
-        ui::props::EndList();
+        // Once every entry is drawn, as it moves the elements the widgets point into
+        if (const std::optional<ui::props::ListEdit> edit = ui::props::EndList())
+        {
+            ApplyListEdit(list, value, *edit);
+            changed = true;
+        }
+
         return changed;
     }
 
@@ -358,22 +378,26 @@ namespace crimson::editor
         if (!value || !reset)
             return false;
 
+        // A row says it at its label, which a value without one has none of
+        if (!unlabeled)
+            ui::props::NextTooltip(hints.Tooltip);
+
         const bool changed = DrawValue(context, value, { hints.Label, reset, hints, unlabeled });
 
-        if (!hints.Tooltip.empty())
+        if (unlabeled && !hints.Tooltip.empty())
             ui::Tooltip(hints.Tooltip);
 
         return changed;
     }
 
     std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults,
-                                             const std::function<bool(const FieldInfo&)>& drawnElsewhere)
+                                             const std::function<bool(const FieldInfo&)>& drawOwn)
     {
         std::vector<const FieldInfo*> changed;
 
         for (const FieldInfo& field : owner.Type()->Fields)
         {
-            if (drawnElsewhere && drawnElsewhere(field))
+            if (drawOwn && drawOwn(field))
                 continue;
 
             if (DrawField(context, field, owner, defaults))

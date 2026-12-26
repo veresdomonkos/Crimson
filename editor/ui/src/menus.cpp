@@ -4,15 +4,22 @@
 #include <utility>
 
 #include <imgui.h>
+#include <imgui_internal.h>
+
+#include "crimson/editor/ui/editor_theme.hpp"
 
 #include "imgui_convert.hpp"
+#include "look.hpp"
+#include "motion.hpp"
+#include "menu_lines.hpp"
 #include "placement.hpp"
+#include "surface.hpp"
 
 namespace crimson::editor::ui
 {
-    Menu::Menu(std::string_view label)
+    Menu::Menu(std::string_view label, std::optional<MenuIcon> icon)
     {
-        m_open = ImGui::BeginMenu(std::string(label).c_str());
+        m_open = BeginSubmenuLine(label, icon);
     }
 
     Menu::~Menu()
@@ -21,18 +28,18 @@ namespace crimson::editor::ui
             ImGui::EndMenu();
     }
 
-    bool MenuItem(std::string_view label, std::string_view shortcut, bool enabled, bool checked)
+    bool MenuItem(std::string_view label, std::string_view shortcut, bool enabled, std::optional<MenuIcon> icon)
     {
-        const std::string labelText(label);
-        const std::string shortcutText(shortcut);
-
-        return ImGui::MenuItem(labelText.c_str(), shortcutText.empty() ? nullptr : shortcutText.c_str(), checked, enabled);
+        return DrawMenuLine({ .Label = label, .Shortcut = shortcut, .Icon = icon, .Enabled = enabled });
     }
 
     ContextMenu::ContextMenu(std::string_view id)
     {
         const std::string name(id);
+
+        PushMenuWindowStyle();
         m_open = ImGui::BeginPopupContextItem(name.empty() ? nullptr : name.c_str());
+        PopMenuWindowStyle();
     }
 
     ContextMenu::~ContextMenu()
@@ -44,7 +51,10 @@ namespace crimson::editor::ui
     BackgroundContextMenu::BackgroundContextMenu(std::string_view id)
     {
         constexpr ImGuiPopupFlags flags = ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems;
+
+        PushMenuWindowStyle();
         m_open = ImGui::BeginPopupContextWindow(std::string(id).c_str(), flags);
+        PopMenuWindowStyle();
     }
 
     BackgroundContextMenu::~BackgroundContextMenu()
@@ -99,21 +109,44 @@ namespace crimson::editor::ui
 
         ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize;
 
-        if (options.ScreenWidth > 0.0f)
+        const bool framed = options.FramedWidth > 0.0f;
+
+        if (framed)
         {
-            const ImGuiViewport* viewport = ImGui::GetMainViewport();
-            ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-            ImGui::SetNextWindowSize(ImVec2(viewport->Size.x * options.ScreenWidth, 0.0f), ImGuiCond_Appearing);
-            flags = ImGuiWindowFlags_NoSavedSettings;
+            // Every frame, so it stays in the middle as the window is resized
+            ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(ImVec2(theme::Scaled(options.FramedWidth), 0.0f));
+
+            // No keyboard navigation, which would let Enter press whichever button has it
+            flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove
+                | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoScrollbar;
+
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(theme::Scaled(look::DialogPaddingX), theme::Scaled(look::DialogPaddingBottom)));
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
         }
 
         m_open = ImGui::BeginPopupModal(name.c_str(), nullptr, flags);
+
+        if (framed)
+        {
+            ImGui::PopStyleVar(3);
+
+            if (m_open)
+            {
+                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * motion::Appearance(look::DialogFade));
+                m_faded = true;
+
+                const ImRect window = ImGui::GetCurrentWindow()->Rect();
+                DrawFloatingFrame({ FromImVec2(window.Min), FromImVec2(window.Max) }, theme::PopupBackground);
+            }
+        }
 
         // Nothing wants it open anymore
         if (m_open && !m_shown())
         {
             ImGui::CloseCurrentPopup();
-            ImGui::EndPopup();
+            End();
             m_open = false;
         }
     }
@@ -126,6 +159,14 @@ namespace crimson::editor::ui
         // What the content did to the state closes it now, rather than a frame later
         if (!m_shown())
             ImGui::CloseCurrentPopup();
+
+        End();
+    }
+
+    void Modal::End()
+    {
+        if (std::exchange(m_faded, false))
+            ImGui::PopStyleVar();
 
         ImGui::EndPopup();
     }

@@ -5,13 +5,15 @@
 
 #include <glm/vec2.hpp>
 
+#include "crimson/editor/ui/commands.hpp"
+
 namespace crimson::editor::ui
 {
     // A submenu, whose items are drawn while it is open
     class Menu
     {
     public:
-        explicit Menu(std::string_view label);
+        explicit Menu(std::string_view label, std::optional<MenuIcon> icon = std::nullopt);
         ~Menu();
 
         Menu(const Menu&) = delete;
@@ -23,7 +25,10 @@ namespace crimson::editor::ui
     };
 
     // An item of a menu. Returns true when it was picked.
-    bool MenuItem(std::string_view label, std::string_view shortcut = {}, bool enabled = true, bool checked = false);
+    bool MenuItem(std::string_view label, std::string_view shortcut = {}, bool enabled = true, std::optional<MenuIcon> icon = std::nullopt);
+
+    // The line between two groups of items
+    void MenuSeparator();
 
     // The menu of the item drawn last, opened by right-clicking it
     class ContextMenu
@@ -89,8 +94,9 @@ namespace crimson::editor::ui
 
     struct ModalOptions
     {
-        // 0 sizes the window to its content. Otherwise it is centered, as wide as this much of the screen.
-        float ScreenWidth = 0.0f;
+        // A window of this width at 100%, centered, with no title bar and a look of its own, such as a Dialog, which fades
+        // in. 0 sizes a plain window to its content.
+        float FramedWidth = 0.0f;
     };
 
     // A window that blocks the rest until it is closed. It opens on the frame that shown turns true, and closes itself in the
@@ -109,7 +115,10 @@ namespace crimson::editor::ui
 
         [[nodiscard]] bool IsAppearing() const;
     private:
+        void End();
+
         std::function<bool()> m_shown;
         bool m_open;
+        bool m_faded = false; // the alpha of the fade is pushed
     };
 }

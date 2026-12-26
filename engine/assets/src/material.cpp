@@ -25,7 +25,6 @@ namespace crimson
         material.Named("Material", "Material")
             .File(".mat")
             .Icon("palette")
-            .Color({ 0.66f, 0.42f, 0.52f })
             // Emptied, a material has no shader to draw with
             .Field("shader", &Material::Shader).NotResettable()
             .Field("renderMode", &Material::RenderMode)

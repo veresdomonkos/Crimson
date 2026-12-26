@@ -2,12 +2,16 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include <crimson/core/input.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/runtime/input_service.hpp>
 #include <crimson/scene/project/input_actions.hpp>
+
+#include "crimson/editor/ui/pages.hpp"
 
 namespace crimson::editor
 {
@@ -30,17 +34,19 @@ namespace crimson::editor
         // Returns whether it changed the actions
         bool Draw(InputActions& actions, const Input& input);
 
+        // Unfolds the action and scrolls to it. None for no action.
+        void Open(ActionID action);
+
         // Whether the next control that is pressed is bound, and mustn't do anything else
         [[nodiscard]] bool IsListening() const { return m_listening.has_value(); }
         void StopListening() { m_listening.reset(); }
     private:
-        // What is listened for: another control for a binding, or a new binding of the part
+        // What is listened for: a new binding of a part of an action
         struct Slot
         {
             ActionID Action;
             bool OnGamepad = false;
             ActionPart Part = ActionPart::Whole;
-            std::optional<size_t> Index; // among the device's bindings
 
             bool operator==(const Slot&) const = default;
         };
@@ -56,20 +62,23 @@ namespace crimson::editor
             InputFocus AllMaps;
         };
 
-        bool DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const Input& input);
-        bool DrawAction(InputAction& action, const std::vector<std::string>& actionNames, const std::vector<InputControl>& usedTwice, bool& remove,
-                        const Input& input);
-        bool DrawDevice(InputAction& action, bool onGamepad, const std::vector<InputControl>& usedTwice, const Input& input);
-        bool DrawPart(std::vector<ActionBinding>& bindings, const Slot& part, const std::vector<InputControl>& choices,
-                      const std::vector<InputControl>& usedTwice, const Input& input);
-        void DrawAdd(const Slot& part, const std::vector<InputControl>& free, const std::vector<InputControl>& choices, float width,
-                     std::optional<InputControl>& added);
-        bool DrawBinding(InputControl& control, const Slot& slot, const std::vector<InputControl>& free, const std::vector<InputControl>& choices,
-                         std::optional<size_t>& removed, const Input& input);
-        void DrawValue(const InputAction& action) const;
+        // Where the page was drawn: the map an action is in, and what the warnings are about
+        struct Map
+        {
+            const ActionMap& Of;
+            std::vector<std::string> ActionNames;
+            std::vector<InputControl> UsedTwice;
+        };
 
-        // An entry of a list of controls. Returns whether it was picked.
-        bool DrawChoice(const InputControl& control, bool isChosen) const;
+        bool DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const Input& input);
+        bool DrawAction(InputAction& action, const Map& map, bool& remove, const Input& input);
+        void DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line, const Input& input) const;
+        bool DrawDetail(InputAction& action, const Map& map, const Input& input);
+        bool DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const Input& input);
+        bool DrawPart(ui::page::Detail& detail, std::vector<ActionBinding>& bindings, const Slot& part, std::string_view label,
+                      const std::vector<InputControl>& choices, const Input& input);
+        bool DrawSpeed(ui::page::Detail& detail, float& speed, float defaultSpeed, float step, std::string_view tooltip);
+        void DrawLive(ui::page::Detail& detail, const InputAction& action);
 
         // What is printed on it, on the gamepad that was used last
         [[nodiscard]] std::string LabelOf(const InputControl& control) const;
@@ -80,7 +89,15 @@ namespace crimson::editor
         const Window& m_window;
         InputDevice m_gamepad = InputDevice::Xbox;
 
+        // The mouse reports its moves in some frames only, so what the page shows of it is eased over a moment
+        float m_sinceMouseMoved = 1.0f; // seconds
+        glm::vec2 m_shownMotion{ 0.0f };
+
         std::optional<Slot> m_listening;
         std::optional<Live> m_live;
+
+        std::unordered_set<AssetID> m_folded; // the maps
+        std::optional<ActionID> m_open;       // the action whose details are out, one at a time
+        bool m_scrollToOpen = false;
     };
 }

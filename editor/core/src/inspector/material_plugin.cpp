@@ -68,7 +68,7 @@ namespace crimson::editor
 
                 if (!shader)
                 {
-                    sections.Add("", false, [] { ui::Text("The shader can't be used, see the console", ui::TextStyle::Muted); });
+                    sections.Add("", false, [] { ui::props::Note("The shader can't be used, see the console"); });
                     return;
                 }
 
@@ -109,7 +109,7 @@ namespace crimson::editor
 
                 std::ranges::sort(properties, {}, [](const ShaderPropertyInfo* item) { return item->Offset; });
 
-                if (!ui::props::BeginTable("##MaterialProperties"))
+                if (!ui::props::BeginRows("##MaterialProperties"))
                     return;
 
                 for (const ShaderPropertyInfo* info : properties)
@@ -178,12 +178,12 @@ namespace crimson::editor
                     draw.Changed = true;
                 }
 
-                ui::props::EndTable();
+                ui::props::EndRows();
             }
 
             void DrawTextures(const ShaderInterface& shader, Material& data, InspectorDraw& draw)
             {
-                if (!ui::props::BeginTable("##MaterialTextures"))
+                if (!ui::props::BeginRows("##MaterialTextures"))
                     return;
 
                 const AssetManager& assets = draw.Editor.Session.GetAssets();
@@ -221,7 +221,7 @@ namespace crimson::editor
                     draw.Changed = true;
                 }
 
-                ui::props::EndTable();
+                ui::props::EndRows();
             }
 
             bool m_prunePending = false;

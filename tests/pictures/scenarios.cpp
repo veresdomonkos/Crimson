@@ -6,6 +6,7 @@
 #include <crimson/core/log.hpp>
 #include <crimson/scene/components.hpp>
 
+#include "pictures/gallery.hpp"
 #include "support/imgui_items.hpp"
 
 namespace crimson::pictures
@@ -14,12 +15,218 @@ namespace crimson::pictures
     using tests::WindowNamed;
 
     constexpr glm::uvec2 kWindow{ 1600, 900 };
-    constexpr glm::uvec2 kProjectManager{ 1000, 620 };
+    constexpr glm::uvec2 kProjectManager{ 1120, 630 };
 
     static void ShowEntity(Stage& stage, std::string_view name)
     {
         stage.OpenProject(Sample::Models);
         stage.SelectEntity(name);
+    }
+
+    // As the mockup starts
+    static void ShowStart(Stage& stage)
+    {
+        stage.OpenProject(Sample::Mockup);
+        stage.ShowAsset("props/house.glb#Walls");
+        stage.SelectEntity("Bunny");
+    }
+
+    // In a window of that size after the one it opened at, as after leaving the maximized window
+    static void ShowStartResized(Stage& stage, glm::uvec2 size)
+    {
+        ShowStart(stage);
+        stage.Resize(size);
+    }
+
+    static void ShowNarrowInspector(Stage& stage)
+    {
+        ShowEntity(stage, "Ball");
+        stage.SetPanelWidth("Inspector", 270.0f);
+    }
+
+    // The Bunny in the narrowest the Inspector gets, with a name and numbers that don't fit
+    static void ShowSlimInspector(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SetPanelWidth("Inspector", 250.0f);
+    }
+
+    // As wide as an Inspector, with an entry held where it would go
+    static void ShowDraggedEntry(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawLists);
+
+        const ImGuiID list = In(In(WindowNamed("Gallery").ID, "##Rows"), "Materials");
+        stage.DragOnto(In(In(list, std::size_t{ 0 }), "##Grip"), In(In(list, std::size_t{ 2 }), "##Grip"), ImVec2(0.0f, 4.0f));
+    }
+
+    static void ShowSizedInspector(Stage& stage, float width, std::string_view name)
+    {
+        ShowStart(stage);
+        stage.SelectEntity(name);
+        stage.SetPanelWidth("Inspector", width);
+    }
+
+    static void ShowTextGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawText);
+        stage.Point(In(WindowNamed("Gallery").ID, "Button"));
+    }
+
+    // A scrolling area or a popup, by part of the name ImGui gives it
+    static const ImGuiWindow& ChildWindow(std::string_view id)
+    {
+        for (const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows)
+        {
+            if (std::string_view(window->Name).find(id) != std::string_view::npos)
+                return *window;
+        }
+
+        throw std::runtime_error(std::format("There is no area {}", id));
+    }
+
+    static void PressInBar(Stage& stage, const char* menu)
+    {
+        stage.Press(In(In(WindowNamed("##MainMenuBar").ID, "##MenuBar"), menu), menu);
+    }
+
+    static void ShowCreateMenu(Stage& stage)
+    {
+        ShowStart(stage);
+        PressInBar(stage, "Create");
+
+        // By where the second line is, as Point moves the focus, which closes a menu of the bar
+        const ImGuiWindow& menu = ChildWindow("###Menu_00");
+        // Twice, as ImGui takes the pointer to have moved only from where it already was
+        ImGui::GetIO().AddMousePosEvent(menu.Pos.x + 30.0f, menu.Pos.y + 6.0f + 28.0f * 1.5f);
+        stage.Run(0.1f);
+        ImGui::GetIO().AddMousePosEvent(menu.Pos.x + 40.0f, menu.Pos.y + 6.0f + 28.0f * 1.5f);
+        stage.Run(0.2f);
+
+        if (ImGui::GetCurrentContext()->HoveredId != In(menu.ID, "##3D Object"))
+            throw std::runtime_error("The Create menu has no 3D Object on its second line");
+    }
+
+    // The id of an entity's row in the Hierarchy, which is under those of the rows it is in. The entity ends up selected.
+    static ImGuiID RowOf(Stage& stage, std::string_view name)
+    {
+        stage.SelectEntity(name);
+        editor::ProjectSession& session = stage.Session().GetSession();
+
+        const auto row = [&](const auto& self, ConstEntity entity) -> ImGuiID
+        {
+            const ConstEntity parent = session.GetScene().GetEntity(entity.Get<RelationshipComponent>().Parent);
+            const ImGuiID under = parent ? self(self, parent) : WindowNamed("Hierarchy").ID;
+            return In(In(under, static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id))), "##Entity");
+        };
+
+        return row(row, session.GetSelected());
+    }
+
+    static void ShowHierarchy(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.Point(RowOf(stage, "Camera"));
+        stage.SelectEntity("Bunny");
+    }
+
+    static void ShowSearchedHierarchy(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.Press(In(WindowNamed("Hierarchy").ID, "##Search"), "the Hierarchy's search");
+        ImGui::GetIO().AddInputCharactersUTF8("sp");
+        stage.Run(0.1f);
+    }
+
+    static void ShowSlimHierarchy(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SetPanelWidth("Hierarchy", 170.0f);
+    }
+
+    static void ShowRename(Stage& stage)
+    {
+        ShowStart(stage);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_F2, true);
+        ImGui::GetIO().AddKeyEvent(ImGuiKey_F2, false);
+        stage.Run(0.2f);
+    }
+
+    // With an entity held, and the other rows as they would take it
+    static void ShowDrop(Stage& stage, std::string_view held, std::string_view over, ImVec2 offset)
+    {
+        ShowStart(stage);
+        const ImGuiID target = RowOf(stage, over);
+        const ImGuiID row = RowOf(stage, held);
+        stage.SelectEntity("Bunny");
+        stage.DragOnto(row, target, offset);
+    }
+
+    static void ShowEntityMenu(Stage& stage)
+    {
+        ShowStart(stage);
+
+        stage.RightClick(RowOf(stage, "Bunny"));
+    }
+
+    static void ShowViewMenu(Stage& stage)
+    {
+        ShowStart(stage);
+        PressInBar(stage, "View");
+    }
+
+    static void ShowRowGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawRows);
+        stage.Point(In(ChildWindow("##Column").ID, "Physics"));
+    }
+
+    static void ShowControlGallery(Stage& stage, const char* pointed)
+    {
+        stage.ShowGallery(gallery::DrawControls);
+        stage.Point(In(WindowNamed("Gallery").ID, pointed));
+    }
+
+    // With the list open and the pointer on a line of it
+    static void ShowListGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawControls);
+        stage.Press(In(WindowNamed("Gallery").ID, "##Shape"), "the list");
+        stage.Run(0.1f);
+        stage.Point(In(ChildWindow("##Combo").ID, "Sphere"));
+    }
+
+    // The id of a gallery field's row, under which its widgets are
+    static ImGuiID FieldRow(const char* label)
+    {
+        return In(In(WindowNamed("Gallery").ID, "##Rows"), label);
+    }
+
+    static void ShowFieldGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        stage.Point(In(FieldRow("Friction"), "##Slider"));
+    }
+
+    static void ShowTypedField(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        stage.Press(In(FieldRow("Distance"), "##Value"), "the Distance field");
+    }
+
+    // With the button still down, so the exact value is in its bubble
+    static void ShowDraggedField(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        const ImGuiID field = In(FieldRow("Distance"), "##Value");
+        stage.DragOnto(field, field, ImVec2(60.0f, 3.0f));
+    }
+
+    static void ShowDraggedSlider(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        const ImGuiID slider = In(FieldRow("Friction"), "##Slider");
+        stage.DragOnto(slider, slider, ImVec2(40.0f, 2.0f));
     }
 
     static void ShowPanel(Stage& stage, std::string_view title)
@@ -35,9 +242,103 @@ namespace crimson::pictures
         stage.ShowAsset(path);
     }
 
-    static void ShowDemoMaterial(Stage& stage)
+    // The folder of the model with its parts out, one of them or the model selected, and the pointer at that place in the
+    // Assets panel's grid
+    static void ShowAssetParts(Stage& stage, std::string_view selected, ImVec2 pointed)
     {
-        ShowMaterial(stage, Sample::Demo, "materials/bunny.mat");
+        ShowStart(stage);
+        stage.SelectAsset(selected);
+
+        const ImVec2 grid = ChildWindow("##Grid").Pos;
+        stage.PointAt({ grid.x + pointed.x, grid.y + pointed.y });
+    }
+
+    static void ShowLargeTiles(Stage& stage)
+    {
+        ShowStart(stage);
+        const ImGuiID slider = In(WindowNamed("Assets").ID, "##TileSize");
+        stage.DragOnto(slider, slider, ImVec2(55.0f, 0.0f));
+    }
+
+    // The editor itself would open the last scene, or the first by name
+    static void OpenSponza(Stage& stage)
+    {
+        stage.OpenProject(Sample::Docs);
+        editor::ProjectSession& session = stage.Session().GetSession();
+        const AssetDatabase& assets = session.GetAssets().Database();
+        session.OpenScene(assets.As<SceneAsset>(assets.FindId("scenes/main.scene")));
+        stage.Run(1.0f);
+
+        // Brighter than one walks it, as a small picture swallows the shadows
+        SceneSettings settings = session.GetScene().GetSettings();
+        settings.Environment.Exposure = 7.0f;
+        session.GetSceneEditor().SetSettings(settings);
+    }
+
+    // A camera at a place in Sponza, in the model's centimeters, so the pictures don't depend on where the project has it
+    static ConstEntity AddCamera(Stage& stage, glm::vec3 from, glm::vec3 to)
+    {
+        stage.SelectEntity("sponza");
+        editor::ProjectSession& session = stage.Session().GetSession();
+        editor::SceneEditor& scene = session.GetSceneEditor();
+
+        const glm::vec3 origin(session.GetSelected().Get<WorldTransformComponent>().Matrix[3]);
+        const glm::vec3 position = origin + from * 0.01f;
+
+        const ConstEntity camera = scene.Create("Camera", session.GetScene().GetRoot());
+        scene.Put(camera, AnyValue::New(TypeOf<CameraComponent>()));
+        scene.Edit<TransformComponent>(camera, [&](TransformComponent& transform)
+        {
+            transform.Position = position;
+            transform.Rotation = glm::quatLookAt(glm::normalize(origin + to * 0.01f - position), glm::vec3(0.0f, 1.0f, 0.0f));
+        });
+        stage.Run(0.1f);
+        return camera;
+    }
+
+    static void ShowSponza(Stage& stage, glm::vec3 from, glm::vec3 to)
+    {
+        OpenSponza(stage);
+        stage.Session().GetSceneView().LookThrough(AddCamera(stage, from, to));
+    }
+
+    static void ShowDocsOverview(Stage& stage)
+    {
+        ShowSponza(stage, { 600.0f, 180.0f, 100.0f }, { -600.0f, 420.0f, -250.0f });
+        stage.SelectEntity("Sun");
+    }
+
+    static void ShowDocsMaterial(Stage& stage)
+    {
+        ShowSponza(stage, { -850.0f, 170.0f, -40.0f }, { -1250.0f, 170.0f, -40.0f });
+        stage.SelectAsset("Sponza-master/SM_Sponzan.obj#Material__25");
+        stage.ShowAsset("Sponza-master/SM_Sponzan.obj#Material__25");
+    }
+
+    static void ShowDocsPlaying(Stage& stage)
+    {
+        OpenSponza(stage);
+        const ConstEntity camera = AddCamera(stage, { -950.0f, 600.0f, -40.0f }, { 300.0f, 250.0f, -40.0f });
+        editor::ProjectSession& session = stage.Session().GetSession();
+        SceneSettings settings = session.GetScene().GetSettings();
+        settings.MainCamera = CameraID(camera.Get<IdComponent>().Id);
+        session.GetSceneEditor().SetSettings(settings);
+        stage.Press(In(In(WindowNamed("##MainMenuBar").ID, "##MenuBar"), "###Play"), "Play");
+        stage.Run(1.5f);
+    }
+
+    static void ShowDocsModel(Stage& stage)
+    {
+        ShowSponza(stage, { 1100.0f, 250.0f, -40.0f }, { -200.0f, 260.0f, -40.0f });
+        stage.SelectAsset("Sponza-master/SM_Sponzan.obj");
+        stage.ShowAsset("Sponza-master/SM_Sponzan.obj");
+    }
+
+    // Opened and closed again, so the project has its picture
+    static void ShowDocsProjects(Stage& stage)
+    {
+        ShowDocsOverview(stage);
+        stage.CloseProject();
     }
 
     static void ShowConsole(Stage& stage)
@@ -45,7 +346,7 @@ namespace crimson::pictures
         ShowPanel(stage, "Console");
 
         // Without what the program has logged so far, which depends on what ran before
-        stage.Press(In(WindowNamed("Console").ID, "Clear"), "the Console's Clear button");
+        stage.Press(In(WindowNamed("Console").ID, "###Clear"), "the Console's Clear button");
 
         LOG_INFO("[Assets] Imported meshes/house.glb");
         LOG_WARN("[Assets] materials/brick.mat isn't used by any mesh");
@@ -54,53 +355,358 @@ namespace crimson::pictures
         stage.Run(0.1f);
 
         // The error is the third message
-        stage.Press(In(In(In(WindowNamed("Console").ID, "##Logs"), 2), "##Row"), "the error's row");
+        stage.Press(In(In(ChildWindow("##Logs").ID, 2), "##Row"), "the error's row");
+    }
+
+    // The stats only have times while the game runs
+    static void ShowGameStats(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.ShowPanel("Game");
+        stage.Press(In(In(WindowNamed("##MainMenuBar").ID, "##MenuBar"), "###Play"), "Play");
+        stage.Run(1.5f);
+    }
+
+    static void ShowSceneShape(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.Press(In(WindowNamed("Scene").ID, "##Shape"), "the Scene's shape");
+    }
+
+    static void ShowNotifications(Stage& stage)
+    {
+        ShowStart(stage);
+        LOG_ERROR("[Shader] shaders/water.hlsl doesn't compile");
+        LOG_ERROR("[Shader] shaders/water.hlsl doesn't compile");
+        LOG_WARN("[Assets] meshes/house.glb can't be read, as the file is cut off in the middle of its second mesh");
+        stage.Run(0.3f);
     }
 
     static void ShowProjectSettings(Stage& stage, std::string_view page)
     {
-        ShowPanel(stage, "Project Settings");
+        stage.ShowPanel("Project Settings");
         stage.Press(In(WindowNamed("##Pages").ID, page), page);
+    }
+
+    // The settings of the mockup's project, at a page
+    static void ShowSettings(Stage& stage, std::string_view page)
+    {
+        ShowStart(stage);
+        ShowProjectSettings(stage, page);
+    }
+
+    // The id of an action's line and what is under it, on the Input page
+    static ImGuiID ActionScope(Stage& stage, size_t map, size_t action)
+    {
+        const InputActions& actions = *stage.Session().GetSession().GetProjectSettings().Input;
+        const ImGuiID body = WindowNamed("##Input").ID;
+
+        return In(In(body, std::hash<AssetID>{}(actions.Maps[map].Id.Uuid)), std::hash<ActionID>{}(actions.Maps[map].Actions[action].Id));
+    }
+
+    static ImGuiID UnfoldAction(Stage& stage, size_t action)
+    {
+        ShowSettings(stage, "Input");
+
+        const ImGuiID scope = ActionScope(stage, 0, action);
+        stage.Press(In(In(scope, "##Action"), "##Fold"), "the action's arrow");
+        return scope;
+    }
+
+    static void ShowUnfoldedAction(Stage& stage)
+    {
+        UnfoldAction(stage, 0);
+    }
+
+    static void ShowListening(Stage& stage)
+    {
+        const ImGuiID scope = UnfoldAction(stage, 2);
+        stage.Press(In(In(In(scope, "KeyboardMouse"), static_cast<int>(ActionPart::Whole)), "##Add"), "the + after the keys");
+    }
+
+    static void ShowPointedKey(Stage& stage)
+    {
+        UnfoldAction(stage, 0);
+        stage.PointAt({ 613.0f, 315.0f }); // the W after Up
+    }
+
+    // Scrolled to the end, with the pointer on a box of the table
+    static void ShowCollisions(Stage& stage)
+    {
+        ShowSettings(stage, "Physics");
+
+        ImGuiWindow& body = WindowNamed("##Physics");
+        ImGui::SetScrollY(&body, body.ScrollMax.y);
+        stage.Run(0.1f);
+        stage.PointAt({ 660.0f, 676.0f });
+    }
+
+    static void ShowUnsavedDialog(Stage& stage)
+    {
+        ShowStart(stage);
+
+        auto& session = stage.Session().GetSession();
+        session.GetSceneEditor().Create("Unsaved", session.GetScene().GetRoot());
+        stage.Session().RequestClose([] {});
+        stage.Run(0.3f);
+    }
+
+    static void ShowNewProjectDialog(Stage& stage)
+    {
+        stage.ShowProjectManager({ Sample::Models });
+        stage.Press(In(WindowNamed("##Sidebar").ID, "New Project"), "New Project");
+        ImGui::GetIO().AddInputCharactersUTF8("Marble Run");
+        stage.Run(0.3f);
+    }
+
+    static void ShowGameWithoutCamera(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SelectEntity("Camera");
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Delete, down);
+            stage.Run(0.1f);
+        }
+
+        stage.ShowPanel("Game");
+    }
+
+    // The Assets panel's menu of the tile at that place of the grid, and then the menu's line of that name
+    static void PickAssetMenu(Stage& stage, ImVec2 tile, const char* line)
+    {
+        ShowStart(stage);
+
+        const ImVec2 grid = ChildWindow("##Grid").Pos;
+        stage.PointAt({ grid.x + tile.x, grid.y + tile.y });
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, down);
+            stage.Run(0.1f);
+        }
+
+        stage.Press(In(In(WindowNamed("##Popup").ID, std::string("##") + line), ""), line);
+        stage.Run(0.3f);
+    }
+
+    static void ShowDeleteDialog(Stage& stage)
+    {
+        PickAssetMenu(stage, { 145.0f, 51.0f }, "Delete...");
+    }
+
+    static void ShowNameProblem(Stage& stage)
+    {
+        PickAssetMenu(stage, { 145.0f, 51.0f }, "Rename...");
+        ImGui::GetIO().AddInputCharactersUTF8("floor");
+        stage.Run(0.3f);
+    }
+
+    // Of the selected entity, by which the Inspector scopes what it draws of it
+    static ImGuiID InspectedEntity(Stage& stage)
+    {
+        return In(WindowNamed("Inspector").ID, stage.Session().GetSession().GetSelected().Get<IdComponent>().Id.ToString());
+    }
+
+    static ImGuiID MeshRendererRows(Stage& stage)
+    {
+        const TypeInfo& renderer = TypeOf<MeshRendererComponent>();
+        return In(In(InspectedEntity(stage), renderer.Name), renderer.Id);
+    }
+
+    // Opens the picker of the asset field in that row
+    static void PressPick(Stage& stage, ImGuiID row, const char* field)
+    {
+        stage.Press(In(In(row, static_cast<int>(In(row, "##Asset"))), "##Pick"), field);
     }
 
     static void ShowMeshPicker(Stage& stage)
     {
-        ShowEntity(stage, "Ball");
+        ShowStart(stage);
+        stage.SelectEntity("House");
+        PressPick(stage, In(MeshRendererRows(stage), "Mesh"), "the Mesh field's picker button");
+    }
 
-        // The picker button of the Mesh Renderer's Mesh field, by the scopes the Inspector puts it in
-        const TypeInfo& renderer = TypeOf<MeshRendererComponent>();
-        const std::string entity = stage.Session().GetSession().GetSelected().Get<IdComponent>().Id.ToString();
-        const ImGuiID section = In(In(WindowNamed("Inspector").ID, entity), renderer.Name);
-        const ImGuiID row = In(In(section, renderer.Id), "Mesh");
-        const ImGuiID field = In(row, "##Asset");
-        stage.Press(In(In(row, static_cast<int>(field)), "##Pick"), "the Mesh field's picker button");
+    // Materials open as pictures
+    static void ShowMaterialPicker(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SelectEntity("House");
+
+        // The second slot
+        PressPick(stage, In(In(MeshRendererRows(stage), 1), "Roof"), "the Roof's picker button");
+    }
+
+    static void ShowAddComponent(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SelectEntity("House");
+        stage.Press(In(InspectedEntity(stage), "Add Component"), "Add Component");
+    }
+
+    static void ShowAddComponentSearch(Stage& stage)
+    {
+        ShowAddComponent(stage);
+        ImGui::GetIO().AddInputCharactersUTF8("li");
+        stage.Run(0.1f);
+    }
+
+    // The Scene's tab dragged out of the dock, with the pointer on its close button
+    static void ShowFloating(Stage& stage)
+    {
+        ShowStart(stage);
+        ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), &WindowNamed("Scene"));
+        stage.Run(0.1f);
+        ImGui::SetWindowPos("Scene", ImVec2(330.0f, 150.0f));
+        ImGui::SetWindowSize("Scene", ImVec2(820.0f, 520.0f));
+        stage.Run(0.3f);
+        stage.PointAt({ 1134.0f, 166.0f });
+    }
+
+    static void ShowFilled(Stage& stage, const char* panel, glm::vec2 pointed)
+    {
+        ShowStart(stage);
+        stage.ShowPanel(panel);
+
+        for (const auto& shown : stage.Session().GetWorkspace().Panels())
+        {
+            if (shown->Info().Title == panel)
+                stage.Session().GetWorkspace().ToggleFill(*shown);
+        }
+
+        stage.Run(0.3f);
+        stage.PointAt(pointed);
+    }
+
+    static void ShowTabMenu(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.PointAt({ 30.0f, 56.0f });
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, down);
+            stage.Run(0.1f);
+        }
+
+        stage.PointAt({ 60.0f, 80.0f });
+    }
+
+    static void ShowAddAction(Stage& stage)
+    {
+        ShowSettings(stage, "Input");
+        stage.PointAt({ 572.0f, 461.0f });
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+            stage.Run(0.1f);
+        }
+
+        stage.Run(0.2f);
+    }
+
+    // With the picture a project has once it was closed
+    static void ShowProjects(Stage& stage)
+    {
+        stage.OpenProject(Sample::Mockup);
+        stage.Run(0.3f);
+        stage.CloseProject();
+        stage.Run(0.3f);
     }
 
     const std::array kScenarios{
-        Scenario{ "overview", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
+        Scenario{ "overview", kWindow, ShowStart },
+        Scenario{ "overview-small", kWindow, [](Stage& stage) { ShowStartResized(stage, { 900, 600 }); } },
+        Scenario{ "overview-smaller-than-allowed", kWindow, [](Stage& stage) { ShowStartResized(stage, { 800, 500 }); } },
+        Scenario{ "overview-720", kWindow, [](Stage& stage) { ShowStartResized(stage, { 1280, 720 }); } },
+        Scenario{ "overview-1080", kWindow, [](Stage& stage) { ShowStartResized(stage, { 1920, 1080 }); } },
+        Scenario{ "gallery-tabs", kWindow, [](Stage& stage) { ShowStart(stage); stage.Point(WindowNamed("Game").TabId); } },
+        Scenario{ "menu-create", kWindow, ShowCreateMenu },
+        Scenario{ "menu-entity", kWindow, ShowEntityMenu },
+        Scenario{ "menu-view", kWindow, ShowViewMenu },
+        Scenario{ "hierarchy", kWindow, ShowHierarchy },
+        Scenario{ "hierarchy-search", kWindow, ShowSearchedHierarchy },
+        Scenario{ "hierarchy-slim", kWindow, ShowSlimHierarchy },
+        Scenario{ "hierarchy-rename", kWindow, ShowRename },
+        Scenario{ "hierarchy-drop-between", kWindow, [](Stage& stage) { ShowDrop(stage, "Camera", "Bunny", ImVec2(0.0f, -10.0f)); } },
+        Scenario{ "hierarchy-drop-into", kWindow, [](Stage& stage) { ShowDrop(stage, "Camera", "Lights", ImVec2(0.0f, 0.0f)); } },
+        Scenario{ "hierarchy-drop-end", kWindow, [](Stage& stage) { ShowDrop(stage, "Trigger", "Blue Spot", ImVec2(20.0f, 10.0f)); } },
+        Scenario{ "gallery-text", kWindow, ShowTextGallery },
+        Scenario{ "gallery-rows", kWindow, ShowRowGallery },
+        Scenario{ "gallery-controls", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Button"); } },
+        Scenario{ "gallery-controls-field", kWindow, [](Stage& stage) { ShowControlGallery(stage, "##Name"); } },
+        Scenario{ "gallery-controls-check", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Use Gravity"); } },
+        Scenario{ "gallery-list", kWindow, ShowListGallery },
+        Scenario{ "gallery-list-edit", { 370, 330 }, [](Stage& stage) { stage.ShowGallery(gallery::DrawLists); } },
+        Scenario{ "gallery-list-edit-narrow", { 270, 330 }, [](Stage& stage) { stage.ShowGallery(gallery::DrawLists); } },
+        Scenario{ "gallery-list-edit-drag", { 370, 330 }, ShowDraggedEntry },
+        Scenario{ "gallery-fields", kProjectManager, ShowFieldGallery },
+        Scenario{ "gallery-fields-typed", kProjectManager, ShowTypedField },
+        Scenario{ "gallery-fields-dragged", kProjectManager, ShowDraggedField },
+        Scenario{ "gallery-fields-slider", kProjectManager, ShowDraggedSlider },
+        Scenario{ "gallery-fields-narrow", glm::uvec2(300, 620), ShowFieldGallery },
         Scenario{ "recent-projects", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Models }); } },
+        Scenario{ "inspector-bunny-270", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 270.0f, "Bunny"); } },
+        Scenario{ "inspector-numbers-300", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 300.0f, "Spawn Point"); } },
+        Scenario{ "inspector-numbers-370", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 370.0f, "Spawn Point"); } },
+        Scenario{ "inspector-numbers-250", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 250.0f, "Spawn Point"); } },
+        Scenario{ "inspector-slim", kWindow, ShowSlimInspector },
         Scenario{ "inspector-light", kWindow, [](Stage& stage) { ShowEntity(stage, "Lamp"); } },
-        Scenario{ "inspector-narrow", { 1000, 900 }, [](Stage& stage) { ShowEntity(stage, "Ball"); } },
-        Scenario{ "inspector-list", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
+        Scenario{ "inspector-narrow", kWindow, ShowNarrowInspector },
+        Scenario{ "inspector-list", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 370.0f, "House"); } },
+        Scenario{ "inspector-list-narrow", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 270.0f, "House"); } },
         Scenario{ "inspector-missing-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Missing Mesh"); } },
         Scenario{ "inspector-empty-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Empty Renderer"); } },
         Scenario{ "inspector-material", kWindow, [](Stage& stage) { ShowMaterial(stage, Sample::Models, "materials/brick.mat"); } },
         Scenario{ "inspector-sub-assets", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.SelectAsset("meshes/house.glb"); } },
+        Scenario{ "inspector-part", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.SelectAsset("meshes/house.glb#Roof"); } },
         Scenario{ "assets-unfolded", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.ShowAsset("meshes/house.glb#Walls"); } },
+        Scenario{ "assets-selected", kWindow, [](Stage& stage) { ShowAssetParts(stage, "props/house.glb", { 440.0f, 61.0f }); } },
+        Scenario{ "assets-part-selected", kWindow, [](Stage& stage) { ShowAssetParts(stage, "props/house.glb#Roof", { 595.0f, 61.0f }); } },
+        Scenario{ "assets-large-tiles", kWindow, ShowLargeTiles },
+        Scenario{ "assets-smallest-window", kWindow, [](Stage& stage) { ShowStartResized(stage, { 900, 600 }); } },
         Scenario{ "console", kWindow, ShowConsole, {}, "shaders/water.hlsl" },
+        Scenario{ "console-narrow", { 900, 600 }, ShowConsole, {}, "shaders/water.hlsl" },
+        Scenario{ "game-stats", kWindow, ShowGameStats },
+        Scenario{ "game-no-camera", kWindow, ShowGameWithoutCamera },
+        Scenario{ "scene-shape", kWindow, ShowSceneShape },
+        Scenario{ "notifications", kWindow, ShowNotifications, {}, "shaders/water.hlsl" },
+        Scenario{ "shadow-map", kWindow, [](Stage& stage) { ShowPanel(stage, "Shadow Map"); } },
         Scenario{ "scene-settings", kWindow, [](Stage& stage) { ShowPanel(stage, "Scene Settings"); } },
-        Scenario{ "preferences", kWindow, [](Stage& stage) { ShowPanel(stage, "Preferences"); } },
-        Scenario{ "project-settings-game", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Game"); } },
-        Scenario{ "project-settings-input", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Input"); } },
-        Scenario{ "project-settings-physics", kWindow, [](Stage& stage) { ShowProjectSettings(stage, "Physics"); } },
-        Scenario{ "picker", kWindow, ShowMeshPicker }
+        Scenario{ "preferences", kWindow, [](Stage& stage) { ShowStart(stage); stage.ShowPanel("Preferences"); } },
+        Scenario{ "project-settings-game", kWindow, [](Stage& stage) { ShowSettings(stage, "Game"); } },
+        Scenario{ "project-settings-input", kWindow, [](Stage& stage) { ShowSettings(stage, "Input"); } },
+        Scenario{ "project-settings-physics", kWindow, [](Stage& stage) { ShowSettings(stage, "Physics"); } },
+        Scenario{ "project-settings-input-open", kWindow, ShowUnfoldedAction },
+        Scenario{ "project-settings-input-listening", kWindow, ShowListening },
+        Scenario{ "project-settings-input-key-hovered", kWindow, ShowPointedKey },
+        Scenario{ "project-settings-collisions", kWindow, ShowCollisions },
+        Scenario{ "dialog-unsaved", kWindow, ShowUnsavedDialog },
+        Scenario{ "dialog-delete", kWindow, ShowDeleteDialog },
+        Scenario{ "dialog-new-project", kProjectManager, ShowNewProjectDialog },
+        Scenario{ "dialog-rename-problem", kWindow, ShowNameProblem },
+        Scenario{ "inspector-texture", kWindow, [](Stage& stage) { ShowStart(stage); stage.SelectAsset("props/textures/bricks.bmp"); } },
+        Scenario{ "assets-names", kWindow, [](Stage& stage) { ShowStart(stage); stage.ShowAsset("materials/S_DebugNormals.mat"); } },
+        Scenario{ "picker", kWindow, ShowMeshPicker },
+        Scenario{ "picker-pictures", kWindow, ShowMaterialPicker },
+        Scenario{ "add-component", kWindow, ShowAddComponent },
+        Scenario{ "add-component-search", kWindow, ShowAddComponentSearch },
+        Scenario{ "floating-panel", kWindow, ShowFloating },
+        Scenario{ "filled-panel", kWindow, [](Stage& stage) { ShowFilled(stage, "Inspector", { 1568.0f, 56.0f }); } },
+        Scenario{ "tab-menu", kWindow, ShowTabMenu },
+        Scenario{ "input-motion", kWindow, [](Stage& stage) { UnfoldAction(stage, 1); } },
+        Scenario{ "input-add-action", kWindow, ShowAddAction },
+        Scenario{ "project-manager-preview", kProjectManager, ShowProjects }
     };
 
     const std::array kDocsScenarios{
-        Scenario{ "editor-overview", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Demo); stage.SelectEntity("Bunny"); } },
-        Scenario{ "editor-material", kWindow, ShowDemoMaterial, "Inspector" },
-        Scenario{ "editor-assets", kWindow, ShowDemoMaterial, "Assets" },
-        Scenario{ "project-manager", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Demo }); } }
+        Scenario{ "editor-overview", kWindow, ShowDocsOverview },
+        Scenario{ "editor-material", kWindow, ShowDocsMaterial },
+        Scenario{ "editor-play", kWindow, ShowDocsPlaying },
+        Scenario{ "editor-assets", kWindow, ShowDocsModel },
+        Scenario{ "project-manager", kProjectManager, ShowDocsProjects }
     };
 
     std::span<const Scenario> Scenarios() { return kScenarios; }

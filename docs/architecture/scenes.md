@@ -43,13 +43,14 @@ void Describe(ComponentBuilder<LightComponent>& light)
 {
     light.Named("light", "Light")
         .Icon("sun")
+        .Description("A sun, a lamp or a spot")
         .Field("type", &LightComponent::Type)
         .Field("range", &LightComponent::Range).Range(0.01f, 10000.0f).Speed(0.05f).VisibleIf(hasRange)
         .Preset("Light", "Point", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Point; });
 }
 ```
 
-That is all a new one needs. It is saved, copied, undone, searched for assets, drawn in the Inspector and offered in the menus from it. `ComponentBuilder` has a comment for each thing it can say. Two of them are easy to miss:
+That is all a new one needs. It is saved, copied, undone, searched for assets, drawn in the Inspector and offered in the menus and in Add Component from it, under **Engine** there. `ComponentBuilder` has a comment for each thing it can say. Two of them are easy to miss:
 
 - `InlineInFile` and `InlineFlag` put a component among the keys of its node in the [file](scene-files.md#the-file), as the transform and the inactive tag are.
 - `SpawnsFrom` and `DropTarget`, after a field with an asset, say what dropping such an asset in the Scene view does.

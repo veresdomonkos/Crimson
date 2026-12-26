@@ -31,7 +31,7 @@ namespace crimson
     // A ready-made setup of a component, offered by the editor when creating an entity, like a light of one type
     struct ComponentPreset
     {
-        std::string Menu; // the submenu, like "Light"
+        std::string Menu; // the submenu, like "Light", or empty for an entry of Create itself
         std::string Name; // the entry, and what the entity is called
         std::function<void(MutAnyPtr component, const AssetDatabase& assets)> Apply;
     };
@@ -196,7 +196,8 @@ namespace crimson
             return *this;
         }
 
-        // A way to set it up that the editor offers when creating an entity, in the submenu of the same menu name
+        // A way to set it up that the editor offers when creating an entity, in the submenu of the same menu name, or with no
+        // menu name among the entries of Create itself
         ComponentBuilder& Preset(std::string menu, std::string name, std::function<void(T&, const AssetDatabase&)> apply)
         {
             return this->ForEditor(m_component, [&](auto& component)

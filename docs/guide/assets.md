@@ -15,7 +15,7 @@ Put files into the project's `assets/` folder, from outside the editor if you li
 
 ## Models
 
-Drag a model into the Scene view. A glTF model is placed as an instance of its scene, with an entity for each of its nodes. An `.obj` makes one entity with the mesh and its materials.
+Drag a model into the Scene view or the Hierarchy. A glTF model is placed as an instance of its scene, with an entity for each of its nodes. An `.obj` makes one entity with the mesh and its materials.
 
 The arrow on a model's tile shows what the import made. These parts belong to the model and can't be edited, as the next import makes them again. To change one:
 
@@ -68,4 +68,4 @@ An empty slot draws the default material, and a missing or broken one draws mage
 
 ## Engine content
 
-**Show Engine Content** in the Assets panel lists the engine's own shaders, materials and meshes, under a root of their own. They can be used and not changed. The meshes are the sizes of Unity's: a cube and a sphere of 1 m, a cylinder and a capsule 2 m tall, a plane of 10 m and a quad of 1 m. A project can't have a folder named `engine` at the top of its assets.
+The **Engine** folder in the Assets panel's tree has the engine's own shaders, materials and meshes. They can be used and not changed, and a search looks through them only from inside it. The meshes are the sizes of Unity's: a cube and a sphere of 1 m, a cylinder and a capsule 2 m tall, a plane of 10 m and a quad of 1 m. A project can't have a folder named `engine` at the top of its assets.

@@ -24,8 +24,10 @@ A project is a folder with a `project.crimson` file and an `assets/` folder. `pr
 A panel derives from `ui::Panel` and shares an `EditorContext` with the others. It reaches everything through the context's `Session`, which gives a `const Scene&` and a `const AssetManager&` to read, and a `SceneEditor` and an `AssetEditor` to change them. **So a change that undo doesn't know of doesn't compile.**
 
 - **Changes that destroy what the UI shows wait.** The UI is built before the scene is drawn, so what it shows may not go until the frame is submitted. `EditorContext::Deferred` runs after it. Undo and redo wait too, as they can create entities.
-- **A panel's title is its key in `imgui.ini`,** so it never changes. Its slot is an area of the default layout. One that a saved layout doesn't know docks next to another of its slot.
-- **Which panels are closed isn't saved,** as ImGui doesn't save it.
+- **A panel's title is its key in `imgui.ini`,** so it never changes. Its slot is an area of the default layout. One that a saved layout doesn't know docks next to another of its slot. A dock space with a new name starts everyone from the default layout.
+- **Which panels are closed** is in `settings.json`, as ImGui doesn't save it.
+- **A floating panel** is a dock node of its own, so it has the same tab head as a docked one.
+- **A panel that fills the window** leaves the layout untouched: the dock space is only kept alive, and the panel is drawn a second time in a window over it, with its own window's ids and state.
 - **Commands** have a menu path, a priority, shortcuts and an action, and the workspace builds the main menu from them. One given to the workspace is global. One that a panel adds is in the menu while the panel is open, and its shortcut fires only while it has focus. Menus and items come in the order of their priority, with a separator after a gap of more than 10, as in Unity's `MenuItem`.
 - **Shortcuts while typing:** one with Ctrl goes through ImGui's routing, so an active text field keeps those it uses, while `Ctrl+S` still saves. One without Ctrl or Alt never fires then.
 
@@ -35,19 +37,24 @@ What isn't plain from a panel's code:
 - **Looking through a camera** pauses the editor's own camera without moving it, so turning it off puts the view back. `SceneView` is what rendering, picking, drops and the gizmo all ask for the view.
 - **Clicking inside an instance** in the Scene view selects the instance, as what is inside can't be changed.
 - **The Hierarchy** selects a row when the mouse is let go on it, so that dragging one into a field leaves the Inspector on what was selected.
-- **The Console** can be logged to from any thread: entries wait in a queue until it is drawn.
+- **Where a drop in the Hierarchy goes** is a pure function (`hierarchy_drop.hpp`) of the rows as shown, the mouse's height and the wanted level, so that every place of a tree is tested. The panel only draws the line and does the move.
+- **Assets are dropped by the same code** in the Scene view and the Hierarchy (`asset_drop.hpp`), so both take the same ones.
+- **The commands on the selected entity** are the workspace's and not the Hierarchy's, so their keys work before any panel was clicked.
+- **The Console** can be logged to from any thread: entries wait in a queue until it is drawn. Where a shader's error is in its file is read from the logged message (`shader_error.hpp`), and a test compiles a broken shader, so that a change in the compiler's wording shows.
+- **The Scene and Game views** (`CameraViewPanel`) resize their targets while they are drawn, before the picture is added to the frame, so a resized or maximized window never shows a stretched picture.
+- **The frame's numbers** are over the Game view and not in a panel. They are of the whole frame, the editor included.
 - **Project Settings** are edited in a draft, which is saved once nothing is being edited. A section with a name that can't be stays in the draft and doesn't keep the others from being saved.
 
 ## The Inspector
 
 Each entity's component and each asset is drawn by one `InspectorView`, from what its type registered: its fields, then what its plugin adds, and for an imported asset its **Import Settings**. Rows are drawn by the kind of the value (`DrawValue`), so a type of your own gets the same ones.
 
-**Custom code is a `TypePlugin`:** sections of its own, reacting to a field that changed, setting what follows from one, opening the asset, a thumbnail, what a drop in the Scene view does. `MakeTypePlugins()` lists them, and a type without one is drawn from its registration alone.
+**Custom code is a `TypePlugin`:** sections of its own, a field drawn its own way at its place (a mesh renderer's materials), reacting to a field that changed, setting what follows from one, opening the asset, a thumbnail, what a drop in the Scene view does. `MakeTypePlugins()` lists them, and a type without one is drawn from its registration alone.
 
 - **Things are drawn on a copy** and written back only if it is different afterwards, so a frame that changes nothing is no edit.
 - **Import settings are a draft** until **Apply**, which is one undo step. The draft is dropped when the applied settings change underneath it, as undoing an Apply does.
 - **What a material's shader doesn't have** is taken away once the shader's picker is closed, and not while one looks through the list.
-- **The picker** is one `PickerWindow` for assets and entities, which knows of neither. A choice applies at once, and Escape puts back what the field had. It closes once the field that opened it isn't drawn, and each selection's fields have ids of their own, so a choice never reaches another selection's field.
+- **The picker** is one `PickerWindow` for assets and entities, which knows of neither. It and Add Component (`AddComponentMenu`) are both a `ui::SearchPopup`. A choice applies at once, and Escape puts back what the field had. It closes once the field that opened it isn't drawn, and each selection's fields have ids of their own, so a choice never reaches another selection's field.
 - **What came from a sub-asset** is called by its own name with its source's file, as the same name is in several models.
 
 ### Rotations
@@ -82,6 +89,8 @@ Play copies the open scene into a second one and runs a [`Game`](running-a-game.
 
 | Where | What |
 |:------|:-----|
-| `%APPDATA%/Crimson`, or `~/.config/crimson` | `imgui.ini` (the layout), `recent_projects.json` (with the scene each was last on), `settings.json` (the preferences) |
+| `%APPDATA%/Crimson`, or `~/.config/crimson` | `imgui.ini` (the layout), `recent_projects.json` (with the scene each was last on), `settings.json` (the preferences, and how the panels were left) |
 | `%LOCALAPPDATA%/Crimson/Cache`, or `~/.cache/crimson` (`$XDG_CACHE_HOME/crimson` if it is set) | what importing the engine's own assets made. `CRIMSON_CACHE` names another folder, as CI does. |
-| a project's `.crimson/` | `cache/`, `recovery/` and the shader headers |
+| a project's `.crimson/` | `cache/`, `recovery/`, the shader headers, `editor.json` (the Assets folder, the folded components, and each scene's camera and closed entities) and `preview.png` (the Scene view's last picture, for the project manager) |
+
+The two files of how things were left are written when a project closes and with the rhythm of the recovery copy. None of it goes through undo, so it never marks a scene as changed.

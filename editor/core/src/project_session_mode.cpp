@@ -2,6 +2,7 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
+#include <stb_image/stb_image_write.h>
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/project/shader_includes.hpp>
 #include <algorithm>
@@ -25,16 +26,18 @@
 #include "crimson/editor/panels/preferences_panel.hpp"
 #include "crimson/editor/panels/project_settings_panel.hpp"
 #include "crimson/editor/panels/scene_settings_panel.hpp"
+#include "crimson/editor/project_preview.hpp"
 #include "crimson/editor/panels/scene_viewport_panel.hpp"
-#include "crimson/editor/panels/stats_panel.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/script_editor.hpp"
+#include "crimson/editor/ui/dialog.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/menus.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace crimson::editor
@@ -65,7 +68,9 @@ namespace crimson::editor
           m_context{ .Session = m_session, .Thumbnails = *m_assetThumbnails, .Plugins = m_plugins,
                      .OpenCodeFile = [this](const std::filesystem::path& file) { script_editor::Open(m_services.Settings.GetScriptEditor(), file, m_session.GetProject().Root()); },
                      .ShowAsset = [this](AssetID asset) { m_assetBrowser->Ping(asset); },
-                     .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); } },
+                     .ShowEntity = [this](ConstEntity entity) { m_hierarchy->Ping(entity); },
+                     .ShowAction = [this](ActionID action) { m_projectSettings->ShowAction(action); },
+                     .FocusEntity = [this](ConstEntity entity) { FocusOn(entity); } },
           m_sceneTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_gameTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_notifications([this] { m_console->Show(); })
@@ -91,14 +96,140 @@ namespace crimson::editor
 
         m_cameraController = std::make_unique<SceneCameraController>(m_camera, m_services.AppInput, m_services.AppWindow, *m_sceneViewport);
 
-        m_camera.SetPosition(glm::vec3(0.0f, 3.5f, 7.0f));
-        m_cameraController->SetPivot(glm::vec3(0.0f));
+        Restore();
     }
 
     ProjectSessionMode::~ProjectSessionMode()
     {
         // Frames still in flight are using all of this
         m_services.Graphics.Device->WaitIdle();
+
+        Remember();
+        SavePreview();
+    }
+
+    std::filesystem::path ProjectSessionMode::StateFile() const
+    {
+        return m_session.GetProject().DataDir() / "editor.json";
+    }
+
+    void ProjectSessionMode::Restore()
+    {
+        const EditorSettings::Layout& layout = m_services.Settings.GetLayout();
+
+        m_workspace.SetOpenPanels(layout.Panels);
+        m_sceneViewport->SetTool(static_cast<ui::GizmoTool>(std::clamp(layout.Tool, 0, static_cast<int>(ui::GizmoTool::Scale))));
+        m_sceneViewport->SetSpace(static_cast<ui::GizmoSpace>(std::clamp(layout.Space, 0, static_cast<int>(ui::GizmoSpace::World))));
+        m_sceneViewport->SetRatio(layout.SceneRatio);
+        m_gamePanel->SetRatio(layout.GameRatio);
+        m_console->SetView({ layout.ShowMessages, layout.ShowWarnings, layout.ShowErrors, layout.GroupMessages, layout.ConsoleDetailsWidth });
+
+        std::map<std::string, PickerWindow::View> views;
+        for (const auto& [kind, pictures] : layout.PickerPictures)
+            views[kind] = pictures ? PickerWindow::View::Grid : PickerWindow::View::List;
+        m_context.Picker.SetViews(std::move(views));
+
+        if (layout.TileSize > 0.0f)
+            m_assetBrowser->SetTileSize(layout.TileSize);
+        if (layout.FolderTreeWidth > 0.0f)
+            m_assetBrowser->SetTreeWidth(layout.FolderTreeWidth);
+        ui::props::SetLabelWidth(layout.LabelWidth);
+
+        m_state = project_state::Load(StateFile());
+        m_assetBrowser->SetFolder(m_state.AssetsFolder);
+        ui::SetFoldedSections(m_state.FoldedSections);
+        ShowSceneState();
+    }
+
+    void ProjectSessionMode::Remember()
+    {
+        const ConsolePanel::View console = m_console->GetView();
+
+        EditorSettings::Layout layout{
+            .Panels = m_workspace.OpenPanels(),
+            .Tool = static_cast<int>(m_sceneViewport->Tool()),
+            .Space = static_cast<int>(m_sceneViewport->Space()),
+            .SceneRatio = m_sceneViewport->Ratio(),
+            .GameRatio = m_gamePanel->Ratio(),
+            .ShowMessages = console.Messages,
+            .ShowWarnings = console.Warnings,
+            .ShowErrors = console.Errors,
+            .GroupMessages = console.Group,
+            .TileSize = m_assetBrowser->TileSize(),
+            .LabelWidth = ui::props::LabelWidth(),
+            .FolderTreeWidth = m_assetBrowser->TreeWidth(),
+            .ConsoleDetailsWidth = console.DetailsWidth
+        };
+        for (const auto& [kind, view] : m_context.Picker.Views())
+            layout.PickerPictures[kind] = view == PickerWindow::View::Grid;
+
+        m_services.Settings.SetLayout(std::move(layout));
+
+        const ProjectState before = m_state;
+        m_state.AssetsFolder = m_assetBrowser->Folder();
+        m_state.FoldedSections = ui::FoldedSections();
+        KeepSceneState();
+
+        if (m_state != before && m_session.GetProject().EnsureDataDir())
+            project_state::Save(StateFile(), m_state);
+    }
+
+    void ProjectSessionMode::KeepSceneState()
+    {
+        if (m_stateScene)
+            m_state.Scenes[m_stateScene] = { m_hierarchy->Closed(), m_cameraController->State() };
+    }
+
+    void ProjectSessionMode::ShowSceneState()
+    {
+        m_stateScene = m_session.GetSceneAsset();
+
+        const auto found = m_state.Scenes.find(m_stateScene);
+        const SceneState state = found != m_state.Scenes.end() ? found->second : SceneState{};
+
+        m_hierarchy->SetClosed(state.Closed);
+
+        if (state.Camera)
+            m_cameraController->SetState(*state.Camera);
+        else
+            m_cameraController->FrameAll(m_session.GetScene(), m_session.GetAssets());
+    }
+
+    void ProjectSessionMode::SavePreview()
+    {
+        if (!m_sceneDrawn || !m_session.GetProject().EnsureDataDir())
+            return;
+
+        const glm::uvec2 size = m_sceneTarget.Size();
+        const std::vector<std::byte> pixels = GpuResources().ReadColorPixels(m_sceneTarget.GetTexture());
+
+        // Smaller, as it is only shown small, by the average of each square of pixels
+        const uint32_t step = std::max(1u, (size.x + kPreviewWidth - 1) / kPreviewWidth);
+        const glm::uvec2 small = glm::max(size / step, glm::uvec2(1));
+        std::vector<uint8_t> preview(std::size_t{ small.x } * small.y * 4, 255);
+
+        for (uint32_t y = 0; y < small.y; ++y)
+        {
+            // The first row that was read is the bottom one
+            const uint32_t top = size.y - 1 - y * step;
+
+            for (uint32_t x = 0; x < small.x; ++x)
+            {
+                for (int channel = 0; channel < 3; ++channel)
+                {
+                    uint32_t sum = 0;
+                    for (uint32_t dy = 0; dy < step; ++dy)
+                        for (uint32_t dx = 0; dx < step; ++dx)
+                            sum += std::to_integer<uint32_t>(pixels[(std::size_t{ top - dy } * size.x + x * step + dx) * 4 + channel]);
+
+                    preview[(std::size_t{ y } * small.x + x) * 4 + channel] = static_cast<uint8_t>(sum / (step * step));
+                }
+            }
+        }
+
+        const std::u8string file = (m_session.GetProject().DataDir() / kPreviewFile).u8string();
+        if (!stbi_write_png(reinterpret_cast<const char*>(file.c_str()), static_cast<int>(small.x), static_cast<int>(small.y), 4, preview.data(), static_cast<int>(small.x * 4)))
+            LOG_WARN("[Editor] Can't save the project's picture");
     }
 
     void ProjectSessionMode::SetupRenderer()
@@ -111,20 +242,57 @@ namespace crimson::editor
 
     void ProjectSessionMode::SetupUI()
     {
-        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget.GetTexture(), 16.0f / 9.0f, m_context, m_sceneView);
-        m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::RightBottom, .FillsWindow = true },
+        m_sceneViewport = &m_workspace.AddPanel<SceneViewportPanel>(m_sceneTarget, m_context, m_sceneView);
+        m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::Right, .TabOrder = 2, .OpenAtStart = false, .FillsWindow = true },
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
-        m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session);
-        m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
-        m_console = &m_workspace.AddPanel<ConsolePanel>();
+        m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session, m_frameStats);
+        m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.AppWindow);
+        m_console = &m_workspace.AddPanel<ConsolePanel>([this](const std::string& path, int line) { OpenCodeAt(path, line); });
         m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
+
+        for (ui::Command& command : m_hierarchy->EntityCommands())
+            m_workspace.AddCommand(std::move(command));
         m_workspace.AddPanel<InspectorPanel>(m_context);
-        m_workspace.AddPanel<StatsPanel>(m_frameStats, m_services.Graphics.Api);
         m_workspace.AddPanel<SceneSettingsPanel>(m_context);
         m_preferences = &m_workspace.AddPanel<PreferencesPanel>(m_services.Settings, m_services.AppWindow);
         m_projectSettings = &m_workspace.AddPanel<ProjectSettingsPanel>(m_context, m_services.AppInput, m_services.AppWindow);
 
-        m_workspace.SetToolbar([this] { DrawPlayToolbar(); });
+        m_workspace.SetToolbar([this] { DrawPlayToolbar(); }, [this] { DrawPlayTime(); });
+        m_workspace.SetStatus([this] { return Status(); });
+    }
+
+    void ProjectSessionMode::OpenCodeAt(const std::string& path, int line)
+    {
+        const std::filesystem::path root = m_session.GetProject().Root();
+
+        // A shader of the engine is part of the program, with no file to open
+        if (!std::filesystem::is_regular_file(root / path))
+            return;
+
+        script_editor::Open(m_services.Settings.GetScriptEditor(), root / path, root, line);
+    }
+
+    ui::StatusLine ProjectSessionMode::Status()
+    {
+        return { .Message = m_notifications.Last(), .Errors = m_console->ErrorCount(), .Warnings = m_console->WarningCount(),
+                 .Info = m_services.Graphics.Api == GraphicsApi::Vulkan ? "Vulkan" : "OpenGL",
+                 .ShowProblems = [this] { m_console->Show(); } };
+    }
+
+    void ProjectSessionMode::UpdateTitle()
+    {
+        std::string title = m_session.GetProject().Name();
+
+        if (const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset()))
+            title += " / " + std::filesystem::path(info->Path).filename().string() + (m_session.IsSceneChanged() ? " *" : "");
+
+        title += " - Crimson";
+
+        if (title == m_title)
+            return;
+
+        m_services.AppWindow.SetTitle(title);
+        m_title = std::move(title);
     }
 
     void ProjectSessionMode::DrawPlayToolbar()
@@ -132,38 +300,41 @@ namespace crimson::editor
         const PlayMode& play = m_session.GetPlayMode();
         const bool playing = play.IsPlaying();
 
+        // One button to play and to stop, with an id of its own as its icon changes. Stays lit while the game runs, rather than dimmed.
+        const std::string playOrStop = std::string(playing ? ui::icons::kStop : ui::icons::kPlay) + "###Play";
+        if (ui::ToolButton(playOrStop, playing, ui::theme::TextOnAccent))
         {
-            const ui::Disabled disabled(playing);
-            if (ui::Button(ui::icons::kPlay))
+            m_session.SetPlaying(!playing);
+
+            if (!playing)
             {
-                m_session.SetPlaying(true);
+                m_returnToScene = m_sceneViewport->IsVisible() && !m_gamePanel->IsVisible();
+                m_gameCameUp = false;
                 m_gamePanel->Show();
             }
-            ui::Tooltip("Play");
         }
+        ui::Tooltip(playing ? "Stop" : "Play");
 
         {
             const ui::Disabled disabled(!playing);
-            if (ui::ToggleButton(ui::icons::kPause, play.IsPaused()))
+            if (ui::ToolButton(ui::icons::kPause, play.IsPaused()))
                 m_session.SetPaused(!play.IsPaused());
             ui::Tooltip("Pause");
         }
 
         {
             const ui::Disabled disabled(!playing || !play.IsPaused());
-            if (ui::Button(ui::icons::kStep))
+            if (ui::ToolButton(ui::icons::kStep))
                 m_session.Step();
             ui::Tooltip("Run one step");
         }
+    }
 
-        {
-            const ui::Disabled disabled(!playing);
-            if (ui::Button(ui::icons::kStop))
-                m_session.SetPlaying(false);
-            ui::Tooltip("Stop");
-        }
+    void ProjectSessionMode::DrawPlayTime()
+    {
+        const PlayMode& play = m_session.GetPlayMode();
 
-        if (playing)
+        if (play.IsPlaying())
         {
             const auto seconds = static_cast<int>(play.Seconds());
             ui::Text(std::format("{}:{:02}", seconds / 60, seconds % 60), ui::TextStyle::Muted);
@@ -182,7 +353,7 @@ namespace crimson::editor
         m_workspace.AddCommand({ .MenuPath = "File/Save All", .Priority = 0, .Shortcuts = { { Key::S, KeyModifiers::Control } },
                                  .Run = [this] { SaveAll(); } });
 
-        m_workspace.AddCommand({ .MenuPath = "File/Close Project", .Priority = 1,
+        m_workspace.AddCommand({ .MenuPath = "File/Close Project", .Priority = 20,
                                  .Run = [this] { RequestClose(m_services.CloseProject); } });
 
         m_workspace.AddCommand({ .MenuPath = "Edit/Undo", .Priority = 100, .Shortcuts = { { Key::Z, KeyModifiers::Control } }, .Repeats = true,
@@ -204,12 +375,15 @@ namespace crimson::editor
 
         // While flying, F is a key of the camera
         m_workspace.AddCommand({ .Shortcuts = { { Key::F } },
-                                 .Enabled = [this]
-                                 {
-                                     return m_session.GetSelected() && !m_sceneView.GetLookThrough(m_session.GetScene())
-                                         && !m_services.AppInput.IsMouseButtonDown(MouseButton::Right);
-                                 },
-                                 .Run = [this] { m_cameraController->Frame(m_session.GetScene(), m_session.GetSelected(), m_session.GetAssets()); } });
+                                 .Enabled = [this] { return m_session.GetSelected() && !m_services.AppInput.IsMouseButtonDown(MouseButton::Right); },
+                                 .Run = [this] { FocusOn(m_session.GetSelected()); } });
+    }
+
+    // Looking through a camera, the view is the camera's, so there is nothing to move
+    void ProjectSessionMode::FocusOn(ConstEntity entity)
+    {
+        if (!m_sceneView.GetLookThrough(m_session.GetScene()))
+            m_cameraController->Frame(m_session.GetScene(), entity, m_session.GetAssets());
     }
 
     void ProjectSessionMode::RunDeferred()
@@ -255,69 +429,73 @@ namespace crimson::editor
 
     void ProjectSessionMode::DrawUnsavedChangesDialog()
     {
-        const ui::Modal modal("Unsaved Changes", "UnsavedChanges", [this] { return m_session.IsClosePending(); });
-        if (!modal)
+        ui::Dialog dialog("Unsaved Changes", "UnsavedChanges", [this] { return m_session.IsClosePending(); });
+        if (!dialog)
             return;
 
-        ui::Text("The scene or some assets have changes that aren't saved.");
-        ui::Spacing();
+        std::vector<AssetID> unsaved = m_session.UnsavedAssets();
+        if (m_session.IsSceneChanged())
+            unsaved.insert(unsaved.begin(), m_session.GetSceneAsset());
 
-        const ui::Row row;
-
-        if (ui::PrimaryButton("Save All"))
+        std::string names;
+        for (const AssetID id : unsaved)
         {
-            // Stays if something couldn't be saved, as it is better than losing the edit
-            if (m_session.SaveAllAndClose())
-                m_notifications.Push(Notifications::Kind::Success, "Saved");
+            if (const AssetInfo* info = m_session.GetAssets().Database().GetInfo(id))
+                names += (names.empty() ? "" : "\n") + info->Path;
         }
 
-        if (ui::Button("Discard"))
-            m_session.DiscardAllAndClose();
+        dialog.Paragraph("These have changes that aren't saved:");
+        dialog.Paragraph(names);
 
-        if (ui::Button("Cancel") || ui::input::KeyPressed(Key::Escape))
+        const std::optional<ui::DialogRole> pressed =
+            dialog.Buttons({ { "Save All" }, { "Discard", ui::DialogRole::Discard }, { "Cancel", ui::DialogRole::Cancel } });
+
+        // Stays if something couldn't be saved, as it is better than losing the edit
+        if (pressed == ui::DialogRole::Main && m_session.SaveAllAndClose())
+            m_notifications.Push(Notifications::Kind::Success, "Saved");
+        else if (pressed == ui::DialogRole::Discard)
+            m_session.DiscardAllAndClose();
+        else if (pressed == ui::DialogRole::Cancel)
             m_session.CancelClose();
     }
 
     void ProjectSessionMode::DrawRecoveryDialog()
     {
-        const ui::Modal modal("Recover Scene", "RecoverScene", [this] { return m_session.GetOfferedRecovery().has_value(); });
-        if (!modal)
+        ui::Dialog dialog("Recover Scene", "RecoverScene", [this] { return m_session.GetOfferedRecovery().has_value(); });
+        if (!dialog)
             return;
 
         const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset());
 
-        ui::Text(std::format("The editor didn't close normally after changes to {} that were never saved.", info ? info->Path : "this scene"));
-        ui::Text(std::format("A copy of them from {} was kept.", FormatTime(*m_session.GetOfferedRecovery())));
-        ui::Spacing();
+        dialog.Paragraph(std::format("The editor didn't close normally after changes to {} that were never saved.", info ? info->Path : "this scene"));
+        dialog.Paragraph(std::format("A copy of them from {} was kept.", FormatTime(*m_session.GetOfferedRecovery())));
 
-        const ui::Row row;
+        const std::optional<ui::DialogRole> pressed = dialog.Buttons({ { "Restore" }, { "Discard", ui::DialogRole::Discard } });
 
-        if (ui::PrimaryButton("Restore"))
+        if (pressed == ui::DialogRole::Main)
             m_session.RestoreRecovery();
-
-        if (ui::Button("Discard"))
+        else if (pressed == ui::DialogRole::Discard)
             m_session.DiscardRecovery();
     }
 
     void ProjectSessionMode::DrawReloadDialog()
     {
-        const ui::Modal modal("Scene Changed on Disk", "SceneChangedOnDisk", [this] { return m_session.IsReloadPending(); });
-        if (!modal)
+        ui::Dialog dialog("Scene Changed on Disk", "SceneChangedOnDisk", [this] { return m_session.IsReloadPending(); });
+        if (!dialog)
             return;
 
         const AssetInfo* info = m_session.GetAssets().Database().GetInfo(m_session.GetSceneAsset());
 
-        ui::Text(std::format("{} was changed outside the editor, and the scene has changes that aren't saved.", info ? info->Path : "The scene"));
-        ui::Text("Keeping your changes replaces what the file says the next time you save.");
-        ui::Spacing();
+        dialog.Paragraph(std::format("{} was changed outside the editor, and the scene has changes that aren't saved.", info ? info->Path : "The scene"));
+        dialog.Paragraph("Keeping your changes replaces what the file says the next time you save.");
 
-        const ui::Row row;
+        const std::optional<ui::DialogRole> pressed = dialog.Buttons({ { "Keep My Changes" }, { "Reload", ui::DialogRole::Discard } });
 
-        if (ui::PrimaryButton("Keep My Changes"))
+        if (pressed == ui::DialogRole::Main)
             m_session.KeepSceneEdits();
 
         // The scene is drawn from, so it is replaced between frames
-        if (ui::Button("Reload"))
+        if (pressed == ui::DialogRole::Discard)
             m_context.Deferred.emplace_back([this] { m_session.ReloadScene(); });
     }
 
@@ -327,6 +505,7 @@ namespace crimson::editor
         m_context.GizmoInUse = false;
 
         m_workspace.Draw();
+        UpdateTitle();
 
         // Above the panels
         m_notifications.Draw();
@@ -335,9 +514,6 @@ namespace crimson::editor
         DrawUnsavedChangesDialog();
         DrawRecoveryDialog();
         DrawReloadDialog();
-
-        if (m_session.GetPlayMode().IsPlaying())
-            ui::DrawWindowFrame(ui::theme::Playing, ui::theme::Scaled(ui::theme::AccentLineSize));
     }
 
     void ProjectSessionMode::Record(FrameRecorder& frame)
@@ -358,7 +534,10 @@ namespace crimson::editor
         std::vector<SceneViewInfo> views;
 
         if (m_sceneViewport->IsVisible())
+        {
             views.push_back(m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()));
+            m_sceneDrawn = true;
+        }
 
         if (const ConstEntity camera = FindMainCamera(scene, scene.GetSettings().MainCamera); camera && m_gamePanel->IsVisible())
         {
@@ -373,12 +552,25 @@ namespace crimson::editor
     {
         RunDeferred();
         m_session.Update(deltaTime);
+        ReturnFromGame();
+
+        // Another scene was opened, which the camera and the Hierarchy don't know of yet
+        if (m_session.GetSceneAsset() != m_stateScene)
+        {
+            KeepSceneState();
+            ShowSceneState();
+        }
+
+        // With the recovery copy's rhythm, for a crash to lose little
+        m_sinceRemembered += deltaTime;
+        if (m_sinceRemembered >= ProjectSession::kRecoverySeconds)
+        {
+            m_sinceRemembered = 0.0f;
+            Remember();
+        }
 
         const Input input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : Input{};
         m_session.RunGame(deltaTime, input);
-
-        if (const glm::uvec2 size(m_gamePanel->GetImageSize()); m_gamePanel->IsVisible() && size.x > 0 && size.y > 0)
-            m_gameTarget.FitTo(size, deltaTime);
 
         // Once the edits and what the session did are in, and not in Record, as the UI that was built shows them
         m_assetThumbnails->Sync();
@@ -411,6 +603,25 @@ namespace crimson::editor
             m_cameraController->CancelGesture();
         else
             m_cameraController->Update(deltaTime);
+    }
+
+    void ProjectSessionMode::ReturnFromGame()
+    {
+        if (!m_returnToScene)
+            return;
+
+        if (m_session.GetPlayMode().IsPlaying())
+        {
+            if (m_gamePanel->IsVisible())
+                m_gameCameUp = true;
+            else if (m_gameCameUp)
+                m_returnToScene = false;
+        }
+        else if (m_gameCameUp)
+        {
+            m_sceneViewport->Show();
+            m_returnToScene = false;
+        }
     }
 
     void ProjectSessionMode::UpdateFrameStats()

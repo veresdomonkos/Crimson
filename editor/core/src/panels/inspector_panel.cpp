@@ -12,7 +12,6 @@
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/menus.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
@@ -33,11 +32,12 @@ namespace crimson::editor
             const ui::IdScope scope(entity.Get<IdComponent>().Id.ToString());
 
             DrawHeader(entity);
+            ui::Spacing();
             DrawComponents(entity);
             DrawUnknownComponents(entity);
 
             if (CanAddTo(entity))
-                DrawAddComponent(entity);
+                m_addComponent.Draw(m_context, entity);
 
             DrawSceneInstance(entity);
         }
@@ -170,33 +170,6 @@ namespace crimson::editor
         else
         {
             ui::Text("It is made by importing its file, so change it there", ui::TextStyle::Muted);
-        }
-    }
-
-    void InspectorPanel::DrawAddComponent(ConstEntity entity)
-    {
-        ui::Spacing();
-
-        if (ui::Button("Add Component", ui::ButtonSize::Fill))
-            ui::Popup::Open("AddComponent");
-
-        if (const ui::Popup popup("AddComponent"); popup)
-        {
-            for (const TypeInfo& type : Components(m_context.Session.GetTypes()))
-            {
-                if (!ComponentOf(type)->Addable)
-                    continue;
-
-                // Between frames, as adding a component can move the others, which this frame's panels still point to
-                if (ui::MenuItem(type.Name, {}, !entity.Has(type)))
-                {
-                    m_context.Deferred.emplace_back([this, &type, entity]
-                    {
-                        if (entity && !entity.Has(type))
-                            m_context.Session.GetSceneEditor().Put(entity, AnyValue::New(type));
-                    });
-                }
-            }
         }
     }
 }

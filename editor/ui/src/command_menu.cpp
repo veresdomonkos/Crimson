@@ -42,6 +42,7 @@ namespace crimson::editor::ui
                 continue;
 
             MenuNode* node = &root;
+            size_t depth = 0;
             std::string_view rest = command->MenuPath;
 
             while (true)
@@ -51,6 +52,10 @@ namespace crimson::editor::ui
 
                 if (slash == std::string_view::npos)
                     break;
+
+                // A menu of the bar has none, so only what is under one and holds the item
+                if (++depth > 1 && rest.find('/', slash + 1) == std::string_view::npos && !node->Icon)
+                    node->Icon = command->SubmenuIcon;
 
                 rest.remove_prefix(slash + 1);
             }

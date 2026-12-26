@@ -17,6 +17,9 @@ namespace crimson::editor
     // What an asset is called where it is shown: its file's name, and for a sub-asset its own name, as "Stone"
     [[nodiscard]] std::string AssetDisplayName(const AssetInfo& info);
 
+    // What a field and its picker call it: without the extension, as its tooltip has the whole of it
+    [[nodiscard]] std::string AssetReferenceName(const AssetInfo& info);
+
     // The path of the file the asset is in: a sub-asset's source, and any other asset's own path
     [[nodiscard]] std::string AssetSourcePath(const AssetInfo& info);
 
@@ -55,12 +58,12 @@ namespace crimson::editor
             std::unordered_map<AssetID, std::vector<Tile>> SubAssets;
         };
 
-        // The engine's assets are in it only when they are shown, and the renderer's own never
-        [[nodiscard]] Index Build(const AssetDatabase& assets, bool showEngine);
+        // All but the renderer's own are in it
+        [[nodiscard]] Index Build(const AssetDatabase& assets);
 
         // The tiles of the folder, each unfolded source followed by its sub-assets. While searching
-        // (matches is set) they are of every folder: the files whose path matches, and the ones with sub-assets whose name
-        // does, each followed by those.
+        // (matches is set) they are of every folder, of the engine's in its folders and else of the project's: the files
+        // whose path matches, and the ones with sub-assets whose name does, each followed by those.
         [[nodiscard]] std::vector<Tile> InGrid(const Index& index, std::string_view folder, const std::function<bool(std::string_view)>& matches, const std::unordered_set<AssetID>& unfolded);
 
         // The extension a new file of the type has, which is its first one: its own for a data asset, or its importer's

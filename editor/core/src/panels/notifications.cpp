@@ -4,12 +4,10 @@
 #include <string>
 #include <utility>
 
+#include "crimson/editor/ui/cards.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
-#include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/widgets.hpp"
-#include "crimson/editor/ui/window.hpp"
 
 namespace crimson::editor
 {
@@ -45,7 +43,7 @@ namespace crimson::editor
             case Notifications::Kind::Error:   return ui::theme::Error;
             case Notifications::Kind::Warning: return ui::theme::Warning;
             case Notifications::Kind::Success: return ui::theme::Success;
-            default:                           return ui::theme::Text;
+            default:                           return ui::theme::TextMuted;
         }
     }
 
@@ -80,6 +78,8 @@ namespace crimson::editor
 
             for (Message& message : m_pending)
             {
+                m_last = message.Text;
+
                 // The same message again counts up on the one already shown, instead of filling the corner
                 const auto same = std::ranges::find_if(m_shown, [&](const Message& shown) { return shown.Type == message.Type && shown.Text == message.Text; });
 
@@ -100,13 +100,10 @@ namespace crimson::editor
         while (m_shown.size() > kMaxShown)
             m_shown.erase(m_shown.begin());
 
-        const ui::Rect work = ui::WorkArea();
-        const float margin = ui::theme::Scaled(ui::theme::SpaceL);
         const float deltaTime = ui::input::DeltaTime();
 
         // The newest at the bottom right, older ones stacked above it
-        float bottom = work.Max.y - margin;
-        const float right = work.Max.x - margin;
+        glm::vec2 corner = ui::NotificationCorner();
 
         std::vector<uint64_t> dismissed;
         int slot = 0;
@@ -116,39 +113,31 @@ namespace crimson::editor
             Message& message = *it;
 
             const float remaining = Lifetime(message.Type) - message.Age;
-            const float alpha = std::clamp(remaining / kFadeSeconds, 0.0f, 1.0f);
+            const bool problem = message.Type == Kind::Error || message.Type == Kind::Warning;
 
-            // Named by place rather than by message, so the UI keeps a few windows instead of one for each message ever shown
-            const ui::OverlayWindow overlay("##Notification" + std::to_string(slot), glm::vec2(right, bottom), glm::vec2(1.0f, 1.0f), alpha);
+            // Told apart by place rather than by message, so the UI keeps a few windows instead of one for each message ever shown
+            const ui::NotificationResult card = ui::NotificationCard(slot, corner, {
+                .Icon = Icon(message.Type),
+                .IconColor = KindColor(message.Type),
+                .Text = message.Text,
+                .Note = problem ? std::string_view("Click to open the Console") : std::string_view(),
+                .Count = message.Count,
+                .Alpha = std::clamp(remaining / kFadeSeconds, 0.0f, 1.0f),
+                .ShownFor = message.ShownFor });
 
-            if (overlay)
-            {
-                {
-                    ui::Row row;
-                    ui::Text(Icon(message.Type), KindColor(message.Type));
+            message.ShownFor += deltaTime;
 
-                    ui::WrappedText(message.Count > 1 ? message.Text + "  (x" + std::to_string(message.Count) + ")" : message.Text, ui::theme::Text, ui::FontSize() * 22.0f);
-                }
+            if (card.Clicked && problem)
+                m_showDetails();
 
-                const bool problem = message.Type == Kind::Error || message.Type == Kind::Warning;
-                if (problem)
-                    ui::Text("Click to open the Console", ui::TextStyle::Muted);
+            if (card.Clicked || card.Closed)
+                dismissed.push_back(message.Id);
 
-                const bool hovered = overlay.Hovered();
-                if (hovered && ui::input::MouseClicked(MouseButton::Left))
-                {
-                    if (problem)
-                        m_showDetails();
+            // Reading it shouldn't race it fading out
+            if (!card.Hovered)
+                message.Age += deltaTime;
 
-                    dismissed.push_back(message.Id);
-                }
-
-                // Reading it shouldn't race it fading out
-                if (!hovered)
-                    message.Age += deltaTime;
-
-                bottom -= overlay.Height() + ui::ItemSpacing().y;
-            }
+            corner.y -= card.Height + ui::NotificationGap();
         }
 
         std::erase_if(m_shown, [&](const Message& message)

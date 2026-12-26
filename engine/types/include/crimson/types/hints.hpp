@@ -43,6 +43,7 @@ namespace crimson
         // is none.
         std::function<std::string_view(ConstAnyPtr target)> Icon;
         std::optional<glm::vec3> Color; // in sRGB
+        std::string Description;        // what it does, shown where a component is picked to be added
     };
 }
 #endif

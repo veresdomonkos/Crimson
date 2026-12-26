@@ -6,28 +6,43 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 | Panel | What it's for |
 |:------|:--------------|
-| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, and a camera button that looks through the selected camera. |
-| **Game** | the scene through its main camera, also without **Play**, in the shape of the space it has or a fixed ratio |
+| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, a camera button that looks through the selected camera, and the picture's shape: **Free**, 16:9, 16:10 or 21:9. |
+| **Game** | the scene through its main camera, also without **Play**, 16:9 at first, with the same choice of shapes. **Stats** in its toolbar puts the frame's draw calls and triangles in the picture's corner, the frame times too while the game runs, and **More** the rest. |
 | **Hierarchy** | the entities, and which is under which |
 | **Inspector** | the selected entity or asset |
 | **Assets** | the project's files |
-| **Console** | everything the engine logs. Errors also show in the corner of the window, and a click on one opens the Console. |
+| **Console** | everything the engine logs, with the selected message in full beside the list, or under it in a narrow panel. Right-click a message to copy it, and double-click a shader's compile error to open the line in the script editor. |
 | **Scene Settings** | ambient light, the main camera, exposure and tone mapping, saved with the scene |
-| **Stats**, **Shadow Map** | frame times, draw calls and triangles, and what the lights see |
+| **Shadow Map** | what the lights see. Closed at first. |
 
-**Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in.
+**Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in. Both are windows over the editor, with their pages on the left.
 
-Every panel but Scene can be closed from its tab and opened from **View**, which also has **Reset Layout**.
+**View** closes and opens the panels, except the last one of its place, and has **Reset Layout**. Drag a panel's edge to resize it, or its tab to move it, also out of its place to float over the editor. Double-click a tab, or press **Shift+Space**, for that panel to fill the window, and again for the layout as it was. A right click on a tab has **Close** and **Fill Window**.
+
+The editor keeps how you left it: the layout and the tabs in front, the closed panels, the gizmo's tool, the picture shapes, the Console's filters and the sizes you dragged. Each project also keeps the Assets folder, the folded components, and for each scene its camera and what you closed in the Hierarchy. A scene opened for the first time is seen whole.
+
+The line at the bottom of the window has the last message and, once there are any, how many errors and warnings were logged. A click on the count opens the Console. Errors, and what the editor reports, also show as notifications in the bottom right corner until they fade out or are closed with their x. A click on an error or a warning opens the Console. The title of the window names the project and the scene, with a `*` while the scene has unsaved changes.
 
 ## Entities
 
 A scene is a tree of entities, all under one at the top. That one is called what the scene's file is, until you give it another name. An entity moves with the one it is under.
 
-- **Drag onto a row** to put an entity under it, or **between two rows** to reorder. It stays where it is in the world.
-- **Add Component** in the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. What a component has:
+- **The icon** of an entity says what it is: a placed scene, a camera, a light, a mesh, something only physics sees, or nothing yet. Point at it for the list of its components.
+- **Double-click** an entity to look at it in the Scene view, as `F` does. `F2` renames it in its row.
+- **Drag onto a row** to put an entity under it, or **between two rows** to move it there. It stays where it is in the world.
+  - A line shows where it goes and how deep. At the end of a group, move a little right to go into it, or left to leave it.
+  - Hold it over a closed entity to open it. `Esc` cancels.
+- **Drag an asset** into the Hierarchy to make an entity at that place, as far as the Scene view takes it. A material dropped onto an entity is given to it.
+- **Add Component** at the end of the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. Type to search, choose with the arrow keys and `Enter`, or click. Point at one to see what it does. What the entity already has is listed, but can't be picked.
+- **What a component has:**
+  - Drag a number to change it, or click it to type one, with a point or a comma. `Esc` brings back what it was. A number that doesn't fit is shown rounded, and in full when you point at it.
+  - Drag the right edge of a label to make the labels' column wider or narrower.
+  - A list takes a new entry with **+**, loses one with its **x**, and is put in another order by dragging an entry's grip. Each is one undo step. Where a list's entries have names, such as a mesh's materials, they stay as they are.
   - Right-click a field to reset it to its default.
   - Right-click the component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that lacks it.
 - **Pick an asset or an entity** with the button next to a field, or drop one on it. A click on its name shows where it is. A field that asks for a component takes only entities that have it.
+  - The picker opens under the field, with a search over names and where they are from. A choice applies at once, so the arrow keys try one after another. `Enter` or a double-click keeps it, `Esc` brings back what was.
+  - Assets are shown as a list or as pictures, by the two buttons beside the search, and each kind of asset keeps its own.
 - **The checkbox left of the name** switches an entity off, with all that is under it.
 - **Copy and paste** works between scenes and between two editor windows.
 
@@ -38,7 +53,7 @@ A camera and a light point along their -Z axis. The main camera is the one chose
 Any scene can be placed in another one. That is how a reusable piece is made.
 
 - **Make one** by dragging an entity from the Hierarchy to the Assets panel. It becomes a scene file, and an instance of that takes its place.
-- **Place one** by dragging a scene from the Assets panel into the Scene view. A model is placed the same way.
+- **Place one** by dragging a scene from the Assets panel into the Scene view or the Hierarchy. A model is placed the same way.
 - **Change it** with **Open Source** in the instance's Inspector, or **Open** in the Assets panel. Every instance follows.
 - **Unpack** in an instance's menu makes its entities ordinary ones of this scene. They no longer follow the file.
 
@@ -46,7 +61,7 @@ An instance has a name, a transform and an on/off switch of its own. Nothing els
 
 ## Play
 
-**Play**, **Pause**, **Run one step** and **Stop** are in the middle of the menu bar. A blue frame around the window shows that the game runs.
+**Play**, **Pause** and **Run one step** are in the middle of the top line, and **Play** turns into **Stop** while the game runs. Play brings the Game view to the front, and Stop goes back to the Scene view if that was in front before, unless you picked a tab while the game ran.
 
 - **A copy runs,** unsaved changes included. The Hierarchy and the Inspector show the copy, and what you change in it is gone after **Stop**. Those changes can't be undone.
 - **Assets and settings are real.** A material or a project setting that you change while playing stays changed.

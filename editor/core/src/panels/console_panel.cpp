@@ -1,24 +1,33 @@
 #include "crimson/editor/panels/console_panel.hpp"
+
+#include "crimson/editor/shader_error.hpp"
+#include "crimson/editor/ui/bars.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/menus.hpp"
+#include "crimson/editor/ui/split_view.hpp"
 #include "crimson/editor/ui/widgets.hpp"
+
+#include <glm/common.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
 
 namespace crimson::editor
 {
-    ConsolePanel::ConsolePanel()
-        : ui::Panel({ .Title = "Console", .Icon = ui::icons::kInfo, .Slot = ui::DockSlot::Bottom, .TabOrder = 1 })
+    ConsolePanel::ConsolePanel(OpenLine openLine)
+        : ui::Panel({ .Title = "Console", .Icon = ui::icons::kInfo, .Slot = ui::DockSlot::Bottom, .TabOrder = 1, .Flush = true }),
+          m_openLine(std::move(openLine))
     {
-        m_LogSubscription = Logger::Subscribe([this](LogLevel level, const std::string& message)
+        m_logSubscription = Logger::Subscribe([this](LogLevel level, const std::string& message)
         {
             AddLog(level, message);
         });
@@ -26,7 +35,7 @@ namespace crimson::editor
 
     ConsolePanel::~ConsolePanel()
     {
-        Logger::Unsubscribe(m_LogSubscription);
+        Logger::Unsubscribe(m_logSubscription);
     }
 
     void ConsolePanel::AddLog(LogLevel level, const std::string& message, const std::string& stackTrace)
@@ -36,51 +45,63 @@ namespace crimson::editor
         std::stringstream ss;
 
         // Under the lock too, as localtime shares one buffer
-        const std::lock_guard lock(m_PendingMutex);
+        const std::lock_guard lock(m_pendingMutex);
         ss << std::put_time(std::localtime(&time_t_now), "%H:%M:%S");
-        m_Pending.push_back({ level, message, stackTrace, ss.str(), 1 });
+        m_pending.push_back({ level, message, stackTrace, ss.str(), 1 });
     }
 
     void ConsolePanel::DrainPending()
     {
         std::vector<LogEntry> pending;
         {
-            const std::lock_guard lock(m_PendingMutex);
-            pending.swap(m_Pending);
+            const std::lock_guard lock(m_pendingMutex);
+            pending.swap(m_pending);
         }
 
         for (LogEntry& entry : pending)
         {
             switch (entry.Level)
             {
-                case LogLevel::Info:    m_InfoCount++; break;
-                case LogLevel::Warn: m_WarningCount++; break;
-                case LogLevel::Error:   m_ErrorCount++; break;
+                case LogLevel::Info:    m_infoCount++; break;
+                case LogLevel::Warn: m_warningCount++; break;
+                case LogLevel::Error:   m_errorCount++; break;
             }
 
-            m_RawLogs.push_back(entry);
+            m_rawLogs.push_back(entry);
 
-            if (!m_CollapsedLogs.empty() &&
-                m_CollapsedLogs.back().Level == entry.Level &&
-                m_CollapsedLogs.back().Message == entry.Message)
+            if (!m_collapsedLogs.empty() &&
+                m_collapsedLogs.back().Level == entry.Level &&
+                m_collapsedLogs.back().Message == entry.Message)
             {
-                m_CollapsedLogs.back().Count++;
+                m_collapsedLogs.back().Count++;
             }
             else
             {
-                m_CollapsedLogs.push_back(std::move(entry));
+                m_collapsedLogs.push_back(std::move(entry));
             }
         }
     }
 
+    int ConsolePanel::WarningCount()
+    {
+        DrainPending();
+        return m_warningCount;
+    }
+
+    int ConsolePanel::ErrorCount()
+    {
+        DrainPending();
+        return m_errorCount;
+    }
+
     void ConsolePanel::Clear()
     {
-        m_RawLogs.clear();
-        m_CollapsedLogs.clear();
-        m_InfoCount = 0;
-        m_WarningCount = 0;
-        m_ErrorCount = 0;
-        m_SelectedIndex = -1;
+        m_rawLogs.clear();
+        m_collapsedLogs.clear();
+        m_infoCount = 0;
+        m_warningCount = 0;
+        m_errorCount = 0;
+        m_selectedIndex = -1;
     }
 
     static const char* LevelIcon(LogLevel level)
@@ -99,7 +120,7 @@ namespace crimson::editor
         {
             case LogLevel::Warn:  return ui::theme::Warning;
             case LogLevel::Error: return ui::theme::Error;
-            default:              return ui::theme::TextMuted;
+            default:              return ui::theme::Text;
         }
     }
 
@@ -108,7 +129,7 @@ namespace crimson::editor
         DrainPending();
         DrawToolbar();
 
-        const std::vector<LogEntry>& logs = m_Collapse ? m_CollapsedLogs : m_RawLogs;
+        const std::vector<LogEntry>& logs = m_collapse ? m_collapsedLogs : m_rawLogs;
 
         std::vector<int> visible;
         visible.reserve(logs.size());
@@ -117,99 +138,120 @@ namespace crimson::editor
         {
             const LogEntry& log = logs[i];
 
-            if (log.Level == LogLevel::Info && !m_ShowInfo) continue;
-            if (log.Level == LogLevel::Warn && !m_ShowWarnings) continue;
-            if (log.Level == LogLevel::Error && !m_ShowErrors) continue;
-            if (!m_Filter.Matches(log.Message)) continue;
+            if (log.Level == LogLevel::Info && !m_showInfo) continue;
+            if (log.Level == LogLevel::Warn && !m_showWarnings) continue;
+            if (log.Level == LogLevel::Error && !m_showErrors) continue;
+            if (!m_filter.Matches(log.Message)) continue;
 
             visible.push_back(i);
         }
 
-        const bool hasSelection = m_SelectedIndex >= 0 && m_SelectedIndex < static_cast<int>(logs.size());
-
-        // The details only take room while there is something to show in them
-        const float detailsHeight = hasSelection ? ui::LineHeightWithSpacing() * 4.0f + ui::FrameHeightWithSpacing() : 0.0f;
-        const float listHeight = std::max(ui::Available().y - detailsHeight, ui::FrameHeight() * 3.0f);
-
-        DrawLogList(logs, visible, listHeight);
-
-        // Clicking in the list can change the selection, so it is checked again
-        if (m_SelectedIndex >= 0 && m_SelectedIndex < static_cast<int>(logs.size()))
-            DrawDetails(logs[m_SelectedIndex]);
+        DrawBody(logs, visible);
     }
 
     void ConsolePanel::DrawToolbar()
     {
-        const std::string info = std::string(ui::icons::kInfo) + " " + std::to_string(m_InfoCount) + "##Info";
-        const std::string warnings = std::string(ui::icons::kWarning) + " " + std::to_string(m_WarningCount) + "##Warnings";
-        const std::string errors = std::string(ui::icons::kError) + " " + std::to_string(m_ErrorCount) + "##Errors";
+        constexpr float kLeastSearch = 80.0f;
 
-        // The level toggles go on the right, sized to what they say, and the search takes what is left between
-        const float togglesWidth = ui::ButtonWidth(info) + ui::ButtonWidth(warnings) + ui::ButtonWidth(errors) + ui::ItemSpacing().x * 2.0f;
+        ui::Toolbar bar;
 
-        const auto drawToggles = [&](ui::Row& row)
+        const std::string info = std::string(ui::icons::kInfo) + " " + std::to_string(m_infoCount) + "###Info";
+        const std::string warnings = std::string(ui::icons::kWarning) + " " + std::to_string(m_warningCount) + "###Warnings";
+        const std::string errors = std::string(ui::icons::kError) + " " + std::to_string(m_errorCount) + "###Errors";
+
+        if (ui::IconButton(std::string(ui::icons::kClear) + "###Clear"))
+            Clear();
+        ui::Tooltip("Clear");
+
+        // Repeats of the same message in a row go into one line, with how many there were
+        bar.Gap();
+        if (ui::ToolButton(std::string(ui::icons::kGroupRepeats) + "###Group", m_collapse, ui::theme::Text))
         {
-            row.PushRight(togglesWidth);
+            m_collapse = !m_collapse;
+            m_selectedIndex = -1;
+        }
+        ui::Tooltip("Show repeats of the same message as one line");
 
-            if (ui::TintedToggle(info, m_ShowInfo, LevelColor(LogLevel::Info)))
-                m_ShowInfo = !m_ShowInfo;
-            ui::Tooltip(m_ShowInfo ? "Hide messages" : "Show messages");
+        const float togglesWidth = ui::TintedToggleWidth(info) + ui::TintedToggleWidth(warnings) + ui::TintedToggleWidth(errors)
+            + ui::theme::Scaled(ui::theme::SpaceS) * 2.5f;
 
-            if (ui::TintedToggle(warnings, m_ShowWarnings, LevelColor(LogLevel::Warn)))
-                m_ShowWarnings = !m_ShowWarnings;
-            ui::Tooltip(m_ShowWarnings ? "Hide warnings" : "Show warnings");
+        bar.Gap();
+        const float searchWidth = ui::Available().x - togglesWidth - bar.Padding() - ui::theme::Scaled(ui::theme::SpaceS);
+        const bool oneLine = searchWidth >= ui::theme::Scaled(kLeastSearch);
 
-            if (ui::TintedToggle(errors, m_ShowErrors, LevelColor(LogLevel::Error)))
-                m_ShowErrors = !m_ShowErrors;
-            ui::Tooltip(m_ShowErrors ? "Hide errors" : "Show errors");
+        // A narrow panel puts the toggles on a line of their own rather than past its edge
+        ui::NextItemWidth(oneLine ? searchWidth : ui::Available().x - bar.Padding());
+        ui::SearchBox("##Search", m_filter, "Search");
+
+        if (oneLine)
+            bar.Gap();
+        else
+            bar.Wrap();
+
+        const auto toggle = [](const std::string& label, bool& shown, LogLevel level, std::string_view what)
+        {
+            if (ui::TintedToggle(label, shown, LevelColor(level)))
+                shown = !shown;
+
+            ui::Tooltip(std::string(shown ? "Hide " : "Show ") + std::string(what));
         };
 
-        bool oneLine = false;
-
-        {
-            ui::Row row;
-
-            if (ui::Button("Clear"))
-                Clear();
-
-            // Repeats of the same message in a row go into one line, with how many there were
-            if (ui::ToggleButton("Group", m_Collapse))
-            {
-                m_Collapse = !m_Collapse;
-                m_SelectedIndex = -1;
-            }
-            ui::Tooltip("Show repeats of the same message as one line");
-
-            const float searchWidth = ui::AvailableAfterItem() - togglesWidth - ui::ItemSpacing().x;
-            oneLine = searchWidth >= ui::FontSize() * 6.0f;
-
-            if (oneLine)
-                ui::NextItemWidth(searchWidth);
-            else
-                ui::NextItemFills();
-
-            ui::SearchBox("##Search", m_Filter, std::string(ui::icons::kSearch) + "  Search");
-
-            if (oneLine)
-                drawToggles(row);
-        }
-
-        // A narrow panel puts the toggles on a line of their own, at its right, rather than past its edge
-        if (!oneLine)
-        {
-            ui::Row row;
-            drawToggles(row);
-        }
+        toggle(info, m_showInfo, LogLevel::Info, "messages");
+        bar.Gap();
+        toggle(warnings, m_showWarnings, LogLevel::Warn, "warnings");
+        bar.Gap();
+        toggle(errors, m_showErrors, LogLevel::Error, "errors");
     }
 
-    void ConsolePanel::DrawLogList(const std::vector<LogEntry>& logs, const std::vector<int>& visible, float height)
+    void ConsolePanel::SetView(const View& view)
     {
-        std::vector<ui::Column> columns = { { "Level", ui::FontSize() }, { "Time" }, { "Message", 0.0f, true } };
-        if (m_Collapse)
-            columns.push_back({ "Count" });
+        m_showInfo = view.Messages;
+        m_showWarnings = view.Warnings;
+        m_showErrors = view.Errors;
+        m_collapse = view.Group;
 
-        ui::Table table("##Logs", columns, ui::TableOptions{ .OuterBorders = true, .RowBackgrounds = true, .ScrollY = true, .FixedFit = true, .Height = height });
-        if (!table)
+        if (view.DetailsWidth > 0.0f)
+            m_detailsWidth = view.DetailsWidth;
+    }
+
+    void ConsolePanel::DrawBody(const std::vector<LogEntry>& logs, const std::vector<int>& visible)
+    {
+        constexpr float kLeastList = 280.0f; // of messages that can still be told apart
+        constexpr float kLeastDetails = 180.0f;
+
+        const ui::Rect area{ ui::Cursor(), ui::Cursor() + ui::Available() };
+        const float unit = ui::theme::Scaled(1.0f);
+        const float width = area.Size().x / unit;
+        const bool selected = m_selectedIndex >= 0 && m_selectedIndex < static_cast<int>(logs.size());
+
+        // Under the list, the details only take room while there is something to show in them
+        if (!selected && width < kLeastList + kLeastDetails)
+        {
+            DrawLogList(logs, visible, area);
+            return;
+        }
+
+        float listWidth = width - m_detailsWidth - ui::theme::BorderSize;
+        const float asked = listWidth;
+        const ui::SplitPanes panes = ui::Split("##Split", area, listWidth, kLeastList, kLeastDetails, 0.6f);
+
+        if (listWidth != asked)
+            m_detailsWidth = width - listWidth - ui::theme::BorderSize;
+
+        DrawLogList(logs, visible, panes.First);
+
+        // Clicking in the list can change the selection, so it is checked again
+        if (m_selectedIndex >= 0 && m_selectedIndex < static_cast<int>(logs.size()))
+            DrawDetails(logs[m_selectedIndex], panes.Second);
+    }
+
+    void ConsolePanel::DrawLogList(const std::vector<LogEntry>& logs, const std::vector<int>& visible, const ui::Rect& area)
+    {
+        const glm::vec2 above(0.0f, ui::theme::Scaled(ui::theme::SpaceXS));
+        ui::SetCursor(area.Min + above);
+
+        const ui::Region list("##Logs", glm::max(area.Size() - above, glm::vec2(1.0f)));
+        if (!list)
             return;
 
         // Stays at the newest message, unless scrolled up to read an older one
@@ -221,36 +263,28 @@ namespace crimson::editor
             const LogEntry& log = logs[index];
 
             const ui::IdScope scope(index);
-            table.NextRow();
-
-            // The whole row selects, and selecting it again closes the details
-            table.NextColumn();
-            {
-                ui::Row line;
-                if (ui::Selectable("##Row", m_SelectedIndex == index, ui::SelectableOptions{ .SpanColumns = true, .AllowOverlap = true }))
-                    m_SelectedIndex = m_SelectedIndex == index ? -1 : index;
-
-                line.Gap(0.0f);
-                ui::Text(LevelIcon(log.Level), LevelColor(log.Level));
-            }
-
-            table.NextColumn();
-            ui::Text(log.Timestamp, ui::TextStyle::Muted);
 
             // The first line only, the details have all of it
-            table.NextColumn();
             const std::string_view firstLine = std::string_view(log.Message).substr(0, log.Message.find('\n'));
+            const std::optional<ui::Color> color = log.Level == LogLevel::Info ? std::nullopt : std::optional(LevelColor(log.Level));
 
-            if (log.Level != LogLevel::Info)
-                ui::Text(firstLine, LevelColor(log.Level));
-            else
-                ui::Text(firstLine);
+            const ui::ListRowResult result = ui::ListRow("##Row", { .Icon = LevelIcon(log.Level), .IconColor = LevelColor(log.Level),
+                .Before = log.Timestamp, .Text = firstLine, .TextColor = color, .Count = m_collapse ? log.Count : 0,
+                .Selected = m_selectedIndex == index, .Roomy = true });
 
-            if (m_Collapse)
+            if (result.Clicked)
+                m_selectedIndex = index;
+
+            if (result.DoubleClicked)
             {
-                table.NextColumn();
-                if (log.Count > 1)
-                    ui::Text(std::to_string(log.Count), ui::TextStyle::Muted);
+                if (const std::optional<SourcePlace> place = FindShaderError(log.Message))
+                    m_openLine(place->Path, place->Line);
+            }
+
+            if (const ui::ContextMenu menu; menu)
+            {
+                if (ui::MenuItem("Copy Message"))
+                    ui::input::SetClipboard(log.Message);
             }
         });
 
@@ -258,29 +292,32 @@ namespace crimson::editor
             ui::ScrollHere(1.0f);
     }
 
-    void ConsolePanel::DrawDetails(const LogEntry& log)
+    void ConsolePanel::DrawDetails(const LogEntry& log, const ui::Rect& area) const
     {
-        ui::Spacing();
+        const glm::vec2 inset(ui::theme::Scaled(ui::theme::SpaceM));
+        ui::SetCursor(area.Min + inset);
+
+        const ui::Region details("##Details", glm::max(area.Size() - inset * 2.0f, glm::vec2(1.0f)));
+        if (!details)
+            return;
+
+        const size_t lineEnd = log.Message.find('\n');
 
         {
-            ui::Row row;
-            ui::Text(LevelIcon(log.Level), LevelColor(log.Level));
-            ui::Text(log.Timestamp, ui::TextStyle::Muted);
-
-            row.PushRight(ui::ButtonWidth("Copy"));
-            if (ui::Button("Copy"))
-                ui::input::SetClipboard(log.Message);
+            const ui::BoldScope bold;
+            ui::Paragraph(std::string_view(log.Message).substr(0, lineEnd), LevelColor(log.Level));
         }
 
-        if (const ui::Region details("##Details", {}, true); details)
-        {
-            ui::WrappedText(log.Message, ui::theme::Text);
+        if (lineEnd != std::string::npos)
+            ui::Paragraph(std::string_view(log.Message).substr(lineEnd + 1), ui::theme::TextMuted);
 
-            if (!log.StackTrace.empty())
-            {
-                ui::Separator();
-                ui::WrappedText(log.StackTrace, ui::theme::TextMuted);
-            }
+        if (!log.StackTrace.empty())
+            ui::Paragraph(log.StackTrace, ui::theme::TextMuted);
+
+        if (FindShaderError(log.Message))
+        {
+            ui::Spacing();
+            ui::Paragraph("Double-click to open the line", ui::theme::TextMuted);
         }
     }
 }

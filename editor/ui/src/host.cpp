@@ -7,9 +7,12 @@
 #include <ImGuizmo.h>
 
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/workspace.hpp"
+#include "drag_label.hpp"
 #include "imgui_platform.hpp"
 #include "imgui_renderer.hpp"
 #include "theme_style.hpp"
+#include "window_resize.hpp"
 
 namespace crimson::editor::ui
 {
@@ -43,6 +46,8 @@ namespace crimson::editor::ui
         ContextOwner Context;
         ImGuiPlatform Platform;
         ImGuiRenderer Renderer;
+
+        ImVec2 DisplaySize{ 0.0f, 0.0f }; // of the last frame
     };
 
     Host::Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources)
@@ -60,9 +65,16 @@ namespace crimson::editor::ui
     void Host::Build(float deltaTime, const std::function<void()>& draw)
     {
         m_impl->Platform.NewFrame(deltaTime);
-        ImGui::NewFrame();
+        NewFrame();
+        FollowWindowSize(m_impl->DisplaySize);
         ImGuizmo::BeginFrame();
+
+        // Before anything takes a drop, so a cancelled drag drops nothing
+        drag_drop::CancelOnEscape();
         draw();
+
+        // After everything that can take a drop has said so
+        drag_drop::DrawLabel();
         ImGui::Render();
     }
 

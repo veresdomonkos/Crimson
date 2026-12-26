@@ -11,3 +11,9 @@ target_link_libraries(crimson_editor PRIVATE crimson::editor_core crimson::backe
 set_target_properties(crimson_editor PROPERTIES OUTPUT_NAME CrimsonEditor)
 
 crimson_link_statically(crimson_editor)
+
+# The icon of the file itself, which only Windows has
+if (WIN32)
+    enable_language(RC)
+    target_sources(crimson_editor PRIVATE windows/crimson.rc)
+endif ()

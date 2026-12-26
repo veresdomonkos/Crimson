@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <map>
 #include <string>
 
 namespace crimson::editor
@@ -18,20 +19,41 @@ namespace crimson::editor
             bool operator==(const ScriptEditor&) const = default;
         };
 
+        // How the editor's panels were left, the same for every project
+        struct Layout
+        {
+            std::map<std::string, bool> Panels; // open or closed, by title
+            int Tool = 0;                       // the Scene view's gizmo
+            int Space = 0;
+            float SceneRatio = 0.0f;            // of the picture's sides, 0 for the shape of the space
+            float GameRatio = 16.0f / 9.0f;
+            bool ShowMessages = true;
+            bool ShowWarnings = true;
+            bool ShowErrors = true;
+            bool GroupMessages = false;
+            std::map<std::string, bool> PickerPictures; // by kind, whether its picker shows pictures
+            // Sizes in pixels at 100%, 0 for the usual one
+            float TileSize = 0.0f;
+            float LabelWidth = 0.0f;
+            float FolderTreeWidth = 0.0f;
+            float ConsoleDetailsWidth = 0.0f;
+
+            bool operator==(const Layout&) const = default;
+        };
+
         explicit EditorSettings(std::filesystem::path file);
+
+        [[nodiscard]] const Layout& GetLayout() const { return m_layout; }
+        void SetLayout(Layout layout);
 
         [[nodiscard]] const ScriptEditor& GetScriptEditor() const { return m_scriptEditor; }
         void SetScriptEditor(ScriptEditor editor);
-
-        // Whether the Assets panel shows the engine's own assets, apart from the project's
-        [[nodiscard]] bool GetShowEngineContent() const { return m_showEngineContent; }
-        void SetShowEngineContent(bool show);
     private:
         void Load();
         void Save() const;
     private:
         std::filesystem::path m_file;
         ScriptEditor m_scriptEditor;
-        bool m_showEngineContent = false;
+        Layout m_layout;
     };
 }

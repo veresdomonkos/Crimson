@@ -4,6 +4,7 @@
 #include <crimson/renderer/camera_data.hpp>
 #include <crimson/scene/entity.hpp>
 
+#include "crimson/editor/project_state.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
 
 namespace crimson
@@ -24,6 +25,13 @@ namespace crimson::editor
 
         // Moves the camera so the entity fills the view
         void Frame(const Scene& scene, ConstEntity entity, const AssetManager& assets);
+
+        // Looks at the whole scene from above and in front. An empty one is looked at from where a new one is made.
+        void FrameAll(const Scene& scene, const AssetManager& assets);
+
+        // Where the camera is, to come back to
+        [[nodiscard]] CameraState State() const;
+        void SetState(const CameraState& state);
 
         void Update(float deltaTime);
 
@@ -46,6 +54,9 @@ namespace crimson::editor
         // Moves along the view direction, pushing the pivot ahead when getting close to it
         void Dolly(float amount);
         [[nodiscard]] float GetKeySpeed() const;
+
+        // Far enough back along the view for all of it to be seen
+        void FrameSphere(const glm::vec3& center, float radius);
     private:
         PerspectiveCamera& m_camera;
         Input& m_input;

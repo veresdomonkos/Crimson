@@ -13,16 +13,16 @@
 #include <glm/vec2.hpp>
 
 #include "crimson/editor/ui/editor_theme.hpp"
-#include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/menus.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 #include "setting_names.hpp"
 
 namespace crimson::editor
 {
-    constexpr NameRow kNameRow{ .Unsaved = "The input actions" };
+    constexpr std::string_view kUnsaved = "The input actions";
 
     // Whether the control was just pressed, or is a stick that is pushed far enough to be meant
     static bool IsChosen(const Input& input, const InputControl& control)
@@ -74,9 +74,40 @@ namespace crimson::editor
         return std::holds_alternative<GamepadButton>(choices.front()) ? "Press a button" : "Move a stick";
     }
 
-    static std::string ListenHint(const std::vector<InputControl>& choices)
+    constexpr float kMotionEase = 0.1f; // seconds
+
+    // Whether the control is being held down, as its cap shows. A mouse that was just moved counts as moving.
+    static bool IsHeld(const Input& input, const InputControl& control, bool mouseMoves)
     {
-        return std::format("{}, or Esc", ListenText(choices));
+        return std::visit([&]<typename T>(const T& value)
+        {
+            if constexpr (std::is_same_v<T, KeyPosition>)
+                return input.IsKeyDown(value);
+            else if constexpr (std::is_same_v<T, MouseButton>)
+                return input.IsMouseButtonDown(value);
+            else if constexpr (std::is_same_v<T, GamepadButton>)
+                return input.IsGamepadButtonDown(value);
+            else if constexpr (std::is_same_v<T, MouseMove>)
+                return mouseMoves;
+            else
+                return IsChosen(input, value);
+        }, control);
+    }
+
+    static std::string_view PartLabel(ActionKind kind, ActionPart part, bool onGamepad)
+    {
+        if (part != ActionPart::Whole)
+            return EnumNames<ActionPart>::Values[static_cast<size_t>(part)].Label;
+
+        switch (kind)
+        {
+            case ActionKind::Button:    return onGamepad ? "Buttons" : "Keys";
+            case ActionKind::Axis:      return "Axis";
+            case ActionKind::Direction: return onGamepad ? "Stick" : "Mouse";
+            case ActionKind::Motion:    return onGamepad ? "Stick" : "Mouse";
+        }
+
+        return "";
     }
 
     namespace input_page
@@ -118,6 +149,14 @@ namespace crimson::editor
         AllMaps = Service.Focus(std::move(maps));
     }
 
+    void InputPage::Open(ActionID action)
+    {
+        StopListening();
+
+        m_open = action ? std::optional(action) : std::nullopt;
+        m_scrollToOpen = m_open.has_value();
+    }
+
     bool InputPage::Draw(InputActions& actions, const Input& input)
     {
         if (input.WasPressed(KeyPosition::Escape))
@@ -130,10 +169,17 @@ namespace crimson::editor
             m_live.emplace(actions, m_window);
 
         m_live->Service.BeginFrame(input, ui::input::DeltaTime());
+        m_sinceMouseMoved = input.GetMouseDelta() != glm::vec2(0.0f) ? 0.0f : m_sinceMouseMoved + ui::input::DeltaTime();
 
         bool changed = false;
         std::optional<size_t> removed;
         const std::vector<std::string> names = NamesOf(actions.Maps);
+
+        if (actions.Maps.empty())
+        {
+            ui::Text("No actions yet. Add a map to start with.", ui::TextStyle::Muted);
+            ui::SetCursor(ui::Cursor() + glm::vec2(0.0f, ui::theme::Scaled(ui::theme::SpaceM)));
+        }
 
         for (size_t index = 0; index < actions.Maps.size(); ++index)
         {
@@ -151,8 +197,6 @@ namespace crimson::editor
             changed = true;
         }
 
-        ui::Separator();
-
         if (ui::Button("Add Map"))
         {
             actions.Maps.push_back({ .Id = { AssetID::Generate() }, .Name = FreeName("Map", names) });
@@ -167,28 +211,70 @@ namespace crimson::editor
         bool changed = false;
         std::optional<size_t> removed;
 
-        const std::vector<std::string> names = NamesOf(map.Actions);
-        const std::vector<InputControl> usedTwice = input_page::UsedTwice(map);
+        const Map shown{ .Of = map, .ActionNames = NamesOf(map.Actions), .UsedTwice = input_page::UsedTwice(map) };
 
-        ui::SectionTitle(map.Name.empty() ? "Map" : map.Name);
+        // The action that was asked for has its map unfolded
+        if (m_scrollToOpen && std::ranges::contains(map.Actions, *m_open, &InputAction::Id))
+            m_folded.erase(map.Id.Uuid);
 
-        if (ui::props::BeginTable("##Map"))
+        const bool folded = m_folded.contains(map.Id.Uuid);
+        const ui::page::Box box;
+
         {
-            changed = DrawName(map.Name, mapNames, kNameRow, remove);
-            changed = ui::props::Checkbox("On at Start", map.OnAtStart) || changed;
-            ui::Tooltip("Whether its actions work while nothing in the game asks for other maps");
+            const ui::page::Line line("##Map", { .Rule = false });
 
-            for (size_t index = 0; index < map.Actions.size(); ++index)
+            line.At(10.0f, 22.0f);
+            if (ui::page::Fold("##Fold", !folded))
             {
-                const ui::IdScope scope(std::hash<ActionID>{}(map.Actions[index].Id));
-
-                bool removeAction = false;
-                changed = DrawAction(map.Actions[index], names, usedTwice, removeAction, input) || changed;
-                if (removeAction)
-                    removed = index;
+                if (folded)
+                    m_folded.erase(map.Id.Uuid);
+                else
+                    m_folded.insert(map.Id.Uuid);
             }
 
-            ui::props::EndTable();
+            line.At(31.0f, 26.0f);
+            changed = ui::page::NameField("##Name", map.Name, 180.0f, ui::page::NameStyle::Heading) || changed;
+
+            line.TextRight(71.0f, "On at start");
+            line.AtRight(46.0f, 16.0f, 26.0f);
+            changed = ui::Checkbox("##OnAtStart", map.OnAtStart) || changed;
+            ui::Tooltip("Whether its actions work while nothing in the game asks for other maps");
+
+            line.AtRight(8.0f, 26.0f, 26.0f);
+            remove = ui::page::Remove("##RemoveMap", "Remove this map and its actions");
+        }
+
+        DrawNameProblem(map.Name, mapNames, kUnsaved);
+
+        if (folded)
+            return changed;
+
+        for (size_t index = 0; index < map.Actions.size(); ++index)
+        {
+            const ui::IdScope scope(std::hash<ActionID>{}(map.Actions[index].Id));
+
+            bool removeAction = false;
+            changed = DrawAction(map.Actions[index], shown, removeAction, input) || changed;
+            if (removeAction)
+                removed = index;
+        }
+
+        if (ui::page::AddLine("Add Action"))
+            ui::Popup::Open("##AddAction");
+
+        if (const ui::Popup popup("##AddAction"); popup)
+        {
+            for (size_t index = 0; index < EnumNames<ActionKind>::Values.size(); ++index)
+            {
+                const std::string_view kind = EnumNames<ActionKind>::Values[index].Label;
+                if (!ui::ListRow(kind, { .Text = kind }).Clicked)
+                    continue;
+
+                const ActionID added = ActionID::Generate();
+                map.Actions.push_back({ .Id = added, .Name = FreeName(kind, shown.ActionNames), .Kind = static_cast<ActionKind>(index) });
+                m_open = added;
+                changed = true;
+            }
         }
 
         if (removed)
@@ -197,64 +283,164 @@ namespace crimson::editor
             changed = true;
         }
 
-        ui::NextItemWidth(ui::FontSize() * 10.0f);
+        return changed;
+    }
 
-        if (const ui::Combo combo("##AddAction", "Add Action"); combo)
+    bool InputPage::DrawAction(InputAction& action, const Map& map, bool& remove, const Input& input)
+    {
+        bool changed = false;
+        const bool open = m_open == action.Id;
+        const std::string_view kind = EnumNames<ActionKind>::Values[static_cast<size_t>(action.Kind)].Label;
+
         {
-            for (size_t index = 0; index < EnumNames<ActionKind>::Values.size(); ++index)
-            {
-                const std::string_view kind = EnumNames<ActionKind>::Values[index].Label;
-                if (!ui::Selectable(kind, false))
-                    continue;
+            const ui::page::Line line("##Action", { .Height = 45.0f, .Lights = true, .Open = open });
 
-                map.Actions.push_back({ .Id = ActionID::Generate(), .Name = FreeName(kind, names), .Kind = static_cast<ActionKind>(index) });
-                changed = true;
+            if (open && m_scrollToOpen)
+            {
+                ui::ScrollHere(0.3f);
+                m_scrollToOpen = false;
+            }
+
+            line.Named(38.0f, open ? std::string_view() : std::string_view(action.Name), kind);
+            bool toggled = line.Clicked();
+
+            line.At(10.0f, 22.0f);
+            toggled = ui::page::Fold("##Fold", open) || toggled;
+
+            if (open)
+            {
+                line.AtName(32.0f, 20.0f);
+                changed = ui::page::NameField("##Name", action.Name, 180.0f, ui::page::NameStyle::Title);
+            }
+
+            // Between the name and the x
+            line.At(233.0f, 20.0f);
+            DrawCaps(action, map, line, input);
+
+            line.AtRight(8.0f, 26.0f, 26.0f);
+            remove = ui::page::Remove("##RemoveAction", "Remove this action");
+
+            if (toggled)
+            {
+                m_open = open ? std::nullopt : std::optional(action.Id);
+                StopListening();
             }
         }
 
+        DrawNameProblem(action.Name, map.ActionNames, kUnsaved);
+
+        if (open)
+            changed = DrawDetail(action, map, input) || changed;
+
         return changed;
     }
 
-    bool InputPage::DrawAction(InputAction& action, const std::vector<std::string>& actionNames, const std::vector<InputControl>& usedTwice, bool& remove,
-                               const Input& input)
+    void InputPage::DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line, const Input& input) const
     {
-        if (!ui::props::BeginList(action.Name.empty() ? "Action" : action.Name.c_str(), std::nullopt))
-            return false;
+        constexpr float kStart = 233.0f;
+        const float room = ui::theme::Scaled(line.Width() - kStart - 40.0f);
+        const float gap = ui::theme::Scaled(5.0f);
+        std::optional<ui::Row> row(std::in_place);
 
-        bool changed = DrawName(action.Name, actionNames, kNameRow, remove);
+        float used = 0.0f;
+        int id = 0;
+        std::optional<InputControl> twice;
 
-        ui::props::Text("Kind", std::string(EnumNames<ActionKind>::Values[static_cast<size_t>(action.Kind)].Label).c_str());
-        DrawValue(action);
-
-        changed = DrawDevice(action, false, usedTwice, input) || changed;
-        changed = DrawDevice(action, true, usedTwice, input) || changed;
-
-        if (action.Kind == ActionKind::Motion)
+        for (const std::vector<ActionBinding>* bindings : { &action.KeyboardMouse, &action.Gamepad })
         {
-            const InputAction defaults;
-            constexpr ui::props::NumberRange kSpeeds(0.0f, 10000.0f);
+            for (const ActionBinding& binding : *bindings)
+            {
+                const std::string label = LabelOf(binding.Control);
+                const float width = ui::page::KeyCapWidth(label);
 
-            changed = ui::props::Float("Mouse Speed", action.MouseSpeed, 0.005f, kSpeeds, &defaults.MouseSpeed) || changed;
-            ui::Tooltip("In degrees for each pixel the mouse moves");
-            changed = ui::props::Float("Stick Speed", action.StickSpeed, 1.0f, kSpeeds, &defaults.StickSpeed) || changed;
-            ui::Tooltip("In degrees per second, with the stick pushed all the way");
+                if (std::ranges::contains(map.UsedTwice, binding.Control) && !twice)
+                    twice = binding.Control;
+
+                used += width + gap;
+                if (used > room)
+                    continue;
+
+                const ui::IdScope scope(id++);
+                row->Gap(gap);
+                ui::page::KeyCap("##Cap", label, { .Gamepad = bindings == &action.Gamepad, .Down = IsHeld(input, binding.Control, m_sinceMouseMoved < kMotionEase) });
+            }
         }
 
-        ui::props::EndList();
+        if (!twice || m_open == action.Id)
+            return;
+
+        const std::string warning = std::format("{} is used twice", LabelOf(*twice));
+        if (used + gap * 2.0f + ui::page::WarningWidth(warning) <= room)
+        {
+            // At a place of its own after the caps, which also is one with no cap at all
+            row.reset();
+            line.At(kStart + (used + gap * 2.0f) / ui::theme::Scaled(1.0f), 20.0f);
+            ui::page::Warning(warning);
+        }
+    }
+
+    bool InputPage::DrawDetail(InputAction& action, const Map& map, const Input& input)
+    {
+        bool changed = false;
+        ui::page::Detail detail;
+        const InputAction defaults;
+
+        for (const bool onGamepad : { false, true })
+        {
+            detail.Column(onGamepad ? 1 : 0);
+            detail.Heading(onGamepad ? "Gamepad" : "Keyboard and Mouse", onGamepad);
+            changed = DrawDevice(detail, action, onGamepad, input) || changed;
+
+            if (action.Kind == ActionKind::Motion)
+            {
+                const ui::IdScope scope(onGamepad ? "Stick" : "Mouse");
+                changed = (onGamepad ? DrawSpeed(detail, action.StickSpeed, defaults.StickSpeed, 1.0f, "In degrees per second, with the stick pushed all the way")
+                                     : DrawSpeed(detail, action.MouseSpeed, defaults.MouseSpeed, 0.005f, "In degrees for each pixel the mouse moves"))
+                          || changed;
+            }
+
+            if (onGamepad)
+                continue;
+
+            detail.EndParts();
+
+            // What else in the map the keys of this action do
+            for (const InputControl& control : map.UsedTwice)
+            {
+                const auto has = [&](const InputAction& other)
+                {
+                    return std::ranges::contains(other.KeyboardMouse, control, &ActionBinding::Control)
+                        || std::ranges::contains(other.Gamepad, control, &ActionBinding::Control);
+                };
+
+                if (!has(action))
+                    continue;
+
+                const auto other = std::ranges::find_if(map.Of.Actions, [&](const InputAction& entry) { return entry.Id != action.Id && has(entry); });
+                ui::page::Warning(other != map.Of.Actions.end() ? std::format("{} is also used by {}", LabelOf(control), other->Name)
+                                                                : std::format("{} is used twice here", LabelOf(control)));
+            }
+        }
+
+        detail.Column(2);
+        DrawLive(detail, action);
+
         return changed;
     }
 
-    bool InputPage::DrawDevice(InputAction& action, bool onGamepad, const std::vector<InputControl>& usedTwice, const Input& input)
+    bool InputPage::DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const Input& input)
     {
         const ui::IdScope scope(onGamepad ? "Gamepad" : "KeyboardMouse");
-        if (!ui::props::BeginList(onGamepad ? "Gamepad" : "Keyboard and Mouse", std::nullopt))
-            return false;
-
         bool changed = false;
 
-        for (size_t part = 0; part < EnumNames<ActionPart>::Values.size(); ++part)
+        // As the keys of a direction are placed
+        static constexpr ActionPart kOrder[] = { ActionPart::Whole, ActionPart::Negative, ActionPart::Positive,
+                                                 ActionPart::Up, ActionPart::Left, ActionPart::Down, ActionPart::Right };
+        static_assert(std::size(kOrder) == EnumNames<ActionPart>::Values.size());
+
+        for (const ActionPart part : kOrder)
         {
-            const Slot slot{ .Action = action.Id, .OnGamepad = onGamepad, .Part = static_cast<ActionPart>(part) };
+            const Slot slot{ .Action = action.Id, .OnGamepad = onGamepad, .Part = part };
 
             std::vector<InputControl> choices;
             for (const InputControl& control : input_actions::Controls())
@@ -267,66 +453,88 @@ namespace crimson::editor
             if (choices.empty())
                 continue;
 
-            changed = DrawPart(onGamepad ? action.Gamepad : action.KeyboardMouse, slot, choices, usedTwice, input) || changed;
+            changed = DrawPart(detail, onGamepad ? action.Gamepad : action.KeyboardMouse, slot,
+                               PartLabel(action.Kind, slot.Part, onGamepad), choices, input) || changed;
         }
 
-        ui::props::EndList();
         return changed;
     }
 
-    bool InputPage::DrawPart(std::vector<ActionBinding>& bindings, const Slot& part, const std::vector<InputControl>& choices,
-                             const std::vector<InputControl>& usedTwice, const Input& input)
+    bool InputPage::DrawPart(ui::page::Detail& detail, std::vector<ActionBinding>& bindings, const Slot& part, std::string_view label,
+                             const std::vector<InputControl>& choices, const Input& input)
     {
-        const std::string label(EnumNames<ActionPart>::Values[static_cast<size_t>(part.Part)].Label);
-        const ui::IdScope scope(label);
+        const ui::IdScope scope(static_cast<int>(part.Part));
 
-        std::vector<Slot> bound;
+        std::vector<size_t> bound;
         std::vector<InputControl> free = choices;
         for (size_t index = 0; index < bindings.size(); ++index)
         {
             if (bindings[index].Part != part.Part)
                 continue;
 
-            bound.push_back(part);
-            bound.back().Index = index;
+            bound.push_back(index);
             std::erase(free, bindings[index].Control);
         }
 
         std::optional<InputControl> added = TakePressed(part, free, input);
         std::optional<size_t> removed;
-        bool changed = false;
 
-        const bool adding = m_listening == part;
-        const float addWidth = ui::ButtonWidth("+") + ui::FrameHeight(); // with the arrow of a list
-        const size_t rows = std::max<size_t>(bound.size() + (adding ? 1 : 0), 1);
+        detail.Part(label);
 
-        for (size_t index = 0; index < rows; ++index)
+        for (const size_t index : bound)
         {
-            const ui::IdScope rowScope(static_cast<int>(index));
+            const InputControl& control = bindings[index].Control;
+            const std::string name = LabelOf(control);
+            const ui::IdScope capScope(static_cast<int>(index));
 
-            ui::props::BeginRow(index == 0 ? label.c_str() : "");
+            detail.Wrap(ui::page::KeyCapWidth(name));
+            if (ui::page::KeyCap("##Binding", name, { .Gamepad = part.OnGamepad, .Down = IsHeld(input, control, m_sinceMouseMoved < kMotionEase), .Removable = true }).Clicked)
+                removed = index;
+        }
+
+        if (m_listening == part)
+        {
+            const std::string prompt = std::format("{}...", ListenText(choices));
+
+            detail.Wrap(ui::page::KeyCapWidth(prompt));
+            ui::page::KeyCap("##Listening", prompt, { .Listening = true });
+        }
+        else if (!free.empty())
+        {
+            detail.Wrap(ui::theme::Scaled(24.0f));
+            const ui::page::CapResult plus = ui::page::Plus("##Add");
+
+            if (plus.Clicked)
             {
-                const ui::Row row;
-
-                // One for the part, so the rows after the first leave its place empty
-                if (index == 0)
-                    DrawAdd(part, free, choices, addWidth, added);
+                if (HasChoice(choices))
+                    m_listening = part;
                 else
-                    ui::SetCursor(ui::Cursor() + glm::vec2(addWidth + ui::ItemSpacing().x, 0.0f));
+                    added = free.front();
+            }
 
-                if (index < bound.size())
+            if (plus.RightClicked)
+                ui::Popup::Open("##Pick");
+
+            ui::Tooltip(HasChoice(choices) ? "Adds what you press next, Esc cancels. Right-click picks from a list." : "Adds it");
+        }
+
+        // Also for what can't be pressed for, like Esc itself
+        if (const ui::Popup popup("##Pick"); popup)
+        {
+            const std::span<const InputControl> all = input_actions::Controls();
+
+            for (const InputControl& control : free)
+            {
+                // Two keys can have the same printed on them, like \ in a US layout, so the label alone doesn't tell them apart
+                const ui::IdScope choiceScope(static_cast<int>(std::ranges::find(all, control) - all.begin()));
+                const std::string name = LabelOf(control);
+
+                if (ui::ListRow(name, { .Text = name }).Clicked)
                 {
-                    changed = DrawBinding(bindings[*bound[index].Index].Control, bound[index], free, choices, removed, input) || changed;
-                }
-                else if (adding)
-                {
-                    ui::Text(ListenHint(choices), ui::TextStyle::Muted);
+                    added = control;
+                    StopListening();
                 }
             }
-            ui::props::EndRow(false);
-
-            if (index < bound.size() && std::ranges::contains(usedTwice, bindings[*bound[index].Index].Control))
-                DrawWarning(std::format("{} is used more than once in this map", LabelOf(bindings[*bound[index].Index].Control)));
         }
 
         if (removed)
@@ -334,74 +542,29 @@ namespace crimson::editor
         if (added)
             bindings.push_back({ *added, part.Part });
 
-        return changed || removed || added;
+        return removed || added;
     }
 
-    void InputPage::DrawAdd(const Slot& part, const std::vector<InputControl>& free, const std::vector<InputControl>& choices, float width,
-                            std::optional<InputControl>& added)
+    bool InputPage::DrawSpeed(ui::page::Detail& detail, float& speed, float defaultSpeed, float step, std::string_view tooltip)
     {
-        const ui::Disabled disabled(free.empty());
-        ui::NextItemWidth(width);
+        constexpr ui::props::NumberRange kSpeeds(0.0f, 10000.0f);
 
-        if (const ui::Combo combo("##Add", "+"); combo)
+        // As high as a field can be, which is a little more than the caps beside it
+        detail.Part("Speed", true);
+        ui::NextItemWidth(ui::theme::Scaled(90.0f));
+        bool changed = ui::props::NumberField("##Speed", speed, { .Speed = step, .Range = kSpeeds, .Compact = true });
+        ui::Tooltip(tooltip);
+
+        if (const ui::ContextMenu menu("##ResetSpeed"); menu)
         {
-            if (HasChoice(choices) && ui::Selectable(std::format("{}...", ListenText(choices)), false))
-                m_listening = part;
-
-            for (const InputControl& control : free)
+            if (ui::MenuItem("Reset to default"))
             {
-                if (DrawChoice(control, false))
-                    added = control;
+                speed = defaultSpeed;
+                changed = true;
             }
         }
 
-        ui::Tooltip("Adds one more that does this");
-    }
-
-    bool InputPage::DrawBinding(InputControl& control, const Slot& slot, const std::vector<InputControl>& free, const std::vector<InputControl>& choices,
-                                std::optional<size_t>& removed, const Input& input)
-    {
-        const InputControl before = control;
-
-        // Its own one stays in its place in the list
-        std::vector<InputControl> offered = choices;
-        std::erase_if(offered, [&](const InputControl& choice) { return choice != before && !std::ranges::contains(free, choice); });
-
-        control = TakePressed(slot, offered, input).value_or(control);
-
-        const bool hasChoice = HasChoice(choices);
-        const bool listening = m_listening == slot;
-
-        const float listenWidth = hasChoice ? ui::ButtonWidth("Listen") + ui::ItemSpacing().x : 0.0f;
-        ui::NextItemFills(listenWidth + ui::ButtonWidth(ui::icons::kRemove) + ui::ItemSpacing().x);
-
-        {
-            const ui::Disabled disabled(!hasChoice);
-
-            if (const ui::Combo combo("##Control", listening ? ListenHint(choices) : LabelOf(control)); combo)
-            {
-                for (const InputControl& choice : offered)
-                {
-                    if (DrawChoice(choice, choice == control))
-                        control = choice;
-                }
-            }
-        }
-
-        if (hasChoice)
-        {
-            if (ui::ToggleButton("Listen", listening))
-                m_listening = slot;
-
-            ui::Tooltip("Takes the next one that is pressed. Esc cancels, so Esc itself is picked from the list.");
-        }
-
-        if (ui::Button(ui::icons::kRemove))
-            removed = slot.Index;
-
-        ui::Tooltip("Remove");
-
-        return control != before;
+        return changed;
     }
 
     std::optional<InputControl> InputPage::TakePressed(const Slot& slot, const std::vector<InputControl>& choices, const Input& input)
@@ -425,36 +588,47 @@ namespace crimson::editor
         return std::nullopt;
     }
 
-    bool InputPage::DrawChoice(const InputControl& control, bool isChosen) const
-    {
-        // Two keys can have the same printed on them, like \ in a US layout, so the label alone doesn't tell them apart
-        const std::span<const InputControl> all = input_actions::Controls();
-        const ui::IdScope scope(static_cast<int>(std::ranges::find(all, control) - all.begin()));
-
-        return ui::Selectable(LabelOf(control), isChosen);
-    }
-
     std::string InputPage::LabelOf(const InputControl& control) const
     {
         return input_actions::Label(control, m_gamepad, m_window);
     }
 
-    void InputPage::DrawValue(const InputAction& action) const
+    void InputPage::DrawLive(ui::page::Detail& detail, const InputAction& action)
     {
         const InputService& service = m_live->Service;
-        const auto pair = [](glm::vec2 value) { return std::format("{:.2f}, {:.2f}", value.x, value.y); };
+        const auto pair = [](glm::vec2 value) { return std::format("{:.2f}, {:.2f}\ntry it", value.x, value.y); };
 
-        std::string text;
         switch (action.Kind)
         {
-            case ActionKind::Button:    text = service.Held(InputButton{ action.Id }) ? "Held" : "Not held"; break;
-            case ActionKind::Axis:      text = std::format("{:.2f}", service.Value(InputAxis{ action.Id })); break;
-            case ActionKind::Direction: text = pair(service.Value(InputDirection{ action.Id })); break;
-            case ActionKind::Motion:    text = pair(service.Value(InputMotion{ action.Id })); break;
-        }
+            case ActionKind::Button:
+            {
+                const bool held = service.Held(InputButton{ action.Id });
+                detail.Lamp(held, held ? "Held\ntry it" : "Not held\ntry it");
+                break;
+            }
+            case ActionKind::Axis:
+            {
+                const float value = service.Value(InputAxis{ action.Id });
+                detail.Stick({ value, 0.0f }, std::format("{:.2f}\ntry it", value));
+                break;
+            }
+            case ActionKind::Direction:
+            {
+                const glm::vec2 value = service.Value(InputDirection{ action.Id });
+                detail.Stick(value, pair(value));
+                break;
+            }
+            case ActionKind::Motion:
+            {
+                const glm::vec2 value = service.Value(InputMotion{ action.Id });
+                // Most of the way there after the time of the ease
+                m_shownMotion += (value - m_shownMotion) * (1.0f - std::exp(-2.0f * ui::input::DeltaTime() / kMotionEase));
+                if (glm::length(m_shownMotion) < 0.005f)
+                    m_shownMotion = glm::vec2(0.0f);
 
-        ui::props::BeginRow("Now");
-        ui::Text(text, ui::TextStyle::Muted);
-        ui::props::EndRow(false);
+                detail.Stick(m_shownMotion, pair(m_shownMotion));
+                break;
+            }
+        }
     }
 }

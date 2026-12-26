@@ -121,9 +121,26 @@ TEST_CASE("Shortcuts read as they are pressed", "[editor][commands]")
     CHECK(ToText({ Key::S, KeyModifiers::Control }) == "Ctrl+S");
     CHECK(ToText({ Key::Z, KeyModifiers::Control | KeyModifiers::Shift }) == "Ctrl+Shift+Z");
     CHECK(ToText({ Key::F2 }) == "F2");
-    CHECK(ToText({ Key::Delete }) == "Delete");
+    CHECK(ToText({ Key::Delete }) == "Del");
     CHECK(ToText({ Key::Up }) == "Up Arrow");
     CHECK(ToText({ Key::Menu }) == "Menu");
+}
+
+TEST_CASE("A submenu has the icon of its commands, and a menu of the bar none", "[editor][commands]")
+{
+    std::vector<Command> commands = { MakeCommand("Create/Light/Point", 210), MakeCommand("Create/Empty", 200) };
+    commands[0].SubmenuIcon = MenuIcon{ "sun" };
+    commands[1].Icon = MenuIcon{ "empty" };
+
+    const std::vector<const Command*> pointers = { &commands[0], &commands[1] };
+    const MenuNode menu = BuildMenu(pointers);
+
+    const MenuNode& create = menu.Children[0];
+    CHECK_FALSE(create.Icon);
+    REQUIRE(create.Children.size() == 2);
+    CHECK(create.Children[0].Item->Icon);
+    REQUIRE(create.Children[1].Icon);
+    CHECK(std::string_view(create.Children[1].Icon->Icon) == "sun");
 }
 
 TEST_CASE("Panels draw in tab order within each slot, whatever order they were added in", "[editor][commands]")
@@ -131,10 +148,10 @@ TEST_CASE("Panels draw in tab order within each slot, whatever order they were a
     std::vector<std::unique_ptr<Panel>> owned;
     owned.push_back(std::make_unique<TestPanel>("Inspector", DockSlot::Right, 0));
     owned.push_back(std::make_unique<TestPanel>("Console", DockSlot::Bottom, 1));
-    owned.push_back(std::make_unique<TestPanel>("Stats", DockSlot::RightBottom, 1));
+    owned.push_back(std::make_unique<TestPanel>("Stats", DockSlot::Right, 3));
     owned.push_back(std::make_unique<TestPanel>("Hierarchy", DockSlot::Left, 0));
     owned.push_back(std::make_unique<TestPanel>("Assets", DockSlot::Bottom, 0));
-    owned.push_back(std::make_unique<TestPanel>("Shadow Map", DockSlot::RightBottom, 0));
+    owned.push_back(std::make_unique<TestPanel>("Shadow Map", DockSlot::Right, 2));
 
     std::vector<Panel*> panels;
     for (const auto& panel : owned)

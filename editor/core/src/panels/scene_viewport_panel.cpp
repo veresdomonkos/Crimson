@@ -6,12 +6,12 @@
 #include <format>
 #include <optional>
 
-#include "crimson/editor/component_edits.hpp"
-#include "crimson/editor/entity_commands.hpp"
-#include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/rotation_angles.hpp"
+#include "crimson/editor/ui/bars.hpp"
+#include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/gizmo.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
@@ -29,20 +29,8 @@ namespace crimson::editor
         return origin + direction * (toGround > 0.0f ? toGround : kDistanceWithoutGround);
     }
 
-    // Whether dropping an asset of this type does anything: its plugin may do something of its own, others need a component
-    // that makes an entity from them or takes them
-    static bool CanDrop(const EditorContext& context, const TypeInfo& type)
-    {
-        const TypeRegistry& types = context.Session.GetTypes();
-
-        if (context.Plugins.DropsInViewport(type, types) || FindSpawnField(types, type))
-            return true;
-
-        return std::ranges::any_of(Components(types), [&type](const TypeInfo& component) { return FindDropField(component, type) != nullptr; });
-    }
-
-    SceneViewportPanel::SceneViewportPanel(TextureHandle texture, float aspect, EditorContext& context, SceneView& view)
-        : ViewportPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .Closable = false, .FillsWindow = true }, texture, aspect),
+    SceneViewportPanel::SceneViewportPanel(ViewTarget& target, EditorContext& context, SceneView& view)
+        : CameraViewPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .FillsWindow = true }, target, std::nullopt),
           m_context(context), m_view(view)
     {
         // While flying, the same keys move the camera
@@ -51,50 +39,6 @@ namespace crimson::editor
         AddCommand({ .Shortcuts = { { Key::W } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Move; } });
         AddCommand({ .Shortcuts = { { Key::E } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Rotate; } });
         AddCommand({ .Shortcuts = { { Key::R } }, .Enabled = notFlying, .Run = [this] { m_tool = ui::GizmoTool::Scale; } });
-
-        AddCommand({ .Shortcuts = { { Key::Delete } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
-                     .Run = [this]
-                     {
-                         const ConstEntity selected = m_context.Session.GetSelected();
-                         m_context.Deferred.emplace_back([this, selected] { m_context.Session.GetSceneEditor().Destroy(selected); });
-                     } });
-
-        // The same as the Hierarchy's, which has them in its menu. Pasting goes after the selection, like it does there.
-        constexpr KeyModifiers kControl = KeyModifiers::Control;
-
-        AddCommand({ .Shortcuts = { { Key::D, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanMove(m_context.Session, m_context.Session.GetSelected()); },
-                     .Run = [this] { m_context.Deferred.emplace_back([this] { entity_commands::Duplicate(m_context.Session, m_context.Session.GetSelected()); }); } });
-
-        AddCommand({ .Shortcuts = { { Key::C, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanCopy(m_context.Session.GetSelected()); },
-                     .Run = [this]
-                     {
-                         const std::string text = entity_commands::Copy(m_context.Session, m_context.Session.GetSelected());
-                         if (!text.empty())
-                             ui::input::SetClipboard(text);
-                     } });
-
-        AddCommand({ .Shortcuts = { { Key::V, kControl } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), false); },
-                     .Run = [this]
-                     {
-                         m_context.Deferred.emplace_back([this]
-                         {
-                             entity_commands::Paste(m_context.Session, ui::input::GetClipboard(), m_context.Session.GetSelected(), false);
-                         });
-                     } });
-
-        AddCommand({ .Shortcuts = { { Key::V, kControl | KeyModifiers::Shift } },
-                     .Enabled = [this, notFlying] { return notFlying() && entity_commands::CanPaste(m_context.Session, m_context.Session.GetSelected(), true); },
-                     .Run = [this]
-                     {
-                         m_context.Deferred.emplace_back([this]
-                         {
-                             entity_commands::Paste(m_context.Session, ui::input::GetClipboard(), m_context.Session.GetSelected(), true);
-                         });
-                     } });
     }
 
     void SceneViewportPanel::OnImageDrawn(glm::vec2 position, glm::vec2 size)
@@ -106,7 +50,6 @@ namespace crimson::editor
             Show();
 
         DrawGizmo(position, size);
-        DrawToolbar(position);
         HandlePicking(position, size);
     }
 
@@ -115,7 +58,7 @@ namespace crimson::editor
         if (!IsHovered() || !ui::input::MouseClicked(MouseButton::Left) || HasModifier(ui::input::Modifiers(), KeyModifiers::Alt))
             return;
 
-        // These clicks belong to the toolbar and the gizmo. A viewport image doesn't count as a hovered item.
+        // These clicks belong to the gizmo and what lies over the picture. A viewport image doesn't count as a hovered item.
         if (ui::input::IsAnyItemHovered() || (m_context.Session.GetSelected() && ui::IsOverGizmo()))
             return;
 
@@ -158,18 +101,14 @@ namespace crimson::editor
     void SceneViewportPanel::HandleAssetDrop(glm::vec2 position, glm::vec2 size)
     {
         AssetID dropped;
-        const TypeInfo* droppedType = nullptr;
 
         for (const TypeInfo& type : AssetTypes(m_context.Session.GetTypes()))
         {
-            if (!CanDrop(m_context, type))
+            if (!asset_drop::Takes(m_context, type))
                 continue;
 
             if (const AssetID id = asset_drag::AcceptOnLastItem(m_context.Session.GetAssets().Database(), type))
-            {
                 dropped = id;
-                droppedType = &type;
-            }
         }
 
         if (!dropped)
@@ -180,60 +119,37 @@ namespace crimson::editor
         if (!GetRayUnderMouse(position, size, origin, direction))
             return;
 
-        m_context.Deferred.emplace_back([this, dropped, droppedType, origin, direction]
+        m_context.Deferred.emplace_back([this, dropped, origin, direction]
         {
             const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(dropped);
+            if (!info)
+                return;
 
-            if (info && m_context.Plugins.DropsInViewport(*droppedType, m_context.Session.GetTypes()))
-                m_context.Plugins.DropInViewport(*info, m_context, GetDropPosition(origin, direction));
-            else if (const FieldInfo* spawn = FindSpawnField(m_context.Session.GetTypes(), *droppedType))
-                CreateEntityFromAsset(*spawn, dropped, origin, direction);
+            if (asset_drop::MakesEntity(m_context, *info->Type))
+                asset_drop::MakeAt(m_context, dropped, GetDropPosition(origin, direction));
             else
-                AssignAssetToEntity(dropped, *droppedType, origin, direction);
+                asset_drop::Give(m_context, dropped, m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets()));
         });
     }
 
-    void SceneViewportPanel::CreateEntityFromAsset(const FieldInfo& spawn, AssetID asset, const glm::vec3& origin, const glm::vec3& direction)
+    void SceneViewportPanel::DrawTools(const ui::Toolbar& bar)
     {
-        const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);
-        if (!info)
-            return;
+        bool first = true;
 
-        SceneEditor& editor = m_context.Session.GetSceneEditor();
-
-        const ConstEntity entity = editor.Create(std::filesystem::path(info->Path).stem().string(), m_context.Session.GetTop());
-        if (!entity)
-            return;
-
-        entity_commands::PutAt(m_context.Session, entity, GetDropPosition(origin, direction));
-        editor.Put(entity, AnyValue::New(*spawn.Owner));
-        AssignAsset(m_context.Plugins, spawn, entity, asset, editor, m_context.Session.GetAssetEditor());
-
-        m_context.Session.SelectEntity(entity);
-    }
-
-    void SceneViewportPanel::AssignAssetToEntity(AssetID asset, const TypeInfo& type, const glm::vec3& origin, const glm::vec3& direction)
-    {
-        const ConstEntity entity = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
-        if (!entity)
-            return;
-
-        if (const FieldInfo* target = FindDropField(m_context.Session.GetTypes(), entity, type))
-            AssignAsset(m_context.Plugins, *target, entity, asset, m_context.Session.GetSceneEditor(), m_context.Session.GetAssetEditor());
-    }
-
-    void SceneViewportPanel::DrawToolbar(glm::vec2 position)
-    {
-        const float margin = ui::theme::Scaled(ui::theme::SpaceS);
-
-        ui::SetCursor(position + glm::vec2(margin));
-
-        ui::Row row;
-
-        const auto toolButton = [this](const char* icon, const char* name, const char* shortcut, ui::GizmoTool tool)
+        const auto next = [&]
         {
+            if (!first)
+                bar.Gap();
+
+            first = false;
+        };
+
+        const auto toolButton = [&](const char* icon, const char* name, const char* shortcut, ui::GizmoTool tool)
+        {
+            next();
+
             const ui::IdScope scope(name);
-            if (ui::ToggleButton(icon, m_tool == tool))
+            if (ui::ToolButton(icon, m_tool == tool, ui::theme::Text))
                 m_tool = tool;
 
             ui::Tooltip(std::format("{} ({})", name, shortcut));
@@ -243,9 +159,16 @@ namespace crimson::editor
         toolButton(ui::icons::kRotate, "Rotate", "E", ui::GizmoTool::Rotate);
         toolButton(ui::icons::kScale, "Scale", "R", ui::GizmoTool::Scale);
 
+        next();
+        ui::ToolDivider();
+
+        next();
         const bool local = m_space == ui::GizmoSpace::Local;
-        if (ui::Button(local ? ui::icons::kLocalSpace : ui::icons::kWorldSpace))
-            m_space = local ? ui::GizmoSpace::World : ui::GizmoSpace::Local;
+        {
+            const ui::IdScope scope("Space");
+            if (ui::ToolButton(local ? ui::icons::kLocalSpace : ui::icons::kWorldSpace, false, ui::theme::Text))
+                m_space = local ? ui::GizmoSpace::World : ui::GizmoSpace::Local;
+        }
 
         ui::Tooltip(local ? "Local axes, click for world axes" : "World axes, click for local axes");
 
@@ -253,11 +176,12 @@ namespace crimson::editor
         const ConstEntity looked = m_view.GetLookThrough(m_context.Session.GetScene());
         const bool looking = static_cast<bool>(looked);
 
+        next();
         {
             const ui::Disabled disabled(!looking && !(selected && selected.Has<CameraComponent>()));
 
             const ui::IdScope scope("LookThrough");
-            if (ui::ToggleButton(ui::icons::kCamera, looking))
+            if (ui::ToolButton(ui::icons::kCamera, looking, ui::theme::Text))
             {
                 if (looking)
                     m_view.StopLookingThrough();

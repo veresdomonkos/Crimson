@@ -163,6 +163,9 @@ namespace crimson::backends
             ? std::make_unique<sdl::SDLHiddenWindow>(data)
             : std::make_unique<sdl::SDLWindow>(data, m_windowFlags);
 
+        if (data.Place)
+            data.Place(*window);
+
         CreatedSurface created = m_createSurface(window->Get());
         window->SetCloseCallback(std::move(created.Remove));
 

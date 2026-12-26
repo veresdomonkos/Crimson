@@ -1,8 +1,6 @@
 #include <crimson/scene/scene_asset.hpp>
 
-#include "crimson/editor/entity_commands.hpp"
-#include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/widgets.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "plugins.hpp"
 
 namespace crimson::editor
@@ -15,7 +13,7 @@ namespace crimson::editor
         public:
             void Sections(SectionList& sections, InspectorDraw&) override
             {
-                sections.Add("Scene", false, [] { ui::Text("Drag it into the Scene view to use it in another scene", ui::TextStyle::Muted); });
+                sections.Add("Scene", false, [] { ui::props::Note("Drag it into the Scene view or the Hierarchy to use it in another scene"); });
             }
         };
 
@@ -36,19 +34,13 @@ namespace crimson::editor
                 editor.Session.OpenScene(editor.Session.GetAssets().Database().As<SceneAsset>(asset.Id));
             }
 
-            bool DropsInViewport() const override { return true; }
+            bool MakesFromDrop() const override { return true; }
 
-            // An instance of it, in the open scene
-            void DropInViewport(const AssetInfo& asset, EditorContext& editor, const glm::vec3& position) const override
+            // An instance of it
+            ConstEntity MakeFromDrop(const AssetInfo& asset, EditorContext& editor, ConstEntity parent) const override
             {
                 const SceneID source = editor.Session.GetAssets().Database().As<SceneAsset>(asset.Id);
-
-                const ConstEntity entity = editor.Session.GetSceneEditor().CreateInstance(source, editor.Session.GetTop());
-                if (!entity)
-                    return;
-
-                entity_commands::PutAt(editor.Session, entity, position);
-                editor.Session.SelectEntity(entity);
+                return editor.Session.GetSceneEditor().CreateInstance(source, parent);
             }
         };
     }

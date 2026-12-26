@@ -43,13 +43,13 @@ namespace crimson::editor
                 {
                     sections.Add("Properties", false, [&shaderInterface]
                     {
-                        if (!ui::props::BeginTable("##ShaderProperties"))
+                        if (!ui::props::BeginRows("##ShaderProperties"))
                             return;
 
                         for (const ShaderPropertyInfo* property : SortedByName(shaderInterface.Properties))
                             ui::props::Text(property->Name.c_str(), (std::to_string(property->Size) + " bytes").c_str());
 
-                        ui::props::EndTable();
+                        ui::props::EndRows();
                     });
                 }
 
@@ -57,13 +57,13 @@ namespace crimson::editor
                 {
                     sections.Add("Textures", false, [&shaderInterface]
                     {
-                        if (!ui::props::BeginTable("##ShaderTextures"))
+                        if (!ui::props::BeginRows("##ShaderTextures"))
                             return;
 
                         for (const ShaderMaterialTexture* texture : SortedByName(shaderInterface.Textures))
                             ui::props::Text(texture->Name.c_str(), "");
 
-                        ui::props::EndTable();
+                        ui::props::EndRows();
                     });
                 }
             }

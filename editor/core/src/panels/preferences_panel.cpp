@@ -1,6 +1,7 @@
 #include "crimson/editor/panels/preferences_panel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <optional>
 #include <string>
 
@@ -11,7 +12,8 @@
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/property_fields.hpp"
+#include "crimson/editor/ui/menus.hpp"
+#include "crimson/editor/ui/pages.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace fs = std::filesystem;
@@ -27,12 +29,18 @@ namespace crimson::editor
 
     void PreferencesPanel::Draw()
     {
-        ui::SectionTitle("External Tools");
-        DrawScriptEditor();
+        static constexpr std::array<std::string_view, 1> kPages = { "External Tools" };
+        static_cast<void>(ui::page::Navigation(kPages, 0));
+
+        DrawExternalTools();
     }
 
-    void PreferencesPanel::DrawScriptEditor()
+    void PreferencesPanel::DrawExternalTools()
     {
+        const ui::page::Body body("##ExternalTools", "External Tools", "Only for you, on this computer.");
+        if (!body)
+            return;
+
         const EditorSettings::ScriptEditor current = m_settings.GetScriptEditor();
 
         // A program that was found shows by its name, any other one by its file's
@@ -45,71 +53,57 @@ namespace crimson::editor
 
         bool browse = false;
 
-        if (ui::props::BeginTable("##ExternalTools"))
         {
-            ui::props::BeginRow("Script Editor");
+            const ui::page::Setting setting("Script Editor", "What shaders and code open in");
 
             {
                 const ui::Combo combo("##ScriptEditor", currentName);
 
                 if (combo)
                 {
-                    if (ui::Selectable(kSystemDefault, current.Program.empty()))
+                    if (ui::ListRow(kSystemDefault, { .Text = kSystemDefault, .Selected = current.Program.empty() }).Clicked)
                         m_settings.SetScriptEditor({});
 
                     for (const CodeEditor& editor : m_found)
                     {
                         const ui::IdScope scope(PathToUtf8(editor.Program));
-                        if (ui::Selectable(editor.Name, editor.Program == current.Program))
+                        const std::string program = PathToUtf8(editor.Program);
+                        if (ui::ListRow(editor.Name, { .Text = editor.Name, .Selected = editor.Program == current.Program, .Tooltip = program }).Clicked)
                             m_settings.SetScriptEditor({ .Program = editor.Program, .Arguments = editor.Arguments });
-
-                        ui::Tooltip(PathToUtf8(editor.Program));
                     }
 
                     ui::Separator();
-                    browse = ui::Selectable("Browse...", false);
+                    browse = ui::ListRow("Browse...", { .Text = "Browse..." }).Clicked;
                 }
             }
 
-            ui::Tooltip(std::string("What shaders open in, and code files later. ") + kSystemDefault + " is the program the system has for the file's type.");
-            ui::props::ResetTarget();
-
-            if (ui::props::EndRow(!current.Program.empty()))
-                m_settings.SetScriptEditor({});
-
-            if (!current.Program.empty())
-            {
-                const std::string program = PathToUtf8(current.Program);
-                ui::props::Text("Program", program.c_str());
-                ui::Tooltip(program);
-
-                // What is being typed stays as it is until it's done, then it is saved
-                if (!m_editingArguments)
-                    m_arguments = current.Arguments;
-
-                ui::props::BeginRow("Arguments");
-                ui::InputText("##Arguments", m_arguments);
-                m_editingArguments = ui::item::Active();
-
-                if (ui::item::DeactivatedAfterEdit())
-                    m_settings.SetScriptEditor({ .Program = current.Program, .Arguments = m_arguments });
-
-                ui::props::ResetTarget();
-
-                if (ui::props::EndRow(true))
-                    m_settings.SetScriptEditor({ .Program = current.Program, .Arguments = script_editor::DefaultArguments(current.Program) });
-            }
-
-            ui::props::EndTable();
+            ui::Tooltip(current.Program.empty() ? std::string(kSystemDefault) + " is the program the system has for the file's type."
+                                                : PathToUtf8(current.Program));
         }
 
         if (!current.Program.empty())
         {
-            ui::WrappedText("$(File) is the file, $(Line) the line it opens at, and $(ProjectPath) the project's folder.", ui::theme::TextMuted);
+            // What is being typed stays as it is until it's done, then it is saved
+            if (!m_editingArguments)
+                m_arguments = current.Arguments;
+
+            const ui::page::Setting setting("Arguments", "$(File), $(Line) and $(ProjectPath) are filled in");
+            ui::InputText("##Arguments", m_arguments);
+            m_editingArguments = ui::item::Active();
+
+            if (ui::item::DeactivatedAfterEdit())
+                m_settings.SetScriptEditor({ .Program = current.Program, .Arguments = m_arguments });
+
+            if (const ui::ContextMenu menu("##ResetArguments"); menu)
+            {
+                if (ui::MenuItem("Reset to default"))
+                    m_settings.SetScriptEditor({ .Program = current.Program, .Arguments = script_editor::DefaultArguments(current.Program) });
+            }
         }
 
         if (m_found.empty())
         {
+            ui::Spacing();
             ui::WrappedText("No code editor was found where they are usually installed. Browse... picks any program.", ui::theme::TextMuted);
         }
 

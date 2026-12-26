@@ -32,14 +32,19 @@
 #include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/panels/asset_drag.hpp"
+#include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/hierarchy_panel.hpp"
 #include "crimson/editor/panels/inspector_panel.hpp"
 #include "crimson/editor/project_session.hpp"
+#include "crimson/editor/ui/input.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 
+#include "drawn_rows.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
@@ -47,6 +52,7 @@
 #include "support/gltf_files.hpp"
 #include "support/health_components.hpp"
 #include "support/imgui_context.hpp"
+#include "support/imgui_items.hpp"
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
@@ -170,7 +176,7 @@ namespace
 
         Rig()
         {
-            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 600.0f);
+            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 720.0f);
             ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
             ui::theme::Apply();
 
@@ -307,7 +313,7 @@ TEST_CASE_METHOD(Rig, "A material takes the properties its shader lacks away onc
     {
         const auto addon = make();
         addon->FieldChanged(draw, shaderField);
-        Context.Picker.Open(1, {}, AssetID{}, glm::vec2(0.0f));
+        Context.Picker.Open(1, {}, AssetID{}, {});
 
         SectionList sections;
         addon->Sections(sections, draw);
@@ -427,13 +433,13 @@ TEST_CASE_METHOD(Rig, "A scene dropped in the Scene view becomes an instance whe
     Session.GetAssetEditor().Refresh();
 
     const AssetInfo& prop = *Session.GetAssets().Database().GetInfo(Id("scenes/prop.scene"));
-    REQUIRE(Plugins.DropsInViewport(*prop.Type, Session.GetTypes()));
+    REQUIRE(Plugins.MakesFromDrop(*prop.Type, Session.GetTypes()));
 
     // The mouse is somewhere in the world, whatever the root's transform is
     Session.GetSceneEditor().Edit<TransformComponent>(Session.GetScene().GetRoot(), [](TransformComponent& c) { c.Position.x = 10.0f; });
     Step();
 
-    Plugins.DropInViewport(prop, Context, glm::vec3(1.0f, 2.0f, 3.0f));
+    asset_drop::MakeAt(Context, prop.Id, glm::vec3(1.0f, 2.0f, 3.0f));
 
     const ConstEntity entity = Session.GetSelected();
     REQUIRE(entity);
@@ -498,6 +504,15 @@ namespace
     public:
         using HierarchyPanel::HierarchyPanel;
         using HierarchyPanel::Draw;
+
+        // Runs what the Edit menu and the key for it do
+        void Rename()
+        {
+            std::vector<ui::Command> commands = EntityCommands();
+            const auto rename = std::ranges::find(commands, "Edit/Rename", &ui::Command::MenuPath);
+            REQUIRE(rename != commands.end());
+            rename->Run();
+        }
     };
 
     struct PanelRig : Rig
@@ -508,7 +523,7 @@ namespace
         ImVec2 First;
 
         // Of the window, which a view with a preview needs taller to have room for what is under it
-        ImVec2 Size{ 380.0f, 580.0f };
+        ImVec2 Size{ 380.0f, 700.0f };
 
         // Draws in the rig's window and then runs what was deferred, as the editor does after each frame. Gives the text
         // that was drawn, a line for each row.
@@ -587,7 +602,7 @@ namespace
     // The entries of the Add Component list, which the panel draws after its button
     std::vector<std::string> AddComponentEntries(const std::string& text)
     {
-        constexpr std::string_view kButton = "[ Add Component ]";
+        constexpr std::string_view kButton = "Add Component";
         const size_t button = text.find(kButton);
         if (button == std::string::npos)
             return {};
@@ -639,9 +654,15 @@ TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving 
 
     for (const glm::vec3& degrees : { glm::vec3(0.0f, 0.0f, 90.0f), glm::vec3(30.0f, 90.0f, 0.0f), glm::vec3(-45.0f, 89.9f, 15.0f), glm::vec3(0.0f, 120.0f, 0.0f) })
     {
-        const std::string x = std::format(" {:.3f} ", degrees.x);
-        const std::string y = std::format(" {:.3f} ", degrees.y);
-        const std::string z = std::format(" {:.3f} ", degrees.z);
+        // As a field with room shows it
+        const auto shown = [](float value)
+        {
+            return " " + ui::props::FitNumber(value, 16.0f, [](std::string_view text) { return static_cast<float>(text.size()); });
+        };
+
+        const std::string x = shown(degrees.x);
+        const std::string y = shown(degrees.y);
+        const std::string z = shown(degrees.z);
 
         const auto checkShown = [&](const std::string& text)
         {
@@ -654,7 +675,7 @@ TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving 
             const size_t atY = text.find(y, atX + 1);
             REQUIRE(atY != std::string::npos);
             CHECK(text.find(z, atY + 1) < text.find("Scale", row));
-            CHECK_FALSE(text.contains("-0.000"));
+            CHECK_FALSE(text.contains(" -0 "));
         };
 
         const ConstEntity entity = Make("Turned");
@@ -749,6 +770,98 @@ TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity
     CHECK(Position() == before);
 }
 
+TEST_CASE_METHOD(PanelRig, "A number is dragged as one step, Escape during it leaves none, and Tab goes on to the next", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // What the editor does with a frame's edits, as each frame ends: they are a step once nothing is being edited
+    const auto frame = [&]
+    {
+        Frame(draw);
+
+        if (!ui::input::IsEditingItem())
+            Step();
+    };
+
+    frame();
+    frame();
+    const uint64_t before = Position();
+
+    // Position is the first row, and X its first field
+    REQUIRE_FALSE(ui::props::DrawnRows().empty());
+    const ImRect row = ui::props::DrawnRows().front().Value;
+    const ImVec2 x(row.Min.x + row.GetWidth() / 6.0f, row.GetCenter().y);
+
+    const auto move = [&](float distance)
+    {
+        ImGui::GetIO().AddMousePosEvent(x.x + distance, x.y + distance * 0.05f);
+        frame();
+    };
+
+    const auto button = [&](bool down)
+    {
+        ImGui::GetIO().AddMouseButtonEvent(0, down);
+        frame();
+    };
+
+    const auto key = [&](ImGuiKey pressed)
+    {
+        ImGui::GetIO().AddKeyEvent(pressed, true);
+        frame();
+        ImGui::GetIO().AddKeyEvent(pressed, false);
+        frame();
+    };
+
+    const auto drag = [&]
+    {
+        move(0.0f);
+        frame();
+        button(true);
+
+        for (int step = 1; step <= 10; ++step)
+            move(static_cast<float>(step) * 6.0f);
+    };
+
+    drag();
+    button(false);
+    frame();
+
+    const float dragged = entity.Get<TransformComponent>().Position.x;
+    REQUIRE(dragged > 0.0f);
+    CHECK(Position() != before);
+
+    Session.Undo();
+    CHECK(entity.Get<TransformComponent>().Position.x == 0.0f);
+    CHECK(Position() == before);
+
+    drag();
+    key(ImGuiKey_Escape);
+    button(false);
+    frame();
+
+    CHECK(entity.Get<TransformComponent>().Position.x == 0.0f);
+    CHECK(Position() == before);
+    CHECK(Session.GetSelected() == entity);
+
+    // A click types, and Tab moves to Y
+    move(0.0f);
+    button(true);
+    button(false);
+    frame();
+    ImGui::GetIO().AddInputCharactersUTF8("2");
+    frame();
+    key(ImGuiKey_Tab);
+    frame();
+    ImGui::GetIO().AddInputCharactersUTF8("3");
+    frame();
+    key(ImGuiKey_Enter);
+
+    CHECK(entity.Get<TransformComponent>().Position == glm::vec3(2.0f, 3.0f, 0.0f));
+}
+
 TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off switch, and Add Component doesn't offer them", "[inspector view]")
 {
     const ConstEntity entity = Make("Guard", AnyValue::Of(InactiveComponent{}));
@@ -785,6 +898,80 @@ TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off
     CHECK(std::ranges::find(entries, "Inactive") == entries.end());
 }
 
+TEST_CASE_METHOD(PanelRig, "Add Component adds by keyboard what the arrows or the search light, as one step, and Escape adds nothing", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+    Step();
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    const std::string scope = entity.Get<IdComponent>().Id.ToString();
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // What the editor does between frames
+    const auto frame = [&]
+    {
+        Frame(draw);
+
+        for (const std::function<void()>& deferred : std::exchange(Context.Deferred, {}))
+            deferred();
+    };
+
+    const auto open = [&]
+    {
+        Frame([&]
+        {
+            {
+                const ui::IdScope id(scope);
+                ImGui::OpenPopup("AddComponent");
+            }
+
+            Inspector.Draw();
+        });
+
+        frame();
+    };
+
+    const auto key = [&](ImGuiKey pressed)
+    {
+        ImGui::GetIO().AddKeyEvent(pressed, true);
+        frame();
+        ImGui::GetIO().AddKeyEvent(pressed, false);
+        frame();
+    };
+
+    open();
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_Enter);
+    CHECK(entity.Has<CameraComponent>());
+    REQUIRE(Step());
+    CHECK_FALSE(Step());
+
+    // The camera is there now, so the arrows start at the one after it
+    open();
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_Enter);
+    CHECK(entity.Has<ColliderComponent>());
+    REQUIRE(Step());
+
+    open();
+    key(ImGuiKey_DownArrow);
+    key(ImGuiKey_Escape);
+    key(ImGuiKey_Enter);
+    CHECK_FALSE(entity.Has<LightComponent>());
+    CHECK_FALSE(Step());
+
+    open();
+    ImGui::GetIO().AddInputCharactersUTF8("ligh");
+    frame();
+    key(ImGuiKey_Enter);
+    CHECK(entity.Has<LightComponent>());
+    REQUIRE(Step());
+    Session.Undo();
+    CHECK_FALSE(entity.Has<LightComponent>());
+    CHECK(entity.Has<ColliderComponent>());
+}
+
 TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy gives it one", "[inspector view]")
 {
     const ConstEntity entity = Make("Guard");
@@ -797,9 +984,7 @@ TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy g
 
     Frame(draw);
 
-    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
-    REQUIRE(rename != hierarchy.Commands().end());
-    rename->Run();
+    hierarchy.Rename();
 
     Frame(draw);
     Type("Scout", draw);
@@ -824,9 +1009,7 @@ TEST_CASE_METHOD(PanelRig, "Confirming the rename of an entity without a name as
 
     Frame(draw);
 
-    const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
-    REQUIRE(rename != hierarchy.Commands().end());
-    rename->Run();
+    hierarchy.Rename();
 
     Frame(draw);
     Key(ImGuiKey_Enter, draw);
@@ -895,23 +1078,20 @@ TEST_CASE_METHOD(PanelRig, "The root's name starts as the scene's file, and is o
         const auto draw = [&] { hierarchy.Draw(); };
         Frame(draw);
 
-        const auto rename = std::ranges::find_if(hierarchy.Commands(), [](const ui::Command& command) { return command.MenuPath == "Edit/Rename"; });
-        REQUIRE(rename != hierarchy.Commands().end());
-
-        rename->Run();
+        hierarchy.Rename();
         Frame(draw);
         Key(ImGuiKey_Enter, draw);
         CHECK_FALSE(Step());
         CHECK_FALSE(root.Has<NameComponent>());
 
-        rename->Run();
+        hierarchy.Rename();
         Frame(draw);
         Type("Everything", draw);
         REQUIRE(root.Has<NameComponent>());
         CHECK(root.Get<NameComponent>().Name == "Everything");
         CHECK(Step());
 
-        rename->Run();
+        hierarchy.Rename();
         Frame(draw);
         Type(file.c_str(), draw);
         CHECK_FALSE(root.Has<NameComponent>());
@@ -959,27 +1139,24 @@ TEST_CASE_METHOD(PanelRig, "On an instance only its own values can be changed in
 
 namespace
 {
-    const ImGuiTable* LastTable()
+    ui::props::DrawnRow LastRow()
     {
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        const ImGuiTable* last = nullptr;
-
-        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
-        {
-            const ImGuiTable* table = g.Tables.TryGetMapData(n);
-            if (table && table->LastFrameActive == g.FrameCount && (!last || table->OuterRect.Min.y > last->OuterRect.Min.y))
-                last = table;
-        }
-
-        REQUIRE(last);
-        return last;
+        REQUIRE_FALSE(ui::props::DrawnRows().empty());
+        return ui::props::DrawnRows().back();
     }
 
-    // The middle of the value of the last row of the table drawn last, which is where the last field's checkbox is
+    // The middle of the value of the row drawn last, which is where the last field's checkbox is
     ImVec2 LastFieldValue()
     {
-        const ImGuiTable* last = LastTable();
-        return ImVec2(last->Columns[1].WorkMinX + ImGui::GetFontSize() * 0.5f, (last->RowPosY1 + last->RowPosY2) * 0.5f);
+        const ImRect value = LastRow().Value;
+        return ImVec2(value.Min.x + ImGui::GetFontSize() * 0.5f, value.GetCenter().y);
+    }
+
+    // The picker button at the right end of the last row
+    ImVec2 LastPicker()
+    {
+        const ImRect value = LastRow().Value;
+        return ImVec2(value.Max.x - ImGui::GetFrameHeight() * 0.5f, value.GetCenter().y);
     }
 
     // An asset's view, drawn in a window tall enough for its import settings and their buttons
@@ -987,13 +1164,13 @@ namespace
     {
         std::optional<InspectorView> View;
 
-        // Of the last item the view draws, which is Revert, with Apply before it
-        ImRect Revert;
+        // Of the last item the view draws, which is Apply, with Revert before it
+        ImRect Apply;
 
         std::function<void()> Draw = [this]
         {
             View->Draw();
-            Revert = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+            Apply = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         };
 
         void Open(AssetID asset)
@@ -1009,8 +1186,8 @@ namespace
             Frame(Draw);
         }
 
-        void ClickApply() { Click(ImVec2(Revert.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Revert.GetCenter().y), Draw); }
-        void ClickRevert() { Click(Revert.GetCenter(), Draw); }
+        void ClickApply() { Click(Apply.GetCenter(), Draw); }
+        void ClickRevert() { Click(ImVec2(Apply.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Apply.GetCenter().y), Draw); }
     };
 
     struct SettingsRig : ImportRig
@@ -1082,7 +1259,7 @@ TEST_CASE_METHOD(TilingRig, "An edited property of a material is kept in one pla
 
 TEST_CASE_METHOD(TilingRig, "A property that a material only has among the wrong values is shown as it is drawn", "[inspector view]")
 {
-    CHECK(Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 } })").contains("3.000"));
+    CHECK(Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 } })").contains("Tiling 3"));
 
     // The second number, which leaves the first as it was shown
     TypeAt(ImVec2(Size.x * 0.85f, LastFieldValue().y), "2");
@@ -1148,35 +1325,16 @@ namespace
     // Which of the sections that were drawn
     enum class Section { First, Last };
 
-    // The picker button of the first field of a section, at the right end of the first row of the section's table, which isn't
-    // inside another
+    // The picker button of the first field of a section, at the right end of the first row of the section's rows
     ImVec2 FirstFieldPicker(Section section = Section::Last)
     {
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        std::vector<const ImGuiTable*> drawn;
+        const std::span<const ui::props::DrawnRow> rows = ui::props::DrawnRows();
+        REQUIRE_FALSE(rows.empty());
 
-        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
-        {
-            const ImGuiTable* table = g.Tables.TryGetMapData(n);
-            if (table && table->LastFrameActive == g.FrameCount)
-                drawn.push_back(table);
-        }
+        const ui::props::DrawnRow& first = section == Section::First ? rows.front()
+            : *std::ranges::find(rows, rows.back().Rows, &ui::props::DrawnRow::Rows);
 
-        const ImGuiTable* found = nullptr;
-
-        for (const ImGuiTable* table : drawn)
-        {
-            const bool nested = std::ranges::any_of(drawn, [&](const ImGuiTable* other) { return other != table && other->OuterRect.Contains(table->OuterRect); });
-            if (nested)
-                continue;
-
-            if (!found || (section == Section::Last ? table->OuterRect.Min.y > found->OuterRect.Min.y : table->OuterRect.Min.y < found->OuterRect.Min.y))
-                found = table;
-        }
-
-        REQUIRE(found);
-        const float height = ImGui::GetFrameHeight();
-        return ImVec2(found->Columns[1].WorkMaxX - height * 0.5f, found->OuterRect.Min.y + g.Style.CellPadding.y + height * 0.5f);
+        return ImVec2(first.Value.Max.x - ImGui::GetFrameHeight() * 0.5f, first.Value.GetCenter().y);
     }
 }
 
@@ -1193,10 +1351,7 @@ TEST_CASE_METHOD(ImportRig, "A model's settings have a row for each material its
 
     const auto pick = [&](AssetID asset, AssetID shown)
     {
-        // The last row, whose list has its space under it
-        const ImGuiTable* table = LastTable();
-        const float half = ImGui::GetFrameHeight() * 0.5f;
-        Click(ImVec2(table->Columns[1].WorkMaxX - half, table->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f - half), Draw);
+        Click(LastPicker(), Draw);
         REQUIRE(Context.Picker.IsOpen());
         CHECK(Context.Picker.Selected() == PickerKey(shown));
 
@@ -1286,8 +1441,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     const auto draw = [&] { view.Draw(); };
     Frame(draw);
     const std::string text = Frame(draw);
-    CHECK(text.contains("2 entries"));
-    CHECK(text.contains("Spares 1"));
+    CHECK(text.contains("Spares"));
     CHECK(text.contains("Main"));
     CHECK(Count(text, "Damage") == 3);
     CHECK(Count(text, "Icon") == 3);
@@ -1295,7 +1449,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     // Its last field, the main one's damage, has the space that ends a group under it
     Step();
     const uint64_t before = Position();
-    const float bottom = LastTable()->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f;
+    const float bottom = LastRow().Value.GetCenter().y + ImGui::GetFrameHeight() * 0.5f;
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
     Click(ImVec2(LastFieldValue().x, bottom - ImGui::GetFrameHeight() * 0.5f), draw);
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
@@ -1312,7 +1466,92 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
 
 namespace
 {
-    // The view of a mesh renderer, whose slots are the last rows drawn
+    // What has a list of its own to be edited
+    struct Route
+    {
+        std::vector<float> Stops;
+    };
+
+    void Describe(ComponentBuilder<Route>& route) { route.Named("route", "Route").Field("stops", &Route::Stops); }
+}
+
+TEST_CASE_METHOD(PanelRig, "A list takes an entry, loses one and is reordered by its grips, each as one undo step", "[inspector view]")
+{
+    REQUIRE(Session.GetTypes().Register<Route>());
+    const ConstEntity guard = Make("Guard", AnyValue::Of(Route{ .Stops = { 1.0f, 2.0f, 3.0f } }));
+    Step();
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    Size = ImVec2(380.0f, 880.0f);
+
+    InspectorView view(Context, TypeOf<Route>(), guard);
+    const auto draw = [&] { view.Draw(); };
+    Frame(draw);
+    Frame(draw);
+
+    // The list's line, and under it its entries
+    const auto rowAt = [](size_t row) { return ui::props::DrawnRows()[row].Value; };
+    const float half = ImGui::GetFrameHeight() * 0.5f;
+    const auto add = [&] { return ImVec2(rowAt(0).Max.x - half, rowAt(0).GetCenter().y); };
+    const auto remove = [&](size_t entry) { return ImVec2(rowAt(entry + 1).Max.x - half, rowAt(entry + 1).GetCenter().y); };
+    const auto grip = [&](size_t entry) { return ImVec2(rowAt(0).Min.x + 16.0f, rowAt(entry + 1).GetCenter().y); };
+
+    const auto stops = [&] { return guard.Get<Route>().Stops; };
+    const std::vector<float> before{ 1.0f, 2.0f, 3.0f };
+
+    const auto oneStep = [&](const std::vector<float>& expected)
+    {
+        CHECK(stops() == expected);
+        REQUIRE(Step());
+        CHECK_FALSE(Step());
+        Session.Undo();
+        CHECK(stops() == before);
+        Frame(draw);
+    };
+
+    const auto drag = [&](size_t entry, float toY, bool cancel = false)
+    {
+        const ImVec2 from = grip(entry);
+        ImGui::GetIO().AddMousePosEvent(from.x, from.y);
+        Frame(draw);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        Frame(draw);
+        ImGui::GetIO().AddMousePosEvent(from.x, toY);
+        Frame(draw);
+
+        if (cancel)
+            Key(ImGuiKey_Escape, draw);
+
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        Frame(draw);
+        Frame(draw);
+    };
+
+    Click(add(), draw);
+    oneStep({ 1.0f, 2.0f, 3.0f, 0.0f });
+
+    Click(remove(0), draw);
+    oneStep({ 2.0f, 3.0f });
+    Click(remove(1), draw);
+    oneStep({ 1.0f, 3.0f });
+    Click(remove(2), draw);
+    oneStep({ 1.0f, 2.0f });
+
+    // Under the last one, and above the first
+    drag(0, rowAt(3).Max.y + 4.0f);
+    oneStep({ 2.0f, 3.0f, 1.0f });
+    drag(2, rowAt(1).Min.y + 2.0f);
+    oneStep({ 3.0f, 1.0f, 2.0f });
+
+    // Escape lets go of the entry, and where it was dropped changes nothing
+    drag(0, rowAt(3).Max.y + 4.0f, true);
+    CHECK(stops() == before);
+    CHECK_FALSE(Step());
+}
+
+namespace
+{
+    // The view of a mesh renderer, whose slots are the rows before the last one, its Cast Shadows
     struct SlotsRig : PanelRig
     {
         const AssetManager& Assets = Session.GetAssets();
@@ -1333,7 +1572,11 @@ namespace
         void OpenLastSlot()
         {
             const float half = ImGui::GetFrameHeight() * 0.5f;
-            Click(ImVec2(LastTable()->Columns[1].WorkMaxX - half, LastFieldValue().y), Draw);
+            const std::span<const ui::props::DrawnRow> rows = ui::props::DrawnRows();
+            REQUIRE(rows.size() > 1);
+
+            const ImRect slot = rows[rows.size() - 2].Value;
+            Click(ImVec2(slot.Max.x - half, slot.GetCenter().y), Draw);
             REQUIRE(Context.Picker.IsOpen());
         }
 
@@ -1360,11 +1603,10 @@ TEST_CASE_METHOD(SlotsRig, "A mesh renderer without a mesh has a row for each ma
     CHECK(Materials() == std::vector<MaterialID>(2));
 }
 
-TEST_CASE_METHOD(SlotsRig, "A mesh renderer without slots still says that it has materials", "[inspector view]")
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer without slots has no list of materials", "[inspector view]")
 {
-    const std::string text = Open({});
-    CHECK(Count(text, "No material slots") == 1);
-    CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+    CHECK_FALSE(Open({}).contains("Materials"));
+    CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer" });
 }
 
 TEST_CASE_METHOD(SlotsRig, "A mesh renderer has a row for each slot of its mesh, and only a pick sizes its list to them", "[inspector view]")
@@ -1393,17 +1635,18 @@ TEST_CASE_METHOD(SlotsRig, "A mesh renderer has a row for each slot of its mesh,
     CHECK(Materials() == std::vector<MaterialID>(2));
 }
 
-TEST_CASE_METHOD(SlotsRig, "A field that a plugin's section draws is shown once, and the others still are", "[inspector view]")
+TEST_CASE_METHOD(SlotsRig, "A field that a plugin draws itself is shown once, and the others still are", "[inspector view]")
 {
     SECTION("The materials of a mesh renderer")
     {
         const std::string text = Open({ .MaterialAssets = std::vector<MaterialID>(1) });
 
-        // A section's title isn't in the text, only the row a field would have
-        CHECK_FALSE(text.contains("Materials"));
+        // Its list stands at its place in the component, between the mesh and what follows it
+        CHECK(Count(text, "Materials") == 1);
         CHECK(Count(text, "Material 0") == 1);
-        CHECK(text.contains("Casts Shadows"));
-        CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+        CHECK(text.find("Mesh") < text.find("Materials"));
+        CHECK(text.find("Materials") < text.find("Cast Shadows"));
+        CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer" });
     }
 
     SECTION("The values of a material")
@@ -1851,4 +2094,295 @@ TEST_CASE_METHOD(FollowRig, "Pinging an entity opens what it is under and leaves
     // Opened once, so it can be closed again
     Click(arrow, draw);
     CHECK_FALSE(FindRow(Inside, draw));
+}
+
+namespace
+{
+    // The Hierarchy, with what a hand does in it: it grabs a name, moves over several frames, a little unsteadily, and lets go
+    struct HierarchyRig : PanelRig
+    {
+        DrawnHierarchy Hierarchy{ Context };
+        std::function<void()> Draw = [this] { Hierarchy.Draw(); };
+        ConstEntity Focused;
+
+        HierarchyRig()
+        {
+            Context.FocusEntity = [this](ConstEntity entity) { Focused = entity; };
+        }
+
+        [[nodiscard]] ImGuiID RowId(ConstEntity entity) const
+        {
+            const ConstEntity parent = Session.GetScene().GetEntity(entity.Get<RelationshipComponent>().Parent);
+            const ImGuiID under = parent ? RowId(parent) : ImGui::FindWindowByName("Rig")->ID;
+            const int scope = static_cast<int>(std::hash<EntityID>{}(entity.Get<IdComponent>().Id));
+
+            return crimson::tests::In(crimson::tests::In(under, scope), "##Entity");
+        }
+
+        void Move(ImVec2 to)
+        {
+            ImGui::GetIO().AddMousePosEvent(to.x, to.y);
+            Frame(Draw);
+        }
+
+        // The middle of the entity's row, at the name, as the pointer finds it going down the panel
+        ImVec2 Row(ConstEntity entity)
+        {
+            Frame(Draw);
+
+            for (float y = 0.0f; y < 560.0f; y += 2.0f)
+            {
+                Move(ImVec2(120.0f, y));
+                Frame(Draw);
+
+                if (ImGui::GetCurrentContext()->HoveredId == RowId(entity))
+                    return ImVec2(120.0f, y + 11.0f);
+            }
+
+            FAIL("The entity has no row");
+            return {};
+        }
+
+        void Press(ImVec2 at)
+        {
+            Move(at);
+            Frame(Draw);
+            ImGui::GetIO().AddMouseButtonEvent(0, true);
+            Frame(Draw);
+        }
+
+        void Glide(ImVec2 from, ImVec2 to)
+        {
+            constexpr int kSteps = 20;
+            for (int step = 1; step <= kSteps; ++step)
+            {
+                const float t = static_cast<float>(step) / kSteps;
+                const float wobble = step < kSteps ? static_cast<float>(step % 3) - 1.0f : 0.0f;
+                Move(ImVec2(from.x + (to.x - from.x) * t + wobble, from.y + (to.y - from.y) * t));
+            }
+        }
+
+        void Release()
+        {
+            ImGui::GetIO().AddMouseButtonEvent(0, false);
+            Frame(Draw);
+            Frame(Draw);
+        }
+
+        void Drag(ImVec2 from, ImVec2 to)
+        {
+            Press(from);
+            Glide(from, to);
+            Release();
+        }
+
+        [[nodiscard]] std::vector<std::string> Children(ConstEntity of) const
+        {
+            std::vector<std::string> names;
+            for (const entt::entity child : of.Get<RelationshipComponent>().Children)
+                names.push_back(Session.GetScene().GetEntity(child).Get<NameComponent>().Name);
+
+            return names;
+        }
+
+        ConstEntity Under(const char* name, ConstEntity parent)
+        {
+            const ConstEntity entity = Session.GetSceneEditor().Create(name, parent);
+            Step();
+            return entity;
+        }
+    };
+
+    using Names = std::vector<std::string>;
+}
+
+TEST_CASE_METHOD(HierarchyRig, "Entities are dragged about the Hierarchy by their names", "[inspector view][hierarchy]")
+{
+    const ConstEntity root = Session.GetScene().GetRoot();
+    const ConstEntity floor = Make("Floor");
+    const ConstEntity lights = Make("Lights");
+    const ConstEntity sun = Under("Sun", lights);
+    const ConstEntity spot = Under("Spot", lights);
+    const ConstEntity camera = Make("Camera");
+
+    // The new project's scene has entities of its own, so the order is checked among those made here
+    const auto made = [this](ConstEntity of)
+    {
+        Names names = Children(of);
+        std::erase_if(names, [](const std::string& name) { return name != "Floor" && name != "Lights" && name != "Spot" && name != "Camera" && name != "model"; });
+        return names;
+    };
+
+    SECTION("Between two rows, as one step, and it ends up selected")
+    {
+        const ImVec2 to = Row(sun);
+        const ImVec2 from = Row(camera);
+        Drag(from, ImVec2(to.x + 2.0f, to.y + 10.0f));
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun", "Camera", "Spot" });
+        CHECK(Session.GetSelected() == camera);
+
+        Session.Undo();
+        CHECK(Children(lights) == Names{ "Sun", "Spot" });
+        CHECK(made(root) == Names{ "Floor", "Lights", "Camera" });
+    }
+
+    SECTION("Onto a row, as its child")
+    {
+        const ImVec2 to = Row(floor);
+        Drag(Row(camera), to);
+        CHECK(Step());
+
+        CHECK(Children(floor) == Names{ "Camera" });
+    }
+
+    SECTION("The last of a group is moved left on its own row to leave it")
+    {
+        const ImVec2 at = Row(spot);
+        Drag(at, ImVec2(at.x - 16.0f, at.y + 3.0f));
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun" });
+        CHECK(made(root) == Names{ "Floor", "Lights", "Spot", "Camera" });
+    }
+
+    SECTION("And moved right it goes into the one above")
+    {
+        const ImVec2 at = Row(camera);
+        Drag(at, ImVec2(at.x + 16.0f, at.y - 3.0f));
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun", "Spot", "Camera" });
+    }
+
+    SECTION("Moved sideways by less than it takes, it stays")
+    {
+        const ImVec2 at = Row(spot);
+        Drag(at, ImVec2(at.x - 8.0f, at.y + 2.0f));
+        CHECK_FALSE(Step());
+    }
+
+    SECTION("Below all rows, sideways says how deep")
+    {
+        const ImVec2 at = Row(floor);
+        const ImVec2 last = Row(camera);
+
+        Drag(at, ImVec2(at.x + 16.0f, last.y + 100.0f));
+        CHECK(Step());
+
+        CHECK(made(root) == Names{ "Lights", "Camera", "Floor" });
+    }
+
+    SECTION("Onto itself or what is under it, nothing is done")
+    {
+        const ImVec2 to = Row(sun);
+        Drag(Row(lights), to);
+        CHECK_FALSE(Step());
+    }
+
+    SECTION("A closed row opens when something is held onto it for a moment")
+    {
+        // Closed by its arrow, which is left of its icon
+        const ImVec2 row = Row(lights);
+        const float arrow = First.x + ImGui::GetStyle().IndentSpacing + 16.0f;
+        Press(ImVec2(arrow, row.y));
+        Release();
+
+        const ImVec2 from = Row(camera);
+        const ImVec2 to = Row(lights);
+        Press(from);
+        Glide(from, to);
+
+        // The rows of what is closed aren't drawn until then
+        const float below = to.y + 24.0f;
+        for (int frame = 0; frame < 10; ++frame)
+            Frame(Draw);
+        Move(ImVec2(to.x, below));
+        CHECK(ImGui::GetCurrentContext()->HoveredId != RowId(sun));
+
+        Move(to);
+        for (int frame = 0; frame < 40; ++frame)
+            Frame(Draw);
+        Release();
+        CHECK(Step());
+
+        CHECK(Children(lights) == Names{ "Sun", "Spot", "Camera" });
+    }
+
+    SECTION("A double click looks at it, and doesn't rename it")
+    {
+        const ImVec2 at = Row(sun);
+        for (int click = 0; click < 2; ++click)
+        {
+            Press(at);
+            Release();
+        }
+
+        CHECK(Focused == sun);
+        CHECK(Session.GetSelected() == sun);
+    }
+}
+
+TEST_CASE_METHOD(HierarchyRig, "An asset is dropped into the Hierarchy where the line is", "[inspector view][hierarchy]")
+{
+    const ConstEntity root = Session.GetScene().GetRoot();
+    const ConstEntity floor = Make("Floor", AnyValue::Of(MeshRendererComponent{}));
+    const ConstEntity camera = Make("Camera");
+
+    // What the Assets panel drags, from a button in place of its tile
+    AssetID dragged;
+    const auto source = [&]
+    {
+        ImGui::SetCursorPos(ImVec2(8.0f, 500.0f));
+        ImGui::Button("Asset", ImVec2(100.0f, 24.0f));
+        ui::drag_drop::Source(asset_drag::kPayload, dragged, "asset");
+        ImGui::SetCursorPos(ImVec2(8.0f, 8.0f));
+        Hierarchy.Draw();
+    };
+
+    const ImVec2 first = Row(floor);
+    const ImVec2 second = Row(camera);
+    Draw = source;
+    const ImVec2 asset(60.0f, 512.0f);
+
+    SECTION("A mesh between two rows makes an entity there")
+    {
+        dragged = Id("model/model.obj");
+        const Names before = Children(root);
+
+        Drag(asset, ImVec2(first.x, first.y + 10.0f));
+        CHECK(Step());
+
+        Names expected = before;
+        expected.insert(std::ranges::find(expected, "Camera"), "model");
+        CHECK(Children(root) == expected);
+        CHECK(Session.GetSelected().Get<NameComponent>().Name == "model");
+
+        Session.Undo();
+        CHECK(Children(root) == before);
+    }
+
+    SECTION("A material onto a row is given to it")
+    {
+        dragged = Id("mine.mat");
+
+        Drag(asset, first);
+        CHECK(Step());
+
+        const auto& materials = floor.Get<MeshRendererComponent>().MaterialAssets;
+        REQUIRE(materials.size() >= 1);
+        CHECK(AssetID(materials[0]) == dragged);
+    }
+
+    SECTION("A material between rows, or onto what takes none, does nothing")
+    {
+        dragged = Id("mine.mat");
+
+        Drag(asset, second);
+        CHECK_FALSE(Step());
+
+        Drag(asset, ImVec2(second.x, second.y + 100.0f));
+        CHECK_FALSE(Step());
+    }
 }

@@ -2,10 +2,7 @@
 
 #include <format>
 
-#include "crimson/editor/ui/editor_theme.hpp"
-#include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/property_fields.hpp"
-#include "crimson/editor/ui/widgets.hpp"
+#include "crimson/editor/ui/pages.hpp"
 
 namespace crimson::editor
 {
@@ -38,31 +35,14 @@ namespace crimson::editor
         return {};
     }
 
-    void DrawWarning(std::string_view text)
+    void DrawNameProblem(std::string_view name, const std::vector<std::string>& names, std::string_view unsaved)
     {
-        ui::props::BeginRow("");
-        ui::WrappedText(text, ui::theme::Warning);
-        ui::props::EndRow(false);
-    }
+        const std::string problem = NameProblem(name, names);
+        if (problem.empty())
+            return;
 
-    bool DrawName(std::string& name, const std::vector<std::string>& names, const NameRow& row, bool& remove)
-    {
-        bool changed = false;
-
-        ui::props::BeginRow(row.Label);
-        {
-            const ui::Row line;
-            ui::NextItemFills(ui::ButtonWidth("Delete") + ui::ItemSpacing().x);
-            changed = ui::InputText("##Name", name);
-
-            const ui::Disabled disabled(!row.CanRemove);
-            remove = ui::Button("Delete");
-        }
-        ui::props::EndRow(false);
-
-        if (const std::string problem = NameProblem(name, names); !problem.empty())
-            DrawWarning(std::format("{}. {} aren't saved until this is changed.", problem, row.Unsaved));
-
-        return changed;
+        const ui::page::Line line("##Problem", { .Height = 28.0f, .Rule = false });
+        line.At(12.0f, 20.0f);
+        ui::page::Warning(std::format("{}. {} aren't saved until this is changed.", problem, unsaved));
     }
 }

@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <format>
 #include <stdexcept>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -53,6 +55,31 @@ namespace crimson::pictures
         Start(MakeProject(sample, m_folder));
     }
 
+    void Stage::CloseProject()
+    {
+        m_app->Services().CloseProject();
+        RunFrames(1);
+
+        // The project manager sized the window for itself
+        Resize(m_size);
+    }
+
+    Stage::Gallery::Gallery(NotingDesktop& desktop, const fs::path& layoutFile, glm::uvec2 size, void (*draw)())
+        : Opened(desktop.OpenWindow({ "Crimson gallery", size.x, size.y })),
+          Ui(*Opened.Window, desktop.Gpu(), layoutFile, GetEngineResources()), Draw(draw)
+    {
+        Opened.Window->SetEventCallback([this](Event& event) { Ui.OnEvent(event); });
+    }
+
+    void Stage::ShowGallery(void (*draw)())
+    {
+        m_gallery.emplace(m_desktop, m_folder / "imgui.ini", m_size, draw);
+        RunFrames(3);
+
+        if (m_gallery->Opened.Window->PixelSize() != m_size)
+            throw std::runtime_error(std::format("The window can't be {}x{} on this screen", m_size.x, m_size.y));
+    }
+
     void Stage::Start(const fs::path& project)
     {
         m_app.emplace(m_desktop, GetEngineResources(), project);
@@ -60,11 +87,23 @@ namespace crimson::pictures
         // The editor sized the window for itself, and this is before the first frame, which lays the panels out
         Window& window = m_app->Services().AppWindow;
         window.Restore();
-        window.SetSize(m_size.x, m_size.y);
+
+        // Some window managers ignore the editor's smallest size, and what a smaller window shows is pictured too
+        window.SetMinimumSize(0, 0);
+        RunFrames(1);
+        Resize(m_size);
+    }
+
+    void Stage::Resize(glm::uvec2 size)
+    {
+        Window& window = m_app->Services().AppWindow;
+        window.SetSize(size.x, size.y);
         RunFrames(3);
 
-        if (window.PixelSize() != m_size)
-            throw std::runtime_error(std::format("The window can't be {}x{} on this screen", m_size.x, m_size.y));
+        if (window.PixelSize() != size)
+            throw std::runtime_error(std::format("The window can't be {}x{} on this screen", size.x, size.y));
+
+        m_size = size;
     }
 
     editor::ProjectSessionMode& Stage::Session()
@@ -134,6 +173,107 @@ namespace crimson::pictures
         RunFrames(3);
     }
 
+    void Stage::Point(ImGuiID item)
+    {
+        ImGuiContext& context = *ImGui::GetCurrentContext();
+        ImGuiWindow* const focused = context.NavWindow;
+        const ImGuiID focusedItem = context.NavId;
+
+        // ImGui only keeps where an item is for the focused one of a window, so the item is focused in each window until one
+        // of them has it
+        for (ImGuiWindow* window : std::vector<ImGuiWindow*>(context.Windows.begin(), context.Windows.end()))
+        {
+            if (!window->Active)
+                continue;
+
+            for (ImRect& rect : window->NavRectRel)
+                rect = ImRect();
+
+            ImGui::SetFocusID(item, window);
+            RunFrames(1);
+
+            for (const ImRect& rect : window->NavRectRel)
+            {
+                if (rect.GetWidth() <= 0.0f)
+                    continue;
+
+                const ImVec2 center = ImGui::WindowRectRelToAbs(window, rect).GetCenter();
+                context.NavWindow = focused;
+                context.NavId = focusedItem;
+
+                ImGui::GetIO().AddMousePosEvent(center.x, center.y);
+                RunFrames(3);
+
+                if (context.HoveredId != item)
+                    throw std::runtime_error("The item to point at is covered");
+
+                return;
+            }
+        }
+
+        throw std::runtime_error("There is no item to point at");
+    }
+
+    void Stage::PointAt(glm::vec2 position)
+    {
+        ImGui::GetIO().AddMousePosEvent(position.x, position.y);
+        RunFrames(3);
+    }
+
+    void Stage::SetPanelWidth(std::string_view title, float width)
+    {
+        const std::string name(title);
+        const ImGuiWindow* panel = ImGui::FindWindowByName(name.c_str());
+        if (!panel || !panel->DockNode)
+            throw std::runtime_error(std::format("There is no docked panel {}", title));
+
+        // Up to the node that stands beside the others, which is what the width is of
+        ImGuiDockNode* column = panel->DockNode;
+        while (column->ParentNode && column->ParentNode->SplitAxis != ImGuiAxis_X)
+            column = column->ParentNode;
+
+        ImGui::DockBuilderSetNodeSize(column->ID, ImVec2(width, column->Size.y));
+        RunFrames(3);
+
+        if (std::abs(panel->Size.x - width) > 1.0f)
+            throw std::runtime_error(std::format("The panel {} can't be {} wide", title, width));
+    }
+
+    void Stage::DragOnto(ImGuiID item, ImGuiID target, ImVec2 offset)
+    {
+        ImGuiIO& io = ImGui::GetIO();
+
+        Point(target);
+        const ImVec2 to(io.MousePos.x + offset.x, io.MousePos.y + offset.y);
+
+        Point(item);
+        const ImVec2 from = io.MousePos;
+
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        RunFrames(2);
+
+        constexpr int kSteps = 8;
+        for (int step = 1; step <= kSteps; ++step)
+        {
+            const float t = static_cast<float>(step) / kSteps;
+            io.AddMousePosEvent(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+            RunFrames(1);
+        }
+
+        RunFrames(3);
+    }
+
+    void Stage::RightClick(ImGuiID item)
+    {
+        Point(item);
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, down);
+            RunFrames(3);
+        }
+    }
+
     void Stage::Press(ImGuiID item, std::string_view what)
     {
         ImGui::ActivateItemByID(item);
@@ -151,7 +291,20 @@ namespace crimson::pictures
         for (int i = 0; i < count; ++i)
         {
             m_desktop.PollEvents();
-            m_app->RunFrame();
+
+            if (m_gallery)
+            {
+                Renderer& renderer = *m_desktop.Graphics().Renderer;
+                m_gallery->Ui.Build(1.0f / 60.0f, m_gallery->Draw);
+
+                FrameRecorder frame = renderer.BeginRecording();
+                m_gallery->Ui.RecordPass(frame, frame.Present(m_desktop.LastSurface(), m_size));
+                renderer.Submit(std::move(frame));
+            }
+            else
+            {
+                m_app->RunFrame();
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
     }

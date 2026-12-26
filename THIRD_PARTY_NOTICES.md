@@ -2,12 +2,12 @@
 
 The editor bundles the fonts below from `editor/ui/resources/fonts/`, the engine builds in SDL, MikkTSpace, cgltf and Jolt Physics, and its tone mapping shader is ported from Polyphony Digital's GT7 tone mapping. Their licenses follow.
 
-## Inter
+## IBM Plex Sans
 
-`Inter_18pt-Regular.ttf` and `Inter_18pt-Bold.ttf`, from [Inter](https://github.com/rsms/inter) as published on Google Fonts. Licensed under the SIL Open Font License 1.1.
+`IBMPlexSans-Regular.ttf` and `IBMPlexSans-Bold.ttf`, from [IBM Plex](https://github.com/IBM/plex), release `@ibm/plex-sans@1.3.6`. Licensed under the SIL Open Font License 1.1.
 
 ```
-Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -174,6 +174,10 @@ freely, subject to the following restrictions:
    misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 ```
+
+## stb_image and stb_image_write
+
+By Sean Barrett, [github.com/nothings/stb](https://github.com/nothings/stb). In `external/stb_image`, in the public domain or under the MIT license, as each file says at its end.
 
 ## MikkTSpace
 

@@ -3,6 +3,8 @@
 
 #include <crimson/assets/asset_database.hpp>
 
+#include "crimson/editor/panels/asset_look.hpp"
+#include "crimson/editor/panels/asset_tiles.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
 
 namespace crimson::editor
@@ -24,9 +26,9 @@ namespace crimson::editor
         inline constexpr const char* kPayload = "CRIMSON_ASSET";
 
         // Makes the last item a drag source for the asset
-        inline void DragFromLastItem(const AssetInfo& info)
+        inline void DragFromLastItem(const TypeRegistry& types, const AssetInfo& info)
         {
-            ui::drag_drop::Source(kPayload, info.Id, info.Path);
+            ui::drag_drop::Source(kPayload, info.Id, AssetFileName(info.Path), AssetIcon(types, info.Type), AssetColor(types, info.Type));
         }
 
         // Makes the last item accept dropped assets of a type. Returns the asset on the frame it is dropped. A caller that
@@ -44,7 +46,7 @@ namespace crimson::editor
 
         // The highlight of a drop target with rounded corners, while an asset of the type is dragged over it. The default one is
         // square, which suits windows and rows, so a rounded target accepts with DropLook::None and draws this.
-        inline void DrawDropHighlight(const AssetDatabase& assets, const TypeInfo& type, const ui::Rect& rect, float rounding)
+        inline void DrawDropHighlight(const AssetDatabase& assets, const TypeInfo& type, const ui::Rect& rect)
         {
             const auto dragged = ui::drag_drop::Dragged<AssetID>(kPayload);
             if (!dragged)
@@ -52,7 +54,7 @@ namespace crimson::editor
 
             const AssetInfo* info = assets.GetInfo(*dragged);
             if (info && info->Type == &type)
-                ui::drag_drop::Highlight(rect, rounding);
+                ui::drag_drop::Highlight(rect);
         }
 
         // The same, for when the type is known when compiling
