@@ -46,6 +46,7 @@ namespace crimson::sdl
 
         void SetTitle(const std::string& title) override;
         void SetSize(uint32_t width, uint32_t height) override;
+        void FitToScreen(uint32_t width, uint32_t height) override;
         void SetMinimumSize(uint32_t width, uint32_t height) override;
         void SetIcon(std::span<const WindowIcon> sizes) override;
         void Maximize() override;

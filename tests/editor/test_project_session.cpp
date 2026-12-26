@@ -22,10 +22,12 @@
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/editor/inspector/type_plugin.hpp>
 #include <crimson/editor/panels/asset_field.hpp>
+#include <crimson/editor/panels/entity_look.hpp>
 #include <crimson/editor/asset_thumbnails.hpp>
 #include <crimson/editor/editor_context.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
+#include <crimson/editor/ui/icons.hpp>
 #include <crimson/editor/scene_view.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -2529,4 +2531,18 @@ TEST_CASE_METHOD(PlayFixture, "Another scene stops the game, and the open one's 
         Stop();
         CHECK(HasEntityNamed(World(), "From Disk"));
     }
+}
+
+TEST_CASE_METHOD(Fixture, "The open scene is shown as a scene while the game runs", "[project session]")
+{
+    const auto icon = [&] { return std::string_view(crimson::editor::EntityLook(Session(), Session().GetTop()).Icon); };
+    REQUIRE(icon() == crimson::editor::ui::icons::kScene);
+
+    Session().SetPlaying(true);
+    Session().Update(0.0f);
+    REQUIRE(Session().GetGame());
+
+    // The game has a root of its own over it
+    REQUIRE(Session().GetTop() != Session().GetScene().GetRoot());
+    CHECK(icon() == crimson::editor::ui::icons::kScene);
 }

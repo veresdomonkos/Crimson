@@ -1258,8 +1258,8 @@ TEST_CASE("A double-click opens a listed project, and a single click only select
     EditorApplication app(TestDesktop(), GetEngineResources(), {});
     RunFrames(app);
 
-    const ImGuiWindow& list = crimson::tests::WindowNamed("Projects");
-    const ImVec2 row = Require(app, list, crimson::tests::In(crimson::tests::In(list.ID, project.Root().string()), "##Row"));
+    const ImGuiWindow& list = crimson::tests::WindowNamed("##List");
+    const ImVec2 row = Require(app, list, crimson::tests::In(list.ID, project.Root().string()));
 
     Click(app, row);
     RunFrames(app);

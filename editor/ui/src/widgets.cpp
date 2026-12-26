@@ -126,6 +126,41 @@ namespace crimson::editor::ui
         ImGui::PopStyleColor();
     }
 
+    void ViewMessage(const char* icon, std::string_view text, std::string_view hint)
+    {
+        const ImVec2 min = ImGui::GetCursorScreenPos();
+        const ImVec2 available = ImGui::GetContentRegionAvail();
+        const ImVec2 max(min.x + available.x, min.y + available.y);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        drawList->AddRectFilled(min, max, ToImU32(theme::AppBackground));
+
+        const float iconSize = theme::Scaled(look::ViewIconSize);
+        const float gap = theme::Scaled(look::ViewMessageGap);
+        const float textSize = theme::Scaled(theme::FontHeading);
+        const float hintSize = ImGui::GetFontSize();
+
+        float y = std::round((min.y + max.y - iconSize - gap - textSize - gap - hintSize) * 0.5f);
+
+        const auto line = [&](const char* begin, const char* end, float size, Color color)
+        {
+            const float width = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, begin, end).x;
+
+            // A view narrower than the line cuts its end rather than both
+            drawList->AddText(ImGui::GetFont(), size, ImVec2(std::round(std::max(min.x, (min.x + max.x - width) * 0.5f)), y),
+                ToImU32(color), begin, end);
+            y += size + gap;
+        };
+
+        drawList->PushClipRect(min, max, true);
+        line(icon, nullptr, iconSize, theme::TextMuted);
+        line(text.data(), text.data() + text.size(), textSize, theme::Text);
+        line(hint.data(), hint.data() + hint.size(), hintSize, theme::TextMuted);
+        drawList->PopClipRect();
+
+        ImGui::Dummy(available);
+    }
+
     namespace
     {
         // An icon in the middle of its column
@@ -953,8 +988,8 @@ namespace crimson::editor::ui
 
         if (picture)
         {
-            drawList->AddImageRounded(ToImTextureID(picture), min, ImVec2(min.x + side, min.y + side), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
-                IM_COL32_WHITE, theme::Scaled(look::Radius));
+            drawList->AddImage(ToImTextureID(picture), min, ImVec2(min.x + side, min.y + side), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
+                ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)));
         }
         else
         {

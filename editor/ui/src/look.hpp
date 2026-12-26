@@ -277,7 +277,6 @@ namespace crimson::editor::ui::look
     inline constexpr float TileNameGap      = 5.0f;
     inline constexpr float TileNameLine     = 15.0f;
     inline constexpr float TileIconScale    = 0.92f; // of the picture's room
-    inline constexpr float TilePictureRadius = 5.0f;
     inline constexpr float TileGapX         = 8.0f;
     inline constexpr float TileGapY         = 14.0f;
     inline constexpr float TileGridPaddingX = 12.0f;
@@ -397,8 +396,6 @@ namespace crimson::editor::ui::look
     // A box of lines, and what is in them
     inline constexpr float BoxRadius            = 6.0f;
     inline constexpr float BoxBelow             = 12.0f;
-    inline constexpr float BoxLineHeight        = 38.0f;
-    inline constexpr float BoxTallLine          = 45.0f;
     inline constexpr Color BoxLineOpen          = FromRgb(0x24252a);
     inline constexpr Color BoxDetail            = FromRgb(0x1a1b1e);
     inline constexpr Color KeyCap               = FromRgb(0x33343a);
@@ -428,8 +425,13 @@ namespace crimson::editor::ui::look
     inline constexpr float MatrixGap            = 2.0f;
     inline constexpr float MatrixHeadHeight     = 78.0f;
 
+    // The message of a view that has no picture
+    inline constexpr float ViewIconSize   = 48.0f;
+    inline constexpr float ViewMessageGap = 10.0f;
+
     // Seconds
-    inline constexpr float HoverFade        = 0.10f;
-    inline constexpr float PopupFade        = 0.15f;
-    inline constexpr float NotificationFade = 0.25f;
+    inline constexpr float TabSlide          = 0.15f;
+    inline constexpr float DialogFade        = 0.15f;
+    inline constexpr float NotificationSlide = 0.25f;
+    inline constexpr float NotificationRise  = 10.0f; // how far below its place it starts
 }

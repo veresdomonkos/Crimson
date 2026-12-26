@@ -94,10 +94,8 @@ namespace crimson::editor::ui
 
     struct ModalOptions
     {
-        // 0 sizes the window to its content. Otherwise it is centered, as wide as this much of the screen.
-        float ScreenWidth = 0.0f;
-
-        // A window of this width at 100%, centered, with no title bar and a look of its own, such as a Dialog. 0 for none.
+        // A window of this width at 100%, centered, with no title bar and a look of its own, such as a Dialog, which fades
+        // in. 0 sizes a plain window to its content.
         float FramedWidth = 0.0f;
     };
 
@@ -117,7 +115,10 @@ namespace crimson::editor::ui
 
         [[nodiscard]] bool IsAppearing() const;
     private:
+        void End();
+
         std::function<bool()> m_shown;
         bool m_open;
+        bool m_faded = false; // the alpha of the fade is pushed
     };
 }

@@ -15,7 +15,7 @@ namespace crimson::pictures
     using tests::WindowNamed;
 
     constexpr glm::uvec2 kWindow{ 1600, 900 };
-    constexpr glm::uvec2 kProjectManager{ 1000, 640 };
+    constexpr glm::uvec2 kProjectManager{ 1120, 630 };
 
     static void ShowEntity(Stage& stage, std::string_view name)
     {
@@ -375,6 +375,28 @@ namespace crimson::pictures
         stage.Run(0.3f);
     }
 
+    static void ShowNewProjectDialog(Stage& stage)
+    {
+        stage.ShowProjectManager({ Sample::Models });
+        stage.Press(In(WindowNamed("##Sidebar").ID, "New Project"), "New Project");
+        ImGui::GetIO().AddInputCharactersUTF8("Marble Run");
+        stage.Run(0.3f);
+    }
+
+    static void ShowGameWithoutCamera(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SelectEntity("Camera");
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddKeyEvent(ImGuiKey_Delete, down);
+            stage.Run(0.1f);
+        }
+
+        stage.ShowPanel("Game");
+    }
+
     // The Assets panel's menu of the tile at that place of the grid, and then the menu's line of that name
     static void PickAssetMenu(Stage& stage, ImVec2 tile, const char* line)
     {
@@ -572,6 +594,7 @@ namespace crimson::pictures
         Scenario{ "console", kWindow, ShowConsole, {}, "shaders/water.hlsl" },
         Scenario{ "console-narrow", { 900, 600 }, ShowConsole, {}, "shaders/water.hlsl" },
         Scenario{ "game-stats", kWindow, ShowGameStats },
+        Scenario{ "game-no-camera", kWindow, ShowGameWithoutCamera },
         Scenario{ "scene-shape", kWindow, ShowSceneShape },
         Scenario{ "notifications", kWindow, ShowNotifications, {}, "shaders/water.hlsl" },
         Scenario{ "shadow-map", kWindow, [](Stage& stage) { ShowPanel(stage, "Shadow Map"); } },
@@ -586,6 +609,7 @@ namespace crimson::pictures
         Scenario{ "project-settings-collisions", kWindow, ShowCollisions },
         Scenario{ "dialog-unsaved", kWindow, ShowUnsavedDialog },
         Scenario{ "dialog-delete", kWindow, ShowDeleteDialog },
+        Scenario{ "dialog-new-project", kProjectManager, ShowNewProjectDialog },
         Scenario{ "dialog-rename-problem", kWindow, ShowNameProblem },
         Scenario{ "inspector-texture", kWindow, [](Stage& stage) { ShowStart(stage); stage.SelectAsset("props/textures/bricks.bmp"); } },
         Scenario{ "assets-names", kWindow, [](Stage& stage) { ShowStart(stage); stage.ShowAsset("materials/S_DebugNormals.mat"); } },

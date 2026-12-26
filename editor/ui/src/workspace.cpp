@@ -18,6 +18,7 @@
 #include "dock_limits.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
+#include "motion.hpp"
 #include "menu_lines.hpp"
 #include "surface.hpp"
 #include "top_line.hpp"
@@ -206,9 +207,14 @@ namespace crimson::editor::ui
         const float end = std::min(start + width, tab.Max.x - theme::Scaled(look::TabPadding));
         const float bottom = node->Pos.y + theme::Scaled(look::TabHeadHeight);
 
+        // It slides to the tab that comes to the front, by its place in the head, so that moving the head doesn't count
+        ImGuiStorage& storage = node->HostWindow->StateStorage;
+        const float left = node->Pos.x + motion::Slide(storage, ImHashStr("TabLineStart", 0, node->ID), start - node->Pos.x, look::TabSlide);
+        const float right = node->Pos.x + motion::Slide(storage, ImHashStr("TabLineEnd", 0, node->ID), end - node->Pos.x, look::TabSlide);
+
         ImDrawList* drawList = node->HostWindow->DrawList;
         drawList->PushClipRect(node->TabBar->BarRect.Min, node->TabBar->BarRect.Max, false);
-        DrawTabLine(*drawList, start, end, bottom);
+        DrawTabLine(*drawList, left, right, bottom);
         drawList->PopClipRect();
     }
 
@@ -234,6 +240,7 @@ namespace crimson::editor::ui
         style.Colors[ImGuiCol_TabDimmedSelected] = ToImVec4(theme::Border);
 
         ImGui::NewFrame();
+        motion::NewFrame();
 
         style.FramePadding = before.FramePadding;
         style.ItemInnerSpacing = before.ItemInnerSpacing;

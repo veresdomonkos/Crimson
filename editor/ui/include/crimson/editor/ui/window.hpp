@@ -25,7 +25,4 @@ namespace crimson::editor::ui
         WindowScope(const WindowScope&) = delete;
         WindowScope& operator=(const WindowScope&) = delete;
     };
-
-    // What the main menu leaves of the editor's window
-    [[nodiscard]] Rect WorkArea();
 }

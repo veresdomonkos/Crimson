@@ -60,7 +60,7 @@ namespace crimson::editor
         const Scene& scene = m_session.GetScene();
         if (!FindMainCamera(scene, scene.GetSettings().MainCamera))
         {
-            ui::EmptyHint("No camera is active in the scene");
+            ui::ViewMessage(ui::icons::kCamera, "No camera is active in the scene", "Add one with Create > Camera");
             return;
         }
 

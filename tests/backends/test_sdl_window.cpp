@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -31,6 +32,11 @@ TEST_CASE("A window doesn't get smaller than its minimum, and the minimum fits t
         window.SetSize(300, 200);
         CHECK(window.Width() == 300);
         CHECK(window.Height() == 200);
+
+        // Too big for any monitor, so it shrinks and keeps its shape
+        window.FitToScreen(160000, 90000);
+        CHECK(window.Width() < 160000);
+        CHECK(std::abs(static_cast<float>(window.Width()) / static_cast<float>(window.Height()) - 16.0f / 9.0f) < 0.01f);
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);

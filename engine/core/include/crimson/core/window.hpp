@@ -66,6 +66,9 @@ namespace crimson
 	    virtual void SetTitle(const std::string& title) = 0;
 	    virtual void SetSize(uint32_t width, uint32_t height) = 0;
 
+        // Makes it this size, or the largest of the same shape that fits on its monitor, and puts it in the middle of that
+        virtual void FitToScreen(uint32_t width, uint32_t height) = 0;
+
         // What the window can't be made smaller than, in the unit of SetSize, though never more than fits on its monitor.
         // Zero is no limit. Some Linux window managers ignore it.
         virtual void SetMinimumSize(uint32_t width, uint32_t height) = 0;

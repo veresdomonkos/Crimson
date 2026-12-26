@@ -11,11 +11,12 @@
 
 namespace crimson::editor
 {
-    KindLook EntityLook(ConstEntity entity, const TypeRegistry& types)
+    KindLook EntityLook(const ProjectSession& session, ConstEntity entity)
     {
-        KindLook look = LookOf(KindOf(entity));
+        const EntityKind kind = entity == session.GetTop() ? EntityKind::Scene : KindOf(entity);
+        KindLook look = LookOf(kind);
 
-        if (KindOf(entity) == EntityKind::Light)
+        if (kind == EntityKind::Light)
         {
             const ConstAnyPtr light = entity.Find(TypeOf<LightComponent>());
             if (const char* icon = TypeIcon(TypeOf<LightComponent>(), light))

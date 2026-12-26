@@ -39,11 +39,11 @@ namespace crimson::editor::ui
 
         // Muted and of similar lightness, so no kind of asset shouts over the others
         inline constexpr Color Folder    = FromRgb(0xb39a68);
-        inline constexpr Color FolderTab = FromRgb(0x998459);
 
         // What the icon of something is drawn in, by its kind
         inline constexpr Color KindScene    = FromRgb(0x7ba3cc);
         inline constexpr Color KindMaterial = FromRgb(0xe0935a);
+        inline constexpr Color KindTexture  = FromRgb(0x669e7a);
         inline constexpr Color KindEmpty    = FromRgb(0x8f9096); // also of an icon that says no kind
         inline constexpr Color KindMesh    = FromRgb(0xa5a6ac);
         inline constexpr Color KindLight   = FromRgb(0xd8bc6a);
@@ -70,7 +70,6 @@ namespace crimson::editor::ui
         inline constexpr float SpaceS  = 8.0f;
         inline constexpr float SpaceM  = 12.0f;
         inline constexpr float SpaceL  = 16.0f;
-        inline constexpr float SpaceXL = 24.0f;
 
         inline constexpr float BorderSize = 1.0f;
 

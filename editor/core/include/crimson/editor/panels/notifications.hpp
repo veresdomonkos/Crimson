@@ -37,6 +37,7 @@ namespace crimson::editor
             std::string Text;
             int Count = 1;
             float Age = 0.0f; // seconds shown, which stops while the mouse is on it
+            float ShownFor = 0.0f; // the same, never stopped or started again
             uint64_t Id = 0;
         };
 

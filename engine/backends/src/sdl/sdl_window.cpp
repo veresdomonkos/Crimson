@@ -262,17 +262,44 @@ namespace crimson::sdl
             LOG_WARN("[Window] Can't set the icon: {}", SDL_GetError());
     }
 
-    void SDLWindow::SetMinimumSize(uint32_t width, uint32_t height)
+    // The largest the inside of the window can be on its monitor, where the platform can say
+    static std::optional<glm::uvec2> LargestSize(SDL_Window* window)
     {
         SDL_Rect screen{};
-        if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(m_window.get()), &screen))
-        {
-            // The title bar and the edges, where the platform can say how big they are
-            int top = 0, left = 0, bottom = 0, right = 0;
-            SDL_GetWindowBordersSize(m_window.get(), &top, &left, &bottom, &right);
+        if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &screen))
+            return std::nullopt;
 
-            width = std::min(width, static_cast<uint32_t>(std::max(screen.w - left - right, 0)));
-            height = std::min(height, static_cast<uint32_t>(std::max(screen.h - top - bottom, 0)));
+        // The title bar and the edges, where the platform can say how big they are
+        int top = 0, left = 0, bottom = 0, right = 0;
+        SDL_GetWindowBordersSize(window, &top, &left, &bottom, &right);
+
+        return glm::uvec2(std::max(screen.w - left - right, 0), std::max(screen.h - top - bottom, 0));
+    }
+
+    void SDLWindow::FitToScreen(uint32_t width, uint32_t height)
+    {
+        if (const std::optional<glm::uvec2> largest = LargestSize(m_window.get()))
+        {
+            const float shrink = std::min({ 1.0f, static_cast<float>(largest->x) / static_cast<float>(width),
+                                            static_cast<float>(largest->y) / static_cast<float>(height) });
+
+            width = static_cast<uint32_t>(static_cast<float>(width) * shrink);
+            height = static_cast<uint32_t>(static_cast<float>(height) * shrink);
+        }
+
+        SetSize(width, height);
+
+        const int centered = static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetDisplayForWindow(m_window.get())));
+        // Not where the window system places windows itself, as on Wayland
+        SDL_SetWindowPosition(m_window.get(), centered, centered);
+    }
+
+    void SDLWindow::SetMinimumSize(uint32_t width, uint32_t height)
+    {
+        if (const std::optional<glm::uvec2> largest = LargestSize(m_window.get()))
+        {
+            width = std::min(width, largest->x);
+            height = std::min(height, largest->y);
         }
 
         Expect(SDL_SetWindowMinimumSize(m_window.get(), static_cast<int>(width), static_cast<int>(height)), "Can't limit the size");

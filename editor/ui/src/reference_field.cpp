@@ -112,8 +112,8 @@ namespace crimson::editor::ui
         else if (look.Picture)
         {
             const ImVec2 min(left, std::round(m_bounds.Min.y + (height - side) * 0.5f));
-            drawList->AddImageRounded(ToImTextureID(look.Picture), min, ImVec2(min.x + side, min.y + side), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
-                ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)), radius);
+            drawList->AddImage(ToImTextureID(look.Picture), min, ImVec2(min.x + side, min.y + side), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
+                ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)));
         }
         else
         {

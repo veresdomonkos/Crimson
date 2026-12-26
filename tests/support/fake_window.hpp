@@ -21,6 +21,7 @@ namespace crimson::tests
         void SetTitle(const std::string& title) override { Title = title; }
         void SetSize(uint32_t width, uint32_t height) override { m_width = width; m_height = height; }
 
+        void FitToScreen(uint32_t width, uint32_t height) override { SetSize(width, height); }
         void SetMinimumSize(uint32_t width, uint32_t height) override { MinimumSize = { width, height }; }
         void SetIcon(std::span<const WindowIcon> sizes) override {}
 

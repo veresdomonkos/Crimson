@@ -11,6 +11,7 @@
 #include "crimson/editor/ui/layout.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
+#include "motion.hpp"
 #include "placement.hpp"
 #include "text_line.hpp"
 
@@ -140,9 +141,13 @@ namespace crimson::editor::ui
 
         const float textWidth = width - left - iconWidth - gap - (badge > 0.0f ? gap + badge : 0.0f) - gap - close - right;
 
-        ImGui::SetNextWindowPos(ToImVec2(bottomRight), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+        const float entered = motion::Progress(options.ShownFor, look::NotificationSlide);
+        const float below = std::round((1.0f - entered) * Pixels(look::NotificationRise));
+
+        ImGui::SetNextWindowPos(ImVec2(bottomRight.x, bottomRight.y + below), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
         ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
-        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, options.Alpha);
+        // Never quite 0, at which ImGui skips the window and its height would be unknown
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, options.Alpha * std::max(entered, 0.01f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);

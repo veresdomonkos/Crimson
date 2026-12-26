@@ -32,6 +32,10 @@ namespace crimson::editor::ui
     // A muted line of text for when a panel has nothing to show yet, centered in what is left of it
     void EmptyHint(std::string_view text);
 
+    // What a view says when it has no picture to show: the rest of the window darker than the panels, and in its middle an
+    // icon, what is the matter and what to do about it
+    void ViewMessage(const char* icon, std::string_view text, std::string_view hint);
+
     enum class ButtonSize
     {
         Fit,

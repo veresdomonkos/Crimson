@@ -68,7 +68,7 @@ namespace crimson::editor
         if (frame.NameClicked() && shown)
             context.ShowEntity(shown);
 
-        const KindLook kind = shown ? EntityLook(shown, context.Session.GetTypes()) : LookOf(EntityKind::Empty);
+        const KindLook kind = shown ? EntityLook(context.Session, shown) : LookOf(EntityKind::Empty);
 
         ui::ReferenceLook look{
             .Icon = kind.Icon,
@@ -111,7 +111,7 @@ namespace crimson::editor
         {
             if (Fits(entity, component))
             {
-                const KindLook kind = EntityLook(entity, session.GetTypes());
+                const KindLook kind = EntityLook(session, entity);
 
                 entries.push_back({
                     .Key = entity.Get<IdComponent>().Id,

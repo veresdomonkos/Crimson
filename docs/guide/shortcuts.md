@@ -52,6 +52,7 @@ The mouse has to be over the Scene panel when a button goes down.
 | `Ctrl+S` | save the scene and the edited assets |
 | `Ctrl+Z` | undo |
 | `Ctrl+Y` or `Ctrl+Shift+Z` | redo |
+| `Shift+Space` | the focused panel fills the window, and again for the layout as it was |
 | `Shift+Esc` | take the keyboard and mouse back from the running game |
 
 A text field that is being typed in has an undo, copy and paste of its own.

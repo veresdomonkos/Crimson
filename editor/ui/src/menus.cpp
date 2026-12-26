@@ -10,6 +10,7 @@
 
 #include "imgui_convert.hpp"
 #include "look.hpp"
+#include "motion.hpp"
 #include "menu_lines.hpp"
 #include "placement.hpp"
 #include "surface.hpp"
@@ -108,14 +109,6 @@ namespace crimson::editor::ui
 
         ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize;
 
-        if (options.ScreenWidth > 0.0f)
-        {
-            const ImGuiViewport* viewport = ImGui::GetMainViewport();
-            ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-            ImGui::SetNextWindowSize(ImVec2(viewport->Size.x * options.ScreenWidth, 0.0f), ImGuiCond_Appearing);
-            flags = ImGuiWindowFlags_NoSavedSettings;
-        }
-
         const bool framed = options.FramedWidth > 0.0f;
 
         if (framed)
@@ -141,6 +134,9 @@ namespace crimson::editor::ui
 
             if (m_open)
             {
+                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * motion::Appearance(look::DialogFade));
+                m_faded = true;
+
                 const ImRect window = ImGui::GetCurrentWindow()->Rect();
                 DrawFloatingFrame({ FromImVec2(window.Min), FromImVec2(window.Max) }, theme::PopupBackground);
             }
@@ -150,7 +146,7 @@ namespace crimson::editor::ui
         if (m_open && !m_shown())
         {
             ImGui::CloseCurrentPopup();
-            ImGui::EndPopup();
+            End();
             m_open = false;
         }
     }
@@ -163,6 +159,14 @@ namespace crimson::editor::ui
         // What the content did to the state closes it now, rather than a frame later
         if (!m_shown())
             ImGui::CloseCurrentPopup();
+
+        End();
+    }
+
+    void Modal::End()
+    {
+        if (std::exchange(m_faded, false))
+            ImGui::PopStyleVar();
 
         ImGui::EndPopup();
     }

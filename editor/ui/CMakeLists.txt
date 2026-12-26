@@ -52,6 +52,7 @@ set(EDITOR_UI_SOURCES
     src/menu_lines.cpp
     src/menu_lines.hpp
     src/menus.cpp
+    src/motion.cpp
     src/painter.cpp
     src/panel.cpp
     src/placement.hpp

@@ -122,7 +122,10 @@ namespace crimson::editor
                 .Text = message.Text,
                 .Note = problem ? std::string_view("Click to open the Console") : std::string_view(),
                 .Count = message.Count,
-                .Alpha = std::clamp(remaining / kFadeSeconds, 0.0f, 1.0f) });
+                .Alpha = std::clamp(remaining / kFadeSeconds, 0.0f, 1.0f),
+                .ShownFor = message.ShownFor });
+
+            message.ShownFor += deltaTime;
 
             if (card.Clicked && problem)
                 m_showDetails();

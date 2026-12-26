@@ -281,7 +281,7 @@ namespace crimson::editor
         const ui::IdScope scope(static_cast<int>(std::hash<EntityID>{}(id)));
         const bool renaming = handle == m_renaming;
 
-        const KindLook look = EntityLook(entity, m_context.Session.GetTypes());
+        const KindLook look = EntityLook(m_context.Session, entity);
         const std::string tooltip = IconTooltip(entity);
         const auto dragged = ui::drag_drop::Dragged<entt::entity>(entity_drag::kPayload);
 

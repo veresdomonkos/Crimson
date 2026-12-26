@@ -149,8 +149,8 @@ namespace crimson::editor::ui
         {
             if (const TextureHandle texture = options.Picture ? options.Picture() : TextureHandle{})
             {
-                drawList->AddImageRounded(ToImTextureID(texture), pictureMin, pictureMax, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
-                    ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)), theme::Scaled(look::TilePictureRadius));
+                drawList->AddImage(ToImTextureID(texture), pictureMin, pictureMax, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
+                    ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)));
             }
             else
             {

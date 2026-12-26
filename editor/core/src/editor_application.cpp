@@ -18,8 +18,9 @@
 
 namespace crimson::editor
 {
-    constexpr uint32_t kProjectManagerWidth = 1000;
-    constexpr uint32_t kProjectManagerHeight = 640;
+    // Before the monitor's scaling, in the shape of a screen
+    constexpr float kProjectManagerWidth = 1120.0f;
+    constexpr float kProjectManagerHeight = 630.0f;
     constexpr uint32_t kEditorWidth = 1280;
     constexpr uint32_t kEditorHeight = 720;
 
@@ -29,7 +30,7 @@ namespace crimson::editor
 
     EditorApplication::EditorApplication(Desktop& desktop, std::span<const EmbeddedFile> engineResources, const std::filesystem::path& projectPath)
         : m_running(true), m_lastTime(std::chrono::steady_clock::now()), m_graphics(desktop.Graphics()),
-          m_window(desktop.OpenWindow({ "Crimson", kProjectManagerWidth, kProjectManagerHeight }))
+          m_window(desktop.OpenWindow({ "Crimson", static_cast<uint32_t>(kProjectManagerWidth), static_cast<uint32_t>(kProjectManagerHeight) }))
     {
         Window& window = *m_window.Window;
         window.SetEventCallback([this](Event& event) { OnEvent(event); });
@@ -113,7 +114,8 @@ namespace crimson::editor
 
         m_window.Window->SetTitle("Crimson - Projects");
         m_window.Window->Restore();
-        m_window.Window->SetSize(kProjectManagerWidth, kProjectManagerHeight);
+        const float unit = WindowUnit();
+        m_window.Window->FitToScreen(static_cast<uint32_t>(kProjectManagerWidth * unit), static_cast<uint32_t>(kProjectManagerHeight * unit));
         m_mode = std::make_unique<ProjectManagerMode>(*m_services, std::move(error));
     }
 
@@ -182,11 +184,18 @@ namespace crimson::editor
 
         m_limitedScale = scale;
 
-        // The window's unit is pixels on Windows and X11, and points where the screen has more pixels than those
-        const float density = static_cast<float>(window.PixelSize().x) / static_cast<float>(window.Width());
-        const float unit = density > 0.0f ? scale / density : scale;
-
+        const float unit = WindowUnit();
         window.SetMinimumSize(static_cast<uint32_t>(kMinimumWidth * unit), static_cast<uint32_t>(kMinimumHeight * unit));
+    }
+
+    float EditorApplication::WindowUnit() const
+    {
+        const Window& window = *m_window.Window;
+        const float scale = window.GetContentScale();
+
+        // The window's unit is pixels on Windows and X11, and points where the screen has more pixels than those
+        const float density = window.Width() > 0 ? static_cast<float>(window.PixelSize().x) / static_cast<float>(window.Width()) : 0.0f;
+        return density > 0.0f ? scale / density : scale;
     }
 
     void EditorApplication::RenderFrame(float deltaTime)

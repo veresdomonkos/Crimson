@@ -41,10 +41,4 @@ namespace crimson::editor::ui
     {
         ImGui::End();
     }
-
-    Rect WorkArea()
-    {
-        const ImGuiViewport* viewport = ImGui::GetMainViewport();
-        return Rect{ FromImVec2(viewport->WorkPos), FromImVec2(viewport->WorkPos) + FromImVec2(viewport->WorkSize) };
-    }
 }

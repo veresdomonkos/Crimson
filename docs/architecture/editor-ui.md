@@ -9,7 +9,7 @@ For someone who draws something in the editor: what a panel draws with, how it r
 | Header | Has |
 |:-------|:----|
 | `panel.hpp`, `workspace.hpp`, `commands.hpp` | the panel framework: docking, menus, shortcuts |
-| `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, rows, trees, tiles, tables, popups |
+| `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, rows, trees, tiles, popups |
 | `property_fields.hpp` | the Inspector's rows (`ui::props`) |
 | `reference_field.hpp` | the frame of a field that names something else |
 | `bars.hpp`, `split_view.hpp` | a panel's toolbar, footer and path, and two panes with a dragged line |
@@ -49,7 +49,7 @@ The look is that of an approved mockup, measured in a browser and written down i
 - **The accent** marks selection, focus, ticks, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too. The frame while the game runs is blue (`Playing`) for that reason.
 - **Surfaces** go back to front as `AppBackground` (the dock space, the top line and the status line), `PanelBackground` (panels and their tabs), the grey of fields, buttons and component headers and `PopupBackground` (popups, menus and notifications).
 - **One radius** for the corners of fields, buttons and tiles. Popups and floating windows are rounder, a tool's button a little less round, and a row is square. Borders and splitters are 1 px.
-- **Spacing comes from the scale,** `SpaceXS` to `SpaceXL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.
+- **Spacing comes from the scale,** `SpaceXS` to `SpaceL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.
 - **Three type sizes and two weights:** `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
 - **One icon size.** An icon is muted unless it carries meaning: a status, a kind of asset or an axis.
 - **Sizes are at 100%.** The style scales them with the monitor when the editor starts. A token used outside of the style, such as a margin, goes through `Scaled`.
@@ -66,6 +66,10 @@ The look is that of an approved mockup, measured in a browser and written down i
 - **Selected wins over hovered.**
 - **Grey text gets lighter on a lit surface,** as it would fall under 4.5:1 there.
 - **Text that is cut off** ends in "..." and shows all of itself in a tooltip.
+
+## Transitions
+
+There are three, written by hand in [`src/motion.cpp`](../../editor/ui/src/motion.cpp): the line under the tabs slides to the tab that comes to the front, a dialog fades in, and a notification slides into its place. What was done by keyboard waits for none of them. Nothing else moves: hovers, ticks and popups change at once. Their durations are in `look.hpp`, and panels know nothing of them.
 
 ## The window's layout
 
@@ -107,6 +111,8 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 - **What is drawn by hand,** such as a picture, goes through `ui::Painter`.
 - **Items in a `Row`** share a line. A row only places the items of the window it was started in, so a tooltip drawn in the middle of it isn't pulled onto its line.
 
+A view that has no picture to show, such as the Game panel without a camera, says so with `ui::ViewMessage`: darker than the panels, in the middle, with what to do about it.
+
 ## The Inspector's rows
 
 - **Grey means that it can't be changed,** and nothing else is grey. An asset field that is empty or has an engine asset draws normal text. A read-only text can still be selected and copied.
@@ -114,7 +120,7 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 - **The rows are drawn by `ui::props`,** not a table. Labels don't light up. The label column is as wide in every panel, is dragged by its right edge, and leaves the values their room (`ClampLabelWidth`). Its width isn't saved.
 - **A narrow panel** puts a vector's fields under its label, and drops the slider beside a number field.
 - **A label says what it is for** on hover, and first its name if that is cut off. A field's tooltip is given to its row with `NextTooltip`, as the value has tooltips of its own.
-- **A number is rounded only in what is shown.** `FitNumber` takes decimals away until the text fits, then writes it as `1.2e8`. The exact value is in a bubble while dragging if it doesn't fit, and in a tooltip on hover.
+- **A number is rounded only in what is shown.** `FitNumber` takes decimals away until the text fits, then writes it as `1.2e8`. The exact value is in a bubble from the first time it doesn't fit during a drag until the drag ends, and in a tooltip on hover.
 - **`NumberField` drags with ImGui's `DragBehavior`** and types with `TempInputText`. It adds what ImGui doesn't have: Alt for a tenth of the speed, a comma for a point, and Escape also while dragging. Escape puts the value from before back, so the edit leaves no undo step.
 - **What can only be read** is in a `ui::ReadOnly`, which greys it less than `ui::Disabled` does. Labels stay as they are.
 - **Lists fold.** `BeginList` draws a line with the arrow, the name and the count, and a thin line left of the entries under it. Names and fields in a list stand where those outside of it do.

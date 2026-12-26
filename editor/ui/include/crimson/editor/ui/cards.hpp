@@ -37,6 +37,7 @@ namespace crimson::editor::ui
         std::string_view Note; // small and muted, under the text
         int Count = 1; // shown from two on
         float Alpha = 1.0f;
+        float ShownFor = 0.0f; // seconds since it was first shown, in which it slides into its place
     };
 
     struct NotificationResult

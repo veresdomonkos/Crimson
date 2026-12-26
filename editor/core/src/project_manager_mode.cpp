@@ -18,11 +18,10 @@
 #include "crimson/editor/file_dialog.hpp"
 #include "crimson/editor/project_preview.hpp"
 #include "crimson/editor/system_shell.hpp"
+#include "crimson/editor/ui/dialog.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/input.hpp"
-#include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/menus.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 #include "crimson/editor/ui/window.hpp"
 
@@ -264,65 +263,30 @@ namespace crimson::editor
 
     void ProjectManagerMode::DrawNewProjectPopup()
     {
-        const ui::Modal modal("New Project", "NewProject", [this] { return m_creating; }, ui::ModalOptions{ .ScreenWidth = 0.7f });
-        if (!modal)
+        ui::Dialog dialog("New Project", "NewProject", [this] { return m_creating; });
+        if (!dialog)
             return;
 
-        ui::Text("Name");
-        ui::NextItemFills();
-        if (ui::InputText("##Name", m_newName, ui::InputOptions{ .Focus = modal.IsAppearing() }))
+        bool changed = dialog.Field("Name", m_newName);
+        changed |= dialog.Folder("Location", m_newParent, [this]() -> std::optional<std::string>
+        {
+            const auto folder = PickFolder(m_services.AppWindow, fs::path(m_newParent));
+            return folder ? std::optional(folder->string()) : std::nullopt;
+        });
+
+        if (changed)
             UpdateNewProjectProblem();
 
-        ui::Text("Location");
-        ui::NextItemFills(ui::ButtonWidth("Browse") + ui::ItemSpacing().x);
+        dialog.Status(m_newProblem, "Creates " + (fs::path(m_newParent) / fs::path(m_newName)).string());
 
-        {
-            const ui::Row row;
+        const auto pressed = dialog.Buttons({ { "Create and Open", ui::DialogRole::Main }, { "Cancel", ui::DialogRole::Cancel } });
+        if (!pressed)
+            return;
 
-            if (ui::InputText("##Location", m_newParent))
-                UpdateNewProjectProblem();
+        m_creating = false;
 
-            if (ui::Button("Browse"))
-            {
-                if (const auto folder = PickFolder(m_services.AppWindow, fs::path(m_newParent)))
-                {
-                    m_newParent = folder->string();
-                    UpdateNewProjectProblem();
-                }
-            }
-        }
-
-        ui::Spacing();
-
-        if (m_newProblem.empty())
-            ui::Text("Creates " + (fs::path(m_newParent) / fs::path(m_newName)).string(), ui::TextStyle::Muted);
-        else
-            ui::Text(m_newProblem, ui::theme::Error);
-
-        ui::Spacing();
-
-        bool create = false;
-        bool cancel = false;
-
-        {
-            const ui::Row row;
-
-            {
-                const ui::Disabled disabled(!m_newProblem.empty());
-                create = ui::PrimaryButton("Create and Open");
-            }
-
-            cancel = ui::Button("Cancel") || ui::input::KeyPressed(Key::Escape);
-        }
-
-        if (cancel)
-            m_creating = false;
-
-        if (create || (m_newProblem.empty() && ui::input::KeyPressed(Key::Enter)))
-        {
+        if (*pressed == ui::DialogRole::Main)
             CreateNewProject();
-            m_creating = false;
-        }
     }
 
     void ProjectManagerMode::CreateNewProject()

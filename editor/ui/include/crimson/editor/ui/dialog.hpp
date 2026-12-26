@@ -44,12 +44,25 @@ namespace crimson::editor::ui
         // main button can't be pressed.
         void Name(std::string& name, std::string_view problem);
 
+        // The same field under a label, of a form with more than one. Returns true when the text changed.
+        bool Field(std::string_view label, std::string& value);
+
+        // A field for a folder, with a button that asks browse for one. Returns true when the text changed, by either.
+        bool Folder(std::string_view label, std::string& folder, const std::function<std::optional<std::string>()>& browse);
+
+        // Under the fields: what is wrong, which turns the main button off, or else a note on what it will do
+        void Status(std::string_view problem, std::string_view note = {});
+
         // Last: the buttons, in the order of their roles. Returns the one that was pressed, by a click or its key.
         [[nodiscard]] std::optional<DialogRole> Buttons(std::initializer_list<DialogButton> buttons);
     private:
+        bool DrawField(const char* id, std::string& value, float width);
+        void Label(std::string_view label);
+
         Modal m_modal;
         std::string m_title;
         int m_paragraphs = 0;
         bool m_mainOff = false;
+        bool m_hasField = false; // the first one takes the keyboard
     };
 }

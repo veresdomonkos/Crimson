@@ -372,7 +372,12 @@ namespace crimson::editor::ui::props
             const std::string rounded = Decimals(static_cast<double>(value), 3);
             const bool cut = shown != rounded;
 
-            if (dragging && cut)
+            // Once a drag has needed the bubble it stays for the rest of it, rather than blinking as the digits change
+            const ImGuiID bubbleId = ImHashStr("##Bubble", 0, id);
+            const bool bubble = dragging && (cut || window->StateStorage.GetBool(bubbleId));
+            window->StateStorage.SetBool(bubbleId, bubble);
+
+            if (bubble)
                 DrawBubble(bb, full);
             else if (!dragging && (cut || full.size() > rounded.size()))
                 ImGui::SetItemTooltip("%s", full.c_str());

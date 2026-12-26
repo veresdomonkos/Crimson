@@ -13,7 +13,7 @@ namespace crimson::editor::entity_drag
     // Makes the last item a drag source for the entity
     inline void DragFromLastItem(const ProjectSession& session, ConstEntity entity)
     {
-        const KindLook look = EntityLook(entity, session.GetTypes());
+        const KindLook look = EntityLook(session, entity);
         ui::drag_drop::Source(kPayload, entity.GetRaw(), EntityName(session, entity), look.Icon, look.Color);
     }
 }

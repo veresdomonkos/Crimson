@@ -20,8 +20,10 @@ namespace crimson::editor
     {
         if (type == &TypeOf<SceneAsset>())
             return LookOf(EntityKind::Scene).Color;
-        if (type == &TypeOf<Mesh>() || type == &TypeOf<Texture>())
+        if (type == &TypeOf<Mesh>())
             return ui::theme::KindMesh;
+        if (type == &TypeOf<Texture>())
+            return ui::theme::KindTexture;
         if (type == &TypeOf<Material>())
             return ui::theme::KindMaterial;
         if (type == &TypeOf<Shader>())

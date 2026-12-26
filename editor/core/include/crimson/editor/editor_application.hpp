@@ -46,6 +46,9 @@ namespace crimson::editor
         void LimitWindowSize();
         void SetWindowIcon();
 
+        // How big one pixel at 100% is in the unit of the window's size
+        [[nodiscard]] float WindowUnit() const;
+
 	    // --- Modes ---
 	    void ShowProjectManager(std::string error = {});
 	    void ShowProject(Project project);
