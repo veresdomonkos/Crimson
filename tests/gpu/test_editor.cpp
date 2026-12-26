@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <span>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -45,6 +46,8 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "gpu/gpu_test.hpp"
+#include "crimson/editor/recent_projects.hpp"
+#include "crimson/editor/editor_paths.hpp"
 #include "support/imgui_items.hpp"
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"
@@ -1253,4 +1256,117 @@ TEST_CASE("A scene that wasn't closed normally is offered again", "[editor]")
 
     REQUIRE(session.SaveAllAndClose());
     CHECK_FALSE(app.IsRunning());
+}
+
+// Where the pointer finds an item of a window, going over it. Nothing when the window shows no such item.
+static std::optional<ImVec2> Find(EditorApplication& app, const ImGuiWindow& window, ImGuiID item)
+{
+    for (float y = window.Pos.y + 4.0f; y < window.Pos.y + window.Size.y; y += 12.0f)
+    {
+        for (float x = window.Pos.x + 16.0f; x < window.Pos.x + window.Size.x; x += 32.0f)
+        {
+            ImGui::GetIO().AddMousePosEvent(x, y);
+            RunFrames(app, 2);
+
+            if (ImGui::GetCurrentContext()->HoveredId == item)
+                return ImVec2(x, y);
+        }
+    }
+
+    return std::nullopt;
+}
+
+static ImVec2 Require(EditorApplication& app, const ImGuiWindow& window, ImGuiID item)
+{
+    const std::optional<ImVec2> at = Find(app, window, item);
+    REQUIRE(at);
+    return *at;
+}
+
+// The mouse as a hand does it: it is there, and the button goes down and up in frames of their own
+static void Click(EditorApplication& app, ImVec2 at)
+{
+    ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+    RunFrames(app, 2);
+
+    for (const bool down : { true, false })
+    {
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+        RunFrames(app, 1);
+    }
+}
+
+// Far enough apart in time not to be the second of a double-click
+static void LetDoubleClickPass(EditorApplication& app)
+{
+    const double until = ImGui::GetTime() + ImGui::GetIO().MouseDoubleClickTime;
+    while (ImGui::GetTime() <= until)
+        RunFrames(app, 1);
+}
+
+TEST_CASE("A double-click opens a listed project, and a single click only selects it", "[editor]")
+{
+    const TempFolder temp;
+    const Project project = MakeProject(temp, "Clicked", false);
+    crimson::editor::RecentProjects(crimson::editor::paths::UserConfigFolder() / "recent_projects.json").Add(project);
+
+    EditorApplication app(TestDesktop(), GetEngineResources(), {});
+    RunFrames(app);
+
+    const ImGuiWindow& list = crimson::tests::WindowNamed("Projects");
+    const ImVec2 row = Require(app, list, crimson::tests::In(crimson::tests::In(list.ID, project.Root().string()), "##Row"));
+
+    Click(app, row);
+    RunFrames(app);
+    CHECK(IsShowing<ProjectManagerMode>(app));
+
+    LetDoubleClickPass(app);
+    Click(app, row);
+    Click(app, row);
+    RunFrames(app);
+    CHECK(IsShowing<ProjectSessionMode>(app));
+}
+
+TEST_CASE_METHOD(AssetFixture, "In the Assets panel a double-click enters a folder and opens a scene, and a click only selects", "[editor]")
+{
+    Temp.Write("Assets/assets/scenes/other.scene", R"({ "version": 1, "entities": [] })");
+    AssetEdits().Refresh();
+    RunFrames(App);
+
+    const AssetID other = Assets().Database().FindId("scenes/other.scene");
+    const SceneID open = Context().Session.GetSceneAsset();
+    REQUIRE(other);
+    REQUIRE(AssetID(open) != other);
+
+    const ImGuiWindow& grid = crimson::tests::WindowNamed("##Grid");
+    const ImGuiID folderId = crimson::tests::In(crimson::tests::In(grid.ID, "scenes"), "##Folder");
+    const ImVec2 folder = Require(App, grid, folderId);
+
+    LetDoubleClickPass(App);
+    Click(App, folder);
+    RunFrames(App);
+    LetDoubleClickPass(App);
+    CHECK(Find(App, grid, folderId)); // still at the top
+    LetDoubleClickPass(App);
+
+    Click(App, folder);
+    Click(App, folder);
+    RunFrames(App);
+
+    // By the scopes the panel puts a tile in: the asset, and what kind of tile it is
+    const ImGuiID scope = crimson::tests::In(grid.ID, std::hash<AssetID>{}(other));
+    const ImGuiID kind = crimson::tests::In(scope, static_cast<int>(crimson::editor::asset_tiles::TileKind::File));
+    const ImVec2 tile = Require(App, grid, crimson::tests::In(kind, "##Asset"));
+    LetDoubleClickPass(App);
+
+    Click(App, tile);
+    RunFrames(App);
+    CHECK(Context().Session.GetSelectedAsset() == other);
+    CHECK(Context().Session.GetSceneAsset() == open);
+
+    LetDoubleClickPass(App);
+    Click(App, tile);
+    Click(App, tile);
+    RunFrames(App);
+    CHECK(AssetID(Context().Session.GetSceneAsset()) == other);
 }

@@ -132,6 +132,9 @@ namespace crimson::editor::ui
         std::string_view Tooltip; // without one, a text that is cut off is its own
     };
 
+    // The two are never true in the same frame, as a click is told when the mouse is let go and a double-click when it is
+    // pressed the second time. A TreeRow's Clicked and a TileLayout's are the same, and ui::item::DoubleClicked says the
+    // other for them.
     struct ListRowResult
     {
         bool Clicked = false;

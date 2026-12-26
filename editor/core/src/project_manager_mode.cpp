@@ -126,11 +126,10 @@ namespace crimson::editor
                 const ui::ListRowResult row = ui::ListRow("##Row", { .Text = project.Name, .Detail = detail,
                     .DetailColor = project.Missing ? std::optional(ui::theme::Error) : std::nullopt, .Selected = project.Path == m_selected });
 
-                if (row.Clicked)
-                {
+                if (row.Clicked || row.DoubleClicked)
                     m_selected = project.Path;
-                    open = row.DoubleClicked;
-                }
+
+                open |= row.DoubleClicked;
             }
         }
 
