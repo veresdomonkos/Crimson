@@ -33,6 +33,7 @@ namespace crimson::editor
             const ui::IdScope scope(entity.Get<IdComponent>().Id.ToString());
 
             DrawHeader(entity);
+            ui::Spacing();
             DrawComponents(entity);
             DrawUnknownComponents(entity);
 

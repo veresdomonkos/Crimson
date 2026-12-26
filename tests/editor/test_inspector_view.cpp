@@ -37,11 +37,14 @@
 #include "crimson/editor/panels/hierarchy_panel.hpp"
 #include "crimson/editor/panels/inspector_panel.hpp"
 #include "crimson/editor/project_session.hpp"
+#include "crimson/editor/ui/input.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/rotation_angles.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/layout.hpp"
 
+#include "drawn_rows.hpp"
 #include "theme_style.hpp"
 
 #include "support/fake_gpu.hpp"
@@ -173,7 +176,7 @@ namespace
 
         Rig()
         {
-            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 600.0f);
+            ImGui::GetIO().DisplaySize = ImVec2(400.0f, 720.0f);
             ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
             ui::theme::Apply();
 
@@ -520,7 +523,7 @@ namespace
         ImVec2 First;
 
         // Of the window, which a view with a preview needs taller to have room for what is under it
-        ImVec2 Size{ 380.0f, 580.0f };
+        ImVec2 Size{ 380.0f, 700.0f };
 
         // Draws in the rig's window and then runs what was deferred, as the editor does after each frame. Gives the text
         // that was drawn, a line for each row.
@@ -651,9 +654,15 @@ TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving 
 
     for (const glm::vec3& degrees : { glm::vec3(0.0f, 0.0f, 90.0f), glm::vec3(30.0f, 90.0f, 0.0f), glm::vec3(-45.0f, 89.9f, 15.0f), glm::vec3(0.0f, 120.0f, 0.0f) })
     {
-        const std::string x = std::format(" {:.3f} ", degrees.x);
-        const std::string y = std::format(" {:.3f} ", degrees.y);
-        const std::string z = std::format(" {:.3f} ", degrees.z);
+        // As a field with room shows it
+        const auto shown = [](float value)
+        {
+            return " " + ui::props::FitNumber(value, 16.0f, [](std::string_view text) { return static_cast<float>(text.size()); });
+        };
+
+        const std::string x = shown(degrees.x);
+        const std::string y = shown(degrees.y);
+        const std::string z = shown(degrees.z);
 
         const auto checkShown = [&](const std::string& text)
         {
@@ -666,7 +675,7 @@ TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving 
             const size_t atY = text.find(y, atX + 1);
             REQUIRE(atY != std::string::npos);
             CHECK(text.find(z, atY + 1) < text.find("Scale", row));
-            CHECK_FALSE(text.contains("-0.000"));
+            CHECK_FALSE(text.contains(" -0 "));
         };
 
         const ConstEntity entity = Make("Turned");
@@ -759,6 +768,98 @@ TEST_CASE_METHOD(PanelRig, "Typing in the header's name field renames the entity
     Session.Undo();
     CHECK(entity.Get<NameComponent>().Name == "Guard");
     CHECK(Position() == before);
+}
+
+TEST_CASE_METHOD(PanelRig, "A number is dragged as one step, Escape during it leaves none, and Tab goes on to the next", "[inspector view]")
+{
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+
+    const auto draw = [this] { Inspector.Draw(); };
+
+    // What the editor does with a frame's edits, as each frame ends: they are a step once nothing is being edited
+    const auto frame = [&]
+    {
+        Frame(draw);
+
+        if (!ui::input::IsEditingItem())
+            Step();
+    };
+
+    frame();
+    frame();
+    const uint64_t before = Position();
+
+    // Position is the first row, and X its first field
+    REQUIRE_FALSE(ui::props::DrawnRows().empty());
+    const ImRect row = ui::props::DrawnRows().front().Value;
+    const ImVec2 x(row.Min.x + row.GetWidth() / 6.0f, row.GetCenter().y);
+
+    const auto move = [&](float distance)
+    {
+        ImGui::GetIO().AddMousePosEvent(x.x + distance, x.y + distance * 0.05f);
+        frame();
+    };
+
+    const auto button = [&](bool down)
+    {
+        ImGui::GetIO().AddMouseButtonEvent(0, down);
+        frame();
+    };
+
+    const auto key = [&](ImGuiKey pressed)
+    {
+        ImGui::GetIO().AddKeyEvent(pressed, true);
+        frame();
+        ImGui::GetIO().AddKeyEvent(pressed, false);
+        frame();
+    };
+
+    const auto drag = [&]
+    {
+        move(0.0f);
+        frame();
+        button(true);
+
+        for (int step = 1; step <= 10; ++step)
+            move(static_cast<float>(step) * 6.0f);
+    };
+
+    drag();
+    button(false);
+    frame();
+
+    const float dragged = entity.Get<TransformComponent>().Position.x;
+    REQUIRE(dragged > 0.0f);
+    CHECK(Position() != before);
+
+    Session.Undo();
+    CHECK(entity.Get<TransformComponent>().Position.x == 0.0f);
+    CHECK(Position() == before);
+
+    drag();
+    key(ImGuiKey_Escape);
+    button(false);
+    frame();
+
+    CHECK(entity.Get<TransformComponent>().Position.x == 0.0f);
+    CHECK(Position() == before);
+    CHECK(Session.GetSelected() == entity);
+
+    // A click types, and Tab moves to Y
+    move(0.0f);
+    button(true);
+    button(false);
+    frame();
+    ImGui::GetIO().AddInputCharactersUTF8("2");
+    frame();
+    key(ImGuiKey_Tab);
+    frame();
+    ImGui::GetIO().AddInputCharactersUTF8("3");
+    frame();
+    key(ImGuiKey_Enter);
+
+    CHECK(entity.Get<TransformComponent>().Position == glm::vec3(2.0f, 3.0f, 0.0f));
 }
 
 TEST_CASE_METHOD(PanelRig, "The Inspector has no section for the name or the off switch, and Add Component doesn't offer them", "[inspector view]")
@@ -964,27 +1065,24 @@ TEST_CASE_METHOD(PanelRig, "On an instance only its own values can be changed in
 
 namespace
 {
-    const ImGuiTable* LastTable()
+    ui::props::DrawnRow LastRow()
     {
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        const ImGuiTable* last = nullptr;
-
-        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
-        {
-            const ImGuiTable* table = g.Tables.TryGetMapData(n);
-            if (table && table->LastFrameActive == g.FrameCount && (!last || table->OuterRect.Min.y > last->OuterRect.Min.y))
-                last = table;
-        }
-
-        REQUIRE(last);
-        return last;
+        REQUIRE_FALSE(ui::props::DrawnRows().empty());
+        return ui::props::DrawnRows().back();
     }
 
-    // The middle of the value of the last row of the table drawn last, which is where the last field's checkbox is
+    // The middle of the value of the row drawn last, which is where the last field's checkbox is
     ImVec2 LastFieldValue()
     {
-        const ImGuiTable* last = LastTable();
-        return ImVec2(last->Columns[1].WorkMinX + ImGui::GetFontSize() * 0.5f, (last->RowPosY1 + last->RowPosY2) * 0.5f);
+        const ImRect value = LastRow().Value;
+        return ImVec2(value.Min.x + ImGui::GetFontSize() * 0.5f, value.GetCenter().y);
+    }
+
+    // The picker button at the right end of the last row
+    ImVec2 LastPicker()
+    {
+        const ImRect value = LastRow().Value;
+        return ImVec2(value.Max.x - ImGui::GetFrameHeight() * 0.5f, value.GetCenter().y);
     }
 
     // An asset's view, drawn in a window tall enough for its import settings and their buttons
@@ -992,13 +1090,13 @@ namespace
     {
         std::optional<InspectorView> View;
 
-        // Of the last item the view draws, which is Revert, with Apply before it
-        ImRect Revert;
+        // Of the last item the view draws, which is Apply, with Revert before it
+        ImRect Apply;
 
         std::function<void()> Draw = [this]
         {
             View->Draw();
-            Revert = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+            Apply = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
         };
 
         void Open(AssetID asset)
@@ -1014,8 +1112,8 @@ namespace
             Frame(Draw);
         }
 
-        void ClickApply() { Click(ImVec2(Revert.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Revert.GetCenter().y), Draw); }
-        void ClickRevert() { Click(Revert.GetCenter(), Draw); }
+        void ClickApply() { Click(Apply.GetCenter(), Draw); }
+        void ClickRevert() { Click(ImVec2(Apply.Min.x - ImGui::GetStyle().ItemSpacing.x - 4.0f, Apply.GetCenter().y), Draw); }
     };
 
     struct SettingsRig : ImportRig
@@ -1087,7 +1185,7 @@ TEST_CASE_METHOD(TilingRig, "An edited property of a material is kept in one pla
 
 TEST_CASE_METHOD(TilingRig, "A property that a material only has among the wrong values is shown as it is drawn", "[inspector view]")
 {
-    CHECK(Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 } })").contains("3.000"));
+    CHECK(Open(R"({ "shader": "tiled.hlsl", "floats": { "Tiling": 3 } })").contains("Tiling 3"));
 
     // The second number, which leaves the first as it was shown
     TypeAt(ImVec2(Size.x * 0.85f, LastFieldValue().y), "2");
@@ -1153,35 +1251,16 @@ namespace
     // Which of the sections that were drawn
     enum class Section { First, Last };
 
-    // The picker button of the first field of a section, at the right end of the first row of the section's table, which isn't
-    // inside another
+    // The picker button of the first field of a section, at the right end of the first row of the section's rows
     ImVec2 FirstFieldPicker(Section section = Section::Last)
     {
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        std::vector<const ImGuiTable*> drawn;
+        const std::span<const ui::props::DrawnRow> rows = ui::props::DrawnRows();
+        REQUIRE_FALSE(rows.empty());
 
-        for (int n = 0; n < g.Tables.GetMapSize(); ++n)
-        {
-            const ImGuiTable* table = g.Tables.TryGetMapData(n);
-            if (table && table->LastFrameActive == g.FrameCount)
-                drawn.push_back(table);
-        }
+        const ui::props::DrawnRow& first = section == Section::First ? rows.front()
+            : *std::ranges::find(rows, rows.back().Rows, &ui::props::DrawnRow::Rows);
 
-        const ImGuiTable* found = nullptr;
-
-        for (const ImGuiTable* table : drawn)
-        {
-            const bool nested = std::ranges::any_of(drawn, [&](const ImGuiTable* other) { return other != table && other->OuterRect.Contains(table->OuterRect); });
-            if (nested)
-                continue;
-
-            if (!found || (section == Section::Last ? table->OuterRect.Min.y > found->OuterRect.Min.y : table->OuterRect.Min.y < found->OuterRect.Min.y))
-                found = table;
-        }
-
-        REQUIRE(found);
-        const float height = ImGui::GetFrameHeight();
-        return ImVec2(found->Columns[1].WorkMaxX - height * 0.5f, found->OuterRect.Min.y + g.Style.CellPadding.y + height * 0.5f);
+        return ImVec2(first.Value.Max.x - ImGui::GetFrameHeight() * 0.5f, first.Value.GetCenter().y);
     }
 }
 
@@ -1198,10 +1277,7 @@ TEST_CASE_METHOD(ImportRig, "A model's settings have a row for each material its
 
     const auto pick = [&](AssetID asset, AssetID shown)
     {
-        // The last row, whose list has its space under it
-        const ImGuiTable* table = LastTable();
-        const float half = ImGui::GetFrameHeight() * 0.5f;
-        Click(ImVec2(table->Columns[1].WorkMaxX - half, table->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f - half), Draw);
+        Click(LastPicker(), Draw);
         REQUIRE(Context.Picker.IsOpen());
         CHECK(Context.Picker.Selected() == PickerKey(shown));
 
@@ -1300,7 +1376,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     // Its last field, the main one's damage, has the space that ends a group under it
     Step();
     const uint64_t before = Position();
-    const float bottom = LastTable()->OuterRect.Max.y - ImGui::GetStyle().CellPadding.y * 3.0f;
+    const float bottom = LastRow().Value.GetCenter().y + ImGui::GetFrameHeight() * 0.5f;
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
     Click(ImVec2(LastFieldValue().x, bottom - ImGui::GetFrameHeight() * 0.5f), draw);
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
@@ -1338,7 +1414,7 @@ namespace
         void OpenLastSlot()
         {
             const float half = ImGui::GetFrameHeight() * 0.5f;
-            Click(ImVec2(LastTable()->Columns[1].WorkMaxX - half, LastFieldValue().y), Draw);
+            Click(ImVec2(LastRow().Value.Max.x - half, LastFieldValue().y), Draw);
             REQUIRE(Context.Picker.IsOpen());
         }
 

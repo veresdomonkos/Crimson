@@ -18,6 +18,7 @@ namespace crimson::editor::ui
         std::string Context; // muted after the text
         std::string Tooltip; // of the name, if any
         bool Missing = false;
+        bool Empty = false;   // it names nothing, which is muted
         bool Picking = false; // its picker is open
     };
 

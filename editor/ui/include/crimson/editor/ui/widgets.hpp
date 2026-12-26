@@ -132,6 +132,16 @@ namespace crimson::editor::ui
         std::string_view Tooltip; // without one, a text that is cut off is its own
     };
 
+    enum class SliderScale
+    {
+        Linear,
+        Logarithmic
+    };
+
+    // A thin line with the part up to the value filled and a round knob, red while it is dragged, as wide as the item width.
+    // It shows no number. Returns true when the value changed.
+    bool SliderTrack(std::string_view id, float& value, float min, float max, SliderScale scale = SliderScale::Linear);
+
     // The two are never true in the same frame, as a click is told when the mouse is let go and a double-click when it is
     // pressed the second time. A TreeRow's Clicked and a TileLayout's are the same, and ui::item::DoubleClicked says the
     // other for them.
@@ -246,6 +256,9 @@ namespace crimson::editor::ui
     void PictureArea(const Rect& area, TextureHandle texture, const Rect& picture);
 
     void Image(TextureHandle texture, glm::vec2 size, bool flipY = false);
+
+    // Over what is shown of an asset: its picture, or its icon if it has none, with its name in bold and what it is under it
+    void Heading(TextureHandle picture, std::string_view icon, Color iconColor, std::string_view name, std::string_view detail);
 
     // For the last item
     void Tooltip(std::string_view text);

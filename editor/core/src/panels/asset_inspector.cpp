@@ -2,10 +2,9 @@
 
 #include <string>
 
+#include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/panels/asset_look.hpp"
 #include "crimson/editor/panels/asset_tiles.hpp"
-#include "crimson/editor/ui/editor_theme.hpp"
-#include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace crimson::editor
@@ -46,25 +45,9 @@ namespace crimson::editor
 
         // A sub-asset is called what its source calls it
         const std::string name = AssetDisplayName(info);
+        const std::string where = info.IsSubAsset() ? "part of " + AssetSourceName(info) : info.ReadOnly ? "engine, read-only" : info.Path;
 
-        // The asset's icon in its type's color, as the Assets panel shows it, then its name
-        {
-            ui::Row row;
-            ui::Text(AssetIcon(types, info.Type), AssetColor(types, info.Type));
-
-            row.Gap(ui::InnerSpacing().x * 2.0f);
-            const ui::BoldScope bold;
-            ui::Text(m_context.Session.IsUnsaved(info.Id) ? name + " *" : name);
-        }
-
-        // What it is and where, in a smaller muted line
-        {
-            const ui::FontScope small(ui::theme::FontSmall);
-            const std::string where = info.IsSubAsset() ? "made by " + AssetSourceName(info) : info.ReadOnly ? "engine, read-only" : info.Path;
-
-            ui::WrappedText(info.Type->Name + "  \xC2\xB7  " + where, ui::theme::TextMuted);
-        }
-
-        ui::Spacing();
+        ui::Heading(m_context.Plugins.Thumbnail(info, m_context), AssetIcon(types, info.Type), AssetColor(types, info.Type),
+            m_context.Session.IsUnsaved(info.Id) ? name + " *" : name, info.Type->Name + "  \xC2\xB7  " + where);
     }
 }

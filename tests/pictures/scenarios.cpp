@@ -44,6 +44,20 @@ namespace crimson::pictures
         stage.SetPanelWidth("Inspector", 270.0f);
     }
 
+    // The Bunny in the narrowest the Inspector gets, with a name and numbers that don't fit
+    static void ShowSlimInspector(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SetPanelWidth("Inspector", 250.0f);
+    }
+
+    static void ShowSizedInspector(Stage& stage, float width, std::string_view name)
+    {
+        ShowStart(stage);
+        stage.SelectEntity(name);
+        stage.SetPanelWidth("Inspector", width);
+    }
+
     static void ShowTextGallery(Stage& stage)
     {
         stage.ShowGallery(gallery::DrawText);
@@ -173,6 +187,39 @@ namespace crimson::pictures
         stage.Point(In(ChildWindow("##Combo").ID, "Sphere"));
     }
 
+    // The id of a gallery field's row, under which its widgets are
+    static ImGuiID FieldRow(const char* label)
+    {
+        return In(In(WindowNamed("Gallery").ID, "##Rows"), label);
+    }
+
+    static void ShowFieldGallery(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        stage.Point(In(FieldRow("Friction"), "##Slider"));
+    }
+
+    static void ShowTypedField(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        stage.Press(In(FieldRow("Distance"), "##Value"), "the Distance field");
+    }
+
+    // With the button still down, so the exact value is in its bubble
+    static void ShowDraggedField(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        const ImGuiID field = In(FieldRow("Distance"), "##Value");
+        stage.DragOnto(field, field, ImVec2(60.0f, 3.0f));
+    }
+
+    static void ShowDraggedSlider(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawFields);
+        const ImGuiID slider = In(FieldRow("Friction"), "##Slider");
+        stage.DragOnto(slider, slider, ImVec2(40.0f, 2.0f));
+    }
+
     static void ShowPanel(Stage& stage, std::string_view title)
     {
         stage.OpenProject(Sample::Models);
@@ -250,7 +297,17 @@ namespace crimson::pictures
         Scenario{ "gallery-controls-field", kWindow, [](Stage& stage) { ShowControlGallery(stage, "##Name"); } },
         Scenario{ "gallery-controls-check", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Use Gravity"); } },
         Scenario{ "gallery-list", kWindow, ShowListGallery },
+        Scenario{ "gallery-fields", kProjectManager, ShowFieldGallery },
+        Scenario{ "gallery-fields-typed", kProjectManager, ShowTypedField },
+        Scenario{ "gallery-fields-dragged", kProjectManager, ShowDraggedField },
+        Scenario{ "gallery-fields-slider", kProjectManager, ShowDraggedSlider },
+        Scenario{ "gallery-fields-narrow", glm::uvec2(300, 620), ShowFieldGallery },
         Scenario{ "recent-projects", kProjectManager, [](Stage& stage) { stage.ShowProjectManager({ Sample::Models }); } },
+        Scenario{ "inspector-bunny-270", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 270.0f, "Bunny"); } },
+        Scenario{ "inspector-numbers-300", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 300.0f, "Spawn Point"); } },
+        Scenario{ "inspector-numbers-370", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 370.0f, "Spawn Point"); } },
+        Scenario{ "inspector-numbers-250", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 250.0f, "Spawn Point"); } },
+        Scenario{ "inspector-slim", kWindow, ShowSlimInspector },
         Scenario{ "inspector-light", kWindow, [](Stage& stage) { ShowEntity(stage, "Lamp"); } },
         Scenario{ "inspector-narrow", kWindow, ShowNarrowInspector },
         Scenario{ "inspector-list", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
@@ -258,6 +315,7 @@ namespace crimson::pictures
         Scenario{ "inspector-empty-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Empty Renderer"); } },
         Scenario{ "inspector-material", kWindow, [](Stage& stage) { ShowMaterial(stage, Sample::Models, "materials/brick.mat"); } },
         Scenario{ "inspector-sub-assets", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.SelectAsset("meshes/house.glb"); } },
+        Scenario{ "inspector-part", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.SelectAsset("meshes/house.glb#Roof"); } },
         Scenario{ "assets-unfolded", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.ShowAsset("meshes/house.glb#Walls"); } },
         Scenario{ "console", kWindow, ShowConsole, {}, "shaders/water.hlsl" },
         Scenario{ "scene-settings", kWindow, [](Stage& stage) { ShowPanel(stage, "Scene Settings"); } },

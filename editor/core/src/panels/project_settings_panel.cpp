@@ -87,7 +87,7 @@ namespace crimson::editor
 
         ui::SectionTitle("Game");
 
-        if (ui::props::BeginTable("##ProjectSettings"))
+        if (ui::props::BeginRows("##ProjectSettings"))
         {
             ui::props::BeginRow("Main Scene");
             changed = AssetField("##MainScene", m_context, settings.MainScene);
@@ -100,7 +100,7 @@ namespace crimson::editor
                 changed = true;
             }
 
-            ui::props::EndTable();
+            ui::props::EndRows();
         }
 
         return changed;

@@ -22,11 +22,11 @@ namespace crimson::editor::physics_page
 
         ui::SectionTitle("Physics");
 
-        if (ui::props::BeginTable("##Physics"))
+        if (ui::props::BeginRows("##Physics"))
         {
             changed = ui::props::Vec3("Gravity", gravity, 0.05f, &defaults.Gravity);
             ui::Tooltip("In metres per second, for each second that something falls");
-            ui::props::EndTable();
+            ui::props::EndRows();
         }
 
         return changed;
@@ -40,7 +40,7 @@ namespace crimson::editor::physics_page
 
         ui::SectionTitle("Collision Layers");
 
-        if (ui::props::BeginTable("##Layers"))
+        if (ui::props::BeginRows("##Layers"))
         {
             for (std::size_t index = 0; index < settings.Layers.size(); ++index)
             {
@@ -55,7 +55,7 @@ namespace crimson::editor::physics_page
                     removed = layer.Id;
             }
 
-            ui::props::EndTable();
+            ui::props::EndRows();
         }
 
         if (removed)

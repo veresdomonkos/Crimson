@@ -14,6 +14,7 @@
 
 #include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/panels/component_fields.hpp"
+#include "crimson/editor/panels/kind_look.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
@@ -141,7 +142,7 @@ namespace crimson::editor
     {
         const TypeInfo& type = draw.Type;
 
-        if (!ui::props::BeginTable(type.Id.c_str()))
+        if (!ui::props::BeginRows(type.Id.c_str()))
             return {};
 
         const AnyValue defaults = AnyValue::New(type);
@@ -166,7 +167,7 @@ namespace crimson::editor
             }
         }
 
-        ui::props::EndTable();
+        ui::props::EndRows();
 
         for (const FieldInfo* field : changed)
         {
@@ -183,7 +184,7 @@ namespace crimson::editor
         {
             if (entry.Title.empty())
             {
-                const ui::Disabled disabled(entry.Edits && draw.ReadOnly);
+                const ui::ReadOnly lock(entry.Edits && draw.ReadOnly);
                 entry.Draw();
                 continue;
             }
@@ -194,7 +195,7 @@ namespace crimson::editor
 
             m_titles.push_back(entry.Title);
 
-            const ui::Disabled disabled(entry.Edits && draw.ReadOnly);
+            const ui::ReadOnly lock(entry.Edits && draw.ReadOnly);
             entry.Draw();
         }
     }
@@ -214,7 +215,7 @@ namespace crimson::editor
         bool removed = false;
 
         {
-            const ui::Section section(type.Name, icon ? icon : ui::icons::kEntity);
+            const ui::Section section(type.Name, icon ? icon : ui::icons::kShader, ComponentColor(type));
 
             if (const ui::ContextMenu menu; menu)
             {
@@ -336,7 +337,7 @@ namespace crimson::editor
 
         if (!stored)
         {
-            ui::Text("This " + Lowercase(type->Name) + " can't be read, see the console", ui::TextStyle::Muted);
+            ui::props::Note("This " + Lowercase(type->Name) + " can't be read, see the console");
             return;
         }
 
@@ -362,7 +363,7 @@ namespace crimson::editor
                 {
                     m_titles.push_back(type->Name);
 
-                    const ui::Disabled disabled(readOnly);
+                    const ui::ReadOnly lock(readOnly);
                     if (!DrawFields(draw).empty())
                         draw.Changed = true;
                 }
@@ -406,7 +407,7 @@ namespace crimson::editor
         AnyValue settings = AnyValue::CopyOf(m_settingsDraft ? m_settingsDraft.View() : applied);
 
         {
-            const ui::Disabled disabled(readOnly);
+            const ui::ReadOnly lock(readOnly);
 
             InspectorDraw draw{ .Editor = m_editor, .Type = importer, .Asset = &info, .ReadOnly = readOnly };
 
@@ -415,7 +416,7 @@ namespace crimson::editor
                 draw.Target = target;
 
                 if (importer.Fields.empty())
-                    ui::Text("No settings", ui::TextStyle::Muted);
+                    ui::props::Note("No settings");
                 else if (!DrawFields(draw).empty())
                     draw.Changed = true;
             });
@@ -431,16 +432,19 @@ namespace crimson::editor
         const bool changed = m_settingsDraft && !Equal(m_settingsDraft.View(), applied);
 
         const ui::Disabled disabled(readOnly || !changed);
-        const ui::Row row;
+        ui::Spacing();
 
-        if (ui::PrimaryButton("Apply"))
-            m_editor.ApplyImportSettings(m_asset, m_settingsDraft);
+        ui::Row row;
+        row.PushRight(ui::ButtonWidth("Revert") + ui::ItemSpacing().x + ui::ButtonWidth("Apply"));
+
+        if (ui::Button("Revert"))
+            m_settingsDraft = {};
 
         if (readOnly)
             ui::Tooltip("Built into the editor");
 
-        if (ui::Button("Revert"))
-            m_settingsDraft = {};
+        if (ui::PrimaryButton("Apply"))
+            m_editor.ApplyImportSettings(m_asset, m_settingsDraft);
 
         if (readOnly)
             ui::Tooltip("Built into the editor");

@@ -91,7 +91,7 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 - **A button that is only an icon** in a toolbar is a `ui::ToolButton`.
 - **The main action of a dialog** is a `ui::PrimaryButton`, and there is only one.
 - **A setting that is on or off** as a button is a `ui::ToggleButton`, or a `ui::TintedToggle` if it takes the color of a status.
-- **A slider** always has a number field next to it (`props::Slider`, or `props::SliderField` outside a props table), so a value can be typed too.
+- **A number** is a `ui::props::NumberField`, never ImGui's drag field. A slider of a value has one next to it (`props::Slider`, or `props::SliderField` outside the rows), so the value can be typed too. `ui::SliderTrack` alone is for what nobody types, such as a tile size.
 - **A reference to an asset** is an `AssetField` and one to an entity an `EntityField`, never a combo. When disabled, a click on the name still shows what it is.
 - **A long list** draws only the rows on screen, with `ForVisibleRows`.
 - **What is drawn by hand,** such as a thumbnail, goes through `ui::Painter`.
@@ -100,9 +100,14 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 ## The Inspector's rows
 
 - **Grey means that it can't be changed,** and nothing else is grey. An asset field that is empty or has an engine asset draws normal text. A read-only text can still be selected and copied.
-- **No lines.** Sections have a title and no separators. Rows are told apart by a faint band that follows the pointer over the whole row, but not on a row that can't be used.
-- **The label column** is about 40% of the width, kept between 5 and 14 em.
-- **Lists fold.** The header is as high as a row, with the arrow in the gutter, so that the name lines up with the other labels. The entries are a step in, on a tint (`ListTint`), and one more step for each list inside.
+- **A section** has a line over it across the panel, and a bold name after its arrow and an icon in the color of what the component makes an entity.
+- **The rows are drawn by `ui::props`,** not a table. Labels don't light up. The label column is as wide in every panel, is dragged by its right edge, and leaves the values their room (`ClampLabelWidth`). Its width isn't saved.
+- **A narrow panel** puts a vector's fields under its label, and drops the slider beside a number field.
+- **A label says what it is for** on hover, and first its name if that is cut off. A field's tooltip is given to its row with `NextTooltip`, as the value has tooltips of its own.
+- **A number is rounded only in what is shown.** `FitNumber` takes decimals away until the text fits, then writes it as `1.2e8`. The exact value is in a bubble while dragging if it doesn't fit, and in a tooltip on hover.
+- **`NumberField` drags with ImGui's `DragBehavior`** and types with `TempInputText`. It adds what ImGui doesn't have: Alt for a tenth of the speed, a comma for a point, and Escape also while dragging. Escape puts the value from before back, so the edit leaves no undo step.
+- **What can only be read** is in a `ui::ReadOnly`, which greys it less than `ui::Disabled` does. Labels stay as they are.
+- **Lists fold.** The header is as high as a row, with its arrow left of the name. The entries are a step in, with a thin line on their left.
 - **Text fields** have no length limit. An image preview fits the width and is never taller than it is wide.
 
 The rest of the toolbar ([#114](https://github.com/veresdomonkos/Crimson/issues/114)) and the empty, loading and error states ([#115](https://github.com/veresdomonkos/Crimson/issues/115)) are to take their surfaces and status colors from these tokens.

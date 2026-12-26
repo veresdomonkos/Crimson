@@ -35,6 +35,16 @@ The mouse has to be over the Scene panel when a button goes down.
 
 `W`, `E`, `R` and `F` need the Scene to have focus. The rest work wherever the focus is, unless you are typing or a dialog is open.
 
+## Number fields
+
+| Input | Does |
+|:------|:-----|
+| Drag | change the number |
+| `Shift` / `Alt` while dragging | ten times as much / a tenth |
+| Click | type it |
+| `Tab` while typing | on to the next field |
+| `Esc` while typing or dragging | bring back the number from before |
+
 ## Anywhere
 
 | Input | Does |

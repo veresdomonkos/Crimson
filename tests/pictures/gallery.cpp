@@ -1,12 +1,17 @@
 #include "pictures/gallery.hpp"
 
+#include <array>
 #include <format>
 #include <string>
+
+#include <glm/vec3.hpp>
 
 #include <crimson/editor/ui/editor_theme.hpp>
 #include <crimson/editor/ui/icons.hpp>
 #include <crimson/editor/ui/layout.hpp>
 #include <crimson/editor/ui/painter.hpp>
+#include <crimson/editor/ui/property_fields.hpp>
+#include <crimson/editor/ui/reference_field.hpp>
 #include <crimson/editor/ui/widgets.hpp>
 #include <crimson/editor/ui/window.hpp>
 
@@ -133,6 +138,50 @@ namespace crimson::pictures::gallery
         tile("materials", false);
         tile("props", false);
         tile("scenes", true);
+    }
+
+    static void DrawReference(const char* label, const ui::ReferenceLook& look)
+    {
+        ui::props::BeginRow(label);
+        const ui::ReferenceFrame frame("##Reference");
+        static_cast<void>(frame.Draw(look));
+        static_cast<void>(ui::props::EndRow(false));
+    }
+
+    void DrawFields()
+    {
+        const ui::WindowScope window("Gallery", ui::WindowKind::Fullscreen);
+
+        static glm::vec3 s_position(-12504.436f, 0.0f, 23.4355f);
+        static float s_distance = 123456.789f;
+        static float s_friction = 0.35f;
+        static int s_count = 3;
+        static std::array<float, 4> s_color = { 0.8f, 0.45f, 0.2f, 1.0f };
+        static std::string s_name = "A name that is longer than its field has room for";
+        static bool s_on = true;
+
+        if (!ui::props::BeginRows("##Rows"))
+            return;
+
+        ui::props::Vec3("Position", s_position, 0.1f);
+        ui::props::Float("Distance", s_distance, 1.0f);
+        ui::props::Int("Count", s_count, 0.1f);
+        ui::props::Slider("Friction", s_friction, { 0.0f, 1.0f });
+        ui::props::Color("Tint", s_color.data(), 4);
+        ui::props::String("Name", s_name);
+        ui::props::Checkbox("A label that is too long for its column", s_on);
+
+        DrawReference("Mesh", { .Icon = ui::icons::kMesh, .IconColor = ui::theme::KindMesh, .Text = "stanford-bunny" });
+        DrawReference("Empty", { .Icon = ui::icons::kMesh, .IconColor = ui::theme::TextMuted, .Text = "None (Mesh)", .Empty = true });
+        DrawReference("Missing", { .Icon = ui::icons::kMesh, .IconColor = ui::theme::KindMesh, .Text = "Missing: meshes/gone.obj", .Missing = true });
+
+        {
+            const ui::Disabled off(true);
+            ui::props::Float("Off", s_distance, 1.0f);
+            ui::props::Slider("Off too", s_friction, { 0.0f, 1.0f });
+        }
+
+        ui::props::EndRows();
     }
 
     void DrawControls()

@@ -253,6 +253,19 @@ namespace crimson::editor::ui
         ImGui::EndDisabled();
     }
 
+    ReadOnly::ReadOnly(bool readOnly)
+    {
+        // ImGui grays by this when the outermost disabled scope begins
+        ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, look::ReadOnlyAlpha);
+        ImGui::BeginDisabled(readOnly);
+        ImGui::PopStyleVar();
+    }
+
+    ReadOnly::~ReadOnly()
+    {
+        ImGui::EndDisabled();
+    }
+
     FontScope::FontScope(Font font, float size)
     {
         ImGui::PushFont(theme::FontOf(font), size);

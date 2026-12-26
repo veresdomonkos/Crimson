@@ -26,4 +26,8 @@ namespace crimson::editor
 
     // The icon and the color that say the kind, the same everywhere in the editor
     [[nodiscard]] KindLook LookOf(EntityKind kind);
+
+    // What a component's icon is drawn in: the color of the kind it makes an entity, grey for another of the engine's, and
+    // that of text for one of a game's
+    [[nodiscard]] ui::Color ComponentColor(const TypeInfo& component);
 }

@@ -172,7 +172,7 @@ namespace crimson::editor
 
         ui::SectionTitle(map.Name.empty() ? "Map" : map.Name);
 
-        if (ui::props::BeginTable("##Map"))
+        if (ui::props::BeginRows("##Map"))
         {
             changed = DrawName(map.Name, mapNames, kNameRow, remove);
             changed = ui::props::Checkbox("On at Start", map.OnAtStart) || changed;
@@ -188,7 +188,7 @@ namespace crimson::editor
                     removed = index;
             }
 
-            ui::props::EndTable();
+            ui::props::EndRows();
         }
 
         if (removed)

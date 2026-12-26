@@ -76,7 +76,7 @@ namespace crimson::editor
                 {
                     // Not made until the Sync after it was asked for
                     if (draw.Editor.Thumbnails.Failed(id))
-                        ui::Text("This image can't be read, see the console", ui::TextStyle::Muted);
+                        ui::props::Note("This image can't be read, see the console");
 
                     return;
                 }
@@ -95,7 +95,7 @@ namespace crimson::editor
 
             void DrawDetails()
             {
-                if (!ui::props::BeginTable("##TextureDetails"))
+                if (!ui::props::BeginRows("##TextureDetails"))
                     return;
 
                 if (m_size)
@@ -103,7 +103,7 @@ namespace crimson::editor
 
                 if (m_hasFile)
                     ui::props::Text("File", FormatFileSize(m_fileSize).c_str());
-                ui::props::EndTable();
+                ui::props::EndRows();
             }
 
             bool m_read = false;

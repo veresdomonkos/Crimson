@@ -358,9 +358,13 @@ namespace crimson::editor
         if (!value || !reset)
             return false;
 
+        // A row says it at its label, which a value without one has none of
+        if (!unlabeled)
+            ui::props::NextTooltip(hints.Tooltip);
+
         const bool changed = DrawValue(context, value, { hints.Label, reset, hints, unlabeled });
 
-        if (!hints.Tooltip.empty())
+        if (unlabeled && !hints.Tooltip.empty())
             ui::Tooltip(hints.Tooltip);
 
         return changed;

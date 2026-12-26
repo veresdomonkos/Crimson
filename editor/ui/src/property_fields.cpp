@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
-#include <cfloat>
+#include <charconv>
 #include <cmath>
+#include <cstring>
+#include <format>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -12,32 +15,57 @@
 #include <imgui_internal.h>
 
 #include "controls.hpp"
+#include "drawn_rows.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/icons.hpp"
+#include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/linear_color.hpp"
-#include "crimson/editor/ui/widgets.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
 #include "menu_lines.hpp"
+#include "placement.hpp"
+#include "surface.hpp"
 
 namespace crimson::editor::ui::props
 {
     constexpr const char* kResetPopup = "##Reset";
 
-    // ImGui's own channel for what a table draws behind its cells, which it keeps to itself
-    constexpr int kTableBackgroundChannel = 0;
-
-    // What a list that is open has drawn so far, for its tint to be drawn behind its entries when it ends
-    struct OpenList
+    // The row being drawn. Rows don't nest, so it can be kept here.
+    struct OpenRow
     {
-        float RowX = 0.0f;   // of its header, which the tint is measured from like a row's band is
-        float TopY = 0.0f;   // under its header
+        float Left = 0.0f;
+        float Top = 0.0f;
+        float Height = 0.0f; // the least, which a taller value makes more
+        float Below = 0.0f;  // under the value
+        float Indent = 0.0f; // of its value
     };
 
-    // Rows don't nest, so the one being drawn can keep its state here
+    struct OpenList
+    {
+        float LineX = 0.0f; // where the line left of the entries goes
+        float Top = 0.0f;
+    };
+
+    static OpenRow s_row;
     static bool s_resetClicked = false;
-    static float s_rowX = 0.0f;         // where the arrow column of the row being drawn starts, and so its band
-    static float s_lastRowBottom = 0.0f; // of the row drawn last, which a list's tint ends at
     static std::vector<OpenList> s_openLists;
+    static std::string s_tooltip;
+
+    // At 100%, and the same in every panel
+    static float s_labelWidth = look::LabelColumnWidth;
+    static float s_labelDragStart = 0.0f;
+
+    // The number that is being dragged, and what it was before it was dragged or typed
+    static ImGuiID s_dragged = 0;
+    static ImGuiDataTypeStorage s_before;
+
+    static std::vector<DrawnRow> s_drawnRows;
+    static int s_drawnFrame = -1;
+
+    std::span<const DrawnRow> DrawnRows()
+    {
+        return s_drawnRows;
+    }
 
     static bool RightClickedLastItem()
     {
@@ -55,123 +83,422 @@ namespace crimson::editor::ui::props
         return true;
     }
 
-    float LabelColumnWidth(float available)
+    float ClampLabelWidth(float width, float panelWidth)
     {
-        // Wide enough for most labels, without squeezing the values in a narrow panel
-        const float fontSize = ImGui::GetFontSize();
-        return std::clamp(available * 0.4f, fontSize * 5.0f, fontSize * 14.0f);
+        const float least = theme::Scaled(look::LeastLabelWidth);
+        return std::clamp(width, least, std::max(least, panelWidth - theme::Scaled(look::LeastValueRoom)));
     }
 
-    // Fills a rounded box behind what the table's cells draw, as ImGui's own row backgrounds are
-    static void FillBehindCells(const ImVec2& min, const ImVec2& max, ui::Color color)
+    // A number with up to this many decimals, without zeros at the end
+    static std::string Decimals(double value, int decimals)
     {
-        ImGuiTable* table = ImGui::GetCurrentTable();
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        const ImU32 fill = ToImU32(color);
-        const float radius = theme::Scaled(look::Radius);
+        std::string text = std::format("{:.{}f}", value, decimals);
 
-        if (!table)
+        if (text.contains('.'))
         {
-            drawList->AddRectFilled(min, max, fill, radius);
-            return;
+            text.erase(text.find_last_not_of('0') + 1);
+            if (text.ends_with('.'))
+                text.pop_back();
         }
 
-        // The channel is drawn first, and has its own clipping, which the cell's channel would otherwise give it
-        const ImVec4 clip = drawList->_CmdHeader.ClipRect;
-        const int previous = table->DrawSplitter->_Current;
-
-        drawList->_CmdHeader.ClipRect = table->Bg0ClipRectForDrawCmd.ToVec4();
-        table->DrawSplitter->SetCurrentChannel(drawList, kTableBackgroundChannel);
-        drawList->AddRectFilled(min, max, fill, radius);
-
-        drawList->_CmdHeader.ClipRect = clip;
-        table->DrawSplitter->SetCurrentChannel(drawList, previous);
+        return text == "-0" ? "0" : text;
     }
 
-    // Where the row being drawn ends, which is known when its cells are all drawn
-    static float RowBottom()
+    std::string FitNumber(double value, float width, const std::function<float(std::string_view)>& measure)
     {
-        ImGuiTable* table = ImGui::GetCurrentTable();
-        return std::max(table->RowPosY2, ImGui::GetCurrentWindow()->DC.CursorMaxPos.y + table->RowCellPaddingY);
+        for (int decimals = 3; decimals >= 0; --decimals)
+        {
+            const std::string text = Decimals(value, decimals);
+            if (measure(text) <= width)
+                return text;
+        }
+
+        // 1.2e+08 as 1.2e8
+        std::string text = std::format("{:.1e}", value);
+        const size_t e = text.find('e');
+
+        if (e == std::string::npos)
+            return text;
+
+        const std::string_view exponent = std::string_view(text).substr(e + 1);
+        int power = 0;
+        std::from_chars(exponent.data() + (exponent.starts_with('+') ? 1 : 0), exponent.data() + exponent.size(), power);
+
+        return std::format("{}e{}", std::string_view(text).substr(0, e), power);
     }
 
-    // The width of the column at the left of every row, which only a list's fold arrow is drawn in
-    static float ArrowColumnWidth()
+    // A comma counts as a point. Nothing when the text isn't a number.
+    static std::optional<double> ReadNumber(std::string_view text)
     {
-        return ImGui::GetFontSize();
+        std::string number(text);
+        std::erase(number, ' ');
+        std::ranges::replace(number, ',', '.');
+
+        if (number.starts_with('+'))
+            number.erase(0, 1);
+
+        double value = 0.0;
+        const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), value);
+
+        if (error != std::errc() || end != number.data() + number.size() || !std::isfinite(value))
+            return std::nullopt;
+
+        return value;
     }
 
-    // The row's whole width, from the inset left of its arrow column, which is where the entries of a list start theirs
-    static ImVec2 BandMin(float rowX)
+    // The exact value over the field, where the pointer doesn't cover it
+    static void DrawBubble(const ImRect& field, const std::string& text)
     {
-        return ImVec2(rowX - theme::Scaled(look::RowInset), ImGui::GetCurrentTable()->RowPosY1);
+        const ImVec2 padding(theme::Scaled(9.0f), theme::Scaled(4.0f));
+        const ImVec2 textSize = ImGui::CalcTextSize(text.c_str());
+        const ImVec2 size(textSize.x + padding.x * 2.0f, textSize.y + padding.y * 2.0f);
+
+        ImVec2 min(std::round(field.GetCenter().x - size.x * 0.5f), field.Min.y - theme::Scaled(5.0f) - size.y);
+        const ImVec2 screen = ImGui::GetIO().DisplaySize;
+        min.x = std::clamp(min.x, 0.0f, std::max(0.0f, screen.x - size.x));
+
+        ImDrawList* drawList = ImGui::GetForegroundDrawList();
+        const float radius = theme::Scaled(look::Radius);
+        const ImVec2 max(min.x + size.x, min.y + size.y);
+        drawList->AddRectFilled(min, max, ToImU32(look::Pressed), radius);
+        drawList->AddRect(min, max, ToImU32(look::BubbleBorder), radius);
+        drawList->AddText(ImVec2(min.x + padding.x, min.y + padding.y), ToImU32(theme::TextOnAccent), text.c_str());
     }
 
-    static ImVec2 BandMax(float bottom)
+    // A drag field of ImGui's in what it does, with its own look, what it shows rounded to the room, and Alt and Escape
+    template <typename T>
+    static bool DrawNumber(std::string_view label, ImGuiDataType type, T& value, const NumberOptions& options)
     {
-        return ImVec2(ImGui::GetCurrentTable()->WorkRect.Max.x + theme::Scaled(look::RowInset), bottom);
-    }
+        PlaceItem();
 
-    // The band behind the row, when the pointer is anywhere over it, the label too, and the row can be used
-    static void DrawRowBand()
-    {
-        s_lastRowBottom = RowBottom();
-
-        if (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled)
-            return;
-
-        const ImVec2 min = BandMin(s_rowX);
-        const ImVec2 max = BandMax(s_lastRowBottom);
-
-        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseHoveringRect(min, max, false))
-            FillBehindCells(min, max, look::RowHover);
-    }
-
-    // Starts a row with its arrow column, a step in for each list that is open, and leaves the cursor where its label goes
-    static void NextRowLabel()
-    {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + theme::Scaled(theme::SpaceL) * static_cast<float>(s_openLists.size()));
-        s_rowX = ImGui::GetCursorScreenPos().x;
-        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ArrowColumnWidth());
-    }
-
-    bool BeginTable(const char* id)
-    {
-        constexpr ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_PadOuterX;
-
-        if (!ImGui::BeginTable(id, 2, flags))
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (window->SkipItems)
             return false;
 
-        ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthFixed, LabelColumnWidth(ImGui::GetContentRegionAvail().x));
-        ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch);
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        const std::string name(label);
+        const ImGuiID id = window->GetID(name.c_str());
+        const ImVec2 at = window->DC.CursorPos;
+        const ImRect bb(at, ImVec2(at.x + ImGui::CalcItemWidth(), at.y + ImGui::GetFrameHeight()));
+
+        ImGui::ItemSize(bb, g.Style.FramePadding.y);
+        if (!ImGui::ItemAdd(bb, id, &bb, ImGuiItemFlags_Inputable))
+            return false;
+
+        const T start = value;
+        const T min = options.Range ? static_cast<T>(options.Range->first) : T{};
+        const T max = options.Range ? static_cast<T>(options.Range->second) : T{};
+        const bool hovered = ImGui::ItemHoverable(bb, id, g.LastItemData.ItemFlags);
+        bool typing = ImGui::TempInputIsActive(id);
+
+        const auto remember = [&] { std::memcpy(&s_before, &value, sizeof(value)); };
+        const auto restore = [&] { std::memcpy(&value, &s_before, sizeof(value)); };
+
+        if (!typing)
+        {
+            const bool clicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, id);
+
+            if (clicked || g.NavActivateId == id)
+            {
+                remember();
+
+                if (clicked)
+                    ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
+
+                // Enter and Tab type, and so does a click with Ctrl
+                typing = !clicked || g.IO.KeyCtrl;
+
+                if (!typing)
+                {
+                    ImGui::SetActiveID(id, window);
+                    ImGui::SetFocusID(id, window);
+                    ImGui::FocusWindow(window);
+                    g.ActiveIdUsingNavDirMask = (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
+                    s_dragged = id;
+                }
+            }
+        }
+
+        const float threshold = g.IO.MouseDragThreshold * 0.5f;
+        bool dragging = false;
+
+        if (s_dragged == id)
+        {
+            // ImGui lets go of the active item on Escape before the field is drawn, so this goes by what was held
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            {
+                restore();
+                s_dragged = 0;
+
+                if (g.ActiveId == id)
+                    ImGui::ClearActiveID();
+            }
+            else if (g.ActiveId == id && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, threshold))
+            {
+                // A click without a drag types
+                s_dragged = 0;
+                typing = true;
+            }
+            else
+            {
+                // ImGui's Alt is a hundredth, so ours is on top of it
+                const float speed = options.Speed * (g.IO.KeyAlt ? 10.0f : 1.0f);
+                ImGui::DragBehavior(id, type, &value, speed, options.Range ? &min : nullptr, options.Range ? &max : nullptr,
+                    type == ImGuiDataType_Float ? "%.3f" : "%d", ImGuiSliderFlags_None);
+
+                dragging = g.ActiveId == id && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, threshold);
+
+                if (g.ActiveId != id)
+                    s_dragged = 0;
+            }
+        }
+
+        ItemState state = LastItemState();
+        state.Hovered = hovered;
+        state.Focused = typing || dragging;
+        DrawSurface({ FromImVec2(bb.Min), FromImVec2(bb.Max) }, Surface::Field, state);
+
+        const bool lettered = options.Letter != nullptr;
+        const float padding = lettered ? theme::Scaled(look::VectorPadding) : g.Style.FramePadding.x;
+        const float textY = bb.Min.y + g.Style.FramePadding.y;
+        float textX = bb.Min.x + padding;
+        ImDrawList* drawList = window->DrawList;
+
+        if (lettered)
+        {
+            const BoldScope bold;
+            const float size = theme::Scaled(theme::FontSmall);
+            const float width = g.Font->CalcTextSizeA(size, FLT_MAX, 0.0f, options.Letter).x;
+
+            drawList->AddText(g.Font, size, ImVec2(textX, textY + std::round((g.FontSize - size) * 0.5f)), ImGui::GetColorU32(ToImVec4(options.LetterColor)), options.Letter);
+            textX += width + theme::Scaled(look::VectorLetterGap);
+        }
+
+        // Every digit of the value, which is typed over
+        const std::string full = std::format("{}", value);
+
+        if (typing)
+        {
+            char buffer[64] = {};
+            full.copy(buffer, sizeof(buffer) - 1);
+
+            const ImRect input(ImVec2(textX - g.Style.FramePadding.x, bb.Min.y), bb.Max);
+            ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            const bool edited = ImGui::TempInputText(input, id, name.c_str(), buffer, sizeof(buffer), ImGuiInputTextFlags_None);
+            ImGui::PopStyleColor();
+
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            {
+                restore();
+            }
+            else if (const std::optional<double> typed = edited ? ReadNumber(buffer) : std::nullopt)
+            {
+                double number = *typed;
+                if (options.ClampTyped && options.Range)
+                    number = std::clamp(number, static_cast<double>(options.Range->first), static_cast<double>(options.Range->second));
+
+                // As far as the type goes
+                number = std::clamp(number, static_cast<double>(std::numeric_limits<T>::lowest()), static_cast<double>(std::numeric_limits<T>::max()));
+                value = static_cast<T>(number);
+            }
+
+            drawList->AddRect(bb.Min, bb.Max, ToImU32(look::Focus), theme::Scaled(look::Radius));
+        }
+        else
+        {
+            const float room = bb.Max.x - padding - textX;
+            const std::string shown = FitNumber(static_cast<double>(value), room, [](std::string_view text) { return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x; });
+
+            const ImVec2 textAt(textX, textY);
+            ImGui::LogRenderedText(&textAt, shown.c_str());
+
+            drawList->PushClipRect(bb.Min, bb.Max, true);
+            drawList->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), shown.c_str());
+            drawList->PopClipRect();
+
+            if (hovered || dragging)
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+
+            // While dragging, only what doesn't fit needs saying. On hover also what has more decimals than a field shows.
+            const std::string rounded = Decimals(static_cast<double>(value), 3);
+            const bool cut = shown != rounded;
+
+            if (dragging && cut)
+                DrawBubble(bb, full);
+            else if (!dragging && (cut || full.size() > rounded.size()))
+                ImGui::SetItemTooltip("%s", full.c_str());
+        }
+
+        if (value == start)
+            return false;
+
+        ImGui::MarkItemEdited(id);
         return true;
     }
 
-    void EndTable()
+    bool NumberField(std::string_view id, float& value, const NumberOptions& options)
+    {
+        return DrawNumber(id, ImGuiDataType_Float, value, options);
+    }
+
+    bool NumberField(std::string_view id, int& value, const NumberOptions& options)
+    {
+        return DrawNumber(id, ImGuiDataType_S32, value, options);
+    }
+
+    static float PanelWidth()
+    {
+        return ImGui::GetWindowWidth();
+    }
+
+    // Starts a row with its label, and leaves the cursor where its value goes: right of the label, or under it
+    static void StartRow(const char* label, bool under)
+    {
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const ImGuiStyle& style = ImGui::GetStyle();
+
+        const float left = window->DC.CursorPos.x;
+        const float top = window->DC.CursorPos.y;
+        const float right = left + ImGui::GetContentRegionAvail().x;
+        const float fontSize = ImGui::GetFontSize();
+        const float rowHeight = std::round(theme::Scaled(look::PropertyRowHeight));
+        const float labelX = left + theme::Scaled(look::PropertyIndent);
+        const float nested = theme::Scaled(look::ListIndent) * static_cast<float>(s_openLists.size());
+        const float labelWidth = ClampLabelWidth(theme::Scaled(s_labelWidth), PanelWidth());
+
+        const float labelLine = theme::Scaled(look::StackedLabelLine);
+        const float textTop = under ? top + theme::Scaled(look::StackedLabelAbove) + std::round((labelLine - fontSize) * 0.5f) : top + std::round((rowHeight - fontSize) * 0.5f);
+        const float textRight = under ? right : labelX + labelWidth - theme::Scaled(theme::SpaceS);
+
+        const float valueX = under ? labelX : labelX + labelWidth;
+        const float valueY = under ? top + theme::Scaled(look::StackedLabelAbove) + labelLine + theme::Scaled(look::StackedLabelBelow) : top + std::round((rowHeight - ImGui::GetFrameHeight()) * 0.5f);
+        const float below = under ? theme::Scaled(look::StackedLabelBelow) : std::round((rowHeight - ImGui::GetFrameHeight()) * 0.5f);
+        s_row = { .Left = left, .Top = top, .Height = under ? valueY + ImGui::GetFrameHeight() + below - top : rowHeight, .Below = below,
+                  .Indent = valueX - left };
+
+        // As clear where the value is greyed, as the name can still be read
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, g.DisabledStackSize > 0 ? g.DisabledAlphaBackup : style.Alpha);
+        const ImRect text(ImVec2(labelX + nested, textTop), ImVec2(std::max(labelX + nested, textRight), textTop + fontSize));
+        const ImVec2 size = ImGui::CalcTextSize(label);
+        ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme::TextMuted));
+        ImGui::RenderTextEllipsis(window->DrawList, text.Min, text.Max, text.Max.x, label, nullptr, &size);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
+
+        s_resetClicked = false;
+
+        if (ImGui::ItemAdd(text, 0))
+        {
+            std::string tooltip = size.x > text.GetWidth() ? label : "";
+            if (!s_tooltip.empty())
+                tooltip += (tooltip.empty() ? "" : "\n") + s_tooltip;
+
+            if (!tooltip.empty())
+                ImGui::SetItemTooltip("%s", tooltip.c_str());
+
+            s_resetClicked = RightClickedLastItem();
+        }
+
+        s_tooltip.clear();
+
+        // The edge of the column, which drags it for every row
+        if (!under)
+        {
+            const ImRect edge(ImVec2(valueX - theme::Scaled(8.0f), top), ImVec2(valueX - theme::Scaled(1.0f), top + rowHeight));
+            const ImGuiID id = window->GetID(label) ^ ImHashStr("##Edge");
+
+            if (ImGui::ItemAdd(edge, id, nullptr, ImGuiItemFlags_NoNav))
+            {
+                bool hovered = false;
+                bool held = false;
+                ImGui::ButtonBehavior(edge, id, &hovered, &held);
+
+                if (ImGui::IsItemActivated())
+                    s_labelDragStart = labelWidth;
+
+                if (held)
+                    s_labelWidth = ClampLabelWidth(s_labelDragStart + ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f).x, PanelWidth()) / theme::Scaled(1.0f);
+
+                if (hovered || held)
+                    ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            }
+        }
+
+        ImGui::SetCursorScreenPos(ImVec2(left, valueY));
+
+        // By an indent, so that what takes a line of its own in the value starts in its column too
+        ImGui::Indent(s_row.Indent);
+
+        // Plain text in a value sits where the text of a field does
+        ImGui::AlignTextToFramePadding();
+    }
+
+    // Moves on to under the row
+    static void FinishRow()
+    {
+        ImGui::Unindent(s_row.Indent);
+
+        const float spacing = ImGui::GetStyle().ItemSpacing.y;
+        const float bottom = ImGui::GetCursorScreenPos().y - spacing;
+        const float height = std::max(s_row.Height, bottom - s_row.Top + s_row.Below);
+
+        if (std::exchange(s_drawnFrame, ImGui::GetFrameCount()) != ImGui::GetFrameCount())
+            s_drawnRows.clear();
+
+        const float right = s_row.Left + ImGui::GetContentRegionAvail().x;
+        s_drawnRows.push_back({ .Rows = ImGui::GetCurrentWindow()->IDStack[ImGui::GetCurrentWindow()->IDStack.Size - 2],
+                                .Value = ImRect(ImVec2(s_row.Left + s_row.Indent, s_row.Top), ImVec2(right, s_row.Top + height)) });
+
+        // By its size alone, so the value stays the last item
+        ImGui::SetCursorScreenPos(ImVec2(s_row.Left, s_row.Top));
+        ImGui::ItemSize(ImVec2(0.0f, height));
+    }
+
+    bool BeginRows(const char* id)
+    {
+        if (ImGui::GetCurrentWindow()->SkipItems)
+            return false;
+
+        ImGui::PushID(id);
+
+        // The rows' own heights space them
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
+        return true;
+    }
+
+    void EndRows()
     {
         s_openLists.clear();
-        ImGui::EndTable();
+        ImGui::PopStyleVar();
+        ImGui::PopID();
+    }
+
+    void NextTooltip(std::string_view tooltip)
+    {
+        s_tooltip = tooltip;
+    }
+
+    void Note(std::string_view text)
+    {
+        const float indent = theme::Scaled(look::PropertyIndent);
+        const FontScope small(theme::FontSmall);
+
+        ImGui::Indent(indent);
+        ui::WrappedText(text, theme::TextMuted);
+        ImGui::Unindent(indent);
+    }
+
+    static void BeginValue(const char* label, bool under)
+    {
+        StartRow(label, under);
+        ImGui::PushID(label);
+        ImGui::PushItemWidth(-FLT_MIN);
     }
 
     void BeginRow(const char* label)
     {
-        NextRowLabel();
-
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
-
-        // The column cuts a long label off, so the whole of it is a hover away
-        if (ImGui::CalcTextSize(label).x > ImGui::GetColumnWidth())
-            ImGui::SetItemTooltip("%s", label);
-
-        s_resetClicked = RightClickedLastItem();
-
-        ImGui::TableNextColumn();
-        ImGui::PushID(label);
-        ImGui::SetNextItemWidth(-FLT_MIN);
+        BeginValue(label, false);
     }
 
     void ResetTarget()
@@ -183,7 +510,8 @@ namespace crimson::editor::ui::props
     {
         bool picked = false;
 
-        DrawRowBand();
+        ImGui::PopItemWidth();
+        FinishRow();
 
         if (resettable)
         {
@@ -208,55 +536,43 @@ namespace crimson::editor::ui::props
 
     bool BeginList(const char* label, std::optional<size_t> count)
     {
-        NextRowLabel();
-
-        // Its fold is kept by the table's own id for it, so it survives frames, and a list inside another has its own
+        // Its fold is kept by an id of the rows, so it survives frames, and a list inside another has its own
         const ImGuiID id = ImGui::GetID(label);
         ImGuiStorage* storage = ImGui::GetStateStorage();
         bool open = storage->GetBool(id, true);
 
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
-        const float textCenterY = (ImGui::GetItemRectMin().y + ImGui::GetItemRectMax().y) * 0.5f;
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        const float height = std::round(theme::Scaled(look::PropertyRowHeight));
+        const float nested = theme::Scaled(look::ListIndent) * static_cast<float>(s_openLists.size());
+        const ImRect header(start, ImVec2(start.x + ImGui::GetContentRegionAvail().x, start.y + height));
 
-        // The header is a line of text, as tall as the count beside it, so where it ends is known in the label's cell
-        const float bottom = RowBottom();
-        const ImVec2 min = BandMin(s_rowX);
-        const ImVec2 max = BandMax(bottom);
-        const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseHoveringRect(min, max, false);
+        BeginValue(label, false);
 
-        if (hovered)
-        {
-            FillBehindCells(min, max, look::RowHover);
-
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            {
-                open = !open;
-                storage->SetBool(id, open);
-            }
-        }
-
-        // The section headers' arrow, in the column every row has at its left, so the names line up whether a row has an
-        // arrow or not. It is drawn while the label's cell is the current one, as the value's cell clips away what is left of it.
-        constexpr float kArrowScale = 0.7f;
         const float fontSize = ImGui::GetFontSize();
-        const ImVec2 arrow(s_rowX + (ArrowColumnWidth() - fontSize) * 0.5f, textCenterY - fontSize * kArrowScale * 0.5f);
-        ImGui::RenderArrow(ImGui::GetWindowDrawList(), arrow, ToImU32(theme::Text), open ? ImGuiDir_Down : ImGuiDir_Right, kArrowScale);
+        const float arrowCenter = start.x + theme::Scaled(look::PropertyIndent) + nested - theme::Scaled(look::ListArrowFromName);
+        const float textTop = start.y + std::round((height - fontSize) * 0.5f);
 
-        // The name is where a field's label is, and the count where a field's value text starts
-        ImGui::TableNextColumn();
+        ImGui::GetWindowDrawList()->AddText(ImVec2(arrowCenter - fontSize * 0.5f, textTop), ToImU32(theme::TextMuted), open ? icons::kChevronDown : icons::kChevronRight);
 
         if (count)
         {
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetStyle().FramePadding.x);
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("%zu %s", *count, *count == 1 ? "entry" : "entries");
+            const std::string text = std::format("{} {}", *count, *count == 1 ? "entry" : "entries");
+            const ImVec2 at(ImGui::GetCursorScreenPos().x, textTop);
+            ImGui::LogRenderedText(&at, text.c_str());
+            ImGui::GetWindowDrawList()->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
         }
 
-        s_lastRowBottom = bottom;
+        static_cast<void>(EndRow(false));
+
+        if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(header.Min, header.Max) && ImGui::IsMouseClicked(ImGuiMouseButton_Left)
+            && ImGui::GetActiveID() == 0)
+        {
+            open = !open;
+            storage->SetBool(id, open);
+        }
 
         if (open)
-            s_openLists.push_back({ s_rowX, bottom });
+            s_openLists.push_back({ std::round(arrowCenter), ImGui::GetCursorScreenPos().y });
 
         return open;
     }
@@ -269,25 +585,15 @@ namespace crimson::editor::ui::props
         const OpenList list = s_openLists.back();
         s_openLists.pop_back();
 
-        // Behind the entries, from under the header to the last of them, and as wide as a row's band, which starts at the
-        // header's arrow column
-        const ImVec2 min(list.RowX - theme::Scaled(look::RowInset), list.TopY);
-        const ImVec2 max = BandMax(s_lastRowBottom);
-
-        if (max.y > min.y)
-            FillBehindCells(min, max, look::ListTint);
-
-        // The space a row has under it
-        ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetStyle().CellPadding.y * 2.0f);
+        const float bottom = ImGui::GetCursorScreenPos().y;
+        if (bottom > list.Top)
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(list.LineX, list.Top), ImVec2(list.LineX, bottom), ToImU32(theme::Border), theme::Scaled(theme::BorderSize));
     }
 
     bool Float(const char* label, float& value, float speed, std::optional<NumberRange> range, const float* reset)
     {
-        // The same number twice is ImGui's for no range
-        const auto [min, max] = range.value_or(NumberRange{});
-
         BeginRow(label);
-        bool changed = ImGui::DragFloat("##Value", &value, speed, min, max);
+        bool changed = NumberField("##Value", value, { .Speed = speed, .Range = range });
         ResetTarget();
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);
@@ -296,10 +602,8 @@ namespace crimson::editor::ui::props
 
     bool Int(const char* label, int& value, float speed, std::optional<NumberRange> range, const int* reset)
     {
-        const auto [min, max] = range.value_or(NumberRange{});
-
         BeginRow(label);
-        bool changed = ImGui::DragInt("##Value", &value, speed, static_cast<int>(min), static_cast<int>(max));
+        bool changed = NumberField("##Value", value, { .Speed = speed, .Range = range });
         ResetTarget();
 
         changed |= ApplyReset(EndRow(reset != nullptr), value, reset);
@@ -317,91 +621,28 @@ namespace crimson::editor::ui::props
         return changed;
     }
 
-    // A thin track with the part up to the value filled and a round handle, without the value as text, as the field next
-    // to it shows that. It moves as ImGui's slider does: dragging, clicking to jump, the arrow keys and logarithmic ranges.
-    static bool SliderTrack(float& value, float min, float max, SliderScale scale)
+    bool SliderField(float& value, float min, float max, SliderScale scale)
     {
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        if (window->SkipItems)
-            return false;
+        const float width = ImGui::CalcItemWidth();
+        const bool slim = PanelWidth() < theme::Scaled(look::SlimPanelWidth);
+        const float fieldWidth = theme::Scaled(look::SliderFieldWidth);
+        const float gap = theme::Scaled(look::SliderGap);
 
-        ImGuiContext& g = *ImGui::GetCurrentContext();
-        const ImGuiID id = window->GetID("##Value");
-        const ImVec2 pos = window->DC.CursorPos;
-        const ImRect bb(pos, ImVec2(pos.x + ImGui::CalcItemWidth(), pos.y + ImGui::GetFrameHeight()));
+        bool changed = false;
 
-        ImGui::ItemSize(bb, g.Style.FramePadding.y);
-        if (!ImGui::ItemAdd(bb, id))
-            return false;
-
-        // The whole row height can be grabbed, not only the thin track
-        const bool hovered = ImGui::ItemHoverable(bb, id, g.LastItemData.ItemFlags);
-        const bool clicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, id);
-
-        if (clicked || g.NavActivateId == id)
+        if (!slim)
         {
-            if (clicked)
-                ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
-
-            ImGui::SetActiveID(id, window);
-            ImGui::SetFocusID(id, window);
-            ImGui::FocusWindow(window);
-            g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
+            ImGui::SetNextItemWidth(std::max(1.0f, width - fieldWidth - gap));
+            changed = ui::SliderTrack("##Slider", value, min, max, scale);
+            ResetTarget();
+            ImGui::SameLine(0.0f, gap);
         }
 
-        // The handle is the slider's grab, so its center reaches the track's ends exactly at min and max
-        const float handleRadius = std::max(3.0f, std::round(ImGui::GetFontSize() * 0.3f));
-
-        ImRect grab;
-        ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, handleRadius * 2.0f);
-        const bool changed = ImGui::SliderBehavior(bb, id, ImGuiDataType_Float, &value, &min, &max, "%.3f", (scale == SliderScale::Logarithmic ? ImGuiSliderFlags_Logarithmic : 0) | ImGuiSliderFlags_NoInput, &grab);
-        ImGui::PopStyleVar();
-
-        if (changed)
-            ImGui::MarkItemEdited(id);
-
-        // SliderBehavior keeps the grab this far inside the box
-        constexpr float kGrabPadding = 2.0f;
-
-        const float centerY = bb.GetCenter().y;
-        const float trackHalf = std::max(1.0f, std::round(ImGui::GetFontSize() * 0.12f));
-        const float trackLeft = bb.Min.x + kGrabPadding;
-        const float handleX = grab.Max.x > grab.Min.x ? grab.GetCenter().x : trackLeft + handleRadius;
-        const bool lit = hovered || g.ActiveId == id;
-
-        ImDrawList* drawList = window->DrawList;
-        ImGui::RenderNavCursor(bb, id);
-        drawList->AddRectFilled(ImVec2(trackLeft, centerY - trackHalf), ImVec2(bb.Max.x - kGrabPadding, centerY + trackHalf),
-            ToImU32(look::FrameBackground), trackHalf);
-        drawList->AddRectFilled(ImVec2(trackLeft, centerY - trackHalf), ImVec2(handleX, centerY + trackHalf),
-            ToImU32(theme::TextMuted), trackHalf);
-        drawList->AddCircleFilled(ImVec2(handleX, centerY), handleRadius,
-            ToImU32(lit ? theme::Text : WithAlpha(theme::Text, 0.8f)));
-
-        return changed;
-    }
-
-    bool SliderField(float& value, float min, float max, const char* format, SliderScale scale)
-    {
-        const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-        const float fieldWidth = ImGui::GetFontSize() * 4.5f;
-        const float sliderWidth = std::max(1.0f, ImGui::CalcItemWidth() - fieldWidth - spacing);
-
-        ImGui::SetNextItemWidth(sliderWidth);
-        bool changed = SliderTrack(value, min, max, scale);
+        ImGui::SetNextItemWidth(slim ? width : fieldWidth);
+        const float speed = (max - min) / 200.0f;
+        changed |= NumberField("##Field", value, { .Speed = speed, .Range = NumberRange(min, max), .ClampTyped = true });
         ResetTarget();
 
-        ImGui::SameLine(0.0f, spacing);
-        ImGui::SetNextItemWidth(fieldWidth);
-
-        // A typed value can be anything, so it is held to the slider's range
-        if (ImGui::InputFloat("##Field", &value, 0.0f, 0.0f, format))
-        {
-            value = std::clamp(value, min, max);
-            changed = true;
-        }
-
-        ResetTarget();
         return changed;
     }
 
@@ -421,37 +662,26 @@ namespace crimson::editor::ui::props
 
         assert(!values.empty() && values.size() <= kAxes.size());
         const int count = static_cast<int>(values.size());
-        const auto [min, max] = range.value_or(NumberRange{});
 
-        BeginRow(label);
+        BeginValue(label, PanelWidth() < theme::Scaled(look::StackedPanelWidth));
 
-        const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-        const float fieldWidth = std::max(1.0f, (ImGui::GetContentRegionAvail().x - spacing * static_cast<float>(count - 1)) / static_cast<float>(count));
-        const float stripeWidth = std::max(2.0f, std::round(ImGui::GetFontSize() * 0.16f));
+        const float gap = theme::Scaled(theme::SpaceXS);
+        const float fieldWidth = std::max(1.0f, std::floor((ImGui::GetContentRegionAvail().x - gap * static_cast<float>(count - 1)) / static_cast<float>(count)));
 
         bool changed = false;
 
         for (int i = 0; i < count; ++i)
         {
             if (i > 0)
-                ImGui::SameLine(0.0f, spacing);
+                ImGui::SameLine(0.0f, gap);
 
             ImGui::PushID(i);
 
-            // Which axis it is, as a thin stripe of the gizmo's color right before the field. It has its own space, so
-            // a long number never runs under it, and it is only drawn, so it can't be clicked by accident.
-            const ImVec2 stripeMin = ImGui::GetCursorScreenPos();
-            const ImVec2 stripeMax(stripeMin.x + stripeWidth, stripeMin.y + ImGui::GetFrameHeight());
-            ImGui::GetWindowDrawList()->AddRectFilled(stripeMin, stripeMax, ToImU32(kColors[i]),
-                ImGui::GetStyle().FrameRounding, ImDrawFlags_RoundCornersLeft);
-
-            ImGui::Dummy(ImVec2(stripeWidth, ImGui::GetFrameHeight()));
-            ImGui::SameLine(0.0f, 0.0f);
-
-            ImGui::SetNextItemWidth(std::max(1.0f, fieldWidth - stripeWidth));
-            changed |= ImGui::DragFloat("##Value", &values[i], speed, min, max, "%.3f", range ? ImGuiSliderFlags_AlwaysClamp : 0);
+            // The last one takes what rounding left, so the right edge is that of every other field
+            ImGui::SetNextItemWidth(i + 1 < count ? fieldWidth : std::max(1.0f, ImGui::GetContentRegionAvail().x));
+            changed |= NumberField("##Value", values[i],
+                { .Speed = speed, .Range = range, .ClampTyped = true, .Letter = kAxes[i], .LetterColor = kColors[i] });
             ResetTarget();
-            ImGui::SetItemTooltip("%s", kAxes[i]);
 
             ImGui::PopID();
         }
@@ -493,15 +723,14 @@ namespace crimson::editor::ui::props
 
     bool Checkbox(const char* label, bool& value, const bool* reset)
     {
-        NextRowLabel();
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        BeginRow(label);
 
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
-
-        // The label clicks the box too, and lights it while the pointer is on it. It takes no room of its own, and the
-        // keyboard has the box itself.
-        const ImRect text(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
-        const ImGuiID id = ImGui::GetID(label);
+        // The label clicks the box too, and lights it while the pointer is on it. The keyboard has the box itself.
+        const ImRect text(ImVec2(start.x + theme::Scaled(look::PropertyIndent), start.y),
+            ImVec2(ImGui::GetCursorScreenPos().x - theme::Scaled(8.0f), start.y + theme::Scaled(look::PropertyRowHeight)));
+        const ImGuiID id = ImGui::GetID("##Label");
+        const ImVec2 valueAt = ImGui::GetCursorScreenPos();
         bool labelHovered = false;
         bool labelClicked = false;
 
@@ -509,16 +738,10 @@ namespace crimson::editor::ui::props
         {
             bool held = false;
             labelClicked = ImGui::ButtonBehavior(text, id, &labelHovered, &held);
+            ResetTarget();
         }
 
-        if (text.GetWidth() > ImGui::GetColumnWidth())
-            ImGui::SetItemTooltip("%s", label);
-
-        s_resetClicked = RightClickedLastItem();
-
-        ImGui::TableNextColumn();
-        ImGui::PushID(label);
-
+        ImGui::SetCursorScreenPos(valueAt);
         bool changed = CheckboxControl("##Value", value, labelHovered);
         if (labelClicked)
         {

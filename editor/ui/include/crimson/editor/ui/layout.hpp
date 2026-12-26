@@ -171,6 +171,18 @@ namespace crimson::editor::ui
         Disabled& operator=(const Disabled&) = delete;
     };
 
+    // Items drawn while it lives show what can only be read: they can't be used, and are grayed less than what is switched
+    // off, as they are there to be looked at
+    class ReadOnly
+    {
+    public:
+        explicit ReadOnly(bool readOnly);
+        ~ReadOnly();
+
+        ReadOnly(const ReadOnly&) = delete;
+        ReadOnly& operator=(const ReadOnly&) = delete;
+    };
+
     // A font and size for one scope. The size is a type token, before the monitor's scale, and 0 keeps the current one.
     class FontScope
     {
@@ -192,12 +204,12 @@ namespace crimson::editor::ui
         FontScope m_font;
     };
 
-    // A collapsible section of the Inspector, open at first, with a bold title and an optional icon before it. Its id is
+    // A collapsible section of the Inspector, open at first, under a line, with a bold title and an optional icon before it. Its id is
     // the label, so it stays open or closed when its icon changes, and sections of the same name share that state.
     class Section
     {
     public:
-        explicit Section(std::string_view label, const char* icon = nullptr);
+        explicit Section(std::string_view label, const char* icon = nullptr, std::optional<Color> iconColor = {});
         ~Section();
 
         Section(const Section&) = delete;

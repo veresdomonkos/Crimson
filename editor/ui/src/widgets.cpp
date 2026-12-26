@@ -261,6 +261,69 @@ namespace crimson::editor::ui
         return pressed;
     }
 
+    // Moves as ImGui's slider does: dragging, clicking to jump, the arrow keys and logarithmic ranges
+    bool SliderTrack(std::string_view label, float& value, float min, float max, SliderScale scale)
+    {
+        PlaceItem();
+
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (window->SkipItems)
+            return false;
+
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        const std::string name(label);
+        const ImGuiID id = window->GetID(name.c_str());
+        const ImVec2 pos = window->DC.CursorPos;
+        const ImRect bb(pos, ImVec2(pos.x + ImGui::CalcItemWidth(), pos.y + ImGui::GetFrameHeight()));
+
+        ImGui::ItemSize(bb, g.Style.FramePadding.y);
+        if (!ImGui::ItemAdd(bb, id))
+            return false;
+
+        // The whole height can be grabbed, not only the thin line
+        const bool hovered = ImGui::ItemHoverable(bb, id, g.LastItemData.ItemFlags);
+        const bool clicked = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_None, id);
+
+        if (clicked || g.NavActivateId == id)
+        {
+            if (clicked)
+                ImGui::SetKeyOwner(ImGuiKey_MouseLeft, id);
+
+            ImGui::SetActiveID(id, window);
+            ImGui::SetFocusID(id, window);
+            ImGui::FocusWindow(window);
+            g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
+        }
+
+        // SliderBehavior keeps its grab this far inside the box, and the knob goes to the very ends of the line
+        constexpr float kGrabPadding = 2.0f;
+        const float knob = std::round(theme::Scaled(look::SliderKnobSize));
+        const ImRect moved(ImVec2(bb.Min.x - kGrabPadding, bb.Min.y), ImVec2(bb.Max.x + kGrabPadding, bb.Max.y));
+
+        ImRect grab;
+        ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, knob);
+        const int flags = (scale == SliderScale::Logarithmic ? ImGuiSliderFlags_Logarithmic : 0) | ImGuiSliderFlags_NoInput;
+        const bool changed = ImGui::SliderBehavior(moved, id, ImGuiDataType_Float, &value, &min, &max, "%.3f", flags, &grab);
+        ImGui::PopStyleVar();
+
+        if (changed)
+            ImGui::MarkItemEdited(id);
+
+        const float centerY = std::round(bb.GetCenter().y);
+        const float half = theme::Scaled(look::SliderTrackSize) * 0.5f;
+        const float knobX = grab.Max.x > grab.Min.x ? grab.GetCenter().x : bb.Min.x + knob * 0.5f;
+        const bool dragged = g.ActiveId == id;
+
+        ImDrawList* drawList = window->DrawList;
+        ImGui::RenderNavCursor(bb, id);
+        drawList->AddRectFilled(ImVec2(bb.Min.x, centerY - half), ImVec2(bb.Max.x, centerY + half), ImGui::GetColorU32(ToImVec4(look::SliderRest)), half);
+        drawList->AddRectFilled(ImVec2(bb.Min.x, centerY - half), ImVec2(knobX, centerY + half),
+            ImGui::GetColorU32(ToImVec4(dragged ? look::Accent : look::SliderFill)), half);
+        drawList->AddCircleFilled(ImVec2(knobX, centerY), knob * 0.5f, ImGui::GetColorU32(ToImVec4(dragged ? look::Tick : look::SliderKnob)));
+
+        return changed;
+    }
+
     bool Checkbox(std::string_view label, bool& value)
     {
         return CheckboxControl(label, value, false);
@@ -803,56 +866,161 @@ namespace crimson::editor::ui
         return entered;
     }
 
-    // A tree node whose icon has a color of its own, which one label can't have. The node is drawn without a label, and the
-    // icon and the name are drawn over it, where the label would be. It needs Framed, so the item covers the row.
-    static bool IconTreeNode(const char* id, ImGuiTreeNodeFlags flags, const char* icon, Color iconColor, const std::string& label)
+    void Heading(TextureHandle picture, std::string_view icon, Color iconColor, std::string_view name, std::string_view detail)
     {
-        const bool open = ImGui::TreeNodeEx(id, flags, "%s", "");
+        PlaceItem();
 
-        const ImGuiStyle& style = ImGui::GetStyle();
-        const ImVec2 min = ImGui::GetItemRectMin();
-        const ImVec2 max = ImGui::GetItemRectMax();
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (window->SkipItems)
+            return;
 
-        // Where the label would start: after the arrow and the frame's padding
-        float x = min.x + ImGui::GetTreeNodeToLabelSpacing() + style.FramePadding.x;
-        const float y = std::round((min.y + max.y - ImGui::GetTextLineHeight()) * 0.5f);
+        const float side = std::round(theme::Scaled(look::HeadingPicture));
+        const float margin = theme::Scaled(theme::SpaceXS);
+        const ImVec2 min(window->DC.CursorPos.x + margin, window->DC.CursorPos.y + theme::Scaled(look::HeadingAbove));
+        const float right = window->DC.CursorPos.x + ImGui::GetContentRegionAvail().x;
+        const float textX = min.x + side + theme::Scaled(look::HeadingGap);
+        ImDrawList* drawList = window->DrawList;
 
-        // The node clipped its label to the row, so the drawn one is too
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        drawList->PushClipRect(min, max, true);
+        if (picture)
+        {
+            drawList->AddImageRounded(ToImTextureID(picture), min, ImVec2(min.x + side, min.y + side), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
+                IM_COL32_WHITE, theme::Scaled(look::Radius));
+        }
+        else
+        {
+            const float size = theme::Scaled(look::HeadingIcon);
+            const std::string glyph(icon);
+            const float width = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, glyph.c_str()).x;
+
+            drawList->AddText(ImGui::GetFont(), size, ImVec2(std::round(min.x + (side - width) * 0.5f), std::round(min.y + (side - size) * 0.5f)),
+                ImGui::GetColorU32(ToImVec4(iconColor)), glyph.c_str());
+        }
+
+        const float nameSize = ImGui::GetFontSize();
+        const float detailSize = theme::Scaled(theme::FontSmall);
+        const float gap = theme::Scaled(look::HeadingDetail);
+        const float nameY = std::round(min.y + (side - nameSize - gap - detailSize) * 0.5f);
+
+        // Each cut off with "..." at the edge, and whole on hover
+        const auto line = [&](float y, float size, std::string_view text, ImU32 color)
+        {
+            const std::string whole(text);
+            const ImVec2 full = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, whole.c_str());
+
+            ImGui::PushFont(nullptr, size / ImGui::GetStyle().FontScaleDpi);
+            const ImVec2 at(textX, y);
+            ImGui::LogRenderedText(&at, whole.c_str());
+            ImGui::PushStyleColor(ImGuiCol_Text, color);
+            ImGui::RenderTextEllipsis(drawList, at, ImVec2(right, y + size), right, whole.c_str(), nullptr, &full);
+            ImGui::PopStyleColor();
+            ImGui::PopFont();
+
+            if (full.x > right - textX && ImGui::IsMouseHoveringRect(at, ImVec2(right, y + size)) && ImGui::IsWindowHovered())
+                ImGui::SetTooltip("%s", whole.c_str());
+        };
+
+        {
+            const BoldScope bold;
+            line(nameY, nameSize, name, ImGui::GetColorU32(ImGuiCol_Text));
+        }
+
+        line(nameY + nameSize + gap, detailSize, detail, ImGui::GetColorU32(ToImVec4(theme::TextMuted)));
+
+        ImGui::ItemSize(ImVec2(0.0f, theme::Scaled(look::HeadingAbove) + side + theme::Scaled(look::HeadingBelow) - ImGui::GetStyle().ItemSpacing.y));
+    }
+
+    Section::Section(std::string_view label, const char* icon, std::optional<Color> iconColor)
+    {
+        PlaceItem();
+
+        ImGuiWindow* window = ImGui::GetCurrentWindow();
+        if (window->SkipItems)
+            return;
+
+        const std::string text(label);
+        const ImGuiID id = window->GetID(text.c_str());
+        ImGuiStorage* storage = ImGui::GetStateStorage();
+        m_open = storage->GetBool(id, true);
+
+        // A line over it across the whole window, whatever its padding
+        const float spacing = ImGui::GetStyle().ItemSpacing.y;
+        const float lineY = window->DC.CursorPos.y;
+        window->DrawList->PushClipRectFullScreen();
+        window->DrawList->PushClipRect(window->InnerClipRect.Min, window->InnerClipRect.Max);
+        window->DrawList->AddLine(ImVec2(window->Pos.x, lineY), ImVec2(window->Pos.x + window->Size.x, lineY), ToImU32(theme::Border), theme::Scaled(theme::BorderSize));
+        window->DrawList->PopClipRect();
+        window->DrawList->PopClipRect();
+
+        const ImVec2 min(window->DC.CursorPos.x, lineY + std::round(theme::Scaled(look::SectionAbove)));
+        const ImRect bb(min, ImVec2(min.x + ImGui::GetContentRegionAvail().x, min.y + std::round(theme::Scaled(look::SectionHeaderHeight))));
+
+        ImGui::SetCursorScreenPos(min);
+        ImGui::ItemSize(ImVec2(bb.GetWidth(), bb.GetHeight() - spacing));
+
+        if (!ImGui::ItemAdd(bb, id))
+        {
+            if (m_open)
+                ImGui::PushID(text.c_str());
+
+            return;
+        }
+
+        bool hovered = false;
+        bool held = false;
+
+        // Folding changes nothing, so also a greyed section folds
+        ImGui::PushItemFlag(ImGuiItemFlags_Disabled, false);
+        ImGui::GetCurrentContext()->LastItemData.ItemFlags &= ~ImGuiItemFlags_Disabled;
+
+        if (ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_AllowOverlap))
+        {
+            m_open = !m_open;
+            storage->SetBool(id, m_open);
+        }
+
+        ImGui::PopItemFlag();
+        ImGui::RenderNavCursor(bb, id);
+
+        const float gap = theme::Scaled(look::SectionGap);
+        const float y = std::round((bb.Min.y + bb.Max.y - ImGui::GetFontSize()) * 0.5f);
+        float x = bb.Min.x;
+        ImDrawList* drawList = window->DrawList;
+        drawList->PushClipRect(bb.Min, bb.Max, true);
+
+        const char* chevron = m_open ? icons::kChevronDown : icons::kChevronRight;
+        drawList->AddText(ImVec2(x, y), ImGui::GetColorU32(ToImVec4(theme::TextMuted)), chevron);
+        x += ImGui::CalcTextSize(chevron).x + gap;
 
         if (icon && *icon)
         {
-            drawList->AddText(ImVec2(x, y), ToImU32(iconColor), icon);
-            x += ImGui::CalcTextSize(icon).x + style.ItemInnerSpacing.x * 2.0f;
+            drawList->AddText(ImVec2(x, y), ImGui::GetColorU32(ToImVec4(iconColor.value_or(theme::TextMuted))), icon);
+            x += ImGui::CalcTextSize(icon).x + gap;
         }
 
-        if (!label.empty())
-            drawList->AddText(ImVec2(x, y), ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+        {
+            const BoldScope bold;
+            const ImVec2 at(x, y);
+            drawList->AddText(at, ImGui::GetColorU32(ImGuiCol_Text), text.c_str(), ImGui::FindRenderedTextEnd(text.c_str()));
+        }
 
         drawList->PopClipRect();
-        return open;
-    }
 
-    Section::Section(std::string_view label, const char* icon)
-    {
-        constexpr ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_Framed;
+        // A section is marked in the logged text, as a framed tree node of ImGui's is
+        ImGui::LogText("######");
 
-        PlaceItem();
-
-        const std::string text(label);
-
-        // Header is the selection color, and a framed node would take it as its background
-        ImGui::PushStyleColor(ImGuiCol_Header, ToImVec4(look::FrameBackground));
-        const BoldScope bold;
-        m_open = IconTreeNode(text.c_str(), flags, icon, theme::TextMuted, text);
-        ImGui::PopStyleColor();
+        // Its rows' ids are under its own
+        if (m_open)
+            ImGui::PushID(text.c_str());
     }
 
     Section::~Section()
     {
-        if (m_open)
-            ImGui::TreePop();
+        if (!m_open)
+            return;
+
+        ImGui::PopID();
+        // By its size alone, so what was drawn last stays the last item
+        ImGui::ItemSize(ImVec2(0.0f, std::max(0.0f, theme::Scaled(look::SectionBelow) - ImGui::GetStyle().ItemSpacing.y)));
     }
 
     TileLayout Tile(std::string_view id, float width, bool selected, TileStyle tileStyle)

@@ -11,4 +11,7 @@ namespace crimson::pictures::gallery
 
     // Buttons, tools, check boxes and fields, in the states that don't need the pointer
     void DrawControls();
+
+    // The Inspector's rows: numbers that fit and that don't, a slider, a color and references, and the same switched off
+    void DrawFields();
 }

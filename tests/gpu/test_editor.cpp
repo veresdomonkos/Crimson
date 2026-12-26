@@ -721,6 +721,12 @@ namespace
             RunFrames(App);
         }
 
+        void ScrollPageTo(float y)
+        {
+            ImGui::SetScrollY(&WindowNamed("##Page_"), y);
+            RunFrames(App);
+        }
+
         // To the last map, whose list of kinds is at the end of the page
         void AddAction(std::string_view kind)
         {
@@ -893,7 +899,9 @@ TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and 
     Press(KeyPosition::Up, Key::Up);
     CHECK(moves() == first);
 
+    // The gamepad's rows are under what the page shows at first
     const std::vector<ActionBinding> gamepad = Actions().Maps[0].Actions[0].Gamepad;
+    ScrollPageTo(150.0f);
     ListenForBinding(ActionScope(0, 0), "Gamepad", "Up", "Press a button...");
     Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
     Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
@@ -903,6 +911,7 @@ TEST_CASE_METHOD(InputPageFixture, "A second binding is added from the list and 
     Send(App, GamepadEvent(0, pad));
     RunFrames(App);
     CHECK(Actions().Maps[0].Actions[0].Gamepad == gamepad);
+    ScrollPageTo(0.0f);
 
     // The only one of its part too
     remove(0);

@@ -30,7 +30,7 @@ namespace crimson::editor
                 for (const SubMesh& subMesh : mesh->SubMeshes)
                     indices += subMesh.IndexCount;
 
-                if (!ui::props::BeginTable("##MeshDetails"))
+                if (!ui::props::BeginRows("##MeshDetails"))
                     return;
 
                 const auto vector = [](const glm::vec3& v)
@@ -45,7 +45,7 @@ namespace crimson::editor
                 ui::props::Text("Bounds Min", vector(mesh->Bounds.Min).c_str());
                 ui::props::Text("Bounds Max", vector(mesh->Bounds.Max).c_str());
 
-                ui::props::EndTable();
+                ui::props::EndRows();
             }
         };
 

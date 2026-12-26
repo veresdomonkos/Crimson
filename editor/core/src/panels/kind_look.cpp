@@ -40,4 +40,20 @@ namespace crimson::editor
 
         std::unreachable();
     }
+
+    ui::Color ComponentColor(const TypeInfo& component)
+    {
+        if (&component == &TypeOf<CameraComponent>())
+            return LookOf(EntityKind::Camera).Color;
+        if (&component == &TypeOf<LightComponent>())
+            return LookOf(EntityKind::Light).Color;
+        if (&component == &TypeOf<MeshRendererComponent>())
+            return LookOf(EntityKind::Mesh).Color;
+        if (&component == &TypeOf<ColliderComponent>() || &component == &TypeOf<RigidBodyComponent>())
+            return LookOf(EntityKind::Physics).Color;
+        if (&component == &TypeOf<TransformComponent>())
+            return ui::theme::KindEmpty;
+
+        return ui::theme::Text;
+    }
 }

@@ -29,7 +29,10 @@ namespace crimson::editor
     {
         SceneSettings settings = m_context.Session.GetSettings();
 
-        ui::linear_color::Edit("Ambient", &settings.Environment.Ambient.Rgb.x, 3);
+        LabelAfter("Ambient", [&]
+        {
+            ui::linear_color::Edit("##Ambient", &settings.Environment.Ambient.Rgb.x, 3);
+        });
         DrawMainCamera(settings);
         DrawPostProcessing(settings.Environment);
 
@@ -61,7 +64,7 @@ namespace crimson::editor
         LabelAfter("Exposure", [&]
         {
             const ui::IdScope scope("Exposure");
-            ui::props::SliderField(environment.Exposure, 0.05f, 25.0f, "%.2f", ui::props::SliderScale::Logarithmic);
+            ui::props::SliderField(environment.Exposure, 0.05f, 25.0f, ui::props::SliderScale::Logarithmic);
         });
 
         {

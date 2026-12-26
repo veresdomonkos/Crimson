@@ -14,6 +14,7 @@
 #include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 #include "imgui_convert.hpp"
+#include "look.hpp"
 #include "placement.hpp"
 #include "surface.hpp"
 
@@ -31,7 +32,7 @@ namespace crimson::editor::ui
         const bool clicked = ImGui::InvisibleButton(std::string(id).c_str(), ImVec2(std::max(ImGui::CalcItemWidth(), height * 2.0f), height));
 
         m_bounds = item::Bounds();
-        m_nameRight = m_bounds.Max.x - height;
+        m_nameRight = m_bounds.Max.x - theme::Scaled(look::ReferenceButtonWidth);
 
         const bool overName = input::MousePosition().x < m_nameRight;
         m_hovered = item::Hovered() && overName;
@@ -66,43 +67,58 @@ namespace crimson::editor::ui
         const SurfaceText ink = DrawSurface(m_bounds, Surface::Field, state);
 
         Painter painter;
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-        // Icons are as big as the text, in a box of that size at the middle of their square
+        const float radius = theme::Scaled(look::Radius);
+
+        if (look.Missing)
+            drawList->AddRect(ToImVec2(m_bounds.Min), ToImVec2(m_bounds.Max), ImGui::GetColorU32(ToImVec4(theme::Error)), radius);
+
+        // Icons are as big as the text, in a box of that size
         const float iconSize = ImGui::GetFontSize();
-        const auto drawIcon = [&](float left, const char* icon, Color color)
+        const auto drawIcon = [&](float centerX, const char* icon, Color color)
         {
-            const glm::vec2 center(left + height * 0.5f, m_bounds.Min.y + height * 0.5f);
+            const glm::vec2 center(centerX, m_bounds.Min.y + height * 0.5f);
             painter.Icon(Rect{ center - glm::vec2(iconSize * 0.5f), center + glm::vec2(iconSize * 0.5f) }, icon, color);
         };
 
-        // The picker button, a square at the right end whose icon is centered by what it draws
+        // The picker button, at the right end
         const Rect button{ glm::vec2(m_nameRight, m_bounds.Min.y), m_bounds.Max };
         bool picked = false;
 
         ImGui::SetCursorScreenPos(ToImVec2(button.Min));
         {
             const IdScope scope(static_cast<int>(m_owner));
-            picked = ImGui::InvisibleButton("##Pick", ImVec2(height, height));
+            picked = ImGui::InvisibleButton("##Pick", ToImVec2(button.Size()));
         }
 
-        DrawSurface(button, Surface::FieldButton, LastItemState());
-        drawIcon(m_nameRight, icons::kPicker, theme::Text);
+        const ItemState pick = LastItemState();
+        DrawSurface(button, Surface::FieldButton, pick);
+        drawIcon(button.Center().x, icons::kPicker, pick.Hovered ? theme::TextOnAccent : look::ReferenceButtonIcon);
 
-        if (look.Picture)
+        // A small picture of what is named, or the icon of its kind, in the same room
+        const float left = m_bounds.Min.x + theme::Scaled(look::ReferenceStart);
+        const float side = std::round(theme::Scaled(look::ReferencePicture));
+
+        if (look.Missing)
         {
-            const float inset = std::round(ImGui::GetStyle().FramePadding.y * 0.5f);
-            const float side = height - inset * 2.0f;
-            painter.Image(look.Picture, Rect{ m_bounds.Min + glm::vec2(inset), m_bounds.Min + glm::vec2(inset + side) });
+            drawIcon(left + side * 0.5f, icons::kWarning, theme::Error);
+        }
+        else if (look.Picture)
+        {
+            const ImVec2 min(left, std::round(m_bounds.Min.y + (height - side) * 0.5f));
+            drawList->AddImageRounded(ToImTextureID(look.Picture), min, ImVec2(min.x + side, min.y + side), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f),
+                ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)), radius);
         }
         else
         {
-            drawIcon(m_bounds.Min.x, look.Icon, look.IconColor);
+            drawIcon(left + side * 0.5f, look.Icon, look.IconColor);
         }
 
-        // Grey is for what can't be changed, so an empty field or an engine asset is plain text
-        const Color textColor = look.Missing ? theme::Warning : ink.Text;
+        // An empty field is muted, and an engine asset, which can't be changed either, is plain text
+        const Color textColor = look.Missing ? theme::Error : look.Empty ? ink.Muted : ink.Text;
 
-        const float x = m_bounds.Min.x + height;
+        const float x = left + side + theme::Scaled(look::ReferenceGap);
         const float y = m_bounds.Min.y + ImGui::GetStyle().FramePadding.y;
         DrawName(x, m_nameRight, y, look.Text, textColor);
 

@@ -63,6 +63,7 @@ namespace crimson::editor
             .Picture = info ? context.Plugins.Thumbnail(*info, context) : TextureHandle{},
             .Text = AssetFieldText(assets, shown, type, options.Within),
             .Missing = assets.IsMissing(shown),
+            .Empty = !shown,
             .Picking = context.Picker.IsOpenFor(frame.Owner()) };
 
         // Where a sub-asset is from, unless the field is among its source's own

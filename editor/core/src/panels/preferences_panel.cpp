@@ -45,7 +45,7 @@ namespace crimson::editor
 
         bool browse = false;
 
-        if (ui::props::BeginTable("##ExternalTools"))
+        if (ui::props::BeginRows("##ExternalTools"))
         {
             ui::props::BeginRow("Script Editor");
 
@@ -99,7 +99,7 @@ namespace crimson::editor
                     m_settings.SetScriptEditor({ .Program = current.Program, .Arguments = script_editor::DefaultArguments(current.Program) });
             }
 
-            ui::props::EndTable();
+            ui::props::EndRows();
         }
 
         if (!current.Program.empty())

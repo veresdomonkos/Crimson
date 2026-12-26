@@ -31,13 +31,9 @@ namespace crimson::editor::ui::look
     // How much of the accent is over what was pointed at, at first
     inline constexpr float PingAlpha = 0.4f;
 
-    // A row of the Inspector the pointer is over, and the tint behind the entries of an open list. Both are a faint white over
-    // what is behind them, so a list inside a list is one step stronger.
+    // Behind a source file's tile, and behind its parts beside it: a faint white over what is behind them
     inline constexpr Color RowHover = { 1.00f, 1.00f, 1.00f, 0.05f };
     inline constexpr Color ListTint = { 1.00f, 1.00f, 1.00f, 0.025f };
-
-    // How far the band of a row and the tint of a list reach out past the row's arrow column and its right end, the same for both
-    inline constexpr float RowInset = 4.0f;
 
     // Corners. Rows have none.
     inline constexpr float Radius     = 4.0f;
@@ -70,12 +66,10 @@ namespace crimson::editor::ui::look
     inline constexpr float DragLabelRight = 16.0f;
     inline constexpr float DragLabelDown = 8.0f;
     inline constexpr float DragLabelPaddingX = 8.0f;
-    inline constexpr float DragLabelPaddingY = 2.0f;
     inline constexpr float DragLabelGap = 6.0f;
     inline constexpr float DragLabelHeight = 20.0f;
 
-    // Seconds something is held over a closed row until it opens, and how near the edge a list starts to scroll
-    inline constexpr float HoldToOpen = 0.5f;
+    // How near the edge a list starts to scroll while something is dragged over it
     inline constexpr float ScrollEdge = 24.0f;
     inline constexpr float ScrollSpeed = 360.0f; // pixels a second
 
@@ -134,6 +128,53 @@ namespace crimson::editor::ui::look
     inline constexpr float PropertyIndent      = 23.0f;
     inline constexpr float SectionHeaderHeight = 30.0f;
     inline constexpr float CheckboxSize        = 16.0f;
+
+    // The Inspector's rows: how narrow the label column and the values can be dragged, the panels that are too narrow for
+    // vectors beside their labels and for a slider beside its field, and a label that is above its value
+    inline constexpr float LeastLabelWidth   = 70.0f;
+    inline constexpr float LeastValueRoom    = 150.0f;
+    inline constexpr float StackedPanelWidth = 340.0f;
+    inline constexpr float SlimPanelWidth    = 290.0f;
+    inline constexpr float StackedLabelAbove = 5.0f;
+    inline constexpr float StackedLabelBelow = 4.0f;
+    inline constexpr float StackedLabelLine  = 18.0f;
+    inline constexpr float ListIndent        = 14.0f; // of the names in a list
+    inline constexpr float ListArrowFromName = 11.0f; // from a list's name to the middle of its arrow
+
+    // Inside a vector's field
+    inline constexpr float VectorPadding   = 7.0f;
+    inline constexpr float VectorLetterGap = 5.0f;
+
+    inline constexpr Color BubbleBorder = FromRgb(0x505158);
+
+    // A slider and the number field beside it
+    inline constexpr float SliderFieldWidth = 62.0f;
+    inline constexpr float SliderGap        = 12.0f;
+    inline constexpr float SliderTrackSize  = 4.0f;
+    inline constexpr float SliderKnobSize   = 10.0f;
+    inline constexpr Color SliderFill       = FromRgb(0x77787f);
+    inline constexpr Color SliderRest       = FromRgb(0x34353a);
+    inline constexpr Color SliderKnob       = FromRgb(0xb9bac0);
+
+    // Over an asset's fields: its picture, and what is around it
+    inline constexpr float HeadingPicture = 38.0f;
+    inline constexpr float HeadingAbove   = 2.0f;
+    inline constexpr float HeadingIcon    = 34.0f;
+    inline constexpr float HeadingGap     = 10.0f;
+    inline constexpr float HeadingDetail  = 3.0f; // between the name and what it is
+    inline constexpr float HeadingBelow   = 10.0f;
+
+    // A reference's field: its picture, and the button that picks
+    inline constexpr float ReferenceStart       = 5.0f;
+    inline constexpr float ReferencePicture     = 18.0f;
+    inline constexpr float ReferenceGap         = 7.0f;
+    inline constexpr float ReferenceButtonWidth = 28.0f;
+    inline constexpr Color ReferenceButtonIcon  = FromRgb(0x7d7e86);
+
+    // A section's header: what is above it and under its rows, and between its arrow, icon and name
+    inline constexpr float SectionAbove = 6.0f;
+    inline constexpr float SectionBelow = 10.0f;
+    inline constexpr float SectionGap   = 7.0f;
     inline constexpr float ToolWidth           = 32.0f;
     inline constexpr float ToolHeight          = 26.0f;
 
@@ -183,6 +224,7 @@ namespace crimson::editor::ui::look
 
     // How much of its color is left of what can't be used
     inline constexpr float DisabledAlpha = 0.4f;
+    inline constexpr float ReadOnlyAlpha = 0.55f;
 
     // Seconds
     inline constexpr float HoverFade        = 0.10f;

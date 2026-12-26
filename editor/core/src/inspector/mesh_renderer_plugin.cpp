@@ -70,11 +70,11 @@ namespace crimson::editor
                 // The field has no row of its own, so nothing else would say that it is there
                 if (slots.empty())
                 {
-                    ui::Text("No material slots", ui::TextStyle::Muted);
+                    ui::props::Note("No material slots");
                     return;
                 }
 
-                if (!ui::props::BeginTable("##MaterialSlots"))
+                if (!ui::props::BeginRows("##MaterialSlots"))
                     return;
 
                 const AssetManager& assets = draw.Editor.Session.GetAssets();
@@ -97,7 +97,7 @@ namespace crimson::editor
                     draw.Changed = true;
                 }
 
-                ui::props::EndTable();
+                ui::props::EndRows();
             }
         };
 

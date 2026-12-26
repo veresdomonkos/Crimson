@@ -1,7 +1,6 @@
 #include <crimson/scene/scene_asset.hpp>
 
-#include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/widgets.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "plugins.hpp"
 
 namespace crimson::editor
@@ -14,7 +13,7 @@ namespace crimson::editor
         public:
             void Sections(SectionList& sections, InspectorDraw&) override
             {
-                sections.Add("Scene", false, [] { ui::Text("Drag it into the Scene view or the Hierarchy to use it in another scene", ui::TextStyle::Muted); });
+                sections.Add("Scene", false, [] { ui::props::Note("Drag it into the Scene view or the Hierarchy to use it in another scene"); });
             }
         };
 

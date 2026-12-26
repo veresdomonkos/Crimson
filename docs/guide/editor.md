@@ -32,6 +32,8 @@ A scene is a tree of entities, all under one at the top. That one is called what
   - Hold it over a closed entity to open it. `Esc` cancels.
 - **Drag an asset** into the Hierarchy to make an entity at that place, as far as the Scene view takes it. A material dropped onto an entity is given to it.
 - **Add Component** in the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. What a component has:
+  - Drag a number to change it, or click it to type one, with a point or a comma. `Esc` brings back what it was. A number that doesn't fit is shown rounded, and in full when you point at it.
+  - Drag the right edge of a label to make the labels' column wider or narrower.
   - Right-click a field to reset it to its default.
   - Right-click the component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that lacks it.
 - **Pick an asset or an entity** with the button next to a field, or drop one on it. A click on its name shows where it is. A field that asks for a component takes only entities that have it.

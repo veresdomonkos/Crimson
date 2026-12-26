@@ -75,6 +75,7 @@ namespace crimson::editor
             .IconColor = shown ? kind.Color : ui::theme::TextMuted,
             .Text = EntityFieldText(context.Session, current, options),
             .Missing = current && !shown,
+            .Empty = !shown,
             .Picking = context.Picker.IsOpenFor(frame.Owner()) };
 
         if (shown)
