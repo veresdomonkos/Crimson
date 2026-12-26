@@ -17,7 +17,6 @@ namespace crimson::editor::ui
 {
     // The rows and grids being drawn, the innermost last
     static std::vector<Row*> s_rows;
-    static std::vector<float> s_gridCells;
 
     WidgetId IdOf(std::string_view id)
     {
@@ -82,27 +81,6 @@ namespace crimson::editor::ui
 
         if (offset != 0.0f)
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + offset);
-    }
-
-    TileGrid::TileGrid(float cellWidth)
-    {
-        s_gridCells.push_back(cellWidth);
-    }
-
-    TileGrid::~TileGrid()
-    {
-        s_gridCells.pop_back();
-    }
-
-    void ContinueTileLine()
-    {
-        if (s_gridCells.empty())
-            return;
-
-        const float right = ImGui::GetWindowPos().x + ImGui::GetContentRegionMax().x;
-
-        if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + s_gridCells.back() <= right + 0.5f)
-            ImGui::SameLine();
     }
 
     void Spacing()

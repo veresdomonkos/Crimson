@@ -505,11 +505,15 @@ namespace crimson::editor::ui
 
         // Without it each panel takes the focus when it first appears, and the tab bar puts that one in front of the saved one
         ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing;
-        if (info.FillsWindow)
+        const bool unpadded = info.FillsWindow || info.Flush;
+        if (unpadded)
         {
-            flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNavInputs;
+            flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
         }
+
+        if (info.FillsWindow)
+            flags |= ImGuiWindowFlags_NoNavInputs;
 
         // A floating window has a close button, while a docked panel is closed from View
         bool open = true;
@@ -519,7 +523,7 @@ namespace crimson::editor::ui
         panel.m_visible = ImGui::Begin(info.Title.c_str(), closeButton ? &open : nullptr, flags);
         PopTabStyle();
 
-        if (info.FillsWindow)
+        if (unpadded)
             ImGui::PopStyleVar();
 
         StyleTab(*ImGui::GetCurrentWindow());

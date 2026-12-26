@@ -12,7 +12,7 @@ For someone who picks a shader for a material, or tunes one: what each does and 
 | no lighting | `S_Unlit` | `M_Unlit` |
 | finding wrong normals or UVs | `S_DebugNormals`, `S_DebugUV` | `M_DebugNormals`, `M_DebugUV` |
 
-Where there is no material, make one and pick the shader in it. The shaders and materials show under the **Engine** root once **Show Engine Content** is on. Every one works as Opaque, Cutout or Transparent, with any cull mode. Changing one means rebuilding the editor.
+Where there is no material, make one and pick the shader in it. The shaders and materials show under the **Engine** folder of the Assets panel. Every one works as Opaque, Cutout or Transparent, with any cull mode. Changing one means rebuilding the editor.
 
 ## S_Lit
 

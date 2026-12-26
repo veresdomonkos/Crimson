@@ -42,6 +42,9 @@ namespace crimson::editor::ui
         // For an image: no padding, scrollbars or keyboard navigation
         bool FillsWindow = false;
 
+        // What is drawn reaches the edges of the window, which doesn't scroll itself
+        bool Flush = false;
+
         // In font sizes, for a window with no saved size. 0 is left to ImGui.
         glm::vec2 DefaultSize{};
     };

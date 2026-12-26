@@ -10,10 +10,10 @@
 #include <crimson/core/window.hpp>
 
 #include "crimson/editor/editor_context.hpp"
-#include "crimson/editor/editor_settings.hpp"
 #include "crimson/editor/panels/asset_tiles.hpp"
 #include "crimson/editor/ui/drag_drop.hpp"
 #include "crimson/editor/ui/icons.hpp"
+#include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/panel.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
@@ -22,16 +22,16 @@ namespace crimson::editor
     // Whether a folder, as a path in the assets, is the engine's: "engine" or under it
     [[nodiscard]] bool IsEngineFolder(std::string_view folder);
 
-    // Whether the Assets panel lists an asset. The engine's only show when asked for, and the renderer's own never.
-    [[nodiscard]] bool ListsAsset(const AssetInfo& info, bool showEngineContent);
+    // Whether the Assets panel lists an asset: all but the renderer's own
+    [[nodiscard]] bool ListsAsset(const AssetInfo& info);
 
-    // Browses the project's assets, and the engine's under a root of their own when the settings ask for them
+    // Browses the project's assets, and the engine's under a root of their own
     class AssetBrowserPanel : public ui::Panel
     {
     public:
-        AssetBrowserPanel(EditorContext& context, EditorSettings& settings, const Window& window)
-            : ui::Panel({ .Title = "Assets", .Icon = ui::icons::kFolder, .Slot = ui::DockSlot::Bottom }),
-              m_context(context), m_settings(settings), m_window(window) {}
+        AssetBrowserPanel(EditorContext& context, const Window& window)
+            : ui::Panel({ .Title = "Assets", .Icon = ui::icons::kFolder, .Slot = ui::DockSlot::Bottom, .Flush = true }),
+              m_context(context), m_window(window) {}
 
         // Shows an asset in the grid, and flashes it, as when a field points at it. Opens the panel if it is closed.
         void Ping(AssetID asset);
@@ -60,9 +60,10 @@ namespace crimson::editor
         // Turns a folder of the tree round after its row asked for it
         void ToggleFolder(const ui::TreeRow& row, const std::string& folder);
         void DrawFolderRoots();
+        void DrawFooter();
         void DrawGrid();
-        void DrawFolderTile(const std::string& folder, float tileSize);
-        void DrawAssetTile(const asset_tiles::Tile& item, float tileSize, ui::TileGroup group);
+        void DrawFolderTile(const std::string& folder);
+        void DrawAssetTile(const asset_tiles::Tile& item, ui::TileRole role);
         void DrawSubAssetMenu(const asset_tiles::Tile& item);
         [[nodiscard]] std::vector<AssetID> ExtractableSubAssets(AssetID source) const;
         void DrawNewMenu(const std::string* folder); // the folder they are made in, or the one shown
@@ -79,12 +80,10 @@ namespace crimson::editor
         [[nodiscard]] std::string JoinToCurrent(const std::string& name) const;
     private:
         EditorContext& m_context;
-        EditorSettings& m_settings;
         const Window& m_window;
 
         bool m_builtOnce = false;
         uint64_t m_builtVersion = 0;
-        bool m_builtShowingEngine = false;
         bool m_reservedFolderFound = false; // the project has a folder named engine, whose files can't be assets
         bool m_wasFocused = true;
 
@@ -92,9 +91,12 @@ namespace crimson::editor
         std::unordered_set<AssetID> m_unfolded; // the sources whose main asset and sub-assets show after them, for the session
         std::vector<std::string> m_folders;
         std::string m_currentFolder; // empty for the top
-        std::unordered_set<std::string> m_openFolders{ "", "engine" }; // of the tree, with the two roots open at first
+        std::unordered_set<std::string> m_openFolders{ "" }; // of the tree, with the project's root open at first
 
         ui::SearchFilter m_filter;
+        float m_tileSize = ui::TileGrid::kDefaultPicture;
+        float m_treeWidth = 190.0f; // in pixels at 100%, as dragged
+        std::string m_countText;    // of what the grid shows, for the line under it
 
         AssetID m_pinged; // flashes in the grid for a moment, after a field pointed at it
         double m_pingStart = 0.0;

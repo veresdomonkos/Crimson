@@ -1,5 +1,6 @@
 # The editor's UI layer: the theme, the widgets, the panel framework and the ImGui glue. Only this library knows ImGui.
 set(EDITOR_UI_HEADERS
+    include/crimson/editor/ui/bars.hpp
     include/crimson/editor/ui/commands.hpp
     include/crimson/editor/ui/drag_drop.hpp
     include/crimson/editor/ui/editor_theme.hpp
@@ -15,6 +16,7 @@ set(EDITOR_UI_HEADERS
     include/crimson/editor/ui/property_fields.hpp
     include/crimson/editor/ui/reference_field.hpp
     include/crimson/editor/ui/search_popup.hpp
+    include/crimson/editor/ui/split_view.hpp
     include/crimson/editor/ui/types.hpp
     include/crimson/editor/ui/widgets.hpp
     include/crimson/editor/ui/window.hpp
@@ -22,6 +24,7 @@ set(EDITOR_UI_HEADERS
 )
 
 set(EDITOR_UI_SOURCES
+    src/bars.cpp
     src/command_menu.cpp
     src/command_menu.hpp
     src/controls.hpp
@@ -52,11 +55,13 @@ set(EDITOR_UI_SOURCES
     src/property_fields.cpp
     src/reference_field.cpp
     src/search_popup.cpp
+    src/split_view.cpp
     src/surface.cpp
     src/surface.hpp
     src/text_line.cpp
     src/text_line.hpp
     src/theme_style.hpp
+    src/tiles.cpp
     src/top_line.cpp
     src/top_line.hpp
     src/ui_resources.hpp

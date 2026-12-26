@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -24,6 +25,14 @@ namespace crimson::editor::ui::drag_drop
         Color IconColor;
     } s_label;
 
+    static bool s_ownDrag = false; // the layer drags something itself this frame
+
+    void Label(std::string_view label, std::string_view icon, Color iconColor)
+    {
+        s_label = { std::string(label), std::string(icon), iconColor };
+        s_ownDrag = true;
+    }
+
     void CancelOnEscape()
     {
         if (ImGui::GetDragDropPayload() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
@@ -35,11 +44,12 @@ namespace crimson::editor::ui::drag_drop
 
     void DrawLabel()
     {
-        if (!ImGui::GetDragDropPayload())
+        const bool ownDrag = std::exchange(s_ownDrag, false);
+        if (!ownDrag && !ImGui::GetDragDropPayload())
             return;
 
         const ImGuiContext& context = *ImGui::GetCurrentContext();
-        const float alpha = context.DragDropAcceptIdCurr != 0 ? 1.0f : look::RefusedAlpha;
+        const float alpha = ownDrag || context.DragDropAcceptIdCurr != 0 ? 1.0f : look::RefusedAlpha;
 
         const FontScope small(theme::FontSmall);
         const char* text = s_label.Text.c_str();

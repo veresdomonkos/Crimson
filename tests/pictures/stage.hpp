@@ -44,6 +44,9 @@ namespace crimson::pictures
         // Puts the pointer on an item, by its id. Throws when no item with the id can be pointed at.
         void Point(ImGuiID item);
 
+        // Puts the pointer at a place in the window, for what takes no keyboard focus and so can't be found by its id
+        void PointAt(glm::vec2 position);
+
         // Makes the column of the layout that a panel is docked in this wide
         void SetPanelWidth(std::string_view title, float width);
 

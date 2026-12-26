@@ -2,6 +2,7 @@
 
 #include <array>
 #include <format>
+#include <optional>
 #include <string>
 
 #include <glm/vec3.hpp>
@@ -125,19 +126,25 @@ namespace crimson::pictures::gallery
         }
 
         ui::SetCursor(glm::vec2(300.0f, 8.0f));
-        const ui::TileGrid grid(98.0f);
+        const ui::Region tiles("##Tiles", glm::vec2(420.0f, 520.0f));
+        const ui::TileGrid grid(ui::TileGrid::kDefaultPicture);
 
-        const auto tile = [](const char* name, bool selected)
+        const auto tile = [](const char* name, bool selected, ui::TileRole role = ui::TileRole::Alone, std::optional<bool> arrow = std::nullopt)
         {
-            const ui::TileLayout layout = ui::Tile(name, 98.0f, selected);
-            ui::Painter painter;
-            painter.Icon(layout.Icon, ui::icons::kFolder, theme::Folder);
-            painter.ClippedText(layout.LabelPosition, layout.LabelWidth, name, layout.LabelColor);
+            static_cast<void>(ui::Tile(name, { .Name = name, .Icon = ui::icons::kFolder, .IconColor = theme::Folder,
+                                               .Role = role, .Selected = selected, .Arrow = arrow }));
         };
 
         tile("materials", false);
-        tile("props", false);
-        tile("scenes", true);
+        tile("props", true);
+        tile("metro_station_entrance", false);
+        tile("house.glb", false, ui::TileRole::Source, true);
+        tile("house", false, ui::TileRole::Part);
+        tile("Walls_and_the_Roof", true, ui::TileRole::Part);
+        tile("wood", false, ui::TileRole::LastPart);
+        tile("car.glb", true, ui::TileRole::Source, true);
+        tile("Paint", false, ui::TileRole::LastPart);
+        tile("bunny.obj", false, ui::TileRole::Alone, false);
     }
 
     static void DrawReference(const char* label, const ui::ReferenceLook& look)

@@ -31,10 +31,6 @@ namespace crimson::editor::ui::look
     // How much of the accent is over what was pointed at, at first
     inline constexpr float PingAlpha = 0.4f;
 
-    // Behind a source file's tile, and behind its parts beside it: a faint white over what is behind them
-    inline constexpr Color RowHover = { 1.00f, 1.00f, 1.00f, 0.05f };
-    inline constexpr Color ListTint = { 1.00f, 1.00f, 1.00f, 0.025f };
-
     // Corners. Rows have none.
     inline constexpr float Radius     = 4.0f;
     inline constexpr float ToolRadius = 3.0f;
@@ -265,6 +261,40 @@ namespace crimson::editor::ui::look
     inline constexpr float SearchTileInset         = 3.0f;
     inline constexpr float SearchFooterPaddingX    = 12.0f;
     inline constexpr float SearchFooterPaddingY    = 7.0f;
+
+    // A tile: a square this much larger than its picture, with up to two lines of name under it. A part of a source is
+    // smaller, and its highlight is inside its tile.
+    inline constexpr float TileExtra        = 48.0f;
+    inline constexpr float TileAbove        = 11.0f;
+    inline constexpr float TilePadding      = 5.0f;
+    inline constexpr float TileNameGap      = 5.0f;
+    inline constexpr float TileNameLine     = 15.0f;
+    inline constexpr float TileIconScale    = 0.92f; // of the picture's room
+    inline constexpr float TilePictureRadius = 5.0f;
+    inline constexpr float TileGapX         = 8.0f;
+    inline constexpr float TileGapY         = 14.0f;
+    inline constexpr float TileGridPaddingX = 12.0f;
+    inline constexpr float TileGridPaddingY = 10.0f;
+    inline constexpr float PartScale        = 0.74f; // of its picture
+    inline constexpr float PartExtraWidth   = 44.0f;
+    inline constexpr float PartAbove        = 14.0f;
+    inline constexpr float PartInset        = 4.0f;
+    inline constexpr float PartBandRadius   = 6.0f;
+    inline constexpr float TileArrowSize    = 24.0f;
+    inline constexpr float TileArrowRight   = 2.0f;
+    inline constexpr Color SourceTile       = FromRgb(0x2e2f34);
+    inline constexpr Color PartBand         = FromRgb(0x26272b);
+    inline constexpr Color PartOutline      = FromRgb(0x3f4047);
+    inline constexpr Color TileArrowHover   = FromRgb(0x4a4b52);
+
+    // The line across a panel that holds what acts on it, the one at its bottom, and the path in the first
+    inline constexpr float ToolbarPadding   = 8.0f;
+    inline constexpr float SearchWidth      = 240.0f;
+    inline constexpr float ToolbarGap       = 10.0f;
+    inline constexpr float FooterHeight     = 26.0f;
+    inline constexpr float FooterPadding    = 12.0f;
+    inline constexpr float FooterSliderWidth = 110.0f;
+    inline constexpr float CrumbGap         = 8.0f;
 
     // What adds to a panel's end: a dashed frame under a line
     inline constexpr Color AddButtonBorder       = PopupBorder;

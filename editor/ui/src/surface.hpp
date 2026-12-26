@@ -38,6 +38,7 @@ namespace crimson::editor::ui
         Tool,        // an icon in a bar, with no background at rest
         RowButton,   // an icon in a row, such as the x of a list's entry
         Tile,
+        SourceTile,  // of what is unfolded to its parts
         Part         // a tile of what an import made
     };
 

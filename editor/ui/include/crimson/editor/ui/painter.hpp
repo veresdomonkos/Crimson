@@ -16,10 +16,6 @@ namespace crimson::editor::ui
     public:
         Painter();
 
-        // A name centered in the width, shortened with "..." if it is wider. The tooltip has the whole name. A size of 0 is
-        // the current one.
-        void ClippedText(glm::vec2 position, float width, std::string_view text, Color color, float size = 0.0f);
-
         // An icon as big as fits in the rect, centered by what it draws rather than by its place in the font, which leaves
         // room around icons that isn't the same on every side
         void Icon(const Rect& rect, std::string_view icon, Color color);

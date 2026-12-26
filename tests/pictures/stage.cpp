@@ -205,6 +205,12 @@ namespace crimson::pictures
         throw std::runtime_error("There is no item to point at");
     }
 
+    void Stage::PointAt(glm::vec2 position)
+    {
+        ImGui::GetIO().AddMousePosEvent(position.x, position.y);
+        RunFrames(3);
+    }
+
     void Stage::SetPanelWidth(std::string_view title, float width)
     {
         const std::string name(title);

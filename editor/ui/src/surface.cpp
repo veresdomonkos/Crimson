@@ -87,6 +87,10 @@ namespace crimson::editor::ui
                 if (hovered) return look::Hover;
                 return std::nullopt;
 
+            case Surface::SourceTile:
+                if (state.Selected) return look::Selection;
+                return hovered ? look::PartHover : look::SourceTile;
+
             case Surface::Part:
                 if (state.Selected) return look::Selection;
                 if (hovered) return look::PartHover;
@@ -120,7 +124,7 @@ namespace crimson::editor::ui
         if (state.Focused && surface == Surface::Field)
             drawList->AddRect(ToImVec2(rect.Min), ToImVec2(rect.Max), ToImU32(look::Focus), rounding, corners, theme::Scaled(theme::BorderSize));
 
-        const bool lit = state.Enabled && (state.Hovered || state.Held) && !state.Selected && surface != Surface::Row && surface != Surface::Tile;
+        const bool lit = state.Enabled && (state.Hovered || state.Held) && !state.Selected && surface != Surface::Row && surface != Surface::Tile && surface != Surface::SourceTile;
         const Color text = state.Selected || surface == Surface::MainButton ? theme::TextOnAccent : theme::Text;
 
         return { .Text = text, .Muted = lit ? look::MutedOnLit : theme::TextMuted };

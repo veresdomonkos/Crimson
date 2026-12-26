@@ -116,7 +116,7 @@ namespace crimson::editor
         m_workspace.AddPanel<ViewportPanel>(ui::PanelInfo{ .Title = "Shadow Map", .Icon = ui::icons::kTexture, .Slot = ui::DockSlot::Right, .TabOrder = 2, .OpenAtStart = false, .FillsWindow = true },
                                                 m_sceneRenderer->GetShadowAtlas(), 1.0f);
         m_gamePanel = &m_workspace.AddPanel<GamePanel>(m_gameTarget, m_session);
-        m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.Settings, m_services.AppWindow);
+        m_assetBrowser = &m_workspace.AddPanel<AssetBrowserPanel>(m_context, m_services.AppWindow);
         m_console = &m_workspace.AddPanel<ConsolePanel>();
         m_hierarchy = &m_workspace.AddPanel<HierarchyPanel>(m_context);
 

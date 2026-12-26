@@ -42,11 +42,16 @@ namespace crimson::editor::ui
         const void* m_window;
     };
 
-    // Equal cells in lines, a new line when the next cell doesn't fit. The cells are drawn with Tile.
+    // Tiles in lines, with room around them, a new line where the next doesn't fit. Its tiles are drawn with Tile.
     class TileGrid
     {
     public:
-        explicit TileGrid(float cellWidth);
+        // The sizes a tile's picture can have, in pixels at 100%
+        static constexpr float kLeastPicture = 36.0f;
+        static constexpr float kDefaultPicture = 56.0f;
+        static constexpr float kMostPicture = 84.0f;
+
+        explicit TileGrid(float pictureSize);
         ~TileGrid();
 
         TileGrid(const TileGrid&) = delete;

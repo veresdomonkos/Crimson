@@ -242,6 +242,24 @@ namespace crimson::pictures
         stage.ShowAsset(path);
     }
 
+    // The folder of the model with its parts out, one of them or the model selected, and the pointer at that place in the
+    // Assets panel's grid
+    static void ShowAssetParts(Stage& stage, std::string_view selected, ImVec2 pointed)
+    {
+        ShowStart(stage);
+        stage.SelectAsset(selected);
+
+        const ImVec2 grid = ChildWindow("##Grid").Pos;
+        stage.PointAt({ grid.x + pointed.x, grid.y + pointed.y });
+    }
+
+    static void ShowLargeTiles(Stage& stage)
+    {
+        ShowStart(stage);
+        const ImGuiID slider = In(WindowNamed("Assets").ID, "##TileSize");
+        stage.DragOnto(slider, slider, ImVec2(55.0f, 0.0f));
+    }
+
     static void ShowDemoMaterial(Stage& stage)
     {
         ShowMaterial(stage, Sample::Demo, "materials/bunny.mat");
@@ -366,6 +384,10 @@ namespace crimson::pictures
         Scenario{ "inspector-sub-assets", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.SelectAsset("meshes/house.glb"); } },
         Scenario{ "inspector-part", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.SelectAsset("meshes/house.glb#Roof"); } },
         Scenario{ "assets-unfolded", kWindow, [](Stage& stage) { stage.OpenProject(Sample::Models); stage.ShowAsset("meshes/house.glb#Walls"); } },
+        Scenario{ "assets-selected", kWindow, [](Stage& stage) { ShowAssetParts(stage, "props/house.glb", { 440.0f, 61.0f }); } },
+        Scenario{ "assets-part-selected", kWindow, [](Stage& stage) { ShowAssetParts(stage, "props/house.glb#Roof", { 595.0f, 61.0f }); } },
+        Scenario{ "assets-large-tiles", kWindow, ShowLargeTiles },
+        Scenario{ "assets-smallest-window", kWindow, [](Stage& stage) { ShowStartResized(stage, { 900, 600 }); } },
         Scenario{ "console", kWindow, ShowConsole, {}, "shaders/water.hlsl" },
         Scenario{ "scene-settings", kWindow, [](Stage& stage) { ShowPanel(stage, "Scene Settings"); } },
         Scenario{ "preferences", kWindow, [](Stage& stage) { ShowPanel(stage, "Preferences"); } },

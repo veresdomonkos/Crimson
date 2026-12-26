@@ -1,0 +1,178 @@
+#include "crimson/editor/ui/bars.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include <imgui.h>
+
+#include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/widgets.hpp"
+#include "imgui_convert.hpp"
+#include "look.hpp"
+#include "placement.hpp"
+#include "text_line.hpp"
+
+namespace crimson::editor::ui
+{
+    static float Pixels(float size) { return std::round(theme::Scaled(size)); }
+
+    static void DrawAcross(float y)
+    {
+        const ImVec2 window = ImGui::GetWindowPos();
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(window.x, y), ImVec2(window.x + ImGui::GetWindowWidth(), y + Pixels(theme::BorderSize)),
+            ToImU32(theme::Border));
+    }
+
+    Toolbar::Toolbar()
+    {
+        PlaceItem();
+
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        const float padding = Pixels(look::ToolbarPadding);
+        const float line = start.y + padding * 2.0f + Pixels(look::SearchHeight);
+
+        DrawAcross(line);
+        m_below = line + Pixels(theme::BorderSize);
+        ImGui::SetCursorScreenPos(ImVec2(start.x + padding, start.y + padding));
+    }
+
+    Toolbar::~Toolbar()
+    {
+        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x, m_below));
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetWindowPos().x, m_below));
+    }
+
+    float Toolbar::SearchWidth() const
+    {
+        return std::max(1.0f, std::min(Pixels(look::SearchWidth), ImGui::GetWindowWidth() - Pixels(look::ToolbarPadding) * 2.0f));
+    }
+
+    void Toolbar::Gap() const
+    {
+        ImGui::SameLine(0.0f, Pixels(look::ToolbarGap));
+    }
+
+    float Footer::Height() { return Pixels(look::FooterHeight) + Pixels(theme::BorderSize); }
+
+    Footer::Footer()
+    {
+        PlaceItem();
+
+        const float line = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - Height();
+        DrawAcross(line);
+        m_top = line + Pixels(theme::BorderSize);
+    }
+
+    void Footer::Note(std::string_view text, std::optional<Color> color) const
+    {
+        const FontScope small(theme::FontSmall);
+        const float padding = Pixels(look::FooterPadding);
+        const ImVec2 at(ImGui::GetWindowPos().x + padding, m_top + std::round((Pixels(look::FooterHeight) - ImGui::GetFontSize()) * 0.5f));
+        const float right = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - padding * 2.0f - Pixels(look::FooterSliderWidth);
+        const ImVec2 size(std::max(1.0f, right - at.x), ImGui::GetFontSize());
+
+        ImGui::SetCursorScreenPos(at);
+        ImGui::Dummy(size);
+        DrawShortenedText(ImGui::GetWindowDrawList(), at, right, text, ToImU32(color.value_or(theme::TextMuted)));
+
+        if (ImGui::CalcTextSize(text.data(), text.data() + text.size()).x > size.x)
+            Tooltip(text);
+    }
+
+    bool Footer::SizeSlider(std::string_view id, float& value, float min, float max, std::string_view tooltip) const
+    {
+        const float width = Pixels(look::FooterSliderWidth);
+        const float x = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - Pixels(look::FooterPadding) - width;
+
+        ImGui::SetCursorScreenPos(ImVec2(x, m_top + std::round((Pixels(look::FooterHeight) - ImGui::GetFrameHeight()) * 0.5f)));
+        ImGui::SetNextItemWidth(width);
+
+        const bool changed = SliderTrack(id, value, min, max);
+        Tooltip(tooltip);
+        return changed;
+    }
+
+    std::optional<size_t> Crumbs(std::span<const std::string> parts)
+    {
+        PlaceItem();
+
+        if (parts.empty())
+            return std::nullopt;
+
+        static constexpr const char* kSeparator = "/";
+        static constexpr const char* kLeftOut = "...";
+
+        const float gap = Pixels(look::CrumbGap);
+        const float height = Pixels(look::SearchHeight);
+        const float separator = ImGui::CalcTextSize(kSeparator).x + gap * 2.0f;
+        const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x - Pixels(look::ToolbarPadding));
+
+        float width = 0.0f;
+        for (const std::string& part : parts)
+            width += ImGui::CalcTextSize(part.c_str()).x + separator;
+        width -= separator;
+
+        size_t first = 0;
+        while (first + 1 < parts.size() && width > available)
+        {
+            width -= ImGui::CalcTextSize(parts[first].c_str()).x + separator;
+            if (first == 0)
+                width += ImGui::CalcTextSize(kLeftOut).x + separator;
+
+            ++first;
+        }
+
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        const float y = std::round(start.y + (height - ImGui::GetFontSize()) * 0.5f);
+        const float right = start.x + available;
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        std::optional<size_t> clicked;
+        float x = start.x;
+
+        const auto drawSeparator = [&]
+        {
+            drawList->AddText(ImVec2(x + gap, y), ToImU32(theme::TextMuted), kSeparator);
+            x += separator;
+        };
+
+        if (first > 0)
+        {
+            drawList->AddText(ImVec2(x, y), ToImU32(theme::TextMuted), kLeftOut);
+            x += ImGui::CalcTextSize(kLeftOut).x;
+            drawSeparator();
+        }
+
+        for (size_t i = first; i < parts.size(); ++i)
+        {
+            const bool last = i + 1 == parts.size();
+            const float partWidth = std::max(1.0f, std::min(ImGui::CalcTextSize(parts[i].c_str()).x, right - x));
+            bool lit = last;
+
+            ImGui::SetCursorScreenPos(ImVec2(x, start.y));
+
+            if (last)
+            {
+                ImGui::Dummy(ImVec2(partWidth, height));
+            }
+            else
+            {
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::InvisibleButton("##Crumb", ImVec2(partWidth, height)))
+                    clicked = i;
+                ImGui::PopID();
+
+                lit = ImGui::IsItemHovered();
+            }
+
+            DrawShortenedText(drawList, ImVec2(x, y), right, parts[i], ToImU32(lit ? theme::Text : theme::TextMuted));
+            x += partWidth;
+
+            if (!last)
+                drawSeparator();
+        }
+
+        return clicked;
+    }
+}

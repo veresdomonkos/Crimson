@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <system_error>
 
@@ -17,12 +18,13 @@
 #include "crimson/editor/panels/asset_drag.hpp"
 #include "crimson/editor/panels/entity_drag.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
+#include "crimson/editor/ui/bars.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/menus.hpp"
-#include "crimson/editor/ui/painter.hpp"
+#include "crimson/editor/ui/split_view.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace fs = std::filesystem;
@@ -31,9 +33,6 @@ namespace crimson::editor
 {
     constexpr std::string_view kEngineFolder = "engine";
     constexpr float kPingSeconds = 1.5f;
-
-    // Of a sub-asset's tile, next to its source's, which is enough smaller that the source reads as what they belong to
-    constexpr float kSubTileScale = 0.72f;
 
     static std::string ParentOf(const std::string& path)
     {
@@ -46,20 +45,18 @@ namespace crimson::editor
         return folder == kEngineFolder || (folder.starts_with(kEngineFolder) && folder.size() > kEngineFolder.size() && folder[kEngineFolder.size()] == '/');
     }
 
-    bool ListsAsset(const AssetInfo& info, bool showEngineContent)
+    bool ListsAsset(const AssetInfo& info)
     {
-        return !IsInternal(info) && (showEngineContent || !info.ReadOnly);
+        return !IsInternal(info);
     }
-
 
     void AssetBrowserPanel::Rebuild()
     {
         m_builtOnce = true;
         m_builtVersion = m_context.Session.GetAssets().Database().Version();
-        m_builtShowingEngine = m_settings.GetShowEngineContent();
         m_reservedFolderFound = false;
 
-        m_index = asset_tiles::Build(m_context.Session.GetAssets().Database(), m_builtShowingEngine);
+        m_index = asset_tiles::Build(m_context.Session.GetAssets().Database());
         std::set<std::string> folders;
 
         const auto addFolderAndParents = [&folders](std::string folder)
@@ -127,10 +124,6 @@ namespace crimson::editor
         if (!info || IsInternal(*info))
             return;
 
-        // The engine's assets are only in the grid while they are shown
-        if (info->ReadOnly && !m_settings.GetShowEngineContent())
-            m_settings.SetShowEngineContent(true);
-
         if (m_filter.IsActive() && !m_filter.Matches(info->Path))
             m_filter.Clear();
 
@@ -151,78 +144,65 @@ namespace crimson::editor
     {
         RefreshWhenRefocused();
 
-        if (!m_builtOnce || m_builtVersion != m_context.Session.GetAssets().Database().Version() || m_builtShowingEngine != m_settings.GetShowEngineContent())
+        if (!m_builtOnce || m_builtVersion != m_context.Session.GetAssets().Database().Version())
             Rebuild();
 
         DrawToolbar();
 
-        const std::array columns = { ui::Column{ "Folders", ui::FontSize() * 11.0f }, ui::Column{ "Assets", 0.0f, true } };
+        const glm::vec2 top = ui::Cursor();
+        const glm::vec2 room = ui::Available();
+        const ui::Rect body{ top, { top.x + room.x, top.y + room.y - ui::Footer::Height() } };
+        const ui::SplitPanes panes = ui::Split("##AssetLayout", body, m_treeWidth, 120.0f, 200.0f);
 
-        if (ui::Table table("##AssetLayout", columns, ui::TableOptions{ .Resizable = true, .InnerBorders = true }); table)
-        {
-            table.NextRow();
+        ui::SetCursor(panes.First.Min);
+        if (const ui::Region folders("##Folders", panes.First.Size()); folders)
+            DrawFolderRoots();
 
-            table.NextColumn();
-            if (const ui::Region folders("##Folders"); folders)
-                DrawFolderRoots();
+        ui::SetCursor(panes.Second.Min);
+        if (const ui::Region grid("##Grid", panes.Second.Size()); grid)
+            DrawGrid();
 
-            table.NextColumn();
-            if (const ui::Region grid("##Grid"); grid)
-                DrawGrid();
+        // The region as a whole, for what is dropped beside the folder tiles
+        if (!IsEngineFolder(m_currentFolder))
+            AcceptEntity(m_currentFolder, ui::drag_drop::DropLook::Default);
 
-            // The region as a whole, for what is dropped beside the folder tiles
-            if (!IsEngineFolder(m_currentFolder))
-                AcceptEntity(m_currentFolder, ui::drag_drop::DropLook::Default);
-        }
-
+        DrawFooter();
         DrawDialogs();
     }
 
     void AssetBrowserPanel::DrawToolbar()
     {
+        const ui::Toolbar toolbar;
+
+        ui::NextItemWidth(toolbar.SearchWidth());
+        ui::SearchBox("##Search", m_filter, "Search");
+        toolbar.Gap();
+
+        // The path to the current folder, each part leading back to it. The engine's start at a root of their own.
+        const bool inEngine = IsEngineFolder(m_currentFolder);
+        std::vector<std::string> parts{ inEngine ? "Engine" : "Assets" };
+        std::vector<std::string> paths{ inEngine ? std::string(kEngineFolder) : std::string() };
+
+        for (std::string folder = m_currentFolder; folder != paths.front(); folder = ParentOf(folder))
         {
-            ui::Row row;
-
-            if (ui::Button("Refresh"))
-                RefreshFromDisk();
-
-            ui::NextItemWidth(ui::FontSize() * 12.0f);
-            ui::SearchBox("##Search", m_filter, "Search");
-
-            if (bool show = m_settings.GetShowEngineContent(); ui::Checkbox("Show Engine Content", show))
-                m_settings.SetShowEngineContent(show);
-
-            // The path to the current folder, each part leading back to it. The engine's start at a root of their own.
-            const bool inEngine = IsEngineFolder(m_currentFolder);
-
-            if (ui::SmallButton(inEngine ? "Engine" : "Assets"))
-                m_currentFolder = inEngine ? std::string(kEngineFolder) : std::string();
-
-            size_t start = inEngine ? std::min(kEngineFolder.size() + 1, m_currentFolder.size()) : 0;
-            while (start < m_currentFolder.size())
-            {
-                const size_t slash = m_currentFolder.find('/', start);
-                const size_t end = slash == std::string::npos ? m_currentFolder.size() : slash;
-
-                ui::Text("/", ui::TextStyle::Muted);
-
-                const std::string part = m_currentFolder.substr(start, end - start);
-
-                {
-                    const ui::IdScope scope(static_cast<int>(start));
-                    if (ui::SmallButton(part))
-                        m_currentFolder.resize(end);
-                }
-
-                if (m_currentFolder.size() <= end)
-                    break;
-
-                start = end + 1;
-            }
+            parts.insert(parts.begin() + 1, AssetFileName(folder));
+            paths.insert(paths.begin() + 1, folder);
         }
 
+        if (const std::optional<size_t> clicked = ui::Crumbs(parts))
+            m_currentFolder = paths[*clicked];
+    }
+
+    void AssetBrowserPanel::DrawFooter()
+    {
+        const ui::Footer footer;
+
         if (m_reservedFolderFound)
-            ui::Text("The project's engine folder is reserved for the engine's assets, so what's in it doesn't show. Rename it.", ui::theme::Warning);
+            footer.Note("The project's engine folder is reserved for the engine's assets, so what's in it doesn't show. Rename it.", ui::theme::Warning);
+        else
+            footer.Note(m_countText);
+
+        footer.SizeSlider("##TileSize", m_tileSize, ui::TileGrid::kLeastPicture, ui::TileGrid::kMostPicture, "Size of the tiles");
     }
 
     // Dropping an asset on the last item moves it to the folder. A target with rounded corners draws its own highlight.
@@ -265,12 +245,13 @@ namespace crimson::editor
 
     void AssetBrowserPanel::DrawFolderRoots()
     {
+        ui::Spacing();
+
         // The project's folders, without the engine's
         {
-            const bool selected = m_currentFolder.empty();
             const ui::TreeRow root("##AssetsRoot", ui::TreeRowOptions{
-                .Icon = selected ? ui::icons::kFolderOpen : ui::icons::kFolder, .IconColor = ui::theme::Folder,
-                .Label = "Assets", .Selected = selected, .Open = m_openFolders.contains({}) });
+                .Icon = ui::icons::kFolderOpen, .IconColor = ui::theme::Folder,
+                .Label = "Assets", .Selected = m_currentFolder.empty(), .Open = m_openFolders.contains({}) });
 
             ToggleFolder(root, {});
 
@@ -283,20 +264,13 @@ namespace crimson::editor
                 DrawFolderTree({});
         }
 
-        if (!m_settings.GetShowEngineContent())
-            return;
-
         // The engine's, which can be looked at and used but not changed
-        ui::Spacing();
-        ui::Separator();
-        ui::Spacing();
-
         const std::string engine(kEngineFolder);
         const bool selected = m_currentFolder == engine;
 
         const ui::TreeRow root("##EngineRoot", ui::TreeRowOptions{
-            .Icon = selected ? ui::icons::kFolderOpen : ui::icons::kFolder, .IconColor = ui::theme::Folder,
-            .Label = "Engine", .Selected = selected, .Open = m_openFolders.contains(engine), .Muted = true });
+            .Icon = selected ? ui::icons::kFolderOpen : ui::icons::kFolder, .IconColor = ui::theme::KindEmpty,
+            .Label = "Engine", .Selected = selected, .Open = m_openFolders.contains(engine), .Muted = !selected });
 
         ToggleFolder(root, engine);
 
@@ -320,7 +294,8 @@ namespace crimson::editor
             const bool current = folder == m_currentFolder;
 
             const ui::TreeRow row(folder, ui::TreeRowOptions{
-                .Icon = current ? ui::icons::kFolderOpen : ui::icons::kFolder, .IconColor = ui::theme::Folder,
+                .Icon = current ? ui::icons::kFolderOpen : ui::icons::kFolder,
+                .IconColor = IsEngineFolder(folder) ? ui::theme::KindEmpty : ui::theme::Folder,
                 .Label = AssetFileName(folder), .Selected = current, .Leaf = !hasChildren, .Open = m_openFolders.contains(folder) });
 
             ToggleFolder(row, folder);
@@ -347,18 +322,21 @@ namespace crimson::editor
 
     void AssetBrowserPanel::DrawGrid()
     {
-        const float tileSize = ui::FontSize() * 5.5f;
-        const ui::TileGrid grid(tileSize);
+        const ui::TileGrid grid(m_tileSize);
 
-        // Searching looks through every folder
+        // Searching looks through every folder of the root that is shown
         const bool searching = m_filter.IsActive();
+        int folderCount = 0;
 
         if (!searching)
         {
             for (const std::string& folder : m_folders)
             {
                 if (ParentOf(folder) == m_currentFolder && !(m_currentFolder.empty() && IsEngineFolder(folder)))
-                    DrawFolderTile(folder, tileSize);
+                {
+                    DrawFolderTile(folder);
+                    ++folderCount;
+                }
             }
         }
 
@@ -367,20 +345,26 @@ namespace crimson::editor
         if (searching)
             matches = [this](std::string_view text) { return m_filter.Matches(text); };
 
-        // An unfolded source and what its import made sit on one tint, from the source to the last of them
         const std::vector<asset_tiles::Tile> tiles = asset_tiles::InGrid(m_index, m_currentFolder, matches, m_unfolded);
+        int fileCount = 0;
 
         for (size_t i = 0; i < tiles.size(); ++i)
         {
-            ui::TileGroup group = ui::TileGroup::None;
+            const bool partNext = i + 1 < tiles.size() && tiles[i + 1].Kind == asset_tiles::TileKind::Sub;
+            ui::TileRole role = partNext ? ui::TileRole::Source : ui::TileRole::Alone;
 
-            if (tiles[i].Kind != asset_tiles::TileKind::File)
-                group = i + 1 < tiles.size() && tiles[i + 1].Kind != asset_tiles::TileKind::File ? ui::TileGroup::Middle : ui::TileGroup::Last;
-            else if (i + 1 < tiles.size() && tiles[i + 1].Kind != asset_tiles::TileKind::File)
-                group = ui::TileGroup::First;
+            if (tiles[i].Kind == asset_tiles::TileKind::Sub)
+                role = partNext ? ui::TileRole::Part : ui::TileRole::LastPart;
+            else
+                ++fileCount;
 
-            DrawAssetTile(tiles[i], tileSize, group);
+            DrawAssetTile(tiles[i], role);
         }
+
+        // Folders alone are called that, and with files they are assets like them
+        const int count = folderCount + fileCount;
+        const std::string noun = fileCount == 0 && folderCount > 0 ? " folder" : " asset";
+        m_countText = std::to_string(count) + noun + (count == 1 ? "" : "s");
 
         // Anywhere in the grid that isn't a tile: clicking clears the selection
         if (ui::BackgroundClicked())
@@ -389,18 +373,18 @@ namespace crimson::editor
         DrawBackgroundMenu();
     }
 
-    void AssetBrowserPanel::DrawFolderTile(const std::string& folder, float tileSize)
+    void AssetBrowserPanel::DrawFolderTile(const std::string& folder)
     {
         const ui::IdScope scope(folder);
+        const std::string name = AssetFileName(folder);
 
-        const ui::TileLayout tile = ui::Tile("##Folder", tileSize, false);
+        const ui::TileResult tile = ui::Tile("##Folder", { .Name = name, .Icon = ui::icons::kFolder,
+            .IconColor = IsEngineFolder(folder) ? ui::theme::KindEmpty : ui::theme::Folder });
 
-        if (ui::item::DoubleClicked())
+        if (tile.DoubleClicked)
             m_currentFolder = folder;
 
-        ui::Painter painter;
-        painter.Icon(tile.Icon, ui::icons::kFolder, ui::theme::Folder);
-        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, AssetFileName(folder), tile.LabelColor);
+        ui::Tooltip(name);
 
         if (!IsEngineFolder(folder))
         {
@@ -409,31 +393,31 @@ namespace crimson::editor
         }
     }
 
-    void AssetBrowserPanel::DrawAssetTile(const asset_tiles::Tile& item, float tileSize, ui::TileGroup group)
+    void AssetBrowserPanel::DrawAssetTile(const asset_tiles::Tile& item, ui::TileRole role)
     {
         // By kind too, as a source's main asset has its id
         const ui::IdScope scope(std::hash<AssetID>{}(item.Id));
         const ui::IdScope kindScope(static_cast<int>(item.Kind));
 
-        const bool selected = m_context.Session.GetSelectedAsset() == item.Id;
-        const bool hasSubAssets = item.Foldable;
+        const TypeRegistry& types = m_context.Session.GetTypes();
+        const AssetDatabase& database = m_context.Session.GetAssets().Database();
+        const AssetInfo* info = database.GetInfo(item.Id);
+        // Without its extension, which the icon stands for. A source keeps it, as a part of it may have its name.
+        const std::string shown = info && !item.Foldable ? AssetReferenceName(*info) : item.Name;
+        const std::string name = m_context.Session.IsUnsaved(item.Id) ? "* " + shown : shown;
 
-        // What an import made is smaller, on a band that runs out of its source, so they read as a parent and its children
-        const bool isSub = item.Kind != asset_tiles::TileKind::File;
-        const float ping = item.Id == m_pinged ? 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds : 0.0f;
-        const ui::TileLayout tile = ui::Tile("##Asset", tileSize, selected,
-            ui::TileStyle{ .Scale = isSub ? kSubTileScale : 1.0f, .Group = group, .GroupScale = kSubTileScale, .Ping = ping });
+        const ui::TileResult tile = ui::Tile("##Asset", {
+            .Name = name,
+            .Icon = AssetIcon(types, item.Type),
+            .IconColor = AssetColor(types, item.Type),
+            // Only pictures that are on screen get loaded
+            .Picture = [this, info] { return info ? m_context.Plugins.Thumbnail(*info, m_context) : TextureHandle{}; },
+            .Role = role,
+            .Selected = m_context.Session.GetSelectedAsset() == item.Id,
+            .Arrow = item.Foldable ? std::optional(m_unfolded.contains(item.Id)) : std::nullopt,
+            .Ping = item.Id == m_pinged ? 1.0f - static_cast<float>(ui::input::Time() - m_pingStart) / kPingSeconds : 0.0f });
 
-        // The arrow of a source with sub-assets is at the right edge of its tile, centered, in the room the icon leaves
-        // there, and the tile is no item of its own there
-        const float iconSide = std::min(tile.Icon.Max.x - tile.Icon.Min.x, tile.Icon.Max.y - tile.Icon.Min.y);
-        const float arrowSide = std::min(ui::FontSize() * 1.3f, (tile.Frame.Max.x - tile.Frame.Min.x - iconSide) * 0.5f);
-        const float arrowMiddle = (tile.Frame.Min.y + tile.Frame.Max.y) * 0.5f;
-        const ui::Rect arrow{ glm::vec2(tile.Frame.Max.x - arrowSide, arrowMiddle - arrowSide * 0.5f), glm::vec2(tile.Frame.Max.x, arrowMiddle + arrowSide * 0.5f) };
-        const glm::vec2 mouse = ui::input::MousePosition();
-        const bool onArrow = hasSubAssets && mouse.x >= arrow.Min.x && mouse.x < arrow.Max.x && mouse.y >= arrow.Min.y && mouse.y < arrow.Max.y;
-
-        if (tile.Clicked && onArrow)
+        if (tile.Toggled)
         {
             if (!m_unfolded.erase(item.Id))
                 m_unfolded.insert(item.Id);
@@ -443,40 +427,21 @@ namespace crimson::editor
             m_context.Session.SelectAsset(item.Id);
         }
 
-        ui::Painter painter;
-
         if (item.Id == m_pinged && m_scrollToPinged)
         {
             ui::ScrollHere(0.5f);
             m_scrollToPinged = false;
         }
 
-        const AssetDatabase& database = m_context.Session.GetAssets().Database();
-        const AssetInfo* info = database.GetInfo(item.Id);
-
         // Opening is what the type's plugin says: a scene opens in the editor, a shader in the script editor from the
         // preferences, and textures and meshes in the program the system has for them. A material's editor is the Inspector.
-        if (ui::item::DoubleClicked() && info && item.Kind != asset_tiles::TileKind::Sub && m_context.Plugins.CanOpen(*info, m_context))
+        if (tile.DoubleClicked && info && item.Kind != asset_tiles::TileKind::Sub && m_context.Plugins.CanOpen(*info, m_context))
             m_context.Plugins.Open(*info, m_context);
 
         ui::Tooltip(info ? AssetTooltip(*info) : item.Path);
 
         if (info)
-            asset_drag::DragFromLastItem(m_context.Session.GetTypes(), *info);
-
-        // Only pictures that are on screen get loaded
-        TextureHandle picture;
-        if (info && ui::item::Visible())
-            picture = m_context.Plugins.Thumbnail(*info, m_context);
-
-        DrawAssetPicture(painter, tile.Icon, m_context.Session.GetTypes(), item.Type, picture);
-
-        if (hasSubAssets)
-            painter.Icon(arrow, m_unfolded.contains(item.Id) ? ui::icons::kChevronDown : ui::icons::kChevronRight, ui::theme::Text);
-
-        const bool dirty = m_context.Session.IsUnsaved(item.Id);
-        const std::string name = dirty ? "* " + item.Name : item.Name;
-        painter.ClippedText(tile.LabelPosition, tile.LabelWidth, name, ui::theme::Text, tile.LabelSize);
+            asset_drag::DragFromLastItem(types, *info);
 
         if (item.Kind == asset_tiles::TileKind::Sub)
         {

@@ -299,28 +299,16 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of asset can be selected", "[editor]"
     }
 }
 
-// What it lists is checked by the ListsAsset unit test, as nothing here can click in it
-TEST_CASE_METHOD(AssetFixture, "The Assets panel draws with and without the engine's assets", "[editor]")
+// What it lists is checked by the unit tests, as nothing here can click in it
+TEST_CASE_METHOD(AssetFixture, "The Assets panel draws with a folder of the project's named like the engine's", "[editor]")
 {
-    EditorSettings& settings = App.Services().Settings;
-
-    // A folder of the project's own that is named like the engine's, which the panel warns about
+    // The panel warns about it
     Temp.Write("Assets/assets/engine/mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
     Context().Deferred.emplace_back([&] { AssetEdits().Refresh(); });
     RunFrames(App);
 
     CHECK_FALSE(Assets().Database().FindId("engine/mine.mat"));
-
-    for (const bool show : { true, false, true })
-    {
-        CAPTURE(show);
-        settings.SetShowEngineContent(show);
-        RunFrames(App);
-        CHECK(IsShowing<ProjectSessionMode>(App));
-    }
-
-    // The settings are shared by the tests that come after
-    settings.SetShowEngineContent(false);
+    CHECK(IsShowing<ProjectSessionMode>(App));
 }
 
 namespace
@@ -404,20 +392,12 @@ TEST_CASE_METHOD(AssetFixture, "A pinged asset is shown in the Assets panel", "[
     CHECK((*assetsPanel)->IsOpen());
     CHECK(Context().Session.GetSelectedAsset() == selected);
 
-    // An engine asset is only in the panel while the engine's content is shown, so pinging one turns that on
-    EditorSettings& settings = App.Services().Settings;
-    settings.SetShowEngineContent(false);
-
     const AssetID engineMaterial = Assets().Database().FindId("engine/materials/M_Default.mat");
     REQUIRE(engineMaterial);
     Context().ShowAsset(engineMaterial);
     RunFrames(App);
 
-    CHECK(settings.GetShowEngineContent());
     CHECK(Context().Session.GetSelectedAsset() == selected);
-
-    // The settings are shared by the tests that come after
-    settings.SetShowEngineContent(false);
 }
 
 TEST_CASE_METHOD(AssetFixture, "A shown entity opens the Hierarchy and isn't selected", "[editor]")

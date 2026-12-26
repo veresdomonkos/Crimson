@@ -57,14 +57,14 @@ namespace crimson::editor
 
     namespace asset_tiles
     {
-        Index Build(const AssetDatabase& assets, bool showEngine)
+        Index Build(const AssetDatabase& assets)
         {
             Index index;
 
             for (const AssetInfo* info : assets.ListAll())
             {
                 // What an import made is part of its source, and listed after it
-                if (!ListsAsset(*info, showEngine) || info->IsSubAsset())
+                if (!ListsAsset(*info) || info->IsSubAsset())
                     continue;
 
                 std::vector<Tile> subs;
@@ -93,6 +93,9 @@ namespace crimson::editor
 
                 if (matches)
                 {
+                    if (IsEngineFolder(file.Path) != IsEngineFolder(folder))
+                        continue;
+
                     std::vector<const Tile*> matching;
                     for (const Tile& sub : subs)
                     {

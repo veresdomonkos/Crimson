@@ -1,7 +1,6 @@
 #include "crimson/editor/ui/painter.hpp"
 
 #include <algorithm>
-#include <cfloat>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -10,7 +9,6 @@
 
 #include "imgui_convert.hpp"
 #include "look.hpp"
-#include "text_line.hpp"
 #include "theme_style.hpp"
 
 namespace crimson::editor::ui
@@ -31,42 +29,6 @@ namespace crimson::editor::ui
     Painter::Painter()
         : m_list(ImGui::GetWindowDrawList())
     {
-    }
-
-    void Painter::ClippedText(glm::vec2 position, float width, std::string_view text, Color color, float size)
-    {
-        static constexpr const char* kEllipsis = "...";
-
-        ImFont* font = ImGui::GetFont();
-        const float fontSize = size > 0.0f ? size : ImGui::GetFontSize();
-        const auto widthOf = [&](const std::string& part) { return font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, part.c_str()).x; };
-
-        std::string shown(text);
-        if (widthOf(shown) > width)
-        {
-            const float ellipsisWidth = widthOf(kEllipsis);
-
-            // Whole UTF-8 characters come off the end, never half of one: continuation bytes, then the byte they follow
-            while (!shown.empty() && widthOf(shown) + ellipsisWidth > width)
-            {
-                while (!shown.empty())
-                {
-                    const auto byte = static_cast<unsigned char>(shown.back());
-                    shown.pop_back();
-
-                    if ((byte & 0xC0) != 0x80)
-                        break;
-                }
-            }
-
-            shown += kEllipsis;
-        }
-
-        const float textWidth = widthOf(shown);
-        const ImVec2 start(position.x + std::max((width - textWidth) * 0.5f, 0.0f), position.y);
-        const ImVec4 clip = LineClip(position.x + width);
-
-        List(m_list)->AddText(font, fontSize, start, ToImU32(color), shown.c_str(), nullptr, 0.0f, &clip);
     }
 
     void Painter::Icon(const Rect& rect, std::string_view icon, Color color)

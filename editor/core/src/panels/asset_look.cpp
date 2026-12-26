@@ -44,9 +44,4 @@ namespace crimson::editor
 
         return icon ? icon : ui::icons::kFile;
     }
-
-    void DrawAssetPicture(ui::Painter& painter, const ui::Rect& icon, const TypeRegistry& types, const TypeInfo* type, TextureHandle picture)
-    {
-        painter.Picture(icon, picture, AssetIcon(types, type), AssetColor(types, type));
-    }
 }

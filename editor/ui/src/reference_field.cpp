@@ -13,6 +13,7 @@
 #include "crimson/editor/ui/painter.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
+#include "drawn_rows.hpp"
 #include "imgui_convert.hpp"
 #include "look.hpp"
 #include "placement.hpp"
@@ -58,6 +59,8 @@ namespace crimson::editor::ui
     bool ReferenceFrame::Draw(const ReferenceLook& look) const
     {
         const float height = m_bounds.Size().y;
+
+        props::NameDraggedEntry(look.Text, look.Icon ? look.Icon : "", look.IconColor);
 
         if (m_hovered && !look.Tooltip.empty())
             Tooltip(look.Tooltip);

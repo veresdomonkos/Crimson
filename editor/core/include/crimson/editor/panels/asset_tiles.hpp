@@ -58,12 +58,12 @@ namespace crimson::editor
             std::unordered_map<AssetID, std::vector<Tile>> SubAssets;
         };
 
-        // The engine's assets are in it only when they are shown, and the renderer's own never
-        [[nodiscard]] Index Build(const AssetDatabase& assets, bool showEngine);
+        // All but the renderer's own are in it
+        [[nodiscard]] Index Build(const AssetDatabase& assets);
 
         // The tiles of the folder, each unfolded source followed by its sub-assets. While searching
-        // (matches is set) they are of every folder: the files whose path matches, and the ones with sub-assets whose name
-        // does, each followed by those.
+        // (matches is set) they are of every folder, of the engine's in its folders and else of the project's: the files
+        // whose path matches, and the ones with sub-assets whose name does, each followed by those.
         [[nodiscard]] std::vector<Tile> InGrid(const Index& index, std::string_view folder, const std::function<bool(std::string_view)>& matches, const std::unordered_set<AssetID>& unfolded);
 
         // The extension a new file of the type has, which is its first one: its own for a data asset, or its importer's

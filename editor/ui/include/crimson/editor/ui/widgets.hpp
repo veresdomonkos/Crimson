@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -216,38 +217,37 @@ namespace crimson::editor::ui
         Rect m_name;
     };
 
-    // Where a tile is in a group: the first is the parent, whose own tint is stronger, and the smaller tiles after it sit on
-    // one fainter band that runs out of its side, as tall as they are, and is rounded only where the group ends
-    enum class TileGroup
+    // Where a tile is among the parts a source unfolds to, which are smaller and sit on a band that starts at the source
+    enum class TileRole
     {
-        None,
-        First,
-        Middle,
-        Last
+        Alone,
+        Source, // its parts follow it
+        Part,
+        LastPart
     };
 
-    struct TileStyle
+    struct TileOptions
     {
-        float Scale = 1.0f; // of the tile's width, which it keeps the row's height at and is centered in. Below 1 the name is small too.
-        TileGroup Group = TileGroup::None;
-        float GroupScale = 1.0f; // of the group's smaller tiles, which its band is as tall as
+        std::string_view Name; // in up to two lines, or one for a part, ending in "..." where there is more
+        const char* Icon = nullptr;
+        Color IconColor;
+        std::function<TextureHandle()> Picture; // in place of the icon, asked only for a tile that is on screen
+        TileRole Role = TileRole::Alone;
+        bool Selected = false;
+        std::optional<bool> Arrow; // of what folds out, and whether it is out
         float Ping = 0.0f; // as a ListRow's
     };
 
-    struct TileLayout
+    // The arrow is part of the tile, so a click on it is none of the other two
+    struct TileResult
     {
-        Rect Frame; // what is drawn, which is the tile as the style makes it
-        Rect Icon;
-        glm::vec2 LabelPosition{ 0.0f };
-        float LabelWidth = 0.0f;
-        float LabelSize = 0.0f; // of the font the name is drawn in
-        Color LabelColor;
         bool Clicked = false;
+        bool DoubleClicked = false;
+        bool Toggled = false; // the arrow was clicked
     };
 
-    // A tile of a grid: the frame is drawn here, and where its picture and its name go is told. One that is a part of a group,
-    // but not its first, is drawn as a part.
-    [[nodiscard]] TileLayout Tile(std::string_view id, float width, bool selected, TileStyle style = {});
+    // A square tile of a TileGrid, which is the last item afterwards
+    TileResult Tile(std::string_view id, const TileOptions& options);
 
     // An invisible item over what is left of the window, for clicks and drops on nothing in it
     void RestArea(std::string_view id);

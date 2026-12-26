@@ -36,6 +36,7 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kSuccess = "\xEE\x88\xA6"; // circle-check, U+E226
     inline constexpr const char* kInfo = "\xEE\x83\xB9"; // info, U+E0F9
     inline constexpr const char* kPicker = "\xEE\x8D\x85"; // circle-dot, U+E345
+    inline constexpr const char* kChevronLeft = "\xEE\x81\xAE"; // chevron-left, U+E06E
     inline constexpr const char* kChevronRight = "\xEE\x81\xAF"; // chevron-right, U+E06F
     inline constexpr const char* kChevronDown = "\xEE\x81\xAD"; // chevron-down, U+E06D
     inline constexpr const char* kPlay = "\xEE\x84\xBC"; // play, U+E13C
@@ -67,7 +68,7 @@ namespace crimson::editor::ui::icons
             { "footprints", kPhysicsMaterial }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
             { "scaling", kScale }, { "axis-3d", kLocalSpace }, { "globe", kWorldSpace }, { "move-3d", kTransform },
             { "search", kSearch }, { "circle-alert", kError }, { "triangle-alert", kWarning },
-            { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight },
+            { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight }, { "chevron-left", kChevronLeft },
             { "chevron-down", kChevronDown }, { "play", kPlay }, { "pause", kPause }, { "step-forward", kStep }, { "square", kStop },
             { "x", kRemove }, { "check", kTick }, { "plus", kAdd }, { "grip-vertical", kGrip },
         };

@@ -49,6 +49,7 @@ namespace crimson::editor::ui::props
         ImGuiID Id = 0;
         ListKind Kind = ListKind::Fixed;
         size_t Count = 0;
+        std::string Label;
         float NameX = 0.0f; // where its name starts
         float Top = 0.0f;   // of the line left of the entries
         std::vector<float> EntryTops;
@@ -66,6 +67,14 @@ namespace crimson::editor::ui::props
     static ImGuiID s_draggedList = 0;
     static size_t s_draggedEntry = 0;
 
+    // What the label at the pointer says of it: its list and number, or what its field names
+    static struct
+    {
+        std::string Text;
+        std::string Icon;
+        ui::Color IconColor;
+    } s_entryLabel;
+
     // At 100%, and the same in every panel
     static float s_labelWidth = look::LabelColumnWidth;
     static float s_labelDragStart = 0.0f;
@@ -80,6 +89,12 @@ namespace crimson::editor::ui::props
     std::span<const DrawnRow> DrawnRows()
     {
         return s_drawnRows;
+    }
+
+    void NameDraggedEntry(std::string_view text, std::string_view icon, ui::Color iconColor)
+    {
+        if (s_row.Faded)
+            s_entryLabel = { std::string(text), std::string(icon), iconColor };
     }
 
     static bool RightClickedLastItem()
@@ -491,6 +506,10 @@ namespace crimson::editor::ui::props
             if (s_row.Faded)
                 ImGui::PushStyleVar(ImGuiStyleVar_Alpha, style.Alpha * look::DraggedAlpha);
 
+            // Before the value is drawn, which may name it better
+            if (s_row.Faded)
+                s_entryLabel = { list.Label + " " + std::to_string(*entry), {}, theme::Text };
+
             DrawEntryStart(list, *entry, entryX, top, valueX);
         }
         else
@@ -581,7 +600,7 @@ namespace crimson::editor::ui::props
 
             ImGui::SetItemTooltip("Remove");
 
-            if (s_row.Faded)
+            if (std::exchange(s_row.Faded, false))
                 ImGui::PopStyleVar();
         }
 
@@ -806,7 +825,7 @@ namespace crimson::editor::ui::props
 
         if (open)
         {
-            s_openLists.push_back({ .Id = id, .Kind = kind, .Count = count.value_or(0), .NameX = NameStart(left, s_openLists.size()),
+            s_openLists.push_back({ .Id = id, .Kind = kind, .Count = count.value_or(0), .Label = label, .NameX = NameStart(left, s_openLists.size()),
                                     .Top = ImGui::GetCursorScreenPos().y - border, .Edit = add });
         }
         else
@@ -847,6 +866,7 @@ namespace crimson::editor::ui::props
             const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x + theme::Scaled(look::ListInsertPast);
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(list.NameX + theme::Scaled(look::ListInsertStart), y - half), ImVec2(right, y + half), ToImU32(look::Focus));
 
+            drag_drop::Label(s_entryLabel.Text, s_entryLabel.Icon, s_entryLabel.IconColor);
             drag_drop::ScrollAtWindowEdges();
             return;
         }

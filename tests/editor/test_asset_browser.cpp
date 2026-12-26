@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <optional>
@@ -42,21 +43,17 @@ namespace
     }
 }
 
-TEST_CASE("The Assets panel lists the engine's assets only when asked to", "[asset browser]")
+TEST_CASE("The Assets panel lists every asset but the renderer's own", "[asset browser]")
 {
     const AssetInfo project{ .Type = &TypeOf<Material>(), .Path = "materials/wood.mat" };
     const AssetInfo engine{ .Type = &TypeOf<Shader>(), .Path = "engine/shaders/S_Lit.hlsl", .ReadOnly = true };
     const AssetInfo internal{ .Type = &TypeOf<Shader>(), .Path = "engine/shaders/internal/S_ToneMap.hlsl", .ReadOnly = true };
 
-    CHECK(ListsAsset(project, false));
-    CHECK(ListsAsset(project, true));
-
-    CHECK_FALSE(ListsAsset(engine, false));
-    CHECK(ListsAsset(engine, true));
+    CHECK(ListsAsset(project));
+    CHECK(ListsAsset(engine));
 
     // Only the renderer can use those
-    CHECK_FALSE(ListsAsset(internal, false));
-    CHECK_FALSE(ListsAsset(internal, true));
+    CHECK_FALSE(ListsAsset(internal));
 }
 
 TEST_CASE("The engine's folder is told apart by its whole name", "[asset browser]")
@@ -94,7 +91,7 @@ namespace
         // The tiles of the model's folder that are of the model, which leaves out the files extracted next to it
         [[nodiscard]] std::vector<Tile> ModelTiles(const std::unordered_set<AssetID>& unfolded) const
         {
-            std::vector<Tile> tiles = InGrid(crimson::editor::asset_tiles::Build(Assets.Database(), false), "model", {}, unfolded);
+            std::vector<Tile> tiles = InGrid(crimson::editor::asset_tiles::Build(Assets.Database()), "model", {}, unfolded);
             std::erase_if(tiles, [this](const Tile& tile) { return tile.Id != Mesh && tile.Source != Mesh; });
             return tiles;
         }
@@ -128,9 +125,24 @@ TEST_CASE_METHOD(ModelProject, "A source folds out to its sub-assets, without be
 TEST_CASE_METHOD(ModelProject, "Searching finds a sub-asset by its name, after its source", "[asset browser]")
 {
     const auto matches = [](std::string_view text) { return text.find("wood") != std::string_view::npos; };
-    const std::vector<Tile> found = InGrid(crimson::editor::asset_tiles::Build(Assets.Database(), false), "", matches, {});
+    const std::vector<Tile> found = InGrid(crimson::editor::asset_tiles::Build(Assets.Database()), "", matches, {});
 
     CHECK(Names(found) == std::vector<std::string>{ "model.obj", "wood" });
+}
+
+TEST_CASE_METHOD(ModelProject, "Searching looks through the engine's assets only from its folders", "[asset browser]")
+{
+    const auto anything = [](std::string_view) { return true; };
+    const auto index = crimson::editor::asset_tiles::Build(Assets.Database());
+
+    const auto engines = [&](std::string_view folder)
+    {
+        const std::vector<Tile> found = InGrid(index, folder, anything, {});
+        return std::ranges::count_if(found, [](const Tile& tile) { return IsEngineFolder(tile.Path); });
+    };
+
+    CHECK(engines("model") == 0);
+    CHECK(engines("engine/meshes") > 0);
 }
 
 TEST_CASE_METHOD(ModelProject, "An extracted sub-asset is a copy in a file next to its source, and stays in the fold-out", "[asset browser]")

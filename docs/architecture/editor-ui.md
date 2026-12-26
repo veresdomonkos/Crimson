@@ -12,6 +12,7 @@ For someone who draws something in the editor: what a panel draws with, how it r
 | `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, rows, trees, tiles, tables, popups |
 | `property_fields.hpp` | the Inspector's rows (`ui::props`) |
 | `reference_field.hpp` | the frame of a field that names something else |
+| `bars.hpp`, `split_view.hpp` | a panel's toolbar, footer and path, and two panes with a dragged line |
 | `painter.hpp`, `drag_drop.hpp`, `gizmo.hpp`, `input.hpp` | drawing by hand, dragging, ImGuizmo as one call, the last item and the mouse |
 | `editor_theme.hpp`, `icons.hpp` | what a panel may name of the colors and sizes, and the icons |
 | `src/look.hpp`, private | every measured size, state color and duration of the look |
@@ -87,7 +88,7 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 
 - **A line of a list** is a `ui::ListRow`, in a popup too, and a line of a tree a `ui::TreeRow`. Both are as wide as their window, so what can be clicked is the whole line.
 - **What is open in a tree is the caller's.** `TreeRow` draws it as told and reports a click on its arrow (`Toggled`), so a panel can open rows for a ping, a search or a drag, and keep them by its own ids.
-- **Every drag has the same label** at the pointer, drawn by the host after the UI (`src/drag_label.hpp`), fainter where nothing takes it, and `Esc` ends it. A source says only the label's text and icon.
+- **Every drag has the same label** at the pointer, drawn by the host after the UI (`src/drag_label.hpp`), fainter where nothing takes it, and `Esc` ends it. A source says only the label's text and icon. A list's own entry has no payload, so the layer names it: what its reference field shows, or else the list and the number.
 - **A button that is only an icon** in a toolbar is a `ui::ToolButton`.
 - **The main action of a dialog** is a `ui::PrimaryButton`, and there is only one.
 - **A setting that is on or off** as a button is a `ui::ToggleButton`, or a `ui::TintedToggle` if it takes the color of a status.
@@ -96,7 +97,9 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 - **A popup with a search over a list** is a `ui::SearchPopup`: it places itself by what opened it, and has the search, the list's lines and tiles, and reports the arrow keys and `Enter`. What is lit or chosen is the caller's.
 - **What adds to a panel's end** is a `ui::AddButton`.
 - **A long list** draws only the rows on screen, with `ForVisibleRows`.
-- **What is drawn by hand,** such as a thumbnail, goes through `ui::Painter`.
+- **A grid of things** is `ui::Tile`s in a `ui::TileGrid`, which wraps them. A tile draws itself, parts of a source included, and tells a click on it from one on its arrow.
+- **A panel that is flush** with its window (`PanelInfo::Flush`) has its lines and panes reach the edges.
+- **What is drawn by hand,** such as a picture, goes through `ui::Painter`.
 - **Items in a `Row`** share a line. A row only places the items of the window it was started in, so a tooltip drawn in the middle of it isn't pulled onto its line.
 
 ## The Inspector's rows
