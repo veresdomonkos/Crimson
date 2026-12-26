@@ -26,6 +26,7 @@
 #include "menu_lines.hpp"
 #include "placement.hpp"
 #include "surface.hpp"
+#include "text_line.hpp"
 
 namespace crimson::editor::ui::props
 {
@@ -415,10 +416,7 @@ namespace crimson::editor::ui::props
 
     static void DrawMuted(float x, float right, float y, const char* text)
     {
-        const ImVec2 size = ImGui::CalcTextSize(text);
-        ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme::TextMuted));
-        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(x, y), ImVec2(std::max(x, right), y + size.y), std::max(x, right), text, nullptr, &size);
-        ImGui::PopStyleColor();
+        DrawShortenedText(ImGui::GetWindowDrawList(), ImVec2(x, y), right, text, ImGui::GetColorU32(ToImVec4(theme::TextMuted)));
     }
 
     // The grip and the number of an entry, in the place of a row's label
@@ -784,11 +782,8 @@ namespace crimson::editor::ui::props
 
         if (!isEntry)
         {
-            const ImVec2 size = ImGui::CalcTextSize(label);
-            const ImVec2 at(nameX, textTop);
-            ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(hovered ? theme::Text : theme::TextMuted));
-            ImGui::RenderTextEllipsis(drawList, at, ImVec2(nameX + nameWidth, textTop + fontSize), nameX + nameWidth, label, nullptr, &size);
-            ImGui::PopStyleColor();
+            DrawShortenedText(drawList, ImVec2(nameX, textTop), nameX + nameWidth, label,
+                ImGui::GetColorU32(ToImVec4(hovered ? theme::Text : theme::TextMuted)));
         }
 
         if (!number.empty())

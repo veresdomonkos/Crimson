@@ -13,6 +13,7 @@
 #include "imgui_convert.hpp"
 #include "look.hpp"
 #include "surface.hpp"
+#include "text_line.hpp"
 
 namespace crimson::editor::ui
 {
@@ -142,8 +143,7 @@ namespace crimson::editor::ui
             ImGui::SetCursorPos(ImVec2(padding, textTop));
 
             const ImVec2 start = ImGui::GetCursorScreenPos();
-            ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), start, ImVec2(start.x + shown, start.y + size.y), start.x + shown,
-                line.c_str(), nullptr, &size);
+            DrawShortenedText(ImGui::GetWindowDrawList(), start, start.x + shown, line, ImGui::GetColorU32(ImGuiCol_Text));
             ImGui::Dummy(ImVec2(shown, size.y));
 
             if (shown < size.x)

@@ -54,6 +54,8 @@ set(EDITOR_UI_SOURCES
     src/search_popup.cpp
     src/surface.cpp
     src/surface.hpp
+    src/text_line.cpp
+    src/text_line.hpp
     src/theme_style.hpp
     src/top_line.cpp
     src/top_line.hpp

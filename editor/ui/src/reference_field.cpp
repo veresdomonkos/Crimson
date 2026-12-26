@@ -17,6 +17,7 @@
 #include "look.hpp"
 #include "placement.hpp"
 #include "surface.hpp"
+#include "text_line.hpp"
 
 namespace crimson::editor::ui
 {
@@ -44,13 +45,7 @@ namespace crimson::editor::ui
     // At the text's place in the frame, cut off at the right
     static void DrawName(float x, float right, float y, const std::string& text, Color color)
     {
-        const char* end = text.data() + text.size();
-        const ImVec2 size = ImGui::CalcTextSize(text.data(), end);
-
-        ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(color));
-        ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(x, y), ImVec2(std::max(right, x), y + size.y), std::max(right, x),
-            text.data(), end, &size);
-        ImGui::PopStyleColor();
+        DrawShortenedText(ImGui::GetWindowDrawList(), ImVec2(x, y), right, text, ImGui::GetColorU32(ToImVec4(color)));
     }
 
     Rect ReferenceFrame::PickerAnchor() const

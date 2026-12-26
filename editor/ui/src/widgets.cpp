@@ -18,6 +18,7 @@
 #include "look.hpp"
 #include "placement.hpp"
 #include "surface.hpp"
+#include "text_line.hpp"
 
 namespace crimson::editor::ui
 {
@@ -50,7 +51,7 @@ namespace crimson::editor::ui
         if (!ImGui::ItemAdd(bb, 0))
             return;
 
-        ImGui::RenderTextEllipsis(window->DrawList, position, ImVec2(right, bb.Max.y), right, text.data(), end, &size);
+        DrawShortenedText(window->DrawList, position, right, text, ImGui::GetColorU32(ImGuiCol_Text));
         Tooltip(text);
     }
 
@@ -517,14 +518,8 @@ namespace crimson::editor::ui
 
         drawList->AddText(ImVec2(right - chevron, y), ToImU32(theme::TextMuted), icons::kChevronDown);
 
-        const char* end = preview.data() + preview.size();
-        const ImVec2 previewSize = ImGui::CalcTextSize(preview.data(), end);
-        const float previewRight = right - chevron - padding.x * 0.5f;
-
-        ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme::Text));
-        ImGui::RenderTextEllipsis(drawList, ImVec2(position.x + padding.x, y), ImVec2(previewRight, position.y + size.y), previewRight,
-            preview.data(), end, &previewSize);
-        ImGui::PopStyleColor();
+        DrawShortenedText(drawList, ImVec2(position.x + padding.x, y), right - chevron - padding.x * 0.5f, preview,
+            ImGui::GetColorU32(ToImVec4(theme::Text)));
     }
 
     Combo::~Combo()
@@ -604,15 +599,8 @@ namespace crimson::editor::ui
             if (text.empty())
                 return false;
 
-            const char* end = text.data() + text.size();
-            const ImVec2 size = ImGui::CalcTextSize(text.data(), end);
-            right = std::max(right, x);
-
-            ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(color));
-            ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), ImVec2(x, y), ImVec2(right, y + size.y), right, text.data(), end, &size);
-            ImGui::PopStyleColor();
-
-            return x + size.x > right + 0.5f;
+            DrawShortenedText(ImGui::GetWindowDrawList(), ImVec2(x, y), right, text, ImGui::GetColorU32(ToImVec4(color)));
+            return x + ImGui::CalcTextSize(text.data(), text.data() + text.size()).x > std::max(right, x) + 0.5f;
         }
     }
 
@@ -916,9 +904,7 @@ namespace crimson::editor::ui
             ImGui::PushFont(nullptr, size / ImGui::GetStyle().FontScaleDpi);
             const ImVec2 at(textX, y);
             ImGui::LogRenderedText(&at, whole.c_str());
-            ImGui::PushStyleColor(ImGuiCol_Text, color);
-            ImGui::RenderTextEllipsis(drawList, at, ImVec2(right, y + size), right, whole.c_str(), nullptr, &full);
-            ImGui::PopStyleColor();
+            DrawShortenedText(drawList, at, right, whole, color);
             ImGui::PopFont();
 
             if (full.x > right - textX && ImGui::IsMouseHoveringRect(at, ImVec2(right, y + size)) && ImGui::IsWindowHovered())

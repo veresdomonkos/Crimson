@@ -15,6 +15,7 @@
 #include "imgui_convert.hpp"
 #include "look.hpp"
 #include "surface.hpp"
+#include "text_line.hpp"
 
 namespace crimson::editor::ui
 {
@@ -29,17 +30,6 @@ namespace crimson::editor::ui
     static float FooterHeight()
     {
         return Scaled(theme::BorderSize) + Scaled(look::SearchFooterPaddingY) * 2.0f + Scaled(theme::FontSmall);
-    }
-
-    static void DrawText(ImDrawList* drawList, ImVec2 min, float right, std::string_view text, Color color)
-    {
-        const char* end = text.data() + text.size();
-        const ImVec2 size = ImGui::CalcTextSize(text.data(), end);
-        const float max = std::max(min.x, right);
-
-        ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(color));
-        ImGui::RenderTextEllipsis(drawList, min, ImVec2(max, min.y + size.y), max, text.data(), end, &size);
-        ImGui::PopStyleColor();
     }
 
     static void DrawHorizontalLine(float left, float right, float y, Color color)
@@ -254,8 +244,8 @@ namespace crimson::editor::ui
         const float height = above + ImGui::GetFontSize() + Scaled(look::SearchHeadingBelow);
         const ImVec2 position = ImGui::GetCursorScreenPos();
 
-        DrawText(ImGui::GetWindowDrawList(), ImVec2(position.x + Scaled(look::SearchListPadding + look::SearchLinePadding), position.y + above),
-            position.x + ImGui::GetContentRegionAvail().x, text, theme::TextMuted);
+        DrawShortenedText(ImGui::GetWindowDrawList(), ImVec2(position.x + Scaled(look::SearchListPadding + look::SearchLinePadding), position.y + above),
+            position.x + ImGui::GetContentRegionAvail().x, text, ImGui::GetColorU32(ToImVec4(theme::TextMuted)));
         ImGui::Dummy(ImVec2(0.0f, height));
     }
 
@@ -276,8 +266,8 @@ namespace crimson::editor::ui
         const float width = ImGui::GetContentRegionAvail().x;
         const float textWidth = ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
 
-        DrawText(ImGui::GetWindowDrawList(), ImVec2(position.x + std::round((width - textWidth) * 0.5f), position.y + space), position.x + width, text,
-            theme::TextMuted);
+        DrawShortenedText(ImGui::GetWindowDrawList(), ImVec2(position.x + std::round((width - textWidth) * 0.5f), position.y + space), position.x + width, text,
+            ImGui::GetColorU32(ToImVec4(theme::TextMuted)));
         ImGui::Dummy(ImVec2(0.0f, space * 2.0f + ImGui::GetFontSize()));
     }
 
@@ -353,12 +343,13 @@ namespace crimson::editor::ui
             const FontScope small(theme::FontSmall);
             const float width = ImGui::CalcTextSize(entry.Detail.data(), entry.Detail.data() + entry.Detail.size()).x;
             const float left = std::max(x, right - width);
-            DrawText(drawList, ImVec2(left, std::round(box.GetCenter().y - ImGui::GetFontSize() * 0.5f)), right, entry.Detail, WithAlpha(theme::TextMuted, alpha));
+            DrawShortenedText(drawList, ImVec2(left, std::round(box.GetCenter().y - ImGui::GetFontSize() * 0.5f)), right, entry.Detail,
+                ImGui::GetColorU32(ToImVec4(WithAlpha(theme::TextMuted, alpha))));
             right = left - gap;
         }
 
-        DrawText(drawList, ImVec2(x, std::round(box.GetCenter().y - ImGui::GetFontSize() * 0.5f)), right, entry.Text,
-            WithAlpha(entry.Blank ? theme::TextMuted : theme::Text, alpha));
+        DrawShortenedText(drawList, ImVec2(x, std::round(box.GetCenter().y - ImGui::GetFontSize() * 0.5f)), right, entry.Text,
+            ImGui::GetColorU32(ToImVec4(WithAlpha(entry.Blank ? theme::TextMuted : theme::Text, alpha))));
 
         ImGui::SetCursorScreenPos(position);
         ImGui::Dummy(ImVec2(0.0f, height));
@@ -390,8 +381,8 @@ namespace crimson::editor::ui
             const float textWidth = ImGui::CalcTextSize(entry.Text.data(), entry.Text.data() + entry.Text.size()).x;
             const float x = std::max(box.Min.x + inset, std::round(box.GetCenter().x - textWidth * 0.5f));
 
-            DrawText(ImGui::GetWindowDrawList(), ImVec2(x, pictureMin.y + picture + Scaled(look::SearchTileGap)), box.Max.x - inset, entry.Text,
-                entry.Blank ? theme::TextMuted : theme::Text);
+            DrawShortenedText(ImGui::GetWindowDrawList(), ImVec2(x, pictureMin.y + picture + Scaled(look::SearchTileGap)), box.Max.x - inset, entry.Text,
+                ImGui::GetColorU32(ToImVec4(entry.Blank ? theme::TextMuted : theme::Text)));
         }
 
         // What it takes of the list, with the gap after it
@@ -418,7 +409,7 @@ namespace crimson::editor::ui
         const float detailLeft = std::max(left, right - ImGui::CalcTextSize(detail.data(), detail.data() + detail.size()).x);
         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-        DrawText(drawList, ImVec2(left, y), detailLeft - Scaled(look::SearchLineGap), name, theme::Text);
-        DrawText(drawList, ImVec2(detailLeft, y), right, detail, theme::TextMuted);
+        DrawShortenedText(drawList, ImVec2(left, y), detailLeft - Scaled(look::SearchLineGap), name, ImGui::GetColorU32(ToImVec4(theme::Text)));
+        DrawShortenedText(drawList, ImVec2(detailLeft, y), right, detail, ImGui::GetColorU32(ToImVec4(theme::TextMuted)));
     }
 }

@@ -10,6 +10,7 @@
 
 #include "imgui_convert.hpp"
 #include "look.hpp"
+#include "text_line.hpp"
 #include "theme_style.hpp"
 
 namespace crimson::editor::ui
@@ -63,7 +64,7 @@ namespace crimson::editor::ui
 
         const float textWidth = widthOf(shown);
         const ImVec2 start(position.x + std::max((width - textWidth) * 0.5f, 0.0f), position.y);
-        const ImVec4 clip(position.x, position.y, position.x + width, position.y + fontSize);
+        const ImVec4 clip = LineClip(position.x + width);
 
         List(m_list)->AddText(font, fontSize, start, ToImU32(color), shown.c_str(), nullptr, 0.0f, &clip);
     }
