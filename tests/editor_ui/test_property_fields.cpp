@@ -102,7 +102,7 @@ TEST_CASE_METHOD(Frame, "A list keeps being open or folded from frame to frame",
             {
                 props::Text("First", "a");
                 props::Text("Second", "b");
-                props::EndList();
+                static_cast<void>(props::EndList());
             }
         });
     }

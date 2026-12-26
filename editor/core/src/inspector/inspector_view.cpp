@@ -54,7 +54,7 @@ namespace crimson::editor
             AssetID picked = row ? asset.Get(row) : own;
 
             // An empty row is none, and a reset goes back to the sub-asset
-            if (!DrawAssetRow(context, name, *asset.Refers, picked, { .Reset = own, .Within = source }))
+            if (!DrawAssetRow(context, name, *asset.Refers, picked, { .Reset = own, .Imported = own }))
                 continue;
 
             if (picked != own)
@@ -148,13 +148,22 @@ namespace crimson::editor
         const AnyValue defaults = AnyValue::New(type);
         const ImporterInfo* importer = ImporterOf(type);
 
-        // By a plugin's sections, or below for an importer, which has no sections
-        const auto drawnElsewhere = [&](const FieldInfo& field)
+        // A plugin draws its own, at the field's place or in a section. An importer's sub-assets are listed below.
+        const auto drawOwn = [&](const FieldInfo& field)
         {
-            return importer ? std::ranges::contains(importer->SubAssets, field.Key, &SubAssetKind::Field) : m_editor.Plugins.DrawsField(field);
+            if (importer)
+                return std::ranges::contains(importer->SubAssets, field.Key, &SubAssetKind::Field);
+
+            if (!m_editor.Plugins.DrawsField(field))
+                return false;
+
+            for (const std::unique_ptr<InspectorAddon>& addon : m_addons)
+                addon->DrawField(draw, field);
+
+            return true;
         };
 
-        std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View(), drawnElsewhere);
+        std::vector<const FieldInfo*> changed = editor::DrawFields(m_editor, draw.Target, defaults.View(), drawOwn);
 
         // What a model hands out for what its import made, under its other settings
         if (importer)

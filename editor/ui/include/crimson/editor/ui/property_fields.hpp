@@ -82,11 +82,48 @@ namespace crimson::editor::ui::props
     bool Checkbox(const char* label, bool& value, const bool* reset = nullptr);
     bool Combo(const char* label, int& value, const char* const* items, int count, const int* reset = nullptr);
 
-    // A list with its name and how many entries it has in a row, which folds. While it is open the entries are rows of
-    // their own with their names a step in. BeginList returns whether it is open, and EndList is for when it was. Without a
-    // count it is a group, like the fields of a struct.
-    [[nodiscard]] bool BeginList(const char* label, std::optional<size_t> count);
-    void EndList();
+    enum class ListKind
+    {
+        Editable, // entries are added, removed and moved about, and go by their number
+        Fixed     // the entries are what they are, and go by their names
+    };
+
+    // What was asked of an editable list, for the caller to do to what it shows
+    struct ListEdit
+    {
+        enum class Change
+        {
+            Add,    // one at the end
+            Remove, // the one at Index
+            Move    // the one at Index, to be at To afterwards
+        };
+
+        Change What = Change::Add;
+        size_t Index = 0;
+        size_t To = 0;
+    };
+
+    // A list with its name and how many entries it has in a line that folds it, and the entries under it while it is open.
+    // Without a count it is a group, like the fields of a struct. An editable list has a + in its line, which also opens it.
+    // BeginList returns whether it is open, and EndList is for when it was.
+    //
+    //   if (props::BeginList("Waypoints", points.size(), props::ListKind::Editable))
+    //   {
+    //       for (size_t index = 0; index < points.size(); ++index)
+    //       {
+    //           props::NextEntry(index);
+    //           props::Vec3("", points[index], 0.05f);
+    //       }
+    //
+    //       if (const std::optional<props::ListEdit> edit = props::EndList())
+    //           Apply(points, *edit);
+    //   }
+    [[nodiscard]] bool BeginList(const char* label, std::optional<size_t> count, ListKind kind = ListKind::Fixed);
+    std::optional<ListEdit> EndList();
+
+    // The next row, or list, is an entry of the open editable list: its grip and number stand where its label would, and its
+    // x after its value
+    void NextEntry(size_t index);
 
     // A read-only row, for details such as a texture's size. Greyed like what is disabled, and the text can still be
     // selected and copied.

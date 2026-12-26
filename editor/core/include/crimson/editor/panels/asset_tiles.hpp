@@ -17,6 +17,9 @@ namespace crimson::editor
     // What an asset is called where it is shown: its file's name, and for a sub-asset its own name, as "Stone"
     [[nodiscard]] std::string AssetDisplayName(const AssetInfo& info);
 
+    // What a field and its picker call it: without the extension, as its tooltip has the whole of it
+    [[nodiscard]] std::string AssetReferenceName(const AssetInfo& info);
+
     // The path of the file the asset is in: a sub-asset's source, and any other asset's own path
     [[nodiscard]] std::string AssetSourcePath(const AssetInfo& info);
 

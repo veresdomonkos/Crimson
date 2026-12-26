@@ -14,4 +14,7 @@ namespace crimson::pictures::gallery
 
     // The Inspector's rows: numbers that fit and that don't, a slider, a color and references, and the same switched off
     void DrawFields();
+
+    // Lists whose entries are added, removed and moved, one of them empty, among other rows
+    void DrawLists();
 }

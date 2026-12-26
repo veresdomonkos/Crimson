@@ -34,16 +34,17 @@ namespace crimson::editor
     // whether the value changed. The defaults are an object of the owner's type with its default values.
     bool DrawField(EditorContext& context, const FieldInfo& field, MutAnyPtr owner, ConstAnyPtr defaults, bool unlabeled = false);
 
-    // The rows of an object's fields, but for those that something else draws. Returns the ones that changed.
+    // The rows of an object's fields, in their order. drawOwn is asked at each one's place, draws what has its own way
+    // there, or nothing where it is shown elsewhere, and says that it did. Returns the fields this changed.
     [[nodiscard]] std::vector<const FieldInfo*> DrawFields(EditorContext& context, MutAnyPtr owner, ConstAnyPtr defaults,
-                                                           const std::function<bool(const FieldInfo&)>& drawnElsewhere = {});
+                                                           const std::function<bool(const FieldInfo&)>& drawOwn = {});
 
     struct AssetRowOptions
     {
         AssetID WhenEmpty;      // what an empty one stands for, which it shows
         AssetID Reset;          // what a reset puts back
         bool Resettable = true; // whether it offers to
-        AssetID Within;         // the asset whose fields it is in, whose sub-assets it names without their source
+        AssetID Imported;       // what an import made for it, which it calls "As imported"
     };
 
     // A row that picks an asset of the type. Returns true when another was picked.

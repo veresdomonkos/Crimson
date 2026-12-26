@@ -77,6 +77,11 @@ namespace crimson::editor::ui
                 if (hovered) return look::Hover;
                 return std::nullopt;
 
+            case Surface::RowButton:
+                if (held) return look::Pressed;
+                if (hovered) return look::Hover;
+                return std::nullopt;
+
             case Surface::Tile:
                 if (state.Selected) return look::Selection;
                 if (hovered) return look::Hover;

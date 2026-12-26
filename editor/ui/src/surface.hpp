@@ -36,6 +36,7 @@ namespace crimson::editor::ui
         Button,
         MainButton,  // the one filled button of a dialog
         Tool,        // an icon in a bar, with no background at rest
+        RowButton,   // an icon in a row, such as the x of a list's entry
         Tile,
         Part         // a tile of what an import made
     };

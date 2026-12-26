@@ -107,7 +107,9 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 - **A number is rounded only in what is shown.** `FitNumber` takes decimals away until the text fits, then writes it as `1.2e8`. The exact value is in a bubble while dragging if it doesn't fit, and in a tooltip on hover.
 - **`NumberField` drags with ImGui's `DragBehavior`** and types with `TempInputText`. It adds what ImGui doesn't have: Alt for a tenth of the speed, a comma for a point, and Escape also while dragging. Escape puts the value from before back, so the edit leaves no undo step.
 - **What can only be read** is in a `ui::ReadOnly`, which greys it less than `ui::Disabled` does. Labels stay as they are.
-- **Lists fold.** The header is as high as a row, with its arrow left of the name. The entries are a step in, with a thin line on their left.
+- **Lists fold.** `BeginList` draws a line with the arrow, the name and the count, and a thin line left of the entries under it. Names and fields in a list stand where those outside of it do.
+- **A list is `Fixed` or `Editable`.** A fixed one has its entries' names, such as a mesh's material slots or a struct's fields. An editable one has a + in its header, and each entry a grip, a number and an x, which `NextEntry` puts around the next row.
+- **A list only says what was asked of it.** `EndList` returns a `ListEdit` (add, remove, move), and the caller does it (`ApplyListEdit`), so the layer knows nothing of what the list holds.
 - **Text fields** have no length limit. An image preview fits the width and is never taller than it is wide.
 
 The rest of the toolbar ([#114](https://github.com/veresdomonkos/Crimson/issues/114)) and the empty, loading and error states ([#115](https://github.com/veresdomonkos/Crimson/issues/115)) are to take their surfaces and status colors from these tokens.

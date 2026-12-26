@@ -184,6 +184,41 @@ namespace crimson::pictures::gallery
         ui::props::EndRows();
     }
 
+    void DrawLists()
+    {
+        const ui::WindowScope window("Gallery", ui::WindowKind::Fullscreen);
+
+        static float s_price = 25.0f;
+        static bool s_night = false;
+        static float s_time = 1.5f;
+        static const std::array<std::pair<const char*, ui::Color>, 3> kMaterials{ {
+            { "Roof", { 0.75f, 0.27f, 0.25f, 1.0f } }, { "Walls", { 0.76f, 0.71f, 0.56f, 1.0f } }, { "Door", { 0.36f, 0.2f, 0.12f, 1.0f } } } };
+
+        if (!ui::props::BeginRows("##Rows"))
+            return;
+
+        ui::props::Float("Price", s_price, 1.0f);
+
+        if (ui::props::BeginList("Materials", kMaterials.size(), ui::props::ListKind::Editable))
+        {
+            for (size_t index = 0; index < kMaterials.size(); ++index)
+            {
+                const ui::IdScope scope(static_cast<int>(index));
+                ui::props::NextEntry(index);
+                DrawReference("", { .Icon = ui::icons::kMaterial, .IconColor = kMaterials[index].second, .Text = kMaterials[index].first });
+            }
+
+            static_cast<void>(ui::props::EndList());
+        }
+
+        if (ui::props::BeginList("Waypoints", 0, ui::props::ListKind::Editable))
+            static_cast<void>(ui::props::EndList());
+
+        ui::props::Checkbox("Open at Night", s_night);
+        ui::props::Float("Paint Time", s_time, 0.1f);
+        ui::props::EndRows();
+    }
+
     void DrawControls()
     {
         const ui::WindowScope window("Gallery", ui::WindowKind::Fullscreen);

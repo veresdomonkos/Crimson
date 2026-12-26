@@ -51,6 +51,15 @@ namespace crimson::pictures
         stage.SetPanelWidth("Inspector", 250.0f);
     }
 
+    // As wide as an Inspector, with an entry held where it would go
+    static void ShowDraggedEntry(Stage& stage)
+    {
+        stage.ShowGallery(gallery::DrawLists);
+
+        const ImGuiID list = In(In(WindowNamed("Gallery").ID, "##Rows"), "Materials");
+        stage.DragOnto(In(In(list, std::size_t{ 0 }), "##Grip"), In(In(list, std::size_t{ 2 }), "##Grip"), ImVec2(0.0f, 4.0f));
+    }
+
     static void ShowSizedInspector(Stage& stage, float width, std::string_view name)
     {
         ShowStart(stage);
@@ -297,6 +306,9 @@ namespace crimson::pictures
         Scenario{ "gallery-controls-field", kWindow, [](Stage& stage) { ShowControlGallery(stage, "##Name"); } },
         Scenario{ "gallery-controls-check", kWindow, [](Stage& stage) { ShowControlGallery(stage, "Use Gravity"); } },
         Scenario{ "gallery-list", kWindow, ShowListGallery },
+        Scenario{ "gallery-list-edit", { 370, 330 }, [](Stage& stage) { stage.ShowGallery(gallery::DrawLists); } },
+        Scenario{ "gallery-list-edit-narrow", { 270, 330 }, [](Stage& stage) { stage.ShowGallery(gallery::DrawLists); } },
+        Scenario{ "gallery-list-edit-drag", { 370, 330 }, ShowDraggedEntry },
         Scenario{ "gallery-fields", kProjectManager, ShowFieldGallery },
         Scenario{ "gallery-fields-typed", kProjectManager, ShowTypedField },
         Scenario{ "gallery-fields-dragged", kProjectManager, ShowDraggedField },
@@ -310,7 +322,8 @@ namespace crimson::pictures
         Scenario{ "inspector-slim", kWindow, ShowSlimInspector },
         Scenario{ "inspector-light", kWindow, [](Stage& stage) { ShowEntity(stage, "Lamp"); } },
         Scenario{ "inspector-narrow", kWindow, ShowNarrowInspector },
-        Scenario{ "inspector-list", kWindow, [](Stage& stage) { ShowEntity(stage, "House"); } },
+        Scenario{ "inspector-list", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 370.0f, "House"); } },
+        Scenario{ "inspector-list-narrow", kWindow, [](Stage& stage) { ShowSizedInspector(stage, 270.0f, "House"); } },
         Scenario{ "inspector-missing-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Missing Mesh"); } },
         Scenario{ "inspector-empty-reference", kWindow, [](Stage& stage) { ShowEntity(stage, "Empty Renderer"); } },
         Scenario{ "inspector-material", kWindow, [](Stage& stage) { ShowMaterial(stage, Sample::Models, "materials/brick.mat"); } },

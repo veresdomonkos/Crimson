@@ -151,9 +151,12 @@ namespace crimson::editor::ui::drag_drop
 
     void ScrollAtEdges()
     {
-        if (!ImGui::GetDragDropPayload())
-            return;
+        if (ImGui::GetDragDropPayload())
+            ScrollAtWindowEdges();
+    }
 
+    void ScrollAtWindowEdges()
+    {
         const ImRect area = ImGui::GetCurrentWindow()->InnerRect;
         const ImVec2 mouse = ImGui::GetMousePos();
         if (mouse.x < area.Min.x || mouse.x > area.Max.x || mouse.y < area.Min.y || mouse.y > area.Max.y)

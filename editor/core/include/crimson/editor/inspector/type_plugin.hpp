@@ -66,6 +66,10 @@ namespace crimson::editor
 
         virtual void Sections(SectionList& sections, InspectorDraw& draw) { (void)sections; (void)draw; }
 
+        // For a field the plugin draws (DrawsField), at the field's place among the others. Nothing for one that a section
+        // shows.
+        virtual void DrawField(InspectorDraw& draw, const FieldInfo& field) { (void)draw; (void)field; }
+
         // When the view goes, as another object is selected. It can still change the object.
         virtual void Leave(InspectorDraw& draw) { (void)draw; }
     };
@@ -83,7 +87,7 @@ namespace crimson::editor
         // What it adds to the view of an object of a type it handles. Null for nothing.
         [[nodiscard]] virtual std::unique_ptr<InspectorAddon> MakeAddon() const { return nullptr; }
 
-        // Whether its addon's sections draw the field, so it has no row among the others
+        // Whether its addon draws the field, at its place (DrawField) or in a section, so it has no generic row
         [[nodiscard]] virtual bool DrawsField(const FieldInfo& field) const { (void)field; return false; }
 
         // After the editor gave a component's field a value, in the Inspector or with an asset dropped in the Scene view, to set

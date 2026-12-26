@@ -16,6 +16,8 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/file_dialog.hpp
     include/crimson/editor/frame_stats.hpp
 
+    include/crimson/editor/list_edits.hpp
+
     include/crimson/editor/inspector/inspector_view.hpp
     include/crimson/editor/inspector/type_plugin.hpp
 
@@ -74,6 +76,7 @@ set(EDITOR_CORE_SOURCES
     src/editor_settings.cpp
     src/entity_commands.cpp
     src/file_dialog.cpp
+    src/list_edits.cpp
 
     src/inspector/inspector_view.cpp
     src/inspector/material_plugin.cpp

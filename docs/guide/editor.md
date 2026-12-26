@@ -34,6 +34,7 @@ A scene is a tree of entities, all under one at the top. That one is called what
 - **Add Component** in the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. What a component has:
   - Drag a number to change it, or click it to type one, with a point or a comma. `Esc` brings back what it was. A number that doesn't fit is shown rounded, and in full when you point at it.
   - Drag the right edge of a label to make the labels' column wider or narrower.
+  - A list takes a new entry with **+**, loses one with its **x**, and is put in another order by dragging an entry's grip. Each is one undo step. Where a list's entries have names, such as a mesh's materials, they stay as they are.
   - Right-click a field to reset it to its default.
   - Right-click the component's title for **Copy Values** and **Paste Values**, or **Paste as New Component** on an entity that lacks it.
 - **Pick an asset or an entity** with the button next to a field, or drop one on it. A click on its name shows where it is. A field that asks for a component takes only entities that have it.

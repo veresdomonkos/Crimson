@@ -138,12 +138,29 @@ namespace crimson::editor::ui::look
     inline constexpr float StackedLabelAbove = 5.0f;
     inline constexpr float StackedLabelBelow = 4.0f;
     inline constexpr float StackedLabelLine  = 18.0f;
-    inline constexpr float ListIndent        = 14.0f; // of the names in a list
-    inline constexpr float ListArrowFromName = 11.0f; // from a list's name to the middle of its arrow
+
+    // A list: how far a list inside one is moved in, and where its arrow and the line under it are, left of its name
+    inline constexpr float ListIndent        = 14.0f;
+    inline constexpr float ListArrowFromName = 11.0f; // to the middle of the arrow
+    inline constexpr float ListToggleBefore  = 24.0f; // what opens and closes it starts this far left of the name
+    inline constexpr float ListToggleAfter   = 6.0f;  // and ends this far right of it
+    inline constexpr Color ListLine          = Pressed;
+    inline constexpr float ListLineEnd       = 5.0f; // above the last entry's bottom
+
+    // An entry of a list, from where the list's name starts: the grip, the number, and at the right the column of the x
+    inline constexpr float ListGripCenter     = 16.0f;
+    inline constexpr float ListNumberStart    = 32.0f;
+    inline constexpr float ListNarrowNumber   = 18.0f; // the number's column where the panel is too narrow for the label column
+    inline constexpr float ListRemoveColumn   = 26.0f;
+    inline constexpr float ListGripAlpha      = 0.55f; // until the pointer is on its row
+    inline constexpr float ListInsertStart    = 12.0f; // of the line where a dragged entry would go
+    inline constexpr float ListInsertPast     = 4.0f;  // past the right edge of the rows
+    inline constexpr float ListEmptyHeight    = 33.0f;
 
     // Inside a vector's field
     inline constexpr float VectorPadding   = 7.0f;
     inline constexpr float VectorLetterGap = 5.0f;
+    inline constexpr float VectorTypedInset = 2.0f; // of the text being typed in its own box, which keeps what scrolls off the letter
 
     inline constexpr Color BubbleBorder = FromRgb(0x505158);
 

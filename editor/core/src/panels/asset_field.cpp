@@ -13,16 +13,10 @@
 
 namespace crimson::editor
 {
-    std::string AssetFieldText(const AssetDatabase& assets, AssetID id, const TypeInfo& type, AssetID within)
+    std::string AssetFieldText(const AssetDatabase& assets, AssetID id, AssetID imported)
     {
         if (const AssetInfo* info = assets.GetInfo(id))
-        {
-            // Among its source's own fields the sub-asset that is the source's own import is said to be so
-            if (within && info->Source == within)
-                return info->SubName + " (imported)";
-
-            return AssetDisplayName(*info);
-        }
+            return id == imported ? "As imported" : AssetReferenceName(*info);
 
         if (const MissingAsset* missing = assets.GetMissing(id))
         {
@@ -38,7 +32,7 @@ namespace crimson::editor
             return "Missing: " + missing->Path.substr(hash + 1) + " (" + missing->Path.substr(0, hash) + ")";
         }
 
-        return id ? "Missing" : "None (" + type.Name + ")";
+        return id ? "Missing" : "None";
     }
 
     bool AssetField(const char* id, EditorContext& context, const TypeInfo& type, AssetID& current, AssetID whenEmpty, AssetFieldOptions options)
@@ -61,14 +55,11 @@ namespace crimson::editor
             .IconColor = AssetColor(assets.Types(), &type),
             // Not for a missing one, as the empty thumbnail would be kept after the file is back
             .Picture = info ? context.Plugins.Thumbnail(*info, context) : TextureHandle{},
-            .Text = AssetFieldText(assets, shown, type, options.Within),
+            .Text = AssetFieldText(assets, shown, options.Imported),
             .Missing = assets.IsMissing(shown),
-            .Empty = !shown,
+            // Muted, as what a field has of itself is
+            .Empty = !shown || shown == options.Imported,
             .Picking = context.Picker.IsOpenFor(frame.Owner()) };
-
-        // Where a sub-asset is from, unless the field is among its source's own
-        if (info && info->IsSubAsset() && !(options.Within && info->Source == options.Within))
-            look.Context = AssetSourceName(*info);
 
         if (look.Missing)
             look.Tooltip = "The file isn't there. The reference is kept, and works again once it is back.";

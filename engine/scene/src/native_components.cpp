@@ -88,7 +88,7 @@ namespace crimson
             .Field("range", &LightComponent::Range).Range(0.01f, 10000.0f).Speed(0.05f).VisibleIf(hasRange)
             .Field("outerCone", &LightComponent::OuterConeDegrees).Range(1.0f, 89.0f).Speed(0.25f).VisibleIf(isSpot)
             .Field("innerCone", &LightComponent::InnerConeDegrees).Range(0.0f, 89.0f).Speed(0.25f).VisibleIf(isSpot)
-            .Field("castsShadow", &LightComponent::CastsShadow)
+            .Field("castsShadow", &LightComponent::CastsShadow).Label("Cast Shadows")
             .Constrain([](LightComponent& light) { light.InnerConeDegrees = std::min(light.InnerConeDegrees, light.OuterConeDegrees); })
             .Preset("Light", "Directional", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Directional; })
             .Preset("Light", "Point", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Point; })
@@ -117,7 +117,7 @@ namespace crimson
             .Icon("box")
             .Field("mesh", &MeshRendererComponent::MeshAsset).SpawnsFrom()
             .Field("materials", &MeshRendererComponent::MaterialAssets).DropTarget()
-            .Field("castsShadows", &MeshRendererComponent::CastsShadows);
+            .Field("castsShadows", &MeshRendererComponent::CastsShadows).Label("Cast Shadows");
 
         for (const BuiltInMesh& mesh : kBuiltInMeshes)
         {

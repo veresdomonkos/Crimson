@@ -290,14 +290,15 @@ namespace
             draw();
         }
 
-        // Picks the asset in the last row of a list
+        // Picks the asset in the last entry of a list, whose x is right of its field
         bool PickInLastEntry(AssetID asset, const std::function<void()>& draw)
         {
             draw();
             draw();
 
             const ImRect last = ui::props::DrawnRows().back().Value;
-            Click(ImVec2(last.Max.x - ImGui::GetFrameHeight() * 0.5f, last.GetCenter().y), draw);
+            constexpr float kRemoveColumn = 26.0f;
+            Click(ImVec2(last.Max.x - kRemoveColumn - ImGui::GetFrameHeight() * 0.5f, last.GetCenter().y), draw);
             REQUIRE(Context->Picker.IsOpen());
             Context->Picker.Choose(AssetID(asset));
 
@@ -328,7 +329,7 @@ TEST_CASE_METHOD(DrawRig, "Each value is drawn with the widget of its type, and 
     // In the order they are declared in, each label with what its widget shows
     size_t at = 0;
     for (const std::string_view part : { "Flag", "Count", "3", "Amount", "Scale", "Uniform Scale", "Turn", "0", "Title", "hello", "Tint",
-                                         "Kind", "Point", "Image", "Materials", "Materials 0", "Materials 1", "Owner",
+                                         "Kind", "Point", "Image", "Materials", "2", "0", "None", "1", "None", "Owner",
                                          "Textures", "ColorMap", "Values", "Edge", "7", "Glow" })
     {
         INFO(part << " in:\n" << text);

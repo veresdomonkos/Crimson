@@ -45,7 +45,7 @@ What isn't plain from a panel's code:
 
 Each entity's component and each asset is drawn by one `InspectorView`, from what its type registered: its fields, then what its plugin adds, and for an imported asset its **Import Settings**. Rows are drawn by the kind of the value (`DrawValue`), so a type of your own gets the same ones.
 
-**Custom code is a `TypePlugin`:** sections of its own, reacting to a field that changed, setting what follows from one, opening the asset, a thumbnail, what a drop in the Scene view does. `MakeTypePlugins()` lists them, and a type without one is drawn from its registration alone.
+**Custom code is a `TypePlugin`:** sections of its own, a field drawn its own way at its place (a mesh renderer's materials), reacting to a field that changed, setting what follows from one, opening the asset, a thumbnail, what a drop in the Scene view does. `MakeTypePlugins()` lists them, and a type without one is drawn from its registration alone.
 
 - **Things are drawn on a copy** and written back only if it is different afterwards, so a frame that changes nothing is no edit.
 - **Import settings are a draft** until **Apply**, which is one undo step. The draft is dropped when the applied settings change underneath it, as undoing an Apply does.

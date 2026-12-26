@@ -46,6 +46,15 @@ namespace crimson::editor
         return info.IsSubAsset() ? info.SubName : AssetFileName(info.Path);
     }
 
+    std::string AssetReferenceName(const AssetInfo& info)
+    {
+        const std::string name = AssetDisplayName(info);
+        const size_t dot = name.rfind('.');
+
+        // A file that is only an extension keeps it, and a sub-asset's name is as its source has it
+        return info.IsSubAsset() || dot == std::string::npos || dot == 0 ? name : name.substr(0, dot);
+    }
+
     namespace asset_tiles
     {
         Index Build(const AssetDatabase& assets, bool showEngine)

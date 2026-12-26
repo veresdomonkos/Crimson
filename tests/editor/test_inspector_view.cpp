@@ -1367,8 +1367,7 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
     const auto draw = [&] { view.Draw(); };
     Frame(draw);
     const std::string text = Frame(draw);
-    CHECK(text.contains("2 entries"));
-    CHECK(text.contains("Spares 1"));
+    CHECK(text.contains("Spares"));
     CHECK(text.contains("Main"));
     CHECK(Count(text, "Damage") == 3);
     CHECK(Count(text, "Icon") == 3);
@@ -1393,7 +1392,92 @@ TEST_CASE_METHOD(PanelRig, "A struct in a component, and in a list of it, is sav
 
 namespace
 {
-    // The view of a mesh renderer, whose slots are the last rows drawn
+    // What has a list of its own to be edited
+    struct Route
+    {
+        std::vector<float> Stops;
+    };
+
+    void Describe(ComponentBuilder<Route>& route) { route.Named("route", "Route").Field("stops", &Route::Stops); }
+}
+
+TEST_CASE_METHOD(PanelRig, "A list takes an entry, loses one and is reordered by its grips, each as one undo step", "[inspector view]")
+{
+    REQUIRE(Session.GetTypes().Register<Route>());
+    const ConstEntity guard = Make("Guard", AnyValue::Of(Route{ .Stops = { 1.0f, 2.0f, 3.0f } }));
+    Step();
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    Size = ImVec2(380.0f, 880.0f);
+
+    InspectorView view(Context, TypeOf<Route>(), guard);
+    const auto draw = [&] { view.Draw(); };
+    Frame(draw);
+    Frame(draw);
+
+    // The list's line, and under it its entries
+    const auto rowAt = [](size_t row) { return ui::props::DrawnRows()[row].Value; };
+    const float half = ImGui::GetFrameHeight() * 0.5f;
+    const auto add = [&] { return ImVec2(rowAt(0).Max.x - half, rowAt(0).GetCenter().y); };
+    const auto remove = [&](size_t entry) { return ImVec2(rowAt(entry + 1).Max.x - half, rowAt(entry + 1).GetCenter().y); };
+    const auto grip = [&](size_t entry) { return ImVec2(rowAt(0).Min.x + 16.0f, rowAt(entry + 1).GetCenter().y); };
+
+    const auto stops = [&] { return guard.Get<Route>().Stops; };
+    const std::vector<float> before{ 1.0f, 2.0f, 3.0f };
+
+    const auto oneStep = [&](const std::vector<float>& expected)
+    {
+        CHECK(stops() == expected);
+        REQUIRE(Step());
+        CHECK_FALSE(Step());
+        Session.Undo();
+        CHECK(stops() == before);
+        Frame(draw);
+    };
+
+    const auto drag = [&](size_t entry, float toY, bool cancel = false)
+    {
+        const ImVec2 from = grip(entry);
+        ImGui::GetIO().AddMousePosEvent(from.x, from.y);
+        Frame(draw);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        Frame(draw);
+        ImGui::GetIO().AddMousePosEvent(from.x, toY);
+        Frame(draw);
+
+        if (cancel)
+            Key(ImGuiKey_Escape, draw);
+
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        Frame(draw);
+        Frame(draw);
+    };
+
+    Click(add(), draw);
+    oneStep({ 1.0f, 2.0f, 3.0f, 0.0f });
+
+    Click(remove(0), draw);
+    oneStep({ 2.0f, 3.0f });
+    Click(remove(1), draw);
+    oneStep({ 1.0f, 3.0f });
+    Click(remove(2), draw);
+    oneStep({ 1.0f, 2.0f });
+
+    // Under the last one, and above the first
+    drag(0, rowAt(3).Max.y + 4.0f);
+    oneStep({ 2.0f, 3.0f, 1.0f });
+    drag(2, rowAt(1).Min.y + 2.0f);
+    oneStep({ 3.0f, 1.0f, 2.0f });
+
+    // Escape lets go of the entry, and where it was dropped changes nothing
+    drag(0, rowAt(3).Max.y + 4.0f, true);
+    CHECK(stops() == before);
+    CHECK_FALSE(Step());
+}
+
+namespace
+{
+    // The view of a mesh renderer, whose slots are the rows before the last one, its Cast Shadows
     struct SlotsRig : PanelRig
     {
         const AssetManager& Assets = Session.GetAssets();
@@ -1414,7 +1498,11 @@ namespace
         void OpenLastSlot()
         {
             const float half = ImGui::GetFrameHeight() * 0.5f;
-            Click(ImVec2(LastRow().Value.Max.x - half, LastFieldValue().y), Draw);
+            const std::span<const ui::props::DrawnRow> rows = ui::props::DrawnRows();
+            REQUIRE(rows.size() > 1);
+
+            const ImRect slot = rows[rows.size() - 2].Value;
+            Click(ImVec2(slot.Max.x - half, slot.GetCenter().y), Draw);
             REQUIRE(Context.Picker.IsOpen());
         }
 
@@ -1441,11 +1529,10 @@ TEST_CASE_METHOD(SlotsRig, "A mesh renderer without a mesh has a row for each ma
     CHECK(Materials() == std::vector<MaterialID>(2));
 }
 
-TEST_CASE_METHOD(SlotsRig, "A mesh renderer without slots still says that it has materials", "[inspector view]")
+TEST_CASE_METHOD(SlotsRig, "A mesh renderer without slots has no list of materials", "[inspector view]")
 {
-    const std::string text = Open({});
-    CHECK(Count(text, "No material slots") == 1);
-    CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+    CHECK_FALSE(Open({}).contains("Materials"));
+    CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer" });
 }
 
 TEST_CASE_METHOD(SlotsRig, "A mesh renderer has a row for each slot of its mesh, and only a pick sizes its list to them", "[inspector view]")
@@ -1474,17 +1561,18 @@ TEST_CASE_METHOD(SlotsRig, "A mesh renderer has a row for each slot of its mesh,
     CHECK(Materials() == std::vector<MaterialID>(2));
 }
 
-TEST_CASE_METHOD(SlotsRig, "A field that a plugin's section draws is shown once, and the others still are", "[inspector view]")
+TEST_CASE_METHOD(SlotsRig, "A field that a plugin draws itself is shown once, and the others still are", "[inspector view]")
 {
     SECTION("The materials of a mesh renderer")
     {
         const std::string text = Open({ .MaterialAssets = std::vector<MaterialID>(1) });
 
-        // A section's title isn't in the text, only the row a field would have
-        CHECK_FALSE(text.contains("Materials"));
+        // Its list stands at its place in the component, between the mesh and what follows it
+        CHECK(Count(text, "Materials") == 1);
         CHECK(Count(text, "Material 0") == 1);
-        CHECK(text.contains("Casts Shadows"));
-        CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer", "Materials" });
+        CHECK(text.find("Mesh") < text.find("Materials"));
+        CHECK(text.find("Materials") < text.find("Cast Shadows"));
+        CHECK(View->SectionTitles() == std::vector<std::string>{ "Mesh Renderer" });
     }
 
     SECTION("The values of a material")

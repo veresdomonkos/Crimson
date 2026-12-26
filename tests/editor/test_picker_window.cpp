@@ -348,7 +348,7 @@ TEST_CASE("The picker is in use until the panels have drawn once after it closed
     CHECK_FALSE(picker.IsInUse());
 }
 
-TEST_CASE("A field names its asset, None by type, or what is missing", "[picker window]")
+TEST_CASE("A field names its asset without the extension, None, or what is missing", "[picker window]")
 {
     const TempFolder temp;
     temp.Write("floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
@@ -359,24 +359,23 @@ TEST_CASE("A field names its asset, None by type, or what is missing", "[picker 
     const MaterialID floor = assets.Database().Find<Material>("floor.mat");
     REQUIRE(floor);
 
-    CHECK(AssetFieldText(assets.Database(), floor, TypeOf<Material>()) == "floor.mat");
-    CHECK(AssetFieldText(assets.Database(), {}, TypeOf<Material>()) == "None (Material)");
-    CHECK(AssetFieldText(assets.Database(), {}, TypeOf<Texture>()) == "None (Texture)");
+    CHECK(AssetFieldText(assets.Database(), floor) == "floor");
+    CHECK(AssetFieldText(assets.Database(), {}) == "None");
 
     const AssetID gone = AssetID::Generate();
     assets.Database().RememberMissing(gone, { .Path = "textures/a.png", .Type = &TypeOf<Texture>() });
-    CHECK(AssetFieldText(assets.Database(), gone, TypeOf<Texture>()) == "Missing: textures/a.png");
+    CHECK(AssetFieldText(assets.Database(), gone) == "Missing: textures/a.png");
 
     const AssetID goneSub = AssetID::Generate();
     assets.Database().RememberMissing(goneSub, { .Path = "models/car.glb#Paint", .Type = &TypeOf<Material>() });
-    CHECK(AssetFieldText(assets.Database(), goneSub, TypeOf<Material>()) == "Missing: Paint (models/car.glb)");
+    CHECK(AssetFieldText(assets.Database(), goneSub) == "Missing: Paint (models/car.glb)");
 
     const AssetID goneHashed = AssetID::Generate();
     assets.Database().RememberMissing(goneHashed, { .Path = "models/car.glb#Paint#2", .Type = &TypeOf<Material>() });
-    CHECK(AssetFieldText(assets.Database(), goneHashed, TypeOf<Material>()) == "Missing: Paint#2 (models/car.glb)");
+    CHECK(AssetFieldText(assets.Database(), goneHashed) == "Missing: Paint#2 (models/car.glb)");
 }
 
-TEST_CASE("A field names a sub-asset by its own name, and marks the imported one among its source's fields", "[picker window]")
+TEST_CASE("A field names a sub-asset by its own name, and says so for the one an import made for it", "[picker window]")
 {
     const TempFolder temp;
     temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
@@ -389,8 +388,8 @@ TEST_CASE("A field names a sub-asset by its own name, and marks the imported one
     const AssetID stone = AssetID::FromName(mesh, "stone");
     REQUIRE(database.GetInfo(stone));
 
-    CHECK(AssetFieldText(database, stone, TypeOf<Material>()) == "stone");
-    CHECK(AssetFieldText(database, stone, TypeOf<Material>(), mesh) == "stone (imported)");
+    CHECK(AssetFieldText(database, stone) == "stone");
+    CHECK(AssetFieldText(database, stone, stone) == "As imported");
 }
 
 namespace
