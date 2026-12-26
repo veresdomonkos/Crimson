@@ -24,6 +24,10 @@ namespace crimson::editor
         // Opens what the entity is under, scrolls to it and marks it for a moment. What is selected stays so.
         void Ping(ConstEntity entity);
 
+        // The entities whose children aren't shown, which the rest are
+        [[nodiscard]] const std::unordered_set<EntityID>& Closed() const { return m_closed; }
+        void SetClosed(std::unordered_set<EntityID> closed) { m_closed = std::move(closed); }
+
         // What acts on the selected entity, from the Edit menu or a key, wherever the focus is
         [[nodiscard]] std::vector<ui::Command> EntityCommands();
     protected:

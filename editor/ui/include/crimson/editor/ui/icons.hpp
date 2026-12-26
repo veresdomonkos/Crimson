@@ -42,6 +42,8 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kChevronRight = "\xEE\x81\xAF"; // chevron-right, U+E06F
     inline constexpr const char* kChevronDown = "\xEE\x81\xAD"; // chevron-down, U+E06D
     inline constexpr const char* kPlay = "\xEE\x84\xBC"; // play, U+E13C
+    inline constexpr const char* kFill = "\xEE\x84\x92"; // maximize-2, U+E112
+    inline constexpr const char* kRestore = "\xEE\x84\x9B"; // minimize-2, U+E11B
     inline constexpr const char* kPause = "\xEE\x84\xAE"; // pause, U+E12E
     inline constexpr const char* kStep = "\xEE\x8F\xAA"; // step-forward, U+E3EA
     inline constexpr const char* kStop = "\xEE\x85\xA7"; // square, U+E167

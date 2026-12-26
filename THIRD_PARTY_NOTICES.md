@@ -175,6 +175,10 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
+## stb_image and stb_image_write
+
+By Sean Barrett, [github.com/nothings/stb](https://github.com/nothings/stb). In `external/stb_image`, in the public domain or under the MIT license, as each file says at its end.
+
 ## MikkTSpace
 
 `external/MikkTSpace`, from [MikkTSpace](https://github.com/mmikk/MikkTSpace), which works out the tangents of imported meshes. Licensed under the zlib License.

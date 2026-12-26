@@ -37,6 +37,18 @@ namespace crimson::editor
         // Logged since it was last cleared, also while the Console is closed. On the main thread.
         [[nodiscard]] int WarningCount();
         [[nodiscard]] int ErrorCount();
+        // What is shown of the messages, and the width of the details in pixels at 100%
+        struct View
+        {
+            bool Messages = true;
+            bool Warnings = true;
+            bool Errors = true;
+            bool Group = false;
+            float DetailsWidth = 0.0f;
+        };
+
+        [[nodiscard]] View GetView() const { return { m_showInfo, m_showWarnings, m_showErrors, m_collapse, m_detailsWidth }; }
+        void SetView(const View& view);
     protected:
         void Draw() override;
     private:

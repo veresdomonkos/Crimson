@@ -72,13 +72,13 @@ namespace crimson::editor
 
         bool DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const Input& input);
         bool DrawAction(InputAction& action, const Map& map, bool& remove, const Input& input);
-        void DrawCaps(const InputAction& action, const Map& map, float right, const Input& input) const;
+        void DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line, const Input& input) const;
         bool DrawDetail(InputAction& action, const Map& map, const Input& input);
         bool DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const Input& input);
         bool DrawPart(ui::page::Detail& detail, std::vector<ActionBinding>& bindings, const Slot& part, std::string_view label,
                       const std::vector<InputControl>& choices, const Input& input);
         bool DrawSpeed(ui::page::Detail& detail, float& speed, float defaultSpeed, float step, std::string_view tooltip);
-        void DrawLive(ui::page::Detail& detail, const InputAction& action) const;
+        void DrawLive(ui::page::Detail& detail, const InputAction& action);
 
         // What is printed on it, on the gamepad that was used last
         [[nodiscard]] std::string LabelOf(const InputControl& control) const;
@@ -88,6 +88,10 @@ namespace crimson::editor
     private:
         const Window& m_window;
         InputDevice m_gamepad = InputDevice::Xbox;
+
+        // The mouse reports its moves in some frames only, so what the page shows of it is eased over a moment
+        float m_sinceMouseMoved = 1.0f; // seconds
+        glm::vec2 m_shownMotion{ 0.0f };
 
         std::optional<Slot> m_listening;
         std::optional<Live> m_live;

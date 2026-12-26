@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <crimson/core/log.hpp>
 
@@ -73,6 +74,12 @@ namespace crimson::editor::ui
             s_bold = s_regular;
 
         ImGui::GetIO().FontDefault = s_regular;
+
+        // The fonts go with their context, and another one made later must not be given them
+        ImGuiContextHook forget;
+        forget.Type = ImGuiContextHookType_Shutdown;
+        forget.Callback = [](ImGuiContext*, ImGuiContextHook*) { s_regular = s_bold = nullptr; };
+        ImGui::AddContextHook(ImGui::GetCurrentContext(), &forget);
     }
 
     static void ApplyColors(ImGuiStyle& style)

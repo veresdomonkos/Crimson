@@ -32,6 +32,9 @@ namespace crimson::pictures
         void OpenProject(Sample sample);
         void ShowGallery(void (*draw)()); // parts of the UI layer, with no editor around them
 
+        // Closes the project, which keeps how it was left, and shows the project manager
+        void CloseProject();
+
         // Each throws when there is no such thing, so there is no picture of something else
         void SelectEntity(std::string_view name);
         void SelectAsset(std::string_view path);

@@ -35,6 +35,15 @@ namespace crimson::editor
 
         // Shows an asset in the grid, and flashes it, as when a field points at it. Opens the panel if it is closed.
         void Ping(AssetID asset);
+        // The folder the grid shows, empty for the top. One that isn't there shows the top.
+        [[nodiscard]] const std::string& Folder() const { return m_currentFolder; }
+        void SetFolder(const std::string& folder);
+
+        // Sizes in pixels at 100%
+        [[nodiscard]] float TileSize() const { return m_tileSize; }
+        void SetTileSize(float size);
+        [[nodiscard]] float TreeWidth() const { return m_treeWidth; }
+        void SetTreeWidth(float width) { m_treeWidth = width; }
     protected:
         void Draw() override;
     private:

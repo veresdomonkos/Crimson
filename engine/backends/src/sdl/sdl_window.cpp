@@ -2,11 +2,17 @@
 
 #include <algorithm>
 
+#include <memory>
+#include <vector>
+
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_properties.h>
+#include <SDL3/SDL_surface.h>
+#include <SDL3/SDL_video.h>
 
 #include "crimson/core/input_names.hpp"
+#include "crimson/core/log.hpp"
 #include "sdl_input.hpp"
 
 namespace crimson::sdl
@@ -233,6 +239,27 @@ namespace crimson::sdl
     void SDLWindow::SetSize(uint32_t width, uint32_t height)
     {
         Expect(SDL_SetWindowSize(m_window.get(), static_cast<int>(width), static_cast<int>(height)), "Can't change the size");
+    }
+
+    void SDLWindow::SetIcon(std::span<const WindowIcon> sizes)
+    {
+        using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+        std::vector<Surface> surfaces;
+
+        for (const WindowIcon& size : sizes)
+        {
+            // SDL only reads from it, though it takes it as if it might write
+            Surface surface(SDL_CreateSurfaceFrom(static_cast<int>(size.Width), static_cast<int>(size.Height), SDL_PIXELFORMAT_RGBA32,
+                                                  const_cast<std::byte*>(size.Pixels.data()), static_cast<int>(size.Width * 4)), SDL_DestroySurface);
+            Expect(surface != nullptr, "Can't make the icon");
+
+            if (surface && (surfaces.empty() || SDL_AddSurfaceAlternateImage(surfaces.front().get(), surface.get())))
+                surfaces.push_back(std::move(surface));
+        }
+
+        // Not on every platform, where the window then keeps what it has
+        if (!surfaces.empty() && !SDL_SetWindowIcon(m_window.get(), surfaces.front().get()))
+            LOG_WARN("[Window] Can't set the icon: {}", SDL_GetError());
     }
 
     void SDLWindow::SetMinimumSize(uint32_t width, uint32_t height)

@@ -199,6 +199,12 @@ namespace crimson::editor::ui
         return PressButton(label, { .Kind = main ? Surface::MainButton : Surface::DialogButton, .Text = text });
     }
 
+    bool TallButton(std::string_view label, bool main, float height, float width)
+    {
+        return PressButton(label, { .Kind = main ? Surface::MainButton : Surface::Button, .Height = height, .Padding = 18.0f,
+                                    .Size = ImVec2(width, 0.0f) });
+    }
+
     bool SmallButton(std::string_view label)
     {
         return PressButton(label, { .Height = look::MinClickSize, .Padding = look::SmallButtonPadding });
@@ -628,7 +634,8 @@ namespace crimson::editor::ui
             row.Box = ImRect(window->InnerRect.Min.x + inset, top, window->InnerRect.Max.x - inset, top + height);
 
             // A popup is as wide as its widest line
-            const float wanted = contentWidth > 0.0f ? contentWidth + (inset - window->WindowPadding.x) * 2.0f : 0.0f;
+            // Whole pixels and one to spare, as ImGui cuts a popup's size down to whole ones
+            const float wanted = contentWidth > 0.0f ? std::ceil(contentWidth + (inset - window->WindowPadding.x) * 2.0f) + 1.0f : 0.0f;
 
             ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0.0f);
             ImGui::ItemSize(ImVec2(std::max(wanted, 0.0f), height));
@@ -1040,6 +1047,18 @@ namespace crimson::editor::ui
         return pressed;
     }
 
+    static std::set<std::string> s_folded;
+
+    const std::set<std::string>& FoldedSections()
+    {
+        return s_folded;
+    }
+
+    void SetFoldedSections(std::set<std::string> labels)
+    {
+        s_folded = std::move(labels);
+    }
+
     Section::Section(std::string_view label, const char* icon, std::optional<Color> iconColor)
     {
         PlaceItem();
@@ -1050,8 +1069,7 @@ namespace crimson::editor::ui
 
         const std::string text(label);
         const ImGuiID id = window->GetID(text.c_str());
-        ImGuiStorage* storage = ImGui::GetStateStorage();
-        m_open = storage->GetBool(id, true);
+        m_open = !s_folded.contains(text);
 
         const float lineY = window->DC.CursorPos.y;
         DrawPanelLine(window, lineY);
@@ -1081,7 +1099,10 @@ namespace crimson::editor::ui
         if (ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_AllowOverlap))
         {
             m_open = !m_open;
-            storage->SetBool(id, m_open);
+            if (m_open)
+                s_folded.erase(text);
+            else
+                s_folded.insert(text);
         }
 
         ImGui::PopItemFlag();

@@ -7,6 +7,7 @@
 #include <ImGuizmo.h>
 
 #include "crimson/editor/ui/editor_theme.hpp"
+#include "crimson/editor/ui/workspace.hpp"
 #include "drag_label.hpp"
 #include "imgui_platform.hpp"
 #include "imgui_renderer.hpp"
@@ -64,7 +65,7 @@ namespace crimson::editor::ui
     void Host::Build(float deltaTime, const std::function<void()>& draw)
     {
         m_impl->Platform.NewFrame(deltaTime);
-        ImGui::NewFrame();
+        NewFrame();
         FollowWindowSize(m_impl->DisplaySize);
         ImGuizmo::BeginFrame();
 

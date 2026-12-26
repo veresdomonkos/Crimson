@@ -14,6 +14,10 @@ namespace crimson::editor
     // A view of the scene under a bar with the picture's shape. The picture's size follows the panel's.
     class CameraViewPanel : public ViewportPanel
     {
+    public:
+        // Of the picture's sides, or 0 for the shape of the space there is. One that isn't offered is left as it is.
+        [[nodiscard]] float Ratio() const { return m_ratio.value_or(0.0f); }
+        void SetRatio(float ratio);
     protected:
         // The ratio is of the picture's sides, or none for the shape of the space there is
         CameraViewPanel(ui::PanelInfo info, ViewTarget& target, std::optional<float> ratio)

@@ -1,6 +1,7 @@
 #include "crimson/editor/editor_application.hpp"
 
 #include <crimson/assets/import_cache.hpp>
+#include <crimson/assets/texture.hpp>
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
 #include <crimson/scene/project/project.hpp>
@@ -10,6 +11,7 @@
 #include <utility>
 
 #include "crimson/editor/editor_paths.hpp"
+#include "crimson/editor/editor_resources.hpp"
 #include "crimson/editor/project_manager_mode.hpp"
 #include "crimson/editor/project_session_mode.hpp"
 #include "crimson/editor/ui/host.hpp"
@@ -17,7 +19,7 @@
 namespace crimson::editor
 {
     constexpr uint32_t kProjectManagerWidth = 1000;
-    constexpr uint32_t kProjectManagerHeight = 620;
+    constexpr uint32_t kProjectManagerHeight = 640;
     constexpr uint32_t kEditorWidth = 1280;
     constexpr uint32_t kEditorHeight = 720;
 
@@ -39,6 +41,7 @@ namespace crimson::editor
         ImportCache::Engine().Sweep({});
 
         LimitWindowSize();
+        SetWindowIcon();
 
         const std::filesystem::path configFolder = paths::UserConfigFolder();
 
@@ -81,6 +84,24 @@ namespace crimson::editor
         m_mode.reset();
 
         NFD_Quit();
+    }
+
+    void EditorApplication::SetWindowIcon()
+    {
+        std::vector<Texture> images;
+
+        for (const std::string_view path : { "icons/crimson.png", "icons/crimson_64.png", "icons/crimson_32.png", "icons/crimson_16.png" })
+        {
+            const EmbeddedFile* file = FindEmbeddedFile(GetEditorResources(), path);
+            if (std::optional<Texture> image = file ? textures::Decode(file->Data) : std::nullopt)
+                images.push_back(std::move(*image));
+        }
+
+        std::vector<WindowIcon> sizes;
+        for (const Texture& image : images)
+            sizes.push_back({ image.Width, image.Height, image.Pixels });
+
+        m_window.Window->SetIcon(sizes);
     }
 
     void EditorApplication::ShowProjectManager(std::string error)

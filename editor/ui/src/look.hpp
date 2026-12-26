@@ -28,6 +28,11 @@ namespace crimson::editor::ui::look
 
     inline constexpr float AccentLineSize = 2.0f;
 
+    // The line around a panel that floats, and what stands between the buttons at the right of its head
+    inline constexpr Color FloatingBorder = FromRgb(0x4a4b52);
+    inline constexpr float HeadButtonGap  = 2.0f;
+    inline constexpr float TabBarStart    = 6.5f; // of the first tab, as ImGui places it
+
     // How much of the accent is over what was pointed at, at first
     inline constexpr float PingAlpha = 0.4f;
 
@@ -223,6 +228,7 @@ namespace crimson::editor::ui::look
     inline constexpr float MenuBarGap      = 4.0f;
 
     // The logo's five faces, from the top right one around
+    inline constexpr Color HeroLight = FromRgb(0x3a151e); // behind the logo of a project without a picture
     inline constexpr Color Logo[] = { FromRgb(0xf0637a), FromRgb(0xe04a62), FromRgb(0xc9364f), FromRgb(0xab2a43), FromRgb(0x8f2039) };
 
     // The least anything that can be clicked is, also where its picture is smaller

@@ -22,6 +22,7 @@ namespace crimson::tests
         void SetSize(uint32_t width, uint32_t height) override { m_width = width; m_height = height; }
 
         void SetMinimumSize(uint32_t width, uint32_t height) override { MinimumSize = { width, height }; }
+        void SetIcon(std::span<const WindowIcon> sizes) override {}
 
         void Maximize() override {}
         void Restore() override {}

@@ -164,7 +164,7 @@ namespace crimson::editor::ui::page
 
         // Under the column's heading: a part's name, and the next item after it. Wrap moves to the next line of the part
         // when the item, `width` wide in pixels on screen, doesn't fit the column anymore.
-        void Part(std::string_view label);
+        void Part(std::string_view label, bool field = false); // a field is a little higher than a cap
         void Wrap(float width);
 
         void Heading(std::string_view text, bool gamepad = false);

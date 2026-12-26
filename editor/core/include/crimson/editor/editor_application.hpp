@@ -44,6 +44,7 @@ namespace crimson::editor
         void RenderFrame(float deltaTime);
         // Sets the smallest window again when the monitor's scaling is another
         void LimitWindowSize();
+        void SetWindowIcon();
 
 	    // --- Modes ---
 	    void ShowProjectManager(std::string error = {});

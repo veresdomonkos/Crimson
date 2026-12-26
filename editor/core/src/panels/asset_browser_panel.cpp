@@ -119,6 +119,20 @@ namespace crimson::editor
         return m_currentFolder.empty() ? name : m_currentFolder + "/" + name;
     }
 
+    void AssetBrowserPanel::SetFolder(const std::string& folder)
+    {
+        m_currentFolder = folder;
+
+        // And the tree is open down to it
+        for (std::string parent = folder; !parent.empty(); parent = ParentOf(parent))
+            m_openFolders.insert(ParentOf(parent));
+    }
+
+    void AssetBrowserPanel::SetTileSize(float size)
+    {
+        m_tileSize = std::clamp(size, ui::TileGrid::kLeastPicture, ui::TileGrid::kMostPicture);
+    }
+
     void AssetBrowserPanel::Ping(AssetID asset)
     {
         const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(asset);

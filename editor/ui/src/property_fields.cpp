@@ -86,6 +86,16 @@ namespace crimson::editor::ui::props
     static std::vector<DrawnRow> s_drawnRows;
     static int s_drawnFrame = -1;
 
+    float LabelWidth()
+    {
+        return s_labelWidth;
+    }
+
+    void SetLabelWidth(float width)
+    {
+        s_labelWidth = width > 0.0f ? width : look::LabelColumnWidth;
+    }
+
     std::span<const DrawnRow> DrawnRows()
     {
         return s_drawnRows;
@@ -209,9 +219,10 @@ namespace crimson::editor::ui::props
         const std::string name(label);
         const ImGuiID id = window->GetID(name.c_str());
         const ImVec2 at = window->DC.CursorPos;
-        const ImRect bb(at, ImVec2(at.x + ImGui::CalcItemWidth(), at.y + ImGui::GetFrameHeight()));
+        const float paddingY = options.Compact ? std::round((theme::Scaled(look::MinClickSize) - g.FontSize) * 0.5f) : g.Style.FramePadding.y;
+        const ImRect bb(at, ImVec2(at.x + ImGui::CalcItemWidth(), at.y + g.FontSize + paddingY * 2.0f));
 
-        ImGui::ItemSize(bb, g.Style.FramePadding.y);
+        ImGui::ItemSize(bb, paddingY);
         if (!ImGui::ItemAdd(bb, id, &bb, ImGuiItemFlags_Inputable))
             return false;
 
@@ -290,7 +301,7 @@ namespace crimson::editor::ui::props
 
         const bool lettered = options.Letter != nullptr;
         const float padding = lettered ? theme::Scaled(look::VectorPadding) : g.Style.FramePadding.x;
-        const float textY = bb.Min.y + g.Style.FramePadding.y;
+        const float textY = bb.Min.y + paddingY;
         float textX = bb.Min.x + padding;
         ImDrawList* drawList = window->DrawList;
 
@@ -316,7 +327,7 @@ namespace crimson::editor::ui::props
             const float edge = theme::Scaled(look::VectorTypedInset);
             const float inset = lettered ? edge : g.Style.FramePadding.x - edge;
             const ImRect input(ImVec2(textX - inset, bb.Min.y), ImVec2(bb.Max.x - edge, bb.Max.y));
-            ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, inset);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(inset, paddingY));
             ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
             // The field's surface is its one background, which also is the lit one under the pointer

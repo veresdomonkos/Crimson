@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 
 #include <glm/vec2.hpp>
@@ -43,6 +44,14 @@ namespace crimson
         float LineHeight = 0.0f;
     };
 
+    // One size of a window's icon
+    struct WindowIcon
+    {
+        uint32_t Width = 0;
+        uint32_t Height = 0;
+        std::span<const std::byte> Pixels; // RGBA, row by row from the top
+    };
+
 	class Window
 	{
 	public:
@@ -60,6 +69,10 @@ namespace crimson
         // What the window can't be made smaller than, in the unit of SetSize, though never more than fits on its monitor.
         // Zero is no limit. Some Linux window managers ignore it.
         virtual void SetMinimumSize(uint32_t width, uint32_t height) = 0;
+
+        // The picture of the window in the taskbar and the window switcher, in as many sizes as there are, largest first.
+        // Some platforms have no icon per window.
+        virtual void SetIcon(std::span<const WindowIcon> sizes) = 0;
 
 	    // A normal window filling the screen, with its title bar and the taskbar still there
 	    virtual void Maximize() = 0;

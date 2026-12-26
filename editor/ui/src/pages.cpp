@@ -484,7 +484,7 @@ namespace crimson::editor::ui::page
         ImGui::Dummy(ImVec2(0.0f, Px(9.0f)));
     }
 
-    void Detail::Part(std::string_view label)
+    void Detail::Part(std::string_view label, bool field)
     {
         EndParts();
 
@@ -496,7 +496,7 @@ namespace crimson::editor::ui::page
         ImGui::Dummy(ImVec2(0.0f, height));
         m_partTop = at.y;
         m_partStart = at.x + Px(kPartLabel);
-        ImGui::SetCursorScreenPos(ImVec2(m_partStart, Middle(at.y, height, Px(look::KeyCapHeight))));
+        ImGui::SetCursorScreenPos(ImVec2(m_partStart, Middle(at.y, height, Px(field ? look::MinClickSize : look::KeyCapHeight))));
     }
 
     void Detail::Wrap(float width)

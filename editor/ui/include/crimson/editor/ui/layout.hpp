@@ -2,6 +2,8 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <set>
+#include <string>
 #include <span>
 #include <string_view>
 
@@ -213,7 +215,7 @@ namespace crimson::editor::ui
     };
 
     // A collapsible section of the Inspector, open at first, under a line, with a bold title and an optional icon before it. Its id is
-    // the label, so it stays open or closed when its icon changes, and sections of the same name share that state.
+    // the label, so it stays open or closed when its icon changes, and sections of the same name share that state (FoldedSections).
     class Section
     {
     public:
@@ -228,6 +230,10 @@ namespace crimson::editor::ui
     private:
         bool m_open;
     };
+
+    // The labels of the sections that are folded, for them to be remembered. Set replaces them all.
+    [[nodiscard]] const std::set<std::string>& FoldedSections();
+    void SetFoldedSections(std::set<std::string> labels);
 
     // A bold title on a separator line, above a group of fields
     void SectionTitle(std::string_view text);

@@ -201,6 +201,17 @@ namespace crimson::editor
         toggle(errors, m_showErrors, LogLevel::Error, "errors");
     }
 
+    void ConsolePanel::SetView(const View& view)
+    {
+        m_showInfo = view.Messages;
+        m_showWarnings = view.Warnings;
+        m_showErrors = view.Errors;
+        m_collapse = view.Group;
+
+        if (view.DetailsWidth > 0.0f)
+            m_detailsWidth = view.DetailsWidth;
+    }
+
     void ConsolePanel::DrawBody(const std::vector<LogEntry>& logs, const std::vector<int>& visible)
     {
         constexpr float kLeastList = 280.0f; // of messages that can still be told apart

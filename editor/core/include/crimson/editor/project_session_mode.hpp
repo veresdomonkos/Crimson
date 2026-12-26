@@ -12,6 +12,7 @@
 #include "crimson/editor/frame_stats.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/project_session.hpp"
+#include "crimson/editor/project_state.hpp"
 #include "crimson/editor/scene_camera_controller.hpp"
 #include "crimson/editor/scene_view.hpp"
 #include "crimson/editor/view_target.hpp"
@@ -55,6 +56,16 @@ namespace crimson::editor
         void FocusOn(ConstEntity entity);
 
         void UpdateFrameStats();
+
+        // Puts the panels as they were left, and keeps how they are now for the next run
+        void Restore();
+        void Remember();
+        // Of the scene in m_stateScene: from the panels into the project's state, and back
+        void KeepSceneState();
+        void ShowSceneState();
+        // The Scene view's last picture, which the project manager shows
+        void SavePreview();
+        [[nodiscard]] std::filesystem::path StateFile() const;
 
         // Play, Pause, Step and Stop, and how long the game has run beside them
         void DrawPlayToolbar();
@@ -106,7 +117,7 @@ namespace crimson::editor
 
         ui::Workspace m_workspace;
         std::string m_title; // as the window has it
-        const SceneViewportPanel* m_sceneViewport = nullptr;
+        SceneViewportPanel* m_sceneViewport = nullptr;
         GamePanel* m_gamePanel = nullptr;
         AssetBrowserPanel* m_assetBrowser = nullptr;
         HierarchyPanel* m_hierarchy = nullptr;
@@ -119,5 +130,10 @@ namespace crimson::editor
         std::unique_ptr<SceneCameraController> m_cameraController;
 
         float m_sinceShaderCheck = 0.0f;
+
+        ProjectState m_state; // as it was last read or written
+        SceneID m_stateScene; // whose part of it the panels show
+        float m_sinceRemembered = 0.0f;
+        bool m_sceneDrawn = false;
     };
 }

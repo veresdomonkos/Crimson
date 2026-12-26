@@ -18,6 +18,7 @@ set(EDITOR_UI_HEADERS
     include/crimson/editor/ui/reference_field.hpp
     include/crimson/editor/ui/search_popup.hpp
     include/crimson/editor/ui/split_view.hpp
+    include/crimson/editor/ui/start_page.hpp
     include/crimson/editor/ui/types.hpp
     include/crimson/editor/ui/widgets.hpp
     include/crimson/editor/ui/window.hpp
@@ -60,6 +61,7 @@ set(EDITOR_UI_SOURCES
     src/dialog.cpp
     src/pages.cpp
     src/split_view.cpp
+    src/start_page.cpp
     src/surface.cpp
     src/surface.hpp
     src/text_line.cpp

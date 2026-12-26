@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "crimson/editor/ui/input.hpp"
 
@@ -16,6 +17,7 @@ namespace crimson::editor
     constexpr float kMinDollyStep = 0.1f;
     constexpr float kZoomSensitivity = 0.005f;
     constexpr float kMinPivotDistance = 0.1f;
+    constexpr float kFrameMargin = 1.2f; // around what is framed
 
     SceneCameraController::SceneCameraController(PerspectiveCamera& camera, Input& input, Window& window, const ViewportPanel& viewport)
         : m_camera(camera), m_input(input), m_window(window), m_viewport(viewport)
@@ -31,7 +33,6 @@ namespace crimson::editor
     void SceneCameraController::Frame(const Scene& scene, ConstEntity entity, const AssetManager& assets)
     {
         constexpr float kDefaultRadius = 1.0f;
-        constexpr float kMargin = 1.2f;
 
         glm::vec3 center(entity.Get<WorldTransformComponent>().Matrix[3]);
         float radius = kDefaultRadius;
@@ -42,8 +43,50 @@ namespace crimson::editor
             radius = glm::length(bounds->Max - bounds->Min) * 0.5f;
         }
 
-        m_pivotDistance = std::max(radius * kMargin / std::sin(glm::radians(m_camera.GetFov()) * 0.5f), kMinPivotDistance);
+        FrameSphere(center, radius);
+    }
+
+    void SceneCameraController::FrameSphere(const glm::vec3& center, float radius)
+    {
+        m_pivotDistance = std::max(radius * kFrameMargin / std::sin(glm::radians(m_camera.GetFov()) * 0.5f), kMinPivotDistance);
         m_camera.SetPosition(center - m_camera.GetForward() * m_pivotDistance);
+    }
+
+    void SceneCameraController::FrameAll(const Scene& scene, const AssetManager& assets)
+    {
+        m_camera.SetPosition(glm::vec3(0.0f, 3.5f, 7.0f));
+        SetPivot(glm::vec3(0.0f));
+
+        std::optional<MeshBounds> all;
+        std::vector<entt::entity> entities = scene.GetRoot().Get<RelationshipComponent>().Children;
+
+        while (!entities.empty())
+        {
+            const ConstEntity entity = scene.GetEntity(entities.back());
+            entities.pop_back();
+
+            const auto& children = entity.Get<RelationshipComponent>().Children;
+            entities.insert(entities.end(), children.begin(), children.end());
+
+            if (const std::optional<MeshBounds> bounds = scene.WorldBounds(entity, assets))
+                all = all ? MeshBounds{ glm::min(all->Min, bounds->Min), glm::max(all->Max, bounds->Max) } : *bounds;
+        }
+
+        // Without the room that is left around one entity, as a scene mostly is flat and already looks small
+        if (all)
+            FrameSphere((all->Min + all->Max) * 0.5f, glm::length(all->Max - all->Min) * 0.5f / kFrameMargin);
+    }
+
+    CameraState SceneCameraController::State() const
+    {
+        return { m_camera.GetPosition(), m_camera.GetYaw(), m_camera.GetPitch(), m_pivotDistance };
+    }
+
+    void SceneCameraController::SetState(const CameraState& state)
+    {
+        m_camera.SetPosition(state.Position);
+        m_camera.SetRotation(state.Yaw, state.Pitch);
+        m_pivotDistance = std::max(state.PivotDistance, kMinPivotDistance);
     }
 
     void SceneCameraController::Update(float deltaTime)

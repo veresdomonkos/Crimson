@@ -1,3 +1,7 @@
+#include <cstddef>
+#include <span>
+#include <vector>
+
 #include <SDL3/SDL_init.h>
 #include <catch2/catch_test_macros.hpp>
 
@@ -27,6 +31,23 @@ TEST_CASE("A window doesn't get smaller than its minimum, and the minimum fits t
         window.SetSize(300, 200);
         CHECK(window.Width() == 300);
         CHECK(window.Height() == 200);
+    }
+
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+}
+
+TEST_CASE("A window takes an icon in several sizes", "[sdl][window]")
+{
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+        SKIP("There is no desktop to open a window on");
+
+    {
+        sdl::SDLHiddenWindow window({ "Icon", 200, 200 });
+
+        const std::vector<std::byte> pixels(32 * 32 * 4);
+        const WindowIcon sizes[] = { { 32, 32, pixels }, { 16, 16, std::span(pixels).first(16 * 16 * 4) } };
+        window.SetIcon(sizes);
+        window.SetIcon({});
     }
 
     SDL_QuitSubSystem(SDL_INIT_VIDEO);

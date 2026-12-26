@@ -74,8 +74,10 @@ namespace crimson::editor
         return std::holds_alternative<GamepadButton>(choices.front()) ? "Press a button" : "Move a stick";
     }
 
-    // Whether the control is being held down, as its cap shows
-    static bool IsHeld(const Input& input, const InputControl& control)
+    constexpr float kMotionEase = 0.1f; // seconds
+
+    // Whether the control is being held down, as its cap shows. A mouse that was just moved counts as moving.
+    static bool IsHeld(const Input& input, const InputControl& control, bool mouseMoves)
     {
         return std::visit([&]<typename T>(const T& value)
         {
@@ -85,6 +87,8 @@ namespace crimson::editor
                 return input.IsMouseButtonDown(value);
             else if constexpr (std::is_same_v<T, GamepadButton>)
                 return input.IsGamepadButtonDown(value);
+            else if constexpr (std::is_same_v<T, MouseMove>)
+                return mouseMoves;
             else
                 return IsChosen(input, value);
         }, control);
@@ -165,6 +169,7 @@ namespace crimson::editor
             m_live.emplace(actions, m_window);
 
         m_live->Service.BeginFrame(input, ui::input::DeltaTime());
+        m_sinceMouseMoved = input.GetMouseDelta() != glm::vec2(0.0f) ? 0.0f : m_sinceMouseMoved + ui::input::DeltaTime();
 
         bool changed = false;
         std::optional<size_t> removed;
@@ -310,7 +315,7 @@ namespace crimson::editor
 
             // Between the name and the x
             line.At(233.0f, 20.0f);
-            DrawCaps(action, map, line.Width() - 233.0f - 40.0f, input);
+            DrawCaps(action, map, line, input);
 
             line.AtRight(8.0f, 26.0f, 26.0f);
             remove = ui::page::Remove("##RemoveAction", "Remove this action");
@@ -330,11 +335,12 @@ namespace crimson::editor
         return changed;
     }
 
-    void InputPage::DrawCaps(const InputAction& action, const Map& map, float right, const Input& input) const
+    void InputPage::DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line, const Input& input) const
     {
-        const float room = ui::theme::Scaled(right);
+        constexpr float kStart = 233.0f;
+        const float room = ui::theme::Scaled(line.Width() - kStart - 40.0f);
         const float gap = ui::theme::Scaled(5.0f);
-        ui::Row row;
+        std::optional<ui::Row> row(std::in_place);
 
         float used = 0.0f;
         int id = 0;
@@ -355,8 +361,8 @@ namespace crimson::editor
                     continue;
 
                 const ui::IdScope scope(id++);
-                row.Gap(gap);
-                ui::page::KeyCap("##Cap", label, { .Gamepad = bindings == &action.Gamepad, .Down = IsHeld(input, binding.Control) });
+                row->Gap(gap);
+                ui::page::KeyCap("##Cap", label, { .Gamepad = bindings == &action.Gamepad, .Down = IsHeld(input, binding.Control, m_sinceMouseMoved < kMotionEase) });
             }
         }
 
@@ -366,7 +372,9 @@ namespace crimson::editor
         const std::string warning = std::format("{} is used twice", LabelOf(*twice));
         if (used + gap * 2.0f + ui::page::WarningWidth(warning) <= room)
         {
-            row.Gap(gap * 2.0f);
+            // At a place of its own after the caps, which also is one with no cap at all
+            row.reset();
+            line.At(kStart + (used + gap * 2.0f) / ui::theme::Scaled(1.0f), 20.0f);
             ui::page::Warning(warning);
         }
     }
@@ -480,7 +488,7 @@ namespace crimson::editor
             const ui::IdScope capScope(static_cast<int>(index));
 
             detail.Wrap(ui::page::KeyCapWidth(name));
-            if (ui::page::KeyCap("##Binding", name, { .Gamepad = part.OnGamepad, .Down = IsHeld(input, control), .Removable = true }).Clicked)
+            if (ui::page::KeyCap("##Binding", name, { .Gamepad = part.OnGamepad, .Down = IsHeld(input, control, m_sinceMouseMoved < kMotionEase), .Removable = true }).Clicked)
                 removed = index;
         }
 
@@ -541,9 +549,10 @@ namespace crimson::editor
     {
         constexpr ui::props::NumberRange kSpeeds(0.0f, 10000.0f);
 
-        detail.Part("Speed");
+        // As high as a field can be, which is a little more than the caps beside it
+        detail.Part("Speed", true);
         ui::NextItemWidth(ui::theme::Scaled(90.0f));
-        bool changed = ui::props::NumberField("##Speed", speed, { .Speed = step, .Range = kSpeeds });
+        bool changed = ui::props::NumberField("##Speed", speed, { .Speed = step, .Range = kSpeeds, .Compact = true });
         ui::Tooltip(tooltip);
 
         if (const ui::ContextMenu menu("##ResetSpeed"); menu)
@@ -584,7 +593,7 @@ namespace crimson::editor
         return input_actions::Label(control, m_gamepad, m_window);
     }
 
-    void InputPage::DrawLive(ui::page::Detail& detail, const InputAction& action) const
+    void InputPage::DrawLive(ui::page::Detail& detail, const InputAction& action)
     {
         const InputService& service = m_live->Service;
         const auto pair = [](glm::vec2 value) { return std::format("{:.2f}, {:.2f}\ntry it", value.x, value.y); };
@@ -612,7 +621,12 @@ namespace crimson::editor
             case ActionKind::Motion:
             {
                 const glm::vec2 value = service.Value(InputMotion{ action.Id });
-                detail.Stick(value, pair(value));
+                // Most of the way there after the time of the ease
+                m_shownMotion += (value - m_shownMotion) * (1.0f - std::exp(-2.0f * ui::input::DeltaTime() / kMotionEase));
+                if (glm::length(m_shownMotion) < 0.005f)
+                    m_shownMotion = glm::vec2(0.0f);
+
+                detail.Stick(m_shownMotion, pair(m_shownMotion));
                 break;
             }
         }

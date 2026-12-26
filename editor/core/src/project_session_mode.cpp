@@ -2,6 +2,7 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/core/profiler.hpp>
+#include <stb_image/stb_image_write.h>
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/project/shader_includes.hpp>
 #include <algorithm>
@@ -25,6 +26,7 @@
 #include "crimson/editor/panels/preferences_panel.hpp"
 #include "crimson/editor/panels/project_settings_panel.hpp"
 #include "crimson/editor/panels/scene_settings_panel.hpp"
+#include "crimson/editor/project_preview.hpp"
 #include "crimson/editor/panels/scene_viewport_panel.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/recent_projects.hpp"
@@ -35,6 +37,7 @@
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/menus.hpp"
+#include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 namespace crimson::editor
@@ -93,14 +96,140 @@ namespace crimson::editor
 
         m_cameraController = std::make_unique<SceneCameraController>(m_camera, m_services.AppInput, m_services.AppWindow, *m_sceneViewport);
 
-        m_camera.SetPosition(glm::vec3(0.0f, 3.5f, 7.0f));
-        m_cameraController->SetPivot(glm::vec3(0.0f));
+        Restore();
     }
 
     ProjectSessionMode::~ProjectSessionMode()
     {
         // Frames still in flight are using all of this
         m_services.Graphics.Device->WaitIdle();
+
+        Remember();
+        SavePreview();
+    }
+
+    std::filesystem::path ProjectSessionMode::StateFile() const
+    {
+        return m_session.GetProject().DataDir() / "editor.json";
+    }
+
+    void ProjectSessionMode::Restore()
+    {
+        const EditorSettings::Layout& layout = m_services.Settings.GetLayout();
+
+        m_workspace.SetOpenPanels(layout.Panels);
+        m_sceneViewport->SetTool(static_cast<ui::GizmoTool>(std::clamp(layout.Tool, 0, static_cast<int>(ui::GizmoTool::Scale))));
+        m_sceneViewport->SetSpace(static_cast<ui::GizmoSpace>(std::clamp(layout.Space, 0, static_cast<int>(ui::GizmoSpace::World))));
+        m_sceneViewport->SetRatio(layout.SceneRatio);
+        m_gamePanel->SetRatio(layout.GameRatio);
+        m_console->SetView({ layout.ShowMessages, layout.ShowWarnings, layout.ShowErrors, layout.GroupMessages, layout.ConsoleDetailsWidth });
+
+        std::map<std::string, PickerWindow::View> views;
+        for (const auto& [kind, pictures] : layout.PickerPictures)
+            views[kind] = pictures ? PickerWindow::View::Grid : PickerWindow::View::List;
+        m_context.Picker.SetViews(std::move(views));
+
+        if (layout.TileSize > 0.0f)
+            m_assetBrowser->SetTileSize(layout.TileSize);
+        if (layout.FolderTreeWidth > 0.0f)
+            m_assetBrowser->SetTreeWidth(layout.FolderTreeWidth);
+        ui::props::SetLabelWidth(layout.LabelWidth);
+
+        m_state = project_state::Load(StateFile());
+        m_assetBrowser->SetFolder(m_state.AssetsFolder);
+        ui::SetFoldedSections(m_state.FoldedSections);
+        ShowSceneState();
+    }
+
+    void ProjectSessionMode::Remember()
+    {
+        const ConsolePanel::View console = m_console->GetView();
+
+        EditorSettings::Layout layout{
+            .Panels = m_workspace.OpenPanels(),
+            .Tool = static_cast<int>(m_sceneViewport->Tool()),
+            .Space = static_cast<int>(m_sceneViewport->Space()),
+            .SceneRatio = m_sceneViewport->Ratio(),
+            .GameRatio = m_gamePanel->Ratio(),
+            .ShowMessages = console.Messages,
+            .ShowWarnings = console.Warnings,
+            .ShowErrors = console.Errors,
+            .GroupMessages = console.Group,
+            .TileSize = m_assetBrowser->TileSize(),
+            .LabelWidth = ui::props::LabelWidth(),
+            .FolderTreeWidth = m_assetBrowser->TreeWidth(),
+            .ConsoleDetailsWidth = console.DetailsWidth
+        };
+        for (const auto& [kind, view] : m_context.Picker.Views())
+            layout.PickerPictures[kind] = view == PickerWindow::View::Grid;
+
+        m_services.Settings.SetLayout(std::move(layout));
+
+        const ProjectState before = m_state;
+        m_state.AssetsFolder = m_assetBrowser->Folder();
+        m_state.FoldedSections = ui::FoldedSections();
+        KeepSceneState();
+
+        if (m_state != before && m_session.GetProject().EnsureDataDir())
+            project_state::Save(StateFile(), m_state);
+    }
+
+    void ProjectSessionMode::KeepSceneState()
+    {
+        if (m_stateScene)
+            m_state.Scenes[m_stateScene] = { m_hierarchy->Closed(), m_cameraController->State() };
+    }
+
+    void ProjectSessionMode::ShowSceneState()
+    {
+        m_stateScene = m_session.GetSceneAsset();
+
+        const auto found = m_state.Scenes.find(m_stateScene);
+        const SceneState state = found != m_state.Scenes.end() ? found->second : SceneState{};
+
+        m_hierarchy->SetClosed(state.Closed);
+
+        if (state.Camera)
+            m_cameraController->SetState(*state.Camera);
+        else
+            m_cameraController->FrameAll(m_session.GetScene(), m_session.GetAssets());
+    }
+
+    void ProjectSessionMode::SavePreview()
+    {
+        if (!m_sceneDrawn || !m_session.GetProject().EnsureDataDir())
+            return;
+
+        const glm::uvec2 size = m_sceneTarget.Size();
+        const std::vector<std::byte> pixels = GpuResources().ReadColorPixels(m_sceneTarget.GetTexture());
+
+        // Smaller, as it is only shown small, by the average of each square of pixels
+        const uint32_t step = std::max(1u, (size.x + kPreviewWidth - 1) / kPreviewWidth);
+        const glm::uvec2 small = glm::max(size / step, glm::uvec2(1));
+        std::vector<uint8_t> preview(std::size_t{ small.x } * small.y * 4, 255);
+
+        for (uint32_t y = 0; y < small.y; ++y)
+        {
+            // The first row that was read is the bottom one
+            const uint32_t top = size.y - 1 - y * step;
+
+            for (uint32_t x = 0; x < small.x; ++x)
+            {
+                for (int channel = 0; channel < 3; ++channel)
+                {
+                    uint32_t sum = 0;
+                    for (uint32_t dy = 0; dy < step; ++dy)
+                        for (uint32_t dx = 0; dx < step; ++dx)
+                            sum += std::to_integer<uint32_t>(pixels[(std::size_t{ top - dy } * size.x + x * step + dx) * 4 + channel]);
+
+                    preview[(std::size_t{ y } * small.x + x) * 4 + channel] = static_cast<uint8_t>(sum / (step * step));
+                }
+            }
+        }
+
+        const std::u8string file = (m_session.GetProject().DataDir() / kPreviewFile).u8string();
+        if (!stbi_write_png(reinterpret_cast<const char*>(file.c_str()), static_cast<int>(small.x), static_cast<int>(small.y), 4, preview.data(), static_cast<int>(small.x * 4)))
+            LOG_WARN("[Editor] Can't save the project's picture");
     }
 
     void ProjectSessionMode::SetupRenderer()
@@ -404,7 +533,10 @@ namespace crimson::editor
         std::vector<SceneViewInfo> views;
 
         if (m_sceneViewport->IsVisible())
+        {
             views.push_back(m_sceneTarget.ViewFrom(m_sceneView.GetView(scene), m_session.GetSelected()));
+            m_sceneDrawn = true;
+        }
 
         if (const ConstEntity camera = FindMainCamera(scene, scene.GetSettings().MainCamera); camera && m_gamePanel->IsVisible())
         {
@@ -419,6 +551,21 @@ namespace crimson::editor
     {
         RunDeferred();
         m_session.Update(deltaTime);
+
+        // Another scene was opened, which the camera and the Hierarchy don't know of yet
+        if (m_session.GetSceneAsset() != m_stateScene)
+        {
+            KeepSceneState();
+            ShowSceneState();
+        }
+
+        // With the recovery copy's rhythm, for a crash to lose little
+        m_sinceRemembered += deltaTime;
+        if (m_sinceRemembered >= ProjectSession::kRecoverySeconds)
+        {
+            m_sinceRemembered = 0.0f;
+            Remember();
+        }
 
         const Input input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : Input{};
         m_session.RunGame(deltaTime, input);

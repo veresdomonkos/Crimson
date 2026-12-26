@@ -55,6 +55,15 @@ namespace crimson::pictures
         Start(MakeProject(sample, m_folder));
     }
 
+    void Stage::CloseProject()
+    {
+        m_app->Services().CloseProject();
+        RunFrames(1);
+
+        // The project manager sized the window for itself
+        Resize(m_size);
+    }
+
     Stage::Gallery::Gallery(NotingDesktop& desktop, const fs::path& layoutFile, glm::uvec2 size, void (*draw)())
         : Opened(desktop.OpenWindow({ "Crimson gallery", size.x, size.y })),
           Ui(*Opened.Window, desktop.Gpu(), layoutFile, GetEngineResources()), Draw(draw)

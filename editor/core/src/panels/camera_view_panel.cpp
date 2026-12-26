@@ -1,6 +1,8 @@
 #include "crimson/editor/panels/camera_view_panel.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 
 #include "crimson/editor/ui/bars.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
@@ -20,6 +22,13 @@ namespace crimson::editor
         const Shape kShapes[] = { { "Free", {} }, { "16:9", 16.0f / 9.0f }, { "16:10", 16.0f / 10.0f }, { "21:9", 21.0f / 9.0f } };
 
         constexpr float kShapeWidth = 112.0f;
+    }
+
+    void CameraViewPanel::SetRatio(float ratio)
+    {
+        const auto offered = std::ranges::find_if(kShapes, [ratio](const Shape& shape) { return std::abs(shape.Ratio.value_or(0.0f) - ratio) < 0.001f; });
+        if (offered != std::end(kShapes))
+            m_ratio = offered->Ratio;
     }
 
     void CameraViewPanel::Draw()

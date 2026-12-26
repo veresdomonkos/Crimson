@@ -30,6 +30,10 @@ namespace crimson::editor::ui::props
     // The label column is at least this wide, and leaves the values this much of the panel
     [[nodiscard]] float ClampLabelWidth(float width, float panelWidth);
 
+    // The labels' column, the same in every panel, in pixels at 100%. 0 sets the usual one.
+    [[nodiscard]] float LabelWidth();
+    void SetLabelWidth(float width);
+
     bool BeginRows(const char* id);
     void EndRows();
 
@@ -59,6 +63,7 @@ namespace crimson::editor::ui::props
         bool ClampTyped = false;     // a typed value is held to the range too, and not only a dragged one
         const char* Letter = nullptr; // in front of the number, like the X of a vector
         Color LetterColor;
+        bool Compact = false;        // as low as the least that can be clicked, to line up with what is beside it
     };
 
     // A field that fills the item width: a click types the number, with a point or a comma, and a drag changes it. Escape

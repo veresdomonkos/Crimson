@@ -25,6 +25,7 @@ namespace crimson::editor
 
         [[nodiscard]] TextureHandle GetTexture() const { return m_color; }
         [[nodiscard]] float Aspect() const;
+        [[nodiscard]] glm::uvec2 Size() const { return { m_width, m_height }; }
 
         // What the renderer needs to draw a scene into this from the view
         [[nodiscard]] SceneViewInfo ViewFrom(const CameraView& view, ConstEntity outlined) const;

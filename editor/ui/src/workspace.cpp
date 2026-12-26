@@ -2,6 +2,7 @@
 #include "crimson/editor/ui/menus.hpp"
 #include "crimson/editor/ui/layout.hpp"
 #include "crimson/editor/ui/pages.hpp"
+#include "crimson/editor/ui/icons.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -178,6 +179,11 @@ namespace crimson::editor::ui
         ImGui::PopStyleVar(2);
     }
 
+    static void DrawTabLine(ImDrawList& drawList, float start, float end, float bottom)
+    {
+        drawList.AddRectFilled(ImVec2(start, bottom - theme::Scaled(look::AccentLineSize)), ImVec2(end, bottom), ToImU32(look::Accent));
+    }
+
     // A panel's tab: its name is grey until it is in front or pointed at, and the one in front has a line under it
     static void StyleTab(ImGuiWindow& window)
     {
@@ -202,8 +208,80 @@ namespace crimson::editor::ui
 
         ImDrawList* drawList = node->HostWindow->DrawList;
         drawList->PushClipRect(node->TabBar->BarRect.Min, node->TabBar->BarRect.Max, false);
-        drawList->AddRectFilled(ImVec2(start, bottom - theme::Scaled(look::AccentLineSize)), ImVec2(end, bottom), ToImU32(look::Accent));
+        DrawTabLine(*drawList, start, end, bottom);
         drawList->PopClipRect();
+    }
+
+    // Whether the window is in a tab head that floats over the editor rather than in the dock space
+    static bool IsFloating(const ImGuiWindow& window)
+    {
+        return window.DockNode && ImGui::DockNodeGetRootNode(window.DockNode)->IsFloatingNode();
+    }
+
+    void NewFrame()
+    {
+        // Only floating tab heads are made while the frame starts, so nothing else sees these
+        ImGuiStyle& style = ImGui::GetStyle();
+        const ImGuiStyle before = style;
+
+        const float height = theme::Scaled(look::TabHeadHeight);
+        style.FramePadding = ImVec2(theme::Scaled(look::TabPadding), std::round((height - style.FontSizeBase * style.FontScaleDpi) * 0.5f));
+        style.ItemInnerSpacing.x = theme::Scaled(look::TabSpacing);
+        style.WindowPadding = ImVec2(0.0f, 0.0f);
+        style.WindowRounding = 0.0f;
+        style.Colors[ImGuiCol_Border] = ToImVec4(look::FloatingBorder);
+        style.Colors[ImGuiCol_TabSelected] = ToImVec4(theme::Border);
+        style.Colors[ImGuiCol_TabDimmedSelected] = ToImVec4(theme::Border);
+
+        ImGui::NewFrame();
+
+        style.FramePadding = before.FramePadding;
+        style.ItemInnerSpacing = before.ItemInnerSpacing;
+        style.WindowPadding = before.WindowPadding;
+        style.WindowRounding = before.WindowRounding;
+        style.Colors[ImGuiCol_Border] = before.Colors[ImGuiCol_Border];
+        style.Colors[ImGuiCol_TabSelected] = before.Colors[ImGuiCol_TabSelected];
+        style.Colors[ImGuiCol_TabDimmedSelected] = before.Colors[ImGuiCol_TabDimmedSelected];
+    }
+
+    // The buttons at the right of the head of a panel that floats or fills the window, as far from its top as from its right
+    struct HeadButtons
+    {
+        bool Fill = false;
+        bool Close = false;
+    };
+
+    static HeadButtons DrawHeadButtons(const ImVec2& headTopRight, bool filled, bool closable)
+    {
+        const float side = std::round(theme::Scaled(look::MinClickSize));
+        const float margin = std::round((theme::Scaled(look::TabHeadHeight) - side) * 0.5f);
+        float right = headTopRight.x - margin;
+        const float top = headTopRight.y + margin;
+        HeadButtons pressed;
+
+        const auto button = [&](const char* id, const char* icon, const char* tooltip)
+        {
+            right -= side;
+            ImGui::SetCursorScreenPos(ImVec2(right, top));
+            const bool clicked = ImGui::InvisibleButton(id, ImVec2(side, side));
+
+            const ItemState state = LastItemState();
+            DrawSurface({ FromImVec2(ImGui::GetItemRectMin()), FromImVec2(ImGui::GetItemRectMax()) }, Surface::RowButton, state);
+
+            const ImVec2 size = ImGui::CalcTextSize(icon);
+            ImGui::GetWindowDrawList()->AddText(ImVec2(std::round(right + (side - size.x) * 0.5f), std::round(top + (side - size.y) * 0.5f)),
+                ToImU32(state.Hovered ? theme::Text : theme::TextMuted), icon);
+            ImGui::SetItemTooltip("%s", tooltip);
+
+            right -= std::round(theme::Scaled(look::HeadButtonGap));
+            return clicked;
+        };
+
+        if (closable)
+            pressed.Close = button("##Close", icons::kRemove, "Close");
+
+        pressed.Fill = button("##Fill", filled ? icons::kRestore : icons::kFill, filled ? "Restore the layout" : "Fill the window");
+        return pressed;
     }
 
     void DrawWindowFrame(Color color)
@@ -237,12 +315,105 @@ namespace crimson::editor::ui
         for (const Command& command : m_commands)
             RunIfPressed(command, false);
 
+        // Another panel that is asked for has to be seen
+        const bool asked = std::ranges::any_of(m_drawOrder, [this](const Panel* panel)
+        {
+            return panel != m_filled && panel->m_focusRequested && panel->Info().Slot != DockSlot::Floating;
+        });
+        if (m_filled && (asked || m_resetLayout || !m_filled->IsOpen()))
+            m_filled = nullptr;
+
+        // Of the panel that has the focus, or that is pointed at
+        RunIfPressed({ .Shortcuts = { { Key::Space, KeyModifiers::Shift } }, .Run = [this]
+        {
+            Panel* panel = m_filled;
+
+            for (auto is : { &Panel::m_focused, &Panel::m_hovered })
+            {
+                const auto found = std::ranges::find_if(m_drawOrder,
+                    [is](const Panel* other) { return other->*is && other->Info().Slot != DockSlot::Floating; });
+                if (!panel && found != m_drawOrder.end())
+                    panel = *found;
+            }
+
+            if (panel)
+                ToggleFill(*panel);
+        } }, false);
+
         DrawMainMenu();
         DrawStatusLine();
         DrawDockSpace();
 
         for (Panel* panel : m_drawOrder)
             DrawPanel(*panel);
+
+        DrawTabMenu();
+    }
+
+    void Workspace::ToggleFill(Panel& panel)
+    {
+        m_filled = m_filled == &panel ? nullptr : &panel;
+        panel.m_focusRequested = true;
+    }
+
+    std::map<std::string, bool> Workspace::OpenPanels() const
+    {
+        std::map<std::string, bool> open;
+
+        for (const auto& panel : m_panels)
+        {
+            if (panel->Info().Closable && panel->Info().Slot != DockSlot::Floating)
+                open[panel->Info().Title] = panel->IsOpen();
+        }
+
+        return open;
+    }
+
+    void Workspace::SetOpenPanels(const std::map<std::string, bool>& open)
+    {
+        for (const auto& panel : m_panels)
+        {
+            if (const auto found = open.find(panel->Info().Title); found != open.end() && panel->Info().Closable && panel->Info().Slot != DockSlot::Floating)
+                panel->m_open = found->second;
+        }
+    }
+
+    void Workspace::HandleTab(Panel& panel, bool hovered)
+    {
+        if (!hovered)
+            return;
+
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+            ToggleFill(panel);
+        else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+        {
+            m_menuPanel = &panel;
+            m_openMenu = true;
+        }
+    }
+
+    void Workspace::DrawTabMenu()
+    {
+        constexpr const char* kMenu = "##TabMenu";
+
+        if (std::exchange(m_openMenu, false))
+            ImGui::OpenPopup(kMenu);
+
+        PushMenuWindowStyle();
+        const bool open = ImGui::BeginPopup(kMenu);
+        PopMenuWindowStyle();
+
+        if (!open)
+            return;
+
+        Panel& panel = *m_menuPanel;
+
+        if (DrawMenuLine({ .Label = "Close", .Enabled = panel.Info().Closable && !IsAloneInItsDock(panel) }))
+            panel.Close();
+        if (DrawMenuLine({ .Label = m_filled == &panel ? "Restore Layout" : "Fill Window", .Shortcut = "Shift+Space" }))
+            ToggleFill(panel);
+
+        ImGui::EndPopup();
     }
 
     void Workspace::DrawMainMenu()
@@ -257,7 +428,7 @@ namespace crimson::editor::ui
         if (!open)
             return;
 
-        DrawLogo(glm::vec2(theme::Scaled(look::TopLinePadding), (height - theme::Scaled(look::LogoSize)) * 0.5f));
+        DrawLogo(glm::vec2(theme::Scaled(look::TopLinePadding), (height - theme::Scaled(look::LogoSize)) * 0.5f), look::LogoSize);
         // ImGui starts a name of the bar half its spacing after the cursor
         ImGui::SetCursorPosX(theme::Scaled(look::MenuBarStart + look::MenuBarPadding * 0.5f));
 
@@ -393,7 +564,8 @@ namespace crimson::editor::ui
     bool Workspace::IsAloneInItsDock(const Panel& panel) const
     {
         const ImGuiWindow* window = ImGui::FindWindowByName(panel.Info().Title.c_str());
-        if (!window || !window->DockNode)
+        // A panel that floats leaves nothing behind that View couldn't bring it back to
+        if (!window || !window->DockNode || IsFloating(*window))
             return false;
 
         return std::ranges::none_of(m_drawOrder, [&](const Panel* other)
@@ -441,6 +613,12 @@ namespace crimson::editor::ui
         drawList->AddRectFilled(min, ImVec2(max.x, min.y + line), ToImU32(theme::Border));
         drawList->AddRectFilled(ImVec2(min.x, max.y - line), max, ToImU32(theme::Border));
 
+        if (m_filled)
+        {
+            // Everything stays docked where it is, and nothing of it is seen
+            ImGui::DockSpace(dockSpace, size, ImGuiDockNodeFlags_KeepAliveOnly);
+        }
+        else
         {
             // The line under the tabs is in the color of a selected one while the dock space draws them
             ImGui::PushStyleColor(ImGuiCol_TabSelected, ToImVec4(theme::Border));
@@ -453,9 +631,10 @@ namespace crimson::editor::ui
             PopTabStyle();
             ImGui::PopStyleVar();
             ImGui::PopStyleColor(2);
+
+            DrawSplitterHighlight(dockSpace);
         }
 
-        DrawSplitterHighlight(dockSpace);
         ImGui::End();
     }
 
@@ -526,8 +705,9 @@ namespace crimson::editor::ui
         }
 
         const PanelInfo& info = panel.Info();
+        const bool filled = m_filled == &panel;
 
-        if (panel.m_focusRequested)
+        if (panel.m_focusRequested && !filled)
         {
             ImGui::SetNextWindowFocus();
             panel.m_focusRequested = false;
@@ -569,6 +749,14 @@ namespace crimson::editor::ui
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
         }
 
+        // Also one that floats has a tab head, and so looks as a docked one does
+        if (!floating)
+        {
+            ImGuiWindowClass windowClass;
+            windowClass.DockingAlwaysTabBar = true;
+            ImGui::SetNextWindowClass(&windowClass);
+        }
+
         PushTabStyle();
         panel.m_visible = ImGui::Begin(info.Title.c_str(), nullptr, flags);
         PopTabStyle();
@@ -587,25 +775,157 @@ namespace crimson::editor::ui
         else
         {
             StyleTab(*ImGui::GetCurrentWindow());
+            const ImGuiWindow& window = *ImGui::GetCurrentWindow();
+            HandleTab(panel, window.DockNode && ImGui::GetCurrentContext()->HoveredId == window.TabId);
+        }
+
+        if (filled)
+        {
+            ImGui::End();
+            DrawFilled(panel);
+            return;
         }
 
         panel.m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
         panel.m_hovered = ImGui::IsWindowHovered();
 
-        // Before the panel draws, so the actions they queue run in this frame's Draw
-        if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
-        {
-            for (const Command& command : panel.Commands())
-                RunIfPressed(command, true);
-        }
+        RunCommands(panel);
 
         panel.m_drawing = true;
         panel.Draw();
         panel.m_drawing = false;
 
-        ImGui::End();
+        if (!floating && !m_filled && IsFloating(*ImGui::GetCurrentWindow()) && ImGui::GetCurrentWindow()->DockTabIsVisible)
+            DrawFloating(panel);
+        else
+            ImGui::End();
 
         if (floating && info.Closable)
             panel.m_open = open;
+    }
+
+    // Before the panel draws, so the actions they queue run in this frame's Draw
+    void Workspace::RunCommands(const Panel& panel) const
+    {
+        if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))
+            return;
+
+        for (const Command& command : panel.Commands())
+            RunIfPressed(command, true);
+    }
+
+    void Workspace::DrawFloating(Panel& panel)
+    {
+        const ImGuiDockNode& node = *ImGui::GetCurrentWindow()->DockNode;
+        const ImGuiDockNode& root = *ImGui::DockNodeGetRootNode(ImGui::GetCurrentWindow()->DockNode);
+        const ImVec2 min = root.Pos;
+        const ImVec2 max(min.x + root.Size.x, min.y + root.Size.y);
+        ImGuiWindow* host = node.HostWindow;
+
+        // Over what the panel drew, as its picture reaches the edges
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->PushClipRect(min, max, false);
+        drawList->AddRect(min, max, ToImU32(look::FloatingBorder), 0.0f, ImDrawFlags_None, theme::Scaled(theme::BorderSize));
+        drawList->PopClipRect();
+        ImGui::End();
+
+        if (!host)
+            return;
+
+        // The head is the dock node's, so the buttons and the shadow are added to its window
+        ImGui::Begin(host->Name);
+        DrawOutsideShadow({ FromImVec2(min), FromImVec2(max) });
+
+        ImGui::PushClipRect(min, max, false);
+        ImGui::PushID(static_cast<int>(node.ID));
+        const HeadButtons pressed = DrawHeadButtons(ImVec2(node.Pos.x + node.Size.x, node.Pos.y), false, panel.Info().Closable);
+        ImGui::PopID();
+        ImGui::PopClipRect();
+        ImGui::End();
+
+        if (pressed.Close)
+            panel.Close();
+        if (pressed.Fill)
+            ToggleFill(panel);
+    }
+
+    void Workspace::DrawFilled(Panel& panel)
+    {
+        const PanelInfo& info = panel.Info();
+        ImGuiWindow* original = ImGui::FindWindowByName(info.Title.c_str());
+
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        const float line = theme::Scaled(theme::BorderSize);
+        const ImVec2 min(viewport->WorkPos.x, viewport->WorkPos.y + line);
+        const ImVec2 size(viewport->WorkSize.x, viewport->WorkSize.y - line * 2.0f);
+
+        ImGui::SetNextWindowPos(min);
+        ImGui::SetNextWindowSize(size);
+        if (std::exchange(panel.m_focusRequested, false))
+            ImGui::SetNextWindowFocus();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ToImVec4(theme::PanelBackground));
+        ImGui::Begin(("##Filled" + info.Title).c_str(), nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking
+            | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(3);
+
+        // The head of a tab, with the panel's name as its one tab
+        const float height = std::round(theme::Scaled(look::TabHeadHeight));
+        const float padding = theme::Scaled(look::TabPadding);
+        const float textWidth = ImGui::CalcTextSize(info.Title.c_str()).x;
+        const float start = min.x + theme::Scaled(look::TabBarStart);
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        ImGui::SetCursorScreenPos(ImVec2(start, min.y));
+        ImGui::InvisibleButton("##Tab", ImVec2(textWidth + padding * 2.0f, height), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+        const bool tabHovered = ImGui::IsItemHovered();
+
+        drawList->AddRectFilled(ImVec2(min.x, min.y + height - line), ImVec2(min.x + size.x, min.y + height), ToImU32(theme::Border));
+        drawList->AddText(ImVec2(start + padding, std::round(min.y + (height - ImGui::GetFontSize()) * 0.5f)), ToImU32(theme::Text), info.Title.c_str());
+        DrawTabLine(*drawList, start + padding, start + padding + textWidth, min.y + height);
+
+        const HeadButtons pressed = DrawHeadButtons(ImVec2(min.x + size.x, min.y), true, info.Closable);
+
+        const bool unpadded = info.FillsWindow || info.Flush;
+        ImGuiWindowFlags flags = unpadded ? ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse : ImGuiWindowFlags_None;
+        if (info.FillsWindow)
+            flags |= ImGuiWindowFlags_NoNavInputs;
+
+        ImGui::SetCursorScreenPos(ImVec2(min.x, min.y + height));
+        if (unpadded)
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::BeginChild("##Content", ImVec2(size.x, size.y - height), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding, flags);
+        if (unpadded)
+            ImGui::PopStyleVar();
+
+        panel.m_visible = true;
+        panel.m_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
+        panel.m_hovered = ImGui::IsWindowHovered();
+        RunCommands(panel);
+
+        // By the ids and the state of its own window, so what is folded or unfolded there is here too
+        ImGui::PushOverrideID(original->ID);
+        ImGui::SetStateStorage(&original->StateStorage);
+        panel.m_drawing = true;
+        panel.Draw();
+        panel.m_drawing = false;
+        ImGui::SetStateStorage(nullptr);
+        ImGui::PopID();
+
+        ImGui::EndChild();
+        ImGui::End();
+
+        HandleTab(panel, tabHovered);
+
+        if (pressed.Close)
+            panel.Close();
+        if (pressed.Fill || (pressed.Close && m_filled))
+            m_filled = nullptr;
+        if (!m_filled)
+            panel.m_focusRequested = !pressed.Close;
     }
 }

@@ -13,6 +13,11 @@ namespace crimson::editor
     {
     public:
         SceneViewportPanel(ViewTarget& target, EditorContext& context, SceneView& view);
+
+        [[nodiscard]] ui::GizmoTool Tool() const { return m_tool; }
+        void SetTool(ui::GizmoTool tool) { m_tool = tool; }
+        [[nodiscard]] ui::GizmoSpace Space() const { return m_space; }
+        void SetSpace(ui::GizmoSpace space) { m_space = space; }
     protected:
         void OnImageDrawn(glm::vec2 position, glm::vec2 size) override;
         void DrawTools(const ui::Toolbar& bar) override;

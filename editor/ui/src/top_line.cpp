@@ -17,7 +17,7 @@
 
 namespace crimson::editor::ui
 {
-    void DrawLogo(glm::vec2 position)
+    void DrawLogo(glm::vec2 position, float size, float alpha)
     {
         // The faces of a hexagon around a C, in a square of 100
         static constexpr ImVec2 kFaces[std::size(look::Logo)][4] = {
@@ -28,7 +28,7 @@ namespace crimson::editor::ui
             { { 50, 96 }, { 50, 72 }, { 69, 61 }, { 90, 73 } }
         };
 
-        const float scale = theme::Scaled(look::LogoSize) / 100.0f;
+        const float scale = theme::Scaled(size) / 100.0f;
         ImDrawList* drawList = ImGui::GetWindowDrawList();
 
         for (size_t face = 0; face < std::size(kFaces); ++face)
@@ -37,7 +37,7 @@ namespace crimson::editor::ui
             for (int i = 0; i < 4; ++i)
                 points[i] = ImVec2(position.x + kFaces[face][i].x * scale, position.y + kFaces[face][i].y * scale);
 
-            drawList->AddConvexPolyFilled(points, 4, ToImU32(look::Logo[face]));
+            drawList->AddConvexPolyFilled(points, 4, ToImU32({ look::Logo[face].R, look::Logo[face].G, look::Logo[face].B, alpha }));
         }
     }
 

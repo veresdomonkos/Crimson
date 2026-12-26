@@ -17,7 +17,9 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 **Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in. Both are windows over the editor, with their pages on the left.
 
-**View** closes and opens the panels, except the last one of its place, and has **Reset Layout**. Drag a panel's edge to resize it, or its tab to move it. The layout and the tabs in front are kept for the next time.
+**View** closes and opens the panels, except the last one of its place, and has **Reset Layout**. Drag a panel's edge to resize it, or its tab to move it, also out of its place to float over the editor. Double-click a tab, or press **Shift+Space**, for that panel to fill the window, and again for the layout as it was. A right click on a tab has **Close** and **Fill Window**.
+
+The editor keeps how you left it: the layout and the tabs in front, the closed panels, the gizmo's tool, the picture shapes, the Console's filters and the sizes you dragged. Each project also keeps the Assets folder, the folded components, and for each scene its camera and what you closed in the Hierarchy. A scene opened for the first time is seen whole.
 
 The line at the bottom of the window has the last message and, once there are any, how many errors and warnings were logged. A click on the count opens the Console. Errors, and what the editor reports, also show as notifications in the bottom right corner until they fade out or are closed with their x. A click on an error or a warning opens the Console. The title of the window names the project and the scene, with a `*` while the scene has unsaved changes.
 

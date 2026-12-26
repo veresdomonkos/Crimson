@@ -15,7 +15,7 @@ namespace crimson::pictures
     using tests::WindowNamed;
 
     constexpr glm::uvec2 kWindow{ 1600, 900 };
-    constexpr glm::uvec2 kProjectManager{ 1000, 620 };
+    constexpr glm::uvec2 kProjectManager{ 1000, 640 };
 
     static void ShowEntity(Stage& stage, std::string_view name)
     {
@@ -454,6 +454,70 @@ namespace crimson::pictures
         stage.Run(0.1f);
     }
 
+    // The Scene's tab dragged out of the dock, with the pointer on its close button
+    static void ShowFloating(Stage& stage)
+    {
+        ShowStart(stage);
+        ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), &WindowNamed("Scene"));
+        stage.Run(0.1f);
+        ImGui::SetWindowPos("Scene", ImVec2(330.0f, 150.0f));
+        ImGui::SetWindowSize("Scene", ImVec2(820.0f, 520.0f));
+        stage.Run(0.3f);
+        stage.PointAt({ 1134.0f, 166.0f });
+    }
+
+    static void ShowFilled(Stage& stage, const char* panel, glm::vec2 pointed)
+    {
+        ShowStart(stage);
+        stage.ShowPanel(panel);
+
+        for (const auto& shown : stage.Session().GetWorkspace().Panels())
+        {
+            if (shown->Info().Title == panel)
+                stage.Session().GetWorkspace().ToggleFill(*shown);
+        }
+
+        stage.Run(0.3f);
+        stage.PointAt(pointed);
+    }
+
+    static void ShowTabMenu(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.PointAt({ 30.0f, 56.0f });
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Right, down);
+            stage.Run(0.1f);
+        }
+
+        stage.PointAt({ 60.0f, 80.0f });
+    }
+
+    static void ShowAddAction(Stage& stage)
+    {
+        ShowSettings(stage, "Input");
+        stage.PointAt({ 572.0f, 461.0f });
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+            stage.Run(0.1f);
+        }
+
+        stage.Run(0.2f);
+    }
+
+    // With the picture a project has once it was closed
+    static void ShowProjects(Stage& stage)
+    {
+        stage.OpenProject(Sample::Mockup);
+        stage.Run(0.3f);
+        stage.CloseProject();
+        stage.Run(0.3f);
+    }
+
     const std::array kScenarios{
         Scenario{ "overview", kWindow, ShowStart },
         Scenario{ "overview-small", kWindow, [](Stage& stage) { ShowStartResized(stage, { 900, 600 }); } },
@@ -528,7 +592,13 @@ namespace crimson::pictures
         Scenario{ "picker", kWindow, ShowMeshPicker },
         Scenario{ "picker-pictures", kWindow, ShowMaterialPicker },
         Scenario{ "add-component", kWindow, ShowAddComponent },
-        Scenario{ "add-component-search", kWindow, ShowAddComponentSearch }
+        Scenario{ "add-component-search", kWindow, ShowAddComponentSearch },
+        Scenario{ "floating-panel", kWindow, ShowFloating },
+        Scenario{ "filled-panel", kWindow, [](Stage& stage) { ShowFilled(stage, "Inspector", { 1568.0f, 56.0f }); } },
+        Scenario{ "tab-menu", kWindow, ShowTabMenu },
+        Scenario{ "input-motion", kWindow, [](Stage& stage) { UnfoldAction(stage, 1); } },
+        Scenario{ "input-add-action", kWindow, ShowAddAction },
+        Scenario{ "project-manager-preview", kProjectManager, ShowProjects }
     };
 
     const std::array kDocsScenarios{

@@ -90,6 +90,10 @@ namespace crimson::editor
         void SetView(View view) { m_views[m_content.Kind] = view; }
 
         [[nodiscard]] View GetView() const;
+
+        // The views that were chosen, by kind
+        [[nodiscard]] const std::map<std::string, View>& Views() const { return m_views; }
+        void SetViews(std::map<std::string, View> views) { m_views = std::move(views); }
         [[nodiscard]] const PickerKey& Selected() const { return m_selected; }
 
         // What was chosen since the last call, once, and only for the field that opened the picker, and only while that

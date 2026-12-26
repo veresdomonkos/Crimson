@@ -1,4 +1,5 @@
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
@@ -458,4 +459,82 @@ TEST_CASE("A panel behind another tab isn't visible", "[editor][workspace]")
     behind.Close();
     frames.Run(3);
     CHECK_FALSE(behind.IsVisible());
+}
+
+TEST_CASE("A panel that fills the window leaves the layout as it was", "[editor][workspace]")
+{
+    Frames frames;
+
+    auto& left = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Left", .Slot = DockSlot::Left });
+    auto& center = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Middle" });
+    frames.Run(4);
+
+    const auto shape = [](const char* title)
+    {
+        const ImGuiWindow& window = *ImGui::FindWindowByName(title);
+        return std::tuple(window.DockId, window.Pos.x, window.Pos.y, window.Size.x, window.Size.y);
+    };
+    const auto leftBefore = shape("Left");
+    const auto centerBefore = shape("Middle");
+
+    frames.Workspace.ToggleFill(left);
+    frames.Run(4);
+    CHECK(frames.Workspace.Filled() == &left);
+    CHECK(left.IsVisible());
+    CHECK_FALSE(center.IsVisible());
+
+    // Shift+Space brings the layout back
+    frames.Press(Key::Space, KeyModifiers::Shift);
+    frames.Run(4);
+    CHECK(frames.Workspace.Filled() == nullptr);
+    CHECK(shape("Left") == leftBefore);
+    CHECK(shape("Middle") == centerBefore);
+
+    // Another panel that is asked for is shown in the layout
+    frames.Workspace.ToggleFill(left);
+    frames.Run(4);
+    center.Show();
+    frames.Run(4);
+    CHECK(frames.Workspace.Filled() == nullptr);
+    CHECK(center.IsVisible());
+}
+
+TEST_CASE("A panel that was closed comes back where it was, also one that floats", "[editor][workspace]")
+{
+    Frames frames;
+
+    auto& first = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "First", .Slot = DockSlot::Left });
+    auto& second = frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Second", .Slot = DockSlot::Left, .TabOrder = 1 });
+    frames.Run(4);
+
+    const ImGuiID dock = ImGui::FindWindowByName("Second")->DockId;
+    second.Close();
+    frames.Run(4);
+    second.Show();
+    frames.Run(4);
+    CHECK(ImGui::FindWindowByName("Second")->DockId == dock);
+
+    ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), ImGui::FindWindowByName("Second"));
+    frames.Run(2);
+    ImGui::SetWindowPos("Second", ImVec2(200.0f, 150.0f));
+    ImGui::SetWindowSize("Second", ImVec2(300.0f, 250.0f));
+    frames.Run(4);
+
+    const ImGuiDockNode* floating = ImGui::FindWindowByName("Second")->DockNode;
+    REQUIRE(floating != nullptr); // with a tab head, as a docked panel has
+    const ImVec2 position = floating->Pos;
+    const ImVec2 size = floating->Size;
+
+    second.Close();
+    frames.Run(4);
+    second.Show();
+    frames.Run(4);
+
+    const ImGuiDockNode* back = ImGui::FindWindowByName("Second")->DockNode;
+    REQUIRE(back != nullptr);
+    CHECK(back->Pos.x == position.x);
+    CHECK(back->Pos.y == position.y);
+    CHECK(back->Size.x == size.x);
+    CHECK(back->Size.y == size.y);
+    CHECK(first.IsOpen());
 }

@@ -51,8 +51,10 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/platform.hpp
     include/crimson/editor/play_mode.hpp
     include/crimson/editor/project_manager_mode.hpp
+    include/crimson/editor/project_preview.hpp
     include/crimson/editor/project_session.hpp
     include/crimson/editor/project_session_mode.hpp
+    include/crimson/editor/project_state.hpp
     include/crimson/editor/recent_projects.hpp
     include/crimson/editor/recovery_files.hpp
     include/crimson/editor/rotation_angles.hpp
@@ -124,6 +126,7 @@ set(EDITOR_CORE_SOURCES
     src/project_manager_mode.cpp
     src/project_session.cpp
     src/project_session_mode.cpp
+    src/project_state.cpp
     src/recent_projects.cpp
     src/recovery_files.cpp
     src/rotation_angles.cpp
@@ -151,6 +154,7 @@ target_link_libraries(crimson_editor_core
         crimson::editor_ui
     PRIVATE
         nfd
+        stb_image
 )
 
 # What differs between the operating systems, one file for each (platform.hpp, system_shell.hpp)
