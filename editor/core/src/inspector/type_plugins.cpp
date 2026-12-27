@@ -18,6 +18,9 @@ namespace crimson::editor
         plugins.push_back(MakeShaderPlugin());
         plugins.push_back(MakeScenePlugin());
         plugins.push_back(MakeMeshRendererPlugin());
+        plugins.push_back(MakeCameraPlugin());
+        plugins.push_back(MakeLightPlugin());
+        plugins.push_back(MakeColliderPlugin());
 
         return TypePlugins(std::move(plugins));
     }
@@ -40,6 +43,12 @@ namespace crimson::editor
 
         m_cache.emplace(&type, plugin);
         return plugin;
+    }
+
+    size_t TypePlugins::PlaceOf(const TypePlugin& plugin) const
+    {
+        const auto found = std::ranges::find(m_plugins, &plugin, &std::unique_ptr<TypePlugin>::get);
+        return static_cast<size_t>(found - m_plugins.begin());
     }
 
     std::vector<std::unique_ptr<InspectorAddon>> TypePlugins::MakeAddons(const TypeInfo& type) const

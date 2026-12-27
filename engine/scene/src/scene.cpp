@@ -151,19 +151,14 @@ namespace crimson
         return m_entities.FindEntity(id);
     }
 
-    // Returns how far along the ray it enters the box, or how far it leaves if it starts inside.
-    // That way something in front of the camera wins over a box the camera is standing in.
+    // How far along the ray it enters the box, which is 0 if it starts inside, or nothing if it misses
     static std::optional<float> IntersectBounds(const glm::vec3& origin, const glm::vec3& direction, const MeshBounds& bounds)
     {
         float enter = 0.0f;
         float exit = std::numeric_limits<float>::max();
-        bool startsInside = true;
 
         for (int axis = 0; axis < 3; ++axis)
         {
-            if (origin[axis] < bounds.Min[axis] || origin[axis] > bounds.Max[axis])
-                startsInside = false;
-
             if (direction[axis] == 0.0f)
             {
                 if (origin[axis] < bounds.Min[axis] || origin[axis] > bounds.Max[axis])
@@ -182,10 +177,37 @@ namespace crimson
                 return std::nullopt;
         }
 
-        return startsInside ? exit : enter;
+        return enter;
     }
 
-    ConstEntity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets) const
+    // Moller-Trumbore, from either side
+    static std::optional<float> IntersectTriangle(const glm::vec3& origin, const glm::vec3& direction, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c)
+    {
+        const glm::vec3 ab = b - a;
+        const glm::vec3 ac = c - a;
+        const glm::vec3 p = glm::cross(direction, ac);
+        const float determinant = glm::dot(ab, p);
+
+        // The ray runs along it, or it has no area
+        if (determinant == 0.0f)
+            return std::nullopt;
+
+        const float inverse = 1.0f / determinant;
+        const glm::vec3 fromA = origin - a;
+        const float u = glm::dot(fromA, p) * inverse;
+        if (u < 0.0f || u > 1.0f)
+            return std::nullopt;
+
+        const glm::vec3 q = glm::cross(fromA, ab);
+        const float v = glm::dot(direction, q) * inverse;
+        if (v < 0.0f || u + v > 1.0f)
+            return std::nullopt;
+
+        const float distance = glm::dot(ac, q) * inverse;
+        return distance >= 0.0f ? std::optional(distance) : std::nullopt;
+    }
+
+    std::optional<RaycastHit> Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets) const
     {
         entt::entity closest = entt::null;
         float closestDistance = std::numeric_limits<float>::max();
@@ -201,22 +223,27 @@ namespace crimson
             const glm::vec3 localOrigin(toLocal * glm::vec4(origin, 1.0f));
             const glm::vec3 localDirection(toLocal * glm::vec4(direction, 0.0f));
 
-            const std::optional<float> distance = IntersectBounds(localOrigin, localDirection, mesh->Bounds);
+            const std::optional<float> box = IntersectBounds(localOrigin, localDirection, mesh->Bounds);
+            if (!box || *box >= closestDistance)
+                continue;
 
-            if (distance && *distance < closestDistance)
+            for (size_t index = 0; index + 2 < mesh->Indices.size(); index += 3)
             {
-                closest = handle;
-                closestDistance = *distance;
+                const std::optional<float> distance = IntersectTriangle(localOrigin, localDirection, mesh->Vertices[mesh->Indices[index]].Position,
+                    mesh->Vertices[mesh->Indices[index + 1]].Position, mesh->Vertices[mesh->Indices[index + 2]].Position);
+
+                if (distance && *distance < closestDistance)
+                {
+                    closest = handle;
+                    closestDistance = *distance;
+                }
             }
         }
 
-        return closest == entt::null ? ConstEntity{} : GetEntity(closest);
-    }
+        if (closest == entt::null)
+            return std::nullopt;
 
-    Entity Scene::Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
-    {
-        const ConstEntity hit = std::as_const(*this).Raycast(origin, direction, assets);
-        return hit ? GetEntity(hit.GetRaw()) : Entity{};
+        return RaycastHit{ GetEntity(closest), closestDistance };
     }
 
     std::optional<MeshBounds> Scene::WorldBounds(ConstEntity entity, const AssetManager& assets) const

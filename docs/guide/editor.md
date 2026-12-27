@@ -6,7 +6,7 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 | Panel | What it's for |
 |:------|:--------------|
-| **Scene** | the scene, with a gizmo on the selection. A bar over the picture's top left corner has the gizmo's tools and axes, and a camera button that looks through the selected camera. |
+| **Scene** | the scene, with a gizmo on the selection. A bar over the picture's top left corner has the tools (move, rotate, scale and **Edit shape**), the gizmo's axes, a camera button that looks through the selected camera, and the [Gizmos](#gizmos) menu. |
 | **Game** | the scene through its main camera, also without **Play**. At the end of its tab's line are the picture's shape, 16:9 at first or **Free**, 16:10 or 21:9, and **Stats**, which puts the frame's draw calls and triangles in the picture's corner, the frame times too while the game runs, and **More** the rest. |
 | **Hierarchy** | the entities, and which is under which |
 | **Inspector** | the selected entity or asset |
@@ -21,7 +21,7 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 **View** closes and opens the panels, except the last one of its place, and has **Reset Layout**, which puts every panel back where it starts, also one that floats, and opens and closes them as at a first start. Drag a panel's edge to resize it, or its tab to move it, also out of its place to float over the editor. Double-click a tab, or press **Shift+Space**, for that panel to fill the window, and again for the layout as it was. A right click on a tab has **Close** and **Fill Window**.
 
-The editor keeps how you left it: the layout and the tabs in front, the closed panels, the gizmo's tool, the Game view's shape, the Console's filters and the sizes you dragged. Each project also keeps the Assets folder, the folded components, and for each scene its camera and what you closed in the Hierarchy. A scene opened for the first time is seen whole.
+The editor keeps how you left it: the layout and the tabs in front, the closed panels, the Scene view's tool, the Gizmos menu, the Game view's shape, the Console's filters and the sizes you dragged. Each project also keeps the Assets folder, the folded components, and for each scene its camera and what you closed in the Hierarchy. A scene opened for the first time is seen whole.
 
 The line at the bottom of the window has the last message and, once there are any, how many errors and warnings were logged. A click on the count opens the Console. Errors, and what the editor reports, also show as notifications in the bottom right corner until they fade out or are closed with their x. A click on an error or a warning opens the Console. The title of the window names the project and the scene, with a `*` while the scene has unsaved changes.
 
@@ -49,6 +49,29 @@ A scene is a tree of entities, all under one at the top. That one is called what
 - **Copy and paste** works between scenes and between two editor windows.
 
 A camera and a light point along their -Z axis. The main camera is the one chosen in Scene Settings, or else the first active one in the Hierarchy.
+
+## Gizmos
+
+The Scene view shows what has no picture of its own. The Game view shows none of it.
+
+| What | Shape | Handles with **Edit shape** |
+|:-----|:------|:-------------------------------|
+| **Camera** | what it sees, in the Game view's shape | none |
+| **Directional light** | parallel rays, the way its light falls | none |
+| **Point light** | a sphere | its range |
+| **Spot light** | its cone, with the inner angle faint | its range, and its outer and inner angles |
+| **Collider** | where physics has it: a box, sphere or capsule, or a mesh's triangles, or its convex hull under a body that physics moves | a box's sides, a radius, a capsule's height |
+
+- **A sphere,** of a point light or a collider, also has its outline as you see it, unless you are inside it.
+- **Cameras and lights have icons,** one for each type of light. What is behind geometry is faint, and an icon can still be clicked there.
+- **Click** an icon or a collider's outline to select its entity. An outline behind a mesh loses to the mesh.
+- **Edit shape** (`T`), the tool after move, rotate and scale, puts handles on the selected entity's shapes, in place of the gizmo. With the other tools there are no handles.
+- **Drag a handle** to change the value. A handle on a side that faces away is faint. A box's side moves and the opposite one stays, so **Size** and **Center** both change. A spot light's inner angle has its handles between the outer angle's. It stops at the outer angle, which pushes it along when dragged inward, and a drag stops short of 0, which the Inspector takes. `Ctrl` moves in steps, and a drag is one undo step.
+- **The Gizmos menu** has **Show gizmos**, and for each type an **Icon** switch and its shapes: **Off**, which also hides the handles, **Selected**, which is the selection and what is under it, or **All**. Everything is on and **Selected** at first, and it is yours, not the project's.
+
+A mesh collider that physics doesn't move is drawn with every edge of the mesh, so a detailed one makes the Scene view slow while its shapes show.
+
+What is inside an instance has no handles, and the camera that is looked through draws nothing.
 
 ## Scenes in scenes
 

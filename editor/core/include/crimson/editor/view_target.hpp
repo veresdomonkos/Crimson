@@ -24,6 +24,8 @@ namespace crimson::editor
         void FitTo(glm::uvec2 size);
 
         [[nodiscard]] TextureHandle GetTexture() const { return m_color; }
+        // Of the scene that was last drawn into this, for what is drawn over it
+        [[nodiscard]] TextureHandle GetDepth() const { return m_scene.Depth(); }
         [[nodiscard]] float Aspect() const;
         [[nodiscard]] glm::uvec2 Size() const { return { m_width, m_height }; }
 

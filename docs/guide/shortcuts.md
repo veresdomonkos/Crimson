@@ -22,9 +22,10 @@ The mouse has to be over the Scene panel when a button goes down.
 
 | Input | Does | Where |
 |:------|:-----|:------|
-| Left click | select the nearest mesh under the mouse by its bounds, or nothing. A click inside an instance selects the instance. | Scene |
+| Left click | select the icon, the collider outline or else the nearest mesh under the mouse, or nothing ([Gizmos](editor.md#gizmos)). A click inside an instance selects the instance. | Scene |
 | `W` / `E` / `R` | the gizmo that moves / rotates / scales | Scene |
-| `Ctrl` while dragging the gizmo | snap to 0.5 units, 15 degrees or a scale of 0.1 | Scene |
+| `T` | **Edit shape**: handles on the selected entity's shapes, in place of the gizmo | Scene |
+| `Ctrl` while dragging the gizmo or a handle | snap to 0.5 units, 15 degrees or a scale of 0.1. A handle moves in steps of 0.5 units. | Scene |
 | `Delete` | delete the selected entity | Anywhere |
 | `Ctrl+D` | duplicate it, right after it | Anywhere |
 | `Ctrl+C`, `Ctrl+V` | copy it, and paste it after the selected one, where it was in the world | Anywhere |
@@ -33,7 +34,7 @@ The mouse has to be over the Scene panel when a button goes down.
 | Double-click | look at it in the Scene view, as `F` does | Hierarchy |
 | `Esc` while dragging | cancel the drag | Anywhere |
 
-`W`, `E`, `R` and `F` need the Scene to have focus. The rest work wherever the focus is, unless you are typing or a dialog is open.
+`W`, `E`, `R`, `T` and `F` need the Scene to have focus. The rest work wherever the focus is, unless you are typing or a dialog is open.
 
 ## Number fields
 

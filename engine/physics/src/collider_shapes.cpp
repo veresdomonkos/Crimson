@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <utility>
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -12,7 +13,9 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 
+#include "crimson/physics/hull_edges.hpp"
 #include "jolt_convert.hpp"
+#include "jolt_runtime.hpp"
 
 namespace crimson
 {
@@ -50,6 +53,40 @@ namespace crimson
         return ResultOf(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)));
     }
 
+    std::vector<HullEdge> HullEdgesOf(const Mesh& mesh)
+    {
+        StartJolt();
+
+        const ColliderShapeResult made = MakeHull(mesh);
+        if (!made)
+            return {};
+
+        const auto& hull = static_cast<const JPH::ConvexHullShape&>(**made);
+        const JPH::Vec3 center = hull.GetCenterOfMass(); // what its points are around
+
+        std::set<std::pair<JPH::uint, JPH::uint>> found;
+        std::vector<HullEdge> edges;
+        std::vector<JPH::uint> corners;
+
+        for (JPH::uint face = 0; face < hull.GetNumFaces(); ++face)
+        {
+            corners.resize(hull.GetNumVerticesInFace(face));
+            hull.GetFaceVertices(face, static_cast<JPH::uint>(corners.size()), corners.data());
+
+            for (std::size_t corner = 0; corner < corners.size(); ++corner)
+            {
+                const JPH::uint from = corners[corner];
+                const JPH::uint to = corners[(corner + 1) % corners.size()];
+
+                // Each edge is in two faces
+                if (found.emplace(std::min(from, to), std::max(from, to)).second)
+                    edges.push_back({ FromJolt(hull.GetPoint(from) + center), FromJolt(hull.GetPoint(to) + center) });
+            }
+        }
+
+        return edges;
+    }
+
     ColliderShapeResult ColliderShapes::Make(const ColliderComponent& collider, const glm::vec3& scale, bool dynamic)
     {
         constexpr float kFlat = 0.000001f;
@@ -62,7 +99,7 @@ namespace crimson
         {
             case ColliderShape::Box:
             {
-                const glm::vec3 half = 0.5f * collider.Size * size;
+                const glm::vec3 half = DimensionsOf(collider, scale).HalfExtents;
                 const float smallest = std::min({ half.x, half.y, half.z });
                 if (smallest <= 0.0f)
                     return std::unexpected("its size is 0");
@@ -70,12 +107,11 @@ namespace crimson
                 return ResultOf(JPH::BoxShapeSettings(ToJolt(half), std::min(JPH::cDefaultConvexRadius, smallest)));
             }
             case ColliderShape::Sphere:
-                return ResultOf(JPH::SphereShapeSettings(collider.Radius * std::max({ size.x, size.y, size.z })));
+                return ResultOf(JPH::SphereShapeSettings(DimensionsOf(collider, scale).Radius));
             case ColliderShape::Capsule:
             {
-                // Which is a sphere without a cylinder (CapsuleShapeSettings::Create)
-                const float radius = collider.Radius * std::max(size.x, size.z);
-                return ResultOf(JPH::CapsuleShapeSettings(std::max(0.5f * collider.Height * size.y - radius, 0.0f), radius));
+                const ColliderDimensions capsule = DimensionsOf(collider, scale);
+                return ResultOf(JPH::CapsuleShapeSettings(capsule.HalfCylinder, capsule.Radius));
             }
             case ColliderShape::Mesh:
             {

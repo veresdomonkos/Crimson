@@ -5,7 +5,7 @@
 
 namespace crimson
 {
-    // What a view of a scene is drawn to on the way to its own target, at the view's size: the scene in linear light
+    // What a view of a scene is drawn to on the way to its own target, at the view's size: the scene in linear light, and its depth, which what is drawn over it can sample
     class SceneTargets
     {
     public:

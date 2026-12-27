@@ -90,6 +90,7 @@ namespace crimson::editor
         m_gpuAssets.Sync();
 
         m_sceneRenderer = std::make_unique<SceneRenderer>(GpuResources(), *m_services.Graphics.Renderer, m_gpuAssets, m_session.GetAssets().Database());
+        m_gizmoRenderer = std::make_unique<GizmoRenderer>(GpuResources(), m_services.EngineResources);
         SetupRenderer();
         SetupUI();
         SetupCommands();
@@ -118,9 +119,10 @@ namespace crimson::editor
         const EditorSettings::Layout& layout = m_services.Settings.GetLayout();
 
         m_workspace.SetOpenPanels(layout.Panels);
-        m_sceneViewport->SetTool(static_cast<ui::GizmoTool>(std::clamp(layout.Tool, 0, static_cast<int>(ui::GizmoTool::Scale))));
+        m_sceneViewport->SetTool(static_cast<SceneTool>(std::clamp(layout.Tool, 0, static_cast<int>(SceneTool::EditShape))));
         m_sceneViewport->SetSpace(static_cast<ui::GizmoSpace>(std::clamp(layout.Space, 0, static_cast<int>(ui::GizmoSpace::World))));
         m_gamePanel->SetRatio(layout.GameRatio);
+        m_sceneViewport->SetGizmoSettings(layout.Gizmos);
         m_console->SetView({ layout.ShowMessages, layout.ShowWarnings, layout.ShowErrors, layout.GroupMessages, layout.ConsoleDetailsWidth });
 
         std::map<std::string, PickerWindow::View> views;
@@ -148,6 +150,7 @@ namespace crimson::editor
             .Panels = m_workspace.OpenPanels(),
             .Tool = static_cast<int>(m_sceneViewport->Tool()),
             .Space = static_cast<int>(m_sceneViewport->Space()),
+            .Gizmos = m_sceneViewport->GetGizmoSettings(),
             .GameRatio = m_gamePanel->Ratio(),
             .ShowMessages = console.Messages,
             .ShowWarnings = console.Warnings,
@@ -544,6 +547,16 @@ namespace crimson::editor
         }
 
         m_sceneRenderer->Record(frame, scene, views);
+
+        // Over the picture once it is done, and only in the Scene view
+        if (m_sceneViewport->IsVisible())
+        {
+            // A camera sees what the Game view's shape lets it
+            const float gameAspect = m_gamePanel->Ratio() > 0.0f ? m_gamePanel->Ratio() : m_gameTarget.Aspect();
+
+            m_gizmoRenderer->Record(frame, m_sceneViewport->CollectSceneGizmos(gameAspect), m_sceneView.GetView(scene),
+                                    m_sceneTarget.GetTexture(), m_sceneTarget.GetDepth(), m_sceneTarget.Size(), ui::theme::Scaled(1.0f));
+        }
     }
 
     void ProjectSessionMode::Update(float deltaTime)

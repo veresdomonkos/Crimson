@@ -156,6 +156,18 @@ namespace crimson
     // another shape before.
     [[nodiscard]] glm::vec3 CenterOf(const ColliderComponent& collider);
 
+    // How big a box, sphere or capsule is once its entity's scale is in it, which is what physics and the editor's gizmos go
+    // by. Each shape has only its own set, and a mesh has none.
+    struct ColliderDimensions
+    {
+        glm::vec3 HalfExtents{0.0f}; // of a box
+        float Radius = 0.0f;         // of a sphere or capsule
+        float HalfCylinder = 0.0f;   // of a capsule: half of what is between the middles of its two ends
+    };
+
+    // A sphere takes the largest axis of the scale, and a capsule the larger of X and Z for its radius and Y for its height
+    [[nodiscard]] ColliderDimensions DimensionsOf(const ColliderComponent& collider, const glm::vec3& scale);
+
     // A dynamic one is moved by physics, and not by its parent, while the game runs. A kinematic one is moved by the game in the
     // fixed stages, through its transform or its parent, and pushes what is in its way.
     struct RigidBodyComponent

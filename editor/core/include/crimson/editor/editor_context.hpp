@@ -27,8 +27,8 @@ namespace crimson::editor
         // Opens a code file, such as a shader, in the External Script Editor from the preferences
         std::function<void(const std::filesystem::path&)> OpenCodeFile;
 
-        // What is dragged with the gizmo is one step once this goes back to false. The Scene view sets it on each frame it is
-        // dragged.
+        // What is dragged with the gizmo or a handle is one step once this goes back to false. The Scene view sets it on each
+        // frame it is dragged.
         bool GizmoInUse = false;
 
         // The one picker that can be open: fields open it and take what it chose the next frame

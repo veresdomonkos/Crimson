@@ -2,6 +2,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -66,6 +67,10 @@ namespace crimson::editor::ui
     // A tool that says its name instead of showing an icon
     [[nodiscard]] bool ToolTextButton(std::string_view label, bool on);
     [[nodiscard]] float ToolTextWidth(std::string_view label);
+
+    // Buttons in one field, of which the chosen one is lit, for a choice of a few that is to be seen at a glance. Returns
+    // true when another was chosen.
+    bool SegmentedControl(std::string_view id, std::span<const std::string_view> options, int& chosen);
 
     // A short upright line between two groups of tools
     void ToolDivider();

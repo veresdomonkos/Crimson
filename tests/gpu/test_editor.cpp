@@ -32,6 +32,7 @@
 #include <crimson/editor/component_edits.hpp>
 #include <crimson/editor/editor_application.hpp>
 #include <crimson/editor/editor_settings.hpp>
+#include <crimson/editor/gizmos/gizmo_renderer.hpp>
 #include <crimson/editor/project_manager_mode.hpp>
 #include <crimson/editor/project_session_mode.hpp>
 #include <crimson/editor/panels/asset_field.hpp>
@@ -39,6 +40,7 @@
 #include <crimson/editor/panels/entity_field.hpp>
 #include <crimson/editor/panels/entity_look.hpp>
 #include <crimson/editor/panels/game_panel.hpp>
+#include <crimson/editor/panels/scene_viewport_panel.hpp>
 #include <crimson/editor/panels/viewport_panel.hpp>
 #include <crimson/editor/ui/icons.hpp>
 #include <crimson/editor/ui/window.hpp>
@@ -1016,6 +1018,160 @@ TEST_CASE_METHOD(AssetFixture, "A dragged entity moves after the frame that drew
     CHECK(session.GetHistory().Position() == before);
 }
 
+// The panel's part of the components' gizmos, which the handles and the picking don't cover on their own
+TEST_CASE_METHOD(AssetFixture, "Edit shape has handles in place of the gizmo, and a click goes to an icon, an outline and then a mesh",
+                 "[editor][gizmos]")
+{
+    using crimson::editor::GizmoShapes;
+    using crimson::editor::SceneViewportPanel;
+
+    ProjectSession& session = Context().Session;
+    SceneEditor& editor = session.GetSceneEditor();
+
+    const std::vector<entt::entity> there = UnderRoot(session.GetScene());
+    for (const entt::entity entity : there)
+        editor.Destroy(session.GetScene().GetEntity(entity));
+
+    const glm::mat4 camera = glm::inverse(Session().GetSceneView().GetView(session.GetScene()).View);
+    const glm::vec3 eye(camera[3]);
+    const glm::vec3 right(camera[0]);
+    const glm::vec3 up(camera[1]);
+    const glm::vec3 middle = eye - glm::vec3(camera[2]) * 8.0f;
+
+    const auto create = [&](const char* name, const glm::vec3& position, AnyValue component)
+    {
+        const ConstEntity entity = editor.Create(name, session.GetTop());
+        editor.Edit<TransformComponent>(entity, [&](TransformComponent& c) { c.Position = position; });
+        editor.Put(entity, std::move(component));
+        return entity;
+    };
+
+    const MeshID cubeMesh = Assets().Database().Find<Mesh>("engine/meshes/SM_Cube.obj");
+    REQUIRE(AssetEdits().Load(cubeMesh));
+
+    const glm::vec3 cubeAt = middle + right * 2.0f;
+    const ConstEntity cube = create("Cube", cubeAt, AnyValue::Of(MeshRendererComponent{ .MeshAsset = cubeMesh }));
+    editor.Edit<TransformComponent>(cube, [](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
+
+    // Behind the cube, seen at its middle
+    const ConstEntity marker = create("Marker", eye + (cubeAt - eye) * 1.4f, AnyValue::Of(LightComponent{ .Range = 0.1f }));
+
+    // Colliders before the cube and behind it, both seen on it
+    const ColliderComponent small{ .Size = glm::vec3(0.4f) };
+    const ConstEntity front = create("Front", eye + (cubeAt + right * 0.5f - eye) * 0.6f, AnyValue::Of(small));
+    const ConstEntity behind = create("Behind", eye + (cubeAt - up * 0.6f - eye) * 1.5f, AnyValue::Of(small));
+
+    const ConstEntity lamp = create("Lamp", middle - right * 2.0f, AnyValue::Of(LightComponent{ .Range = 1.5f }));
+
+    auto& scene = dynamic_cast<SceneViewportPanel&>(FindPanel(Session(), "Scene"));
+    scene.Show();
+
+    const crimson::editor::GizmoSettings usual = scene.GetGizmoSettings();
+    crimson::editor::GizmoSettings all;
+    all.Types["collider"].Shapes = GizmoShapes::All;
+    scene.SetGizmoSettings(all);
+
+    session.SelectEntity(lamp);
+    RunFrames(App);
+
+    const auto onScreen = [&](const glm::vec3& point)
+    {
+        const glm::vec4 clip = Session().GetSceneView().GetView(session.GetScene()).GetViewProj() * glm::vec4(point, 1.0f);
+        const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+        return scene.GetImagePosition() + glm::vec2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * scene.GetImageSize();
+    };
+    const auto moveTo = [&](glm::vec2 mouse)
+    {
+        Send(App, MouseMoveEvent(mouse, glm::vec2(0.0f)));
+        RunFrames(App);
+    };
+    const auto button = [&](bool down)
+    {
+        if (down)
+            Send(App, MouseButtonPressEvent(MouseButton::Left, KeyModifiers::None));
+        else
+            Send(App, MouseButtonReleaseEvent(MouseButton::Left, KeyModifiers::None));
+
+        RunFrames(App);
+    };
+
+    // The handle on the axis that runs most across the picture
+    const int axis = std::abs(right.x) > std::abs(right.z) ? 0 : 2;
+    glm::vec3 way(0.0f);
+    way[axis] = right[axis] > 0.0f ? -1.0f : 1.0f;
+
+    const glm::vec3 lampAt = lamp.Get<TransformComponent>().Position;
+    const glm::vec2 handle = onScreen(lampAt + way * 1.5f);
+    const glm::vec2 outward = (handle - onScreen(lampAt)) * 0.2f;
+    const auto range = [&] { return lamp.Get<LightComponent>().Range; };
+    const uint64_t before = session.GetHistory().Position();
+
+    const auto drag = [&](glm::vec2 from)
+    {
+        moveTo(from);
+        button(true);
+
+        for (int step = 1; step <= 3; ++step)
+            moveTo(from + outward * static_cast<float>(step));
+
+        button(false);
+    };
+
+    // The move tool has no handles
+    drag(handle);
+    CHECK(range() == 1.5f);
+    CHECK(session.GetHistory().Position() == before);
+    session.SelectEntity(lamp);
+
+    moveTo(handle);
+    Send(App, KeyPressEvent(KeyPosition::T, Key::T, KeyModifiers::None, false));
+    RunFrames(App);
+    Send(App, KeyReleaseEvent(KeyPosition::T, Key::T, KeyModifiers::None));
+    RunFrames(App);
+    REQUIRE(scene.Tool() == crimson::editor::SceneTool::EditShape);
+
+    // Nor is the move gizmo there with this one, where it would be on the entity
+    drag(onScreen(lampAt));
+    CHECK(lamp.Get<TransformComponent>().Position == lampAt);
+    CHECK(session.GetHistory().Position() == before);
+    session.SelectEntity(lamp);
+    RunFrames(App);
+
+    drag(handle);
+    CHECK(range() > 1.6f);
+    CHECK(session.GetHistory().UndoLabel() == "Change Light");
+
+    session.Undo();
+    CHECK(range() == 1.5f);
+    CHECK(session.GetHistory().Position() == before);
+
+    const auto clicked = [&](const glm::vec3& at)
+    {
+        session.SelectEntity(ConstEntity{});
+        moveTo(onScreen(at));
+        button(true);
+        button(false);
+
+        const ConstEntity selected = session.GetSelected();
+        return selected ? selected.Get<NameComponent>().Name : std::string();
+    };
+    const auto corner = [&](ConstEntity entity) { return entity.Get<TransformComponent>().Position + small.Size * 0.5f; };
+
+    CHECK(clicked(cubeAt) == "Marker");
+    CHECK(clicked(corner(front)) == "Front");
+    CHECK(clicked(corner(behind)) == "Cube");
+    CHECK(clicked(cubeAt - right * 0.6f) == "Cube");
+
+    // All three are on the cube, so without gizmos they are its
+    all.Show = false;
+    scene.SetGizmoSettings(all);
+    CHECK(clicked(cubeAt) == "Cube");
+    CHECK(clicked(corner(front)) == "Cube");
+    CHECK(clicked(corner(behind)) == "Cube");
+
+    scene.SetGizmoSettings(usual);
+}
+
 // Told by the passes: only the Scene view outlines what is selected, which takes two more
 TEST_CASE_METHOD(AssetFixture, "A panel that comes to the front is drawn in the same frame", "[editor]")
 {
@@ -1431,4 +1587,52 @@ TEST_CASE_METHOD(AssetFixture, "The Game view's shape is picked at the end of it
     ImGui::ActivateItemByID(In(WindowNamed("##Combo").ID, "21:9"));
     RunFrames(App);
     CHECK(game.Ratio() == 21.0f / 9.0f);
+}
+
+TEST_CASE("Gizmos are faded where the scene's depth hides them", "[editor][gizmos]")
+{
+    constexpr uint32_t kSize = 64;
+    editor::GizmoRenderer renderer(*Gpu().GPUResources, GetEngineResources());
+    OffscreenTarget target(kSize, kSize);
+
+    // As the scene's, which unlike the target's own is sampled
+    GpuResourceManager& gpu = *Gpu().GPUResources;
+    const TextureHandle depth = gpu.CreateTexture({ .Width = kSize, .Height = kSize, .Format = TextureFormat::Depth32F,
+                                                    .Usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled }, nullptr);
+
+    // Looking down -Z, a unit to the edge of the picture
+    const CameraView view{ glm::mat4(1.0f), glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 10.0f), glm::vec3(0.0f) };
+
+    editor::GizmoList list;
+    const editor::ui::Color white{ 1.0f, 1.0f, 1.0f, 1.0f };
+
+    // One in the top half and one in the bottom half at the same depth, each between two rows of pixels, which it covers
+    list.Lines.push_back({ { -1.0f, 0.5f, -5.0f }, { 1.0f, 0.5f, -5.0f }, white, entt::null, false });
+    list.Lines.push_back({ { -1.0f, -0.5f, -5.0f }, { 1.0f, -0.5f, -5.0f }, white, entt::null, false });
+
+    RenderOneFrame([&](FrameRecorder& frame)
+    {
+        // As if a wall were before the lines in the bottom half, and behind them in the top one
+        const auto clear = [&](int32_t bottom, float to)
+        {
+            frame.AddPass({ .Name = "Depth", .Colors = { target.Color() }, .Depth = depth,
+                            .Clear = { .Flags = ClearFlags::Color | ClearFlags::Depth, .Color = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f), .Depth = to },
+                            .Viewport = RenderRect{ 0, bottom, kSize, kSize / 2 } });
+        };
+        clear(0, 0.2f);
+        clear(static_cast<int32_t>(kSize / 2), 0.8f);
+
+        renderer.Record(frame, list, view, target.Color(), depth, { kSize, kSize }, 1.0f);
+    });
+
+    const Image image = target.Read();
+    const int front = image.AtClip(0.0f, 0.5f).r;
+    const int behind = image.AtClip(0.0f, -0.5f).r;
+
+    CHECK(front > 200);
+    CHECK(behind > 30);
+    CHECK(behind < front / 2);
+    CHECK(IsNear(image.AtClip(0.0f, 0.0f), glm::ivec3(0, 0, 0)));
+
+    gpu.DestroyTexture(depth);
 }

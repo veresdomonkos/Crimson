@@ -31,3 +31,20 @@ TEST_CASE("The UI scale is remembered", "[editor][settings]")
     settings.SetUiScale(150);
     CHECK(EditorSettings(file).GetUiScale() == 150);
 }
+
+TEST_CASE("The Gizmos menu's settings are remembered", "[editor][settings]")
+{
+    const crimson::tests::TempFolder temp;
+    const auto file = temp.Path() / "settings.json";
+
+    EditorSettings settings(file);
+    CHECK(settings.GetLayout().Gizmos.Show);
+    CHECK(settings.GetLayout().Gizmos.Of("collider").Shapes == GizmoShapes::Selected);
+
+    EditorSettings::Layout layout = settings.GetLayout();
+    layout.Gizmos.Show = false;
+    layout.Gizmos.Types["collider"] = { false, GizmoShapes::All };
+    settings.SetLayout(layout);
+
+    CHECK(EditorSettings(file).GetLayout().Gizmos == layout.Gizmos);
+}

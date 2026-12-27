@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include <glm/common.hpp>
 #include <imgui.h>
 
 #include "imgui_convert.hpp"
@@ -99,6 +100,11 @@ namespace crimson::editor::ui
                 }
             }
         }
+    }
+
+    void Painter::Handle(glm::vec2 center, Color color, bool hot)
+    {
+        List(m_list)->AddCircleFilled(ToImVec2(center), theme::Scaled(hot ? 7.0f : 4.5f), ToImU32(hot ? theme::TextOnAccent : color));
     }
 
     void Painter::Picture(const Rect& rect, TextureHandle picture, std::string_view icon, Color iconColor)
