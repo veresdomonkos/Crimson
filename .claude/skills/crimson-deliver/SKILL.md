@@ -1,7 +1,7 @@
 ---
 name: crimson-deliver
 description: Delivers a Crimson task - technical interview, a preview the user approves, implementation and independent review by fresh agents, commits and a pull request. Use when the user runs /crimson-deliver with an issue number or a task description, asks to review work ("use crimson review"), or asks to resume a delivery.
-argument-hint: <issue number | task text> | review [issue | what it should do] | resume
+argument-hint: <issue number | task text> | review [issue | what it should do] | resume [issue]
 ---
 
 # /crimson-deliver
@@ -12,15 +12,15 @@ One tab delivers one task. You talk with the user, decide with them and write th
 
 ## Files
 
-In the folder `git rev-parse --path-format=absolute --git-path deliver` prints (each worktree has its own). Give agents its full path.
+Each task has its own folder, `deliver/<issue number>/` under the folder `git rev-parse --path-format=absolute --git-common-dir` prints, which all worktrees share. Until the issue exists it is `deliver/draft-<short-name>/`; rename it once you have the number. Work with no issue is named after its branch. Give agents the folder's full path, `<folder>` below.
 
 | File | Holds |
 |---|---|
-| `task.md` | `Step:` line, `Issue:`, the task and its "Done when" list, the user's decisions, the approved preview |
+| `task.md` | `Step:`, `Issue:` and `Branch:` lines, the task and its "Done when" list, the user's decisions, the approved preview |
 | `report.md` | written by the implementer |
 | `review.md` | written by the reviewer |
 
-Agents see only their prompt and these files, so write each decision into `task.md` as it is made. If the folder holds an unfinished task (no `Step: done`), ask before replacing it.
+Agents see only their prompt and these files, so write each decision into `task.md` as it is made. Keep old folders.
 
 After an agent returns, check its file with `test -s`. If it is missing, run that agent once more telling it so, then tell the user. Don't write it yourself.
 
@@ -83,4 +83,4 @@ For work already written. Keep the tree as it is. Write `task.md` from the issue
 
 ## resume
 
-Read `task.md` and continue from its `Step:` line (`interview`, `preview`, `issue`, `implement`, `review`, `finish`). Update that line before each step.
+Take the folder of the number given, else of the current branch (`Branch:` in `task.md`); if neither fits, list the unfinished ones and ask. Read its `task.md` and continue from its `Step:` line (`interview`, `preview`, `issue`, `implement`, `review`, `finish`). Update that line before each step.

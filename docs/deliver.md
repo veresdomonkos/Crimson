@@ -14,13 +14,15 @@ One tab delivers one task.
 
 A tiny change skips the interview and the agents.
 
+Each task keeps its decisions, report and review in `.git/deliver/<issue number>/`, which is never committed.
+
 ## Starting it
 
 | Input | Does |
 |:------|:-----|
 | `/crimson-deliver <issue number or task text>` | the full run, from a clean working tree |
 | `/crimson-deliver review [issue or what it should do]` | reviews work that is already written |
-| `/crimson-deliver resume` | continues after `/clear` or an interruption |
+| `/crimson-deliver resume [issue number]` | continues after `/clear` or an interruption |
 
 ## Working on two things
 
