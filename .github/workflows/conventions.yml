@@ -1,0 +1,54 @@
+name: Conventions
+
+# The branch name, commit message, whitespace and file name rules in CONTRIBUTING.md. The git hooks check most of them
+# on each commit, and this checks them again, as hooks can be skipped or not set up.
+# pull_request_target takes this workflow from the default branch, and the script comes from there too, so neither a
+# pull request nor the branch it is based on can weaken the check. Nothing of the pull request is ever checked out or
+# run, only read by git.
+on:
+  pull_request_target:
+    # Changing the base branch is an edit, and changes which commits are checked
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conventions-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    # The pull request's fields only reach the scripts through the environment, never written into them
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      BRANCH: ${{ github.head_ref }}
+      NUMBER: ${{ github.event.pull_request.number }}
+
+    steps:
+      - name: Check out the default branch, with the history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Fetch the commits of the pull request and its base
+        run: git fetch --no-tags origin "$BASE" "refs/pull/$NUMBER/head"
+
+      # A fork's branches are named however its owner likes
+      - name: Check the branch name
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: sh tools/check_conventions.sh branch "$BRANCH"
+
+      # Each check runs even when one before it failed, so a run lists everything there is to fix
+      - name: Check the commit messages
+        if: ${{ !cancelled() }}
+        run: sh tools/check_conventions.sh commits "$BASE" "$HEAD"
+
+      - name: Check the changed files
+        if: ${{ !cancelled() }}
+        run: sh tools/check_conventions.sh files "$BASE...$HEAD"
