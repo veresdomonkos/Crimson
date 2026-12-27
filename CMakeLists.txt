@@ -176,7 +176,9 @@ set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
 set(OBJECT_LAYER_BITS 32 CACHE STRING "" FORCE)
 crimson_add_external(external/JoltPhysics/Build)
 
-# native file dialogs
+# native file dialogs. On Linux through the desktop's portal, as GTK would have to come with the editor, which is X11 only
+set(NFD_PORTAL ON CACHE BOOL "" FORCE)
+set(NFD_WAYLAND OFF CACHE BOOL "" FORCE)
 crimson_add_external(external/nativefiledialog-extended)
 
 # Catch2

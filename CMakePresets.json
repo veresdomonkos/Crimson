@@ -1,0 +1,61 @@
+{
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/${presetName}"
+        },
+        {
+            "name": "release",
+            "description": "What gets released",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_SKIP_RPATH": "ON",
+                "CRIMSON_ENABLE_PROFILER": "OFF"
+            }
+        },
+        {
+            "name": "asan",
+            "description": "Debug with AddressSanitizer, without precompiled headers, so a missing include fails",
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "CMAKE_DISABLE_PRECOMPILE_HEADERS": "ON",
+                "CRIMSON_ENABLE_PROFILER": "ON",
+                "CMAKE_C_FLAGS": "-fsanitize=address -fno-omit-frame-pointer",
+                "CMAKE_CXX_FLAGS": "-fsanitize=address -fno-omit-frame-pointer",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address -fno-omit-frame-pointer"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "release",
+            "configurePreset": "release",
+            "targets": ["crimson_editor", "crimson_tests", "crimson_gpu_tests", "crimson_editor_pictures"]
+        },
+        {
+            "name": "asan",
+            "configurePreset": "asan",
+            "targets": ["crimson_editor", "crimson_tests", "crimson_gpu_tests"]
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "release",
+            "configurePreset": "release",
+            "output": { "outputOnFailure": true },
+            "execution": { "jobs": 4 }
+        },
+        {
+            "name": "asan",
+            "configurePreset": "asan",
+            "output": { "outputOnFailure": true },
+            "execution": { "jobs": 4 },
+            "filter": { "exclude": { "name": "crimson_editor_pictures" } }
+        }
+    ]
+}

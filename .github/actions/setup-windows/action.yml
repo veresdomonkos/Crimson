@@ -1,0 +1,144 @@
+name: Set up Windows
+description: >-
+  MSYS2, the Vulkan SDK and loader, and Mesa, which renders on the CPU as the runners have no GPU. Downloads are cached,
+  and only main saves them, except MSYS2's packages, which its own action saves on every run.
+
+inputs:
+  ccache-name:
+    description: Which job's compiler cache to restore. No name may start with another's, as it is restored by prefix.
+    required: true
+
+outputs:
+  ccache-key:
+    description: The key to save the compiler cache under
+    value: ccache-${{ inputs.ccache-name }}-${{ github.sha }}
+
+runs:
+  using: composite
+  steps:
+    # LFS bandwidth is metered, so the files only download once
+    - name: List the Git LFS files
+      id: lfs
+      shell: bash
+      run: echo "hash=$(git lfs ls-files --long | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the Git LFS files
+      id: lfs-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .git/lfs
+        key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.hash }}
+
+    - name: Download the embedded files from Git LFS
+      shell: bash
+      run: git lfs pull --include="editor/core/resources/**,editor/ui/resources/**,engine/*/resources/**"
+
+    - name: Save the Git LFS files
+      if: github.ref == 'refs/heads/main' && steps.lfs-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .git/lfs
+        key: ${{ steps.lfs-cache.outputs.cache-primary-key }}
+
+    # MSYS2's Vulkan library is named libvulkan-1.dll, which wouldn't be on a user's machine.
+    # The SDK's is vulkan-1.dll, which graphics drivers install.
+    - name: Restore the Vulkan SDK
+      id: vulkan-sdk
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: C:\VulkanSDK
+        key: vulkan-sdk-windows-${{ env.VULKAN_SDK_VERSION }}
+
+    - name: Install the Vulkan SDK
+      if: steps.vulkan-sdk.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        $installer = "$env:RUNNER_TEMP\vulkan_sdk.exe"
+        Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan_sdk.exe" -OutFile $installer
+        if ((Get-FileHash $installer).Hash -ne $env:VULKAN_SDK_SHA256) { throw "The Vulkan SDK's download has another hash" }
+        Start-Process -Wait -FilePath $installer -ArgumentList "--root C:\VulkanSDK\$env:VULKAN_SDK_VERSION --accept-licenses --default-answer --confirm-command install"
+
+    - name: Save the Vulkan SDK
+      if: github.ref == 'refs/heads/main' && steps.vulkan-sdk.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: C:\VulkanSDK
+        key: ${{ steps.vulkan-sdk.outputs.cache-primary-key }}
+
+    # The runners have no graphics driver, so the Vulkan loader, which a driver brings, comes on its own too
+    - name: Restore Mesa and the Vulkan loader
+      id: mesa
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: C:\crimson-mesa
+        key: mesa-${{ env.MESA_VERSION }}-vulkan-${{ env.VULKAN_SDK_VERSION }}
+
+    - name: Download Mesa and the Vulkan loader
+      if: steps.mesa.outputs.cache-hit != 'true'
+      shell: pwsh
+      run: |
+        function Get-Pinned($url, $file, $hash) {
+          Invoke-WebRequest $url -OutFile $file
+          if ((Get-FileHash $file).Hash -ne $hash) { throw "$url has another hash" }
+        }
+
+        $mesa = "$env:RUNNER_TEMP\mesa.7z"
+        Get-Pinned "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z" $mesa $env:MESA_SHA256
+        7z x $mesa -oC:\crimson-mesa "x64\*"
+
+        $loader = "$env:RUNNER_TEMP\vulkan-runtime.zip"
+        Get-Pinned "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/VulkanRT-X64-$env:VULKAN_SDK_VERSION-Components.zip" $loader $env:VULKAN_RUNTIME_SHA256
+        7z e $loader -oC:\crimson-mesa\loader "VulkanRT-X64-$env:VULKAN_SDK_VERSION-Components\x64\vulkan-1.dll"
+
+    - name: Save Mesa and the Vulkan loader
+      if: github.ref == 'refs/heads/main' && steps.mesa.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: C:\crimson-mesa
+        key: ${{ steps.mesa.outputs.cache-primary-key }}
+
+    # The loader ignores the variables that name a driver in an elevated process, which the runner's are, so lavapipe
+    # is registered. Mesa's OpenGL is the DLLs that the job puts next to each program.
+    - name: Set up Mesa
+      shell: pwsh
+      run: |
+        Copy-Item C:\crimson-mesa\loader\vulkan-1.dll C:\Windows\System32 -Force
+        New-Item -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Force | Out-Null
+        New-ItemProperty -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Name C:\crimson-mesa\x64\lvp_icd.x86_64.json -PropertyType DWord -Value 0 -Force | Out-Null
+        "GALLIUM_DRIVER=llvmpipe" | Out-File $env:GITHUB_ENV -Append
+        "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_SDK_VERSION" | Out-File $env:GITHUB_ENV -Append
+
+    # The runner's own MSYS2, which saves downloading and unpacking one
+    - name: Set up MSYS2
+      uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
+      with:
+        msystem: UCRT64
+        release: false
+        update: false
+        cache: true
+        pacboy: >-
+          gcc:p
+          cmake:p
+          ninja:p
+          ccache:p
+          lld:p
+
+    - name: Show errors on the run's page
+      shell: pwsh
+      run: echo "::add-matcher::.github/problem-matchers.json"
+
+    - name: Restore the compiler cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .ccache
+        key: ccache-${{ inputs.ccache-name }}-${{ github.sha }}
+        restore-keys: ccache-${{ inputs.ccache-name }}-
+
+    # MSYS2 may be newer on each run, so ccache knows the compiler by its contents rather than its file times, which
+    # would make every compile a miss
+    - name: Set up the compiler cache
+      shell: pwsh
+      run: |
+        "CCACHE_DIR=$env:GITHUB_WORKSPACE\.ccache" | Out-File $env:GITHUB_ENV -Append
+        "CCACHE_MAXSIZE=1G" | Out-File $env:GITHUB_ENV -Append
+        "CCACHE_COMPILERCHECK=content" | Out-File $env:GITHUB_ENV -Append

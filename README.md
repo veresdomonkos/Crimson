@@ -45,10 +45,9 @@ A project's own code can't be loaded into the editor yet, the biggest piece miss
 Builds of each release go on the [Releases page](https://github.com/veresdomonkos/Crimson/releases), with the demo project. The first one, v0.1, isn't out yet. Until then, build it from source.
 
 - **Windows** needs 10 or newer and a graphics driver. The driver brings `vulkan-1.dll`, which the editor needs to start even with `--opengl`.
-- **Linux** is one AppImage, for Ubuntu 24.04 or newer, on X11 or on Wayland through XWayland.
-  - Make it executable with `chmod +x`.
-  - If it complains about FUSE, install `libfuse2t64` (`libfuse2` on older distros).
+- **Linux** is a `tar.gz`, for Ubuntu 24.04 or newer and other distributions as new, on X11 or on Wayland through XWayland.
   - It needs a graphics driver with the Vulkan loader (`libvulkan1`).
+  - The file dialogs need `xdg-desktop-portal`, which desktops such as GNOME and KDE come with.
 
 ## Building from source
 

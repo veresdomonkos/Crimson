@@ -43,7 +43,9 @@ namespace crimson::editor::project_state
             state.AssetsFolder = json.value("assetsFolder", std::string());
             state.FoldedSections = json.value("foldedSections", std::set<std::string>{});
 
-            for (const auto& [id, scene] : json.value("scenes", nlohmann::json::object()).items())
+            // items() only refers to the object, which GCC 13 destroys before the loop unless it is named
+            const nlohmann::json scenes = json.value("scenes", nlohmann::json::object());
+            for (const auto& [id, scene] : scenes.items())
                 state.Scenes[AssetID::FromString(id)] = ReadScene(scene);
 
             return state;

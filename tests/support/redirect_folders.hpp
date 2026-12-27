@@ -15,8 +15,8 @@ namespace crimson::tests
 #endif
     }
 
-    // What the engine's own assets import to is kept in one folder for the whole run, the one CRIMSON_CACHE names, as CI does to
-    // keep them between runs. Without it they go in the fallback, and never in the user's real cache.
+    // What the engine's own assets import to is kept in one folder for the whole run, the one CRIMSON_CACHE names, to keep
+    // them between runs. Without it they go in the fallback, and never in the user's real cache.
     inline std::filesystem::path RedirectCache(const std::filesystem::path& fallback)
     {
         if (const char* chosen = std::getenv("CRIMSON_CACHE"); chosen && *chosen)

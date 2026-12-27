@@ -9,7 +9,7 @@ For someone who builds Crimson from source: what it needs, its options, the test
 - The [Vulkan SDK](https://vulkan.lunarg.com/) 1.3+, for the headers, the loader and the validation layers
 - A GPU and driver with Vulkan 1.3 (dynamic rendering, synchronization2) and/or OpenGL 4.5
 - [Git LFS](https://git-lfs.com/), for the fonts, the icons, the meshes and the sample project
-- On Linux, the headers of X11 and udev, which SDL needs for windows and gamepads, and those of GTK for the file dialogs. On Ubuntu they are `apt install libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libudev-dev libgtk-3-dev`. Without udev's, SDL builds without a word but may not notice a gamepad.
+- On Linux, the headers of X11 and udev, which SDL needs for windows and gamepads, and those of D-Bus for the file dialogs, with pkg-config to find them. On Ubuntu they are `apt install pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libudev-dev libdbus-1-dev`. Without udev's, SDL builds without a word but may not notice a gamepad. The file dialogs are the desktop's own, through [xdg-desktop-portal](https://flatpak.github.io/xdg-desktop-portal/), so running the editor needs a desktop that has one.
 - Optionally [ccache](https://ccache.dev/) 4.8+, which makes rebuilding files that were built before almost free. CMake uses it when it is on the PATH. It is `pacman -S mingw-w64-ucrt-x86_64-ccache` in MSYS2 and `apt install ccache` on Ubuntu.
 - Optionally [lld](https://lld.llvm.org/), which links the large Debug builds many times faster than GNU ld. CMake uses it when the compiler can. It is `pacman -S mingw-w64-ucrt-x86_64-lld` in MSYS2 and `apt install lld` on Ubuntu.
 
@@ -29,9 +29,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target crimson_editor
 ```
 
+- **Presets:** `CMakePresets.json` has the two builds CI makes, `release` and `asan`, in `build/release` and `build/asan`: `cmake --preset release`, `cmake --build --preset release`, `ctest --preset release`. They need Ninja.
 - **Debug info:** the libraries in `external/` only get line tables, so call stacks through them still have files and lines, but their variables can't be inspected. Our own code gets full debug info.
 - **Static linking:** the editor needs no DLLs but the system's and the graphics driver's, so the executable can run from anywhere.
-- **Precompiled headers:** `cmake/PrecompileHeaders.cmake` lists standard and third-party headers only, because an edit to a header in the list rebuilds the whole target. Files keep their own includes, and the `linux-gcc` CI job builds without precompiled headers, so a missing one fails the pull request. The backends' list has the Vulkan headers too. That was measured at about 5% more compile time than a separate list for the Vulkan files, which isn't worth a second target.
+- **Precompiled headers:** `cmake/PrecompileHeaders.cmake` lists standard and third-party headers only, because an edit to a header in the list rebuilds the whole target. Files keep their own includes, and the `linux-asan` CI job builds without precompiled headers, so a missing one fails the pull request. The backends' list has the Vulkan headers too. That was measured at about 5% more compile time than a separate list for the Vulkan files, which isn't worth a second target.
 - **SPIRV-Tools:** glslang uses it to legalize the SPIR-V it makes from HLSL, so `external/SPIRV-Tools` and `external/SPIRV-Headers` are submodules of their own. When glslang is updated, move both to the commits in its `known_good.json`, and raise the version of the `ShaderImporter` ([why](architecture/importing.md#the-import-cache)).
 - **Platform code:** what differs between Windows and Linux goes in files for each platform, which CMake picks, not in `#ifdef` blocks in shared code: `src/os/windows/` and `src/os/posix/` in core, `src/platform/windows/` and `src/platform/posix/` in the editor. Core's compile definitions give every target that links it `NOMINMAX` and `WIN32_LEAN_AND_MEAN` on Windows, so `windows.h` is included plainly.
 - **Measuring performance:** use **Release** (or RelWithDebInfo). Debug builds, especially with validation layers enabled, are many times slower and give misleading numbers.
@@ -50,16 +51,18 @@ cmake --build build --target crimson_editor
 
 ## Git hooks
 
-Configuring CMake sets `core.hooksPath` to [`.githooks`](../.githooks), unless the checkout already has hooks of its own set. Without CMake, `git config core.hooksPath .githooks` does the same. The hooks refuse a commit that breaks the [conventions](../CONTRIBUTING.md):
+Configuring CMake sets `core.hooksPath` to [`.githooks`](../.githooks), unless the checkout already has hooks of its own set. Without CMake, `git config core.hooksPath .githooks` does the same. The hooks refuse a commit or a push that breaks the [conventions](../CONTRIBUTING.md):
 
-- **pre-commit:** a commit on `main`, a branch without one of the [prefixes](../CONTRIBUTING.md#branches), and staged lines with trailing whitespace, a CR or tab indentation (in C++, HLSL and CMake files, set in [`.gitattributes`](../.gitattributes)). It also refuses a changed source or text file that doesn't end with a newline. Only the lines and files a commit changes are checked, so older code is left alone until it is edited.
-- **commit-msg:** an empty subject, one that ends with a period or is over 100 characters, and a body without a blank line before it.
+- **pre-commit:** a commit on `main`, a branch without one of the [prefixes](../CONTRIBUTING.md#branches), and staged lines with trailing whitespace, a CR or tab indentation (in C++, HLSL and CMake files, set in [`.gitattributes`](../.gitattributes)). It also refuses a changed or renamed source or text file that doesn't end with a newline, a new C++ file whose path isn't `snake_case` and a new engine asset without its [prefix](../CONTRIBUTING.md#engine-assets). Only the lines and files a commit changes are checked, so older code is left alone until it is edited.
+- **commit-msg:** an empty subject, one that starts with a capital, ends with a period or is over 100 characters, and a body without a blank line before it. `fixup!`, `squash!` and `amend!` commits pass here, and the pull request's check refuses them until they are squashed.
+- **pre-push:** a push to `main`.
 
-The rules are in [`tools/check_conventions.sh`](../tools/check_conventions.sh), which the `conventions` CI job runs too, so `--no-verify` only moves the failure to the pull request. It can also run by hand:
+The rules are in [`tools/check_conventions.sh`](../tools/check_conventions.sh), which the [`conventions` workflow](../.github/workflows/conventions.yml) runs too, so `--no-verify` only moves the failure to the pull request. It can also run by hand:
 
 ```bash
 sh tools/check_conventions.sh branch "$(git branch --show-current)"
 sh tools/check_conventions.sh files --cached
+sh tools/check_conventions.sh commits main HEAD
 sh tools/check_conventions.sh files main...HEAD
 ```
 
@@ -113,18 +116,21 @@ Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu
 
 ## CI
 
-[CI](../.github/workflows/ci.yml) runs on pull requests and on `main`, and a new push cancels the run it replaces.
+[CI](../.github/workflows/ci.yml) runs on pull requests and on `main`, with the same jobs on both, and a new push to a pull request cancels the run it replaces.
 
 | Job | Runs on | Does |
 |:----|:--------|:-----|
-| `conventions` | Ubuntu 24.04 | checks the branch name, commit messages and whitespace, like the [git hooks](#git-hooks). Only on pull requests. |
-| `windows` | Windows, MinGW | builds Release, runs `crimson_tests`, packages a zip |
-| `linux-package` | Ubuntu 24.04 | packages an AppImage, and checks that it starts |
-| `linux-gcc` | Ubuntu 26.04 | builds Debug, runs both test programs, the [pictures](#pictures-of-the-editor) and the `[visible]` tests, and builds the engine without the editor |
-| `linux-asan` | Ubuntu 26.04 | builds Debug with AddressSanitizer, runs both test programs and the `[visible]` tests |
+| `conventions` | Ubuntu 24.04 | checks the branch name, commit messages, whitespace and file names, like the [git hooks](#git-hooks). Only on pull requests. |
+| `linux` | Ubuntu 24.04 | builds the `release` preset, runs both test programs, the [pictures](#pictures-of-the-editor) and the `[visible]` tests, and packages a `tar.gz` |
+| `windows` | Windows, MinGW | the same, and packages a zip |
+| `linux-asan` | Ubuntu 26.04 | builds the `asan` preset, Debug with AddressSanitizer and without precompiled headers, and runs both test programs and the `[visible]` tests |
 
-- **No GPU on Linux:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan, on an Xvfb display. A bug in a GPU's driver won't show up there, so `crimson_gpu_tests` is still worth running locally.
-- **Caches:** ccache, the Vulkan SDK, the Git LFS files, the downloaded Ubuntu packages and the import cache are kept between runs. The import cache's key is the commit, like ccache's. A run that finds only an older one still works, as an entry made from other inputs has another key and is only a miss. The Ubuntu mirror can be slow, so the package install stops after 15 minutes. Running the job again goes on from what is in the cache.
+- **One build for both backends:** every test program that draws runs once with OpenGL and once with Vulkan.
+- **No GPU:** Mesa renders on the CPU, with llvmpipe for OpenGL and lavapipe for Vulkan. Linux takes Ubuntu's, on an Xvfb display, and Windows a pinned [mesa-dist-win](https://github.com/pal1000/mesa-dist-win). A bug in a GPU's driver won't show up there, so `crimson_gpu_tests` is still worth running locally.
+- **Packages:** each holds the editor, the README and the licenses. CI unpacks it outside the checkout, checks that it needs no GTK or MinGW libraries, and starts it.
+- **Conventions:** [its workflow](../.github/workflows/conventions.yml) and script are taken from `main`, whatever branch the pull request is based on, so a change to either takes effect once it is merged. Changing the base branch runs it again.
+- **Setup:** what a job needs before it configures is in [`.github/actions`](../.github/actions), one for each system, and the build's settings are in `CMakePresets.json`. Third-party actions are pinned to a commit and downloads to a hash.
+- **Caches:** each build job has one compiler cache of 1 GB at most. It, the Vulkan SDK, Mesa, the Git LFS files and the downloaded packages are saved by runs on `main` only, the compiler cache also when the job fails, and pull requests read them. After each run on `main`, [`trim-caches`](../.github/workflows/trim-caches.yml) deletes the compiler caches that newer ones replaced, to stay under GitHub's limit of 10 GB. MSYS2's packages are cached by `msys2/setup-msys2`, which saves them on pull requests too. The Ubuntu mirror can be slow, so each step of the package install stops after 15 minutes.
 
 ## Releases
 
@@ -136,7 +142,7 @@ git push origin v0.1.0
 ```
 
 - [The workflow](../.github/workflows/release.yml) checks that the tag is on `main`, and runs all of CI.
-- It then creates a draft on the Releases page, with the Windows zip, the Linux AppImage and the demo project.
+- It then creates a draft on the Releases page, with the Windows zip, the Linux `tar.gz` and the demo project.
 - A draft isn't public, so it can be downloaded and checked before publishing it by hand.
 - Every CI run also has the same packages to download from its page.
 

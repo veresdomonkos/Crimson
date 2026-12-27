@@ -1,0 +1,149 @@
+name: Set up Linux
+description: Everything a Linux build job needs before it configures. Downloads are cached, and only main saves them.
+
+inputs:
+  ccache-name:
+    description: Which job's compiler cache to restore. No name may start with another's, as it is restored by prefix.
+    required: true
+  packages:
+    description: Ubuntu packages this job needs on top of the common ones
+    default: ""
+  vulkan-sdk:
+    description: The version of the Vulkan SDK to install, for an Ubuntu whose own headers are too old
+    default: ""
+  vulkan-sdk-sha256:
+    description: The SHA-256 of that SDK's download
+    default: ""
+
+outputs:
+  ccache-key:
+    description: The key to save the compiler cache under
+    value: ccache-${{ inputs.ccache-name }}-${{ github.sha }}
+
+runs:
+  using: composite
+  steps:
+    # LFS bandwidth is metered, so the files only download once
+    - name: List the Git LFS files
+      id: lfs
+      shell: bash
+      run: echo "hash=$(git lfs ls-files --long | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the Git LFS files
+      id: lfs-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .git/lfs
+        key: lfs-${{ runner.os }}-${{ steps.lfs.outputs.hash }}
+
+    - name: Download the embedded files from Git LFS
+      shell: bash
+      run: git lfs pull --include="editor/core/resources/**,editor/ui/resources/**,engine/*/resources/**"
+
+    - name: Save the Git LFS files
+      if: github.ref == 'refs/heads/main' && steps.lfs-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .git/lfs
+        key: ${{ steps.lfs-cache.outputs.cache-primary-key }}
+
+    - name: Name the system
+      id: system
+      shell: bash
+      run: . /etc/os-release && echo "name=$ID$VERSION_ID" >> "$GITHUB_OUTPUT"
+
+    # The Ubuntu mirror is sometimes so slow that downloading the packages takes most of an hour, so the ones it
+    # sent before come from the cache. apt still installs them as usual, and only downloads what is newer.
+    - name: Restore the downloaded packages
+      id: apt-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ~/apt-archives
+        key: apt-${{ steps.system.outputs.name }}-${{ inputs.ccache-name }}
+        restore-keys: apt-${{ steps.system.outputs.name }}-${{ inputs.ccache-name }}-
+
+    # Without the limit a stalled mirror holds the job for an hour, with it the job fails and can be run again
+    - name: Install the packages
+      id: apt
+      shell: bash
+      env:
+        DEBIAN_FRONTEND: noninteractive
+        PACKAGES: ${{ inputs.packages }}
+      run: |
+        # The runner rebuilds its man page index after every install, and nothing here reads it
+        sudo rm -f /var/lib/man-db/auto-update
+        mkdir -p ~/apt-archives/partial
+        apt="sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Dir::Cache::Archives=$HOME/apt-archives -o APT::Keep-Downloaded-Packages=true"
+        timeout 15m $apt update
+        timeout 15m $apt install -y --no-install-recommends \
+          cmake ninja-build ccache lld pkg-config dbus \
+          libvulkan-dev libgl-dev libgl1-mesa-dri mesa-vulkan-drivers xvfb xauth \
+          libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxfixes-dev libudev-dev libdbus-1-dev \
+          $PACKAGES
+        # Versions that were replaced go, so the cache doesn't grow forever, and the cache step can read the rest
+        $apt autoclean
+        sudo chown -R "$USER" ~/apt-archives
+        echo "hash=$(cd ~/apt-archives && ls *.deb 2>/dev/null | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+    # Keyed by what is in it, so an entry is only saved when the packages have changed
+    - name: Save the downloaded packages
+      if: >-
+        github.ref == 'refs/heads/main' &&
+        steps.apt-cache.outputs.cache-matched-key != format('apt-{0}-{1}-{2}', steps.system.outputs.name, inputs.ccache-name, steps.apt.outputs.hash)
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: ~/apt-archives
+        key: apt-${{ steps.system.outputs.name }}-${{ inputs.ccache-name }}-${{ steps.apt.outputs.hash }}
+
+    - name: Restore the Vulkan SDK
+      id: vulkan-sdk
+      if: inputs.vulkan-sdk != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .vulkan-sdk
+        key: vulkan-sdk-linux-${{ inputs.vulkan-sdk }}
+
+    - name: Download the Vulkan SDK
+      if: inputs.vulkan-sdk != '' && steps.vulkan-sdk.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ inputs.vulkan-sdk }}
+        SHA256: ${{ inputs.vulkan-sdk-sha256 }}
+      run: |
+        archive="$RUNNER_TEMP/vulkan_sdk.tar.xz"
+        curl -fsSL -o "$archive" "https://sdk.lunarg.com/sdk/download/$VERSION/linux/vulkan_sdk.tar.xz"
+        echo "$SHA256  $archive" | sha256sum -c -
+        mkdir -p .vulkan-sdk
+        # Without the sources, which are most of it
+        tar -xJf "$archive" -C .vulkan-sdk --wildcards "$VERSION/x86_64/*"
+
+    - name: Save the Vulkan SDK
+      if: github.ref == 'refs/heads/main' && inputs.vulkan-sdk != '' && steps.vulkan-sdk.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .vulkan-sdk
+        key: vulkan-sdk-linux-${{ inputs.vulkan-sdk }}
+
+    - name: Point the build at the Vulkan SDK
+      if: inputs.vulkan-sdk != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.vulkan-sdk }}
+      run: echo "VULKAN_SDK=$GITHUB_WORKSPACE/.vulkan-sdk/$VERSION/x86_64" >> "$GITHUB_ENV"
+
+    - name: Show errors on the run's page
+      shell: bash
+      run: echo "::add-matcher::.github/problem-matchers.json"
+
+    - name: Restore the compiler cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: .ccache
+        key: ccache-${{ inputs.ccache-name }}-${{ github.sha }}
+        restore-keys: ccache-${{ inputs.ccache-name }}-
+
+    - name: Set up the compiler cache
+      shell: bash
+      run: |
+        echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"

@@ -98,7 +98,7 @@ namespace
         {
             crimson::pictures::Stage stage(desktop, folder, scenario.Size);
             scenario.Arrange(stage);
-            stage.Run(0.5f);
+            stage.Settle();
 
             std::optional<Area> crop;
             if (!scenario.Panel.empty())

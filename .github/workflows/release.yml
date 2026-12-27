@@ -14,7 +14,7 @@ jobs:
 
     steps:
       - name: Check out, with the history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           lfs: false
@@ -34,24 +34,30 @@ jobs:
       contents: write
 
     steps:
+      - name: Check out the demo project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: samples/Demo
+
+      - name: Download the demo project's files from Git LFS
+        run: git lfs pull --include="samples/Demo/**"
+
       - name: Download the Windows package
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: Crimson-windows-x64
-          path: Crimson-${{ github.ref_name }}-windows-x64
 
       - name: Download the Linux package
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: Crimson-linux-x86_64
 
+      # The packages hold no samples, so the demo project comes on its own
       - name: Prepare the files
         run: |
-          zip -r "Crimson-$GITHUB_REF_NAME-windows-x64.zip" "Crimson-$GITHUB_REF_NAME-windows-x64"
-          mv Crimson-x86_64.AppImage "Crimson-$GITHUB_REF_NAME-linux-x86_64.AppImage"
-
-          # The AppImage is read-only inside, so the demo project comes on its own
-          (cd "Crimson-$GITHUB_REF_NAME-windows-x64/samples" && zip -r "$GITHUB_WORKSPACE/Crimson-$GITHUB_REF_NAME-demo-project.zip" Demo)
+          mv Crimson-windows-x64.zip "Crimson-$GITHUB_REF_NAME-windows-x64.zip"
+          mv Crimson-linux-x86_64.tar.gz "Crimson-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
+          (cd samples && zip -r "$GITHUB_WORKSPACE/Crimson-$GITHUB_REF_NAME-demo-project.zip" Demo)
 
       - name: Create the draft release
         env:
@@ -59,7 +65,7 @@ jobs:
         run: >-
           gh release create "$GITHUB_REF_NAME"
           "Crimson-$GITHUB_REF_NAME-windows-x64.zip"
-          "Crimson-$GITHUB_REF_NAME-linux-x86_64.AppImage"
+          "Crimson-$GITHUB_REF_NAME-linux-x86_64.tar.gz"
           "Crimson-$GITHUB_REF_NAME-demo-project.zip"
           --repo "$GITHUB_REPOSITORY"
           --verify-tag
