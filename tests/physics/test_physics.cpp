@@ -10,6 +10,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <crimson/assets/physics_material.hpp>
+#include <crimson/physics/hull_edges.hpp>
 #include <crimson/physics/physics.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
@@ -1130,4 +1131,24 @@ TEST_CASE_METHOD(Fixture, "A body under an uneven parent that is turned from out
 
     Steps(100);
     CHECK(PositionOf(block).y == Approx(3.0f).margin(kRest));
+}
+
+TEST_CASE("The edges of a mesh's convex hull are those of what a moving body collides with", "[physics]")
+{
+    // A cube with a point inside, which the hull leaves out
+    Mesh mesh;
+    for (int corner = 0; corner < 8; ++corner)
+        mesh.Vertices.push_back({ .Position = { corner & 1 ? 1.0f : -1.0f, corner & 2 ? 2.0f : -2.0f, corner & 4 ? 3.0f : -3.0f } });
+
+    mesh.Vertices.push_back({ .Position = glm::vec3(0.0f) });
+
+    const std::vector<HullEdge> edges = HullEdgesOf(mesh);
+    REQUIRE(edges.size() == 12);
+
+    for (const HullEdge& edge : edges)
+    {
+        const glm::vec3 way = glm::abs(edge.To - edge.From);
+        CHECK(std::abs(edge.From.x) == Catch::Approx(1.0f));
+        CHECK((way.x > 0.1f) + (way.y > 0.1f) + (way.z > 0.1f) == 1);
+    }
 }

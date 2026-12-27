@@ -69,7 +69,8 @@ namespace crimson::editor
             return;
 
         const Scene& scene = m_context.Session.GetScene();
-        ConstEntity entity = scene.Raycast(origin, direction, m_context.Session.GetAssets());
+        const std::optional<RaycastHit> hit = scene.Raycast(origin, direction, m_context.Session.GetAssets());
+        ConstEntity entity = hit ? hit->Entity : ConstEntity{};
 
         // What is inside an instance can't be changed here, so a click means the instance
         while (entity && entity.Has<InstancedComponent>())
@@ -129,7 +130,10 @@ namespace crimson::editor
             if (asset_drop::MakesEntity(m_context, *info->Type))
                 asset_drop::MakeAt(m_context, dropped, GetDropPosition(origin, direction));
             else
-                asset_drop::Give(m_context, dropped, m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets()));
+            {
+                const std::optional<RaycastHit> hit = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
+                asset_drop::Give(m_context, dropped, hit ? hit->Entity : ConstEntity{});
+            }
         });
     }
 

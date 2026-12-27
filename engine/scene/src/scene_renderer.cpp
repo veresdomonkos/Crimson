@@ -190,10 +190,11 @@ namespace crimson
             *freeRead = m_shadowAtlas;
 
         if (toneMap)
-        {
             sceneInfo.Colors = { view.Targets->Color() };
+
+        // With or without the tone mapping, so the scene is depth tested, and what is drawn over it can see how deep it is
+        if (view.Targets)
             sceneInfo.Depth = view.Targets->Depth();
-        }
 
         PassBuilder pass = frame.AddPass(sceneInfo);
 

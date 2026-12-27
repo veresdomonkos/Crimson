@@ -1,5 +1,6 @@
 # Rigid bodies and colliders, simulated by Jolt. Only the sources here see Jolt's headers, which nothing in include/ has.
 set(PHYSICS_HEADERS
+    include/crimson/physics/hull_edges.hpp
     include/crimson/physics/physics.hpp
 )
 

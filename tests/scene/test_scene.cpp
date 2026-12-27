@@ -52,8 +52,10 @@ static void CheckNear(const glm::mat4& a, const glm::mat4& b, float margin = 0.0
 
 namespace
 {
-    // The mesh of the boxes: a box from -1 to 1 that raycasts can hit, with no GPU behind it
-    constexpr std::string_view kBoxObj = "v -1 -1 -1\nv 1 -1 -1\nv 1 1 1\nf 1 2 3\n";
+    // The mesh of the boxes: a cube from -1 to 1 that raycasts can hit, with no GPU behind it
+    constexpr std::string_view kBoxObj =
+        "v -1 -1 -1\nv 1 -1 -1\nv 1 1 -1\nv -1 1 -1\nv -1 -1 1\nv 1 -1 1\nv 1 1 1\nv -1 1 1\n"
+        "f 1 3 2\nf 1 4 3\nf 5 6 7\nf 5 7 8\nf 1 2 6\nf 1 6 5\nf 4 7 3\nf 4 8 7\nf 1 5 8\nf 1 8 4\nf 2 3 7\nf 2 7 6\n";
 
     struct BoxFixture
     {
@@ -81,6 +83,12 @@ static Entity CreateBox(Scene& scene, AssetManager& assets, const char* name, co
 static void Place(Entity entity, const glm::vec3& position)
 {
     entity.Patch<TransformComponent>([&](TransformComponent& transform) { transform.Position = position; });
+}
+
+static ConstEntity Hit(const Scene& scene, const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets)
+{
+    const std::optional<RaycastHit> hit = scene.Raycast(origin, direction, assets);
+    return hit ? hit->Entity : ConstEntity{};
 }
 
 static glm::vec3 WorldPosition(ConstEntity entity)
@@ -768,7 +776,7 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     {
         CreateBox(scene, boxes.Assets, "Far", glm::vec3(0.0f));
         const Entity near = CreateBox(scene, boxes.Assets, "Near", glm::vec3(0.0f, 0.0f, 5.0f));
-        CHECK(scene.Raycast(origin, forward, boxes.Assets) == near);
+        CHECK(Hit(scene, origin, forward, boxes.Assets) == near);
     }
 
     SECTION("Skips inactive entities")
@@ -776,7 +784,7 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
         const Entity far = CreateBox(scene, boxes.Assets, "Far", glm::vec3(0.0f));
         const Entity near = CreateBox(scene, boxes.Assets, "Near", glm::vec3(0.0f, 0.0f, 5.0f));
         near.Emplace<InactiveComponent>();
-        CHECK(scene.Raycast(origin, forward, boxes.Assets) == far);
+        CHECK(Hit(scene, origin, forward, boxes.Assets) == far);
     }
 
     SECTION("Skips entities without a loaded mesh")
@@ -789,15 +797,44 @@ TEST_CASE("A raycast finds the nearest box", "[scene]")
     SECTION("Respects the transform's scale")
     {
         const Entity wide = CreateBox(scene, boxes.Assets, "Wide", glm::vec3(0.0f), glm::vec3(10.0f, 1.0f, 1.0f));
-        CHECK(scene.Raycast(glm::vec3(5.0f, 0.0f, 10.0f), forward, boxes.Assets) == wide);
+        CHECK(Hit(scene, glm::vec3(5.0f, 0.0f, 10.0f), forward, boxes.Assets) == wide);
     }
 
     SECTION("Prefers what is in front over a box the camera is standing in")
     {
         CreateBox(scene, boxes.Assets, "Room", glm::vec3(0.0f, 0.0f, 10.0f), glm::vec3(100.0f));
         const Entity ahead = CreateBox(scene, boxes.Assets, "Ahead", glm::vec3(0.0f, 0.0f, 5.0f));
-        CHECK(scene.Raycast(origin, forward, boxes.Assets) == ahead);
+        CHECK(Hit(scene, origin, forward, boxes.Assets) == ahead);
     }
+
+    SECTION("Says how far it is")
+    {
+        const Entity box = CreateBox(scene, boxes.Assets, "Box", glm::vec3(0.0f));
+        const std::optional<RaycastHit> hit = scene.Raycast(origin, forward, boxes.Assets);
+        REQUIRE(hit);
+        CHECK(hit->Entity.GetRaw() == box.GetRaw());
+
+        const std::optional<MeshBounds> bounds = scene.WorldBounds(box, boxes.Assets);
+        CHECK(hit->Distance == Catch::Approx(origin.z - bounds->Max.z));
+    }
+}
+
+TEST_CASE("A raycast goes by the triangles of a mesh, not its box", "[scene]")
+{
+    Scene scene;
+    TempFolder temp;
+    temp.Write("triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    ProjectRuntime runtime{ GetEngineResources(), temp.Path() };
+
+    const Entity entity = scene.CreateEntity("Triangle");
+    entity.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = runtime.Assets().Load<Mesh>("triangle.obj") });
+    const glm::vec3 forward(0.0f, 0.0f, -1.0f);
+
+    CHECK(Hit(scene, glm::vec3(0.25f, 0.25f, 5.0f), forward, runtime.Assets()) == entity);
+    CHECK_FALSE(scene.Raycast(glm::vec3(0.75f, 0.75f, 5.0f), forward, runtime.Assets()));
+
+    // From behind as well
+    CHECK(Hit(scene, glm::vec3(0.25f, 0.25f, -5.0f), -forward, runtime.Assets()) == entity);
 }
 
 TEST_CASE("The bounds of an entity's mesh are in the world", "[scene]")
@@ -1156,4 +1193,23 @@ TEST_CASE("What follows the entities hears of each one made, moved and destroyed
     scene.Entities().Unfollow<RelationshipComponent>(notes);
     scene.CreateEntity("Unheard");
     CHECK(notes.Told.size() == 5);
+}
+
+TEST_CASE("A collider's dimensions take the scale the way physics does", "[scene]")
+{
+    const glm::vec3 scale(2.0f, -3.0f, 4.0f);
+    ColliderComponent collider{ .Size = glm::vec3(2.0f), .Radius = 0.5f, .Height = 3.0f };
+
+    CHECK(DimensionsOf(collider, scale).HalfExtents == glm::vec3(2.0f, 3.0f, 4.0f));
+
+    collider.Shape = ColliderShape::Sphere;
+    CHECK(DimensionsOf(collider, scale).Radius == 2.0f);
+
+    collider.Shape = ColliderShape::Capsule;
+    CHECK(DimensionsOf(collider, scale).Radius == 2.0f);
+    CHECK(DimensionsOf(collider, scale).HalfCylinder == 2.5f);
+
+    // One too short for its ends is a sphere
+    collider.Height = 1.0f;
+    CHECK(DimensionsOf(collider, scale).HalfCylinder == 0.0f);
 }

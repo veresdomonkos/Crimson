@@ -44,6 +44,13 @@ namespace crimson
         const SceneEntities* m_entities = nullptr;
     };
 
+    // What a ray hit (Scene::Raycast)
+    struct RaycastHit
+    {
+        ConstEntity Entity;
+        float Distance = 0.0f; // in lengths of the ray's direction, from its origin
+    };
+
     // The same to change the entity. A mutable one turns into a const one, and not the other way, as with MutAnyPtr.
     class Entity
     {

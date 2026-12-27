@@ -308,7 +308,7 @@ TEST_CASE("One pass draws every shadow view, then comes the main pass", "[scene 
 
     const PassRecord& main = *passes.back();
     CHECK(main.GetInfo().Colors == fixture.MainPass.Colors);
-    CHECK(main.GetInfo().Depth == fixture.MainPass.Depth);
+    CHECK(main.GetInfo().Depth == fixture.Targets.Depth());
     REQUIRE(main.GetDraws().size() == 2);
     CHECK(main.GetDraws()[0].Material == fixture.Handle(fixture.Mine));
     CHECK(main.GetDraws()[1].Material == fixture.Handle(fixture.Mine));
@@ -471,7 +471,7 @@ TEST_CASE("Outlining adds a mask pass and a full screen draw", "[scene renderer]
         const PassRecord& main = *passes[1];
         REQUIRE(main.GetDraws().size() == 3);
         CHECK(main.GetInfo().Colors == fixture.MainPass.Colors);
-        CHECK(main.GetInfo().Depth == fixture.MainPass.Depth);
+        CHECK(main.GetInfo().Depth == fixture.Targets.Depth());
 
         const PassRecord& outline = *passes[2];
         REQUIRE(outline.GetDraws().size() == 1);
@@ -544,6 +544,17 @@ TEST_CASE("Tone mapping renders the scene to an HDR target first", "[scene rende
     }
 }
 
+TEST_CASE("The scene is depth tested into the view's targets without the tone mapping too", "[scene renderer]")
+{
+    Fixture fixture;
+    AddMesh(fixture, "Mesh");
+
+    const std::vector<const PassRecord*> passes = fixture.Record();
+    REQUIRE(passes.size() == 1);
+    CHECK(passes[0]->GetInfo().Colors == fixture.MainPass.Colors);
+    CHECK(passes[0]->GetInfo().Depth == fixture.Targets.Depth());
+}
+
 TEST_CASE("A tone map material that failed to load leaves the scene going straight to the target", "[scene renderer]")
 {
     Fixture fixture;
@@ -554,7 +565,7 @@ TEST_CASE("A tone map material that failed to load leaves the scene going straig
     const std::vector<const PassRecord*> passes = fixture.Record();
     REQUIRE(passes.size() == 1);
     CHECK(passes[0]->GetInfo().Colors == fixture.MainPass.Colors);
-    CHECK(passes[0]->GetInfo().Depth == fixture.MainPass.Depth);
+    CHECK(passes[0]->GetInfo().Depth == fixture.Targets.Depth());
 }
 
 TEST_CASE("Without an outline material, selecting draws nothing extra", "[scene renderer]")

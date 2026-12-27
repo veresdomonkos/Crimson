@@ -22,7 +22,7 @@ namespace crimson
     void SceneTargets::Create(uint32_t width, uint32_t height)
     {
         m_color = m_resources.CreateTexture({ .Width = width, .Height = height, .Format = TextureFormat::RGBA16F, .Usage = TextureUsage::ColorAttachment | TextureUsage::Sampled }, nullptr);
-        m_depth = m_resources.CreateTexture({ .Width = width, .Height = height, .Format = TextureFormat::Depth32F, .Usage = TextureUsage::DepthStencilAttachment }, nullptr);
+        m_depth = m_resources.CreateTexture({ .Width = width, .Height = height, .Format = TextureFormat::Depth32F, .Usage = TextureUsage::DepthStencilAttachment | TextureUsage::Sampled }, nullptr);
     }
 
     void SceneTargets::Destroy()

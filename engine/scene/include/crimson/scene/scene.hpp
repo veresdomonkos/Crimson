@@ -26,6 +26,7 @@ namespace crimson
     class AssetManager;
     class ConstEntity;
     class Entity;
+    struct RaycastHit;
     struct CameraComponent;
     struct SceneAsset;
     struct TransformComponent;
@@ -121,9 +122,8 @@ namespace crimson
         // The transform that puts the entity at the world matrix, under the parent it has now (see SceneEntities::ToLocal)
         [[nodiscard]] TransformComponent ToLocal(ConstEntity entity, const glm::mat4& world) const;
 
-        // The nearest active mesh renderer whose bounds the ray hits, or an invalid entity
-        [[nodiscard]] Entity Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets);
-        [[nodiscard]] ConstEntity Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets) const;
+        // The nearest active mesh renderer with a triangle of its mesh that the ray hits, from either side
+        [[nodiscard]] std::optional<RaycastHit> Raycast(const glm::vec3& origin, const glm::vec3& direction, const AssetManager& assets) const;
 
         // The box around the entity's mesh, in the world, or nothing without one
         [[nodiscard]] std::optional<MeshBounds> WorldBounds(ConstEntity entity, const AssetManager& assets) const;

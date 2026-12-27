@@ -168,6 +168,31 @@ namespace crimson
         return collider.Shape == ColliderShape::Mesh ? glm::vec3(0.0f) : collider.Center;
     }
 
+    ColliderDimensions DimensionsOf(const ColliderComponent& collider, const glm::vec3& scale)
+    {
+        const glm::vec3 size = glm::abs(scale);
+        ColliderDimensions dimensions;
+
+        switch (collider.Shape)
+        {
+            case ColliderShape::Box:
+                dimensions.HalfExtents = 0.5f * collider.Size * size;
+                break;
+            case ColliderShape::Sphere:
+                dimensions.Radius = collider.Radius * std::max({ size.x, size.y, size.z });
+                break;
+            case ColliderShape::Capsule:
+                dimensions.Radius = collider.Radius * std::max(size.x, size.z);
+                // Which is a sphere without a cylinder (CapsuleShapeSettings::Create)
+                dimensions.HalfCylinder = std::max(0.5f * collider.Height * size.y - dimensions.Radius, 0.0f);
+                break;
+            case ColliderShape::Mesh:
+                break;
+        }
+
+        return dimensions;
+    }
+
     void Describe(ComponentBuilder<RigidBodyComponent>& body)
     {
         const auto isMovedByPhysics = [](const RigidBodyComponent& body) { return !body.Kinematic; };
