@@ -107,13 +107,6 @@ jobs:
       run:
         shell: msys2 {0}
 
-    env:
-      VULKAN_SDK_VERSION: 1.4.350.0
-      VULKAN_SDK_SHA256: 855b27ba05d2d8119c5114c5d4ff870ca38f2c632b11e1bb9923b9b7e6ecfe7b
-      VULKAN_RUNTIME_SHA256: 23ce69f32cef3e2799617e2b1776cd0c71030d23a91f8375821cc40d76b185b9
-      MESA_VERSION: 26.3.3
-      MESA_SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
-
     steps:
       - name: Check out, with the submodules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -125,6 +118,11 @@ jobs:
         uses: ./.github/actions/setup-windows
         with:
           ccache-name: windows
+          vulkan-sdk: 1.4.350.0
+          vulkan-sdk-sha256: 855b27ba05d2d8119c5114c5d4ff870ca38f2c632b11e1bb9923b9b7e6ecfe7b
+          vulkan-runtime-sha256: 23ce69f32cef3e2799617e2b1776cd0c71030d23a91f8375821cc40d76b185b9
+          mesa: 26.3.3
+          mesa-sha256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
 
       - name: Build
         run: |
