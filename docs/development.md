@@ -122,7 +122,7 @@ Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu
 |:----|:--------|:-----|
 | `conventions` | Ubuntu 24.04 | checks the branch name, commit messages, whitespace and file names, like the [git hooks](#git-hooks). Only on pull requests. |
 | `linux` | Ubuntu 24.04 | builds the `release` preset, runs both test programs, the [pictures](#pictures-of-the-editor) and the `[visible]` tests, and packages a `tar.gz` |
-| `windows` | Windows, MinGW | the same, and packages a zip |
+| `windows` | Windows, MinGW | the same, and packages a zip; built without precompiled headers, which ccache missed on MinGW |
 | `linux-asan` | Ubuntu 26.04 | builds the `asan` preset, Debug with AddressSanitizer and without precompiled headers, and runs both test programs and the `[visible]` tests |
 
 - **One build for both backends:** every test program that draws runs once with OpenGL and once with Vulkan.

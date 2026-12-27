@@ -124,10 +124,11 @@ jobs:
           mesa: 26.3.3
           mesa-sha256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
 
+      # Without precompiled headers, as ccache missed every file that used one on MinGW
       - name: Build
         run: |
           ccache --zero-stats
-          cmake --preset release
+          cmake --preset release -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           cmake --build --preset release
           ccache --show-stats
 
