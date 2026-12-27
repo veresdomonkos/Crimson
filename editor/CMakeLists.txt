@@ -7,8 +7,12 @@ add_executable(crimson_editor main.cpp)
 # Only the executable links the backends: it opens the window and passes it to the editor
 target_link_libraries(crimson_editor PRIVATE crimson::editor_core crimson::backends crimson::engine_resources)
 
-# The file is called CrimsonEditor, which is the one name users see
-set_target_properties(crimson_editor PROPERTIES OUTPUT_NAME CrimsonEditor)
+# The one name users see, spelled as each system spells its programs
+if (WIN32)
+    set_target_properties(crimson_editor PROPERTIES OUTPUT_NAME CrimsonEditor)
+else ()
+    set_target_properties(crimson_editor PROPERTIES OUTPUT_NAME crimson-editor)
+endif ()
 
 crimson_link_statically(crimson_editor)
 
