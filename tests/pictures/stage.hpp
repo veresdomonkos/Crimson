@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <filesystem>
 #include <initializer_list>
 #include <optional>
@@ -65,6 +66,9 @@ namespace crimson::pictures
         // Runs frames for that long, as views and highlights follow the clock
         void Run(float seconds);
 
+        // Runs on before a picture is taken: long enough for hover delays and thumbnails, and until a highlight is gone
+        void Settle();
+
         // What the window shows
         [[nodiscard]] Picture Capture();
 
@@ -108,5 +112,6 @@ namespace crimson::pictures
         glm::uvec2 m_size;
         std::optional<editor::EditorApplication> m_app;
         std::optional<Gallery> m_gallery;
+        std::chrono::steady_clock::time_point m_highlightEnd;
     };
 }

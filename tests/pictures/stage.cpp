@@ -158,8 +158,9 @@ namespace crimson::pictures
     {
         Session().GetContext().ShowAsset(FindAsset(path));
 
-        // Until the highlight it puts on the asset is gone
-        Run(2.0f);
+        // The highlight it puts on the asset lasts 1.5 s. Settle waits for its end, so what a scenario does next counts too.
+        m_highlightEnd = std::chrono::steady_clock::now() + std::chrono::milliseconds(1600);
+        RunFrames(3);
     }
 
     void Stage::ShowPanel(std::string_view title)
@@ -314,6 +315,14 @@ namespace crimson::pictures
         const auto end = std::chrono::steady_clock::now() + std::chrono::duration<float>(seconds);
 
         while (std::chrono::steady_clock::now() < end)
+            RunFrames(1);
+    }
+
+    void Stage::Settle()
+    {
+        Run(0.5f);
+
+        while (std::chrono::steady_clock::now() < m_highlightEnd)
             RunFrames(1);
     }
 
