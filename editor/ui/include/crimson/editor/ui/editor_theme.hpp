@@ -76,7 +76,7 @@ namespace crimson::editor::ui
         inline constexpr float FontHeading = 16.0f;
         inline constexpr float IconSize    = FontBody;
 
-        // A size from the scales above at the monitor's scale, for what the style does not scale by itself
+        // A size from the scales above at the UI's scale, for what the style does not scale by itself
         [[nodiscard]] float Scaled(float size);
     }
 }

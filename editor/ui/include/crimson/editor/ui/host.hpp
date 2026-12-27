@@ -17,13 +17,17 @@ namespace crimson::editor::ui
     class Host
     {
     public:
-        // The theme is applied at the window's content scale, and the layout is kept in the file. The UI's shader
+        // The theme is applied at the scale, and the layout is kept in the file. The UI's shader
         // includes engine headers, which are in engineResources.
-        Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources);
+        Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources,
+             float scale = 1.0f);
         ~Host();
 
         Host(const Host&) = delete;
         Host& operator=(const Host&) = delete;
+
+        // Draws the UI at this scale from the next Build on, with the layout's sizes following it
+        void SetScale(float scale);
 
         // Doesn't mark the event handled, as the rest of the editor wants the same events
         void OnEvent(Event& event);

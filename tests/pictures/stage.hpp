@@ -76,6 +76,9 @@ namespace crimson::pictures
         [[nodiscard]] Area PanelArea(std::string_view title);
 
         [[nodiscard]] editor::ProjectSessionMode& Session();
+        // As the window sends it, for what reads the game's input rather than the UI's
+        void Send(Event& event) { m_app->OnEvent(event); }
+        [[nodiscard]] editor::EditorSettings& Settings() { return m_app->Services().Settings; }
     private:
         // Notes the surface of the window the editor opens, which its picture is read from
         class NotingDesktop final : public Desktop

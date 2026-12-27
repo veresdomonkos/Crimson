@@ -34,6 +34,8 @@ set(EDITOR_UI_SOURCES
     src/commands.cpp
     src/dock_limits.cpp
     src/dock_limits.hpp
+    src/dock_targets.cpp
+    src/dock_targets.hpp
     src/drag_drop.cpp
     src/editor_theme.cpp
     src/gizmo.cpp
@@ -74,6 +76,8 @@ set(EDITOR_UI_SOURCES
     src/ui_resources.hpp
     src/widgets.cpp
     src/window.cpp
+    src/rescale.cpp
+    src/rescale.hpp
     src/window_resize.cpp
     src/window_resize.hpp
     src/workspace.cpp

@@ -147,7 +147,8 @@ namespace crimson::editor::ui
         colors[ImGuiCol_TabDimmedSelectedOverline] = ToImVec4(look::Accent);
         colors[ImGuiCol_UnsavedMarker]             = ToImVec4(Text);
 
-        colors[ImGuiCol_DockingPreview]        = ToImVec4(WithAlpha(look::Accent, 0.50f));
+        // ImGui's docking targets and preview don't show, as the editor draws its own (dock_targets.cpp)
+        colors[ImGuiCol_DockingPreview]        = ToImVec4(WithAlpha(look::Accent, 0.0f));
         colors[ImGuiCol_DockingEmptyBg]        = ToImVec4(AppBackground);
 
         colors[ImGuiCol_PlotLines]             = ToImVec4(TextMuted);
@@ -167,7 +168,7 @@ namespace crimson::editor::ui
         colors[ImGuiCol_DragDropTargetBg]      = ToImVec4(WithAlpha(look::Accent, 0.15f));
 
         colors[ImGuiCol_NavCursor]             = ToImVec4(look::Focus);
-        colors[ImGuiCol_NavWindowingHighlight] = ToImVec4(WithAlpha(Text, 0.70f));
+        colors[ImGuiCol_NavWindowingHighlight] = ToImVec4(WithAlpha(Text, look::WindowingHighlightAlpha));
         colors[ImGuiCol_NavWindowingDimBg]     = ImVec4(0.0f, 0.0f, 0.0f, 0.30f);
         colors[ImGuiCol_ModalWindowDimBg]      = ImVec4(0.0f, 0.0f, 0.0f, 0.53f);
     }
@@ -181,8 +182,14 @@ namespace crimson::editor::ui
             io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
             LoadFonts();
+            SetScale(scale);
+        }
 
+        void SetScale(float scale)
+        {
+            // From ImGui's own, as scaling what was already scaled would add up
             ImGuiStyle& style = ImGui::GetStyle();
+            style = ImGuiStyle();
 
             style.WindowRounding         = look::DialogRadius; // of a floating window, as a docked one has no corners
             style.ChildRounding          = look::Radius;
@@ -224,10 +231,8 @@ namespace crimson::editor::ui
             // The fonts are drawn at the bigger size rather than stretched, so they stay sharp
             scale = std::clamp(scale, 0.5f, 4.0f);
             if (scale != 1.0f)
-            {
                 style.ScaleAllSizes(scale);
-                style.FontScaleDpi = scale;
-            }
+            style.FontScaleDpi = scale;
         }
 
         float Scaled(float size) { return size * ImGui::GetStyle().FontScaleDpi; }

@@ -1,10 +1,22 @@
 #pragma once
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <string>
 
 namespace crimson::editor
 {
+    namespace ui_scale
+    {
+        // What the setting offers, in percent, with 0 for Auto
+        inline constexpr std::array<int, 6> kChoices = { 0, 100, 125, 150, 175, 200 };
+
+        // How much bigger than at 100% the editor is drawn. Auto goes by the screen's height alone and not by the system's
+        // scaling, which makes the editor too big on a laptop.
+        [[nodiscard]] float Resolve(int percent, uint32_t screenHeight);
+    }
+
     // What a user sets for the editor, for every project. Kept in settings.json in the editor's user folder, and
     // saved on every change.
     class EditorSettings
@@ -25,8 +37,7 @@ namespace crimson::editor
             std::map<std::string, bool> Panels; // open or closed, by title
             int Tool = 0;                       // the Scene view's gizmo
             int Space = 0;
-            float SceneRatio = 0.0f;            // of the picture's sides, 0 for the shape of the space
-            float GameRatio = 16.0f / 9.0f;
+            float GameRatio = 16.0f / 9.0f;     // of the picture's sides, 0 for the shape of the space
             bool ShowMessages = true;
             bool ShowWarnings = true;
             bool ShowErrors = true;
@@ -48,6 +59,10 @@ namespace crimson::editor
 
         [[nodiscard]] const ScriptEditor& GetScriptEditor() const { return m_scriptEditor; }
         void SetScriptEditor(ScriptEditor editor);
+
+        // One of ui_scale::kChoices
+        [[nodiscard]] int GetUiScale() const { return m_uiScale; }
+        void SetUiScale(int percent);
     private:
         void Load();
         void Save() const;
@@ -55,5 +70,6 @@ namespace crimson::editor
         std::filesystem::path m_file;
         ScriptEditor m_scriptEditor;
         Layout m_layout;
+        int m_uiScale = 0;
     };
 }

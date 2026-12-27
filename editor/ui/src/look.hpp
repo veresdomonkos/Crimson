@@ -93,7 +93,6 @@ namespace crimson::editor::ui::look
     // Heights of the parts of the window
     inline constexpr float TopLineHeight    = 40.0f;
     inline constexpr float TabHeadHeight    = 32.0f;
-    inline constexpr float ToolbarHeight    = 36.0f; // over a view
     inline constexpr float StatusLineHeight = 26.0f;
 
     // A panel's tabs. The first name starts twice the padding in, and the names are twice the padding, the spacing and one
@@ -158,6 +157,10 @@ namespace crimson::editor::ui::look
     inline constexpr float ListInsertStart    = 12.0f; // of the line where a dragged entry would go
     inline constexpr float ListInsertPast     = 4.0f;  // past the right edge of the rows
     inline constexpr float ListEmptyHeight    = 33.0f;
+
+    // A number that is cut off: how far before its field's edge, and over what length it fades
+    inline constexpr float NumberEdge = 4.0f;
+    inline constexpr float NumberFade = 14.0f;
 
     // Inside a vector's field
     inline constexpr float VectorPadding   = 7.0f;
@@ -234,6 +237,9 @@ namespace crimson::editor::ui::look
     // The least anything that can be clicked is, also where its picture is smaller
     inline constexpr float MinClickSize = 24.0f;
 
+    // Of the outline around the window that Ctrl+Tab goes to
+    inline constexpr float WindowingHighlightAlpha = 0.7f;
+
     inline constexpr float ScrollbarWidth = 8.0f;
 
     // The popup with a search, such as a picker, and its list
@@ -301,24 +307,25 @@ namespace crimson::editor::ui::look
     inline constexpr float FooterSliderWidth = 110.0f;
     inline constexpr float CrumbGap         = 8.0f;
 
-    // The bar over a view: between its tools, of one with a name, and the line that parts two groups
-    inline constexpr float ViewToolGap       = 4.0f;
+    // The bar that floats over a view, and what is in it: a tool with a name, and the line that parts two groups
+    inline constexpr Color FloatingBarBackground = { 0.090f, 0.094f, 0.106f, 0.88f };
+    inline constexpr float FloatingBarInset      = 8.0f; // from the picture's corner
+    inline constexpr float FloatingBarPadding    = 3.0f;
     inline constexpr float ToolTextPadding   = 10.0f;
     inline constexpr float ToolDividerHeight = 18.0f;
     inline constexpr float ToolDividerSpace  = 5.0f;
 
     // A card of numbers in the corner of a view
     inline constexpr float CardWidth         = 176.0f;
-    inline constexpr float CardInset         = 10.0f;
     inline constexpr float CardPaddingX      = 12.0f;
     inline constexpr float CardPaddingY      = 9.0f;
-    inline constexpr float CardRadius        = 6.0f;
     inline constexpr float CardLine          = 21.0f;
     inline constexpr float CardHeadline      = 20.0f; // the one text that is not of the type scale
     inline constexpr float CardHeadlineLine  = 26.0f;
     inline constexpr float CardHeadlineBelow = 6.0f;
     inline constexpr float CardFoldGap       = 4.0f;
-    inline constexpr Color CardBackground    = { 0.090f, 0.094f, 0.106f, 0.9f };
+    inline constexpr Color CardBackground    = { 0.090f, 0.094f, 0.106f, 0.7f };
+    inline constexpr Color CardMuted         = FromRgb(0xb4b6bd); // lighter than muted text, as the picture shows through
 
     // A notification, and where the newest is from the corner
     inline constexpr float NotificationWidth        = 330.0f;
@@ -373,11 +380,22 @@ namespace crimson::editor::ui::look
     inline constexpr Color DialogButtonHover    = FromRgb(0x404148);
     inline constexpr Color DialogDelete         = FromRgb(0xff7a8c);
 
-    // A window of settings: its title line, the column of pages, and a page
-    inline constexpr float WindowTitleHeight    = 36.0f;
-    inline constexpr float WindowTitleStart     = 14.0f;
-    inline constexpr float WindowCloseRight     = 6.0f;
-    inline constexpr float WindowCloseSize      = 26.0f;
+    // The least a panel that floats in a tab head of its own can be
+    inline constexpr float MinFloatingWidth     = 320.0f;
+
+    // The docking targets: a button with a small picture of the half it stands for, and the preview of where it goes
+    inline constexpr float DockButtonSize       = 34.0f;
+    inline constexpr Color DockButton           = FromRgb(0x26272b);
+    inline constexpr Color DockButtonBorder     = PopupBorder;
+    inline constexpr float DockPictureWidth     = 18.0f;
+    inline constexpr float DockPictureHeight    = 16.0f;
+    inline constexpr float DockShadowSpread     = 8.0f;
+    inline constexpr float DockShadowOffset     = 2.0f;
+    inline constexpr int   DockShadowLayers     = 6;
+    inline constexpr Color DockShadowLayer      = { 0.0f, 0.0f, 0.0f, 0.1f };
+    inline constexpr float DockPreviewAlpha     = 0.12f;
+
+    // A window of settings: the column of pages, and a page
     inline constexpr float PageNavWidth         = 180.0f;
     inline constexpr float PageNavTop           = 12.0f;
     inline constexpr float PageNavRow           = 32.0f;

@@ -6,7 +6,6 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
-#include <format>
 #include <limits>
 #include <string>
 #include <vector>
@@ -130,42 +129,37 @@ namespace crimson::editor::ui::props
         return std::clamp(width, least, std::max(least, panelWidth - theme::Scaled(look::LeastValueRoom)));
     }
 
-    // A number with up to this many decimals, without zeros at the end
-    static std::string Decimals(double value, int decimals)
+    std::string NumberText(float value)
     {
-        std::string text = std::format("{:.{}f}", value, decimals);
+        // The longest floats, the least and the largest, are under 50 characters written out
+        std::array<char, 64> buffer{};
+        const auto [end, error] = std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::fixed);
+        const std::string_view text(buffer.data(), end);
 
-        if (text.contains('.'))
-        {
-            text.erase(text.find_last_not_of('0') + 1);
-            if (text.ends_with('.'))
-                text.pop_back();
-        }
-
-        return text == "-0" ? "0" : text;
+        return std::string(text == "-0" ? "0" : text);
     }
 
-    std::string FitNumber(double value, float width, const std::function<float(std::string_view)>& measure)
+    static std::string NumberText(int value) { return std::to_string(value); }
+
+    // The text cut off before a place, fading out towards it, so that it shows that it goes on
+    static void DrawFadedText(ImDrawList& drawList, const ImRect& field, ImVec2 at, float right, const std::string& text)
     {
-        for (int decimals = 3; decimals >= 0; --decimals)
+        drawList.PushClipRect(field.Min, ImVec2(right, field.Max.y), true);
+
+        const int first = drawList.VtxBuffer.Size;
+        drawList.AddText(at, ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
+
+        const float fade = std::min(theme::Scaled(look::NumberFade), (right - at.x) * 0.5f);
+
+        for (int i = first; i < drawList.VtxBuffer.Size; ++i)
         {
-            const std::string text = Decimals(value, decimals);
-            if (measure(text) <= width)
-                return text;
+            ImDrawVert& vertex = drawList.VtxBuffer[i];
+            const float left = std::clamp((right - vertex.pos.x) / std::max(fade, 1.0f), 0.0f, 1.0f);
+            const auto alpha = static_cast<ImU32>(static_cast<float>(vertex.col >> IM_COL32_A_SHIFT) * left);
+            vertex.col = (vertex.col & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
         }
 
-        // 1.2e+08 as 1.2e8
-        std::string text = std::format("{:.1e}", value);
-        const size_t e = text.find('e');
-
-        if (e == std::string::npos)
-            return text;
-
-        const std::string_view exponent = std::string_view(text).substr(e + 1);
-        int power = 0;
-        std::from_chars(exponent.data() + (exponent.starts_with('+') ? 1 : 0), exponent.data() + exponent.size(), power);
-
-        return std::format("{}e{}", std::string_view(text).substr(0, e), power);
+        drawList.PopClipRect();
     }
 
     // A comma counts as a point. Nothing when the text isn't a number.
@@ -206,7 +200,10 @@ namespace crimson::editor::ui::props
         drawList->AddText(ImVec2(min.x + padding.x, min.y + padding.y), ToImU32(theme::TextOnAccent), text.c_str());
     }
 
-    // A drag field of ImGui's in what it does, with its own look, what it shows rounded to the room, and Alt and Escape
+    // Of a vector's fields, in their order
+    static constexpr std::array kAxes = { "X", "Y", "Z", "W" };
+
+    // A drag field of ImGui's in what it does, with its own look, the value's own digits, and Alt and Escape
     template <typename T>
     static bool DrawNumber(std::string_view label, ImGuiDataType type, T& value, const NumberOptions& options)
     {
@@ -310,14 +307,19 @@ namespace crimson::editor::ui::props
         {
             const BoldScope bold;
             const float size = theme::Scaled(theme::FontSmall);
-            const float width = g.Font->CalcTextSizeA(size, FLT_MAX, 0.0f, options.Letter).x;
+            const auto widthOf = [&](const char* letter) { return g.Font->CalcTextSizeA(size, FLT_MAX, 0.0f, letter).x; };
+
+            // One column for the letter of any axis, so that the fields of a vector have the same room for their numbers
+            float column = widthOf(options.Letter);
+            for (const char* axis : kAxes)
+                column = std::max(column, widthOf(axis));
 
             drawList->AddText(g.Font, size, ImVec2(textX, textY + std::round((g.FontSize - size) * 0.5f)), ImGui::GetColorU32(ToImVec4(options.LetterColor)), options.Letter);
-            textX += width + theme::Scaled(look::VectorLetterGap);
+            textX += std::ceil(column) + theme::Scaled(look::VectorLetterGap);
         }
 
-        // Every digit of the value, which is typed over
-        const std::string full = std::format("{}", value);
+        // Every digit of the value, which is shown and typed over
+        const std::string full = NumberText(value);
 
         if (typing)
         {
@@ -333,7 +335,13 @@ namespace crimson::editor::ui::props
 
             // The field's surface is its one background, which also is the lit one under the pointer
             ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+
+            // The field has taken its place already. The input takes one of its own, which is smaller, and what follows
+            // would go by that, so the layout is put back.
+            const ImGuiWindowTempData layout = window->DC;
             const bool edited = ImGui::TempInputText(input, id, name.c_str(), buffer, sizeof(buffer), ImGuiInputTextFlags_None);
+            window->DC = layout;
+
             ImGui::PopStyleColor(2);
             ImGui::PopStyleVar();
 
@@ -356,22 +364,19 @@ namespace crimson::editor::ui::props
         }
         else
         {
-            const float room = bb.Max.x - padding - textX;
-            const std::string shown = FitNumber(static_cast<double>(value), room, [](std::string_view text) { return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x; });
+            const float right = bb.Max.x - std::round(theme::Scaled(look::NumberEdge));
+            const bool cut = ImGui::CalcTextSize(full.c_str()).x > right - textX;
 
             const ImVec2 textAt(textX, textY);
-            ImGui::LogRenderedText(&textAt, shown.c_str());
+            ImGui::LogRenderedText(&textAt, full.c_str());
 
-            drawList->PushClipRect(bb.Min, bb.Max, true);
-            drawList->AddText(ImVec2(textX, textY), ImGui::GetColorU32(ImGuiCol_Text), shown.c_str());
-            drawList->PopClipRect();
+            if (cut)
+                DrawFadedText(*drawList, bb, textAt, right, full);
+            else
+                drawList->AddText(textAt, ImGui::GetColorU32(ImGuiCol_Text), full.c_str());
 
             if (hovered || dragging)
                 ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
-
-            // While dragging, only what doesn't fit needs saying. On hover also what has more decimals than a field shows.
-            const std::string rounded = Decimals(static_cast<double>(value), 3);
-            const bool cut = shown != rounded;
 
             // Once a drag has needed the bubble it stays for the rest of it, rather than blinking as the digits change
             const ImGuiID bubbleId = ImHashStr("##Bubble", 0, id);
@@ -380,7 +385,7 @@ namespace crimson::editor::ui::props
 
             if (bubble)
                 DrawBubble(bb, full);
-            else if (!dragging && (cut || full.size() > rounded.size()))
+            else if (!dragging && cut)
                 Tooltip(full);
         }
 
@@ -1002,7 +1007,6 @@ namespace crimson::editor::ui::props
 
     bool Floats(const char* label, std::span<float> values, float speed, std::optional<NumberRange> range, const float* reset)
     {
-        static constexpr std::array kAxes = { "X", "Y", "Z", "W" };
         static constexpr std::array kColors = { theme::AxisX, theme::AxisY, theme::AxisZ, theme::AxisW };
 
         assert(!values.empty() && values.size() <= kAxes.size());
@@ -1014,17 +1018,17 @@ namespace crimson::editor::ui::props
         const float width = ImGui::CalcItemWidth();
         const float fieldWidth = std::max(1.0f, std::floor((width - gap * static_cast<float>(count - 1)) / static_cast<float>(count)));
 
+        // The fields are equal, and what doesn't divide goes into the gaps, so the right edge is that of every other field
+        const float spare = width - fieldWidth * static_cast<float>(count) - gap * static_cast<float>(count - 1);
         bool changed = false;
 
         for (int i = 0; i < count; ++i)
         {
             if (i > 0)
-                ImGui::SameLine(0.0f, gap);
+                ImGui::SameLine(0.0f, gap + (static_cast<float>(i) <= spare ? 1.0f : 0.0f));
 
             ImGui::PushID(i);
-
-            // The last one takes what rounding left, so the right edge is that of every other field
-            ImGui::SetNextItemWidth(i + 1 < count ? fieldWidth : std::max(1.0f, width - (fieldWidth + gap) * static_cast<float>(count - 1)));
+            ImGui::SetNextItemWidth(fieldWidth);
             changed |= NumberField("##Value", values[i],
                 { .Speed = speed, .Range = range, .ClampTyped = true, .Letter = kAxes[i], .LetterColor = kColors[i] });
             ResetTarget();

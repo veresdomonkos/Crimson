@@ -10,17 +10,11 @@
 // The lines across a panel that hold what acts on the whole of it, for a panel that is flush with its window
 namespace crimson::editor::ui
 {
-    enum class ToolbarKind
-    {
-        Search, // with a search box and what goes with it
-        Tools   // over a view, which is lower and has its tools closer
-    };
-
     // At the top, over a line. What is drawn while it lives goes into it.
     class Toolbar
     {
     public:
-        explicit Toolbar(ToolbarKind kind = ToolbarKind::Search);
+        Toolbar();
         ~Toolbar();
 
         Toolbar(const Toolbar&) = delete;
@@ -38,15 +32,18 @@ namespace crimson::editor::ui
         // What is drawn after it goes on another line of the bar, such as what doesn't fit beside the search
         void Wrap();
 
-        // Keys as badges and what pressing them does, starting under the text of the panel's tab
-        void KeyHint(std::initializer_list<std::string_view> keys, std::string_view text) const;
-
         // The room left and right of what is in it
         [[nodiscard]] float Padding() const;
     private:
-        ToolbarKind m_kind;
         float m_below;
     };
+
+    // For what a panel draws in its tab head: what follows, that wide, ends at the right of the room, in its middle
+    void AlignInHead(const Rect& room, float width);
+
+    // Keys as badges and what pressing them does, which can be empty, as one item. Its width is what it takes.
+    [[nodiscard]] float KeyHintWidth(std::initializer_list<std::string_view> keys, std::string_view text);
+    void KeyHint(std::initializer_list<std::string_view> keys, std::string_view text);
 
     // At the bottom of the window, under a line: a muted note at the left, and at the right the size of what is shown
     class Footer

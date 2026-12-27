@@ -1,6 +1,5 @@
 #pragma once
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -52,9 +51,9 @@ namespace crimson::editor::ui::props
     // The least and the most a number can be
     using NumberRange = std::pair<float, float>;
 
-    // A number as a field of this width shows it: three decimals at most, without zeros at the end, fewer if that is what
-    // fits, and as 1.2e8 if the number doesn't at all
-    [[nodiscard]] std::string FitNumber(double value, float width, const std::function<float(std::string_view)>& measure);
+    // A number as a field shows it: the shortest text that reads back as the same float, never as a power of ten. A field
+    // that is too narrow for it cuts it off.
+    [[nodiscard]] std::string NumberText(float value);
 
     struct NumberOptions
     {

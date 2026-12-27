@@ -396,5 +396,5 @@ TEST_CASE("A hidden window keeps its clipboard to itself", "[window]")
     first.Window->SetClipboardText("its own");
     CHECK(first.Window->GetClipboardText() == "its own");
     CHECK(second.Window->GetClipboardText().empty());
-    CHECK(first.Window->GetContentScale() == 1.0f);
+    CHECK(first.Window->ScreenHeight() == 1080);
 }

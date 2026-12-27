@@ -1,3 +1,4 @@
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -537,4 +538,49 @@ TEST_CASE("A panel that was closed comes back where it was, also one that floats
     CHECK(back->Size.x == size.x);
     CHECK(back->Size.y == size.y);
     CHECK(first.IsOpen());
+}
+
+TEST_CASE("A window of settings can't be made smaller than its pages need", "[editor][workspace]")
+{
+    Frames frames;
+    frames.Screen.SetSize(1600, 900);
+
+    frames.Workspace.AddPanel<CountingPanel>(PanelInfo{ .Title = "Settings", .Slot = DockSlot::Floating, .MinSize = { 30.0f, 20.0f } });
+    frames.Run(3);
+
+    ImGui::SetWindowSize("Settings", ImVec2(10.0f, 10.0f));
+    frames.Run(2);
+
+    const ImGuiWindow* window = ImGui::FindWindowByName("Settings");
+    CHECK(window->Size.x == 30.0f * ImGui::GetFontSize());
+    CHECK(window->Size.y == 20.0f * ImGui::GetFontSize());
+}
+
+namespace
+{
+    // Records the room its tab line gives it
+    class HeadPanel : public CountingPanel
+    {
+    public:
+        HeadPanel() : CountingPanel({ .Title = "Head", .HeadControls = true }) {}
+
+        std::optional<Rect> Room;
+    protected:
+        void DrawHeadControls(const Rect& room) override { Room = room; }
+    };
+}
+
+TEST_CASE("A panel draws in its tab head, right of the tabs, while it is the one in front", "[editor][workspace]")
+{
+    Frames frames;
+    frames.Screen.SetSize(1600, 900);
+
+    auto& head = frames.Workspace.AddPanel<HeadPanel>();
+    frames.Run(3);
+
+    REQUIRE(head.Room);
+    const ImGuiWindow* window = ImGui::FindWindowByName("Head");
+    CHECK(head.Room->Min.x > window->DC.DockTabItemRect.Max.x);
+    CHECK(head.Room->Max.x <= window->DockNode->Pos.x + window->DockNode->Size.x);
+    CHECK(head.Room->Min.y == window->DockNode->Pos.y);
 }

@@ -34,26 +34,56 @@ namespace crimson::editor::ui
         ImGui::GetWindowDrawList()->AddText(at, ToImU32(color), text.data(), text.data() + text.size());
     }
 
+    FloatingBar::FloatingBar(const Rect& picture)
+    {
+        PlaceItem();
+
+        const float inset = Pixels(look::FloatingBarInset);
+        ImGui::SetCursorScreenPos(ImVec2(std::round(picture.Min.x) + inset, std::round(picture.Min.y) + inset));
+
+        const float padding = Pixels(look::FloatingBarPadding + theme::BorderSize);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, Pixels(theme::BorderSize));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(look::FloatingBarBackground));
+        ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(look::PopupBorder));
+
+        ImGui::BeginChild("##FloatingBar", ImVec2(0.0f, 0.0f),
+            ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar);
+
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(2);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(Pixels(look::ToolGap), 0.0f));
+    }
+
+    FloatingBar::~FloatingBar()
+    {
+        ImGui::PopStyleVar();
+        ImGui::EndChild();
+    }
+
+    void FloatingBar::Gap() const
+    {
+        ImGui::SameLine();
+    }
+
     PictureCard::PictureCard(const Rect& picture)
     {
         PlaceItem();
 
-        const float inset = Pixels(look::CardInset);
-        const float width = std::max(1.0f, std::min(Pixels(look::CardWidth), picture.Size().x - inset * 2.0f));
+        const float width = std::max(1.0f, std::min(Pixels(look::CardWidth), std::floor(picture.Size().x)));
 
-        ImGui::SetCursorScreenPos(ImVec2(picture.Max.x - inset - width, picture.Min.y + inset));
+        ImGui::SetCursorScreenPos(ImVec2(std::round(picture.Max.x) - width, std::round(picture.Min.y)));
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Pixels(look::CardPaddingX + theme::BorderSize), Pixels(look::CardPaddingY + theme::BorderSize)));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, Pixels(look::CardRadius));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, Pixels(theme::BorderSize));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(Pixels(look::CardPaddingX), Pixels(look::CardPaddingY)));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ToImVec4(look::CardBackground));
-        ImGui::PushStyleColor(ImGuiCol_Border, ToImVec4(theme::Border));
 
-        m_visible = ImGui::BeginChild("##PictureCard", ImVec2(width, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
-            ImGuiWindowFlags_NoScrollbar);
+        // Never past the picture, in which a card that is longer scrolls
+        ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, std::max(1.0f, std::floor(picture.Size().y))));
+        m_visible = ImGui::BeginChild("##PictureCard", ImVec2(width, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY);
 
-        ImGui::PopStyleColor(2);
-        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
     }
 
@@ -82,7 +112,7 @@ namespace crimson::editor::ui
         const float width = ImGui::GetContentRegionAvail().x;
         const ImVec2 at = CardLine(Pixels(look::CardLine));
 
-        AddText(at, theme::TextMuted, label);
+        AddText(at, look::CardMuted, label);
         AddText(ImVec2(at.x + width - WidthOf(value), at.y), theme::Text, value);
     }
 
@@ -94,7 +124,7 @@ namespace crimson::editor::ui
         const ImVec2 start = ImGui::GetCursorScreenPos();
         const float height = Pixels(look::CardLine);
         const bool pressed = ImGui::InvisibleButton("##Fold", ImVec2(ImGui::GetContentRegionAvail().x, height));
-        const Color color = ImGui::IsItemHovered() ? theme::Text : theme::TextMuted;
+        const Color color = ImGui::IsItemHovered() ? theme::Text : look::CardMuted;
 
         const float y = start.y + std::round((height - ImGui::GetFontSize()) * 0.5f);
         const char* arrow = open ? icons::kChevronDown : icons::kChevronRight;

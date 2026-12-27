@@ -70,6 +70,10 @@ namespace crimson::editor::ui
         // Fills the window with the panel, or if it already does, brings the layout back
         void ToggleFill(Panel& panel);
 
+        // Puts every panel that docks back where the default layout has it, open or closed as at a first start, also one
+        // that floats out of the dock. The windows of settings stay as they are.
+        void ResetLayout();
+
         // Which of the panels that can be closed and dock are open, by title, for the next run to start with
         [[nodiscard]] std::map<std::string, bool> OpenPanels() const;
         void SetOpenPanels(const std::map<std::string, bool>& open);
@@ -86,8 +90,9 @@ namespace crimson::editor::ui
         // Double click fills the window with the panel, and a right click opens the menu of its tab
         void HandleTab(Panel& panel, bool hovered);
         void DrawTabMenu();
-        // The outline and buttons of a panel that floats, in its window and its dock node's
-        void DrawFloating(Panel& panel);
+        // What a docked panel adds to its tab head, in its dock node's window: the controls of its own, and the outline and
+        // buttons of one that floats. Ends the panel's window.
+        void DrawNodeHead(Panel& panel);
         void RunCommands(const Panel& panel) const;
         void DockWithSiblings(const Panel& panel);
     private:

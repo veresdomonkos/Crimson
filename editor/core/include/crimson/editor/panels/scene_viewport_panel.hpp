@@ -20,7 +20,6 @@ namespace crimson::editor
         void SetSpace(ui::GizmoSpace space) { m_space = space; }
     protected:
         void OnImageDrawn(glm::vec2 position, glm::vec2 size) override;
-        void DrawTools(const ui::Toolbar& bar) override;
         void OnResized(float aspect) override { m_view.SetAspect(aspect); }
     private:
         void HandlePicking(glm::vec2 position, glm::vec2 size);
@@ -29,6 +28,7 @@ namespace crimson::editor
         // has no eye for it to start from.
         bool GetRayUnderMouse(glm::vec2 position, glm::vec2 size, glm::vec3& origin, glm::vec3& direction) const;
         void DrawGizmo(glm::vec2 position, glm::vec2 size);
+        void DrawTools(glm::vec2 position, glm::vec2 size);
     private:
         EditorContext& m_context;
         SceneView& m_view;

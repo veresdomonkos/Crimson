@@ -46,6 +46,7 @@ namespace crimson::editor::ui::page
     private:
         std::string_view m_hint;
         glm::vec2 m_start;
+        float m_right; // of the page, past which the hint goes under the field
     };
 
     // A frame around lines
@@ -129,6 +130,7 @@ namespace crimson::editor::ui::page
         bool Removable = false; // under the pointer it is an x
         bool Selected = false;
         bool Choice = false;    // one of a row of choices, which is a little larger
+        bool Inert = false;     // only shows the key: nothing lights it, and a click goes to what is under it
     };
 
     struct CapResult

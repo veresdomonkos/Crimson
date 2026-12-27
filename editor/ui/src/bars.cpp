@@ -32,22 +32,17 @@ namespace crimson::editor::ui
 
     float ToolbarLineHeight() { return ImGui::GetCurrentWindowRead() == s_toolbarWindow ? s_toolbarLine : 0.0f; }
 
-    Toolbar::Toolbar(ToolbarKind kind) : m_kind(kind)
+    Toolbar::Toolbar()
     {
         PlaceItem();
 
         const ImVec2 start = ImGui::GetCursorScreenPos();
         const float padding = Pixels(look::ToolbarPadding);
-        const bool tools = kind == ToolbarKind::Tools;
 
-        // The height over a view has the line in it
-        const float height = tools ? Pixels(look::ToolbarHeight) - Pixels(theme::BorderSize) : padding * 2.0f + Pixels(look::SearchHeight);
-        const float top = tools ? std::round((height - Pixels(look::ToolHeight)) * 0.5f) : padding;
-
-        m_below = start.y + height;
+        m_below = start.y + padding * 2.0f + Pixels(look::SearchHeight);
         s_toolbarWindow = ImGui::GetCurrentWindowRead();
-        s_toolbarLine = Pixels(tools ? look::ToolHeight : look::SearchHeight);
-        ImGui::SetCursorScreenPos(ImVec2(start.x + padding, start.y + top));
+        s_toolbarLine = Pixels(look::SearchHeight);
+        ImGui::SetCursorScreenPos(ImVec2(start.x + padding, start.y + padding));
     }
 
     Toolbar::~Toolbar()
@@ -68,7 +63,7 @@ namespace crimson::editor::ui
 
     void Toolbar::Gap() const
     {
-        ImGui::SameLine(0.0f, Pixels(m_kind == ToolbarKind::Tools ? look::ViewToolGap : look::ToolbarGap));
+        ImGui::SameLine(0.0f, Pixels(look::ToolbarGap));
     }
 
     void Toolbar::Right(float width) const
@@ -82,30 +77,52 @@ namespace crimson::editor::ui
         m_below += Padding() + Pixels(look::SearchHeight);
     }
 
-    void Toolbar::KeyHint(std::initializer_list<std::string_view> keys, std::string_view text) const
+    float Toolbar::Padding() const { return Pixels(look::ToolbarPadding); }
+
+    void AlignInHead(const Rect& room, float width)
+    {
+        const float x = std::max(room.Min.x, room.Max.x - width);
+        ImGui::SetCursorScreenPos(ImVec2(std::round(x), room.Min.y + std::round((room.Size().y - Pixels(look::ToolHeight)) * 0.5f)));
+    }
+
+    float KeyHintWidth(std::initializer_list<std::string_view> keys, std::string_view text)
+    {
+        float width = 0.0f;
+        for (const std::string_view key : keys)
+            width += page::KeyCapWidth(key) + Pixels(look::KeyCapGap);
+
+        return text.empty() ? width - Pixels(look::KeyCapGap) : width + ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
+    }
+
+    void KeyHint(std::initializer_list<std::string_view> keys, std::string_view text)
     {
         PlaceItem();
 
-        const float x = ImGui::GetWindowPos().x + Pixels(look::TabBarStart + look::TabPadding);
-        const float top = ImGui::GetCursorScreenPos().y;
-        ImGui::SetCursorScreenPos(ImVec2(x, top));
+        const ImVec2 start = ImGui::GetCursorScreenPos();
+        const float height = Pixels(look::ToolHeight);
+        const float capTop = start.y + std::round((height - Pixels(look::KeyCapHeight)) * 0.5f);
+        float x = start.x;
 
-        // As one item, so what follows stays on the line of the toolbar and not on that of the lower badges
         ImGui::BeginGroup();
-        ImGui::SetCursorScreenPos(ImVec2(x, top + std::round((s_toolbarLine - Pixels(look::KeyCapHeight)) * 0.5f)));
 
         for (const std::string_view key : keys)
         {
+            ImGui::SetCursorScreenPos(ImVec2(x, capTop));
             page::KeyCap(key, key);
-            ImGui::SameLine(0.0f, Pixels(look::KeyCapGap));
+            x += page::KeyCapWidth(key) + Pixels(look::KeyCapGap);
         }
 
-        ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, top));
-        ui::Text(text, TextStyle::Muted);
+        if (!text.empty())
+        {
+            ImGui::GetWindowDrawList()->AddText(ImVec2(x, start.y + std::round((height - ImGui::GetFontSize()) * 0.5f)),
+                ToImU32(theme::TextMuted), text.data(), text.data() + text.size());
+        }
+
+        // As high as the buttons beside it, so what follows stays on their line
+        ImGui::SetCursorScreenPos(start);
+        ImGui::Dummy(ImVec2(KeyHintWidth(keys, text), height));
         ImGui::EndGroup();
     }
-
-    float Toolbar::Padding() const { return Pixels(look::ToolbarPadding); }
 
     float Footer::Height() { return Pixels(look::FooterHeight) + Pixels(theme::BorderSize); }
 

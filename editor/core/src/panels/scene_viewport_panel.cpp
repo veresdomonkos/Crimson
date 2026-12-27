@@ -10,7 +10,7 @@
 #include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/rotation_angles.hpp"
-#include "crimson/editor/ui/bars.hpp"
+#include "crimson/editor/ui/cards.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/gizmo.hpp"
 #include "crimson/editor/ui/icons.hpp"
@@ -30,7 +30,7 @@ namespace crimson::editor
     }
 
     SceneViewportPanel::SceneViewportPanel(ViewTarget& target, EditorContext& context, SceneView& view)
-        : CameraViewPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .FillsWindow = true }, target, std::nullopt),
+        : CameraViewPanel({ .Title = "Scene", .Icon = ui::icons::kScene, .Slot = ui::DockSlot::Center, .FillsWindow = true }, target),
           m_context(context), m_view(view)
     {
         // While flying, the same keys move the camera
@@ -51,6 +51,7 @@ namespace crimson::editor
 
         DrawGizmo(position, size);
         HandlePicking(position, size);
+        DrawTools(position, size);
     }
 
     void SceneViewportPanel::HandlePicking(glm::vec2 position, glm::vec2 size)
@@ -132,8 +133,9 @@ namespace crimson::editor
         });
     }
 
-    void SceneViewportPanel::DrawTools(const ui::Toolbar& bar)
+    void SceneViewportPanel::DrawTools(glm::vec2 position, glm::vec2 size)
     {
+        const ui::FloatingBar bar({ position, position + size });
         bool first = true;
 
         const auto next = [&]

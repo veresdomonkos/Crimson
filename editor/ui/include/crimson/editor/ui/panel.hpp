@@ -6,6 +6,7 @@
 #include <glm/vec2.hpp>
 
 #include "crimson/editor/ui/commands.hpp"
+#include "crimson/editor/ui/types.hpp"
 
 namespace crimson::editor::ui
 {
@@ -47,6 +48,15 @@ namespace crimson::editor::ui
 
         // In font sizes, for a window with no saved size. 0 is left to ImGui.
         glm::vec2 DefaultSize{};
+
+        // In font sizes, what a floating window of settings can't be made smaller than. 0 is left to ImGui.
+        glm::vec2 MinSize{};
+
+        // At 100%, for a docked panel that needs more width than its slot's least. 0 is the slot's.
+        float MinWidth = 0.0f;
+
+        // Has controls at the end of the line with its tab (DrawHeadControls)
+        bool HeadControls = false;
     };
 
     class Workspace;
@@ -86,6 +96,10 @@ namespace crimson::editor::ui
 
         // Called when Show opens the panel
         virtual void OnOpened() {}
+
+        // With HeadControls, draws them right of the tabs while the panel is the one in front. The room is what is free of
+        // that line, on the screen.
+        virtual void DrawHeadControls(const Rect& room) {}
     private:
         friend class Workspace;
 

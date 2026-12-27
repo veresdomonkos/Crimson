@@ -11,6 +11,7 @@
 #include "drag_label.hpp"
 #include "imgui_platform.hpp"
 #include "imgui_renderer.hpp"
+#include "rescale.hpp"
 #include "theme_style.hpp"
 #include "window_resize.hpp"
 
@@ -32,11 +33,12 @@ namespace crimson::editor::ui
             ContextOwner& operator=(const ContextOwner&) = delete;
         };
 
-        Impl(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources)
-            : IniPath(layoutFile.string()), Platform(window), Renderer(gpu, engineResources)
+        Impl(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources,
+             float scale)
+            : IniPath(layoutFile.string()), Platform(window), Renderer(gpu, engineResources), Scale(scale)
         {
             ImGui::GetIO().IniFilename = IniPath.c_str();
-            theme::Apply(window.GetContentScale());
+            theme::Apply(scale);
         }
 
         // ImGui only keeps a pointer to this, so it has to outlive the context
@@ -48,14 +50,26 @@ namespace crimson::editor::ui
         ImGuiRenderer Renderer;
 
         ImVec2 DisplaySize{ 0.0f, 0.0f }; // of the last frame
+        float Scale;
     };
 
-    Host::Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources)
-        : m_impl(std::make_unique<Impl>(window, gpu, layoutFile, engineResources))
+    Host::Host(Window& window, GpuResourceManager& gpu, const std::filesystem::path& layoutFile, std::span<const EmbeddedFile> engineResources,
+               float scale)
+        : m_impl(std::make_unique<Impl>(window, gpu, layoutFile, engineResources, scale))
     {
     }
 
     Host::~Host() = default;
+
+    void Host::SetScale(float scale)
+    {
+        if (scale == m_impl->Scale)
+            return;
+
+        theme::SetScale(scale);
+        RescaleLayout(scale / m_impl->Scale);
+        m_impl->Scale = scale;
+    }
 
     void Host::OnEvent(Event& event)
     {

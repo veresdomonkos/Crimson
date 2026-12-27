@@ -27,10 +27,11 @@ namespace crimson::editor::ui
             float Now;
         };
 
-        ImVec2 LeastSizeIn(DockSlot slot)
+        ImVec2 LeastSizeIn(DockSlot slot, float panelWidth = 0.0f)
         {
-            const float width = slot == DockSlot::Right ? look::MinRightWidth : slot == DockSlot::Center ? look::MinCenterWidth : look::MinPanelWidth;
+            const float slotWidth = slot == DockSlot::Right ? look::MinRightWidth : slot == DockSlot::Center ? look::MinCenterWidth : look::MinPanelWidth;
             const float height = slot == DockSlot::Center ? look::MinCenterHeight : look::MinPanelHeight;
+            const float width = std::max(slotWidth, panelWidth);
             return ImVec2(std::round(theme::Scaled(width)), std::round(theme::Scaled(height)));
         }
 
@@ -45,7 +46,7 @@ namespace crimson::editor::ui
                     continue;
 
                 ImVec2& size = sizes[window->DockNode->ID];
-                const ImVec2 least = LeastSizeIn(panel->Info().Slot);
+                const ImVec2 least = LeastSizeIn(panel->Info().Slot, panel->Info().MinWidth);
                 size = ImVec2(std::max(size.x, least.x), std::max(size.y, least.y));
             }
 
@@ -88,6 +89,31 @@ namespace crimson::editor::ui
             const float second = Least(*node.ChildNodes[1], axis, sizes);
 
             return node.SplitAxis == axis ? first + ImGui::GetStyle().DockingSeparatorSize + second : std::max(first, second);
+        }
+
+        static bool HasMiddle(const ImGuiDockNode& node) { return node.IsCentralNode() || node.HasCentralNodeChild; }
+
+        // What the part with the middle is along an axis with the middle at its least and its sides as they are set
+        float Kept(const ImGuiDockNode& whole, int axis, const LeastSizes& sizes)
+        {
+            const ImGuiDockNode& node = Shown(whole);
+            if (!IsSplit(node))
+                return LeastOfLeaf(node, axis, sizes);
+
+            const bool along = node.SplitAxis == axis;
+            const auto kept = [&](const ImGuiDockNode& child)
+            {
+                if (HasMiddle(child))
+                    return Kept(child, axis, sizes);
+
+                const float least = Least(child, axis, sizes);
+                return along ? std::max(least, child.SizeRef[axis]) : least;
+            };
+
+            const float first = kept(*node.ChildNodes[0]);
+            const float second = kept(*node.ChildNodes[1]);
+
+            return along ? first + ImGui::GetStyle().DockingSeparatorSize + second : std::max(first, second);
         }
 
         // The least a node can be when the splitter at one of its ends is dragged. ImGui takes that only from what touches the
@@ -152,21 +178,24 @@ namespace crimson::editor::ui
                 return;
             }
 
-            const auto hasMiddle = [](const ImGuiDockNode& child) { return child.IsCentralNode() || child.HasCentralNodeChild; };
-
             const int axis = node.SplitAxis;
-            const bool firstHasMiddle = hasMiddle(*node.ChildNodes[0]);
+            const bool firstHasMiddle = HasMiddle(*node.ChildNodes[0]);
 
             // A split inside a side is by ratio, which ImGui sees to
-            if (!firstHasMiddle && !hasMiddle(*node.ChildNodes[1]))
+            if (!firstHasMiddle && !HasMiddle(*node.ChildNodes[1]))
                 return;
 
             ImGuiDockNode& side = *node.ChildNodes[firstHasMiddle ? 1 : 0];
             ImGuiDockNode& rest = *node.ChildNodes[firstHasMiddle ? 0 : 1];
             const float avail = size[axis] - ImGui::GetStyle().DockingSeparatorSize;
 
+            // The right side gives way first: before the rest takes anything from its own sides. The others give way once the
+            // rest is at its least.
+            const bool right = axis == ImGuiAxis_X && firstHasMiddle;
+            const float others = right ? Kept(rest, axis, sizes) : Least(rest, axis, sizes);
+
             const float wanted = side.SizeRef[axis];
-            const float fitted = std::min(wanted, std::max(Least(side, axis, sizes), avail - Least(rest, axis, sizes)));
+            const float fitted = std::min(wanted, std::max(Least(side, axis, sizes), avail - others));
 
             if (fitted != wanted)
             {

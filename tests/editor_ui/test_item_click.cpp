@@ -6,6 +6,7 @@
 
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
+#include "crimson/editor/ui/pages.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
 #include "support/imgui_context.hpp"
@@ -107,4 +108,49 @@ TEST_CASE("A list row is as wide as its window", "[item click]")
     CHECK(ImGui::GetItemRectMin().y == bottom);
     ImGui::End();
     ImGui::EndFrame();
+}
+
+TEST_CASE("A key that only shows leaves the click on it to its line", "[item click]")
+{
+    for (const bool inert : { true, false })
+    {
+        INFO(inert);
+        const crimson::tests::ImGuiContextGuard context;
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2(400.0f, 300.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+
+        int lineClicks = 0;
+        int keyClicks = 0;
+        ImVec2 key;
+        const auto frame = [&]
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+            ImGui::SetNextWindowSize(ImVec2(300.0f, 200.0f));
+            ImGui::Begin("Rig", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+            {
+                const ui::page::Line line("##Line", { .Height = 45.0f, .Lights = true });
+                line.At(40.0f, 20.0f);
+                keyClicks += ui::page::KeyCap("##Cap", "W", { .Inert = inert }).Clicked ? 1 : 0;
+                key = ImGui::GetItemRectMin();
+                lineClicks += line.Clicked() ? 1 : 0;
+            }
+            ImGui::End();
+            ImGui::EndFrame();
+        };
+
+        frame();
+        io.AddMousePosEvent(key.x + 5.0f, key.y + 5.0f);
+        frame();
+        frame();
+        io.AddMouseButtonEvent(0, true);
+        frame();
+        io.AddMouseButtonEvent(0, false);
+        frame();
+        frame();
+
+        CHECK(lineClicks == (inert ? 1 : 0));
+        CHECK(keyClicks == (inert ? 0 : 1));
+    }
 }

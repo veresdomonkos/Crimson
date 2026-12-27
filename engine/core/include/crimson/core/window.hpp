@@ -98,8 +98,8 @@ namespace crimson
         // The size of what is drawn to, which can be more than Width and Height on a scaled screen
         [[nodiscard]] virtual glm::uvec2 PixelSize() const = 0;
 
-	    // How much bigger than at 100% things should be drawn, from the monitor's scaling, such as 1.5 at 150%
-	    [[nodiscard]] virtual float GetContentScale() const = 0;
+        // The height in pixels of the monitor the window is on, or 0 where the platform can't say
+        [[nodiscard]] virtual uint32_t ScreenHeight() const = 0;
 
         // A locked cursor is hidden and stays where it was locked, while the mouse can keep moving forever without
         // stopping at the edge of the screen. The mouse move events keep reporting how far it moved.

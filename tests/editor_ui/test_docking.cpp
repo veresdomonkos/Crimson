@@ -13,6 +13,9 @@
 
 #include "imgui_platform.hpp"
 #include "look.hpp"
+#include "dock_targets.hpp"
+#include "imgui_convert.hpp"
+#include "rescale.hpp"
 #include "theme_style.hpp"
 #include "window_resize.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
@@ -153,8 +156,9 @@ namespace
         const float high = height - look::TopLineHeight - look::StatusLineHeight - 2.0f;
 
         CHECK(left.Size.x + 1.0f + center.Size.x + 1.0f + right.Size.x == width);
+        CHECK(bottom.Size.x + 1.0f + right.Size.x == width);
         CHECK(center.Size.y + 1.0f + bottom.Size.y == high);
-        CHECK(left.Size.y == high);
+        CHECK(left.Size.y == center.Size.y);
         CHECK(right.Size.y == high);
     }
 }
@@ -406,4 +410,124 @@ TEST_CASE("The splitter under the pointer lights up wider than its line", "[edit
 
     CHECK(first == line - 2.0f);
     CHECK(last == line + 3.0f);
+}
+
+TEST_CASE("The default layout takes Assets and Console to the left edge, under the Hierarchy", "[editor][docking]")
+{
+    const Editor editor;
+
+    const ImGuiDockNode& hierarchy = Editor::Node("Hierarchy");
+    const ImGuiDockNode& assets = Editor::Node("Assets");
+
+    CHECK(assets.Pos.x == 0.0f);
+    CHECK(Editor::Node("Console").Pos.x == 0.0f);
+    CHECK(assets.Pos.y >= hierarchy.Pos.y + hierarchy.Size.y);
+    CHECK(assets.Size.x > hierarchy.Size.x + Editor::Node("Scene").Size.x);
+}
+
+TEST_CASE("The sizes of the docked panels follow the UI's scale", "[editor][docking]")
+{
+    Editor editor;
+    const auto before = Editor::Sizes();
+
+    theme::SetScale(1.25f);
+    RescaleLayout(1.25f);
+    editor.Resize(2000, 1125, 3);
+
+    const auto after = Editor::Sizes();
+    CHECK(std::abs(after[0] - before[0] * 1.25f) <= 2.0f);
+    CHECK(std::abs(after[1] - before[1] * 1.25f) <= 2.0f);
+    CHECK(std::abs(after[2] - before[2] * 1.25f) <= 2.0f);
+}
+
+// The Console's tab is taken and held at a place, with the button down
+static void DragConsole(Editor& editor, ImVec2 to)
+{
+    const ImRect tab = ImGui::FindWindowByName("Console")->DC.DockTabItemRect;
+    editor.Grab(tab.GetCenter());
+
+    const ImVec2 from = tab.GetCenter();
+    for (int step = 1; step <= 8; ++step)
+    {
+        const float t = static_cast<float>(step) / 8.0f;
+        Editor::Point(ImVec2(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t));
+        editor.Run();
+    }
+
+    editor.Run(2);
+}
+
+TEST_CASE("A panel that is let go on a docking target's place docks on that side", "[editor][docking]")
+{
+    Editor editor;
+    const ImGuiDockNode& scene = Editor::Node("Scene");
+    const ImVec2 middle(scene.Pos.x + scene.Size.x * 0.5f, scene.Pos.y + scene.Size.y * 0.5f);
+
+    // Where the button to the right of the middle is drawn
+    const ImVec2 button(middle.x + 50.0f, middle.y);
+    DragConsole(editor, button);
+    CHECK(IsDraggingWindow());
+
+    // The preview is the only thing drawn in the accent's color with its alpha, and the button is where it was let go
+    Color fill = look::Accent;
+    fill.A = look::DockPreviewAlpha;
+    ImRect preview(ImVec2(FLT_MAX, FLT_MAX), ImVec2(-FLT_MAX, -FLT_MAX));
+    bool drawnThere = false;
+
+    for (const ImDrawVert& vertex : ImGui::GetForegroundDrawList(ImGui::GetMainViewport())->VtxBuffer)
+    {
+        if (vertex.col == ToImU32(fill))
+            preview.Add(vertex.pos);
+        if (vertex.col == ToImU32(look::Selection))
+            drawnThere = drawnThere || std::abs(vertex.pos.x - button.x) <= 18.0f;
+    }
+
+    CHECK(drawnThere);
+    editor.Release();
+    editor.Run(2);
+
+    CHECK(Editor::Node("Console").Pos.x > Editor::Node("Scene").Pos.x);
+    CHECK(Editor::Node("Console").Pos.y == Editor::Node("Scene").Pos.y);
+
+    // Within the splitter's width of what the preview showed
+    const ImGuiDockNode& docked = Editor::Node("Console");
+    CHECK(std::abs(preview.Min.x - docked.Pos.x) <= 12.0f);
+    CHECK(std::abs(preview.Max.x - (docked.Pos.x + docked.Size.x)) <= 12.0f);
+    CHECK(std::abs(preview.Max.y - (docked.Pos.y + docked.Size.y)) <= 12.0f);
+}
+
+TEST_CASE("ImGui's own docking targets are never seen", "[editor][docking]")
+{
+    Editor editor;
+
+    CHECK(ImGui::GetStyle().Colors[ImGuiCol_DockingPreview].w == 0.0f);
+}
+
+TEST_CASE("Reset Layout brings every dockable panel back to where and how it starts", "[editor][docking]")
+{
+    Editor editor;
+    Panel& shadows = editor.Workspace.AddPanel<EmptyPanel>(PanelInfo{ .Title = "Shadow Map", .Slot = DockSlot::Right, .TabOrder = 2, .OpenAtStart = false });
+    Panel& settings = editor.Workspace.AddPanel<EmptyPanel>(PanelInfo{ .Title = "Preferences", .Slot = DockSlot::Floating, .OpenAtStart = false });
+    const auto before = Editor::Sizes();
+
+    // One closed, one opened that starts closed, one taken out of the dock, and a window of settings left open
+    editor.Panels[2]->Close(); // Hierarchy
+    shadows.Show();
+    settings.Show();
+    editor.Run(3);
+    ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), ImGui::FindWindowByName("Console"));
+    editor.Run(3);
+    REQUIRE(ImGui::DockNodeGetRootNode(&Editor::Node("Console"))->IsFloatingNode());
+    editor.Workspace.ToggleFill(*editor.Panels[5]); // Inspector
+
+    editor.Workspace.ResetLayout();
+    editor.Run(3);
+
+    CHECK(editor.Workspace.Filled() == nullptr);
+    CHECK(editor.Panels[2]->IsOpen());
+    CHECK_FALSE(shadows.IsOpen());
+    CHECK(settings.IsOpen());
+    CHECK_FALSE(ImGui::DockNodeGetRootNode(&Editor::Node("Console"))->IsFloatingNode());
+    CHECK(Editor::Node("Console").ID == Editor::Node("Assets").ID);
+    CHECK(Editor::Sizes() == before);
 }

@@ -19,7 +19,8 @@ namespace crimson::editor
     {
     public:
         ProjectSettingsPanel(EditorContext& context, const Input& input, const Window& window)
-            : ui::Panel({ .Title = "Project Settings", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .Flush = true, .DefaultSize = { 70.0f, 55.7f } }),
+            : ui::Panel({ .Title = "Project Settings", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .Flush = true, .DefaultSize = { 70.0f, 55.7f },
+                         .MinSize = { 56.0f, 28.0f } }),
               m_context(context), m_input(input), m_inputPage(window) {}
 
         // Opens the window on the Input page, with the action unfolded and scrolled to

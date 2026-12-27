@@ -39,6 +39,7 @@
 #include <crimson/editor/panels/entity_field.hpp>
 #include <crimson/editor/panels/entity_look.hpp>
 #include <crimson/editor/panels/game_panel.hpp>
+#include <crimson/editor/panels/viewport_panel.hpp>
 #include <crimson/editor/ui/icons.hpp>
 #include <crimson/editor/ui/window.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
@@ -651,6 +652,7 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
 }
 
 static ImVec2 Require(EditorApplication& app, const ImGuiWindow& window, ImGuiID item);
+static void Click(EditorApplication& app, ImVec2 at);
 
 namespace
 {
@@ -803,6 +805,28 @@ TEST_CASE_METHOD(InputPageFixture, "An action is added, renamed, bound and delet
     App.Services().OpenProject(*Project::Load(OpenProject.Root()));
     RunFrames(App);
     CHECK(Actions() == saved);
+}
+
+// The keys on an action's line are part of it: a click on one opens the action, and closes it again
+TEST_CASE_METHOD(InputPageFixture, "A click on a key of an action's line does what one on the line does", "[editor]")
+{
+    ImGuiWindow& page = WindowNamed("/##Input_");
+    const float closed = page.ContentSize.y;
+
+    // The first key of the first action, which starts 233 into the line, after the page's padding
+    const ImVec2 line = Require(App, page, In(In(ActionScope(0, 0), "##Action"), "##Line"));
+    const ImVec2 key(page.Pos.x + 28.0f + 241.0f, line.y + 14.0f);
+
+    // What a page holds is measured a frame after it is drawn
+    Click(App, key);
+    RunFrames(App);
+    CHECK(page.ContentSize.y > closed);
+
+    // Away first, as two clicks in one place are a double click
+    Click(App, ImVec2(page.Pos.x + 2.0f, page.Pos.y + 2.0f));
+    Click(App, key);
+    RunFrames(App);
+    CHECK(page.ContentSize.y == closed);
 }
 
 TEST_CASE_METHOD(InputPageFixture, "A collision layer is added, renamed, set to ignore another and deleted", "[editor]")
@@ -1369,4 +1393,42 @@ TEST_CASE_METHOD(AssetFixture, "Stop goes back to the Scene view that Play cover
     RunFrames(App);
     playOrStop();
     CHECK(game.IsVisible());
+}
+
+TEST_CASE_METHOD(AssetFixture, "A click on the Scene view's floating bar doesn't reach the picture", "[editor]")
+{
+    ProjectSession& session = Context().Session;
+    const ConstEntity entity = session.GetSceneEditor().Create("Selected", session.GetTop());
+    session.SelectEntity(entity);
+
+    auto& scene = dynamic_cast<crimson::editor::ViewportPanel&>(FindPanel(Session(), "Scene"));
+    scene.Show();
+    RunFrames(App);
+
+    // Between the bar's line and its first tool, where there is no button
+    const glm::vec2 onBar = scene.GetImagePosition() + glm::vec2(10.0f);
+    Click(App, ImVec2(onBar.x, onBar.y));
+    RunFrames(App);
+    CHECK(session.GetSelected() == entity);
+
+    // The same click right of the bar is one into the empty scene
+    Click(App, ImVec2(onBar.x + 400.0f, onBar.y));
+    RunFrames(App);
+    CHECK_FALSE(session.GetSelected());
+}
+
+TEST_CASE_METHOD(AssetFixture, "The Game view's shape is picked at the end of its tab's line", "[editor]")
+{
+    auto& game = dynamic_cast<GamePanel&>(FindPanel(Session(), "Game"));
+    game.Show();
+    RunFrames(App);
+
+    const ImGuiDockNode& node = *WindowNamed("Game").DockNode;
+    const ImGuiID shape = In(In(In(node.HostWindow->ID, static_cast<int>(node.ID)), "Game"), "##Shape");
+    Click(App, Require(App, *node.HostWindow, shape));
+    RunFrames(App);
+
+    ImGui::ActivateItemByID(In(WindowNamed("##Combo").ID, "21:9"));
+    RunFrames(App);
+    CHECK(game.Ratio() == 21.0f / 9.0f);
 }
