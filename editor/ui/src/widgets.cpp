@@ -292,6 +292,55 @@ namespace crimson::editor::ui
         return ImGui::CalcTextSize(label.data(), label.data() + label.size()).x + theme::Scaled(look::ToolTextPadding) * 2.0f;
     }
 
+    constexpr float kSegmentPadding = 7.0f;
+    constexpr float kSegmentInset = 2.0f; // of the field around its buttons, and between them
+
+    static float SegmentedWidth(std::span<const std::string_view> options)
+    {
+        float width = theme::Scaled(kSegmentInset);
+
+        for (const std::string_view option : options)
+            width += ImGui::CalcTextSize(option.data(), option.data() + option.size()).x + theme::Scaled(kSegmentPadding * 2.0f + kSegmentInset);
+
+        return std::round(width);
+    }
+
+    bool SegmentedControl(std::string_view id, std::span<const std::string_view> options, int& chosen)
+    {
+        const IdScope scope(id);
+        const float inset = std::round(theme::Scaled(kSegmentInset));
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float height = std::round(theme::Scaled(look::MinClickSize)) + inset * 2.0f;
+
+        DrawSurface(Rect{ FromImVec2(at), FromImVec2(at) + glm::vec2(SegmentedWidth(options), height) }, Surface::Field, {});
+
+        bool changed = false;
+        float x = at.x + inset;
+
+        for (int index = 0; index < static_cast<int>(options.size()); ++index)
+        {
+            const std::string_view option = options[index];
+            const float width = ImGui::CalcTextSize(option.data(), option.data() + option.size()).x + theme::Scaled(kSegmentPadding * 2.0f);
+
+            ImGui::SetCursorScreenPos(ImVec2(x, at.y + inset));
+
+            if (PressButton(option, { .Kind = Surface::Tool, .Selected = index == chosen, .Height = look::MinClickSize, .Padding = 0.0f,
+                                      .Text = index == chosen ? theme::TextOnAccent : theme::TextMuted, .Size = ImVec2(width, 0.0f) }) && index != chosen)
+            {
+                chosen = index;
+                changed = true;
+            }
+
+            x += width + inset;
+        }
+
+        // The whole field is the item, so what follows is placed after it
+        ImGui::SetCursorScreenPos(at);
+        ImGui::Dummy(ImVec2(SegmentedWidth(options), height));
+
+        return changed;
+    }
+
     void ToolDivider()
     {
         PlaceItem();

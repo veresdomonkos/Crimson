@@ -29,6 +29,7 @@ namespace crimson::editor::ui::icons
     inline constexpr const char* kMove = "\xEE\x84\xA1"; // move, U+E121
     inline constexpr const char* kRotate = "\xEE\x8B\xAA"; // rotate-3d, U+E2EA
     inline constexpr const char* kScale = "\xEE\x8B\xAC"; // scaling, U+E2EC
+    inline constexpr const char* kEditShape = "\xEE\x99\xBC"; // vector-square, U+E67C
     inline constexpr const char* kLocalSpace = "\xEE\x8B\xBE"; // axis-3d, U+E2FE
     inline constexpr const char* kWorldSpace = "\xEE\x83\xA8"; // globe, U+E0E8
     inline constexpr const char* kTransform = "\xEE\x8B\xA5"; // move-3d, U+E2E5
@@ -70,7 +71,7 @@ namespace crimson::editor::ui::icons
             { "circle-dashed", kEntity }, { "sun", kDirectionalLight }, { "lightbulb", kPointLight },
             { "cone", kSpotLight }, { "video", kCamera }, { "box-select", kCollider }, { "weight", kRigidBody },
             { "footprints", kPhysicsMaterial }, { "ban", kClear }, { "layers-3", kGroupRepeats }, { "package", kSceneInstance }, { "move", kMove }, { "rotate-3d", kRotate },
-            { "scaling", kScale }, { "axis-3d", kLocalSpace }, { "globe", kWorldSpace }, { "move-3d", kTransform },
+            { "scaling", kScale }, { "vector-square", kEditShape }, { "axis-3d", kLocalSpace }, { "globe", kWorldSpace }, { "move-3d", kTransform },
             { "search", kSearch }, { "circle-alert", kError }, { "triangle-alert", kWarning },
             { "circle-check", kSuccess }, { "info", kInfo }, { "circle-dot", kPicker }, { "chevron-right", kChevronRight }, { "chevron-left", kChevronLeft },
             { "chevron-down", kChevronDown }, { "play", kPlay }, { "pause", kPause }, { "step-forward", kStep }, { "square", kStop },

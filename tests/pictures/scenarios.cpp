@@ -4,6 +4,7 @@
 #include <string>
 
 #include <crimson/core/log.hpp>
+#include <crimson/editor/ui/icons.hpp>
 #include <crimson/scene/components.hpp>
 
 #include "pictures/gallery.hpp"
@@ -173,6 +174,48 @@ namespace crimson::pictures
     {
         ShowStart(stage);
         PressInBar(stage, "View");
+    }
+
+    // The Mockup scene seen from near the entity, as F frames it, with it selected
+    static void ShowNear(Stage& stage, std::string_view framed, std::string_view selected)
+    {
+        ShowStart(stage);
+        stage.SelectEntity(framed);
+
+        editor::ProjectSessionMode& session = stage.Session();
+        session.GetContext().FocusEntity(session.GetSession().GetSelected());
+
+        stage.SelectEntity(selected);
+    }
+
+    // The same with its handles
+    static void ShowShapeTool(Stage& stage, std::string_view entity)
+    {
+        ShowNear(stage, entity, entity);
+        stage.Press(In(In(ChildWindow("##FloatingBar").ID, "Edit shape"), editor::ui::icons::kEditShape), "Edit shape");
+    }
+
+    // With the Gizmos menu open
+    static const ImGuiWindow& OpenGizmoMenu(Stage& stage)
+    {
+        stage.Press(In(ChildWindow("##FloatingBar").ID, "Gizmos"), "Gizmos");
+        return ChildWindow("##Popup_");
+    }
+
+    static void ShowGizmoMenu(Stage& stage)
+    {
+        ShowNear(stage, "Bunny", "Bunny");
+        OpenGizmoMenu(stage);
+    }
+
+    // Every light's and collider's shapes, also those behind what stands in front of them
+    static void ShowAllGizmos(Stage& stage)
+    {
+        ShowNear(stage, "House", "House");
+        const ImGuiID menu = OpenGizmoMenu(stage).ID;
+
+        for (const char* type : { "light", "collider" })
+            stage.Press(In(In(In(menu, type), "Shapes"), "All"), type);
     }
 
     static void ShowRowGallery(Stage& stage)
@@ -772,6 +815,13 @@ namespace crimson::pictures
         Scenario{ "menu-create", kWindow, ShowCreateMenu },
         Scenario{ "menu-entity", kWindow, ShowEntityMenu },
         Scenario{ "menu-view", kWindow, ShowViewMenu },
+        Scenario{ "gizmos-collider", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Bunny"); } },
+        Scenario{ "gizmos-spot", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Blue Spot"); } },
+        Scenario{ "gizmos-point", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Orange Point"); } },
+        Scenario{ "gizmos-sun", kWindow, [](Stage& stage) { ShowNear(stage, "Sun", "Sun"); } },
+        Scenario{ "gizmos-camera", kWindow, [](Stage& stage) { ShowNear(stage, "Camera", "Camera"); } },
+        Scenario{ "gizmos-menu", kWindow, ShowGizmoMenu },
+        Scenario{ "gizmos-all", kWindow, ShowAllGizmos },
         Scenario{ "hierarchy", kWindow, ShowHierarchy },
         Scenario{ "hierarchy-search", kWindow, ShowSearchedHierarchy },
         Scenario{ "hierarchy-slim", kWindow, ShowSlimHierarchy },

@@ -19,7 +19,7 @@ editor.Edit<TransformComponent>(entity, [&](TransformComponent& transform) { tra
 
 `EditHistory` keeps the steps and knows nothing of what is edited. A change is an `EditChange`, given to `Record` right after it was made. What is recorded until `Commit` is one step, and undo goes through its changes in reverse, so edits of the scene and of assets are undone in the order they were made.
 
-- **When a step ends:** on every update of the session where nothing is held, which is a field, the gizmo or the picker (`IsEditing`). So a whole drag, typing a name or a visit to the picker is one step. Undo and redo do nothing while something is held. Saving and closing always end the step.
+- **When a step ends:** on every update of the session where nothing is held, which is a field, the gizmo, a handle or the picker (`IsEditing`). So a whole drag, typing a name or a visit to the picker is one step. Undo and redo do nothing while something is held. Saving and closing always end the step.
 - **A long drag is one change:** a change merges into an earlier one of the same thing, as long as only values were set in between. One that ends where it started is dropped.
 - **What undo puts back** is only what changed, so entity handles and the Hierarchy's open nodes stay.
 - **A deleted entity** comes back with its ids and its place, but as a new entity. So changes refer to entities by their ids.

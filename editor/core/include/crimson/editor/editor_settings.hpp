@@ -17,6 +17,37 @@ namespace crimson::editor
         [[nodiscard]] float Resolve(int percent, uint32_t screenHeight);
     }
 
+    // Which of a component type's shapes the Scene view draws
+    enum class GizmoShapes
+    {
+        Off, // which hides its handles too
+        Selected,
+        All
+    };
+
+    // What the Scene view's Gizmos menu sets
+    struct GizmoSettings
+    {
+        struct Type
+        {
+            bool Icon = true;
+            GizmoShapes Shapes = GizmoShapes::Selected;
+
+            bool operator==(const Type&) const = default;
+        };
+
+        bool Show = true;
+        std::map<std::string, Type> Types; // by the type's id, with the usual ones for a type that isn't here
+
+        [[nodiscard]] Type Of(const std::string& type) const
+        {
+            const auto found = Types.find(type);
+            return found != Types.end() ? found->second : Type{};
+        }
+
+        bool operator==(const GizmoSettings&) const = default;
+    };
+
     // What a user sets for the editor, for every project. Kept in settings.json in the editor's user folder, and
     // saved on every change.
     class EditorSettings
@@ -35,8 +66,9 @@ namespace crimson::editor
         struct Layout
         {
             std::map<std::string, bool> Panels; // open or closed, by title
-            int Tool = 0;                       // the Scene view's gizmo
+            int Tool = 0;                       // the Scene view's tool
             int Space = 0;
+            GizmoSettings Gizmos;
             float GameRatio = 16.0f / 9.0f;     // of the picture's sides, 0 for the shape of the space
             bool ShowMessages = true;
             bool ShowWarnings = true;

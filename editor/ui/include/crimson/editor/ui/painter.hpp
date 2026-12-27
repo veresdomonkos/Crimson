@@ -25,6 +25,10 @@ namespace crimson::editor::ui
         // A thin dashed line around the rect, along corners of that radius: a circle where the radius is half a square's side
         void DashedFrame(const Rect& rect, Color color, float rounding);
 
+        // A small round dot to drag, in the color of what it changes. A hot one, under the pointer or dragged, is bigger
+        // and white.
+        void Handle(glm::vec2 center, Color color, bool hot);
+
         // A picture as a square centered in the rect, or the icon in its color where there is none
         void Picture(const Rect& rect, TextureHandle picture, std::string_view icon, Color iconColor);
     private:

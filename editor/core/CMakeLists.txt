@@ -18,6 +18,11 @@ set(EDITOR_CORE_HEADERS
 
     include/crimson/editor/list_edits.hpp
 
+    include/crimson/editor/gizmos/gizmo_renderer.hpp
+    include/crimson/editor/gizmos/gizmos.hpp
+    include/crimson/editor/gizmos/handles.hpp
+    include/crimson/editor/gizmos/scene_gizmos.hpp
+
     include/crimson/editor/inspector/inspector_view.hpp
     include/crimson/editor/inspector/type_plugin.hpp
 
@@ -82,7 +87,16 @@ set(EDITOR_CORE_SOURCES
     src/file_dialog.cpp
     src/list_edits.cpp
 
+    src/gizmos/gizmo_renderer.cpp
+    src/gizmos/gizmos.cpp
+    src/gizmos/handles.cpp
+    src/gizmos/projection.hpp
+    src/gizmos/scene_gizmos.cpp
+
+    src/inspector/camera_plugin.cpp
+    src/inspector/collider_plugin.cpp
     src/inspector/inspector_view.cpp
+    src/inspector/light_plugin.cpp
     src/inspector/material_plugin.cpp
     src/inspector/mesh_plugin.cpp
     src/inspector/mesh_renderer_plugin.cpp

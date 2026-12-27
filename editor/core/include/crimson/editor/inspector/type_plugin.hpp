@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -12,9 +13,12 @@
 #include <crimson/types/type_registry.hpp>
 
 #include "crimson/editor/editor_context.hpp"
+#include "crimson/editor/gizmos/gizmos.hpp"
 
 namespace crimson::editor
 {
+    class Handles;
+
     // What a plugin's code is given while a registered object is drawn in the Inspector: the object itself, which is the
     // component of an entity or a copy of what an asset stores, and the type that says what it is. The target is only
     // there while it is drawn, as it points into what is being changed.
@@ -94,6 +98,22 @@ namespace crimson::editor
         // what follows from it. Not when a scene is read or on undo, so the defaults it sets are set once.
         virtual void FieldAssigned(const FieldInfo& field, MutAnyPtr owner, const AssetManager& assets) const { (void)field; (void)owner; (void)assets; }
 
+        // Whether IconOfGizmo ever gives one, for the Scene view's Gizmos menu
+        [[nodiscard]] virtual bool HasIcon() const { return false; }
+
+        // The icon the Scene view draws for an entity with this component, or none
+        [[nodiscard]] virtual std::optional<GizmoIcon> IconOfGizmo(ConstAnyPtr component) const { (void)component; return {}; }
+
+        // Whether DrawGizmos draws anything, for the Scene view's Gizmos menu
+        [[nodiscard]] virtual bool HasShapes() const { return false; }
+
+        // The component's shapes in the Scene view: of the selected entity and what is under it, or of all, by the menu
+        virtual void DrawGizmos(Gizmos& gizmos, ConstAnyPtr component) const { (void)gizmos; (void)component; }
+
+        // Its handles, for the selected entity only, with the Edit shape tool. It is given a copy of the component, which is
+        // saved as an edit when a handle moved.
+        virtual void EditGizmos(editor::Handles& handles, MutAnyPtr component) const { (void)handles; (void)component; }
+
         // Whether the type's assets can be opened, from the Assets panel, and whether this one can
         [[nodiscard]] virtual bool HasOpen() const { return false; }
         [[nodiscard]] virtual bool CanOpen(const AssetInfo& asset, EditorContext& editor) const { (void)asset; (void)editor; return HasOpen(); }
@@ -120,6 +140,9 @@ namespace crimson::editor
 
         // The first plugin that handles the type, or null
         [[nodiscard]] const TypePlugin* For(const TypeInfo& type) const;
+
+        // Where one of them is in the list, which is the order things from them are shown in
+        [[nodiscard]] size_t PlaceOf(const TypePlugin& plugin) const;
 
         // The addons of every plugin that handles the type
         [[nodiscard]] std::vector<std::unique_ptr<InspectorAddon>> MakeAddons(const TypeInfo& type) const;

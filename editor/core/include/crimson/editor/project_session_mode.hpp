@@ -10,6 +10,7 @@
 #include "crimson/editor/app_mode.hpp"
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/frame_stats.hpp"
+#include "crimson/editor/gizmos/gizmo_renderer.hpp"
 #include "crimson/editor/inspector/type_plugin.hpp"
 #include "crimson/editor/project_session.hpp"
 #include "crimson/editor/project_state.hpp"
@@ -111,6 +112,7 @@ namespace crimson::editor
         TypePlugins m_plugins;
         EditorContext m_context;
         std::unique_ptr<SceneRenderer> m_sceneRenderer;
+        std::unique_ptr<GizmoRenderer> m_gizmoRenderer; // over the Scene view's picture only
 
         // The pictures of the Scene view and the Game panel
         ViewTarget m_sceneTarget;

@@ -34,7 +34,7 @@ A panel derives from `ui::Panel` and shares an `EditorContext` with the others. 
 What isn't plain from a panel's code:
 
 - **Scene** and **Game** have a `ViewTarget` each, and only a visible panel is drawn. The Game's follows the size of the picture once that stayed the same for a moment, as each size costs new pipelines, and is drawn scaled until then.
-- **Looking through a camera** pauses the editor's own camera without moving it, so turning it off puts the view back. `SceneView` is what rendering, picking, drops and the gizmo all ask for the view.
+- **Looking through a camera** pauses the editor's own camera without moving it, so turning it off puts the view back. `SceneView` is what rendering, picking, drops and the gizmos all ask for the view.
 - **Clicking inside an instance** in the Scene view selects the instance, as what is inside can't be changed.
 - **The Hierarchy** selects a row when the mouse is let go on it, so that dragging one into a field leaves the Inspector on what was selected.
 - **Where a drop in the Hierarchy goes** is a pure function (`hierarchy_drop.hpp`) of the rows as shown, the mouse's height and the wanted level, so that every place of a tree is tested. The panel only draws the line and does the move.
@@ -49,7 +49,7 @@ What isn't plain from a panel's code:
 
 Each entity's component and each asset is drawn by one `InspectorView`, from what its type registered: its fields, then what its plugin adds, and for an imported asset its **Import Settings**. Rows are drawn by the kind of the value (`DrawValue`), so a type of your own gets the same ones.
 
-**Custom code is a `TypePlugin`:** sections of its own, a field drawn its own way at its place (a mesh renderer's materials), reacting to a field that changed, setting what follows from one, opening the asset, a thumbnail, what a drop in the Scene view does. `MakeTypePlugins()` lists them, and a type without one is drawn from its registration alone.
+**Custom code is a `TypePlugin`:** sections of its own, a field drawn its own way at its place (a mesh renderer's materials), reacting to a field that changed, setting what follows from one, opening the asset, a thumbnail, what a drop in the Scene view does, its [gizmos](#gizmos). `MakeTypePlugins()` lists them, and a type without one is drawn from its registration alone.
 
 - **Things are drawn on a copy** and written back only if it is different afterwards, so a frame that changes nothing is no edit.
 - **Import settings are a draft** until **Apply**, which is one undo step. The draft is dropped when the applied settings change underneath it, as undoing an Apply does.
@@ -65,6 +65,18 @@ A rotation is shown and typed as angles in degrees, turning around X first, then
 - **What that costs:** a third decimal can be lost from about 75 degrees around Y on, and a second from about 88.5, such as (12.31, 89, 56.71) as (12.3, 89, 56.7).
 - **Typed angles stay as they were typed,** like 270 or 400, while they give exactly the rotation the value has. The UI's storage keeps them until the editor closes. They also keep a drag going past the angle where the small ones would jump.
 - **The gizmo keeps the rotation it doesn't change.** It takes a matrix apart on every frame of a drag, and that rounding would add up.
+
+## Gizmos
+
+A component's gizmos come from its `TypePlugin`, so a game without the editor has none of them, and a new component needs nothing in the Scene view. Drawing and editing are two virtuals: `DrawGizmos` gets the component const, for the selection or for every entity, and `EditGizmos` gets a copy of it, for the selected one while the tool is Edit shape, which is saved as an edit when a handle moved.
+
+- **`Gizmos` only records** lines and icons in the world (`GizmoList`), with nothing of the GPU. The same list is drawn, clicked in and tested.
+- **Why not ImGui:** it can't be hidden by the scene's depth. And not the scene pass, which is tone mapped.
+- **The overlay pass** (`GizmoRenderer`) draws over the Scene view's finished picture, after the outline, and its shader fades what the scene's depth hides. So `SceneTargets`' depth is sampled, and the scene is depth tested into it with or without tone mapping. A line counts as a little nearer than it is, as a collider often lies right on its mesh. An icon fades as a whole, by the depth at its middle.
+- **Handles are ImGui's,** never faded. They have a tool of their own, **Edit shape**, which shows no move, rotate or scale gizmo: on the same entity the two were in each other's way. A drag follows the line the handle was grabbed on, as dragging a box's side moves the box's center, and the handle's origin with it.
+- **A click** goes to a handle or the gizmo, whichever the tool has, then an icon, an outline that no mesh hides, and last a mesh, by its triangles (`Scene::Raycast`).
+- **A collider is drawn by what physics goes by:** `DimensionsOf` and `CenterOf` of the scene library, and `HullEdgesOf` of the physics library for a mesh under a body that physics moves. The editor keeps a mesh's edges until the mesh changes.
+- **The list is rebuilt and uploaded every frame.** A detailed mesh collider that physics doesn't move is slow, as each of its edges is a line: about 17 ms to build for 100,000 lines. What showing every collider of a large scene costs hasn't been measured.
 
 ## Play mode
 

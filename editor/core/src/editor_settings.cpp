@@ -74,10 +74,23 @@ namespace crimson::editor
             if (const auto layout = json.find("layout"); layout != json.end())
             {
                 const Layout usual;
+
+                GizmoSettings gizmos;
+                gizmos.Show = layout->value("showGizmos", usual.Gizmos.Show);
+
+                // Named, as the items point into it
+                const nlohmann::json types = layout->value("gizmos", nlohmann::json::object());
+                for (const auto& [type, shown] : types.items())
+                {
+                    const int shapes = std::clamp(shown.value("shapes", static_cast<int>(GizmoShapes::Selected)), 0, static_cast<int>(GizmoShapes::All));
+                    gizmos.Types[type] = { shown.value("icon", true), static_cast<GizmoShapes>(shapes) };
+                }
+
                 m_layout = Layout{
                     .Panels = layout->value("panels", usual.Panels),
                     .Tool = layout->value("tool", usual.Tool),
                     .Space = layout->value("space", usual.Space),
+                    .Gizmos = std::move(gizmos),
                     .GameRatio = layout->value("gameRatio", usual.GameRatio),
                     .ShowMessages = layout->value("showMessages", usual.ShowMessages),
                     .ShowWarnings = layout->value("showWarnings", usual.ShowWarnings),
@@ -107,10 +120,15 @@ namespace crimson::editor
     {
         const std::u8string program = m_scriptEditor.Program.u8string();
 
+        nlohmann::json gizmos = nlohmann::json::object();
+        for (const auto& [type, shown] : m_layout.Gizmos.Types)
+            gizmos[type] = { { "icon", shown.Icon }, { "shapes", static_cast<int>(shown.Shapes) } };
+
         const nlohmann::json json = {
             { "uiScale", m_uiScale },
             { "scriptEditor", { { "program", std::string(program.begin(), program.end()) }, { "arguments", m_scriptEditor.Arguments } } },
             { "layout", { { "panels", m_layout.Panels }, { "tool", m_layout.Tool }, { "space", m_layout.Space },
+                          { "showGizmos", m_layout.Gizmos.Show }, { "gizmos", std::move(gizmos) },
                           { "gameRatio", m_layout.GameRatio },
                           { "showMessages", m_layout.ShowMessages }, { "showWarnings", m_layout.ShowWarnings },
                           { "showErrors", m_layout.ShowErrors }, { "groupMessages", m_layout.GroupMessages },
