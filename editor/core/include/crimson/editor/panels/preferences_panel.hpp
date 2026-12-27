@@ -18,16 +18,26 @@ namespace crimson::editor
     {
     public:
         PreferencesPanel(EditorSettings& settings, const Window& window)
-            : ui::Panel({ .Title = "Preferences", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .Flush = true, .DefaultSize = { 70.0f, 30.0f } }),
+            : ui::Panel({ .Title = "Preferences", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .Flush = true, .DefaultSize = { 70.0f, 30.0f },
+                         .MinSize = { 56.0f, 24.0f } }),
               m_settings(settings), m_window(window) {}
     protected:
         void Draw() override;
         void OnOpened() override;
     private:
+        enum class Page
+        {
+            General,
+            ExternalTools
+        };
+
+        void DrawGeneral();
         void DrawExternalTools();
     private:
         EditorSettings& m_settings;
         const Window& m_window;
+
+        Page m_page = Page::General;
 
         // Looked for each time the window opens, as editors get installed while the editor runs
         std::vector<CodeEditor> m_found;

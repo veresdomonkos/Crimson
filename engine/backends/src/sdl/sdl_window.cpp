@@ -1,6 +1,7 @@
 #include "sdl_window.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <memory>
 #include <vector>
@@ -335,10 +336,11 @@ namespace crimson::sdl
         return PixelSizeOf(m_window.get());
     }
 
-    float SDLWindow::GetContentScale() const
+    uint32_t SDLWindow::ScreenHeight() const
     {
-        const float scale = SDL_GetWindowDisplayScale(m_window.get());
-        return scale > 0.0f ? scale : 1.0f;
+        // The mode is in the desktop's points, which the density turns into pixels
+        const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window.get()));
+        return mode ? static_cast<uint32_t>(std::lround(static_cast<float>(mode->h) * mode->pixel_density)) : 0;
     }
 
     void SDLWindow::SetCursorLocked(bool locked)

@@ -56,7 +56,7 @@ namespace crimson::sdl
         [[nodiscard]] bool IsFocused() const override;
         [[nodiscard]] bool IsVisible() const override;
         [[nodiscard]] glm::uvec2 PixelSize() const override;
-        [[nodiscard]] float GetContentScale() const override;
+        [[nodiscard]] uint32_t ScreenHeight() const override;
 
         void SetCursorLocked(bool locked) override;
         [[nodiscard]] bool IsCursorLocked() const override;
@@ -103,7 +103,7 @@ namespace crimson::sdl
         void Show() override {}
 
         // Not the monitor's, so that what is drawn doesn't depend on the machine
-        [[nodiscard]] float GetContentScale() const override { return 1.0f; }
+        [[nodiscard]] uint32_t ScreenHeight() const override { return 1080; }
 
         // Its own, so that the user's stays as it is
         [[nodiscard]] std::string GetClipboardText() const override { return m_clipboard; }

@@ -120,7 +120,6 @@ namespace crimson::editor
         m_workspace.SetOpenPanels(layout.Panels);
         m_sceneViewport->SetTool(static_cast<ui::GizmoTool>(std::clamp(layout.Tool, 0, static_cast<int>(ui::GizmoTool::Scale))));
         m_sceneViewport->SetSpace(static_cast<ui::GizmoSpace>(std::clamp(layout.Space, 0, static_cast<int>(ui::GizmoSpace::World))));
-        m_sceneViewport->SetRatio(layout.SceneRatio);
         m_gamePanel->SetRatio(layout.GameRatio);
         m_console->SetView({ layout.ShowMessages, layout.ShowWarnings, layout.ShowErrors, layout.GroupMessages, layout.ConsoleDetailsWidth });
 
@@ -149,7 +148,6 @@ namespace crimson::editor
             .Panels = m_workspace.OpenPanels(),
             .Tool = static_cast<int>(m_sceneViewport->Tool()),
             .Space = static_cast<int>(m_sceneViewport->Space()),
-            .SceneRatio = m_sceneViewport->Ratio(),
             .GameRatio = m_gamePanel->Ratio(),
             .ShowMessages = console.Messages,
             .ShowWarnings = console.Warnings,

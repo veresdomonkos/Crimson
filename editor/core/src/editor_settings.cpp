@@ -1,5 +1,6 @@
 #include "crimson/editor/editor_settings.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <utility>
 
@@ -8,6 +9,17 @@
 
 namespace crimson::editor
 {
+    float ui_scale::Resolve(int percent, uint32_t screenHeight)
+    {
+        if (percent > 0)
+            return static_cast<float>(percent) / 100.0f;
+
+        if (screenHeight >= 2160)
+            return 1.5f;
+
+        return screenHeight >= 1600 ? 1.25f : 1.0f;
+    }
+
     EditorSettings::EditorSettings(std::filesystem::path file)
         : m_file(std::move(file))
     {
@@ -29,6 +41,15 @@ namespace crimson::editor
             return;
 
         m_layout = std::move(layout);
+        Save();
+    }
+
+    void EditorSettings::SetUiScale(int percent)
+    {
+        if (percent == m_uiScale)
+            return;
+
+        m_uiScale = percent;
         Save();
     }
 
@@ -57,7 +78,6 @@ namespace crimson::editor
                     .Panels = layout->value("panels", usual.Panels),
                     .Tool = layout->value("tool", usual.Tool),
                     .Space = layout->value("space", usual.Space),
-                    .SceneRatio = layout->value("sceneRatio", usual.SceneRatio),
                     .GameRatio = layout->value("gameRatio", usual.GameRatio),
                     .ShowMessages = layout->value("showMessages", usual.ShowMessages),
                     .ShowWarnings = layout->value("showWarnings", usual.ShowWarnings),
@@ -70,12 +90,16 @@ namespace crimson::editor
                     .ConsoleDetailsWidth = layout->value("consoleDetailsWidth", usual.ConsoleDetailsWidth)
                 };
             }
+
+            if (const int scale = json.value("uiScale", 0); std::ranges::contains(ui_scale::kChoices, scale))
+                m_uiScale = scale;
         }
         catch (const std::exception& e)
         {
             LOG_WARN("[Editor] Ignoring the settings in {}: {}", m_file.string(), e.what());
             m_scriptEditor = {};
             m_layout = {};
+            m_uiScale = 0;
         }
     }
 
@@ -84,9 +108,10 @@ namespace crimson::editor
         const std::u8string program = m_scriptEditor.Program.u8string();
 
         const nlohmann::json json = {
+            { "uiScale", m_uiScale },
             { "scriptEditor", { { "program", std::string(program.begin(), program.end()) }, { "arguments", m_scriptEditor.Arguments } } },
             { "layout", { { "panels", m_layout.Panels }, { "tool", m_layout.Tool }, { "space", m_layout.Space },
-                          { "sceneRatio", m_layout.SceneRatio }, { "gameRatio", m_layout.GameRatio },
+                          { "gameRatio", m_layout.GameRatio },
                           { "showMessages", m_layout.ShowMessages }, { "showWarnings", m_layout.ShowWarnings },
                           { "showErrors", m_layout.ShowErrors }, { "groupMessages", m_layout.GroupMessages },
                           { "pickerPictures", m_layout.PickerPictures }, { "tileSize", m_layout.TileSize },

@@ -97,6 +97,7 @@ add_executable(crimson_tests
     editor/test_picker_window.cpp
     editor/test_platform.cpp
     editor/test_project_session.cpp
+    editor/test_editor_settings.cpp
     editor/test_project_state.cpp
     editor/test_recent_projects.cpp
     editor/test_recovery_files.cpp

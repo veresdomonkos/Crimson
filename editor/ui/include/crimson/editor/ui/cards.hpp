@@ -8,6 +8,20 @@
 // Boxes that lie over what is under them
 namespace crimson::editor::ui
 {
+    // A bar of tools in the top left corner of a picture, drawn while it lives. What is under it can't be pointed at.
+    class FloatingBar
+    {
+    public:
+        explicit FloatingBar(const Rect& picture);
+        ~FloatingBar();
+
+        FloatingBar(const FloatingBar&) = delete;
+        FloatingBar& operator=(const FloatingBar&) = delete;
+
+        // Before the next item on the line
+        void Gap() const;
+    };
+
     // A card of numbers in the top right corner of a picture, drawn while it lives
     class PictureCard
     {

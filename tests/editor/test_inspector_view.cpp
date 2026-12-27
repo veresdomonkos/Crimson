@@ -654,10 +654,10 @@ TEST_CASE_METHOD(PanelRig, "Clean angles show clean after an undo, after saving 
 
     for (const glm::vec3& degrees : { glm::vec3(0.0f, 0.0f, 90.0f), glm::vec3(30.0f, 90.0f, 0.0f), glm::vec3(-45.0f, 89.9f, 15.0f), glm::vec3(0.0f, 120.0f, 0.0f) })
     {
-        // As a field with room shows it
+        // As a field shows it
         const auto shown = [](float value)
         {
-            return " " + ui::props::FitNumber(value, 16.0f, [](std::string_view text) { return static_cast<float>(text.size()); });
+            return " " + ui::props::NumberText(value);
         };
 
         const std::string x = shown(degrees.x);

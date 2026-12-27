@@ -32,7 +32,7 @@ namespace crimson::tests
         [[nodiscard]] bool IsFocused() const override { return true; }
         [[nodiscard]] bool IsVisible() const override { return true; }
         [[nodiscard]] glm::uvec2 PixelSize() const override { return { m_width, m_height }; }
-        [[nodiscard]] float GetContentScale() const override { return 1.0f; }
+        [[nodiscard]] uint32_t ScreenHeight() const override { return 1080; }
 
         void SetCursorLocked(bool locked) override { m_cursorLocked = locked; }
         [[nodiscard]] bool IsCursorLocked() const override { return m_cursorLocked; }

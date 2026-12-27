@@ -72,7 +72,7 @@ namespace crimson::editor
 
         bool DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const Input& input);
         bool DrawAction(InputAction& action, const Map& map, bool& remove, const Input& input);
-        void DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line, const Input& input) const;
+        void DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line) const;
         bool DrawDetail(InputAction& action, const Map& map, const Input& input);
         bool DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const Input& input);
         bool DrawPart(ui::page::Detail& detail, std::vector<ActionBinding>& bindings, const Slot& part, std::string_view label,

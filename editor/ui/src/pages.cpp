@@ -113,7 +113,7 @@ namespace crimson::editor::ui::page
     }
 
     Setting::Setting(std::string_view label, std::string_view hint)
-        : m_hint(hint), m_start(FromImVec2(ImGui::GetCursorScreenPos()))
+        : m_hint(hint), m_start(FromImVec2(ImGui::GetCursorScreenPos())), m_right(ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
     {
         const float height = Px(look::SettingHeight);
 
@@ -124,12 +124,21 @@ namespace crimson::editor::ui::page
 
     Setting::~Setting()
     {
-        const float height = Px(look::SettingHeight);
+        float height = Px(look::SettingHeight);
 
         {
             const FontScope small(theme::FontSmall);
-            const float left = m_start.x + Px(look::SettingLabelWidth + look::SettingFieldWidth + look::SettingGap * 2.0f);
-            Draw(ImVec2(left, Middle(m_start.y, height, ImGui::GetFontSize())), m_hint, theme::TextMuted);
+            const float beside = m_start.x + Px(look::SettingLabelWidth + look::SettingFieldWidth + look::SettingGap * 2.0f);
+
+            if (beside + WidthOf(m_hint) <= m_right)
+            {
+                Draw(ImVec2(beside, Middle(m_start.y, height, ImGui::GetFontSize())), m_hint, theme::TextMuted);
+            }
+            else
+            {
+                Draw(ImVec2(m_start.x + Px(look::SettingLabelWidth + look::SettingGap), m_start.y + height), m_hint, theme::TextMuted);
+                height += ImGui::GetFontSize() + Px(theme::SpaceS);
+            }
         }
 
         ImGui::SetCursorScreenPos(ImVec2(m_start.x, m_start.y + height));
@@ -317,12 +326,22 @@ namespace crimson::editor::ui::page
         const std::string name(id);
         PlaceItem();
 
-        CapResult result{ .Clicked = ImGui::InvisibleButton(name.c_str(), size) };
-        result.RightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+        CapResult result;
+
+        // An item without an id is never pointed at, so what is under it is
+        if (options.Inert)
+        {
+            ImGui::Dummy(size);
+        }
+        else
+        {
+            result.Clicked = ImGui::InvisibleButton(name.c_str(), size);
+            result.RightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+        }
 
         const ImVec2 min = ImGui::GetItemRectMin();
         const ImVec2 max = ImGui::GetItemRectMax();
-        const ItemState state = LastItemState(options.Selected);
+        const ItemState state = options.Inert ? ItemState{ .Selected = options.Selected } : LastItemState(options.Selected);
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         const float radius = Px(look::Radius);
 

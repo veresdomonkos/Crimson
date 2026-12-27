@@ -42,7 +42,7 @@ namespace crimson::editor
 	private:
 	    // --- Frame ---
         void RenderFrame(float deltaTime);
-        // Sets the smallest window again when the monitor's scaling is another
+        // Sets the smallest window again when the UI's scale is another
         void LimitWindowSize();
         void SetWindowIcon();
 
@@ -54,9 +54,12 @@ namespace crimson::editor
 	private:
 	    bool m_running;
         std::chrono::steady_clock::time_point m_lastTime;
-        float m_limitedScale = 0.0f; // the scaling the smallest window size was set for
+        float m_limitedScale = 0.0f; // the UI scale the smallest window size was set for
 
         GraphicsBackend& m_graphics;
+
+        // Before the window, which is sized by the UI scale it has
+        std::unique_ptr<EditorSettings>  m_settings;
 
         // Before what draws to it, so it closes after all of that is destroyed
         OpenedWindow m_window;
@@ -67,7 +70,6 @@ namespace crimson::editor
 	    std::unique_ptr<Input>           m_input;
 	    std::unique_ptr<EditorIcons>     m_icons;
 	    std::unique_ptr<RecentProjects>  m_recentProjects;
-	    std::unique_ptr<EditorSettings>  m_settings;
 	    std::unique_ptr<EditorServices>  m_services;
 
 	    std::unique_ptr<AppMode> m_mode;

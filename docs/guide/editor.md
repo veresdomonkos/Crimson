@@ -6,8 +6,8 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 | Panel | What it's for |
 |:------|:--------------|
-| **Scene** | the scene, with a gizmo on the selection. Its toolbar has the gizmo's tools and axes, a camera button that looks through the selected camera, and the picture's shape: **Free**, 16:9, 16:10 or 21:9. |
-| **Game** | the scene through its main camera, also without **Play**, 16:9 at first, with the same choice of shapes. **Stats** in its toolbar puts the frame's draw calls and triangles in the picture's corner, the frame times too while the game runs, and **More** the rest. |
+| **Scene** | the scene, with a gizmo on the selection. A bar over the picture's top left corner has the gizmo's tools and axes, and a camera button that looks through the selected camera. |
+| **Game** | the scene through its main camera, also without **Play**. At the end of its tab's line are the picture's shape, 16:9 at first or **Free**, 16:10 or 21:9, and **Stats**, which puts the frame's draw calls and triangles in the picture's corner, the frame times too while the game runs, and **More** the rest. |
 | **Hierarchy** | the entities, and which is under which |
 | **Inspector** | the selected entity or asset |
 | **Assets** | the project's files |
@@ -15,11 +15,13 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 | **Scene Settings** | ambient light, the main camera, exposure and tone mapping, saved with the scene |
 | **Shadow Map** | what the lights see. Closed at first. |
 
-**Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in. Both are windows over the editor, with their pages on the left.
+**Edit > Project Settings** has what everyone on the project shares: the main scene, which a built game will start with, the [input actions](input.md), and gravity and the [collision layers](physics.md#layers). They are saved at once and can be undone. **Edit > Preferences** has what is only yours, such as the program that shaders open in and how big the editor is drawn. Both are windows over the editor, with their pages on the left.
 
-**View** closes and opens the panels, except the last one of its place, and has **Reset Layout**. Drag a panel's edge to resize it, or its tab to move it, also out of its place to float over the editor. Double-click a tab, or press **Shift+Space**, for that panel to fill the window, and again for the layout as it was. A right click on a tab has **Close** and **Fill Window**.
+**UI Scale** in the Preferences applies at once. **Auto**, the default, goes by the screen's height and not by the system's scaling: 100% below 1600 pixels, 125% from 1600 and 150% from 2160.
 
-The editor keeps how you left it: the layout and the tabs in front, the closed panels, the gizmo's tool, the picture shapes, the Console's filters and the sizes you dragged. Each project also keeps the Assets folder, the folded components, and for each scene its camera and what you closed in the Hierarchy. A scene opened for the first time is seen whole.
+**View** closes and opens the panels, except the last one of its place, and has **Reset Layout**, which puts every panel back where it starts, also one that floats, and opens and closes them as at a first start. Drag a panel's edge to resize it, or its tab to move it, also out of its place to float over the editor. Double-click a tab, or press **Shift+Space**, for that panel to fill the window, and again for the layout as it was. A right click on a tab has **Close** and **Fill Window**.
+
+The editor keeps how you left it: the layout and the tabs in front, the closed panels, the gizmo's tool, the Game view's shape, the Console's filters and the sizes you dragged. Each project also keeps the Assets folder, the folded components, and for each scene its camera and what you closed in the Hierarchy. A scene opened for the first time is seen whole.
 
 The line at the bottom of the window has the last message and, once there are any, how many errors and warnings were logged. A click on the count opens the Console. Errors, and what the editor reports, also show as notifications in the bottom right corner until they fade out or are closed with their x. A click on an error or a warning opens the Console. The title of the window names the project and the scene, with a `*` while the scene has unsaved changes.
 
@@ -35,7 +37,7 @@ A scene is a tree of entities, all under one at the top. That one is called what
 - **Drag an asset** into the Hierarchy to make an entity at that place, as far as the Scene view takes it. A material dropped onto an entity is given to it.
 - **Add Component** at the end of the Inspector gives an entity something to be: a light, a camera, a mesh, a collider. Type to search, choose with the arrow keys and `Enter`, or click. Point at one to see what it does. What the entity already has is listed, but can't be picked.
 - **What a component has:**
-  - Drag a number to change it, or click it to type one, with a point or a comma. `Esc` brings back what it was. A number that doesn't fit is shown rounded, and in full when you point at it.
+  - Drag a number to change it, or click it to type one, with a point or a comma. `Esc` brings back what it was. A number that doesn't fit is cut off, with its end faded, and shows in full when you point at it.
   - Drag the right edge of a label to make the labels' column wider or narrower.
   - A list takes a new entry with **+**, loses one with its **x**, and is put in another order by dragging an entry's grip. Each is one undo step. Where a list's entries have names, such as a mesh's materials, they stay as they are.
   - Right-click a field to reset it to its default.
@@ -65,7 +67,7 @@ An instance has a name, a transform and an on/off switch of its own. Nothing els
 
 - **A copy runs,** unsaved changes included. The Hierarchy and the Inspector show the copy, and what you change in it is gone after **Stop**. Those changes can't be undone.
 - **Assets and settings are real.** A material or a project setting that you change while playing stays changed.
-- **A click into the Game panel** gives the game the keyboard and the mouse. `Shift+Esc` takes them back.
+- **A click into the Game panel** gives the game the keyboard and the mouse. `Shift+Esc` takes them back, which the end of the tab's line says while the game has them.
 - **Input actions, gravity and collision layers** are read when Play starts.
 - **Saving** saves the scene as it was edited, never the running copy.
 

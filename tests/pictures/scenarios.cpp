@@ -367,12 +367,6 @@ namespace crimson::pictures
         stage.Run(1.5f);
     }
 
-    static void ShowSceneShape(Stage& stage)
-    {
-        ShowStart(stage);
-        stage.Press(In(WindowNamed("Scene").ID, "##Shape"), "the Scene's shape");
-    }
-
     static void ShowNotifications(Stage& stage)
     {
         ShowStart(stage);
@@ -552,18 +546,6 @@ namespace crimson::pictures
         stage.Run(0.1f);
     }
 
-    // The Scene's tab dragged out of the dock, with the pointer on its close button
-    static void ShowFloating(Stage& stage)
-    {
-        ShowStart(stage);
-        ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), &WindowNamed("Scene"));
-        stage.Run(0.1f);
-        ImGui::SetWindowPos("Scene", ImVec2(330.0f, 150.0f));
-        ImGui::SetWindowSize("Scene", ImVec2(820.0f, 520.0f));
-        stage.Run(0.3f);
-        stage.PointAt({ 1134.0f, 166.0f });
-    }
-
     static void ShowFilled(Stage& stage, const char* panel, glm::vec2 pointed)
     {
         ShowStart(stage);
@@ -605,6 +587,170 @@ namespace crimson::pictures
         }
 
         stage.Run(0.2f);
+    }
+
+    // A window of settings made as small as it gets, at a page
+    static void ShowSmallest(Stage& stage, const char* window, const char* page)
+    {
+        ShowStart(stage);
+        stage.ShowPanel(window);
+        stage.Press(In(WindowNamed("##Pages").ID, page), page);
+        ImGui::SetWindowSize(window, ImVec2(1.0f, 1.0f));
+        stage.Run(0.3f);
+    }
+
+    static void ShowSmallestAction(Stage& stage)
+    {
+        UnfoldAction(stage, 0);
+        ImGui::SetWindowSize("Project Settings", ImVec2(1.0f, 1.0f));
+        stage.Run(0.3f);
+    }
+
+    static void ShowPreferences(Stage& stage, const char* page)
+    {
+        ShowStart(stage);
+        stage.ShowPanel("Preferences");
+        stage.Press(In(WindowNamed("##Pages").ID, page), page);
+    }
+
+    // Equal values, at a width where the letters' own widths would leave one field less room than another
+    static void ShowEqualNumbers(Stage& stage, float width)
+    {
+        ShowStart(stage);
+        editor::ProjectSession& session = stage.Session().GetSession();
+        session.GetSceneEditor().Edit<TransformComponent>(session.GetSelected(), [](TransformComponent& transform)
+        {
+            transform.Scale = glm::vec3(0.005f);
+        });
+        stage.SetPanelWidth("Inspector", width);
+    }
+
+    // The first action open with W held, and the pointer on the W of its line
+    static void ShowHeldKey(Stage& stage)
+    {
+        UnfoldAction(stage, 0);
+        stage.PointAt({ 767.0f, 235.0f });
+
+        KeyPressEvent press(KeyPosition::W, Key::W, KeyModifiers::None, false);
+        stage.Send(press);
+        stage.Run(0.3f);
+    }
+
+    static void ShowSmallNumbers(Stage& stage)
+    {
+        ShowStart(stage);
+        editor::ProjectSession& session = stage.Session().GetSession();
+        session.GetSceneEditor().Edit<TransformComponent>(session.GetSelected(), [](TransformComponent& transform)
+        {
+            transform.Position = { 0.003f, -0.0001f, 0.5f };
+        });
+        stage.SetPanelWidth("Inspector", 250.0f);
+    }
+
+    // The values of the mockup, which the Inspector has room for only where it is wide
+    static void ShowLongNumbers(Stage& stage, float width)
+    {
+        ShowStart(stage);
+        editor::ProjectSession& session = stage.Session().GetSession();
+        session.GetSceneEditor().Edit<TransformComponent>(session.GetSelected(), [](TransformComponent& transform)
+        {
+            transform.Position = { 1250000.0f, 0.0032f, 12.0f };
+            transform.Scale = { 1.0f / 3.0f, 1e-7f, 1e20f };
+        });
+        stage.SetPanelWidth("Inspector", width);
+    }
+
+    static void ShowScale(Stage& stage, int percent)
+    {
+        ShowStart(stage);
+        stage.Settings().SetUiScale(percent);
+        stage.Run(0.3f);
+    }
+
+    static void Click(Stage& stage, ImVec2 at)
+    {
+        stage.PointAt({ at.x, at.y });
+
+        for (const bool down : { true, false })
+        {
+            ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, down);
+            stage.Run(0.1f);
+        }
+    }
+
+    // Playing, with the game given the input by a click into its picture
+    static void ShowGameInput(Stage& stage, glm::uvec2 size)
+    {
+        ShowGameStats(stage);
+        stage.Resize(size);
+        const ImGuiWindow& game = WindowNamed("Game");
+        Click(stage, ImVec2(game.Pos.x + game.Size.x * 0.5f, game.Pos.y + game.Size.y * 0.6f));
+    }
+
+    // The stats with the rest unfolded, in a window of a size
+    static void ShowMoreStats(Stage& stage, glm::uvec2 size)
+    {
+        ShowGameStats(stage);
+        stage.Resize(size);
+        stage.Press(In(ChildWindow("##PictureCard").ID, "##Fold"), "More");
+        stage.Run(0.5f);
+    }
+
+    // A panel's tab held over a place in another panel, with the button still down
+    static void ShowDocking(Stage& stage, const char* panel, const char* over, ImVec2 fromMiddle)
+    {
+        ShowStart(stage);
+        const ImRect tab = WindowNamed(panel).DC.DockTabItemRect;
+        const ImGuiDockNode& node = *WindowNamed(over).DockNode;
+        const ImVec2 from = tab.GetCenter();
+        const ImVec2 to(node.Pos.x + node.Size.x * 0.5f + fromMiddle.x, node.Pos.y + node.Size.y * 0.5f + fromMiddle.y);
+
+        stage.PointAt({ from.x, from.y });
+        ImGui::GetIO().AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        stage.Run(0.1f);
+
+        for (int step = 1; step <= 8; ++step)
+        {
+            const float t = static_cast<float>(step) / 8.0f;
+            ImGui::GetIO().AddMousePosEvent(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+            stage.Run(0.05f);
+        }
+
+        stage.Run(0.3f);
+    }
+
+    // Takes a panel out of the dock, and returns the window of the dock node that then floats, which has its place and size
+    static std::string Undock(Stage& stage, const char* panel)
+    {
+        // By the whole name, as "Scene" is in that of the Scene Settings too
+        ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), ImGui::FindWindowByName(panel));
+        stage.Run(0.5f);
+
+        return ImGui::FindWindowByName(panel)->DockNode->HostWindow->Name;
+    }
+
+    // Dragged out of the dock and made as small as it gets
+    static void ShowSmallestFloating(Stage& stage, const char* panel)
+    {
+        ShowStart(stage);
+        stage.ShowPanel(panel);
+
+        const std::string host = Undock(stage, panel);
+        ImGui::SetWindowPos(host.c_str(), ImVec2(500.0f, 200.0f));
+        ImGui::SetWindowSize(host.c_str(), ImVec2(1.0f, 1.0f));
+        stage.Run(0.5f);
+    }
+
+    // The Scene's tab dragged out of the dock, with the pointer on its close button
+    static void ShowFloating(Stage& stage)
+    {
+        ShowStart(stage);
+
+        const std::string host = Undock(stage, "Scene");
+        ImGui::SetWindowPos(host.c_str(), ImVec2(330.0f, 150.0f));
+        ImGui::SetWindowSize(host.c_str(), ImVec2(820.0f, 520.0f));
+        stage.Run(0.3f);
+        stage.PointAt({ 1134.0f, 166.0f });
     }
 
     // With the picture a project has once it was closed
@@ -671,7 +817,31 @@ namespace crimson::pictures
         Scenario{ "console-narrow", { 900, 600 }, ShowConsole, {}, "shaders/water.hlsl" },
         Scenario{ "game-stats", kWindow, ShowGameStats },
         Scenario{ "game-no-camera", kWindow, ShowGameWithoutCamera },
-        Scenario{ "scene-shape", kWindow, ShowSceneShape },
+        Scenario{ "game-stats-more", kWindow, [](Stage& stage) { ShowMoreStats(stage, kWindow); } },
+        Scenario{ "game-stats-short", kWindow, [](Stage& stage) { ShowMoreStats(stage, { 900, 600 }); } },
+        Scenario{ "game-input", kWindow, [](Stage& stage) { ShowGameInput(stage, kWindow); } },
+        Scenario{ "game-input-narrow", kWindow, [](Stage& stage) { ShowGameInput(stage, { 900, 600 }); } },
+        Scenario{ "numbers-small", kWindow, ShowSmallNumbers },
+        Scenario{ "numbers-long-250", kWindow, [](Stage& stage) { ShowLongNumbers(stage, 250.0f); } },
+        Scenario{ "numbers-long-hover", kWindow, [](Stage& stage) { ShowLongNumbers(stage, 250.0f); stage.PointAt({ 1420.0f, 191.0f }); } },
+        Scenario{ "numbers-long-370", kWindow, [](Stage& stage) { ShowLongNumbers(stage, 370.0f); } },
+        Scenario{ "numbers-long-600", kWindow, [](Stage& stage) { ShowLongNumbers(stage, 600.0f); } },
+        Scenario{ "ui-scale-150", kWindow, [](Stage& stage) { ShowScale(stage, 150); } },
+        Scenario{ "preferences-tools", kWindow, [](Stage& stage) { ShowPreferences(stage, "External Tools"); } },
+        Scenario{ "preferences-smallest", kWindow, [](Stage& stage) { ShowSmallest(stage, "Preferences", "General"); } },
+        Scenario{ "preferences-tools-smallest", kWindow, [](Stage& stage) { ShowSmallest(stage, "Preferences", "External Tools"); } },
+        Scenario{ "project-settings-game-smallest", kWindow, [](Stage& stage) { ShowSmallest(stage, "Project Settings", "Game"); } },
+        Scenario{ "project-settings-input-smallest", kWindow, [](Stage& stage) { ShowSmallest(stage, "Project Settings", "Input"); } },
+        Scenario{ "project-settings-input-open-smallest", kWindow, ShowSmallestAction },
+        Scenario{ "project-settings-physics-smallest", kWindow, [](Stage& stage) { ShowSmallest(stage, "Project Settings", "Physics"); } },
+        Scenario{ "floating-scene-smallest", kWindow, [](Stage& stage) { ShowSmallestFloating(stage, "Scene"); } },
+        Scenario{ "floating-game-smallest", kWindow, [](Stage& stage) { ShowSmallestFloating(stage, "Game"); } },
+        Scenario{ "floating-inspector-smallest", kWindow, [](Stage& stage) { ShowSmallestFloating(stage, "Inspector"); } },
+        Scenario{ "floating-console-smallest", kWindow, [](Stage& stage) { ShowSmallestFloating(stage, "Console"); } },
+        Scenario{ "floating-assets-smallest", kWindow, [](Stage& stage) { ShowSmallestFloating(stage, "Assets"); } },
+        Scenario{ "docking-right", kWindow, [](Stage& stage) { ShowDocking(stage, "Console", "Scene", { 50.0f, 0.0f }); } },
+        Scenario{ "docking-center", kWindow, [](Stage& stage) { ShowDocking(stage, "Console", "Scene", { 0.0f, 0.0f }); } },
+        Scenario{ "docking-away", kWindow, [](Stage& stage) { ShowDocking(stage, "Console", "Scene", { 200.0f, 80.0f }); } },
         Scenario{ "notifications", kWindow, ShowNotifications, {}, "shaders/water.hlsl" },
         Scenario{ "shadow-map", kWindow, [](Stage& stage) { ShowPanel(stage, "Shadow Map"); } },
         Scenario{ "scene-settings", kWindow, [](Stage& stage) { ShowPanel(stage, "Scene Settings"); } },
@@ -682,6 +852,11 @@ namespace crimson::pictures
         Scenario{ "project-settings-input-open", kWindow, ShowUnfoldedAction },
         Scenario{ "project-settings-input-listening", kWindow, ShowListening },
         Scenario{ "project-settings-input-key-hovered", kWindow, ShowPointedKey },
+        Scenario{ "project-settings-input-closed-key-hovered", kWindow, [](Stage& stage) { ShowSettings(stage, "Input"); stage.PointAt({ 767.0f, 235.0f }); } },
+        Scenario{ "project-settings-input-open-key-held", kWindow, ShowHeldKey },
+        Scenario{ "numbers-equal-270", kWindow, [](Stage& stage) { ShowEqualNumbers(stage, 270.0f); } },
+        Scenario{ "numbers-equal-300", kWindow, [](Stage& stage) { ShowEqualNumbers(stage, 300.0f); } },
+        Scenario{ "numbers-equal-370", kWindow, [](Stage& stage) { ShowEqualNumbers(stage, 370.0f); } },
         Scenario{ "project-settings-collisions", kWindow, ShowCollisions },
         Scenario{ "dialog-unsaved", kWindow, ShowUnsavedDialog },
         Scenario{ "dialog-delete", kWindow, ShowDeleteDialog },

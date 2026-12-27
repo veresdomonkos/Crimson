@@ -12,8 +12,8 @@ For someone who draws something in the editor: what a panel draws with, how it r
 | `widgets.hpp`, `layout.hpp`, `menus.hpp`, `window.hpp` | text, buttons, fields, rows, trees, tiles, popups |
 | `property_fields.hpp` | the Inspector's rows (`ui::props`) |
 | `reference_field.hpp` | the frame of a field that names something else |
-| `bars.hpp`, `split_view.hpp` | a panel's toolbar, footer and path, and two panes with a dragged line |
-| `cards.hpp` | what lies over the rest: a card of numbers on a picture, and a notification |
+| `bars.hpp`, `split_view.hpp` | a panel's toolbar, footer and path, what stands in a tab's line, and two panes with a dragged line |
+| `cards.hpp` | what lies over the rest: a bar of tools and a card of numbers on a picture, and a notification |
 | `dialog.hpp`, `pages.hpp` | a dialog, and the pages of the settings windows |
 | `painter.hpp`, `drag_drop.hpp`, `gizmo.hpp`, `input.hpp` | drawing by hand, dragging, ImGuizmo as one call, the last item and the mouse |
 | `editor_theme.hpp`, `icons.hpp` | what a panel may name of the colors and sizes, and the icons |
@@ -48,13 +48,14 @@ The look is that of an approved mockup, measured in a browser and written down i
 - **Hovers and presses are grey,** never the accent.
 - **The accent** marks selection, focus, ticks, the active tab's line and primary buttons, and nothing else. Drag and drop targets and the docking preview are focus, so they use it too.
 - **Surfaces** go back to front as `AppBackground` (the dock space, the top line and the status line), `PanelBackground` (panels and their tabs), the grey of fields, buttons and component headers and `PopupBackground` (popups, menus and notifications).
-- **One radius** for the corners of fields, buttons and tiles. Popups and floating windows are rounder, a tool's button a little less round, and a row is square. Borders and splitters are 1 px.
+- **One radius** for the corners of fields, buttons and tiles. Popups are rounder, a tool's button a little less round, and a row, a window that floats and the card over a picture are square. Borders and splitters are 1 px.
 - **Spacing comes from the scale,** `SpaceXS` to `SpaceL`. Widths that depend on the text, such as a field that fits 12 characters, are in ems: `ui::FontSize() * 12.0f`.
 - **Three type sizes and two weights:** `FontBody`, `FontSmall` and `FontHeading`, in Regular and Bold.
 - **One icon size.** An icon is muted unless it carries meaning: a status, a kind of asset or an axis.
-- **Sizes are at 100%.** The style scales them with the monitor when the editor starts. A token used outside of the style, such as a margin, goes through `Scaled`.
+- **Sizes are at 100%.** The style scales them by the UI's scale. A token used outside of the style, such as a margin, goes through `Scaled`.
+- **The UI's scale** is the **UI Scale** of the Preferences, not the system's scaling, which makes the editor too big on a laptop. Auto goes by the screen's height in pixels: 100% below 1600, 125% from 1600 and 150% from 2160. A change applies between frames: the style is made again from ImGui's own, as scaling what was scaled adds up, and the sizes that are kept in pixels follow by the ratio (`src/rescale.cpp`).
 
-**Fonts:** IBM Plex Sans, whose digits are all of one width, in its static Regular and Bold files, drawn at 14 px and rasterised at the monitor's scale, so text stays sharp at 150%. ImGui sizes a font by its ascent and descent, where a browser and the mockup use its em, and Plex's are 1.3 em together. So the letters are enlarged by 1.3 while the line stays 14 px, which keeps the heights of rows and fields. ImGui has no line spacing, so wrapped lines stand closer than in a browser. The [Lucide](https://lucide.dev) icons are merged into the font, so a label can hold an icon.
+**Fonts:** IBM Plex Sans, whose digits are all of one width, in its static Regular and Bold files, drawn at 14 px and rasterised at the UI's scale, so text stays sharp at 150%. ImGui sizes a font by its ascent and descent, where a browser and the mockup use its em, and Plex's are 1.3 em together. So the letters are enlarged by 1.3 while the line stays 14 px, which keeps the heights of rows and fields. ImGui has no line spacing, so wrapped lines stand closer than in a browser. The [Lucide](https://lucide.dev) icons are merged into the font, so a label can hold an icon.
 
 **One tooltip delay,** ImGui's normal one, for everything that has a tooltip. While something is dragged none shows, so a tooltip is always made with `ui::Tooltip` and not with ImGui's own.
 
@@ -77,9 +78,12 @@ There are three, written by hand in [`src/motion.cpp`](../../editor/ui/src/motio
 
 - **The tabs** are taller than ImGui's, and only their name and the line under the one in front say which that is. Docked panels have no close button, and are closed from **View**.
 - **The sides keep their pixels** when the window is resized, and the Scene takes the change. A panel is docked by its `DockSlot`, which also says how small it can get.
-- **Least sizes are the layer's** (`src/dock_limits.cpp`), as ImGui has one for every docked window. While a splitter is dragged the pointer is held where it would make a panel too small, so nothing is drawn smaller and then corrected. In a window too small for all of them the right side gives way first, down to its least, then the left one, and only then the Scene. What a side gives up isn't remembered, so it comes back with the window.
+- **The default layout** has the right side over the whole height, and the bottom from it to the left edge, under the left side and the Scene.
+- **A tab's line can hold a panel's controls** (`PanelInfo::HeadControls`), right of the tabs while the panel is in front, such as the Game view's. They are added to the dock node's window, which draws the line. A click on one so moves the focus off the panel, which ends the game's input.
+- **ImGui draws no docking targets or preview.** Its colors for them are transparent, and `src/dock_targets.cpp` draws ours over them, at the places where ImGui reacts, which it asks for. Which one is pointed at repeats ImGui's test, so both have to change with an update of it.
+- **Least sizes are the layer's** (`src/dock_limits.cpp`), as ImGui has one for every docked window. While a splitter is dragged the pointer is held where it would make a panel too small, so nothing is drawn smaller and then corrected. In a window too small for all of them the right side gives way first, down to its least, then the left one, and only then the Scene. What a side gives up isn't remembered, so it comes back with the window. A panel that floats out of the dock has one least size for all, as ImGui takes it from the style in the frame's start.
 - **When the window is resized,** open menus and popups close and dialogs are centered again (`src/window_resize.cpp`).
-- **The editor's window has a smallest size,** 900x600 times the monitor's scaling, and never more than fits on the monitor. Some Linux window managers ignore it, so the layout works below it too.
+- **The editor's window has a smallest size,** 900x600 times the UI's scale, and never more than fits on the monitor. Some Linux window managers ignore it, so the layout works below it too.
 
 ## Menus
 
@@ -99,7 +103,7 @@ The bar's menus, submenus and context menus look alike, and `src/menu_lines.cpp`
 - **Text that is read at length** is a `ui::Paragraph`, which has more room between its lines than `WrappedText`.
 - **A question before something is done** is a `ui::Dialog`. A button says its role, and the dialog orders and colors them: `Enter` presses only the main one, never one that deletes or discards, and `Esc` only Cancel. A name it asks for shows at once why it can't be.
 - **The main action of anything else** is a `ui::PrimaryButton`, and there is only one.
-- **The Project Settings and the Preferences** are floating panels, which don't dock and open in the middle each time. Their pages are made with `ui::page`.
+- **The Project Settings and the Preferences** are floating panels, which don't dock and open in the middle each time. They look as a panel that floats, with a tab head and a line all around, and have a least size (`PanelInfo::MinSize`) down to which their pages hold. Their pages are made with `ui::page`.
 - **A setting that is on or off** as a button is a `ui::ToggleButton`, or a `ui::TintedToggle` if it takes the color of a status.
 - **A number** is a `ui::props::NumberField`, never ImGui's drag field. A slider of a value has one next to it (`props::Slider`, or `props::SliderField` outside the rows), so the value can be typed too. `ui::SliderTrack` alone is for what nobody types, such as a tile size.
 - **A reference to an asset** is an `AssetField` and one to an entity an `EntityField`, never a combo. When disabled, a click on the name still shows what it is.
@@ -120,7 +124,7 @@ A view that has no picture to show, such as the Game panel without a camera, say
 - **The rows are drawn by `ui::props`,** not a table. Labels don't light up. The label column is as wide in every panel, is dragged by its right edge, and leaves the values their room (`ClampLabelWidth`). Its width isn't saved.
 - **A narrow panel** puts a vector's fields under its label, and drops the slider beside a number field.
 - **A label says what it is for** on hover, and first its name if that is cut off. A field's tooltip is given to its row with `NextTooltip`, as the value has tooltips of its own.
-- **A number is rounded only in what is shown.** `FitNumber` takes decimals away until the text fits, then writes it as `1.2e8`. The exact value is in a bubble from the first time it doesn't fit during a drag until the drag ends, and in a tooltip on hover.
+- **A number is never rounded to fit,** nor written as a power of ten. A field shows the value's own digits (`NumberText`, the shortest text that reads back as the same float), and where they don't fit it cuts them at its edge and fades the cut end, so a cut number doesn't pass for a whole one. The whole value is then in a tooltip on hover, and in a bubble from the first time it doesn't fit during a drag until the drag ends.
 - **`NumberField` drags with ImGui's `DragBehavior`** and types with `TempInputText`. It adds what ImGui doesn't have: Alt for a tenth of the speed, a comma for a point, and Escape also while dragging. Escape puts the value from before back, so the edit leaves no undo step.
 - **What can only be read** is in a `ui::ReadOnly`, which greys it less than `ui::Disabled` does. Labels stay as they are.
 - **Lists fold.** `BeginList` draws a line with the arrow, the name and the count, and a thin line left of the entries under it. Names and fields in a list stand where those outside of it do.

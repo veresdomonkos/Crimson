@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <optional>
 #include <string>
 
@@ -29,10 +30,47 @@ namespace crimson::editor
 
     void PreferencesPanel::Draw()
     {
-        static constexpr std::array<std::string_view, 1> kPages = { "External Tools" };
-        static_cast<void>(ui::page::Navigation(kPages, 0));
+        static constexpr std::array<std::string_view, 2> kPages = { "General", "External Tools" };
 
-        DrawExternalTools();
+        if (const std::optional<size_t> picked = ui::page::Navigation(kPages, static_cast<size_t>(m_page)))
+            m_page = static_cast<Page>(*picked);
+
+        switch (m_page)
+        {
+            case Page::General:       DrawGeneral(); break;
+            case Page::ExternalTools: DrawExternalTools(); break;
+        }
+    }
+
+    static std::string ScaleName(int percent)
+    {
+        return percent > 0 ? std::format("{}%", percent) : "Auto";
+    }
+
+    void PreferencesPanel::DrawGeneral()
+    {
+        const ui::page::Body body("##General", "General", "Only for you, on this computer.");
+        if (!body)
+            return;
+
+        const int current = m_settings.GetUiScale();
+        const ui::page::Setting setting("UI Scale", "Auto goes by the screen's height");
+
+        {
+            const ui::Combo combo("##UiScale", ScaleName(current));
+
+            if (combo)
+            {
+                for (const int percent : ui_scale::kChoices)
+                {
+                    const std::string name = ScaleName(percent);
+                    if (ui::ListRow(name, { .Text = name, .Selected = percent == current }).Clicked)
+                        m_settings.SetUiScale(percent);
+                }
+            }
+        }
+
+        ui::Tooltip("How big the editor is drawn. Auto is 100% below a screen height of 1600, 125% from there, and 150% from 2160.");
     }
 
     void PreferencesPanel::DrawExternalTools()

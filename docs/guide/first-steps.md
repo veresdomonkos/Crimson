@@ -18,7 +18,7 @@ On the command line, `--project <folder>` opens a project straight away. The edi
 2. Make a **Plane** as the floor and a **Cube**, and drag the cube up. The gizmo in the Scene view moves, turns and scales what is selected (`W`, `E` and `R`).
 3. Drag a model from the Assets panel into the Scene view. [Models, textures and materials](assets.md) says how to bring one in.
 
-A new scene has a sun. It has no camera, which the game needs: add one with **Create > Camera**, and look through it with the camera button in the Scene view's toolbar to place it.
+A new scene has a sun. It has no camera, which the game needs: add one with **Create > Camera**, and look through it with the camera button in the bar over the Scene view to place it.
 
 ## Give it a material
 

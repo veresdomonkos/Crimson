@@ -315,7 +315,7 @@ namespace crimson::editor
 
             // Between the name and the x
             line.At(233.0f, 20.0f);
-            DrawCaps(action, map, line, input);
+            DrawCaps(action, map, line);
 
             line.AtRight(8.0f, 26.0f, 26.0f);
             remove = ui::page::Remove("##RemoveAction", "Remove this action");
@@ -335,7 +335,7 @@ namespace crimson::editor
         return changed;
     }
 
-    void InputPage::DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line, const Input& input) const
+    void InputPage::DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line) const
     {
         constexpr float kStart = 233.0f;
         const float room = ui::theme::Scaled(line.Width() - kStart - 40.0f);
@@ -362,7 +362,8 @@ namespace crimson::editor
 
                 const ui::IdScope scope(id++);
                 row->Gap(gap);
-                ui::page::KeyCap("##Cap", label, { .Gamepad = bindings == &action.Gamepad, .Down = IsHeld(input, binding.Control, m_sinceMouseMoved < kMotionEase) });
+                // Part of the line, open or not: only the keys under it light up and are buttons
+                ui::page::KeyCap("##Cap", label, { .Gamepad = bindings == &action.Gamepad, .Inert = true });
             }
         }
 
