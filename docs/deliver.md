@@ -42,4 +42,4 @@ The size picks the model and the effort for each agent: Sonnet implements small 
 
 ## What it does not replace
 
-The reviewer is another model and can miss things, so read the diff before you merge. CI still has to pass on all five jobs.
+The reviewer is another model and can miss things, so read the diff before you merge. CI still has to pass on all four jobs.

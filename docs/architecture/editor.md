@@ -90,7 +90,7 @@ Play copies the open scene into a second one and runs a [`Game`](running-a-game.
 | Where | What |
 |:------|:-----|
 | `%APPDATA%/Crimson`, or `~/.config/crimson` | `imgui.ini` (the layout), `recent_projects.json` (with the scene each was last on), `settings.json` (the preferences, and how the panels were left) |
-| `%LOCALAPPDATA%/Crimson/Cache`, or `~/.cache/crimson` (`$XDG_CACHE_HOME/crimson` if it is set) | what importing the engine's own assets made. `CRIMSON_CACHE` names another folder, as CI does. |
+| `%LOCALAPPDATA%/Crimson/Cache`, or `~/.cache/crimson` (`$XDG_CACHE_HOME/crimson` if it is set) | what importing the engine's own assets made. `CRIMSON_CACHE` names another folder. |
 | a project's `.crimson/` | `cache/`, `recovery/`, the shader headers, `editor.json` (the Assets folder, the folded components, and each scene's camera and closed entities) and `preview.png` (the Scene view's last picture, for the project manager) |
 
 The two files of how things were left are written when a project closes and with the rhythm of the recovery copy. None of it goes through undo, so it never marks a scene as changed.
