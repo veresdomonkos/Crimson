@@ -29,7 +29,7 @@ After an agent returns, check its file with `test -s`. If it is missing, run tha
 1. The working tree must be clean; otherwise ask.
 2. An issue number: `gh issue view`, assign it to the user; the interview starts from it: show its requirements in a few lines and ask what is stale or wrong. Don't audit it first, but say so when the code you read contradicts it. A description needs no issue yet.
 
-A **tiny change** (obvious, local, no decision to make) is done here, without interview or agents. Say that you are doing so.
+A **tiny change** (obvious, local, no decision to make) is done here, without interview or agents. Say that you are doing so. It still goes on a task branch, never on `main`, and is committed when the user says.
 
 ## Interview
 
