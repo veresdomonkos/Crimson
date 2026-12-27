@@ -56,7 +56,7 @@ Write it into `task.md`, short enough to read on one screen:
 - **Risks**, including every assumption not checked.
 - **For the implementer:** what you learned about the code that would otherwise be read again.
 
-When it has a new mechanism or changes a design, run `crimson-critic` on it before asking. Show the user the preview and the critic's points, with your own view of each. On approval, add `Approved.` to `task.md`.
+When it has a new mechanism or changes a design, run `crimson-critic` before asking: "Review the preview in `<folder>/task.md`." Show the user the preview and the critic's points, with your own view of each. On approval, add `Approved.` to `task.md`.
 
 ## Issue and branch
 
@@ -66,7 +66,7 @@ After approval, write the issue from the interview, in CONTRIBUTING.md's shape w
 
 1. `crimson-implementer`: "Implement `<folder>/task.md`."
 2. `crimson-reviewer`: "Review against `<folder>/task.md`; write `<folder>/review.md`."
-3. On FAIL, run `git add -A`, so the next review sees only the fixes. Ask the user about findings routed `ask` and record the answer. Then a new implementer: "Fix the blocking findings in `<folder>/review.md`." Use `model: opus` for a fix round. Review again with `effort: low`.
+3. On FAIL, run `git add -A`, so the next review sees only the fixes. Ask the user about findings routed `ask` and record the answer. Then a new implementer: "Fix the blocking findings in `<folder>/review.md`; the task is `<folder>/task.md`." Use `model: opus` for a fix round. Review again with `effort: low`.
 4. After three failed reviews, stop and ask.
 
 Use `model: opus` for the first implementation too when the change spans engine and editor or is risky. Don't stop a running agent or discard work unless the user asks.
