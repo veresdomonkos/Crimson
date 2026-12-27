@@ -122,7 +122,7 @@ Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu
 |:----|:--------|:-----|
 | `conventions` | Ubuntu 24.04 | checks the branch name, commit messages, whitespace and file names, like the [git hooks](#git-hooks). Only on pull requests. |
 | `linux` | Ubuntu 24.04 | builds the `release` preset, runs both test programs, the [pictures](#pictures-of-the-editor) and the `[visible]` tests, and packages a `tar.gz` |
-| `windows` | Windows, MinGW | the same, and packages a zip |
+| `windows` | Windows, MinGW | the same, and packages a zip; built without precompiled headers, which ccache missed on MinGW |
 | `linux-asan` | Ubuntu 26.04 | builds the `asan` preset, Debug with AddressSanitizer and without precompiled headers, and runs both test programs and the `[visible]` tests |
 
 - **One build for both backends:** every test program that draws runs once with OpenGL and once with Vulkan.
@@ -130,7 +130,7 @@ Only the backends' own tests, `tests/backends/test_sdl_input.cpp` and `tests/gpu
 - **Packages:** each holds the editor, the README and the licenses. CI unpacks it outside the checkout, checks that it needs no GTK or MinGW libraries, and starts it.
 - **Conventions:** [its workflow](../.github/workflows/conventions.yml) and script are taken from `main`, whatever branch the pull request is based on, so a change to either takes effect once it is merged. Changing the base branch runs it again.
 - **Setup:** what a job needs before it configures is in [`.github/actions`](../.github/actions), one for each system, and the build's settings are in `CMakePresets.json`. Third-party actions are pinned to a commit and downloads to a hash.
-- **Caches:** each build job has one compiler cache of 1 GB at most. It, the Vulkan SDK, Mesa, the Git LFS files and the downloaded packages are saved by runs on `main` only, the compiler cache also when the job fails, and pull requests read them. After each run on `main`, [`trim-caches`](../.github/workflows/trim-caches.yml) deletes the compiler caches that newer ones replaced, to stay under GitHub's limit of 10 GB. MSYS2's packages are cached by `msys2/setup-msys2`, which saves them on pull requests too. The Ubuntu mirror can be slow, so each step of the package install stops after 15 minutes.
+- **Caches:** each build job has one compiler cache of 1 GB at most. It, the Vulkan SDK, Mesa, the Git LFS files and the downloaded packages are saved by runs on `main` only, the compiler cache also when the job fails, and pull requests read them. Over GitHub's limit of 10 GB, the least recently used ones are dropped. MSYS2's packages are cached by `msys2/setup-msys2`, which saves them on pull requests too. The Ubuntu mirror can be slow, so each step of the package install stops after 15 minutes.
 
 ## Releases
 

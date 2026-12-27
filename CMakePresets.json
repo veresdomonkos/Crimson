@@ -40,7 +40,7 @@
         {
             "name": "asan",
             "configurePreset": "asan",
-            "targets": ["crimson_editor", "crimson_tests", "crimson_gpu_tests"]
+            "targets": ["crimson_editor", "crimson_tests", "crimson_gpu_tests", "crimson_editor_pictures"]
         }
     ],
     "testPresets": [

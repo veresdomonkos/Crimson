@@ -2,11 +2,11 @@ name: Conventions
 
 # The branch name, commit message, whitespace and file name rules in CONTRIBUTING.md. The git hooks check most of them
 # on each commit, and this checks them again, as hooks can be skipped or not set up.
-# pull_request_target takes this workflow from the default branch, and the script comes from there too, so neither a
-# pull request nor the branch it is based on can weaken the check. Nothing of the pull request is ever checked out or
-# run, only read by git.
+# The script comes from the default branch, so a pull request can't weaken it by editing it, though it could edit this
+# workflow. Nothing of the pull request is ever checked out or run, only read by git. Not pull_request_target, which
+# GitHub blocks in public repositories.
 on:
-  pull_request_target:
+  pull_request:
     # Changing the base branch is an edit, and changes which commits are checked
     types: [opened, synchronize, reopened, edited]
 

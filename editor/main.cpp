@@ -37,7 +37,12 @@ int main(int argc, char* argv[])
         }
         else if (arg == "-h" || arg == "--help")
         {
-            std::cout << "Usage: CrimsonEditor [options]\n"
+#ifdef _WIN32
+            constexpr const char* program = "CrimsonEditor";
+#else
+            constexpr const char* program = "crimson-editor";
+#endif
+            std::cout << "Usage: " << program << " [options]\n"
                       << "Options:\n"
                       << "  -vk, --vulkan    Use Vulkan backend (default, falls back to OpenGL if it can't start)\n"
                       << "  -gl, --opengl    Use OpenGL backend\n"

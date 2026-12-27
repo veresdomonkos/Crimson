@@ -7,6 +7,21 @@ inputs:
   ccache-name:
     description: Which job's compiler cache to restore. No name may start with another's, as it is restored by prefix.
     required: true
+  vulkan-sdk:
+    description: The version of the Vulkan SDK, and of its loader, to install
+    required: true
+  vulkan-sdk-sha256:
+    description: The SHA-256 of that SDK's download
+    required: true
+  vulkan-runtime-sha256:
+    description: The SHA-256 of that loader's download
+    required: true
+  mesa:
+    description: The version of Mesa to install
+    required: true
+  mesa-sha256:
+    description: The SHA-256 of that Mesa's download
+    required: true
 
 outputs:
   ccache-key:
@@ -47,11 +62,14 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: C:\VulkanSDK
-        key: vulkan-sdk-windows-${{ env.VULKAN_SDK_VERSION }}
+        key: vulkan-sdk-windows-${{ inputs.vulkan-sdk }}
 
     - name: Install the Vulkan SDK
       if: steps.vulkan-sdk.outputs.cache-hit != 'true'
       shell: pwsh
+      env:
+        VULKAN_SDK_VERSION: ${{ inputs.vulkan-sdk }}
+        VULKAN_SDK_SHA256: ${{ inputs.vulkan-sdk-sha256 }}
       run: |
         $installer = "$env:RUNNER_TEMP\vulkan_sdk.exe"
         Invoke-WebRequest "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan_sdk.exe" -OutFile $installer
@@ -71,11 +89,16 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
         path: C:\crimson-mesa
-        key: mesa-${{ env.MESA_VERSION }}-vulkan-${{ env.VULKAN_SDK_VERSION }}
+        key: mesa-${{ inputs.mesa }}-vulkan-${{ inputs.vulkan-sdk }}
 
     - name: Download Mesa and the Vulkan loader
       if: steps.mesa.outputs.cache-hit != 'true'
       shell: pwsh
+      env:
+        VULKAN_SDK_VERSION: ${{ inputs.vulkan-sdk }}
+        VULKAN_RUNTIME_SHA256: ${{ inputs.vulkan-runtime-sha256 }}
+        MESA_VERSION: ${{ inputs.mesa }}
+        MESA_SHA256: ${{ inputs.mesa-sha256 }}
       run: |
         function Get-Pinned($url, $file, $hash) {
           Invoke-WebRequest $url -OutFile $file
@@ -101,6 +124,8 @@ runs:
     # is registered. Mesa's OpenGL is the DLLs that the job puts next to each program.
     - name: Set up Mesa
       shell: pwsh
+      env:
+        VULKAN_SDK_VERSION: ${{ inputs.vulkan-sdk }}
       run: |
         Copy-Item C:\crimson-mesa\loader\vulkan-1.dll C:\Windows\System32 -Force
         New-Item -Path HKLM:\SOFTWARE\Khronos\Vulkan\Drivers -Force | Out-Null

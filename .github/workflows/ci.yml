@@ -68,34 +68,34 @@ jobs:
       # The fonts built into the editor are shipped with their licenses, which their own licenses ask for
       - name: Package
         run: |
-          mkdir -p package/Crimson
-          cp build/release/editor/CrimsonEditor LICENSE THIRD_PARTY_NOTICES.md README.md package/Crimson/
-          tar -czf Crimson-linux-x86_64.tar.gz -C package Crimson
+          mkdir -p package/crimson-linux-x64
+          cp build/release/editor/crimson-editor LICENSE THIRD_PARTY_NOTICES.md README.md package/crimson-linux-x64/
+          tar -czf crimson-linux-x64.tar.gz -C package crimson-linux-x64
 
       # Unpacked outside the checkout, as a user would have it
       - name: Check that the package starts
         run: |
           mkdir "$RUNNER_TEMP/unpacked"
-          tar -xzf Crimson-linux-x86_64.tar.gz -C "$RUNNER_TEMP/unpacked"
-          cd "$RUNNER_TEMP/unpacked/Crimson"
+          tar -xzf crimson-linux-x64.tar.gz -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/unpacked/crimson-linux-x64"
 
-          ldd CrimsonEditor | tee needs.txt
+          ldd crimson-editor | tee needs.txt
           if grep -iE 'libgtk|libgdk|not found' needs.txt; then exit 1; fi
 
-          ./CrimsonEditor --help
+          ./crimson-editor --help
 
           # Opens the project manager. Still running when the time is up is what a working editor does.
           for backend in --opengl --vulkan; do
             status=0
-            dbus-run-session -- xvfb-run --auto-servernum timeout 15 ./CrimsonEditor $backend || status=$?
+            dbus-run-session -- xvfb-run --auto-servernum timeout 15 ./crimson-editor $backend || status=$?
             test "$status" -eq 124
           done
 
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: Crimson-linux-x86_64
-          path: Crimson-linux-x86_64.tar.gz
+          path: crimson-linux-x64.tar.gz
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
@@ -106,13 +106,6 @@ jobs:
     defaults:
       run:
         shell: msys2 {0}
-
-    env:
-      VULKAN_SDK_VERSION: 1.4.350.0
-      VULKAN_SDK_SHA256: 855b27ba05d2d8119c5114c5d4ff870ca38f2c632b11e1bb9923b9b7e6ecfe7b
-      VULKAN_RUNTIME_SHA256: 23ce69f32cef3e2799617e2b1776cd0c71030d23a91f8375821cc40d76b185b9
-      MESA_VERSION: 26.3.3
-      MESA_SHA256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
 
     steps:
       - name: Check out, with the submodules
@@ -125,11 +118,17 @@ jobs:
         uses: ./.github/actions/setup-windows
         with:
           ccache-name: windows
+          vulkan-sdk: 1.4.350.0
+          vulkan-sdk-sha256: 855b27ba05d2d8119c5114c5d4ff870ca38f2c632b11e1bb9923b9b7e6ecfe7b
+          vulkan-runtime-sha256: 23ce69f32cef3e2799617e2b1776cd0c71030d23a91f8375821cc40d76b185b9
+          mesa: 26.3.3
+          mesa-sha256: 13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c
 
+      # Without precompiled headers, as ccache missed every file that used one on MinGW
       - name: Build
         run: |
           ccache --zero-stats
-          cmake --preset release
+          cmake --preset release -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           cmake --build --preset release
           ccache --show-stats
 
@@ -158,15 +157,15 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force package\Crimson | Out-Null
-          Copy-Item build\release\editor\CrimsonEditor.exe, LICENSE, THIRD_PARTY_NOTICES.md, README.md package\Crimson\
-          Compress-Archive -Path package\Crimson -DestinationPath Crimson-windows-x64.zip
-          Expand-Archive Crimson-windows-x64.zip "$env:RUNNER_TEMP\unpacked"
+          New-Item -ItemType Directory -Force package\crimson-windows-x64 | Out-Null
+          Copy-Item build\release\editor\CrimsonEditor.exe, LICENSE, THIRD_PARTY_NOTICES.md, README.md package\crimson-windows-x64\
+          Compress-Archive -Path package\crimson-windows-x64 -DestinationPath crimson-windows-x64.zip
+          Expand-Archive crimson-windows-x64.zip "$env:RUNNER_TEMP\unpacked"
 
       # Unpacked outside the checkout. It has to run on a machine with nothing but Windows and a graphics driver.
       - name: Check that the package starts
         run: |
-          cd "$(cygpath -u "$RUNNER_TEMP")/unpacked/Crimson"
+          cd "$(cygpath -u "$RUNNER_TEMP")/unpacked/crimson-windows-x64"
 
           objdump -p CrimsonEditor.exe | grep 'DLL Name' | sed 's/.*: //' | tee ../imports.txt
           grep -q '^vulkan-1\.dll$' ../imports.txt
@@ -185,8 +184,8 @@ jobs:
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: Crimson-windows-x64
-          path: Crimson-windows-x64.zip
+          path: crimson-windows-x64.zip
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
