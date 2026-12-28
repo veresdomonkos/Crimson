@@ -1,0 +1,304 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <crimson/runtime/next/behaviour.hpp>
+#include <crimson/runtime/next/game.hpp>
+#include <crimson/runtime/next/scope.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/entity.hpp>
+#include <crimson/scene/scene.hpp>
+#include <crimson/types/class_builder.hpp>
+
+#include "support/log_counter.hpp"
+
+using namespace crimson;
+using namespace crimson::next;
+using crimson::tests::LogCounter;
+
+// What the objects of a running scene are given, by the scopes on its entities
+namespace
+{
+    struct Score
+    {
+        std::string Of;
+    };
+
+    void Describe(TypeBuilder<Score>& score) { score.Named("Score"); }
+
+    // Shows the score that it was given
+    class Sign : public Behaviour
+    {
+    public:
+        Score* Shown = nullptr;
+        ComponentID<TransformComponent> Place;
+        std::vector<std::string> Seen; // each time it started, and with a minus when it stopped
+
+        void OnConnected() override { Seen.push_back(Shown->Of); }
+        void OnDisconnected() override { Seen.push_back("-" + Shown->Of); }
+
+        [[nodiscard]] float Height() const { return Get(Place).Position.y; }
+    };
+
+    void Describe(BehaviourBuilder<Sign>& sign) { sign.Named("sign", "Sign").Inject(&Sign::Shown).Require(&Sign::Place); }
+
+    // Needs another behaviour of its own entity
+    class Frame : public Behaviour
+    {
+    public:
+        Sign* Around = nullptr;
+    };
+
+    void Describe(BehaviourBuilder<Frame>& frame) { frame.Named("frame", "Frame").Require(&Frame::Around); }
+
+    // Is given the sign of an entity, which the scope names
+    class Painter : public EntryPoint
+    {
+    public:
+        Sign* Painted = nullptr;
+        inline static Painter* Last = nullptr;
+
+        Painter() { Last = this; }
+    };
+
+    void Describe(ClassBuilder<Painter>& painter) { painter.Named("Painter").Inject(&Painter::Painted); }
+
+    class ScoreScope : public Scope
+    {
+    public:
+        std::string Name;
+        ComponentID<Sign> Borrowed;
+
+        void Configure(Builder& builder) override
+        {
+            if (!Name.empty())
+                builder.Add<Score>().Of = Name;
+
+            if (Borrowed)
+            {
+                builder.Add(Borrowed);
+                builder.Add<Painter>();
+            }
+        }
+    };
+
+    void Describe(ScopeBuilder<ScoreScope>& scope)
+    {
+        scope.Named("scoreScope", "Score Scope").Export("name", &ScoreScope::Name).Export("borrowed", &ScoreScope::Borrowed);
+    }
+
+    class Egg;
+
+    class Chicken : public EntryPoint
+    {
+    public:
+        Egg* From = nullptr;
+        inline static int Created = 0; // of all three kinds
+        void OnCreated() override { ++Created; }
+    };
+
+    class Egg : public EntryPoint
+    {
+    public:
+        Chicken* From = nullptr;
+        void OnCreated() override { ++Chicken::Created; }
+    };
+
+    class Farmer : public EntryPoint
+    {
+    public:
+        Chicken* Feeds = nullptr;
+        void OnCreated() override { ++Chicken::Created; }
+    };
+
+    void Describe(ClassBuilder<Chicken>& chicken);
+    void Describe(ClassBuilder<Egg>& egg);
+    void Describe(ClassBuilder<Farmer>& farmer);
+
+    void Describe(ClassBuilder<Chicken>& chicken) { chicken.Named("Chicken").Inject(&Chicken::From); }
+    void Describe(ClassBuilder<Egg>& egg) { egg.Named("Egg").Inject(&Egg::From); }
+    void Describe(ClassBuilder<Farmer>& farmer) { farmer.Named("Farmer").Inject(&Farmer::Feeds); }
+
+    // Two scenes next to each other, each with a room in it
+    struct Fixture
+    {
+        Scene World;
+        Entity Left = World.CreateEntity("Left");
+        Entity Right = World.CreateEntity("Right");
+        Entity LeftRoom = World.CreateEntity("Left room", Left);
+        Entity RightRoom = World.CreateEntity("Right room", Right);
+
+        static void AddScope(Entity entity, std::string name) { entity.Emplace<ScoreScope>().Name = std::move(name); }
+    };
+}
+
+TEST_CASE_METHOD(Fixture, "An object gets what the nearest scope above it has, and not what one next to it has", "[runtime]")
+{
+    AddScope(World.GetRoot(), "all");
+    AddScope(Left, "left");
+    AddScope(LeftRoom, "left room");
+    const Sign& inRoom = LeftRoom.Emplace<Sign>(); // of the scope on its own entity
+    const Sign& inLeft = Left.Emplace<Sign>();
+    const Sign& inRight = RightRoom.Emplace<Sign>();
+
+    Game game(World);
+    game.Start();
+    REQUIRE(inRoom.Shown);
+    CHECK(inRoom.Shown->Of == "left room");
+    CHECK(inLeft.Shown->Of == "left");
+    CHECK(inRight.Shown->Of == "all");
+}
+
+TEST_CASE_METHOD(Fixture, "What an entity needs of itself is filled in, a component as its id", "[runtime]")
+{
+    AddScope(World.GetRoot(), "all");
+    const Frame& frame = Left.Emplace<Frame>();
+    const Sign& sign = Left.Emplace<Sign>();
+    Left.Patch<TransformComponent>([](TransformComponent& transform) { transform.Position.y = 3.0f; });
+
+    Game game(World);
+    game.Start();
+    CHECK(frame.Around == &sign);
+    CHECK(sign.Height() == 3.0f);
+}
+
+TEST_CASE_METHOD(Fixture, "What misses something isn't started, and neither is what needs it, until a move gives it that", "[runtime]")
+{
+    const LogCounter missing(LogLevel::Error, "Sign on 'Right room' isn't started: it needs Score,");
+    const LogCounter following(LogLevel::Error, "Frame on 'Right room' isn't started, as something that it needs isn't");
+
+    AddScope(Left, "left");
+    const Sign& sign = RightRoom.Emplace<Sign>();
+    const Frame& frame = RightRoom.Emplace<Frame>();
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+    CHECK(missing.Count() == 1);
+    CHECK(following.Count() == 1);
+    CHECK_FALSE(sign.IsConnected());
+    CHECK_FALSE(frame.IsConnected());
+
+    World.SetParent(RightRoom, Left);
+    game.RunFrame(0.0);
+    CHECK(sign.IsConnected());
+    CHECK(frame.IsConnected());
+    CHECK(sign.Shown->Of == "left");
+}
+
+TEST_CASE_METHOD(Fixture, "A move starts an object again only if it gets something else, with the old at hand while it stops", "[runtime]")
+{
+    AddScope(Left, "left");
+    AddScope(Right, "right");
+    AddScope(LeftRoom, {}); // has nothing itself
+    const Entity shelf = World.CreateEntity("Shelf", LeftRoom);
+    const Sign& sign = shelf.Emplace<Sign>();
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+
+    World.SetParent(shelf, Left);
+    game.RunFrame(0.0);
+    CHECK(sign.Seen == std::vector<std::string>{ "left" });
+
+    // With a scope between that moves too
+    World.SetParent(shelf, LeftRoom);
+    World.SetParent(LeftRoom, Right);
+    game.RunFrame(0.0);
+    CHECK(sign.Seen == std::vector<std::string>{ "left", "-left", "right" });
+
+    // Out of every scope that has one
+    const LogCounter missing(LogLevel::Error, "Sign on 'Shelf' isn't started");
+    World.SetParent(LeftRoom, World.GetRoot());
+    game.RunFrame(0.0);
+    CHECK(missing.Count() == 1);
+    CHECK_FALSE(sign.IsConnected());
+    CHECK(sign.Shown == nullptr);
+}
+
+TEST_CASE("Objects that need each other are an error and don't start, and neither does who needs one", "[runtime]")
+{
+    const LogCounter circle(LogLevel::Error, "need each other, so none of them is started");
+    const LogCounter following(LogLevel::Error, "Farmer isn't started");
+    Chicken::Created = 0;
+
+    Scene world;
+    Game game(world);
+    game.Top().Add<Farmer>();
+    game.Top().Add<Chicken>();
+    game.Top().Add<Egg>();
+    game.Start();
+    game.RunFrame(0.0);
+
+    CHECK(circle.Count() == 1);
+    CHECK(following.Count() == 1);
+    CHECK(Chicken::Created == 0);
+}
+
+TEST_CASE("A second object of a type in one scope is an error, and the first is given", "[runtime]")
+{
+    const LogCounter errors(LogLevel::Error, "has a Score already");
+
+    Scene world;
+    Game game(world);
+    const Score& first = game.Top().Add<Score>();
+    game.Top().Add<Score>();
+    CHECK(errors.Count() == 1);
+    CHECK(game.Find<Score>() == &first);
+}
+
+TEST_CASE_METHOD(Fixture, "A scope has the behaviour that it names, and who was given it stops when that is destroyed", "[runtime]")
+{
+    AddScope(World.GetRoot(), "all");
+    const Sign& sign = RightRoom.Emplace<Sign>();
+    Left.Emplace<ScoreScope>().Borrowed = ComponentID<Sign>(RightRoom.Get<IdComponent>().Id);
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+    const Painter& painter = *Painter::Last;
+    REQUIRE(painter.IsConnected());
+    CHECK(painter.Painted == &sign);
+
+    // It is still there, and can be called, while it is switched off
+    RightRoom.Emplace<InactiveComponent>();
+    game.RunFrame(0.0);
+    CHECK(painter.IsConnected());
+
+    const LogCounter errors(LogLevel::Error, "Painter stops, as the Sign it was given is destroyed");
+
+    SECTION("With its entity") { Right.Destroy(); }
+    SECTION("Alone") { RightRoom.Remove<Sign>(); }
+
+    game.RunFrame(0.0);
+    CHECK(errors.Count() == 1);
+    CHECK_FALSE(painter.IsConnected());
+    CHECK(painter.Painted == nullptr);
+}
+
+TEST_CASE_METHOD(Fixture, "A scope can be added and removed while the game runs", "[runtime]")
+{
+    AddScope(World.GetRoot(), "all");
+    const Sign& sign = LeftRoom.Emplace<Sign>();
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+
+    AddScope(Left, "left");
+    game.RunFrame(0.0);
+    CHECK(sign.Shown->Of == "left");
+
+    {
+        const LogCounter errors(LogLevel::Error, "stops, as the Score it was given is destroyed");
+        Left.Remove<ScoreScope>();
+        CHECK(errors.Count() == 1);
+    }
+
+    game.RunFrame(0.0);
+    REQUIRE(sign.IsConnected());
+    CHECK(sign.Seen == std::vector<std::string>{ "all", "-all", "left", "-left", "all" });
+}

@@ -1,0 +1,363 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <functional>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <crimson/runtime/next/behaviour.hpp>
+#include <crimson/runtime/next/game.hpp>
+#include <crimson/runtime/next/scope.hpp>
+#include <crimson/runtime/next/stepped.hpp>
+#include <crimson/scene/components.hpp>
+#include <crimson/scene/entity.hpp>
+#include <crimson/scene/scene.hpp>
+#include <crimson/types/class_builder.hpp>
+
+#include "support/log_counter.hpp"
+
+using namespace crimson;
+using namespace crimson::next;
+using crimson::tests::LogCounter;
+
+// When the objects of a running scene are called
+namespace
+{
+    using Lines = std::vector<std::string>;
+
+    // What was called, in order
+    struct Journal
+    {
+        Lines Written;
+
+        Lines Take() { return std::exchange(Written, {}); }
+    };
+
+    void Describe(TypeBuilder<Journal>& journal) { journal.Named("Journal"); }
+
+    // Notes when it comes and goes, by its entity's name, and does what the test says while it is updated
+    class Noted : public Behaviour
+    {
+    public:
+        Journal* Notes = nullptr;
+        std::function<void()> OnUpdate;
+        int Updates = 0;
+
+        void OnCreated() override { Note("created"); }
+        void OnConnected() override { Note("connected"); }
+        void OnDisconnected() override { Note("disconnected"); }
+        void OnDestroyed() override { Note("destroyed"); }
+
+        void Update() override
+        {
+            ++Updates;
+            if (OnUpdate)
+                OnUpdate();
+        }
+    private:
+        void Note(const std::string& what) const { Notes->Written.push_back(GetEntity().Get<NameComponent>().Name + " " + what); }
+    };
+
+    void Describe(BehaviourBuilder<Noted>& noted) { noted.Named("noted", "Noted").Inject(&Noted::Notes); }
+
+    // Two in a scope, of which one needs the other
+    class First : public EntryPoint
+    {
+    public:
+        Journal* Notes = nullptr;
+        void OnCreated() override { Notes->Written.push_back("First created"); }
+        void OnConnected() override { Notes->Written.push_back("First connected"); }
+        void Update() override { Notes->Written.push_back("First update"); }
+        void OnDisconnected() override { Notes->Written.push_back("First disconnected"); }
+        void OnDestroyed() override { Notes->Written.push_back("First destroyed"); }
+    };
+
+    class Second : public EntryPoint
+    {
+    public:
+        Journal* Notes = nullptr;
+        First* Before = nullptr;
+        void OnCreated() override { Notes->Written.push_back("Second created"); }
+        void OnConnected() override { Notes->Written.push_back("Second connected"); }
+        void Update() override { Notes->Written.push_back("Second update"); }
+        void OnDisconnected() override { Notes->Written.push_back("Second disconnected"); }
+        void OnDestroyed() override { Notes->Written.push_back("Second destroyed"); }
+    };
+
+    void Describe(ClassBuilder<First>& first) { first.Named("First").Inject(&First::Notes); }
+    void Describe(ClassBuilder<Second>& second) { second.Named("Second").Inject(&Second::Notes).Inject(&Second::Before); }
+
+    class OrderedScope : public Scope
+    {
+    public:
+        void Configure(Builder& builder) override
+        {
+            builder.Add<Second>();
+            builder.Add<First>();
+        }
+    };
+
+    void Describe(ScopeBuilder<OrderedScope>& scope) { scope.Named("orderedScope", "Ordered Scope"); }
+
+    // Notes the parts of a frame
+    class Framed : public EntryPoint, public Stepped
+    {
+    public:
+        Journal* Notes = nullptr;
+        Time* Now = nullptr;
+        std::vector<Time> Times;
+
+        void BeforePhysics() override { Note("before"); }
+        void AfterPhysics() override { Note("after"); }
+        void Update() override { Note("update"); }
+        void LateUpdate() override { Note("late"); }
+
+        void Restore() override { Notes->Written.push_back("restore"); }
+        void Step(float) override { Notes->Written.push_back("step"); }
+        void Show(float) override { Notes->Written.push_back("show"); }
+    private:
+        void Note(const char* what)
+        {
+            Notes->Written.push_back(what);
+            Times.push_back(*Now);
+        }
+    };
+
+    void Describe(ClassBuilder<Framed>& framed) { framed.Named("Framed").Inject(&Framed::Notes).Inject(&Framed::Now); }
+
+    struct Fixture
+    {
+        Scene World;
+        Game Running{ World, { .Step = 0.25, .LongestFrame = 1.0 } };
+        Journal& Notes = Running.Top().Add<Journal>();
+
+        Noted& Add(std::string name, Entity parent = {})
+        {
+            return (parent ? World.CreateEntity(std::move(name), parent) : World.CreateEntity(std::move(name))).Emplace<Noted>();
+        }
+
+        void Frame() { Running.RunFrame(0.0); }
+    };
+}
+
+TEST_CASE_METHOD(Fixture, "What is injected starts before who gets it, is updated before it, and stops after it", "[runtime]")
+{
+    const Entity level = World.CreateEntity("Level");
+    level.Emplace<OrderedScope>();
+
+    Running.Start();
+    CHECK(Notes.Take() == Lines{ "First created", "Second created" });
+
+    Frame();
+    CHECK(Notes.Take() == Lines{ "First connected", "Second connected", "First update", "Second update" });
+
+    // Also when both are switched off and on
+    level.Emplace<InactiveComponent>();
+    Frame();
+    CHECK(Notes.Take() == Lines{ "Second disconnected", "First disconnected" });
+    level.Remove<InactiveComponent>();
+    Frame();
+    CHECK(Notes.Take() == Lines{ "First connected", "Second connected", "First update", "Second update" });
+
+    level.Destroy();
+    CHECK(Notes.Take() == Lines{ "Second disconnected", "Second destroyed", "First disconnected", "First destroyed" });
+}
+
+TEST_CASE("Stopping the game stops everything, and the scene can run again", "[runtime]")
+{
+    Journal notes;
+    Scene world;
+    const Noted& noted = world.CreateEntity("Rock").Emplace<Noted>();
+
+    for (int run = 0; run < 2; ++run)
+    {
+        {
+            Game game(world);
+            game.Top().Add(notes);
+            game.Start();
+            game.RunFrame(0.0);
+            CHECK(noted.IsConnected());
+        }
+
+        CHECK(notes.Take() == Lines{ "Rock created", "Rock connected", "Rock disconnected", "Rock destroyed" });
+        CHECK_FALSE(noted.IsConnected());
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "The parts of a frame run in order, those around physics once for each step that is due", "[runtime]")
+{
+    Framed& framed = Running.Top().Add<Framed>();
+    Running.StepWith(framed);
+    Running.Start();
+
+    Running.RunFrame(0.5);
+    CHECK(Notes.Take() == Lines{ "restore", "before", "step", "after", "restore", "before", "step", "after", "show", "update", "late", "show" });
+    framed.Times.clear();
+
+    SECTION("What isn't a whole step is kept for the next frame")
+    {
+        Running.RunFrame(0.125);
+        REQUIRE(framed.Times.size() == 2);
+        CHECK(framed.Times[0].Delta == 0.125f);
+        CHECK(framed.Times[0].Elapsed == 0.5);
+        CHECK(framed.Times[0].StepFraction == 0.5f);
+
+        framed.Times.clear();
+        Running.RunFrame(0.1875);
+        REQUIRE(framed.Times.size() == 4);
+        CHECK(framed.Times[0].Delta == 0.25f);
+        CHECK(framed.Times[0].Elapsed == 0.5);
+        CHECK(framed.Times[2].Delta == 0.1875f);
+        CHECK(framed.Times[2].StepFraction == 0.25f);
+    }
+
+    SECTION("One that is too long counts as the longest")
+    {
+        Running.RunFrame(60.0);
+        CHECK(framed.Times.size() == 4 * 2 + 2);
+        CHECK(framed.Times.back().Delta == 1.0f);
+    }
+}
+
+TEST_CASE("A step that isn't an exact number comes once in each frame as long as it", "[runtime]")
+{
+    Journal notes;
+    Scene world;
+    Game game(world, { .Step = 0.01 });
+    game.Top().Add(notes);
+    const Framed& framed = game.Top().Add<Framed>();
+    game.Start();
+
+    for (int i = 0; i < 1000; ++i)
+        game.RunFrame(0.01);
+
+    CHECK(framed.Times.size() == 4000);
+}
+
+TEST_CASE_METHOD(Fixture, "What is off all along is never created, and what is destroyed while it is off is only told that", "[runtime]")
+{
+    const Noted& rock = Add("Rock");
+    const Noted& never = Add("Never");
+    never.GetEntity().Emplace<InactiveComponent>();
+
+    Running.Start();
+    Frame();
+    CHECK(Notes.Take() == Lines{ "Rock created", "Rock connected" });
+
+    never.GetEntity().Destroy();
+    rock.GetEntity().Emplace<InactiveComponent>();
+    Frame();
+    CHECK(Notes.Take() == Lines{ "Rock disconnected" });
+
+    rock.GetEntity().Destroy();
+    CHECK(Notes.Take() == Lines{ "Rock destroyed" });
+}
+
+TEST_CASE_METHOD(Fixture, "What is destroyed in a round isn't called any more, and is gone at its end", "[runtime]")
+{
+    Noted& killer = Add("Killer");
+    const Noted& victim = Add("Victim");
+    const Noted& child = Add("Child", victim.GetEntity());
+    const Noted& saved = Add("Saved", victim.GetEntity());
+    const Entity entity = victim.GetEntity();
+    const Entity home = World.CreateEntity("Home");
+
+    Running.Start();
+    Frame();
+    Notes.Take();
+
+    // The turn of the others comes after it
+    killer.OnUpdate = [&]
+    {
+        CHECK(World.SetParent(saved.GetEntity(), home));
+        victim.Destroy();
+        victim.Destroy();
+        CHECK(entity);
+        CHECK(child.IsDestroyed());
+        CHECK(child.Updates == 1); // of the frame before
+        CHECK_FALSE(World.SetParent(child.GetEntity(), home));
+        CHECK(Notes.Written.empty());
+        killer.OnUpdate = {};
+    };
+
+    Frame();
+    CHECK_FALSE(entity);
+    CHECK(Notes.Take() == Lines{ "Child disconnected", "Child destroyed", "Victim disconnected", "Victim destroyed" });
+    CHECK(saved.IsConnected());
+    CHECK(saved.Updates == 2);
+}
+
+TEST_CASE_METHOD(Fixture, "What is destroyed between frames, as by the editor, is gone at once", "[runtime]")
+{
+    const Entity rock = Add("Rock").GetEntity();
+    Running.Start();
+    Frame();
+    Notes.Take();
+
+    rock.Destroy();
+    CHECK_FALSE(rock);
+    CHECK(Notes.Take() == Lines{ "Rock disconnected", "Rock destroyed" });
+}
+
+TEST_CASE_METHOD(Fixture, "A component that is removed in a round is there until its end, and stays if it is added again", "[runtime]")
+{
+    Noted& rock = Add("Rock");
+    const Noted& other = Add("Other");
+    const Entity entity = rock.GetEntity();
+    entity.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 5.0f });
+    entity.Emplace<ColliderComponent>();
+
+    rock.OnUpdate = [&]
+    {
+        entity.Remove<RigidBodyComponent>();
+        entity.Remove<ColliderComponent>();
+        other.GetEntity().Remove<Noted>();
+        CHECK(entity.Has<RigidBodyComponent>());
+        CHECK(other.GetEntity().Has<Noted>());
+
+        entity.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 7.0f });
+        rock.OnUpdate = {};
+    };
+
+    Running.Start();
+    Frame();
+    REQUIRE(entity.Has<RigidBodyComponent>());
+    CHECK(entity.Get<RigidBodyComponent>().Mass == 7.0f);
+    CHECK_FALSE(entity.Has<ColliderComponent>());
+    CHECK(Notes.Take() == Lines{ "Rock created", "Other created", "Rock connected", "Other connected", "Other disconnected", "Other destroyed" });
+}
+
+TEST_CASE_METHOD(Fixture, "What is added while the game runs starts at the end of the round", "[runtime]")
+{
+    Noted& maker = Add("Maker");
+    maker.OnUpdate = [&]
+    {
+        Add("Made");
+        CHECK(Notes.Written == Lines{ "Maker created", "Maker connected" });
+        maker.OnUpdate = {};
+    };
+
+    Running.Start();
+    Frame();
+    CHECK(Notes.Take() == Lines{ "Maker created", "Maker connected", "Made created", "Made connected" });
+
+    // Between frames, when the next one begins
+    Add("Later");
+    CHECK(Notes.Take().empty());
+    Frame();
+    CHECK(Notes.Take() == Lines{ "Later created", "Later connected" });
+}
+
+TEST_CASE_METHOD(Fixture, "What is thrown in a callback is logged with the object, and the others go on", "[runtime]")
+{
+    Add("Bad").OnUpdate = [] { throw std::runtime_error("no ammunition"); };
+    const Noted& good = Add("Good");
+
+    const LogCounter errors(LogLevel::Error, "Noted on 'Bad' failed in Update: no ammunition");
+    Running.Start();
+    Frame();
+    Frame();
+    CHECK(errors.Count() == 2);
+    CHECK(good.Updates == 2);
+}
