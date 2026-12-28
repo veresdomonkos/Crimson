@@ -154,7 +154,7 @@ TEST_CASE_METHOD(PhysicsGame, "An overlap finds each collider in the place once,
     const Entity left = Box("Left", { -1.0f, 0.0f, 0.0f }, glm::vec3(1.0f), table);
     const Entity right = Box("Right", { 1.0f, 0.0f, 0.0f }, glm::vec3(1.0f), table);
     const Entity floor = Create("Floor", { 0.0f, -1.0f, 0.0f });
-    floor.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Mesh, .Mesh = Assets().Load<Mesh>("engine/meshes/SM_Plane.obj") } });
+    floor.Emplace<ColliderComponent>(ColliderComponent{ .Shape = { .Type = ColliderShape::Mesh, .Mesh = Assets().Load<Mesh>("engine/meshes/SM_Plane.obj") } });
     Steps(1);
 
     const auto colliders = [](const std::vector<PhysicsOverlap>& found)
@@ -178,7 +178,7 @@ TEST_CASE_METHOD(PhysicsGame, "A query passes over a rigid body that has only tr
     const Entity zone = Create("Zone", { 0.0f, 0.0f, -3.0f });
     zone.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Kinematic = true });
     const Entity part = Create("Part", {}, zone);
-    part.Emplace<TriggerComponent>(TriggerComponent{ { .Size = glm::vec3(2.0f) } });
+    part.Emplace<TriggerComponent>(TriggerComponent{ .Shape = { .Size = glm::vec3(2.0f) } });
     Steps(1);
 
     for (const bool withTriggers : { false, true })

@@ -40,7 +40,7 @@ void Describe(TypeBuilder<WeaponStats>& stats)
 }
 ```
 
-It can then be a member of a component, an asset, a list or another struct, and is saved, drawn, undone and searched for assets with them. What a field is comes from the C++ type of its member, and a member without a `Describe` doesn't compile as a field.
+It can then be a member of a component, an asset, a list or another struct, and is saved, drawn, undone and searched for assets with them. What a field is comes from the C++ type of its member, and a member without a `Describe` doesn't compile as a field. A struct is an object of its own in files, and in the Inspector a section, unless its field is `Inline`, as a collider's shape is.
 
 - **One builder for each thing a type can be:** `TypeBuilder` for a value, `ComponentBuilder`, `AssetBuilder` and `ImporterBuilder`. A type has one of them, and only a value can be a field. A component is on its entity and never inside something else.
 - **Declare it right after the type,** in a header that includes the builder. A file that doesn't see it sees an unmarked type.

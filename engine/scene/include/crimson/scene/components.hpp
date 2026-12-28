@@ -137,7 +137,7 @@ namespace crimson
     // What a collider's shape is, which others share. It scales with the entity, where a sphere takes the largest axis.
     struct CollisionShape
     {
-        ColliderShape Shape = ColliderShape::Box;
+        ColliderShape Type = ColliderShape::Box;
         glm::vec3 Size{1.0f};
         float Radius = 0.5f;
         float Height = 2.0f; // of a whole capsule, which stands along Y
@@ -147,10 +147,13 @@ namespace crimson
         bool operator==(const CollisionShape&) const = default;
     };
 
+    void Describe(TypeBuilder<CollisionShape>& shape);
+
     // A shape that others can't pass through. It is a part of the nearest rigid body, on its own entity or above it, and stands
     // still without one. Several shapes are several entities.
-    struct ColliderComponent : CollisionShape
+    struct ColliderComponent
     {
+        CollisionShape Shape;
         PhysicsMaterialID Material;
         CollisionLayerID Layer = default_layers::kDefault;
 
@@ -161,8 +164,9 @@ namespace crimson
 
     // A zone that says what enters and leaves it (Trigger events), and blocks nothing. It is a part of the nearest rigid body, on
     // its own entity or above it, and stands still without one. A mesh is its convex hull, so that it has an inside.
-    struct TriggerComponent : CollisionShape
+    struct TriggerComponent
     {
+        CollisionShape Shape;
         CollisionLayerID Layer = default_layers::kDefault;
 
         bool operator==(const TriggerComponent&) const = default;

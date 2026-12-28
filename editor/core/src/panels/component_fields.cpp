@@ -378,6 +378,9 @@ namespace crimson::editor
         if (!value || !reset)
             return false;
 
+        if (hints.Inline)
+            return !DrawFields(context, value, reset).empty();
+
         // A row says it at its label, which a value without one has none of
         if (!unlabeled)
             ui::props::NextTooltip(hints.Tooltip);

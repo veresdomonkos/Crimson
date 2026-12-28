@@ -51,7 +51,7 @@ namespace
         Entity Zone(std::string name, const glm::vec3& position, const glm::vec3& size = glm::vec3(2.0f), Entity parent = {})
         {
             const Entity entity = Create(std::move(name), position, parent);
-            entity.Emplace<TriggerComponent>(TriggerComponent{ { .Size = size } });
+            entity.Emplace<TriggerComponent>(TriggerComponent{ .Shape = { .Size = size } });
             return entity;
         }
 
@@ -238,7 +238,7 @@ TEST_CASE_METHOD(Fixture, "Only rigid bodies enter a trigger, and not their own,
     const Entity zone = Zone("Zone", {});
 
     const Entity carrier = Crate("Carrier", { 10.0f, 0.0f, 0.0f }, { .Kinematic = true });
-    carrier.Emplace<TriggerComponent>(TriggerComponent{ { .Size = glm::vec3(3.0f) } });
+    carrier.Emplace<TriggerComponent>(TriggerComponent{ .Shape = { .Size = glm::vec3(3.0f) } });
 
     const Entity ghost = Crate("Ghost", {}, { .Kinematic = true });
     ghost.Patch<ColliderComponent>([&](ColliderComponent& collider) { collider.Layer = ghosts; });
@@ -258,7 +258,7 @@ TEST_CASE_METHOD(Fixture, "Only rigid bodies enter a trigger, and not their own,
 TEST_CASE_METHOD(Fixture, "The trigger of a body that physics moves goes with it", "[physics]")
 {
     const Entity ball = Crate("Ball", { 0.0f, 10.0f, 0.0f });
-    ball.Emplace<TriggerComponent>(TriggerComponent{ { .Shape = ColliderShape::Sphere, .Radius = 2.0f } });
+    ball.Emplace<TriggerComponent>(TriggerComponent{ .Shape = { .Type = ColliderShape::Sphere, .Radius = 2.0f } });
     const Entity below = Crate("Below", { 0.0f, 0.0f, 0.0f }, { .Kinematic = true });
     const Zones& zones = Watching();
 
@@ -278,7 +278,7 @@ TEST_CASE_METHOD(Fixture, "A fast body that crosses a thin trigger within one st
     Zone("Far", { 0.0f, 0.0f, -7.0f }, { 4.0f, 4.0f, 0.05f });
     const Entity near = Zone("Near", { 0.0f, 0.0f, -5.0f }, { 4.0f, 4.0f, 0.05f });
     const Entity bullet = Create("Bullet", {});
-    bullet.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Sphere, .Radius = 0.1f } });
+    bullet.Emplace<ColliderComponent>(ColliderComponent{ .Shape = { .Type = ColliderShape::Sphere, .Radius = 0.1f } });
     bullet.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Fast = true });
     const Zones& zones = Watching();
 
@@ -297,7 +297,7 @@ TEST_CASE_METHOD(Fixture, "A fast body that goes into a trigger enters and leave
     Settings.Gravity = glm::vec3(0.0f);
     Zone("Zone", { 0.0f, 0.0f, -5.0f }, { 4.0f, 4.0f, 2.0f });
     const Entity bullet = Create("Bullet", {});
-    bullet.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Sphere, .Radius = 0.1f } });
+    bullet.Emplace<ColliderComponent>(ColliderComponent{ .Shape = { .Type = ColliderShape::Sphere, .Radius = 0.1f } });
     bullet.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Fast = true });
     const Zones& zones = Watching();
 
@@ -330,7 +330,7 @@ TEST_CASE_METHOD(Fixture, "A query finds triggers only if asked", "[physics]")
 TEST_CASE_METHOD(Fixture, "A trigger of a mesh has an inside", "[physics]")
 {
     const Entity zone = Create("Zone", {});
-    zone.Emplace<TriggerComponent>(TriggerComponent{ { .Shape = ColliderShape::Mesh, .Mesh = Assets().Load<Mesh>("engine/meshes/SM_Cube.obj") } });
+    zone.Emplace<TriggerComponent>(TriggerComponent{ .Shape = { .Type = ColliderShape::Mesh, .Mesh = Assets().Load<Mesh>("engine/meshes/SM_Cube.obj") } });
     SetScale(zone, glm::vec3(5.0f));
     Crate("Crate", {}, { .Kinematic = true });
     const Zones& zones = Watching();

@@ -436,7 +436,7 @@ namespace crimson
             if (body.IsSensor)
             {
                 const auto& trigger = entity.Get<TriggerComponent>();
-                part.Form = trigger;
+                part.Form = trigger.Shape;
                 part.Layer = m_layers.BitOf(trigger.Layer);
             }
             else
@@ -445,7 +445,7 @@ namespace crimson
                 const PhysicsMaterial* asset = m_assets.Find(collider.Material);
                 const PhysicsMaterial material = asset ? *asset : PhysicsMaterial{};
 
-                part.Form = collider;
+                part.Form = collider.Shape;
                 part.Material = collider.Material;
                 part.Layer = m_layers.BitOf(collider.Layer);
                 part.Friction = material.Friction;

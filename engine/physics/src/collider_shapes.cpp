@@ -95,7 +95,7 @@ namespace crimson
         if (std::min({ size.x, size.y, size.z }) < kFlat)
             return std::unexpected("its scale is 0");
 
-        switch (collider.Shape)
+        switch (collider.Type)
         {
             case ColliderShape::Box:
             {

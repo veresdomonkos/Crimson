@@ -131,18 +131,16 @@ namespace crimson
         }
     }
 
-    // The fields of a CollisionShape, which come first in what has one
-    template <std::derived_from<CollisionShape> T>
-    static ComponentBuilder<T>& DescribeShape(ComponentBuilder<T>& component)
+    void Describe(TypeBuilder<CollisionShape>& shape)
     {
-        const auto isBox = [](const T& component) { return component.Shape == ColliderShape::Box; };
-        const auto isCapsule = [](const T& component) { return component.Shape == ColliderShape::Capsule; };
-        const auto isRound = [](const T& component) { return component.Shape == ColliderShape::Sphere || component.Shape == ColliderShape::Capsule; };
-        const auto isMesh = [](const T& component) { return component.Shape == ColliderShape::Mesh; };
-        const auto isNoMesh = [](const T& component) { return component.Shape != ColliderShape::Mesh; };
+        const auto isBox = [](const CollisionShape& shape) { return shape.Type == ColliderShape::Box; };
+        const auto isCapsule = [](const CollisionShape& shape) { return shape.Type == ColliderShape::Capsule; };
+        const auto isRound = [](const CollisionShape& shape) { return shape.Type == ColliderShape::Sphere || shape.Type == ColliderShape::Capsule; };
+        const auto isMesh = [](const CollisionShape& shape) { return shape.Type == ColliderShape::Mesh; };
+        const auto isNoMesh = [](const CollisionShape& shape) { return shape.Type != ColliderShape::Mesh; };
 
-        return component
-            .Field("shape", &CollisionShape::Shape)
+        shape.Named("Collision Shape");
+        shape.Field("type", &CollisionShape::Type).Label("Shape")
             .Field("size", &CollisionShape::Size).Speed(0.01f).VisibleIf(isBox)
             .Field("radius", &CollisionShape::Radius).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isRound)
             .Field("height", &CollisionShape::Height).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isCapsule)
@@ -154,7 +152,7 @@ namespace crimson
     {
         shape.Size = glm::max(shape.Size, glm::vec3(kMinShapeSize));
 
-        if (shape.Shape == ColliderShape::Capsule)
+        if (shape.Type == ColliderShape::Capsule)
             shape.Height = std::max(shape.Height, 2.0f * shape.Radius);
     }
 
@@ -164,14 +162,15 @@ namespace crimson
             .Icon("box-select")
             .Description("The shape other things bump into");
 
-        DescribeShape(collider)
+        collider
+            .Field("shape", &ColliderComponent::Shape).Inline()
             .Field("material", &ColliderComponent::Material)
             .Field("layer", &ColliderComponent::Layer)
-            .Constrain([](ColliderComponent& collider) { ConstrainShape(collider); })
-            .Preset("Physics", "Box Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Box; })
-            .Preset("Physics", "Sphere Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Sphere; })
-            .Preset("Physics", "Capsule Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Capsule; })
-            .Preset("Physics", "Mesh Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Mesh; });
+            .Constrain([](ColliderComponent& collider) { ConstrainShape(collider.Shape); })
+            .Preset("Physics", "Box Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape.Type = ColliderShape::Box; })
+            .Preset("Physics", "Sphere Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape.Type = ColliderShape::Sphere; })
+            .Preset("Physics", "Capsule Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape.Type = ColliderShape::Capsule; })
+            .Preset("Physics", "Mesh Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape.Type = ColliderShape::Mesh; });
     }
 
     void Describe(ComponentBuilder<TriggerComponent>& trigger)
@@ -180,18 +179,19 @@ namespace crimson
             .Icon("scan")
             .Description("A zone that tells what enters and leaves it");
 
-        DescribeShape(trigger)
+        trigger
+            .Field("shape", &TriggerComponent::Shape).Inline()
             .Field("layer", &TriggerComponent::Layer)
-            .Constrain([](TriggerComponent& trigger) { ConstrainShape(trigger); })
-            .Preset("Physics", "Box Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Box; })
-            .Preset("Physics", "Sphere Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Sphere; })
-            .Preset("Physics", "Capsule Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Capsule; })
-            .Preset("Physics", "Mesh Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Mesh; });
+            .Constrain([](TriggerComponent& trigger) { ConstrainShape(trigger.Shape); })
+            .Preset("Physics", "Box Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape.Type = ColliderShape::Box; })
+            .Preset("Physics", "Sphere Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape.Type = ColliderShape::Sphere; })
+            .Preset("Physics", "Capsule Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape.Type = ColliderShape::Capsule; })
+            .Preset("Physics", "Mesh Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape.Type = ColliderShape::Mesh; });
     }
 
     glm::vec3 CenterOf(const CollisionShape& shape)
     {
-        return shape.Shape == ColliderShape::Mesh ? glm::vec3(0.0f) : shape.Center;
+        return shape.Type == ColliderShape::Mesh ? glm::vec3(0.0f) : shape.Center;
     }
 
     ColliderDimensions DimensionsOf(const CollisionShape& shape, const glm::vec3& scale)
@@ -199,7 +199,7 @@ namespace crimson
         const glm::vec3 size = glm::abs(scale);
         ColliderDimensions dimensions;
 
-        switch (shape.Shape)
+        switch (shape.Type)
         {
             case ColliderShape::Box:
                 dimensions.HalfExtents = 0.5f * shape.Size * size;

@@ -202,11 +202,11 @@ namespace crimson::pictures
             Write(assets / "scenes/demo.scene", R"({ "version": 1, "entities": [
     { "name": "Floor", "position": [0, -0.5, 0], "scale": [20, 1, 20], "meshRenderer": { "mesh": "engine/meshes/SM_Plane.obj", "materials": [ "props/floor.mat" ] } },
     { "name": "Pyramid", "position": [-1.5, -0.5, -2], "meshRenderer": { "mesh": "props/pyramid.obj", "materials": [ "props/pyramid.mat" ] } },
-    { "name": "Bunny", "position": [1.2, 0, -0.5], "rotation": [0, 35, 0], "meshRenderer": { "mesh": "props/stanford-bunny.obj", "materials": [ "props/bunny.mat" ] }, "collider": { "shape": "box", "size": [0.8, 1.1, 0.6] } },
+    { "name": "Bunny", "position": [1.2, 0, -0.5], "rotation": [0, 35, 0], "meshRenderer": { "mesh": "props/stanford-bunny.obj", "materials": [ "props/bunny.mat" ] }, "collider": { "shape": { "type": "box", "size": [0.8, 1.1, 0.6] } } },
     { "name": "House", "position": [4, -0.5, -3], "rotation": [0, -20, 0], "meshRenderer": { "mesh": "props/house.glb#house", "materials": [ "props/house.glb#Walls", "props/house.glb#Roof", "props/house.glb#Door" ] } },
     { "name": "Player", "position": [0, 1, 4], "instance": "scenes/player.scene" },
     { "name": "Camera", "position": [0, 2, 8], "rotation": [-12, 0, 0], "camera": {} },
-    { "name": "Trigger", "position": [3, 1, 0], "trigger": { "shape": "box", "size": [2, 2, 2] } },
+    { "name": "Trigger", "position": [3, 1, 0], "trigger": { "shape": { "type": "box", "size": [2, 2, 2] } } },
     { "name": "Spawn Point", "position": [-12504.436, 0, 23.4355], "rotation": [0, 35, -179.6] },
     { "name": "Lights", "children": [
         { "name": "Sun", "position": [0, 10, 0], "rotation": [-50, 30, 0], "light": { "type": "directional", "color": [1.0, 0.9, 0.72], "intensity": 1.5 } },
