@@ -2,6 +2,7 @@
 set(RUNTIME_HEADERS
     include/crimson/runtime/change_tracker.hpp
     include/crimson/runtime/changes.hpp
+    include/crimson/runtime/events.hpp
     include/crimson/runtime/game.hpp
     include/crimson/runtime/game_scene.hpp
     include/crimson/runtime/input.hpp

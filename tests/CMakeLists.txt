@@ -57,6 +57,7 @@ add_executable(crimson_tests
     scene/test_scene_upgrades.cpp
 
     runtime/test_changes.cpp
+    runtime/test_events.cpp
     runtime/test_game.cpp
     runtime/test_game_scene.cpp
     runtime/test_input_service.cpp

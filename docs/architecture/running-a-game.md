@@ -71,6 +71,7 @@ A `System` is a constant made from a name, a `Stage` and a function. The functio
 |:----------|:-------------|
 | `ScenePart&` | what is at and under the scope's entity, in the scopes further down too. The engine's is everything. |
 | `const Changes<T>&` | what is new of a component in that part since the system last ran, to be read |
+| `const Events<T>&` | what was sent of an [event](#events) since the system last ran |
 | any other described type | the service of that type. If it is missing, `AddSystem` says so and returns false. |
 
 - **An `Entity` knows the whole scene,** so a system finds, creates, moves and destroys through its part.
@@ -96,6 +97,22 @@ A `System` is a constant made from a name, a `Stage` and a function. The functio
 - **Coming into the system's part is added, and leaving it is removed,** also when the entity only moved. The first run has all there are as added.
 - **The [derived components](scenes.md#world-transforms) work too:** `Changes<WorldTransformComponent>` has a body whose parent moved. `RelationshipComponent` doesn't, as the scopes are kept with it, and a system could hear of a new parent before they do.
 - **The cost:** one `ChangeTracker` for each system and component, which all scopes with the system share. So a write costs the same with one scope as with a thousand, and a component that no system asks about costs nothing.
+
+## Events
+
+What happened, and not what something now is, like two bodies that touched. Physics sends them today. `Events<T>` is what one run of a system was sent since it last ran, in the order it happened.
+
+```cpp
+void PlayLandings(const Events<Collision>& collisions);
+```
+
+- **The source is a service,** `EventSource<T>`, which whoever sends adds to its scope. `AddPhysics` adds those of its events. A system whose source is missing waits, as for any service. Systems of a game read, and have nothing to send to another's source.
+- **Each run has its own queue,** so nothing is lost however rarely it runs, and reading takes nothing from another system. A `Fixed` system so misses nothing over frames without a step, which one shared queue that is dropped after some frames would.
+- **A run gets what is about its part.** An event names entities (`EntitiesIn`), and one of them in the part is enough. The engine's scope gets all of them.
+- **A destroyed entity has no part,** so each queue remembers those of its part that it was sent events about, and still gets what names them. The sender says when it has sent all there is about them (`ForgetDestroyed`), which physics does after each step. Without that they would pile up.
+- **It starts when the run's services are found,** so nothing from before. What is sent while a system runs is in the next run.
+- **A queue of a system that waits grows,** as its changes do. One that a scope above covers is sent nothing.
+- **An entity of an event can be gone** by the time it is read, so it is tested before it is used. It still compares equal to what named it.
 
 ## A frame
 

@@ -60,6 +60,7 @@ inline const System kMoveBullets{ "MoveBullets", Stage::Fixed, MoveBullets };
 |:----------|:------|
 | `ScenePart&` | the entities: find, create, move and destroy them |
 | `const Changes<T>&` | the entities that got, lost or changed a `T` since the system last ran |
+| `const Events<T>&` | what [happened](../architecture/running-a-game.md#events) since the system last ran, like what touched what |
 | `Physics&`, `const InputService&`, `const Time&`, or a type of your own | a service, which is one object that systems share |
 
 Read a component by the reference you get, and write it with `Patch`. After a loop destroyed anything, get components again with `Get`.
