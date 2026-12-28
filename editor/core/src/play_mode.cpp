@@ -57,7 +57,7 @@ namespace crimson::editor
         m_step = false;
     }
 
-    void PlayMode::Update(float deltaTime, const Input& input)
+    void PlayMode::Update(float deltaTime, const WindowInput& input)
     {
         if (!m_game)
             return;

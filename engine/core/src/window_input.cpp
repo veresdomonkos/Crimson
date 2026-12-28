@@ -1,4 +1,4 @@
-#include "crimson/core/input.hpp"
+#include "crimson/core/window_input.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -30,7 +30,7 @@ namespace crimson
     }
 
     // Nothing here marks an event handled, as whatever else wants it should still see it
-    void Input::OnEvent(Event& event)
+    void WindowInput::OnEvent(WindowEvent& event)
     {
         EventDispatcher dispatcher(event);
 
@@ -95,7 +95,7 @@ namespace crimson
         });
     }
 
-    void Input::OnGamepad(const GamepadEvent& event)
+    void WindowInput::OnGamepad(const GamepadEvent& event)
     {
         const GamepadState& state = event.GetState();
         const GamepadState before = std::exchange(m_gamepads.at(event.GetIndex()), state);
@@ -116,42 +116,42 @@ namespace crimson
             m_pending.Device = state.Device;
     }
 
-    void Input::Update()
+    void WindowInput::Update()
     {
         m_last = std::exchange(m_pending, {});
     }
 
-    bool Input::IsKeyDown(KeyPosition key) const
+    bool WindowInput::IsKeyDown(KeyPosition key) const
     {
         return m_keys.test(static_cast<std::size_t>(key));
     }
 
-    bool Input::IsMouseButtonDown(MouseButton button) const
+    bool WindowInput::IsMouseButtonDown(MouseButton button) const
     {
         return m_buttons.test(static_cast<std::size_t>(button));
     }
 
-    bool Input::WasPressed(KeyPosition key) const
+    bool WindowInput::WasPressed(KeyPosition key) const
     {
         return m_last.Keys.test(static_cast<std::size_t>(key));
     }
 
-    bool Input::WasPressed(MouseButton button) const
+    bool WindowInput::WasPressed(MouseButton button) const
     {
         return m_last.Buttons.test(static_cast<std::size_t>(button));
     }
 
-    bool Input::WasPressed(GamepadButton button) const
+    bool WindowInput::WasPressed(GamepadButton button) const
     {
         return m_last.GamepadButtons.test(static_cast<std::size_t>(button));
     }
 
-    bool Input::IsGamepadButtonDown(GamepadButton button) const
+    bool WindowInput::IsGamepadButtonDown(GamepadButton button) const
     {
         return std::ranges::any_of(m_gamepads, [button](const GamepadState& gamepad) { return gamepad.IsDown(button); });
     }
 
-    float Input::GetPressure(GamepadButton button) const
+    float WindowInput::GetPressure(GamepadButton button) const
     {
         float furthest = 0.0f;
         for (const GamepadState& gamepad : m_gamepads)
@@ -160,7 +160,7 @@ namespace crimson
         return WithoutDeadZone(furthest);
     }
 
-    glm::vec2 Input::GetStick(GamepadStick stick) const
+    glm::vec2 WindowInput::GetStick(GamepadStick stick) const
     {
         glm::vec2 furthest(0.0f);
         for (const GamepadState& gamepad : m_gamepads)

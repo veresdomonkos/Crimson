@@ -553,7 +553,7 @@ static crimson::editor::ui::Panel& FindPanel(ProjectSessionMode& mode, std::stri
     return **found;
 }
 
-static void Send(EditorApplication& app, Event&& event)
+static void Send(EditorApplication& app, WindowEvent&& event)
 {
     app.OnEvent(event);
 }

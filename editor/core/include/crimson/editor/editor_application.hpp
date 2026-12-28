@@ -8,7 +8,7 @@
 #include <string>
 
 #include <crimson/core/embedded_resource.hpp>
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 #include <crimson/renderer/desktop.hpp>
 #include <crimson/scene/project/project.hpp>
 
@@ -31,7 +31,7 @@ namespace crimson::editor
         // Once a frame while IsRunning, after the desktop sent the window its events
 		void RunFrame();
         // What the window calls for each of its events, also for driving the editor from outside
-        void OnEvent(Event& event);
+        void OnEvent(WindowEvent& event);
 		[[nodiscard]] EditorServices& Services() { return *m_services; }
 		[[nodiscard]] AppMode& CurrentMode() { return *m_mode; }
 		[[nodiscard]] const AppMode& CurrentMode() const { return *m_mode; }
@@ -67,7 +67,7 @@ namespace crimson::editor
         // Before the rest, so the UI and its ImGui context are destroyed after everything that draws with them
         std::unique_ptr<ui::Host>        m_ui;
 
-	    std::unique_ptr<Input>           m_input;
+        std::unique_ptr<WindowInput>     m_input;
 	    std::unique_ptr<EditorIcons>     m_icons;
 	    std::unique_ptr<RecentProjects>  m_recentProjects;
 	    std::unique_ptr<EditorServices>  m_services;

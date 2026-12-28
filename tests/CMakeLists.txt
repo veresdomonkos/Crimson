@@ -6,7 +6,7 @@ add_executable(crimson_tests
     support/log_counter.hpp
     support/temp_folder.hpp
 
-    core/test_input.cpp
+    core/test_window_input.cpp
     core/test_log.cpp
     core/test_sha1.cpp
 

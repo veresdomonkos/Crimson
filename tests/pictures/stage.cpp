@@ -68,7 +68,7 @@ namespace crimson::pictures
         : Opened(desktop.OpenWindow({ "Crimson gallery", size.x, size.y })),
           Ui(*Opened.Window, desktop.Gpu(), layoutFile, GetEngineResources()), Draw(draw)
     {
-        Opened.Window->SetEventCallback([this](Event& event) { Ui.OnEvent(event); });
+        Opened.Window->SetEventCallback([this](WindowEvent& event) { Ui.OnEvent(event); });
     }
 
     void Stage::ShowGallery(void (*draw)())

@@ -2,18 +2,18 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <crimson/core/events.hpp>
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 
 using namespace crimson;
 
-static void Send(Input& input, Event&& event)
+static void Send(WindowInput& input, WindowEvent&& event)
 {
     input.OnEvent(event);
 }
 
 TEST_CASE("Input follows the window's events", "[input]")
 {
-    Input input;
+    WindowInput input;
 
     SECTION("A key is down from its press until its release, repeats included")
     {
@@ -73,7 +73,7 @@ TEST_CASE("Input follows the window's events", "[input]")
 
 TEST_CASE("A press is told once after the Update, also of a key that is up again by then", "[input]")
 {
-    Input input;
+    WindowInput input;
     Send(input, KeyPressEvent(KeyPosition::Space, Key::Space, KeyModifiers::None, false));
     Send(input, KeyReleaseEvent(KeyPosition::Space, Key::Space, KeyModifiers::None));
     CHECK_FALSE(input.WasPressed(KeyPosition::Space));
@@ -91,7 +91,7 @@ TEST_CASE("A press is told once after the Update, also of a key that is up again
 
 TEST_CASE("A key is known by its position, whatever it types", "[input]")
 {
-    Input input;
+    WindowInput input;
 
     // Y on a Hungarian keyboard, which is where Z is on a US one, and a key that types an accented letter
     Send(input, KeyPressEvent(KeyPosition::Z, Key::Y, KeyModifiers::None, false));
@@ -109,7 +109,7 @@ TEST_CASE("A key is known by its position, whatever it types", "[input]")
 
 TEST_CASE("Gamepads count as one, and a stick near its middle as let go", "[input]")
 {
-    Input input;
+    WindowInput input;
     GamepadState first;
     first.Sticks[0] = glm::vec2(0.1f, 0.0f);
     first.LeftTrigger = 0.1f;
@@ -142,7 +142,7 @@ TEST_CASE("Gamepads count as one, and a stick near its middle as let go", "[inpu
 
 TEST_CASE("The used device is the one of the last event that is somebody using it", "[input]")
 {
-    Input input;
+    WindowInput input;
     input.Update();
     CHECK_FALSE(input.GetUsedDevice());
 
@@ -173,14 +173,14 @@ TEST_CASE("The used device is the one of the last event that is somebody using i
 
 TEST_CASE("Input seen from a corner has the mouse measured from there, and the rest as it is", "[input]")
 {
-    Input input;
+    WindowInput input;
     KeyPressEvent press(KeyPosition::W, Key::W, KeyModifiers::None, false);
     input.OnEvent(press);
     MouseMoveEvent move({ 110.0f, 50.0f }, { 4.0f, 2.0f });
     input.OnEvent(move);
     input.Update();
 
-    const Input seen = input.SeenFrom({ 100.0f, 20.0f });
+    const WindowInput seen = input.SeenFrom({ 100.0f, 20.0f });
 
     CHECK(seen.GetMousePosition() == glm::vec2(10.0f, 30.0f));
     CHECK(seen.GetMouseDelta() == glm::vec2(4.0f, 2.0f));

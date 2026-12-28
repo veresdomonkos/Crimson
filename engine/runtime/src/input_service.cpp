@@ -14,7 +14,7 @@
 
 namespace crimson
 {
-    static bool WasPressed(const Input& input, const InputControl& control)
+    static bool WasPressed(const WindowInput& input, const InputControl& control)
     {
         return std::visit([&input]<typename T>(const T& pressed)
         {
@@ -26,11 +26,11 @@ namespace crimson
     }
 
     // How far a control that is pressed is down, 0 to 1
-    static float Pressure(const Input& input, KeyPosition key) { return input.IsKeyDown(key) ? 1.0f : 0.0f; }
-    static float Pressure(const Input& input, MouseButton button) { return input.IsMouseButtonDown(button) ? 1.0f : 0.0f; }
-    static float Pressure(const Input& input, GamepadButton button) { return input.GetPressure(button); }
+    static float Pressure(const WindowInput& input, KeyPosition key) { return input.IsKeyDown(key) ? 1.0f : 0.0f; }
+    static float Pressure(const WindowInput& input, MouseButton button) { return input.IsMouseButtonDown(button) ? 1.0f : 0.0f; }
+    static float Pressure(const WindowInput& input, GamepadButton button) { return input.GetPressure(button); }
 
-    static bool IsDown(const Input& input, const InputControl& control)
+    static bool IsDown(const WindowInput& input, const InputControl& control)
     {
         return std::visit([&input]<typename T>(const T& pressed)
         {
@@ -60,7 +60,7 @@ namespace crimson
         return { 0.0f, 0.0f };
     }
 
-    static float AxisOf(const Input& input, GamepadStickAxis axis)
+    static float AxisOf(const WindowInput& input, GamepadStickAxis axis)
     {
         switch (axis)
         {
@@ -74,7 +74,7 @@ namespace crimson
     }
 
     // How far the binding pushes its action, in pixels for the mouse
-    static glm::vec2 Push(const Input& input, const ActionBinding& binding)
+    static glm::vec2 Push(const WindowInput& input, const ActionBinding& binding)
     {
         return std::visit([&]<typename T>(const T& control) -> glm::vec2
         {
@@ -89,7 +89,7 @@ namespace crimson
         }, binding.Control);
     }
 
-    static glm::vec2 Push(const Input& input, const std::vector<ActionBinding>& bindings)
+    static glm::vec2 Push(const WindowInput& input, const std::vector<ActionBinding>& bindings)
     {
         glm::vec2 sum(0.0f);
         for (const ActionBinding& binding : bindings)
@@ -98,7 +98,7 @@ namespace crimson
         return sum;
     }
 
-    static glm::vec2 ValueOf(const InputAction& action, const Input& input, float seconds)
+    static glm::vec2 ValueOf(const InputAction& action, const WindowInput& input, float seconds)
     {
         const glm::vec2 keyboardMouse = Push(input, action.KeyboardMouse);
         const glm::vec2 gamepad = Push(input, action.Gamepad);
@@ -201,7 +201,7 @@ namespace crimson
         return name;
     }
 
-    void InputService::BeginFrame(const Input& input, float seconds)
+    void InputService::BeginFrame(const WindowInput& input, float seconds)
     {
         m_device = input.GetUsedDevice().value_or(m_device);
 
@@ -260,7 +260,7 @@ namespace crimson
         return m_inStep ? found->second.Step : found->second.Frame;
     }
 
-    static void ReadInput(InputService& service, const Input& input, const Time& time) { service.BeginFrame(input, time.Delta); }
+    static void ReadInput(InputService& service, const WindowInput& input, const Time& time) { service.BeginFrame(input, time.Delta); }
     static void StepInput(InputService& service) { service.BeginStep(); }
     static void EndInputSteps(InputService& service) { service.EndSteps(); }
 
@@ -268,7 +268,7 @@ namespace crimson
     static const System kStepInput{ "StepInput", Stage::PreFixed, StepInput };
     static const System kEndInputSteps{ "EndInputSteps", Stage::Update, EndInputSteps };
 
-    void AddInput(Scope& engine, Input& input, const Window& window, InputActions actions)
+    void AddInput(Scope& engine, WindowInput& input, const Window& window, InputActions actions)
     {
         engine.LendService(input);
         engine.AddService<InputService>(std::move(actions), window);

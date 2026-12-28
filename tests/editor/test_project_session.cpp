@@ -2469,7 +2469,7 @@ TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and
     Seen& seen = Running().Engine().AddService<Seen>();
     Running().Engine().AddSystem(kWatch);
 
-    Input input;
+    WindowInput input;
     KeyPressEvent press(KeyPosition::Space, Key::Space, KeyModifiers::None, false);
     input.OnEvent(press);
     input.Update();

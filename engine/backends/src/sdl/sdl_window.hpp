@@ -37,7 +37,7 @@ namespace crimson::sdl
 
         // Sends what one of the window's own SDL events means
         void Handle(const SDL_Event& event);
-        void Send(Event& event) const;
+        void Send(WindowEvent& event) const;
 
         void SetEventCallback(EventCallback callback) override { m_callback = std::move(callback); }
 

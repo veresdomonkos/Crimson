@@ -25,7 +25,7 @@ namespace crimson::editor
     constexpr std::string_view kUnsaved = "The input actions";
 
     // Whether the control was just pressed, or is a stick that is pushed far enough to be meant
-    static bool IsChosen(const Input& input, const InputControl& control)
+    static bool IsChosen(const WindowInput& input, const InputControl& control)
     {
         constexpr float kMeant = 0.5f;
 
@@ -77,7 +77,7 @@ namespace crimson::editor
     constexpr float kMotionEase = 0.1f; // seconds
 
     // Whether the control is being held down, as its cap shows. A mouse that was just moved counts as moving.
-    static bool IsHeld(const Input& input, const InputControl& control, bool mouseMoves)
+    static bool IsHeld(const WindowInput& input, const InputControl& control, bool mouseMoves)
     {
         return std::visit([&]<typename T>(const T& value)
         {
@@ -157,7 +157,7 @@ namespace crimson::editor
         m_scrollToOpen = m_open.has_value();
     }
 
-    bool InputPage::Draw(InputActions& actions, const Input& input)
+    bool InputPage::Draw(InputActions& actions, const WindowInput& input)
     {
         if (input.WasPressed(KeyPosition::Escape))
             StopListening();
@@ -206,7 +206,7 @@ namespace crimson::editor
         return changed;
     }
 
-    bool InputPage::DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const Input& input)
+    bool InputPage::DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const WindowInput& input)
     {
         bool changed = false;
         std::optional<size_t> removed;
@@ -286,7 +286,7 @@ namespace crimson::editor
         return changed;
     }
 
-    bool InputPage::DrawAction(InputAction& action, const Map& map, bool& remove, const Input& input)
+    bool InputPage::DrawAction(InputAction& action, const Map& map, bool& remove, const WindowInput& input)
     {
         bool changed = false;
         const bool open = m_open == action.Id;
@@ -380,7 +380,7 @@ namespace crimson::editor
         }
     }
 
-    bool InputPage::DrawDetail(InputAction& action, const Map& map, const Input& input)
+    bool InputPage::DrawDetail(InputAction& action, const Map& map, const WindowInput& input)
     {
         bool changed = false;
         ui::page::Detail detail;
@@ -429,7 +429,7 @@ namespace crimson::editor
         return changed;
     }
 
-    bool InputPage::DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const Input& input)
+    bool InputPage::DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const WindowInput& input)
     {
         const ui::IdScope scope(onGamepad ? "Gamepad" : "KeyboardMouse");
         bool changed = false;
@@ -462,7 +462,7 @@ namespace crimson::editor
     }
 
     bool InputPage::DrawPart(ui::page::Detail& detail, std::vector<ActionBinding>& bindings, const Slot& part, std::string_view label,
-                             const std::vector<InputControl>& choices, const Input& input)
+                             const std::vector<InputControl>& choices, const WindowInput& input)
     {
         const ui::IdScope scope(static_cast<int>(part.Part));
 
@@ -568,7 +568,7 @@ namespace crimson::editor
         return changed;
     }
 
-    std::optional<InputControl> InputPage::TakePressed(const Slot& slot, const std::vector<InputControl>& choices, const Input& input)
+    std::optional<InputControl> InputPage::TakePressed(const Slot& slot, const std::vector<InputControl>& choices, const WindowInput& input)
     {
         if (m_listening != slot)
             return std::nullopt;

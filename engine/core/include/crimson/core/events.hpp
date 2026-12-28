@@ -15,12 +15,12 @@
 
 namespace crimson
 {
-	enum class EventType
-	{
-		WindowClose,
+    enum class EventType
+    {
+        WindowClose,
         WindowResize,
         WindowFocus,
-	    KeyPress,
+        KeyPress,
         KeyRelease,
         TextInput,
         MouseButtonPress,
@@ -29,52 +29,52 @@ namespace crimson
         MouseLeave,
         MouseScroll,
         GamepadChange
-	};
+    };
 
-	class Event
-	{
-	public:
-		virtual ~Event() = default;
+    class WindowEvent
+    {
+    public:
+        virtual ~WindowEvent() = default;
 
-		virtual EventType GetType() const = 0;
-		bool Handled;
-	};
+        virtual EventType GetType() const = 0;
+        bool Handled;
+    };
 
-	using EventCallback = std::function<void(Event&)>;
+    using EventCallback = std::function<void(WindowEvent&)>;
 
-	class EventDispatcher
-	{
-	public:
-		EventDispatcher(Event& event) : m_event(event) {}
+    class EventDispatcher
+    {
+    public:
+        EventDispatcher(WindowEvent& event) : m_event(event) {}
 
-		template <typename T>
-		bool Dispatch(const std::function<bool(T& event)>& handler)
-		{
-			if (m_event.GetType() == T::GetStaticType())
-			{
-				T& concreteEvent = static_cast<T&>(m_event);
-				concreteEvent.Handled = handler(concreteEvent);
-				return true;
-			}
+        template <typename T>
+        bool Dispatch(const std::function<bool(T& event)>& handler)
+        {
+            if (m_event.GetType() == T::GetStaticType())
+            {
+                T& concreteEvent = static_cast<T&>(m_event);
+                concreteEvent.Handled = handler(concreteEvent);
+                return true;
+            }
 
-			return false;
-		}
+            return false;
+        }
 
-	private:
-		Event& m_event;
-	};
+    private:
+        WindowEvent& m_event;
+    };
 
 #define REGISTER_EVENT(x) \
 static EventType GetStaticType() { return EventType::x; } \
 virtual EventType GetType() const override { return GetStaticType(); }
 
-	class WindowCloseEvent : public Event
-	{
-	public:
-		REGISTER_EVENT(WindowClose)
-	};
+    class WindowCloseEvent : public WindowEvent
+    {
+    public:
+        REGISTER_EVENT(WindowClose)
+    };
 
-    class WindowResizeEvent : public Event
+    class WindowResizeEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(WindowResize)
@@ -89,7 +89,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
         uint32_t m_height;
     };
 
-    class WindowFocusEvent : public Event
+    class WindowFocusEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(WindowFocus)
@@ -101,7 +101,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
         bool m_focused;
     };
 
-    class KeyPressEvent : public Event
+    class KeyPressEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(KeyPress)
@@ -122,7 +122,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
         bool m_isRepeat;
     };
 
-    class KeyReleaseEvent : public Event
+    class KeyReleaseEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(KeyRelease)
@@ -143,7 +143,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
 
     // Text typed, which the keyboard layout and the modifiers have decided. Only sent while the window was asked for it
     // (Window::SetTextInput).
-    class TextInputEvent : public Event
+    class TextInputEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(TextInput)
@@ -155,7 +155,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
         std::string m_text;
     };
 
-    class MouseButtonPressEvent : public Event
+    class MouseButtonPressEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(MouseButtonPress)
@@ -169,7 +169,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
         KeyModifiers m_modifiers;
     };
 
-    class MouseButtonReleaseEvent : public Event
+    class MouseButtonReleaseEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(MouseButtonRelease)
@@ -183,7 +183,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
         KeyModifiers m_modifiers;
     };
 
-    class MouseMoveEvent : public Event
+    class MouseMoveEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(MouseMove)
@@ -198,13 +198,13 @@ virtual EventType GetType() const override { return GetStaticType(); }
         glm::vec2 m_delta;
     };
 
-    class MouseLeaveEvent : public Event
+    class MouseLeaveEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(MouseLeave)
     };
 
-    class MouseScrollEvent : public Event
+    class MouseScrollEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(MouseScroll)
@@ -243,7 +243,7 @@ virtual EventType GetType() const override { return GetStaticType(); }
     };
 
     // A gamepad isn't as it was before, which has all of its new state
-    class GamepadEvent : public Event
+    class GamepadEvent : public WindowEvent
     {
     public:
         REGISTER_EVENT(GamepadChange)

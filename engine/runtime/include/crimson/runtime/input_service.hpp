@@ -7,7 +7,7 @@
 
 #include <glm/vec2.hpp>
 
-#include "crimson/core/input.hpp"
+#include "crimson/core/window_input.hpp"
 #include "crimson/core/window.hpp"
 #include "crimson/runtime/input.hpp"
 #include "crimson/scene/project/input_actions.hpp"
@@ -64,7 +64,7 @@ namespace crimson
         [[nodiscard]] std::string ButtonName(ActionID action) const;
 
         // For the systems that AddInput adds: a frame starts, a step starts, and the steps of the frame are over
-        void BeginFrame(const Input& input, float seconds);
+        void BeginFrame(const WindowInput& input, float seconds);
         void BeginStep();
         void EndSteps();
     private:
@@ -98,9 +98,9 @@ namespace crimson
 
     inline void Describe(TypeBuilder<InputService>& service) { service.Named("InputService"); }
 
-    // Gives a game its input: the Input as a service, an InputService that reads it, and the systems that tell the service where
-    // the frame is. The window is only asked what its keys are called in the layout in use, for ButtonName. Both the Input and
+    // Gives a game its input: the WindowInput as a service, an InputService that reads it, and the systems that tell the service where
+    // the frame is. The window is only asked what its keys are called in the layout in use, for ButtonName. Both the WindowInput and
     // the window have to outlive the game. Call it before any other system is added to the engine's scope, as those would run
     // first.
-    void AddInput(Scope& engine, Input& input, const Window& window, InputActions actions);
+    void AddInput(Scope& engine, WindowInput& input, const Window& window, InputActions actions);
 }

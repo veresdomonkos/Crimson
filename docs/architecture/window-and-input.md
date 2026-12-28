@@ -14,7 +14,7 @@ For someone who changes what comes in from the operating system: windows, keys, 
 
 ## One path in
 
-The window sends events, and everything else is derived from them. `Input::OnEvent` keeps what is down and where the mouse is. `Update()`, once a frame after the events, turns the movement of that frame into `GetMouseDelta()`, and what went down in it into `WasPressed()`, also for a key that is up again already. `Input` uses no window, so tests feed it events.
+The window sends events, and everything else is derived from them. `WindowInput::OnEvent` keeps what is down and where the mouse is. `Update()`, once a frame after the events, turns the movement of that frame into `GetMouseDelta()`, and what went down in it into `WasPressed()`, also for a key that is up again already. `Input` uses no window, so tests feed it events.
 
 - **What is held when the window loses focus is released then,** keys and mouse buttons, so nothing stays pressed.
 - **A gamepad event** has the gamepad's whole new state, and a disconnected one is at rest. All windows hear of it. What is pressed while none of them has focus is ignored.

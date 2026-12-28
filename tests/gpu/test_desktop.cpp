@@ -7,7 +7,7 @@
 
 #include <SDL3/SDL.h>
 
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 
 #include "gpu/gpu_test.hpp"
 
@@ -30,13 +30,13 @@ namespace
     {
         std::vector<HeardKey> Keys;
         std::vector<std::pair<MouseButton, bool>> Buttons; // and whether it went down
-        Input State;
+        WindowInput State;
         bool HeldWithoutFocus = false; // whether the right button was still down when the focus went
         std::vector<std::pair<std::size_t, GamepadState>> Gamepads;
 
         explicit Heard(Window& window)
         {
-            window.SetEventCallback([this](Event& event)
+            window.SetEventCallback([this](WindowEvent& event)
             {
                 State.OnEvent(event);
 

@@ -414,7 +414,7 @@ namespace crimson::editor
         return saved;
     }
 
-    bool ProjectSessionMode::TakeEvent(Event& event)
+    bool ProjectSessionMode::TakeEvent(WindowEvent& event)
     {
         return m_projectSettings->TakeEvent(event) || m_gamePanel->TakeEvent(event);
     }
@@ -576,7 +576,7 @@ namespace crimson::editor
             Remember();
         }
 
-        const Input input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : Input{};
+        const WindowInput input = m_gamePanel->HasInput() ? m_services.AppInput.SeenFrom(m_gamePanel->GetImagePosition()) : WindowInput{};
         m_session.RunGame(deltaTime, input);
 
         // Once the edits and what the session did are in, and not in Record, as the UI that was built shows them

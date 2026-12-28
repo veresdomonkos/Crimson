@@ -55,7 +55,7 @@ namespace crimson::editor
     {
     }
 
-    bool GamePanel::TakeEvent(Event& event)
+    bool GamePanel::TakeEvent(WindowEvent& event)
     {
         if (!HasInput())
             return false;

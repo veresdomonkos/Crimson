@@ -42,7 +42,7 @@ namespace crimson::editor
         void Record(FrameRecorder& frame) override;
         void Update(float deltaTime) override;
         void RequestClose(std::function<void()> proceed) override;
-        bool TakeEvent(Event& event) override;
+        bool TakeEvent(WindowEvent& event) override;
 
         [[nodiscard]] EditorContext& GetContext() { return m_context; }
         [[nodiscard]] SceneView& GetSceneView() { return m_sceneView; }

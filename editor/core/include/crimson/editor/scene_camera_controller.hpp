@@ -1,5 +1,5 @@
 #pragma once
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/scene/entity.hpp>
 
@@ -18,7 +18,7 @@ namespace crimson::editor
     class SceneCameraController
     {
     public:
-        SceneCameraController(EditorCamera& camera, Input& input, Window& window, const ViewportPanel& viewport);
+        SceneCameraController(EditorCamera& camera, WindowInput& input, Window& window, const ViewportPanel& viewport);
 
         // Sets the point that orbiting goes around and zooming goes towards
         void SetPivot(const glm::vec3& pivot);
@@ -67,7 +67,7 @@ namespace crimson::editor
         void FrameSphere(const glm::vec3& center, float radius);
     private:
         EditorCamera& m_camera;
-        Input& m_input;
+        WindowInput& m_input;
         Window& m_window;
         const ViewportPanel& m_viewport;
 

@@ -2,7 +2,7 @@
 #include <optional>
 
 #include <crimson/core/events.hpp>
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/scene/project/project_settings.hpp>
 
@@ -18,7 +18,7 @@ namespace crimson::editor
     class ProjectSettingsPanel : public ui::Panel
     {
     public:
-        ProjectSettingsPanel(EditorContext& context, const Input& input, const Window& window)
+        ProjectSettingsPanel(EditorContext& context, const WindowInput& input, const Window& window)
             : ui::Panel({ .Title = "Project Settings", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .Flush = true, .DefaultSize = { 70.0f, 55.7f },
                          .MinSize = { 56.0f, 28.0f } }),
               m_context(context), m_input(input), m_inputPage(window) {}
@@ -27,7 +27,7 @@ namespace crimson::editor
         void ShowAction(ActionID action);
 
         // True for a press that the UI mustn't get, as it is being bound to an action
-        bool TakeEvent(Event& event);
+        bool TakeEvent(WindowEvent& event);
     protected:
         void Draw() override;
         void OnOpened() override { m_inputPage.StopListening(); }
@@ -43,7 +43,7 @@ namespace crimson::editor
         void SaveDraft();
     private:
         EditorContext& m_context;
-        const Input& m_input;
+        const WindowInput& m_input;
 
         Page m_page = Page::Game;
         InputPage m_inputPage;

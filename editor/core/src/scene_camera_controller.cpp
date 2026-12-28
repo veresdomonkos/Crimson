@@ -19,7 +19,7 @@ namespace crimson::editor
     constexpr float kMinPivotDistance = 0.1f;
     constexpr float kFrameMargin = 1.2f; // around what is framed
 
-    SceneCameraController::SceneCameraController(EditorCamera& camera, Input& input, Window& window, const ViewportPanel& viewport)
+    SceneCameraController::SceneCameraController(EditorCamera& camera, WindowInput& input, Window& window, const ViewportPanel& viewport)
         : m_camera(camera), m_input(input), m_window(window), m_viewport(viewport)
     {
         SetPivotDistance(m_pivotDistance);

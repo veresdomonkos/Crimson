@@ -16,7 +16,7 @@
 
 namespace crimson::editor
 {
-    bool ProjectSettingsPanel::TakeEvent(Event& event)
+    bool ProjectSettingsPanel::TakeEvent(WindowEvent& event)
     {
         if (!m_inputPage.IsListening() || !IsFocused() || !IsOpen())
             return false;

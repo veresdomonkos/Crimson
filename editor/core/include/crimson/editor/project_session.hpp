@@ -8,7 +8,7 @@
 #include <vector>
 
 #include <crimson/assets/asset_manager.hpp>
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/project/project.hpp>
@@ -76,7 +76,7 @@ namespace crimson::editor
         void Step() { m_play.Step(); }
 
         // Runs a frame of the game with the input it gets, if one is playing
-        void RunGame(float deltaTime, const Input& input) { m_play.Update(deltaTime, input); }
+        void RunGame(float deltaTime, const WindowInput& input) { m_play.Update(deltaTime, input); }
 
         [[nodiscard]] const PlayMode& GetPlayMode() const { return m_play; }
 

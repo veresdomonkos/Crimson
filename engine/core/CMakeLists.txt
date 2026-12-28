@@ -7,7 +7,7 @@ set(CORE_HEADERS
     include/crimson/core/file_read.hpp
     include/crimson/core/file_write.hpp
     include/crimson/core/hash.hpp
-    include/crimson/core/input.hpp
+    include/crimson/core/window_input.hpp
     include/crimson/core/input_names.hpp
     include/crimson/core/keys.hpp
     include/crimson/core/log.hpp
@@ -23,7 +23,7 @@ set(CORE_HEADERS
 set(CORE_SOURCES
     src/file_read.cpp
     src/file_write.cpp
-    src/input.cpp
+    src/window_input.cpp
     src/log.cpp
     src/sha1.cpp
 )

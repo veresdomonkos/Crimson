@@ -12,11 +12,11 @@
 namespace crimson
 {
     // The state of the keyboard, the mouse and the gamepads for a window, kept up to date from the events the window sends
-    class Input
+    class WindowInput
     {
     public:
         // Give it every event the window sends
-        void OnEvent(Event& event);
+        void OnEvent(WindowEvent& event);
 
         // Call once a frame, after the window sent its events
         void Update();
@@ -44,9 +44,9 @@ namespace crimson
         [[nodiscard]] glm::vec2 GetMousePosition() const { return m_mousePosition; }
 
         // A copy whose mouse position is measured from the corner, for what has only a part of the window
-        [[nodiscard]] Input SeenFrom(glm::vec2 corner) const
+        [[nodiscard]] WindowInput SeenFrom(glm::vec2 corner) const
         {
-            Input seen = *this;
+            WindowInput seen = *this;
             seen.m_mousePosition -= corner;
             return seen;
         }

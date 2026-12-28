@@ -21,7 +21,7 @@ namespace crimson::editor
         [[nodiscard]] bool HasInput() const { return m_hasInput && IsOpen(); } // a closed panel isn't drawn, which would drop it
 
         // True for what the UI mustn't get, as the game has the input
-        bool TakeEvent(Event& event);
+        bool TakeEvent(WindowEvent& event);
     protected:
         void Draw() override;
         void OnImageDrawn(glm::vec2 position, glm::vec2 size) override;

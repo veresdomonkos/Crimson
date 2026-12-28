@@ -56,7 +56,7 @@ namespace
     struct Rig
     {
         Scene World;
-        Input Devices;
+        WindowInput Devices;
         tests::FakeWindow Screen;
         GamepadState Pad;
         std::optional<Game> Running;
@@ -71,7 +71,7 @@ namespace
             Running->Engine().AddSystem(kPlayStep);
         }
 
-        void Send(Event&& event) { Devices.OnEvent(event); }
+        void Send(WindowEvent&& event) { Devices.OnEvent(event); }
         void Press(KeyPosition key) { Send(KeyPressEvent(key, std::nullopt, KeyModifiers::None, false)); }
         void Release(KeyPosition key) { Send(KeyReleaseEvent(key, std::nullopt, KeyModifiers::None)); }
         void SendPad() { Send(GamepadEvent(0, Pad)); }
