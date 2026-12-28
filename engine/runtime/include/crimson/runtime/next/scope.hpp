@@ -7,6 +7,7 @@
 #include "crimson/core/log.hpp"
 #include "crimson/runtime/next/behaviour.hpp"
 #include "crimson/runtime/next/container.hpp"
+#include "crimson/runtime/next/message.hpp"
 #include "crimson/scene/behaviour_builder.hpp"
 #include "crimson/scene/component_id.hpp"
 #include "crimson/scene/entity_object.hpp"
@@ -62,6 +63,15 @@ namespace crimson::next
         // Someone else's object, which has to outlive the scope unless it is a behaviour
         template <Described T> requires (!kIsComponentID<T>)
         void Add(T& object) { m_scope.Put({ MutAnyPtr(&object), MutAnyPtr(&object), nullptr, nullptr }); }
+
+        // A message for everything under the scope, with the Publisher and the Subscriber of it
+        template <typename T>
+        void AddMessage()
+        {
+            const auto event = std::make_shared<Event<T>>();
+            Add<Publisher<T>>(event);
+            Add<Subscriber<T>>(event);
+        }
     private:
         Container& m_scope;
     };

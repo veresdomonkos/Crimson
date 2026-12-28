@@ -17,7 +17,7 @@ namespace crimson::next
     void Container::Put(ScopeObject object)
     {
         const TypeInfo* type = object.Found.Type();
-        if (std::ranges::any_of(m_objects, [&](const ScopeObject& other) { return other.Found.Type() == type; }))
+        if (Has(*type))
         {
             const auto* name = m_top ? m_top.TryGet<NameComponent>() : nullptr;
             LOG_ERROR("[Game] The scope of {} has a {} already, so nobody gets the second one", name ? "'" + name->Name + "'" : "an entity", type->Name);
@@ -29,6 +29,11 @@ namespace crimson::next
     void Container::Forget(const MutAnyPtr& object)
     {
         std::erase_if(m_objects, [&](const ScopeObject& other) { return !other.Owner && other.Found == object; });
+    }
+
+    bool Container::Has(const TypeInfo& type) const
+    {
+        return std::ranges::any_of(m_objects, [&](const ScopeObject& object) { return object.Found.Type() == &type; });
     }
 
     const ScopeObject* Container::Find(const TypeInfo& type) const

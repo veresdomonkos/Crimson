@@ -43,6 +43,9 @@ namespace crimson::next
         // Lets go of what is someone else's and goes away
         void Forget(const MutAnyPtr& object);
 
+        // Whether it has one itself
+        [[nodiscard]] bool Has(const TypeInfo& type) const;
+
         // Here, or else the nearest one above. Null if there is none.
         [[nodiscard]] const ScopeObject* Find(const TypeInfo& type) const;
 

@@ -16,6 +16,7 @@
 #include "crimson/scene/entity_object.hpp"
 #include "crimson/scene/scene_instances.hpp"
 #include "live_objects.hpp"
+#include "scene_spawner.hpp"
 #include "scope_tree.hpp"
 
 namespace crimson::next
@@ -100,6 +101,10 @@ namespace crimson::next
         std::vector<LiveObject*> batch;
         const auto addMade = [&](Container& scope)
         {
+            // Unless it has another one, like a fake
+            if (!scope.Has(TypeOf<Spawner>()))
+                Builder(scope).AddAs<Spawner, SceneSpawner>(*this);
+
             for (const ScopeObject& object : scope.Objects())
             {
                 if (object.Owner && !m_objects->Find(object.Found))

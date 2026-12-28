@@ -64,7 +64,9 @@ add_executable(crimson_tests
     runtime/test_injection.cpp
     runtime/test_input_service.cpp
     runtime/test_lifecycle.cpp
+    runtime/test_query.cpp
     runtime/test_scopes.cpp
+    runtime/test_spawner.cpp
     runtime/test_streaming.cpp
     runtime/test_subscriptions.cpp
 

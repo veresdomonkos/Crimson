@@ -2,11 +2,15 @@
 
 #include <functional>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 #include <crimson/runtime/next/behaviour.hpp>
 #include <crimson/runtime/next/event.hpp>
 #include <crimson/runtime/next/game.hpp>
+#include <crimson/runtime/next/message.hpp>
+#include <crimson/runtime/next/reactive.hpp>
+#include <crimson/runtime/next/scope.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene.hpp>
@@ -45,6 +49,43 @@ namespace
     };
 
     void Describe(BehaviourBuilder<Ear>& ear) { ear.Named("ear", "Ear"); }
+
+    struct Paid
+    {
+        int Coins = 0;
+    };
+
+    // Pays, and counts what others paid
+    class Shop : public Behaviour
+    {
+    public:
+        Publisher<Paid>* Pays = nullptr;
+        Subscriber<Paid>* Hears = nullptr;
+        int Coins = 0;
+
+        void OnConnected() override { Hears->Subscribe(this, &Shop::Count); }
+        void Count(const Paid& paid) { Coins += paid.Coins; }
+    };
+
+    void Describe(BehaviourBuilder<Shop>& shop) { shop.Named("shop", "Shop").Inject(&Shop::Pays).Inject(&Shop::Hears); }
+
+    class MarketScope : public Scope
+    {
+    public:
+        void Configure(Builder& builder) override { builder.AddMessage<Paid>(); }
+    };
+
+    void Describe(ScopeBuilder<MarketScope>& scope) { scope.Named("marketScope", "Market Scope"); }
+
+    class Purse
+    {
+    public:
+        Reactive<int, Purse> Coins{ 5 };
+        void Put(int coins) { Coins = Coins + coins; }
+    };
+
+    // Only the owner writes
+    static_assert(!std::is_assignable_v<Reactive<int, Purse>&, int>);
 
     struct Fixture
     {
@@ -168,4 +209,44 @@ TEST_CASE_METHOD(Fixture, "An event can go before who listens to it", "[runtime]
     CHECK(hearing.IsActive());
     event.reset();
     CHECK_FALSE(hearing.IsActive());
+}
+
+TEST_CASE_METHOD(Fixture, "A message is heard under the scope that declares it, and not next to it", "[runtime]")
+{
+    const Entity market = World.CreateEntity("Market");
+    const Entity other = World.CreateEntity("Other market");
+    market.Emplace<MarketScope>();
+    other.Emplace<MarketScope>();
+    const Shop& bakery = World.CreateEntity("Bakery", market).Emplace<Shop>();
+    const Shop& smith = World.CreateEntity("Smith", market).Emplace<Shop>();
+    const Shop& far = World.CreateEntity("Far", other).Emplace<Shop>();
+    const Shop& lost = World.CreateEntity("Lost").Emplace<Shop>();
+
+    const LogCounter missing(LogLevel::Error, "Shop on 'Lost' isn't started: it needs");
+    Running.Start();
+    Frame();
+    CHECK(missing.Count() == 2);
+
+    bakery.Pays->Publish({ .Coins = 3 });
+    CHECK(bakery.Coins == 3);
+    CHECK(smith.Coins == 3);
+    CHECK(far.Coins == 0);
+    CHECK(lost.Coins == 0);
+}
+
+TEST_CASE_METHOD(Fixture, "A reactive value tells what it is at once, and then each change", "[runtime]")
+{
+    Purse purse;
+    Ear& ear = World.CreateEntity("Ear").Emplace<Ear>();
+    ear.OnStart = [&](Ear& self) { purse.Coins.Subscribe(&self, &Ear::Hear); };
+
+    purse.Put(1);
+    Running.Start();
+    Frame();
+    CHECK(ear.Heard == std::vector{ 6 });
+
+    purse.Put(4);
+    purse.Put(0);
+    CHECK(ear.Heard == std::vector{ 6, 10 });
+    CHECK(purse.Coins == 10);
 }

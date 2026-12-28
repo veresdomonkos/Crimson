@@ -7,12 +7,17 @@ set(RUNTIME_HEADERS
     include/crimson/runtime/game_scene.hpp
     include/crimson/runtime/input.hpp
     include/crimson/runtime/input_service.hpp
+    include/crimson/runtime/next/all.hpp
     include/crimson/runtime/next/behaviour.hpp
     include/crimson/runtime/next/callbacks.hpp
     include/crimson/runtime/next/container.hpp
     include/crimson/runtime/next/event.hpp
     include/crimson/runtime/next/game.hpp
+    include/crimson/runtime/next/message.hpp
+    include/crimson/runtime/next/query.hpp
+    include/crimson/runtime/next/reactive.hpp
     include/crimson/runtime/next/scope.hpp
+    include/crimson/runtime/next/spawner.hpp
     include/crimson/runtime/next/stepped.hpp
     include/crimson/runtime/scene_part.hpp
     include/crimson/runtime/scope.hpp
@@ -32,6 +37,7 @@ set(RUNTIME_SOURCES
     src/next/game.cpp
     src/next/live_objects.cpp
     src/next/live_objects.hpp
+    src/next/scene_spawner.hpp
     src/next/scope_tree.cpp
     src/next/scope_tree.hpp
     src/scene_part.cpp
