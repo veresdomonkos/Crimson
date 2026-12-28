@@ -85,12 +85,13 @@ What tests are written with is in `tests/support/`:
 |:----|:----|
 | code that makes GPU resources or records frames | `fake_gpu.hpp`, which stands in for `GpuResourceManager` and `Renderer` |
 | code that needs a window | `fake_window.hpp`. `WindowInput` needs none, as it is fed events. |
-| a running game with physics | `physics_game.hpp`, a real `Game` with code of the test in its stages |
+| a running game with physics | `physics_game.hpp`, a real `Game` with code of the test in its callbacks |
+| game code that asks physics or the input | `test_game.hpp`, with `fake_physics.hpp`, which simulates nothing |
 | assets and projects | `temp_folder.hpp`, with real files in it |
 | glTF models | `gltf_files.hpp`, which makes them in memory, so no model is kept in the repository |
 | types made at runtime | `script_types.hpp`, which makes them the way a script engine would |
 
-- **Testability costs nothing per frame:** nothing gains a virtual function just to be faked. `BuildDrawOrder` takes its materials as a template parameter, and `Scene`, `Entity` and `WindowInput` stay concrete.
+- **Testability of the engine costs nothing per frame:** nothing gains a virtual function just for the engine's own tests to fake it. `BuildDrawOrder` takes its materials as a template parameter, and `Scene`, `Entity` and `WindowInput` stay concrete.
 - **`ProjectSession`** holds an open project without a window, so saving, closing, undo and recovery are tested there and not in the GPU tests.
 - **Physics:** what must not depend on when a frame is drawn, or on whether something is asked for, is compared between two runs of the same game.
 - **Engine shaders** all go through what the backends do before the GPU gets them: HLSL to SPIR-V, reflection, and GLSL.

@@ -2,7 +2,7 @@
 
 For someone who changes how Jolt and the scene are kept in step: who writes what, when, and why in that order. Using it is in the [guide](../guide/physics.md).
 
-[Jolt Physics](https://github.com/jrouwe/JoltPhysics) does the simulation. It is made for games, uses several threads, and is light to build. Only `engine/physics/src/` sees its headers. `AddPhysics` gives the engine's scope the `Physics` service and the systems below.
+[Jolt Physics](https://github.com/jrouwe/JoltPhysics) does the simulation. It is made for games, uses several threads, and is light to build. Only `engine/physics/src/` sees its headers. `AddPhysics` gives a game the `Physics`, an interface, which is a `JoltPhysics` that the game steps.
 
 ## What a body is
 
@@ -14,35 +14,37 @@ Bodies follow their components: what changes makes its body stale, and the next 
 
 ## The frame
 
-| Stage | System | What it does |
-|:------|:-------|:-------------|
-| PreFixed | `kRestorePoses` | puts the exact poses back into the transforms |
-| Fixed | the game's | reads exact poses, adds forces, moves kinematic bodies by their transforms or their parents |
-| PostFixed | `kStepPhysics` | takes in the components, where the game put the kinematic bodies and what it asked for, makes the step and writes the exact poses |
-| Update | `kShowPoses` | writes the poses between the last two steps, by `Time::StepFraction`, so movement is smooth at any frame rate |
-| PostUpdate | `kHoldPoses` | the same again, for a dynamic body whose parent moved in this frame |
+| When | What it does |
+|:-----|:-------------|
+| `Restore`, before `BeforePhysics` | puts the exact poses back into the transforms |
+| `BeforePhysics`, the game's | reads exact poses, adds forces, moves kinematic bodies by their transforms or their parents |
+| `Step` | takes in the components, where the game put the kinematic bodies and what it asked for, makes the step, writes the exact poses and tells what touched |
+| `Show`, before `Update` | writes the poses between the last two steps, by `Time::StepFraction`, so movement is smooth at any frame rate |
+| `Show`, after `LateUpdate` | the same again, for a dynamic body whose parent moved in this frame |
 
-**The step is in PostFixed,** as the engine's systems run before the game's in a stage. In Fixed, each force would count one step late. What is drawn is up to one step behind the simulation.
+**The step is after every `BeforePhysics`,** so a force counts in the step it was asked for. What is drawn is up to one step behind the simulation.
+
+**What is new in the scene** each part finds out with a `ChangeReader`: which entities got, lost or changed a component since it last asked. It follows the component (`SceneEntities::Follow`), so nothing is compared, and each part has its own, as they run at different times.
 
 ## Who writes a transform
 
 One side has the position and rotation of an entity at a time, and the [guide](../guide/physics.md#moving-things) says which. Behind that:
 
 - **A dynamic body** is physics' from its first step on.
-- **A kinematic body** is the game's in the fixed stages, and the step takes it where the game put it. In the other stages physics draws it between the steps.
+- **A kinematic body** is the game's in `BeforePhysics`, and the step takes it where the game put it. At other times physics draws it between the steps.
 - **What is written at another time** is put back, with one error for each body.
 
-`Teleport` and `SetRotation` are the way around that, in any stage and at once:
+`Teleport` and `SetRotation` are the way around that, at any time and at once:
 
 - **`Teleport`** jumps without pushing what is between. What is under the entity jumps along by the same movement, at any depth, so a player keeps what is in its hand and a metro its doors, and it can be let go right after. Only a dynamic body stays where it is, with all that is under that.
 - **`SetRotation`** only turns the body, and its movement goes on, so a player is turned smoothly in Update. A kinematic body that turns with it does that in the step, so what a player holds pushes what it swings into.
 
 ## When things count
 
-**What the components say and what is asked for counts in the next step,** in any order. So what a system makes can get its parts, its place and its push as it likes. Only a velocity that is set has an order with impulses: `SetVelocity` drops what those asked for before it would have added, `SetAngularVelocity` the turn they would have given, and one asked for after it adds up. The getters have what was asked for counted in, and never change anything: neither asking nor how often a frame is drawn may change the simulation. The tests compare two runs of the same game for that.
+**What the components say and what is asked for counts in the next step,** in any order. So what the game makes can get its parts, its place and its push as it likes. Only a velocity that is set has an order with impulses: `SetVelocity` drops what those asked for before it would have added, `SetAngularVelocity` the turn they would have given, and one asked for after it adds up. The getters have what was asked for counted in, and never change anything: neither asking nor how often a frame is drawn may change the simulation. The tests compare two runs of the same game for that.
 
 - **Velocity stays when the components change,** except that a body that becomes kinematic stops. One that becomes dynamic goes on from where it was at the last step, with its speed.
-- **A kinematic body that gets another parent outside the fixed stages** stays where the last step left it, and follows the new one from the next step on.
+- **A kinematic body that gets another parent outside `BeforePhysics`** stays where the last step left it, and follows the new one from the next step on.
 - **Bodies are made in the order they were found,** as that has a say in what the simulation does.
 
 ## Parents and scale
@@ -67,7 +69,7 @@ Between two steps the origin is drawn on a straight line. For a fast spin around
 
 ## What touches
 
-`ContactTracker` is Jolt's contact listener. In a step it notes each pair of colliders that touch, and after it compares them with those of the step before: a new pair entered, and a missing one left. From that follow the events per pair of colliders and per pair of bodies, sorted by entity so two runs send the same.
+`ContactTracker` is Jolt's contact listener. In a step it notes each pair of colliders that touch, and after it compares them with those of the step before: a new pair entered, and a missing one left. From that follow the events per pair of colliders and per pair of bodies, sorted by entity so two runs send the same. `JoltPhysics` tells each side as it sees it, if someone listens to that entity.
 
 - **Not by Jolt's removed contacts,** which it also reports when bodies fall asleep. A missing pair of two bodies that both sleep is carried over.
 - **Collider pairs come from the validation of each hit,** as Jolt merges the hits of a compound into one manifold, which names one collider of each.

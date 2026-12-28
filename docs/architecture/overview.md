@@ -51,7 +51,7 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | types | `TypeInfo`, the registry, the kinds of value, checked pointers | core |
 | assets | asset ids, the database, JSON, importing, loading, GPU copies | types, renderer |
 | scene | scenes, entities, projects, the glTF importer, `SceneRenderer` | assets |
-| runtime | what runs a scene: `Game`, scopes, systems, changes | scene |
+| runtime | what runs a scene: `Game`, scopes, behaviours, queries, events | scene |
 | physics | `Physics`, with Jolt behind it | runtime |
 | engine resources | the one embedded table of the engine's shaders, materials, meshes and scenes | |
 | editor ui | the theme, the widgets, the panel framework, the ImGui glue | core, renderer |

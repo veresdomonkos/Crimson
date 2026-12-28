@@ -64,7 +64,7 @@ C++23, in the style the code already has:
 - **Files:** each library keeps its headers in `include/crimson/<library>/` and its sources in `src/`, which mirrors them. Paths are `snake_case`.
 - **Comments say why,** or what isn't plain from the code, as a short sentence. Not what the next line does.
 - **What a template needs from its parameters is a constraint**, a concept or a `requires`, and not a `static_assert` in its body, so a wrong type is refused where it is given. `static_assert` is for facts that aren't about a caller's type, such as a layout shared with a shader or a table that covers an enum.
-- **No cost for testability:** nothing gets a virtual function, or anything else that costs per frame, only so a test can fake it. See [Testing](docs/development.md#testing).
+- **No cost for testability:** nothing gets a virtual function, or anything else that costs per frame, only so one of the engine's own tests can fake it. What the engine gives a game, like `Physics`, is another matter: it is an interface so that whoever makes the game can test theirs. See [Testing](docs/development.md#testing).
 - **GPU resources** only change between frames. Panels queue such changes in `EditorContext::Deferred`.
 - **Editor UI:**
   - Colors, spacing, radii and font sizes come from `crimson/editor/ui/editor_theme.hpp`, never written out in a panel. [The editor's UI](docs/architecture/editor-ui.md#the-look) has the rules.
