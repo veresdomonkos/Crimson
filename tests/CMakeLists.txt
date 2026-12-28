@@ -62,9 +62,11 @@ add_executable(crimson_tests
     runtime/test_injection.cpp
     runtime/test_lifecycle.cpp
     runtime/test_query.cpp
+    runtime/test_query_benchmark.cpp
     runtime/test_spawner.cpp
     runtime/test_subscriptions.cpp
 
+    physics/test_arena.cpp
     physics/test_body_poses.cpp
     physics/test_contacts.cpp
     physics/test_physics.cpp
