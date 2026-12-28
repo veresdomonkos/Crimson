@@ -6,10 +6,12 @@
 
 #include <glm/glm.hpp>
 
+#include "crimson/core/log.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity.hpp"
+#include "crimson/scene/entity_object.hpp"
 #include "crimson/types/type_info.hpp"
 
 namespace crimson
@@ -57,8 +59,21 @@ namespace crimson
         if (!entity || entity.GetRaw() == m_root)
             return;
 
+        if (m_runner && !m_runner->OnDestroy(GetEntity(entity.GetRaw())))
+        {
+            MarkLeaving(entity.GetRaw());
+            return;
+        }
+
         std::erase(SiblingsOf(entity.GetRaw()), entity.GetRaw());
         DestroySubtree(entity.GetRaw());
+    }
+
+    void SceneEntities::MarkLeaving(entt::entity handle)
+    {
+        m_registry.emplace_or_replace<LeavingComponent>(handle);
+        for (const entt::entity child : m_registry.get<RelationshipComponent>(handle).Children)
+            MarkLeaving(child);
     }
 
     void SceneEntities::DestroySubtree(entt::entity handle)
@@ -97,7 +112,7 @@ namespace crimson
 
     bool SceneEntities::CanBeUnder(ConstEntity entity, ConstEntity parent) const
     {
-        return entity && parent && !IsWithin(parent, entity);
+        return entity && parent && !IsWithin(parent, entity) && !entity.Has<LeavingComponent>() && !parent.Has<LeavingComponent>();
     }
 
     bool SceneEntities::SetParent(ConstEntity entity, ConstEntity parent)
@@ -155,18 +170,143 @@ namespace crimson
     void SceneEntities::Emplace(entt::entity handle, const TypeInfo& component)
     {
         const ComponentInfo& info = *ComponentOf(component);
+
+        if (m_runner && info.Has(m_registry, handle) && Keep(handle, component))
+        {
+            Patch(handle, component, [&](MutAnyPtr kept) { component.Object.Assign(kept, AnyValue::New(component).View()); });
+            return;
+        }
+
         assert(!info.Has(m_registry, handle));
         info.Add(m_registry, handle);
+        OnAdded(handle, component);
+    }
+
+    void SceneEntities::OnAdded(entt::entity handle, const TypeInfo& component)
+    {
+        const EntityObjectInfo* info = EntityObjectOf(component);
+        if (!info)
+            return;
+
+        info->On(m_registry, handle)->Owner->m_entity = { handle, this };
+        if (m_runner)
+            m_runner->OnAdd({ handle, this }, component);
+    }
+
+    bool SceneEntities::Keep(entt::entity handle, const TypeInfo& component)
+    {
+        if (!m_runner->OnKeep({ handle, this }, component))
+            return false;
+
+        if (const ComponentInfo& info = *ComponentOf(component); info.MarkRemoving)
+            info.MarkRemoving(m_registry, handle, false);
+        return true;
     }
 
     void SceneEntities::Remove(entt::entity handle, const TypeInfo& component)
     {
-        ComponentOf(component)->Remove(m_registry, handle);
+        const TypeInfo* const components[] = { &component };
+        Remove(handle, components);
+    }
+
+    void SceneEntities::Remove(entt::entity handle, std::span<const TypeInfo* const> components)
+    {
+        std::vector<const TypeInfo*> had(components.begin(), components.end());
+        std::erase_if(had, [&](const TypeInfo* component) { return !Has(handle, *component); });
+        if (had.empty())
+            return;
+
+        if (const auto [object, required] = FindRequirement(handle, had); object)
+        {
+            LOG_ERROR("[Scene] Can't remove the {}, as the {} on the same entity requires it", required->Name, object->Name);
+            return;
+        }
+
+        const bool isNow = !m_runner || m_runner->OnRemove(GetEntity(handle), had);
+
+        for (const TypeInfo* component : had)
+        {
+            const ComponentInfo& info = *ComponentOf(*component);
+
+            if (info.MarkRemoving)
+                info.MarkRemoving(m_registry, handle, !isNow);
+            if (isNow)
+                info.Remove(m_registry, handle);
+        }
+    }
+
+    MutAnyPtr SceneEntities::FindObject(entt::entity handle, const TypeInfo& object)
+    {
+        const OwnedObject* found = EntityObjectOf(object)->On(m_registry, handle);
+        return found ? found->Object : MutAnyPtr();
+    }
+
+    EntityObject* SceneEntities::FindObjectBase(entt::entity handle, const TypeInfo& object)
+    {
+        const OwnedObject* found = EntityObjectOf(object)->On(m_registry, handle);
+        return found ? found->Owner.get() : nullptr;
+    }
+
+    const entt::sparse_set* SceneEntities::ObjectsOf(const TypeInfo& object) const
+    {
+        return m_registry.storage<OwnedObject>(EntityObjectOf(object)->Pool);
+    }
+
+    void SceneEntities::ForEachObject(const std::function<void(Entity entity, MutAnyPtr object)>& visit)
+    {
+        for (auto [id, pool] : m_registry.storage())
+        {
+            if (pool.info() != entt::type_id<OwnedObject>())
+                continue;
+
+            // In the order they came, which going through a pool the usual way turns around
+            const auto& objects = static_cast<entt::storage_for_t<OwnedObject>&>(pool);
+            for (std::size_t index = 0; index < objects.size(); ++index)
+                visit({ objects[index], this }, objects.get(objects[index]).Object);
+        }
+    }
+
+    std::pair<const TypeInfo*, const TypeInfo*> SceneEntities::FindRequirement(entt::entity handle, std::span<const TypeInfo* const> components) const
+    {
+        for (const auto [id, pool] : m_registry.storage())
+        {
+            if (pool.info() != entt::type_id<OwnedObject>() || !pool.contains(handle))
+                continue;
+
+            const OwnedObject& object = static_cast<const entt::storage_for_t<OwnedObject>&>(pool).get(handle);
+            const TypeInfo& type = *object.Object.Type();
+            if (object.IsRemoving || std::ranges::contains(components, &type))
+                continue;
+
+            for (const NeedInfo& need : type.Needs)
+            {
+                if (need.From == NeedFrom::Entity && std::ranges::contains(components, need.Type))
+                    return { &type, need.Type };
+            }
+        }
+
+        return {};
+    }
+
+    const TypeInfo* SceneEntities::RequiredBy(entt::entity handle, const TypeInfo& component) const
+    {
+        const TypeInfo* const components[] = { &component };
+        return FindRequirement(handle, components).first;
     }
 
     void SceneEntities::CopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target)
     {
-        ComponentOf(component)->Copy(from.m_registry, source, m_registry, target);
+        const ComponentInfo& info = *ComponentOf(component);
+        if (!info.Has(from.m_registry, source))
+            return;
+
+        const bool isNew = !info.Has(m_registry, target);
+        if (!isNew && m_runner)
+            Keep(target, component);
+
+        info.Copy(from.m_registry, source, m_registry, target);
+        if (isNew)
+            OnAdded(target, component);
     }
 
     std::unordered_map<EntityID, EntityID> SceneEntities::RenewIds()

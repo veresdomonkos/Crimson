@@ -1,5 +1,6 @@
 # Scenes, entities and projects, and the scene and glTF assets.. It depends on the assets.
 set(SCENE_HEADERS
+    include/crimson/scene/behaviour_builder.hpp
     include/crimson/scene/component_builder.hpp
     include/crimson/scene/component_id.hpp
     include/crimson/scene/component_types.hpp
@@ -9,6 +10,7 @@ set(SCENE_HEADERS
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
     include/crimson/scene/entity_fields.hpp
+    include/crimson/scene/entity_object.hpp
 
     include/crimson/scene/native_types.hpp
 
@@ -36,6 +38,7 @@ set(SCENE_SOURCES
     src/derived_component_updater.cpp
     src/entity_copy.cpp
     src/entity_fields.cpp
+    src/entity_object.cpp
     src/gltf_importer.cpp
     src/gltf_materials.cpp
     src/gltf_materials.hpp

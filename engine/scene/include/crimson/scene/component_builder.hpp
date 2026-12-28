@@ -27,6 +27,10 @@ namespace crimson
         Title   // a component whose fields are drawn without labels and fill the rest of the row
     };
 
+    // The entity loses its T soon: a running scene takes a component away only when nothing is in the middle of using it
+    template <typename T>
+    struct Removing {};
+
 #ifdef CRIMSON_EDITOR
     // A ready-made setup of a component, offered by the editor when creating an entity, like a light of one type
     struct ComponentPreset
@@ -39,7 +43,7 @@ namespace crimson
 
     // What only a component has: how a registry gets, adds and removes one, and how two are copied. These are the raw
     // primitives on registries. Scene code writes through SceneEntities and Entity, which call them.
-    struct ComponentInfo final : TypeRole
+    struct ComponentInfo : TypeRole
     {
         std::function<void(entt::registry& registry, entt::entity entity)> Add; // with its fields' defaults
         std::function<void(entt::registry& registry, entt::entity entity)> Remove;
@@ -55,6 +59,9 @@ namespace crimson
         // Copies the component the first entity has onto the second, which gets it or has its own replaced. Nothing if the
         // first doesn't have it.
         std::function<void(const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)> Copy;
+
+        // Says, or takes back, that the entity loses the component soon (Removing). Empty for a type that no C++ query names.
+        std::function<void(entt::registry& registry, entt::entity entity, bool removing)> MarkRemoving;
 
         // Runs after its fields are set, to keep them consistent, like a spot light's inner cone inside its outer one
         std::function<void(MutAnyPtr component)> Constrain;
@@ -142,6 +149,14 @@ namespace crimson
                 {
                     to.emplace_or_replace<T>(target, *component);
                 }
+            };
+
+            m_component.MarkRemoving = [](entt::registry& registry, entt::entity entity, bool removing)
+            {
+                if (removing)
+                    registry.emplace_or_replace<Removing<T>>(entity);
+                else
+                    registry.remove<Removing<T>>(entity);
             };
         }
 

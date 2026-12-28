@@ -18,6 +18,10 @@ namespace crimson
     // The entity, or one it is under, has an InactiveComponent. A view leaves those out with entt::exclude.
     struct InactiveInHierarchyComponent {};
 
+    // The entity is destroyed soon, with what is under it: a running scene does that only when nothing is in the middle of using
+    // it. Nothing calls it any more until then, and it can't be moved.
+    struct LeavingComponent {};
+
     // Also when it is named with const, as a view of what is only read often does
     template <typename T>
     concept DerivedComponent = std::same_as<std::remove_const_t<T>, WorldTransformComponent> ||

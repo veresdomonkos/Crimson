@@ -265,11 +265,14 @@ namespace crimson
         for (const entt::entity child : children)
             entities.Destroy(entities.GetEntity(child));
 
+        // All at once, as some can require others
+        std::vector<const TypeInfo*> content;
         for (const TypeInfo& type : Components(types))
         {
             if (!type.InlineInFile)
-                entity.Remove(type);
+                content.push_back(&type);
         }
+        entities.Remove(entity.GetRaw(), content);
 
         SceneInternal::Registry(entities).remove<UnknownComponents>(entity.GetRaw());
     }

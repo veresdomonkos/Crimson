@@ -131,6 +131,24 @@ namespace crimson
         FindValue m_find;
     };
 
+    // Where what an object needs comes from
+    enum class NeedFrom : uint8_t
+    {
+        Scope, // the nearest scope of a running scene that has it
+        Entity // the entity the object is on, which has to have it
+    };
+
+    // One member of an object that the running scene fills in, by its type
+    struct NeedInfo
+    {
+        const TypeInfo* Type = nullptr; // what it needs
+        NeedFrom From = NeedFrom::Scope;
+
+        // Gives the object what was found, or null to take it away: a pointer to an object of the type, or to the EntityID of the
+        // entity for a component that is plain data
+        std::function<void(void* object, void* value)> Set;
+    };
+
     // What a type is in the engine, if it is more than a value. The library that has such types derives what only they have
     // from it, and gives it back from a TypeInfo, so nothing here knows which there are.
     struct TypeRole
@@ -151,6 +169,7 @@ namespace crimson
         ValueKind Kind = ValueKind::Struct;
 
         std::vector<FieldInfo> Fields; // of a struct
+        std::vector<NeedInfo> Needs;   // of a class whose objects a running scene has
         EnumAccess Enum;               // and each of these for its kind only
         AssetIdAccess AssetId;
         EntityIdAccess EntityId;

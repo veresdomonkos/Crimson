@@ -60,11 +60,18 @@ namespace crimson
 
         operator ConstEntity() const { return ConstEntity(m_handle, m_entities); }
 
-        template <typename T> requires (!std::is_empty_v<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
         [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
 
-        template <typename T> requires (!std::is_empty_v<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
         [[nodiscard]] const T* TryGet() const { return m_entities->TryGet<T>(m_handle); }
+
+        // An object like a behaviour is used through a pointer, and not patched
+        template <ObjectComponent T>
+        [[nodiscard]] T& Get() const { return m_entities->FindObject(m_handle, TypeOf<T>()).template As<T>(); }
+
+        template <ObjectComponent T>
+        [[nodiscard]] T* TryGet() const { return m_entities->FindObject(m_handle, TypeOf<T>()).template TryAs<T>(); }
 
         template <typename T>
         [[nodiscard]] bool Has() const { return m_entities->Has<T>(m_handle); }
@@ -79,8 +86,19 @@ namespace crimson
         template <AuthoredComponent T, typename... Args>
         void Emplace(Args&&... args) const { m_entities->Emplace<T>(m_handle, std::forward<Args>(args)...); }
 
-        template <AuthoredComponent T>
-        void Remove() const { m_entities->Remove<T>(m_handle); }
+        template <typename T> requires AuthoredComponent<T> || ObjectComponent<T>
+        void Remove() const { m_entities->Remove(m_handle, TypeOf<T>()); }
+
+        // With the defaults of its fields. In a running scene, it is called from the end of the round on.
+        template <ObjectComponent T>
+        T& Emplace() const
+        {
+            m_entities->Emplace(m_handle, TypeOf<T>());
+            return Get<T>();
+        }
+
+        // With what is under it (SceneEntities::Destroy)
+        void Destroy() const { m_entities->Destroy(*this); }
 
         void Patch(const TypeInfo& component, const std::function<void(MutAnyPtr)>& change) const { m_entities->Patch(m_handle, component, change); }
         void Emplace(const TypeInfo& component) const { m_entities->Emplace(m_handle, component); }

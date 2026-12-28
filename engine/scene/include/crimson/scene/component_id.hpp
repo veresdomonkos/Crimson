@@ -1,4 +1,5 @@
 #pragma once
+#include <concepts>
 #include <type_traits>
 
 #include "crimson/scene/component_builder.hpp"
@@ -7,6 +8,12 @@
 
 namespace crimson
 {
+    class EntityObject;
+
+    // A class with code whose objects are on entities, like a behaviour (entity_object.hpp)
+    template <typename T>
+    concept ObjectComponent = std::derived_from<T, EntityObject> && Described<T>;
+
     // The component T of an entity, like the Health that a health bar shows. It is the entity's id, and a file has only that, as
     // whoever has the reference knows the component. FindEntity gives the entity while it has the component. Keep this and not
     // a pointer, as components move in memory.
@@ -31,7 +38,7 @@ namespace crimson
     };
 
     // The component is only looked at here, so a header can have a ComponentID of one that it only declares
-    template <AuthoredComponent T>
+    template <typename T> requires AuthoredComponent<T> || ObjectComponent<T>
     void Describe(TypeBuilder<ComponentID<T>>& type)
     {
         type.Named("Component reference").Is(EntityIdAccess{
