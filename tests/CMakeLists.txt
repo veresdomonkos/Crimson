@@ -65,6 +65,7 @@ add_executable(crimson_tests
     runtime/test_streaming.cpp
 
     physics/test_body_poses.cpp
+    physics/test_contacts.cpp
     physics/test_physics.cpp
     physics/test_queries.cpp
     physics/test_smooth_movement.cpp

@@ -91,6 +91,34 @@ void LookAt(const ScenePart& scene, const Physics& physics, Looking& looking)
 - **What is found** is where the last step left it. Nothing is found before the first step, and what was added since the last one isn't yet. What is destroyed or switched off isn't found.
 - **A cast that starts in a collider** hits it at once, at a distance of 0.
 
+## Hearing what touches
+
+A system asks for `const Events<Collision>&` and gets what two bodies began and ended to touch since it last ran, in the order it happened. So it can be in `Fixed` or in `Update`.
+
+```cpp
+// A sound for whatever lands hard
+void PlayLandings(const Events<Collision>& collisions, Sounds& sounds)
+{
+    for (const Collision& collision : collisions)
+    {
+        if (collision.Phase == TouchPhase::Enter && collision.Speed > 2.0f)
+            sounds.Thud(collision.Point, collision.Impulse);
+    }
+}
+```
+
+| Event | Once for each | Says |
+|:------|:--------------|:-----|
+| `Collision` | pair of bodies | both sides, the point, the normal from `A` to `B`, the speed they closed in with and the impulse |
+| `CollisionContact` | pair of colliders | the same without the impulse |
+
+- **Each side,** `A` and `B`, has the body, the collider and the material. Which of the two is yours, you check.
+- **Every `Enter` gets its `Exit`,** which has no point, normal, speed or impulse. That also holds when a body is destroyed, switched off or changes. A destroyed one tests as false, so test before reading. A switched-off one is still there.
+- **What lies still sleeps** and keeps touching, without any event.
+- **The impulse is an estimate,** as if the two were alone. It is weak for what is in a pile.
+- **A landing can bounce** and so be heard more than once. Go by `Speed` and leave the soft ones out. Physics looks a little ahead, so something that only just misses can be heard too.
+- **In a scope,** a system hears what is about its part, and still the `Exit` of what it heard enter when that is destroyed.
+
 ## Fixed or Update
 
 Physics moves in steps of 1/60 of a second, however often a frame is drawn. The code in `Fixed` runs once for each step, and the code in `Update` once for each frame.
@@ -159,6 +187,6 @@ There can be 30 layers. The colliders of one body can be in different ones. A co
 
 ## Not there yet
 
-- Hearing what touches what, and triggers ([#193](https://github.com/veresdomonkos/Crimson/issues/193))
+- Triggers ([#193](https://github.com/veresdomonkos/Crimson/issues/193))
 - A body made for walking characters ([#195](https://github.com/veresdomonkos/Crimson/issues/195))
 - Joints for doors, drawers and what hangs ([#287](https://github.com/veresdomonkos/Crimson/issues/287))

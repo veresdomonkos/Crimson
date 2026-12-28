@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -8,6 +9,7 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/runtime/changes.hpp"
+#include "crimson/runtime/events.hpp"
 #include "crimson/runtime/scene_part.hpp"
 #include "crimson/runtime/scope.hpp"
 #include "crimson/scene/components.hpp"
@@ -43,6 +45,56 @@ namespace crimson
     {
         ConstEntity Body;
         ConstEntity Collider;
+    };
+
+    // Physics sends what began and ended to touch after each step, as Events. Every Enter gets its Exit, also when an entity is
+    // destroyed or switched off. A destroyed one tests as false by then, and still compares equal.
+    enum class TouchPhase { Enter, Exit };
+
+    struct TouchSide
+    {
+        ConstEntity Body;     // the entity of the rigid body, or the collider's own without one
+        ConstEntity Collider;
+        PhysicsMaterialID Material;
+    };
+
+    // What two bodies began or ended to touch, once for the pair however many colliders they have. Point, Normal, Speed and Impulse
+    // are zero for an Exit.
+    struct Collision
+    {
+        TouchPhase Phase;
+        TouchSide A, B;
+        glm::vec3 Point{ 0.0f };  // in the world
+        glm::vec3 Normal{ 0.0f }; // from A to B
+        float Speed = 0.0f;       // that they closed in with
+        float Impulse = 0.0f;     // in newton seconds, estimated for the two on their own, so weak in a pile
+    };
+
+    // The same for each pair of their colliders
+    struct CollisionContact
+    {
+        TouchPhase Phase;
+        TouchSide A, B;
+        glm::vec3 Point{ 0.0f };
+        glm::vec3 Normal{ 0.0f };
+        float Speed = 0.0f;
+    };
+
+    [[nodiscard]] inline std::array<ConstEntity, 4> EntitiesIn(const Collision& event)
+    {
+        return { event.A.Body, event.A.Collider, event.B.Body, event.B.Collider };
+    }
+
+    [[nodiscard]] inline std::array<ConstEntity, 4> EntitiesIn(const CollisionContact& event)
+    {
+        return { event.A.Body, event.A.Collider, event.B.Body, event.B.Collider };
+    }
+
+    // What one step began and ended, in the order to be sent
+    struct ContactEvents
+    {
+        std::vector<Collision> Collisions;
+        std::vector<CollisionContact> CollisionContacts;
     };
 
     // Moves the entities with a RigidBodyComponent, and asks and pushes them.
@@ -114,7 +166,7 @@ namespace crimson
                                                              const QueryFilter& filter = {}) const;
 
         // For the systems of AddPhysics
-        void Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
+        [[nodiscard]] ContactEvents Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
                   const Changes<WorldTransformComponent>& moved, float seconds);
         void WritePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, float fraction);
     private:
@@ -123,7 +175,7 @@ namespace crimson
 
     inline void Describe(TypeBuilder<Physics>& physics) { physics.Named("Physics"); }
 
-    // Gives the engine's scope the Physics and the systems that keep it and the scene in step. After the input's, as they are the
+    // Gives the engine's scope the Physics, the sources of its events and the systems that keep it and the scene in step. After the input's, as they are the
     // first of their stages. The assets have to outlive the scope.
     void AddPhysics(Scope& engine, const PhysicsSettings& settings, const AssetManager& assets);
 }

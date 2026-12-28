@@ -114,10 +114,10 @@ namespace crimson
             m_world->Place(entity, {}, rotation);
     }
 
-    void Physics::Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
-                       const Changes<WorldTransformComponent>& moved, float seconds)
+    ContactEvents Physics::Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
+                                const Changes<WorldTransformComponent>& moved, float seconds)
     {
-        m_world->Step(EntitiesOf(scene), colliders, bodies, moved, seconds);
+        return m_world->Step(EntitiesOf(scene), colliders, bodies, moved, seconds);
     }
 
     void Physics::WritePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, float fraction)
@@ -154,10 +154,22 @@ namespace crimson
     }
 
     static void RestorePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, Physics& physics) { physics.WritePoses(scene, moved, 1.0f); }
-    static void StepPhysics(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
-                            const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time)
+    template <typename T>
+    static void SendAll(EventSource<T>& source, const std::vector<T>& events)
     {
-        physics.Step(scene, colliders, bodies, moved, time.Delta);
+        for (const T& event : events)
+            source.Send(event);
+
+        source.ForgetDestroyed(); // a step tells everything about what was destroyed before it
+    }
+
+    static void StepPhysics(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
+                            const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time,
+                            EventSource<Collision>& collisions, EventSource<CollisionContact>& contacts)
+    {
+        const ContactEvents events = physics.Step(scene, colliders, bodies, moved, time.Delta);
+        SendAll(collisions, events.Collisions);
+        SendAll(contacts, events.CollisionContacts);
     }
     static void ShowPoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time)
     {
@@ -177,6 +189,8 @@ namespace crimson
     void AddPhysics(Scope& engine, const PhysicsSettings& settings, const AssetManager& assets)
     {
         engine.AddService<Physics>(settings, assets);
+        engine.AddService<EventSource<Collision>>();
+        engine.AddService<EventSource<CollisionContact>>();
 
         engine.AddSystem(kRestorePoses);
         engine.AddSystem(kStepPhysics);

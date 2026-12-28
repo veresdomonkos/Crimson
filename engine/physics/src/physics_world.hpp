@@ -17,6 +17,7 @@
 
 #include "body.hpp"
 #include "collider_shapes.hpp"
+#include "contacts.hpp"
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/physics/physics.hpp"
@@ -90,7 +91,7 @@ namespace crimson
         // there in the step, and push.
         void Place(Entity entity, const std::optional<glm::vec3>& position, const std::optional<glm::quat>& rotation);
 
-        void Step(SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved, float seconds);
+        [[nodiscard]] ContactEvents Step(SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved, float seconds);
 
         // Puts the bodies in their Transforms as they are this far between the last two steps, where 1 is exactly the last one. Those
         // that move, and those whose place in the world something else changed.
@@ -201,6 +202,7 @@ namespace crimson
         BodyFilter m_bodyFilter{ m_layers };
         ColliderFilter m_colliderFilter{ m_layers };
 
+        ContactTracker m_contacts;
         ColliderShapes m_shapes;
         const AssetManager& m_assets;
         AssetChangeReader<Mesh> m_meshes;

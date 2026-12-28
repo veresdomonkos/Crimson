@@ -11,6 +11,8 @@ set(PHYSICS_SOURCES
     src/body_pose.hpp
     src/collider_shapes.cpp
     src/collider_shapes.hpp
+    src/contacts.cpp
+    src/contacts.hpp
     src/entity_name.hpp
     src/jolt_convert.hpp
     src/jolt_runtime.cpp

@@ -217,6 +217,7 @@ namespace crimson
         m_system.SetSimShapeFilter(&m_colliderFilter);
         m_system.SetCombineFriction(CombineFriction);
         m_system.SetCombineRestitution(CombineBounciness);
+        m_system.SetContactListener(&m_contacts);
     }
 
     Body* PhysicsWorld::Find(entt::entity entity)
@@ -679,13 +680,17 @@ namespace crimson
         PutInJolt(body, JPH::EActivation::Activate); // under a parent moved by physics Jolt has it a step behind, and it may be let go now
     }
 
-    void PhysicsWorld::Step(SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved, float seconds)
+    ContactEvents PhysicsWorld::Step(SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved, float seconds)
     {
         m_entities = &entities;
         RefreshStale(entities, colliders, bodies, moved);
         TakeAll(entities, moved, seconds);
         PushAll(entities, seconds);
         UpdateJolt(seconds);
+
+        ContactEvents events;
+        m_contacts.Finish(entities, [this](entt::entity entity) { return Find(entity); }, events);
+
         WritePoses(entities, moved, 1.0f);
 
         std::erase_if(m_moving, [](Body* body)
@@ -693,6 +698,8 @@ namespace crimson
             body->Moving = body->Jolt->IsActive() || body->From != body->To;
             return !body->Moving;
         });
+
+        return events;
     }
 
     void PhysicsWorld::RefreshStale(const SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved)
