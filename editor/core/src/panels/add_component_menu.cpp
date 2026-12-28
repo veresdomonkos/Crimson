@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <crimson/core/lowercase.hpp>
+#include <crimson/physics/native_behaviours.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/native_types.hpp>
 #include <crimson/types/any_value.hpp>
@@ -27,6 +28,7 @@ namespace crimson::editor
         {
             TypeRegistry types;
             RegisterNativeTypes(types);
+            RegisterNativeBehaviours(types);
             return types;
         }();
 

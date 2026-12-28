@@ -57,17 +57,12 @@ add_executable(crimson_tests
     scene/test_scene_renderer.cpp
     scene/test_scene_upgrades.cpp
 
-    runtime/test_changes.cpp
-    runtime/test_events.cpp
-    runtime/test_game.cpp
+    runtime/test_device_input.cpp
     runtime/test_game_scene.cpp
     runtime/test_injection.cpp
-    runtime/test_input_service.cpp
     runtime/test_lifecycle.cpp
     runtime/test_query.cpp
-    runtime/test_scopes.cpp
     runtime/test_spawner.cpp
-    runtime/test_streaming.cpp
     runtime/test_subscriptions.cpp
 
     physics/test_body_poses.cpp

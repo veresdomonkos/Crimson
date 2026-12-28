@@ -5,7 +5,7 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/editor/ui/icons.hpp>
-#include <crimson/runtime/next/behaviour.hpp>
+#include <crimson/runtime/behaviour.hpp>
 #include <crimson/scene/components.hpp>
 
 #include "pictures/gallery.hpp"
@@ -554,7 +554,7 @@ namespace crimson::pictures
     }
 
     // What needs a rigid body on its own entity
-    class Lifter : public next::Behaviour
+    class Lifter : public Behaviour
     {
     public:
         ComponentID<RigidBodyComponent> Body;

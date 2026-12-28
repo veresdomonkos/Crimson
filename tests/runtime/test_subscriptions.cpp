@@ -5,12 +5,12 @@
 #include <type_traits>
 #include <vector>
 
-#include <crimson/runtime/next/behaviour.hpp>
-#include <crimson/runtime/next/event.hpp>
-#include <crimson/runtime/next/game.hpp>
-#include <crimson/runtime/next/message.hpp>
-#include <crimson/runtime/next/reactive.hpp>
-#include <crimson/runtime/next/scope.hpp>
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/event.hpp>
+#include <crimson/runtime/game.hpp>
+#include <crimson/runtime/message.hpp>
+#include <crimson/runtime/reactive.hpp>
+#include <crimson/runtime/scope.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene.hpp>
@@ -18,7 +18,6 @@
 #include "support/log_counter.hpp"
 
 using namespace crimson;
-using namespace crimson::next;
 using crimson::tests::LogCounter;
 
 namespace

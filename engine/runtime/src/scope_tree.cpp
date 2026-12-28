@@ -2,18 +2,15 @@
 
 #include <algorithm>
 #include <cassert>
-#include <iterator>
-#include <span>
 #include <utility>
 
-#include "crimson/runtime/game.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson
 {
-    ScopeTree::ScopeTree(Game& game, SceneEntities& entities)
-        : m_game(game), m_entities(entities), m_engine(game, nullptr, entities.GetRoot().GetRaw())
+    ScopeTree::ScopeTree(SceneEntities& entities, OnMoved onMoved)
+        : m_entities(entities), m_onMoved(std::move(onMoved)), m_top(std::make_unique<Container>(nullptr, entities.GetRoot()))
     {
         m_entities.Follow<RelationshipComponent>(*this);
     }
@@ -21,148 +18,124 @@ namespace crimson
     ScopeTree::~ScopeTree()
     {
         m_entities.Unfollow<RelationshipComponent>(*this);
+
+        const auto depthOf = [](const std::unique_ptr<Container>& scope)
+        {
+            int depth = 0;
+            for (const Container* above = scope->Above(); above; above = above->Above())
+                ++depth;
+            return depth;
+        };
+
+        std::vector<std::pair<int, std::unique_ptr<Container>>> deepestFirst;
+        for (auto& [entity, scope] : m_own)
+            deepestFirst.emplace_back(-depthOf(scope), std::move(scope));
+
+        std::ranges::sort(deepestFirst, {}, [](const auto& entry) { return std::pair(entry.first, entry.second->Top().GetRaw()); });
+        for (auto& [depth, scope] : deepestFirst)
+            scope.reset();
     }
 
-    Scope& ScopeTree::Add(entt::entity top)
+    Container* ScopeTree::OwnOf(entt::entity entity) const
     {
-        Scope& above = ScopeOf(top);
-        assert(above.m_top != top && "An entity has one scope");
+        const auto own = m_own.find(entity);
+        return own != m_own.end() ? own->second.get() : nullptr;
+    }
 
-        std::unique_ptr<Scope> made(new Scope(m_game, &above, top)); // which make_unique can't, as only a tree makes scopes
-        Scope& scope = *made;
+    Container& ScopeTree::NearestOf(entt::entity entity) const
+    {
+        return m_nearest.contains(entity) ? *m_nearest.get(entity) : *m_top;
+    }
 
-        Link(std::move(made), above);
-        PutSubtreeIn(top, scope);
+    void ScopeTree::SetNearest(entt::entity entity, Container& scope)
+    {
+        if (Container* own = OwnOf(entity); own && own != &scope)
+        {
+            own->SetAbove(scope);
+            return;
+        }
+
+        m_nearest.remove(entity);
+        if (&scope != m_top.get())
+            m_nearest.emplace(entity, &scope);
+
+        for (const entt::entity child : m_entities.Get<RelationshipComponent>(entity).Children)
+            SetNearest(child, scope);
+    }
+
+    void ScopeTree::ForEachUnder(entt::entity entity, const std::function<void(entt::entity)>& visit) const
+    {
+        visit(entity);
+        for (const entt::entity child : m_entities.Get<RelationshipComponent>(entity).Children)
+            ForEachUnder(child, visit);
+    }
+
+    Container& ScopeTree::Make(entt::entity entity)
+    {
+        assert(!OwnOf(entity) && "An entity has one scope");
+
+        // The ones above have its entities already, as they did without it
+        auto made = std::make_unique<Container>(&NearestOf(entity), m_entities.GetEntity(entity));
+        Container& scope = *made;
+        m_own.emplace(entity, std::move(made));
+        SetNearest(entity, scope);
         return scope;
     }
 
-    Scope& ScopeTree::ScopeOf(entt::entity entity)
+    void ScopeTree::Remove(entt::entity entity)
     {
-        return m_places.contains(entity) ? *m_places.get(entity).Nearest : m_engine;
+        auto own = m_own.extract(entity);
+        SetNearest(entity, *own.mapped()->Above());
     }
 
-    bool ScopeTree::IsWithin(entt::entity entity, const Scope& scope)
+    void ScopeTree::Forget(const MutAnyPtr& object)
     {
-        const Scope* at = &ScopeOf(entity);
-        while (at && at != &scope)
-            at = at->m_above;
-
-        return at != nullptr;
+        m_top->Forget(object);
+        for (const auto& [entity, scope] : m_own)
+            scope->Forget(object);
     }
 
-    std::vector<entt::entity> ScopeTree::List(const Scope& scope, const entt::sparse_set& component)
+    void ScopeTree::FreeGone()
     {
-        const std::span having(component.data(), component.size());
-        if (&scope == &m_engine)
-            return { having.begin(), having.end() };
+        for (std::unique_ptr<Container>& scope : m_gone)
+            scope.reset();
 
-        std::vector<entt::entity> list;
-
-        if (CountEntities(scope) < having.size())
-            AddEntities(scope, list);
-        else
-            std::ranges::copy_if(having, std::back_inserter(list), [&](entt::entity entity) { return IsWithin(entity, scope); });
-
-        return list;
-    }
-
-    size_t ScopeTree::CountEntities(const Scope& scope)
-    {
-        size_t count = scope.m_entities.size();
-        for (const std::unique_ptr<Scope>& below : scope.m_below)
-            count += CountEntities(*below);
-
-        return count;
-    }
-
-    void ScopeTree::AddEntities(const Scope& scope, std::vector<entt::entity>& list)
-    {
-        list.insert(list.end(), scope.m_entities.begin(), scope.m_entities.end());
-        for (const std::unique_ptr<Scope>& below : scope.m_below)
-            AddEntities(*below, list);
+        m_gone.clear();
     }
 
     void ScopeTree::OnAdded(entt::entity entity)
     {
-        PutIn(entity, ScopeOf(m_entities.Get<RelationshipComponent>(entity).Parent));
+        Container& scope = NearestOf(m_entities.Get<RelationshipComponent>(entity).Parent);
+        if (&scope == m_top.get())
+            return;
+
+        m_nearest.emplace(entity, &scope);
+        scope.Enter(entity);
     }
 
     void ScopeTree::OnChanged(entt::entity entity)
     {
-        Scope& scope = ScopeOf(entity);
-        const Scope* before = scope.m_top == entity ? scope.m_above : &scope;
-        Scope& now = ScopeOf(m_entities.Get<RelationshipComponent>(entity).Parent);
-
-        if (before == &now)
+        const Container* own = OwnOf(entity);
+        Container& before = own ? *own->Above() : NearestOf(entity);
+        Container& now = NearestOf(m_entities.Get<RelationshipComponent>(entity).Parent);
+        if (&before == &now)
             return;
 
-        PutSubtreeIn(entity, now);
-        m_game.OnMoved(entity);
+        ForEachUnder(entity, [&](entt::entity under) { before.Leave(under); });
+        SetNearest(entity, now);
+        ForEachUnder(entity, [&](entt::entity under) { now.Enter(under); });
+
+        m_onMoved(entity);
     }
 
     void ScopeTree::OnRemoved(entt::entity entity)
     {
-        assert(entity != m_engine.m_top && "The scene of a Game can't be cleared or opened again");
+        assert(entity != m_top->Top().GetRaw() && "The scene of a Game can't be cleared or opened again");
 
-        Scope& scope = ScopeOf(entity);
-        TakeOut(entity);
+        NearestOf(entity).Leave(entity);
+        m_nearest.remove(entity);
 
-        if (scope.m_top == entity)
-            m_game.OnGone(Unlink(scope));
-    }
-
-    void ScopeTree::PutIn(entt::entity entity, Scope& scope)
-    {
-        if (&scope == &m_engine)
-            return;
-
-        m_places.emplace(entity, Place{ &scope, static_cast<uint32_t>(scope.m_entities.size()) });
-        scope.m_entities.push_back(entity);
-    }
-
-    void ScopeTree::TakeOut(entt::entity entity)
-    {
-        if (!m_places.contains(entity))
-            return;
-
-        // The last one of the list takes its place
-        const Place place = m_places.get(entity);
-        std::vector<entt::entity>& list = place.Nearest->m_entities;
-        m_places.get(list.back()).Index = place.Index;
-        list[place.Index] = list.back();
-
-        list.pop_back();
-        m_places.erase(entity);
-    }
-
-    void ScopeTree::PutSubtreeIn(entt::entity entity, Scope& scope)
-    {
-        if (Scope& own = ScopeOf(entity); own.m_top == entity)
-        {
-            Link(Unlink(own), scope);
-            return;
-        }
-
-        TakeOut(entity);
-        PutIn(entity, scope);
-
-        for (const entt::entity child : m_entities.Get<RelationshipComponent>(entity).Children)
-            PutSubtreeIn(child, scope);
-    }
-
-    void ScopeTree::Link(std::unique_ptr<Scope> scope, Scope& above)
-    {
-        scope->m_above = &above;
-        above.m_below.push_back(std::move(scope));
-    }
-
-    std::unique_ptr<Scope> ScopeTree::Unlink(Scope& scope)
-    {
-        std::vector<std::unique_ptr<Scope>>& siblings = scope.m_above->m_below;
-        const auto place = std::ranges::find(siblings, &scope, &std::unique_ptr<Scope>::get);
-
-        std::unique_ptr<Scope> unlinked = std::move(*place);
-        siblings.erase(place);
-        return unlinked;
+        if (auto own = m_own.extract(entity))
+            m_gone.push_back(std::move(own.mapped()));
     }
 }

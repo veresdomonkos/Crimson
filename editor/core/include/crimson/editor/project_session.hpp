@@ -80,7 +80,7 @@ namespace crimson::editor
 
         [[nodiscard]] const PlayMode& GetPlayMode() const { return m_play; }
 
-        // The running game, or null. It can be given systems and services, but only the session starts and stops it.
+        // The running game, or null. Only the session starts and stops it.
         [[nodiscard]] Game* GetGame() { return m_play.GetGame(); }
 
         [[nodiscard]] const EditHistory& GetHistory() const { return m_history; }

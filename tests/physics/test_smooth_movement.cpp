@@ -33,7 +33,7 @@ static glm::mat3 AxesOf(ConstEntity entity)
     return { glm::normalize(world[0]), glm::normalize(world[1]), glm::normalize(world[2]) };
 }
 
-TEST_CASE_METHOD(PhysicsGame, "A camera under a moving body moves evenly at any frame rate, and Fixed has the exact pose", "[physics]")
+TEST_CASE_METHOD(PhysicsGame, "A camera under a moving body moves evenly at any frame rate, and BeforePhysics has the exact pose", "[physics]")
 {
     Settings.Gravity = {};
     const Entity body = Crate("Body", {});
@@ -43,12 +43,12 @@ TEST_CASE_METHOD(PhysicsGame, "A camera under a moving body moves evenly at any 
 
     std::vector<float> steps;
     std::vector<float> frames;
-    Code().Fixed = [&](ScenePart&, crimson::Physics&) { steps.push_back(PositionOf(camera).z); };
-    Code().Update = [&](ScenePart&, crimson::Physics&) { frames.push_back(PositionOf(camera).z); };
+    Code().OnBeforePhysics = [&](crimson::Physics&) { steps.push_back(PositionOf(camera).z); };
+    Code().OnUpdate = [&](crimson::Physics&) { frames.push_back(PositionOf(camera).z); };
 
     const double frame = GENERATE(1.0 / 144.0, 1.0 / 50.0);
     for (int count = 0; count < 100; ++count)
-        Playing().RunFrame(frame);
+        Frame(frame);
 
     // Jolt slows a body down a little (its linear damping), so what is compared are neighbours. The first steps start it.
     REQUIRE(frames.size() == 100);
@@ -74,23 +74,23 @@ TEST_CASE_METHOD(PhysicsGame, "Where a body is teleported in a frame without a s
     const Entity crate = Crate("Crate", {}, GENERATE(RigidBodyComponent{}, RigidBodyComponent{ .Kinematic = true }));
 
     if (crate.Get<RigidBodyComponent>().Kinematic)
-        Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(crate, crate.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.0f, 0.1f)); };
+        Code().OnBeforePhysics = [&](crimson::Physics&) { Move(crate, crate.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.0f, 0.1f)); };
     else
         Physics().SetVelocity(crate, { 0.0f, 0.0f, 6.4f });
 
     Steps(4);
-    Playing().RunFrame(kStep / 4.0);
+    Frame(kStep / 4.0);
 
     Physics().Teleport(crate, { 7.0f, 0.0f, 0.0f });
-    Playing().RunFrame(kStep / 4.0);
+    Frame(kStep / 4.0);
     CHECK(IsExactly(PositionOf(crate), glm::vec3(7.0f, 0.0f, 0.0f)));
-    Playing().RunFrame(kStep / 4.0);
+    Frame(kStep / 4.0);
     CHECK(IsExactly(PositionOf(crate), glm::vec3(7.0f, 0.0f, 0.0f)));
 
     // From where it was teleported, and drawn at the start of the step now
-    Playing().RunFrame(kStep / 4.0);
+    Frame(kStep / 4.0);
     CHECK(IsExactly(PositionOf(crate), glm::vec3(7.0f, 0.0f, 0.0f)));
-    Playing().RunFrame(kStep / 2.0);
+    Frame(kStep / 2.0);
     CHECK(PositionOf(crate).x == 7.0f);
     CHECK(PositionOf(crate).z == Approx(0.05f).margin(0.002f));
 }
@@ -99,11 +99,11 @@ TEST_CASE_METHOD(PhysicsGame, "Where a body is teleported in a frame without a s
 TEST_CASE_METHOD(PhysicsGame, "A dynamic body that is only turned, or only moved, in every frame keeps the rest of its movement", "[physics]")
 {
     const double frame = GENERATE(1.0 / 60.0, 1.0 / 144.0);
-    const auto stage = GENERATE(&GameCode::PreUpdate, &GameCode::Fixed, &GameCode::Update);
+    const auto stage = GENERATE(&GameCode::OnFrame, &GameCode::OnBeforePhysics, &GameCode::OnUpdate);
     const bool isTurned = GENERATE(true, false);
     const float parentHeight = GENERATE(1.0f, 2.0f);
     const float parentSpeed = GENERATE(0.0f, 0.01f);
-    CAPTURE(frame, stage == &GameCode::PreUpdate, stage == &GameCode::Fixed, isTurned, parentHeight, parentSpeed);
+    CAPTURE(frame, stage == &GameCode::OnFrame, stage == &GameCode::OnBeforePhysics, isTurned, parentHeight, parentSpeed);
 
     Settings.Gravity = {};
     const Entity parent = Create("Parent", {});
@@ -124,7 +124,7 @@ TEST_CASE_METHOD(PhysicsGame, "A dynamic body that is only turned, or only moved
     float written = 0.0f;
     glm::quat rotation = glm::identity<glm::quat>();
     glm::vec3 position(0.0f);
-    Code().*stage = [&](ScenePart&, crimson::Physics& physics)
+    Code().*stage = [&](crimson::Physics& physics)
     {
         written += 0.02f;
         Move(parent, { parentSpeed * written, 0.0f, 0.0f });
@@ -151,7 +151,7 @@ TEST_CASE_METHOD(PhysicsGame, "A dynamic body that is only turned, or only moved
 
     for (double time = 0.0; time < 1.0; time += frame)
     {
-        Playing().RunFrame(frame);
+        Frame(frame);
         CAPTURE(time);
 
         const glm::mat4& parentWorld = parent.Get<WorldTransformComponent>().Matrix;
@@ -171,21 +171,21 @@ TEST_CASE_METHOD(PhysicsGame, "A dynamic body that is only turned, or only moved
 TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is only turned in every frame is still drawn between the steps where it moves", "[physics]")
 {
     const double frame = GENERATE(1.0 / 60.0, 1.0 / 144.0);
-    const auto stage = GENERATE(&GameCode::PreUpdate, &GameCode::Update);
-    CAPTURE(frame, stage == &GameCode::PreUpdate);
+    const auto stage = GENERATE(&GameCode::OnFrame, &GameCode::OnUpdate);
+    CAPTURE(frame, stage == &GameCode::OnFrame);
 
     const Entity body = Crate("Body", {}, { .Kinematic = true });
     const Entity twin = Crate("Twin", kToTwin, { .Kinematic = true });
     const glm::vec3 axis = glm::normalize(glm::vec3(1.0f, 2.0f, 3.0f));
 
-    Code().Fixed = [&](ScenePart&, crimson::Physics&)
+    Code().OnBeforePhysics = [&](crimson::Physics&)
     {
         for (const Entity entity : { body, twin })
             Move(entity, entity.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.0f, 0.125f));
     };
 
     float written = 0.0f;
-    Code().*stage = [&](ScenePart&, crimson::Physics& physics)
+    Code().*stage = [&](crimson::Physics& physics)
     {
         written += 0.02f;
         physics.SetRotation(body, glm::angleAxis(written, axis));
@@ -193,7 +193,7 @@ TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is only turned in every fra
 
     for (double time = 0.0; time < 1.0; time += frame)
     {
-        Playing().RunFrame(frame);
+        Frame(frame);
         CAPTURE(time);
 
         REQUIRE(glm::distance(PositionOf(body) + kToTwin, PositionOf(twin)) <= kSame);

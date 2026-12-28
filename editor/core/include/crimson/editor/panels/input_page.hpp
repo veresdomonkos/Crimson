@@ -8,7 +8,7 @@
 
 #include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/runtime/input_service.hpp>
+#include <crimson/runtime/device_input.hpp>
 #include <crimson/scene/project/input_actions.hpp>
 
 #include "crimson/editor/ui/pages.hpp"
@@ -51,14 +51,14 @@ namespace crimson::editor
             bool operator==(const Slot&) const = default;
         };
 
-        // The values of the actions as they are on the page. The running game's service can't tell them, as the game has no input
+        // The values of the actions as they are on the page. The running game's Input can't tell them, as the game has none
         // while this page is used.
         struct Live
         {
             Live(const InputActions& actions, const Window& window);
 
             InputActions Actions;
-            InputService Service;
+            DeviceInput Reader;
             InputFocus AllMaps;
         };
 

@@ -4,11 +4,11 @@
 #include <functional>
 #include <vector>
 
-#include <crimson/runtime/next/all.hpp>
-#include <crimson/runtime/next/behaviour.hpp>
-#include <crimson/runtime/next/game.hpp>
-#include <crimson/runtime/next/query.hpp>
-#include <crimson/runtime/next/scope.hpp>
+#include <crimson/runtime/all.hpp>
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/game.hpp>
+#include <crimson/runtime/query.hpp>
+#include <crimson/runtime/scope.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
@@ -17,7 +17,6 @@
 #include <crimson/types/class_builder.hpp>
 
 using namespace crimson;
-using namespace crimson::next;
 
 namespace
 {

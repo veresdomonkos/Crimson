@@ -1,21 +1,25 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <crimson/runtime/next/behaviour.hpp>
-#include <crimson/runtime/next/game.hpp>
-#include <crimson/runtime/next/scope.hpp>
+#include <entt/core/hashed_string.hpp>
+
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/game.hpp>
+#include <crimson/runtime/scope.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene.hpp>
 #include <crimson/types/class_builder.hpp>
+#include <crimson/types/erased_access.hpp>
+#include <crimson/types/type_registry.hpp>
 
 #include "support/log_counter.hpp"
 
 using namespace crimson;
-using namespace crimson::next;
 using crimson::tests::LogCounter;
 
 // What the objects of a running scene are given, by the scopes on its entities
@@ -120,6 +124,16 @@ namespace
     void Describe(ClassBuilder<Chicken>& chicken) { chicken.Named("Chicken").Inject(&Chicken::From); }
     void Describe(ClassBuilder<Egg>& egg) { egg.Named("Egg").Inject(&Egg::From); }
     void Describe(ClassBuilder<Farmer>& farmer) { farmer.Named("Farmer").Inject(&Farmer::Feeds); }
+
+    // The object that a script engine makes for each of a script class
+    class ScriptBehaviour : public Behaviour
+    {
+    public:
+        void* Given = nullptr;
+        int Updates = 0;
+
+        void Update() override { ++Updates; }
+    };
 
     // Two scenes next to each other, each with a room in it
     struct Fixture
@@ -301,4 +315,36 @@ TEST_CASE_METHOD(Fixture, "A scope can be added and removed while the game runs"
     game.RunFrame(0.0);
     REQUIRE(sign.IsConnected());
     CHECK(sign.Seen == std::vector<std::string>{ "all", "-all", "left", "-left", "all" });
+}
+
+TEST_CASE_METHOD(Fixture, "A behaviour whose class is only known at runtime is given what it needs and called like any other", "[runtime]")
+{
+    TypeRegistry types;
+    TypeInfo& script = *types.RegisterRuntimeType("shopkeeper", "Shopkeeper");
+    script.Needs.push_back({ &TypeOf<Score>(), NeedFrom::Scope, [](void* object, void* value) { static_cast<ScriptBehaviour*>(object)->Given = value; } });
+    script.MakeRole<EntityObjectInfo>().Setup(entt::hashed_string::value(script.Id.c_str()), [&script]
+    {
+        auto made = std::make_unique<ScriptBehaviour>();
+        void* object = made.get();
+        return OwnedObject{ std::move(made), ErasedAccess::Make(script, object) };
+    });
+
+    AddScope(Left, "left");
+    LeftRoom.Emplace(script);
+    const Sign& sign = LeftRoom.Emplace<Sign>();
+    const LogCounter missing(LogLevel::Error, "Shopkeeper on 'Right room' isn't started: it needs Score,");
+    RightRoom.Emplace(script);
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+    CHECK(missing.Count() == 1);
+
+    const auto& made = static_cast<const ScriptBehaviour&>(*World.Entities().FindObjectBase(LeftRoom.GetRaw(), script));
+    CHECK(made.Given == sign.Shown);
+    CHECK(made.Updates == 1);
+    CHECK(made.Label() == "Shopkeeper on 'Left room'");
+
+    LeftRoom.Remove(script);
+    CHECK_FALSE(LeftRoom.Has(script));
 }

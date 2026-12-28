@@ -12,7 +12,8 @@
 #include <vector>
 
 #include <crimson/core/log.hpp>
-#include <crimson/runtime/input_service.hpp>
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/input.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
@@ -561,16 +562,16 @@ static void Send(EditorApplication& app, WindowEvent&& event)
 namespace
 {
     // How often the running game was told that Grab, which is on the left mouse button, went down
-    struct Grabs
+    class Grabs : public crimson::Behaviour
     {
+    public:
         int Count = 0;
+        void Update() override { Count += m_input->Pressed(default_actions::kGrab); }
+    private:
+        const Input* m_input = nullptr;
+
+        friend void Describe(BehaviourBuilder<Grabs>& grabs) { grabs.Named("grabs", "Grabs").Inject(&Grabs::m_input); }
     };
-
-    void Describe(TypeBuilder<Grabs>& grabs) { grabs.Named("Grabs"); }
-
-    void CountGrabs(const InputService& input, Grabs& grabs) { grabs.Count += input.Pressed(default_actions::kGrab); }
-
-    const System kCountGrabs{ "CountGrabs", Stage::Update, CountGrabs };
 }
 
 TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input after a click until Shift+Esc", "[editor]")
@@ -594,8 +595,8 @@ TEST_CASE_METHOD(AssetFixture, "The game plays in its panel, which has the input
     RunFrames(App);
     REQUIRE(session.GetPlayMode().IsPlaying());
 
-    const Grabs& grabs = session.GetGame()->Engine().AddService<Grabs>();
-    session.GetGame()->Engine().AddSystem(kCountGrabs);
+    session.GetSceneEditor().Put(session.GetTop(), AnyValue::New(TypeOf<Grabs>())); // of the running scene
+    const Grabs& grabs = session.GetTop().Get<Grabs>();
 
     const auto click = [&]
     {

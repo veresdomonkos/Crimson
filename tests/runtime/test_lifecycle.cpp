@@ -6,10 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include <crimson/runtime/next/behaviour.hpp>
-#include <crimson/runtime/next/game.hpp>
-#include <crimson/runtime/next/scope.hpp>
-#include <crimson/runtime/next/stepped.hpp>
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/game.hpp>
+#include <crimson/runtime/scope.hpp>
+#include <crimson/runtime/stepped.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene.hpp>
@@ -18,7 +18,6 @@
 #include "support/log_counter.hpp"
 
 using namespace crimson;
-using namespace crimson::next;
 using crimson::tests::LogCounter;
 
 // When the objects of a running scene are called

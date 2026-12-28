@@ -735,8 +735,8 @@ namespace crimson
         PutInJolt(body, JPH::EActivation::Activate); // under a parent moved by physics Jolt has it a step behind, and it may be let go now
     }
 
-    ContactEvents PhysicsWorld::Step(SceneEntities& entities, const ColliderChanges& colliders, const TriggerChanges& triggers,
-                                     const BodyChanges& bodies, const WorldChanges& moved, float seconds)
+    std::vector<ContactEvent> PhysicsWorld::Step(SceneEntities& entities, const ColliderChanges& colliders, const TriggerChanges& triggers,
+                                                 const BodyChanges& bodies, const WorldChanges& moved, float seconds)
     {
         m_entities = &entities;
         RefreshStale(entities, colliders, triggers, bodies, moved);
@@ -746,9 +746,8 @@ namespace crimson
         UpdateJolt(seconds);
         SweepFast();
 
-        ContactEvents events;
         const auto find = [this](const ContactTracker::BodyKey& key) { return Find(key.IsSolid ? m_solids : m_sensors, key.Entity); };
-        m_contacts.Finish(entities, find, events);
+        std::vector<ContactEvent> events = m_contacts.Finish(entities, find);
 
         // Where the bodies are now, for the queries
         PlaceSensors(entities);
@@ -833,7 +832,7 @@ namespace crimson
         const Pose local = LocalPoseOf(entity);
         const entt::entity parent = ParentOf(entity).GetRaw();
 
-        // Before Fixed its Transform was exactly where it was after the last step. Under another parent that says nothing.
+        // Before BeforePhysics its Transform was exactly where it was after the last step. Under another parent that says nothing.
         body.From = body.InTransformUnder == parent ? body.InTransform : local;
         body.To = body.InTransform = local;
         body.Space = body.InTransformUnder = parent;
@@ -977,7 +976,7 @@ namespace crimson
 
         // Under a new parent it is the scene that wrote it
         if (before != body.InTransform && parent == body.InTransformUnder && !std::exchange(body.WasReported, true))
-            LOG_ERROR("[Physics] Something wrote the Transform of {} while physics moves it. A dynamic body is moved through Physics, and a kinematic one in Fixed.", NameOf(entity));
+            LOG_ERROR("[Physics] Something wrote the Transform of {} while physics moves it. A dynamic body is moved through Physics, and a kinematic one in BeforePhysics.", NameOf(entity));
 
         // Another parent since the step: it stays where it was in the world, wherever that is drawn, until the step takes it from there
         if (isExact && body.Space != entt::null && body.Space != parent)

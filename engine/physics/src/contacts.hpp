@@ -19,6 +19,19 @@
 
 namespace crimson
 {
+    // What a step began or ended, for a pair of bodies or a pair of their colliders. Of a trigger, A is its side.
+    struct ContactEvent
+    {
+        bool IsEnter;
+        bool IsTrigger;
+        bool IsOfBodies;
+        TouchSide A, B;
+        glm::vec3 Point{ 0.0f };
+        glm::vec3 Normal{ 0.0f }; // from A to B
+        float Speed = 0.0f;
+        float Impulse = 0.0f;
+    };
+
     // Works out what began and ended to touch, by the difference between the pairs of colliders that touch after one step and after
     // the next. Not by Jolt's removed contacts, as Jolt removes those of bodies that fall asleep too.
     //
@@ -48,8 +61,8 @@ namespace crimson
         // A collider that went through a trigger within the step, at the fraction of its way, without touching it before or after
         void Crossed(float fraction, entt::entity area, entt::entity trigger, entt::entity body, const Part& collider);
 
-        // After a step: adds what it began and ended
-        void Finish(const SceneEntities& entities, const FindBody& find, ContactEvents& events);
+        // After a step: what it began and ended, in the order to be told
+        [[nodiscard]] std::vector<ContactEvent> Finish(const SceneEntities& entities, const FindBody& find);
     private:
         // Of two bodies, A the lower one, so a sensor is A
         struct BodyPair

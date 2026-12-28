@@ -225,7 +225,7 @@ TEST_CASE_METHOD(Fixture, "A body whose collider is away from it keeps its origi
     CHECK(std::abs(glm::dot(body.Get<TransformComponent>().Rotation, turned)) == Approx(1.0f));
 
     body.Patch<RigidBodyComponent>([](RigidBodyComponent& value) { value.Kinematic = true; });
-    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(body, body.Get<TransformComponent>().Position + glm::vec3(0.25f, 0.0f, 0.0f)); };
+    Code().OnBeforePhysics = [&](crimson::Physics&) { Move(body, body.Get<TransformComponent>().Position + glm::vec3(0.25f, 0.0f, 0.0f)); };
     Steps(8);
     CHECK(IsAt(body, { 5.75f, 5.0f, 6.0f })); // drawn one step late
 }
@@ -253,7 +253,7 @@ TEST_CASE_METHOD(Fixture, "Forces last for a step and impulses are one push, at 
     Settings.Gravity = {};
     const Entity body = Crate("Crate", {}, { .Mass = 2.0f });
 
-    Code().Fixed = [&](ScenePart&, crimson::Physics& physics)
+    Code().OnBeforePhysics = [&](crimson::Physics& physics)
     {
         physics.AddForce(body, { 4.0f, 0.0f, 0.0f });
         physics.AddTorque(body, { 0.0f, 0.1f, 0.0f });
@@ -262,7 +262,7 @@ TEST_CASE_METHOD(Fixture, "Forces last for a step and impulses are one push, at 
     CHECK(Physics().GetVelocity(body).x == Approx(1.0f).margin(0.03f));
     CHECK(Physics().GetAngularVelocity(body).y > 0.0f);
 
-    Code().Fixed = {};
+    Code().OnBeforePhysics = {};
     const float speed = Physics().GetVelocity(body).x;
     Steps(1);
     CHECK(Physics().GetVelocity(body).x == Approx(speed).margin(0.01f));
@@ -444,7 +444,7 @@ TEST_CASE_METHOD(Fixture, "A dynamic body stays where it is when its parent move
     const Entity kinematic = Crate("Kinematic", { 0.0f, 10.0f, 0.0f }, { .Kinematic = true }, parent);
     const Entity still = Box("Still", { 0.0f, 20.0f, 0.0f }, glm::vec3(1.0f), parent);
 
-    const auto push = [&](ScenePart&, crimson::Physics&)
+    const auto push = [&](crimson::Physics&)
     {
         parent.Patch<TransformComponent>([](TransformComponent& transform)
         {
@@ -454,13 +454,13 @@ TEST_CASE_METHOD(Fixture, "A dynamic body stays where it is when its parent move
     };
 
     Steps(2);
-    auto stage = GENERATE(&crimson::tests::GameCode::PreUpdate, &crimson::tests::GameCode::Fixed, &crimson::tests::GameCode::Update);
+    auto stage = GENERATE(&crimson::tests::GameCode::OnFrame, &crimson::tests::GameCode::OnBeforePhysics, &crimson::tests::GameCode::OnUpdate);
     Code().*stage = push;
 
     // Frames shorter and longer than a step
     for (const double frame : { 0.007, 0.02, 0.013, 0.004, 0.035 })
     {
-        Playing().RunFrame(frame);
+        Frame(frame);
         CHECK(IsAt(dynamic, { 2.0f, 0.0f, 0.0f }, 0.001f));
         CHECK(dynamic.Get<TransformComponent>().Scale == glm::vec3(1.0f));
     }
@@ -489,32 +489,32 @@ TEST_CASE_METHOD(Fixture, "A dynamic body under another one isn't carried by it"
 
     for (int frame = 0; frame < 20; ++frame)
     {
-        Playing().RunFrame(0.01);
+        Frame(0.01);
         CHECK(IsAt(inner, { 0.0f, 3.0f, 0.0f }, 0.001f));
     }
 
     CHECK(PositionOf(outer).z > 0.3f);
 }
 
-TEST_CASE_METHOD(Fixture, "A kinematic body that moves in Fixed pushes, and is drawn between the steps", "[physics]")
+TEST_CASE_METHOD(Fixture, "A kinematic body that moves in BeforePhysics pushes, and is drawn between the steps", "[physics]")
 {
     Settings.Gravity = {};
     const Entity pusher = Crate("Pusher", {}, { .Kinematic = true });
     const Entity crate = Crate("Crate", { 0.0f, 0.0f, 1.1f });
 
-    const auto push = [&](ScenePart&, crimson::Physics&) { Move(pusher, pusher.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.0f, 0.125f)); };
-    Code().Fixed = push;
+    const auto push = [&](crimson::Physics&) { Move(pusher, pusher.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.0f, 0.125f)); };
+    Code().OnBeforePhysics = push;
     Steps(4);
     CHECK(PositionOf(crate).z > 1.34f);
     CHECK(Physics().GetVelocity(crate).z == Approx(8.0f).margin(1.0f));
     CHECK(PositionOf(pusher).z == Approx(0.375f));
 
     // Half a step later it is half the way to where the last step put it
-    Playing().RunFrame(kStep / 2.0);
+    Frame(kStep / 2.0);
     CHECK(PositionOf(pusher).z == Approx(0.4375f));
 
     // It stops where it is told last
-    Code().Fixed = {};
+    Code().OnBeforePhysics = {};
     Steps(4);
     CHECK(PositionOf(pusher).z == 0.5f);
     CHECK(IsExactly(Physics().GetVelocity(pusher), glm::vec3(0.0f)));
@@ -541,13 +541,13 @@ TEST_CASE_METHOD(Fixture, "What is written while physics has the Transform is pu
     Steps(2);
     CHECK(errors.Count() == 0);
 
-    Code().Update = [&](ScenePart&, crimson::Physics&)
+    Code().OnUpdate = [&](crimson::Physics&)
     {
         Move(dynamic, { 0.0f, 0.0f, 9.0f });
         Move(kinematic, { 5.0f, 0.0f, 9.0f });
     };
     Steps(20);
-    Code().Update = {};
+    Code().OnUpdate = {};
     Steps(1);
     CHECK(IsAt(dynamic, { 0.0f, 1.0f, 0.0f }));
     CHECK(IsAt(kinematic, { 5.0f, 0.0f, 0.0f }));
@@ -556,29 +556,29 @@ TEST_CASE_METHOD(Fixture, "What is written while physics has the Transform is pu
     CHECK(named.Count() == 1);
 }
 
-TEST_CASE_METHOD(Fixture, "What is made can be pushed in the same system", "[physics]")
+TEST_CASE_METHOD(Fixture, "What is made can be pushed right away", "[physics]")
 {
     Settings.Gravity = {};
     Entity bullet;
     Entity rock;
 
-    Code().Update = [&](ScenePart& scene, crimson::Physics& physics)
+    Code().OnUpdate = [&](crimson::Physics& physics)
     {
-        bullet = scene.CreateEntity(scene.Top());
+        bullet = World.Entities().Create(EntityID::Generate(), World.GetRoot());
         CHECK(IsExactly(physics.GetVelocity(bullet), glm::vec3(0.0f)));
         bullet.Emplace<ColliderComponent>(ColliderComponent{ .Shape = { .Type = ColliderShape::Sphere, .Radius = 0.1f } });
         bullet.Emplace<RigidBodyComponent>();
         physics.SetVelocity(bullet, { 0.0f, 0.0f, 32.0f });
         CHECK(IsExactly(physics.GetVelocity(bullet), glm::vec3(0.0f, 0.0f, 32.0f)));
 
-        rock = scene.CreateEntity(scene.Top());
+        rock = World.Entities().Create(EntityID::Generate(), World.GetRoot());
         Move(rock, { 5.0f, 0.0f, 0.0f });
         rock.Emplace<ColliderComponent>();
         rock.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 4.0f });
         physics.AddImpulse(rock, { 0.0f, 0.0f, 8.0f });
     };
     Steps(1);
-    Code().Update = {};
+    Code().OnUpdate = {};
 
     // Drawn one step late, and slowed down a little by the linear damping
     Steps(32);
@@ -604,10 +604,10 @@ TEST_CASE_METHOD(Fixture, "A teleport jumps, and the velocity stays", "[physics]
     Physics().Teleport(crate, { 100.0f, 0.0f, 0.0f });
 
     // Nowhere between the two, not even in a frame without a step
-    Playing().RunFrame(kStep / 2.0);
+    Frame(kStep / 2.0);
     CHECK(IsExactly(PositionOf(crate), glm::vec3(100.0f, 0.0f, 0.0f)));
 
-    Playing().RunFrame(kStep / 2.0);
+    Frame(kStep / 2.0);
     CHECK(PositionOf(crate).x == 100.0f);
     CHECK(PositionOf(crate).z == 0.0f);
     Steps(1);
@@ -789,9 +789,9 @@ TEST_CASE_METHOD(Fixture, "A lift that stands still sleeps with what lies on it,
     const Entity lift = Crate("Lift", {}, { .Kinematic = true });
     const Entity crate = Crate("Crate", { 0.0f, 1.0f, 0.0f });
 
-    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, PositionOf(lift) + glm::vec3(0.0f, 0.0078125f, 0.0f)); };
+    Code().OnBeforePhysics = [&](crimson::Physics&) { Move(lift, PositionOf(lift) + glm::vec3(0.0f, 0.0078125f, 0.0f)); };
     Steps(64);
-    Code().Fixed = {};
+    Code().OnBeforePhysics = {};
     Steps(1);
     CHECK(IsStill(lift));
 
@@ -806,7 +806,7 @@ TEST_CASE_METHOD(Fixture, "A lift that stands still sleeps with what lies on it,
     SECTION("Down") { step = { 0.0f, -0.015625f, 0.0f }; }
     SECTION("Slower than what Jolt lets fall asleep") { step = { 0.0f, 0.0001f, 0.0f }; }
 
-    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, PositionOf(lift) + step); };
+    Code().OnBeforePhysics = [&](crimson::Physics&) { Move(lift, PositionOf(lift) + step); };
     Steps(1);
     CHECK(Physics().GetVelocity(lift).y == Approx(step.y / kStep).epsilon(0.01));
     Steps(63);
@@ -822,7 +822,7 @@ TEST_CASE_METHOD(Fixture, "A sleeping lift wakes what lies on it however slowly 
     REQUIRE(IsStill(crate));
 
     constexpr float kSlow = 0.00000001f;
-    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, PositionOf(lift) + glm::vec3(0.0f, kSlow, 0.0f)); };
+    Code().OnBeforePhysics = [&](crimson::Physics&) { Move(lift, PositionOf(lift) + glm::vec3(0.0f, kSlow, 0.0f)); };
     // The first step, where a woken crate has the lift's speed. Later the solver's noise is larger than that.
     Steps(1);
     CHECK(Physics().GetVelocity(crate).y > 0.5f * kSlow / static_cast<float>(kStep));
@@ -839,7 +839,7 @@ TEST_CASE_METHOD(Fixture, "A sleeping kinematic body wakes when its parent, SetR
 
     SECTION("Its parent")
     {
-        Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(metro, PositionOf(metro) + glm::vec3(0.0f, 0.015625f, 0.0f)); };
+        Code().OnBeforePhysics = [&](crimson::Physics&) { Move(metro, PositionOf(metro) + glm::vec3(0.0f, 0.015625f, 0.0f)); };
         Steps(64);
         CHECK(Physics().GetVelocity(seat).y == Approx(1.0f).epsilon(0.01));
         CHECK(Physics().GetVelocity(crate).y == Approx(1.0f).epsilon(0.01));
@@ -868,7 +868,6 @@ TEST_CASE_METHOD(Fixture, "The bodies of an unloaded level go, and the others st
     Floor();
     const Entity crate = Crate("Crate", { 0.0f, 3.0f, 0.0f });
     const Entity level = Create("Level", {});
-    Playing().AddScope(level);
     for (int index = 0; index < 10; ++index)
         Crate("Crate", { 0.0f, 0.5f + static_cast<float>(index), 5.0f }, {}, level);
     Box("Platform", { 0.0f, 1.0f, 0.0f }, glm::vec3(1.0f), level);
@@ -953,7 +952,7 @@ TEST_CASE_METHOD(Fixture, "A mesh is exact without a dynamic body, and its hull 
     lift.Emplace<ColliderComponent>(ColliderComponent{ .Shape = { .Type = ColliderShape::Mesh, .Mesh = plane } });
     lift.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Kinematic = true });
     const Entity passenger = Crate("Passenger", { 0.0f, 3.5f, 50.0f });
-    Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, lift.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.01f, 0.0f)); };
+    Code().OnBeforePhysics = [&](crimson::Physics&) { Move(lift, lift.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.01f, 0.0f)); };
 
     Steps(150);
     CHECK(IsAt(crate, { 0.0f, 0.5f, 0.0f }, kRest));
@@ -1083,7 +1082,7 @@ TEST_CASE_METHOD(Fixture, "Asking for a body whose kind changes doesn't change w
     }
     else
     {
-        Code().Fixed = [&](ScenePart&, crimson::Physics&)
+        Code().OnBeforePhysics = [&](crimson::Physics&)
         {
             for (const Entity crate : { asked, other })
                 Move(crate, crate.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.0f, 0.125f));
@@ -1092,10 +1091,10 @@ TEST_CASE_METHOD(Fixture, "Asking for a body whose kind changes doesn't change w
 
     // Between two steps, where the drawn pose isn't the exact one
     Steps(8);
-    Playing().RunFrame(kStep / 4.0);
+    Frame(kStep / 4.0);
 
-    Code().Fixed = {};
-    Code().Update = [&](ScenePart&, crimson::Physics& physics)
+    Code().OnBeforePhysics = {};
+    Code().OnUpdate = [&](crimson::Physics& physics)
     {
         for (const Entity crate : { asked, other })
             crate.Patch<RigidBodyComponent>([&](RigidBodyComponent& body) { body.Kinematic = becomesKinematic; });
@@ -1103,8 +1102,8 @@ TEST_CASE_METHOD(Fixture, "Asking for a body whose kind changes doesn't change w
         // The change counts in the step
         CHECK(physics.GetVelocity(asked).z == Approx(8.0f).margin(0.1f));
     };
-    Playing().RunFrame(kStep / 4.0);
-    Code().Update = {};
+    Frame(kStep / 4.0);
+    Code().OnUpdate = {};
 
     Steps(10);
     CHECK(PositionOf(asked).z == Approx(PositionOf(other).z).margin(kExact));
@@ -1122,12 +1121,12 @@ TEST_CASE_METHOD(Fixture, "A body under an uneven parent that is turned from out
     Steps(1);
 
     // From a height of 4 to one of 6
-    const auto turn = [&, isTurned = false](ScenePart&, crimson::Physics&) mutable
+    const auto turn = [&, isTurned = false](crimson::Physics&) mutable
     {
         if (!std::exchange(isTurned, true))
             Physics().SetRotation(block, glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 0.0f, 1.0f)));
     };
-    Code().*GENERATE(&crimson::tests::GameCode::Update, &crimson::tests::GameCode::Fixed) = turn;
+    Code().*GENERATE(&crimson::tests::GameCode::OnUpdate, &crimson::tests::GameCode::OnBeforePhysics) = turn;
 
     Steps(100);
     CHECK(PositionOf(block).y == Approx(3.0f).margin(kRest));

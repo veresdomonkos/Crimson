@@ -140,13 +140,13 @@ namespace crimson::editor
         }
     }
 
-    InputPage::Live::Live(const InputActions& actions, const Window& window) : Actions(actions), Service(actions, window)
+    InputPage::Live::Live(const InputActions& actions, const Window& window) : Actions(actions), Reader(actions, window)
     {
         std::vector<InputMap> maps;
         for (const ActionMap& map : actions.Maps)
             maps.push_back(map.Id);
 
-        AllMaps = Service.Focus(std::move(maps));
+        AllMaps = Reader.Focus(std::move(maps));
     }
 
     void InputPage::Open(ActionID action)
@@ -168,7 +168,7 @@ namespace crimson::editor
         if (!m_live || m_live->Actions != actions)
             m_live.emplace(actions, m_window);
 
-        m_live->Service.BeginFrame(input, ui::input::DeltaTime());
+        m_live->Reader.BeginFrame(input, ui::input::DeltaTime());
         m_sinceMouseMoved = input.GetMouseDelta() != glm::vec2(0.0f) ? 0.0f : m_sinceMouseMoved + ui::input::DeltaTime();
 
         bool changed = false;
@@ -596,32 +596,32 @@ namespace crimson::editor
 
     void InputPage::DrawLive(ui::page::Detail& detail, const InputAction& action)
     {
-        const InputService& service = m_live->Service;
+        const Input& given = m_live->Reader;
         const auto pair = [](glm::vec2 value) { return std::format("{:.2f}, {:.2f}\ntry it", value.x, value.y); };
 
         switch (action.Kind)
         {
             case ActionKind::Button:
             {
-                const bool held = service.Held(InputButton{ action.Id });
+                const bool held = given.Held(InputButton{ action.Id });
                 detail.Lamp(held, held ? "Held\ntry it" : "Not held\ntry it");
                 break;
             }
             case ActionKind::Axis:
             {
-                const float value = service.Value(InputAxis{ action.Id });
+                const float value = given.Value(InputAxis{ action.Id });
                 detail.Stick({ value, 0.0f }, std::format("{:.2f}\ntry it", value));
                 break;
             }
             case ActionKind::Direction:
             {
-                const glm::vec2 value = service.Value(InputDirection{ action.Id });
+                const glm::vec2 value = given.Value(InputDirection{ action.Id });
                 detail.Stick(value, pair(value));
                 break;
             }
             case ActionKind::Motion:
             {
-                const glm::vec2 value = service.Value(InputMotion{ action.Id });
+                const glm::vec2 value = given.Value(InputMotion{ action.Id });
                 // Most of the way there after the time of the ease
                 m_shownMotion += (value - m_shownMotion) * (1.0f - std::exp(-2.0f * ui::input::DeltaTime() / kMotionEase));
                 if (glm::length(m_shownMotion) < 0.005f)

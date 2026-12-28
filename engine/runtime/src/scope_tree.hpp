@@ -1,76 +1,72 @@
 #pragma once
-#include <cstddef>
-#include <cstdint>
+#include <functional>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 #include <entt/entity/registry.hpp>
 
-#include "crimson/runtime/scope.hpp"
+#include "crimson/runtime/container.hpp"
 #include "crimson/scene/scene_entities.hpp"
 
 namespace crimson
 {
-    class Game;
-
-    // The scopes of a game, and which of them each entity is in: the nearest one at or above it. It follows the hierarchy, so
-    // that is right the moment an entity is made or moved.
+    // The scopes of a running scene, and which of them each entity is in: the nearest one at or above it. It follows the hierarchy,
+    // so that is right the moment an entity is made or moved.
     class ScopeTree
     {
     public:
-        ScopeTree(Game& game, SceneEntities& entities);
+        // Told after an entity came to be in another scope, or its own under another one, with all that is under it
+        using OnMoved = std::function<void(entt::entity entity)>;
+
+        ScopeTree(SceneEntities& entities, OnMoved onMoved);
+
+        // The deepest first, and the one of the whole scene last
         ~ScopeTree();
 
         ScopeTree(const ScopeTree&) = delete;
         ScopeTree& operator=(const ScopeTree&) = delete;
 
-        // The one at the scene's root
-        [[nodiscard]] Scope& Engine() { return m_engine; }
+        // The one of the whole scene, at its root
+        [[nodiscard]] Container& Top() { return *m_top; }
 
-        // For an entity that isn't the top of one
-        Scope& Add(entt::entity top);
+        [[nodiscard]] Container& NearestOf(entt::entity entity) const;
 
-        [[nodiscard]] Scope& ScopeOf(entt::entity entity);
+        // Whether the entity has a scope itself, which the top one isn't counted as
+        [[nodiscard]] bool HasOwn(entt::entity entity) const { return m_own.contains(entity); }
 
-        // The one of the system that works on the entity, or null
-        [[nodiscard]] SystemRun* RunOf(const System& system, entt::entity entity) { return ScopeOf(entity).HighestRun(system); }
+        // For an entity that doesn't have one, with all that is under it
+        Container& Make(entt::entity entity);
 
-        // Whether the entity is in the scope or in one under it
-        [[nodiscard]] bool IsWithin(entt::entity entity, const Scope& scope);
+        // What it had is in the one above then
+        void Remove(entt::entity entity);
 
-        // The entities in the scope and those under it to look for the component in: all of them, or only the ones that have it,
-        // whichever is less to go through
-        [[nodiscard]] std::vector<entt::entity> List(const Scope& scope, const entt::sparse_set& component);
+        // Lets go of what is someone else's in every scope
+        void Forget(const MutAnyPtr& object);
+
+        // Frees the scopes whose entities are gone, which are kept until then, as they can be in use while an entity goes
+        void FreeGone();
 
         // As a ComponentFollower of the RelationshipComponent
         void OnAdded(entt::entity entity);
         void OnChanged(entt::entity entity);
         void OnRemoved(entt::entity entity);
     private:
-        // Where an entity is that isn't in the engine's scope
-        struct Place
-        {
-            Scope* Nearest;
-            uint32_t Index; // in the scope's list
-        };
+        [[nodiscard]] Container* OwnOf(entt::entity entity) const;
 
-        // Of the scope and those under it
-        [[nodiscard]] static size_t CountEntities(const Scope& scope);
-        static void AddEntities(const Scope& scope, std::vector<entt::entity>& list);
+        // For the entity and what is under it, down to the entities with a scope of their own, whose scopes are under it then
+        void SetNearest(entt::entity entity, Container& scope);
 
-        void PutIn(entt::entity entity, Scope& scope);
-        void TakeOut(entt::entity entity);
-
-        // Puts the entity and what is under it in the scope. A scope further down keeps what it has, and is under this one now.
-        void PutSubtreeIn(entt::entity entity, Scope& scope);
-
-        void Link(std::unique_ptr<Scope> scope, Scope& above);
-        std::unique_ptr<Scope> Unlink(Scope& scope);
+        // Calls it with the entity and all that is under it
+        void ForEachUnder(entt::entity entity, const std::function<void(entt::entity)>& visit) const;
     private:
-        Game& m_game;
         SceneEntities& m_entities;
+        OnMoved m_onMoved;
 
-        Scope m_engine;
-        entt::storage<Place> m_places; // on its own and not in the scene's registry, which an edited scene has too
+        std::unique_ptr<Container> m_top;
+        std::unordered_map<entt::entity, std::unique_ptr<Container>> m_own;
+        std::vector<std::unique_ptr<Container>> m_gone; // in the order they went, which is the deepest first
+
+        entt::storage<Container*> m_nearest; // of the entities that are in another one than the top one
     };
 }

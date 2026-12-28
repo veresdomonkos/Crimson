@@ -8,10 +8,10 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/runtime/next/behaviour.hpp>
-#include <crimson/runtime/next/game.hpp>
-#include <crimson/runtime/next/scope.hpp>
-#include <crimson/runtime/next/spawner.hpp>
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/game.hpp>
+#include <crimson/runtime/scope.hpp>
+#include <crimson/runtime/spawner.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -23,7 +23,6 @@
 #include "support/temp_folder.hpp"
 
 using namespace crimson;
-using namespace crimson::next;
 using crimson::tests::LogCounter;
 using crimson::tests::TempFolder;
 

@@ -6,7 +6,6 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/runtime/game.hpp>
 #include <crimson/runtime/game_scene.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
@@ -87,7 +86,7 @@ TEST_CASE("A started scene is a copy of the open one under an empty root", "[gam
     CHECK(WrittenScene(assets, open) == before);
 }
 
-TEST_CASE("Each scene a game starts with is under the one before, and can have a scope of its own", "[game scene]")
+TEST_CASE("Each scene a game starts with is under the one before", "[game scene]")
 {
     TempFolder temp;
     ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
@@ -112,10 +111,4 @@ TEST_CASE("Each scene a game starts with is under the one before, and can have a
     CHECK(first.Get<IdComponent>().Id == std::as_const(root).GetRoot().Get<IdComponent>().Id);
     CHECK(second.Get<IdComponent>().Id == std::as_const(level).GetRoot().Get<IdComponent>().Id);
     CHECK(scene.GetSettings() == settings);
-
-    Game game(scene);
-    Scope& above = game.AddScope(first);
-    Scope& below = game.AddScope(second);
-    CHECK(&above != &game.Engine());
-    CHECK(&below != &above);
 }

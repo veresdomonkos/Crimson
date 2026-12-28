@@ -227,7 +227,7 @@ namespace crimson
             .Icon("weight")
             .Description("Falls, gets pushed and rolls")
             .Export("mass", &RigidBodyComponent::Mass).Label("Mass (kg)").Range(0.001f, 1000000.0f).Speed(0.1f).VisibleIf(isMovedByPhysics)
-            .Export("kinematic", &RigidBodyComponent::Kinematic).Tooltip("Moved by the game in the fixed stages and not by physics, and pushes what is in its way")
+            .Export("kinematic", &RigidBodyComponent::Kinematic).Tooltip("Moved by the game before each step and not by physics, and pushes what is in its way")
             .Export("fast", &RigidBodyComponent::Fast).Tooltip("Keeps something small and fast, like a bullet, from passing through thin walls. It costs more, so leave it off for the rest.").VisibleIf(isMovedByPhysics);
     }
 }

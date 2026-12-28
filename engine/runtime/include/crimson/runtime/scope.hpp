@@ -1,99 +1,110 @@
 #pragma once
+#include <concepts>
 #include <memory>
+#include <type_traits>
 #include <utility>
-#include <vector>
 
-#include <entt/entity/registry.hpp>
-
-#include "crimson/types/type_info.hpp"
+#include "crimson/core/log.hpp"
+#include "crimson/runtime/behaviour.hpp"
+#include "crimson/runtime/container.hpp"
+#include "crimson/runtime/message.hpp"
+#include "crimson/scene/behaviour_builder.hpp"
+#include "crimson/scene/component_id.hpp"
+#include "crimson/scene/entity_object.hpp"
+#include "crimson/types/any_ptr.hpp"
 
 namespace crimson
 {
-    class Game;
-    class System;
-    struct SystemRun;
+    template <typename T>
+    inline constexpr bool kIsComponentID = false;
 
-    // What there is and what runs at one place of a running scene: services, which are objects found by their type, and
-    // systems, which work on what is at and under its top entity. What it doesn't have is looked for in the scope above.
-    //
-    // A Game makes the scopes (Game::AddScope), and one goes away with its top entity.
-    class Scope
+    template <typename T>
+    inline constexpr bool kIsComponentID<ComponentID<T>> = true;
+
+    // Adds to a scope what is in it, which its objects and the behaviours under it then inject. What they get follows from the type
+    // alone, so a scope has one of each. The order doesn't matter: what is injected starts first.
+    class Builder
     {
     public:
-        // What is below goes first, then its systems stop, and then its services go, the last added first. A service can't use
-        // the scene in its destructor, as the entities are gone or going.
-        ~Scope();
+        explicit Builder(Container& scope) : m_scope(scope) {}
 
-        Scope(const Scope&) = delete;
-        Scope& operator=(const Scope&) = delete;
+        // A new T, which goes away with the scope. An EntryPoint is called.
+        template <Described T, typename... Args> requires (!std::derived_from<T, EntityObject>)
+        T& Add(Args&&... args) { return AddAs<T, T>(std::forward<Args>(args)...); }
 
-        // Makes a service, which goes away with the scope. If the scope has one of the type already, none is made, with an error,
-        // and that one is given back.
-        template <Described T, typename... Args>
-        T& AddService(Args&&... args)
+        // The same, which is injected as the interface that it implements, and not as itself
+        template <Described Interface, Described T, typename... Args> requires std::derived_from<T, Interface>
+        T& AddAs(Args&&... args)
         {
-            if (!Refuses(TypeOf<T>()))
-                AddService(TypeOf<T>(), std::make_shared<T>(std::forward<Args>(args)...));
+            auto made = std::make_shared<T>(std::forward<Args>(args)...);
+            T& object = *made;
 
-            return *FindService<T>();
+            Callbacks* calls = nullptr;
+            if constexpr (std::derived_from<T, Callbacks>)
+                calls = &object;
+            if constexpr (std::derived_from<T, Scoped>)
+                static_cast<Scoped&>(object).Attach(m_scope);
+
+            m_scope.Put({ MutAnyPtr(static_cast<Interface*>(&object)), MutAnyPtr(&object), std::move(made), calls });
+            return object;
         }
 
-        // The same for someone else's, which has to outlive the scope
-        template <Described T>
-        void LendService(T& service) { AddService(TypeOf<T>(), std::shared_ptr<void>(std::shared_ptr<void>(), &service)); }
-
-        // The same for a type that is only known at runtime, like a script's
-        void AddService(const TypeInfo& type, std::shared_ptr<void> service);
-
-        // The scope's own, or the nearest one above, or null
-        template <Described T>
-        [[nodiscard]] T* FindService() const { return static_cast<T*>(FindService(TypeOf<T>())); }
-
-        [[nodiscard]] void* FindService(const TypeInfo& type) const;
-
-        // Runs the system in this scope from the next stage on. If a scope above has the same one on, that covers this scope,
-        // and it runs there only. False, with an error, if a service it needs is missing.
-        //
-        // What is covered is worked out when a stage begins. So what a system moves to another scope can be gone through twice in
-        // that stage by one after it, or not at all.
-        //
-        // One that keeps a service in step with the scene belongs where the service is: in a scope below, it would stop before
-        // it hears what went away with that.
-        bool AddSystem(const System& system);
-        bool AddSystem(System&& system) = delete; // only its address is kept
-
-        [[nodiscard]] entt::entity Top() const { return m_top; }
-    private:
-        friend class Game;
-        friend class ScopeTree;
-        friend struct SystemRun;
-
-        struct Service
+        // A behaviour that is on an entity, usually one picked in an exported field of the scope
+        template <std::derived_from<Behaviour> T>
+        void Add(ComponentID<T> behaviour)
         {
-            const TypeInfo* Type;
-            std::shared_ptr<void> Object;
-        };
+            const Entity entity = m_scope.Top().GetEntities()->FindEntity(behaviour);
+            if (entity)
+                Add(entity.Get<T>());
+            else
+                LOG_ERROR("[Game] A scope can't add the {} it names, as there is none", TypeOf<T>().Name);
+        }
 
-        Scope(Game& game, Scope* above, entt::entity top);
+        // Someone else's object, which has to outlive the scope unless it is a behaviour
+        template <Described T> requires (!kIsComponentID<T>)
+        void Add(T& object) { m_scope.Put({ MutAnyPtr(&object), MutAnyPtr(&object), nullptr, nullptr }); }
 
-        // Whether it has a service of the type already, which is an error
-        [[nodiscard]] bool Refuses(const TypeInfo& type) const;
-
-        // The one of the system that is on in this scope itself, or null
-        [[nodiscard]] SystemRun* FindRun(const System& system) const;
-
-        // The one that is on here or above, the highest if there are more, as it covers the others. Null if none is.
-        [[nodiscard]] SystemRun* HighestRun(const System& system) const;
+        // A message for everything under the scope, with the Publisher and the Subscriber of it
+        template <typename T>
+        void AddMessage()
+        {
+            const auto event = std::make_shared<Event<T>>();
+            Add<Publisher<T>>(event);
+            Add<Subscriber<T>>(event);
+        }
     private:
-        Game& m_game;
-        Scope* m_above; // null for the engine's
-        entt::entity m_top;
-
-        std::vector<Service> m_services;
-        std::vector<std::unique_ptr<SystemRun>> m_systems;
-
-        // The rest is the ScopeTree's
-        std::vector<std::unique_ptr<Scope>> m_below;
-        std::vector<entt::entity> m_entities; // the ones it is the nearest scope of, but for the engine's
+        Container& m_scope;
     };
+
+    // Says what there is at and under its entity while the scene runs: it is put on the entity like a component, and is described
+    // with a ScopeBuilder. What a scope doesn't have is looked for in the next one above, so the nearest wins, and scopes next to
+    // each other don't see each other's.
+    //
+    //   void ArenaScope::Configure(Builder& builder)
+    //   {
+    //       builder.Add<PlayerHealth>();
+    //       builder.Add<WaveSpawner>();
+    //       builder.Add(m_healthBar);
+    //   }
+    class Scope : public EntityObject
+    {
+    public:
+        // Once, when its entity comes into a running scene, before anything in it is created
+        virtual void Configure(Builder& builder) = 0;
+    };
+
+    // Describes a Scope, with the fields that are saved and shown in the Inspector
+    template <typename T>
+    class ScopeBuilder : public EntityObjectBuilder<T, ScopeBuilder<T>>
+    {
+    public:
+        explicit ScopeBuilder(TypeInfo& type) requires std::derived_from<T, Scope> : EntityObjectBuilder<T, ScopeBuilder<T>>(type) {}
+    };
+
+    template <typename T> requires requires(ScopeBuilder<T>& type) { Describe(type); }
+    void Fill(TypeInfo& info, std::type_identity<T>)
+    {
+        ScopeBuilder<T> builder(info);
+        Describe(builder);
+    }
 }

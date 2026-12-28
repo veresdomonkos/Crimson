@@ -20,11 +20,17 @@ namespace crimson
         ConstEntity() = default;
         ConstEntity(entt::entity handle, const SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
 
-        template <typename T> requires (!std::is_empty_v<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
         [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
 
-        template <typename T> requires (!std::is_empty_v<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
         [[nodiscard]] const T* TryGet() const { return m_entities->TryGet<T>(m_handle); }
+
+        template <ObjectComponent T>
+        [[nodiscard]] const T& Get() const { return m_entities->Find(m_handle, TypeOf<T>()).template As<T>(); }
+
+        template <ObjectComponent T>
+        [[nodiscard]] const T* TryGet() const { return m_entities->Find(m_handle, TypeOf<T>()).template TryAs<T>(); }
 
         template <typename T>
         [[nodiscard]] bool Has() const { return m_entities->Has<T>(m_handle); }

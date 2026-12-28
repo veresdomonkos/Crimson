@@ -16,12 +16,12 @@
 #include <entt/entity/entity.hpp>
 
 #include "body.hpp"
+#include "change_reader.hpp"
 #include "collider_shapes.hpp"
 #include "contacts.hpp"
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/physics/physics.hpp"
-#include "crimson/runtime/changes.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "physics_layers.hpp"
 
@@ -92,8 +92,8 @@ namespace crimson
         // there in the step, and push.
         void Place(Entity entity, const std::optional<glm::vec3>& position, const std::optional<glm::quat>& rotation);
 
-        [[nodiscard]] ContactEvents Step(SceneEntities& entities, const ColliderChanges& colliders, const TriggerChanges& triggers,
-                                         const BodyChanges& bodies, const WorldChanges& moved, float seconds);
+        [[nodiscard]] std::vector<ContactEvent> Step(SceneEntities& entities, const ColliderChanges& colliders, const TriggerChanges& triggers,
+                                                     const BodyChanges& bodies, const WorldChanges& moved, float seconds);
 
         // Puts the bodies in their Transforms as they are this far between the last two steps, where 1 is exactly the last one. Those
         // that move, and those whose place in the world something else changed.

@@ -120,8 +120,10 @@ namespace crimson
         return m_carried.contains(pair.Bodies) || (!a->Jolt->IsActive() && !b->Jolt->IsActive());
     }
 
-    void ContactTracker::Finish(const SceneEntities& entities, const FindBody& find, ContactEvents& events)
+    std::vector<ContactEvent> ContactTracker::Finish(const SceneEntities& entities, const FindBody& find)
     {
+        std::vector<ContactEvent> events;
+
         for (const auto& [pair, touch] : m_touching)
         {
             if (!m_found.contains(pair) && IsStillTouching(pair, find))
@@ -133,49 +135,23 @@ namespace crimson
         {
             return TouchSide{ entities.GetEntity(body), entities.GetEntity(collider), material };
         };
-        const auto sideA = [&](const ColliderPair& pair, const Touch& touch) { return side(pair.Bodies.A.Entity, pair.ColliderA, touch.MaterialA); };
-        const auto sideB = [&](const ColliderPair& pair, const Touch& touch) { return side(pair.Bodies.B.Entity, pair.ColliderB, touch.MaterialB); };
-
-        // Per pair of colliders
-        const auto addContact = [&](TouchPhase phase, const ColliderPair& pair, const Touch& touch)
+        const auto add = [&](bool isEnter, bool isOfBodies, const ColliderPair& pair, const Touch& touch)
         {
-            if (!pair.Bodies.A.IsSolid)
+            ContactEvent event{ .IsEnter = isEnter, .IsTrigger = !pair.Bodies.A.IsSolid, .IsOfBodies = isOfBodies,
+                                .A = side(pair.Bodies.A.Entity, pair.ColliderA, touch.MaterialA),
+                                .B = side(pair.Bodies.B.Entity, pair.ColliderB, touch.MaterialB) };
+
+            if (isEnter && !event.IsTrigger)
             {
-                events.TriggerContacts.push_back({ .Phase = phase, .Area = sideA(pair, touch), .Other = sideB(pair, touch) });
-                return;
+                event.Point = touch.Point;
+                event.Normal = touch.Normal;
+                event.Speed = touch.Speed;
+
+                if (const auto impulse = m_impulses.find(pair.Bodies); isOfBodies && impulse != m_impulses.end())
+                    event.Impulse = impulse->second;
             }
 
-            CollisionContact contact{ .Phase = phase, .A = sideA(pair, touch), .B = sideB(pair, touch) };
-            if (phase == TouchPhase::Enter)
-            {
-                contact.Point = touch.Point;
-                contact.Normal = touch.Normal;
-                contact.Speed = touch.Speed;
-            }
-
-            events.CollisionContacts.push_back(contact);
-        };
-
-        // Per pair of bodies
-        const auto addPair = [&](TouchPhase phase, const ColliderPair& pair, const Touch& touch)
-        {
-            if (!pair.Bodies.A.IsSolid)
-            {
-                events.Triggers.push_back({ .Phase = phase, .Area = sideA(pair, touch), .Other = sideB(pair, touch) });
-                return;
-            }
-
-            Collision collision{ .Phase = phase, .A = sideA(pair, touch), .B = sideB(pair, touch) };
-            if (phase == TouchPhase::Enter)
-            {
-                const auto impulse = m_impulses.find(pair.Bodies);
-                collision.Point = touch.Point;
-                collision.Normal = touch.Normal;
-                collision.Speed = touch.Speed;
-                collision.Impulse = impulse != m_impulses.end() ? impulse->second : 0.0f;
-            }
-
-            events.Collisions.push_back(collision);
+            events.push_back(event);
         };
 
         // Each pair of bodies once, with its pair of colliders that is the fastest
@@ -199,25 +175,25 @@ namespace crimson
         for (const auto& [pair, touch] : m_touching)
         {
             if (!m_found.contains(pair))
-                addContact(TouchPhase::Exit, pair, touch);
+                add(false, false, pair, touch);
         }
 
         for (const auto& [pair, touch] : m_found)
         {
             if (!m_touching.contains(pair))
-                addContact(TouchPhase::Enter, pair, touch);
+                add(true, false, pair, touch);
         }
 
         for (const auto& [bodies, entry] : before)
         {
             if (!now.contains(bodies))
-                addPair(TouchPhase::Exit, entry->first, entry->second);
+                add(false, true, entry->first, entry->second);
         }
 
         for (const auto& [bodies, entry] : now)
         {
             if (!before.contains(bodies))
-                addPair(TouchPhase::Enter, entry->first, entry->second);
+                add(true, true, entry->first, entry->second);
         }
 
         // What was gone through, in the order it was reached, unless the two touched anyway
@@ -229,14 +205,14 @@ namespace crimson
             if (m_found.contains(crossing.Pair) || m_touching.contains(crossing.Pair))
                 continue;
 
-            addContact(TouchPhase::Enter, crossing.Pair, crossing.What);
-            addContact(TouchPhase::Exit, crossing.Pair, crossing.What);
+            add(true, false, crossing.Pair, crossing.What);
+            add(false, false, crossing.Pair, crossing.What);
 
             const BodyPair& bodies = crossing.Pair.Bodies;
             if (!before.contains(bodies) && !now.contains(bodies) && passed.insert(bodies).second)
             {
-                addPair(TouchPhase::Enter, crossing.Pair, crossing.What);
-                addPair(TouchPhase::Exit, crossing.Pair, crossing.What);
+                add(true, true, crossing.Pair, crossing.What);
+                add(false, true, crossing.Pair, crossing.What);
             }
         }
 
@@ -245,5 +221,6 @@ namespace crimson
         m_carried.clear();
         m_impulses.clear();
         m_crossed.clear();
+        return events;
     }
 }

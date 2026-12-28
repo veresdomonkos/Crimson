@@ -15,7 +15,9 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/input_service.hpp>
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/game.hpp>
+#include <crimson/runtime/input.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>
@@ -1309,7 +1311,7 @@ TEST_CASE_METHOD(Fixture, "Input actions that can't be read stay in the project 
     Session().Update(0.0f);
     REQUIRE(Session().GetGame());
     CHECK(unreadable.Count() == 2);
-    CHECK(Session().GetGame()->Engine().FindService<InputService>()->ButtonName(default_actions::kJump.Id).empty());
+    CHECK(Session().GetGame()->Find<Input>()->ButtonName(default_actions::kJump.Id).empty());
 }
 
 TEST_CASE_METHOD(Fixture, "Physics settings that can't be read stay in the project file, and the game has the starter's", "[project session]")
@@ -1336,7 +1338,7 @@ TEST_CASE_METHOD(Fixture, "Physics settings that can't be read stay in the proje
     Session().Update(0.0f);
     REQUIRE(Session().GetGame());
     CHECK(unreadable.Count() == 2);
-    CHECK(Session().GetGame()->Engine().FindService<Physics>());
+    CHECK(Session().GetGame()->Find<Physics>());
 }
 
 TEST_CASE_METHOD(Fixture, "A change of the project settings is undone and redone, in the file as well", "[project session]")
@@ -2182,31 +2184,37 @@ TEST_CASE("The session gives what it has only to be read", "[project session]")
 
 namespace
 {
-    // What a game's system could do to the scene
-    void MoveAll(ScenePart& scene)
+    // What a game's code could do to the scene
+    class MovesAll : public crimson::Behaviour
     {
-        for (const auto [entity, transform] : scene.Each<TransformComponent>())
-            entity.Patch<TransformComponent>([](TransformComponent& value) { value.Position.x += 1.0f; });
-    }
-
-    const System kMoveAll{ "MoveAll", Stage::Fixed, MoveAll };
-
-    // What a system read
-    struct Seen
-    {
-        int Steps = 0;
-        bool Jumped = false;
+    public:
+        void BeforePhysics() override
+        {
+            SceneEntities& entities = *GetEntity().GetEntities();
+            for (const entt::entity entity : std::as_const(entities).View<TransformComponent>())
+                entities.Patch<TransformComponent>(entity, [](TransformComponent& value) { value.Position.x += 1.0f; });
+        }
     };
 
-    void Describe(TypeBuilder<Seen>& seen) { seen.Named("Seen"); }
+    void Describe(BehaviourBuilder<MovesAll>& moves) { moves.Named("movesAll", "Moves All"); }
 
-    void Watch(const InputService& input, Seen& seen)
+    // What the game's code is told
+    class Watcher : public crimson::Behaviour
     {
-        ++seen.Steps;
-        seen.Jumped = seen.Jumped || input.Pressed(default_actions::kJump);
-    }
+    public:
+        int Steps = 0;
+        bool Jumped = false;
 
-    const System kWatch{ "Watch", Stage::Fixed, Watch };
+        void BeforePhysics() override
+        {
+            ++Steps;
+            Jumped = Jumped || m_input->Pressed(default_actions::kJump);
+        }
+    private:
+        const Input* m_input = nullptr;
+
+        friend void Describe(BehaviourBuilder<Watcher>& watcher) { watcher.Named("watcher", "Watcher").Inject(&Watcher::m_input); }
+    };
 
     struct PlayFixture : Fixture
     {
@@ -2223,8 +2231,6 @@ namespace
             Session().Update(0.0f);
             REQUIRE_FALSE(Session().GetPlayMode().IsPlaying());
         }
-
-        Game& Running() { return *Session().GetGame(); }
 
         // Under the open scene's top, which while playing isn't the root
         ConstEntity UnderTop(size_t index) { return World().GetEntity(Session().GetTop().Get<RelationshipComponent>().Children.at(index)); }
@@ -2256,8 +2262,10 @@ TEST_CASE_METHOD(PlayFixture, "Stop brings back the scene and its history as the
     CHECK_FALSE(Session().GetHistory().CanRedo());
     CHECK(Session().IsSceneChanged());
 
-    Running().Engine().AddSystem(kMoveAll);
+    // Added to the running game, as in the Inspector
+    SceneEdits().Put(UnderTop(0), AnyValue::New(TypeOf<MovesAll>()));
     Session().RunGame(0.1f, {});
+    CHECK(UnderTop(0).Get<TransformComponent>().Position.x > 0.0f);
 
     SceneEdits().Edit<TransformComponent>(UnderTop(0), [](TransformComponent& c) { c.Scale = glm::vec3(2.0f); });
     SceneEdits().Create("Added", Session().GetTop());
@@ -2463,11 +2471,11 @@ TEST_CASE_METHOD(PlayFixture, "The same entity stays selected over Play and Stop
     }
 }
 
-TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and the input reaches a system", "[project session][play]")
+TEST_CASE_METHOD(PlayFixture, "Pause runs nothing, Step runs one fixed step, and the input reaches a behaviour", "[project session][play]")
 {
     Play();
-    Seen& seen = Running().Engine().AddService<Seen>();
-    Running().Engine().AddSystem(kWatch);
+    SceneEdits().Put(Session().GetTop(), AnyValue::New(TypeOf<Watcher>()));
+    const Watcher& seen = Session().GetTop().Get<Watcher>();
 
     WindowInput input;
     KeyPressEvent press(KeyPosition::Space, Key::Space, KeyModifiers::None, false);

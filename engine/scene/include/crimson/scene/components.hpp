@@ -190,8 +190,8 @@ namespace crimson
     // A sphere takes the largest axis of the scale, and a capsule the larger of X and Z for its radius and Y for its height
     [[nodiscard]] ColliderDimensions DimensionsOf(const CollisionShape& shape, const glm::vec3& scale);
 
-    // A dynamic one is moved by physics, and not by its parent, while the game runs. A kinematic one is moved by the game in the
-    // fixed stages, through its transform or its parent, and pushes what is in its way.
+    // A dynamic one is moved by physics, and not by its parent, while the game runs. A kinematic one is moved by the game in
+    // BeforePhysics, through its transform or its parent, and pushes what is in its way.
     struct RigidBodyComponent
     {
         float Mass = 1.0f; // in kg

@@ -10,7 +10,7 @@
 
 #include <crimson/assets/physics_material.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/system.hpp>
+#include <crimson/runtime/behaviour.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/entity.hpp>
@@ -26,44 +26,37 @@ namespace
     constexpr glm::vec3 kForward(0.0f, 0.0f, -1.0f);
     const glm::quat kUnturned = glm::identity<glm::quat>();
 
-    // What a system sees in the middle of the camera's view
-    struct Looking
+    // Finds what is in the middle of its own view, past the one it is on
+    class Gaze : public Behaviour
     {
-        ConstEntity Player;
+    public:
         ConstEntity At;
-    };
 
-    void Describe(TypeBuilder<Looking>& looking) { looking.Named("Looking"); }
-
-    void LookAt(const ScenePart& scene, const Physics& physics, Looking& looking)
-    {
-        for (const auto [camera, lens, world] : scene.Each<CameraComponent, WorldTransformComponent>())
+        void Update() override
         {
-            const glm::vec3 eye(world.Matrix[3]);
-            const glm::vec3 forward(-world.Matrix[2]);
+            const glm::mat4& world = GetEntity().Get<WorldTransformComponent>().Matrix;
+            const Entity player = GetEntity().GetEntities()->GetEntity(GetEntity().Get<RelationshipComponent>().Parent);
 
-            const std::optional<PhysicsHit> hit = physics.Raycast(eye, forward, 100.0f, { .Ignore = { looking.Player } });
-            looking.At = hit ? hit->Body : ConstEntity{};
+            const std::optional<PhysicsHit> hit = m_physics->Raycast(glm::vec3(world[3]), -glm::vec3(world[2]), 100.0f, { .Ignore = { player } });
+            At = hit ? hit->Body : ConstEntity{};
         }
-    }
+    private:
+        const Physics* m_physics = nullptr;
 
-    const System kLookAt{ "LookAt", Stage::Update, LookAt };
+        friend void Describe(BehaviourBuilder<Gaze>& gaze) { gaze.Named("gaze", "Gaze").Inject(&Gaze::m_physics); }
+    };
 }
 
-TEST_CASE_METHOD(PhysicsGame, "A system finds the entity in the middle of the camera's view", "[physics]")
+TEST_CASE_METHOD(PhysicsGame, "A behaviour finds the entity in the middle of the camera's view", "[physics]")
 {
     const Entity player = Crate("Player", {}, { .Kinematic = true });
-    Create("Camera", {}, player).Emplace<CameraComponent>();
+    const Gaze& gaze = Create("Camera", {}, player).Emplace<Gaze>();
     const Entity box = Box("Box", { 0.0f, 0.0f, -5.0f });
     Box("Behind", { 0.0f, 0.0f, -8.0f });
 
-    Looking& looking = Playing().Engine().AddService<Looking>();
-    looking.Player = player;
-    Playing().Engine().AddSystem(kLookAt);
-
     Steps(2);
-    CHECK(looking.At == box);
-    CHECK(static_cast<bool>(looking.At));
+    CHECK(gaze.At == box);
+    CHECK(static_cast<bool>(gaze.At));
 }
 
 TEST_CASE_METHOD(PhysicsGame, "A ray hits the closest collider, and says where and what it is", "[physics]")

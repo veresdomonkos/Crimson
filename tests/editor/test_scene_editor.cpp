@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include <crimson/runtime/next/behaviour.hpp>
-#include <crimson/runtime/next/scope.hpp>
+#include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/scope.hpp>
 #include <crimson/scene/behaviour_builder.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
@@ -591,7 +591,7 @@ TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene e
 
 namespace
 {
-    class Turret : public crimson::next::Behaviour
+    class Turret : public crimson::Behaviour
     {
     public:
         float Range = 10.0f;
@@ -604,14 +604,14 @@ namespace
         turret.Named("turret", "Turret").Export("range", &Turret::Range).Require(&Turret::Body);
     }
 
-    class ArenaScope : public crimson::next::Scope
+    class ArenaScope : public crimson::Scope
     {
     public:
         ComponentID<Turret> Boss;
-        void Configure(crimson::next::Builder& builder) override { builder.Add(Boss); }
+        void Configure(crimson::Builder& builder) override { builder.Add(Boss); }
     };
 
-    void Describe(crimson::next::ScopeBuilder<ArenaScope>& scope) { scope.Named("arenaScope", "Arena Scope").Export("boss", &ArenaScope::Boss); }
+    void Describe(crimson::ScopeBuilder<ArenaScope>& scope) { scope.Named("arenaScope", "Arena Scope").Export("boss", &ArenaScope::Boss); }
 }
 
 TEST_CASE_METHOD(Fixture, "A behaviour and a scope are added, edited and removed like any component, and that is undone", "[scene editor]")

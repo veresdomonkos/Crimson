@@ -35,7 +35,7 @@ namespace crimson::editor
 
         [[nodiscard]] bool IsPlaying() const { return m_game.has_value(); }
         [[nodiscard]] bool IsPaused() const { return m_paused; }
-        [[nodiscard]] double Seconds() const; // the engine scope's Time.Elapsed
+        [[nodiscard]] double Seconds() const; // the game's Time.Elapsed
 
         [[nodiscard]] EditorScene& GetScene() { return m_scene; }
         [[nodiscard]] Game* GetGame() { return m_game ? &*m_game : nullptr; }
