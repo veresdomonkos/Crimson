@@ -11,6 +11,8 @@ set(PHYSICS_SOURCES
     src/body_pose.hpp
     src/collider_shapes.cpp
     src/collider_shapes.hpp
+    src/contacts.cpp
+    src/contacts.hpp
     src/entity_name.hpp
     src/jolt_convert.hpp
     src/jolt_runtime.cpp
@@ -20,6 +22,7 @@ set(PHYSICS_SOURCES
     src/physics_layers.hpp
     src/physics_world.cpp
     src/physics_world.hpp
+    src/queries.cpp
 )
 
 add_library(crimson_physics STATIC ${PHYSICS_HEADERS} ${PHYSICS_SOURCES})

@@ -21,6 +21,7 @@ namespace crimson::editor
         plugins.push_back(MakeCameraPlugin());
         plugins.push_back(MakeLightPlugin());
         plugins.push_back(MakeColliderPlugin());
+        plugins.push_back(MakeTriggerPlugin());
 
         return TypePlugins(std::move(plugins));
     }

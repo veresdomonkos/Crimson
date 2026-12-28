@@ -65,6 +65,43 @@ namespace crimson
         return run != m_systems.end() ? run->get() : nullptr;
     }
 
+    bool SystemRun::IsCovered() const
+    {
+        return In.HighestRun(What) != this;
+    }
+
+    bool SystemRun::IsOfWholeScene() const
+    {
+        return !In.m_above;
+    }
+
+    bool EventInbox::Hear(const SystemRun& run, std::span<const ConstEntity> about)
+    {
+        if (run.IsOfWholeScene())
+            return true;
+
+        bool isHeard = false;
+        for (const ConstEntity entity : about)
+        {
+            if (run.Part.Contains(entity))
+            {
+                m_known.emplace(entity.GetRaw(), entity);
+                isHeard = true;
+            }
+            else if (entity)
+                m_known.erase(entity.GetRaw()); // it left the part
+            else
+                isHeard |= m_known.contains(entity.GetRaw());
+        }
+
+        return isHeard;
+    }
+
+    void EventInbox::ForgetDestroyed()
+    {
+        std::erase_if(m_known, [](const auto& known) { return !known.second; });
+    }
+
     SystemRun* Scope::HighestRun(const System& system) const
     {
         SystemRun* highest = nullptr;

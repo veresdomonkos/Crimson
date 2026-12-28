@@ -57,6 +57,7 @@ add_executable(crimson_tests
     scene/test_scene_upgrades.cpp
 
     runtime/test_changes.cpp
+    runtime/test_events.cpp
     runtime/test_game.cpp
     runtime/test_game_scene.cpp
     runtime/test_input_service.cpp
@@ -64,8 +65,11 @@ add_executable(crimson_tests
     runtime/test_streaming.cpp
 
     physics/test_body_poses.cpp
+    physics/test_contacts.cpp
     physics/test_physics.cpp
+    physics/test_queries.cpp
     physics/test_smooth_movement.cpp
+    physics/test_triggers.cpp
 
     editor_ui/test_command_menu.cpp
     editor_ui/test_dialog.cpp

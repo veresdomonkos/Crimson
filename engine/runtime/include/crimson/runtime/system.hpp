@@ -12,6 +12,7 @@
 
 #include "crimson/runtime/change_tracker.hpp"
 #include "crimson/runtime/changes.hpp"
+#include "crimson/runtime/events.hpp"
 #include "crimson/runtime/scene_part.hpp"
 #include "crimson/runtime/system_run.hpp"
 #include "crimson/scene/component_builder.hpp"
@@ -30,6 +31,10 @@ namespace crimson
     template <typename P>
     concept ChangesParameter = std::same_as<P, const Changes<typename std::remove_cvref_t<P>::Component>&>;
 
+    // What was sent of an event
+    template <typename P>
+    concept EventsParameter = std::same_as<P, const Events<typename std::remove_cvref_t<P>::Type>&>;
+
     // A service is any other type with a Describe, as the scope finds it when the system is called. A component isn't one, as it
     // is an entity's.
     template <typename P>
@@ -37,7 +42,7 @@ namespace crimson
         std::is_lvalue_reference_v<P> && Described<std::remove_cvref_t<P>> && !AuthoredComponent<std::remove_cvref_t<P>>;
 
     template <typename P>
-    concept SystemParameter = PartParameter<P> || ChangesParameter<P> || ServiceParameter<P>;
+    concept SystemParameter = PartParameter<P> || ChangesParameter<P> || EventsParameter<P> || ServiceParameter<P>;
 
     // A function that runs in a scope, which fills in its parameters. It is a constant, below the function's declaration:
     //
@@ -79,6 +84,14 @@ namespace crimson
             m_makeTrackers.emplace(entt::type_hash<T>::value(), &ComponentTracker<T>::Make);
         }
 
+        template <EventsParameter P>
+        void Need()
+        {
+            using T = typename std::remove_cvref_t<P>::Type;
+            m_services.push_back(&TypeOf<EventSource<T>>);
+            m_subscribers.push_back([](SystemRun& run) { run.In.FindService<EventSource<T>>()->Subscribe(run); });
+        }
+
         template <ServiceParameter P>
         void Need() { m_services.push_back(&TypeOf<std::remove_cvref_t<P>>); }
 
@@ -93,12 +106,20 @@ namespace crimson
             return Changes<T>(run.Entities, run.Readers[entt::type_hash<T>::value()].New);
         }
 
+        template <EventsParameter P>
+        static auto Argument(SystemRun& run)
+        {
+            using T = typename std::remove_cvref_t<P>::Type;
+            return Events<T>(static_cast<const EventQueue<T>&>(*run.Inboxes.at(entt::type_hash<T>::value())).Read);
+        }
+
         template <ServiceParameter P>
         static P Argument(SystemRun& run) { return *run.In.FindService<std::remove_cvref_t<P>>(); }
     private:
         std::string m_name;
         Stage m_when;
         std::vector<ServiceType> m_services; // which all have to be there when it is called
+        std::vector<void (*)(SystemRun& run)> m_subscribers; // one for each kind of event it asks for
         std::unordered_map<entt::id_type, MakeTracker> m_makeTrackers; // by the component, as it can ask for the same Changes twice
         std::function<void(SystemRun& run)> m_call;
     };

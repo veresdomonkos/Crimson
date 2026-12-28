@@ -2,10 +2,16 @@
 
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 
+#include "crimson/scene/derived_components.hpp"
 #include "jolt_convert.hpp"
 
 namespace crimson
 {
+    bool IsOff(ConstEntity entity)
+    {
+        return !entity || entity.Has<InactiveInHierarchyComponent>();
+    }
+
     const Body& BodyOf(const JPH::Body& body)
     {
         return *reinterpret_cast<const Body*>(body.GetUserData());

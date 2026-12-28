@@ -17,6 +17,9 @@ TEST_CASE("An entity is shown as the first kind that it is", "[editor]")
     CHECK(KindOf(entity) == EntityKind::Empty);
 
     // Each one added comes before those it already has
+    entity.Emplace<TriggerComponent>();
+    CHECK(KindOf(entity) == EntityKind::Physics);
+
     entity.Emplace<ColliderComponent>();
     CHECK(KindOf(entity) == EntityKind::Physics);
 

@@ -91,6 +91,13 @@ namespace crimson
             return ForEditor(LastField(), [](auto& field) { field.Hints.Resettable = false; });
         }
 
+        // A struct's fields are shown among the owner's own, without a section for the field. Files still nest them.
+        Self& Inline()
+        {
+            assert(LastField().Type->Kind == ValueKind::Struct && "Only a struct has fields to show");
+            return ForEditor(LastField(), [](auto& field) { field.Hints.Inline = true; });
+        }
+
         // Whether the field means anything with the target's other values, like a light's range with a directional one
         Self& VisibleIf(std::function<bool(const T&)> visible)
         {

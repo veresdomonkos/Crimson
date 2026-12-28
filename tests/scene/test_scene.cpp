@@ -1198,18 +1198,18 @@ TEST_CASE("What follows the entities hears of each one made, moved and destroyed
 TEST_CASE("A collider's dimensions take the scale the way physics does", "[scene]")
 {
     const glm::vec3 scale(2.0f, -3.0f, 4.0f);
-    ColliderComponent collider{ .Size = glm::vec3(2.0f), .Radius = 0.5f, .Height = 3.0f };
+    ColliderComponent collider{ .Shape = { .Size = glm::vec3(2.0f), .Radius = 0.5f, .Height = 3.0f } };
 
-    CHECK(DimensionsOf(collider, scale).HalfExtents == glm::vec3(2.0f, 3.0f, 4.0f));
+    CHECK(DimensionsOf(collider.Shape, scale).HalfExtents == glm::vec3(2.0f, 3.0f, 4.0f));
 
-    collider.Shape = ColliderShape::Sphere;
-    CHECK(DimensionsOf(collider, scale).Radius == 2.0f);
+    collider.Shape.Type = ColliderShape::Sphere;
+    CHECK(DimensionsOf(collider.Shape, scale).Radius == 2.0f);
 
-    collider.Shape = ColliderShape::Capsule;
-    CHECK(DimensionsOf(collider, scale).Radius == 2.0f);
-    CHECK(DimensionsOf(collider, scale).HalfCylinder == 2.5f);
+    collider.Shape.Type = ColliderShape::Capsule;
+    CHECK(DimensionsOf(collider.Shape, scale).Radius == 2.0f);
+    CHECK(DimensionsOf(collider.Shape, scale).HalfCylinder == 2.5f);
 
     // One too short for its ends is a sphere
-    collider.Height = 1.0f;
-    CHECK(DimensionsOf(collider, scale).HalfCylinder == 0.0f);
+    collider.Shape.Height = 1.0f;
+    CHECK(DimensionsOf(collider.Shape, scale).HalfCylinder == 0.0f);
 }

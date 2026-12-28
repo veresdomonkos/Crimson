@@ -24,7 +24,7 @@ namespace crimson
 
         // The shape around its own middle, with the scale in it. The error says what is wrong with the collider. A mesh is a
         // convex hull for a dynamic body, as Jolt doesn't collide two exact ones.
-        [[nodiscard]] ColliderShapeResult Make(const ColliderComponent& collider, const glm::vec3& scale, bool dynamic);
+        [[nodiscard]] ColliderShapeResult Make(const CollisionShape& collider, const glm::vec3& scale, bool dynamic);
 
         // For a mesh that changed
         void Forget(AssetID mesh) { m_exact.erase(mesh); m_hulls.erase(mesh); }

@@ -208,13 +208,13 @@ namespace crimson::pictures
         OpenGizmoMenu(stage);
     }
 
-    // Every light's and collider's shapes, also those behind what stands in front of them
+    // Every light's, collider's and trigger's shapes, also those behind what stands in front of them
     static void ShowAllGizmos(Stage& stage)
     {
         ShowNear(stage, "House", "House");
         const ImGuiID menu = OpenGizmoMenu(stage).ID;
 
-        for (const char* type : { "light", "collider" })
+        for (const char* type : { "light", "collider", "trigger" })
             stage.Press(In(In(In(menu, type), "Shapes"), "All"), type);
     }
 
@@ -816,6 +816,7 @@ namespace crimson::pictures
         Scenario{ "menu-entity", kWindow, ShowEntityMenu },
         Scenario{ "menu-view", kWindow, ShowViewMenu },
         Scenario{ "gizmos-collider", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Bunny"); } },
+        Scenario{ "gizmos-trigger", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Trigger"); } },
         Scenario{ "gizmos-spot", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Blue Spot"); } },
         Scenario{ "gizmos-point", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Orange Point"); } },
         Scenario{ "gizmos-sun", kWindow, [](Stage& stage) { ShowNear(stage, "Sun", "Sun"); } },

@@ -14,6 +14,8 @@ What an entity is to physics, two components say:
 | a crate, a ball, a bullet | a **Collider** and a **Rigid Body** | physics. Your code pushes it. |
 | a lift, a door, a metro | a **Collider** and a **Rigid Body** with **Kinematic** on | your code, or its parent. It pushes what is in the way, and nothing pushes it. |
 
+A **Trigger** is a zone that blocks nothing and [says what enters and leaves it](#triggers).
+
 A rigid body moves as one with all the colliders at and under it, down to the next rigid body. So a table is one rigid body with a collider on it for the top, and one on each of four children for the legs.
 
 **A collider's shape** is a box, a sphere, a capsule or a mesh, and scales with its entity.
@@ -60,6 +62,98 @@ inline const System kMoveLifts{ "MoveLifts", Stage::Fixed, MoveLifts };
 `AddForceAt` and `AddImpulseAt` push at a point, so they also turn the body. An impulse is mass times velocity: 10 for a crate of 2 kg makes it 5 m/s faster.
 
 `SetVelocity` drops what impulses asked for before it would have added, and `SetAngularVelocity` the turn they would have given. An impulse after it adds up, so to set a velocity and push, set first.
+
+## Asking what is there
+
+The `Physics` service finds colliders, for what the player looks at, whether there is ground under its feet, or who is in reach of an explosion:
+
+| Call | Finds |
+|:-----|:------|
+| `Raycast` | the first collider along a ray |
+| `SphereCast`, `BoxCast` | the first one a shape touches that is moved along a way, like a ray with a thickness |
+| `OverlapSphere`, `OverlapBox` | every collider in a place |
+
+```cpp
+// What is in the middle of the camera's view
+void LookAt(const ScenePart& scene, const Physics& physics, Looking& looking)
+{
+    for (const auto [camera, lens, world] : scene.Each<CameraComponent, WorldTransformComponent>())
+    {
+        const glm::vec3 eye(world.Matrix[3]);
+        const glm::vec3 forward(-world.Matrix[2]); // a camera looks along -Z
+
+        const std::optional<PhysicsHit> hit = physics.Raycast(eye, forward, 100.0f, { .Ignore = { looking.Player } });
+        looking.At = hit ? hit->Body : ConstEntity{};
+    }
+}
+```
+
+- **A hit** says the body, the collider, the point, the normal, the distance and the collider's material. The body is the entity of the rigid body, or the collider's own without one.
+- **A filter** takes `.Layers` (all if empty), `.Ignore`, a list of bodies with all their colliders, like the one that asks, and `.Triggers`, which are skipped unless it is true.
+- **What is found** is where the last step left it. Nothing is found before the first step, and what was added since the last one isn't yet. What is destroyed or switched off isn't found.
+- **A cast that starts in a collider** hits it at once, at a distance of 0.
+
+## Hearing what touches
+
+A system asks for `const Events<Collision>&` and gets what two bodies began and ended to touch since it last ran, in the order it happened. So it can be in `Fixed` or in `Update`.
+
+```cpp
+// A sound for whatever lands hard
+void PlayLandings(const Events<Collision>& collisions, Sounds& sounds)
+{
+    for (const Collision& collision : collisions)
+    {
+        if (collision.Phase == TouchPhase::Enter && collision.Speed > 2.0f)
+            sounds.Thud(collision.Point, collision.Impulse);
+    }
+}
+```
+
+| Event | Once for each | Says |
+|:------|:--------------|:-----|
+| `Collision` | pair of bodies | both sides, the point, the normal from `A` to `B`, the speed they closed in with and the impulse |
+| `CollisionContact` | pair of colliders | the same without the impulse |
+
+- **Each side,** `A` and `B`, has the body, the collider and the material. Which of the two is yours, you check.
+- **Every `Enter` gets its `Exit`,** which has no point, normal, speed or impulse. That also holds when a body is destroyed, switched off or changes. A destroyed one tests as false, so test before reading. A switched-off one is still there.
+- **What lies still sleeps** and keeps touching, without any event.
+- **The impulse is an estimate,** as if the two were alone. It is weak for what is in a pile.
+- **A landing can bounce** and so be heard more than once. Go by `Speed` and leave the soft ones out. Physics looks a little ahead, so something that only just misses can be heard too.
+- **In a scope,** a system hears what is about its part, and still the `Exit` of what it heard enter when that is destroyed.
+
+## Triggers
+
+A **Trigger** is a zone, like a goal, a pressure plate or the inside of a room. It has a shape of its own, picked like a collider's, and a layer. It needs no collider, and an entity can have both. **Create > Physics > Box Trigger** makes one.
+
+```cpp
+struct Door
+{
+    ConstEntity Zone;
+    int Inside = 0;
+};
+
+void CountAtDoor(const Events<Trigger>& triggers, Door& door)
+{
+    for (const Trigger& trigger : triggers)
+    {
+        if (trigger.Area.Body == door.Zone)
+            door.Inside += trigger.Phase == TouchPhase::Enter ? 1 : -1;
+    }
+}
+```
+
+| Event | Once for each | Says |
+|:------|:--------------|:-----|
+| `Trigger` | pair of bodies | `Area`, the side of the trigger, and `Other`, the side that entered or left |
+| `TriggerContact` | pair of a trigger and a collider | the same |
+
+- **Only rigid bodies enter,** dynamic and kinematic ones. A collider without a body doesn't, nor does another trigger, and a body never enters its own.
+- **It moves like a collider:** with its entity, or as a part of the rigid body above it. Triggers on several children of one body are one zone, so what goes from one to the next doesn't leave and enter again in `Trigger`.
+- **It follows the layers,** so a body only enters if its layer collides with the trigger's.
+- **A mesh** is its convex hull, so that it has an inside.
+- **Every `Enter` gets its `Exit`,** as with collisions. A body that falls asleep in a trigger stays in it.
+- **A body with Fast on** that goes through a thin trigger within one step is noticed, with an `Enter` and an `Exit`. That goes by a straight way from where it was to where it is, without its spin. Without **Fast** it can pass unnoticed.
+- **A query** skips triggers unless its filter has `.Triggers`.
 
 ## Fixed or Update
 
@@ -129,6 +223,5 @@ There can be 30 layers. The colliders of one body can be in different ones. A co
 
 ## Not there yet
 
-- Asking physics what a ray hits or what touches what, and triggers ([#193](https://github.com/veresdomonkos/Crimson/issues/193))
 - A body made for walking characters ([#195](https://github.com/veresdomonkos/Crimson/issues/195))
 - Joints for doors, drawers and what hangs ([#287](https://github.com/veresdomonkos/Crimson/issues/287))

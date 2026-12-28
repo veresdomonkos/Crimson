@@ -51,25 +51,29 @@ namespace crimson::editor
             }
         }
 
-        class ColliderPlugin final : public TypePlugin
+        // Of a component with a CollisionShape
+        template <typename T> requires std::same_as<decltype(T::Shape), CollisionShape>
+        class ShapePlugin final : public TypePlugin
         {
         public:
-            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<ColliderComponent>(); }
+            explicit ShapePlugin(ui::Color color) : m_color(color) {}
+
+            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<T>(); }
             bool HasShapes() const override { return true; }
 
             // As physics places it: around where CenterOf is in the world, as big as the scale makes it
             void DrawGizmos(Gizmos& gizmos, ConstAnyPtr component) const override
             {
-                const auto& collider = component.As<ColliderComponent>();
+                const CollisionShape& shape = component.As<T>().Shape;
                 if (SmallestOf(gizmos.Scale()) < 0.000001f)
                     return;
 
-                gizmos.SetColor(ui::theme::KindPhysics);
+                gizmos.SetColor(m_color);
 
-                const ColliderDimensions dimensions = DimensionsOf(collider, gizmos.Scale());
-                const glm::vec3 center = gizmos.FromEntity(CenterOf(collider));
+                const ColliderDimensions dimensions = DimensionsOf(shape, gizmos.Scale());
+                const glm::vec3 center = gizmos.FromEntity(CenterOf(shape));
 
-                switch (collider.Shape)
+                switch (shape.Type)
                 {
                     case ColliderShape::Box:
                         gizmos.Box(center, dimensions.HalfExtents);
@@ -81,7 +85,8 @@ namespace crimson::editor
                         gizmos.Capsule(center, dimensions.Radius, dimensions.HalfCylinder);
                         break;
                     case ColliderShape::Mesh:
-                        for (const HullEdge& edge : gizmos.Edges(collider.Mesh, IsMovedByPhysics(gizmos.Entity())))
+                        // A trigger's mesh is always its hull
+                        for (const HullEdge& edge : gizmos.Edges(shape.Mesh, std::same_as<T, TriggerComponent> || IsMovedByPhysics(gizmos.Entity())))
                             gizmos.Line(gizmos.FromEntity(edge.From), gizmos.FromEntity(edge.To));
                         break;
                 }
@@ -89,17 +94,17 @@ namespace crimson::editor
 
             void EditGizmos(editor::Handles& handles, MutAnyPtr component) const override
             {
-                auto& collider = component.As<ColliderComponent>();
+                CollisionShape& shape = component.As<T>().Shape;
                 if (SmallestOf(handles.Scale()) < 0.000001f)
                     return;
 
-                handles.SetColor(ui::theme::KindPhysics);
+                handles.SetColor(m_color);
 
-                const ColliderDimensions dimensions = DimensionsOf(collider, handles.Scale());
-                const glm::vec3 center = handles.FromEntity(CenterOf(collider));
+                const ColliderDimensions dimensions = DimensionsOf(shape, handles.Scale());
+                const glm::vec3 center = handles.FromEntity(CenterOf(shape));
                 const glm::vec3 size = glm::abs(handles.Scale());
 
-                switch (collider.Shape)
+                switch (shape.Type)
                 {
                     case ColliderShape::Box:
                         for (int axis = 0; axis < 3; ++axis)
@@ -110,11 +115,11 @@ namespace crimson::editor
                             PointBothWays(handles, center, axis, half, [&](const glm::vec3& direction, float distance)
                             {
                                 const float dragged = std::max((distance + half) * 0.5f, 0.5f * kMinShapeSize * size[axis]);
-                                collider.Size[axis] = Dragged(collider.Size[axis], 2.0f * dragged / size[axis]);
+                                shape.Size[axis] = Dragged(shape.Size[axis], 2.0f * dragged / size[axis]);
 
                                 // By what the size became, and in half steps, so the opposite side stays where it is
-                                const float grown = 0.5f * collider.Size[axis] * size[axis] - half;
-                                collider.Center = Dragged(collider.Center, collider.Center + handles.ToEntity(direction * grown), 0.0005f);
+                                const float grown = 0.5f * shape.Size[axis] * size[axis] - half;
+                                shape.Center = Dragged(shape.Center, shape.Center + handles.ToEntity(direction * grown), 0.0005f);
                             });
                         }
                         break;
@@ -123,7 +128,7 @@ namespace crimson::editor
                         {
                             PointBothWays(handles, center, axis, dimensions.Radius, [&](const glm::vec3&, float distance)
                             {
-                                collider.Radius = Dragged(collider.Radius, std::max(distance / std::max({ size.x, size.y, size.z }), kMinShapeSize));
+                                shape.Radius = Dragged(shape.Radius, std::max(distance / std::max({ size.x, size.y, size.z }), kMinShapeSize));
                             });
                         }
                         break;
@@ -132,25 +137,32 @@ namespace crimson::editor
                         {
                             PointBothWays(handles, center, axis, dimensions.Radius, [&](const glm::vec3&, float distance)
                             {
-                                collider.Radius = Dragged(collider.Radius, std::max(distance / std::max(size.x, size.z), kMinShapeSize));
-                                collider.Height = std::max(collider.Height, 2.0f * collider.Radius);
+                                shape.Radius = Dragged(shape.Radius, std::max(distance / std::max(size.x, size.z), kMinShapeSize));
+                                shape.Height = std::max(shape.Height, 2.0f * shape.Radius);
                             });
                         }
 
                         PointBothWays(handles, center, 1, dimensions.HalfCylinder + dimensions.Radius, [&](const glm::vec3&, float distance)
                         {
-                            collider.Height = std::max(Dragged(collider.Height, 2.0f * distance / size.y), 2.0f * collider.Radius);
+                            shape.Height = std::max(Dragged(shape.Height, 2.0f * distance / size.y), 2.0f * shape.Radius);
                         });
                         break;
                     case ColliderShape::Mesh:
                         break;
                 }
             }
+        private:
+            ui::Color m_color;
         };
     }
 
     std::unique_ptr<TypePlugin> MakeColliderPlugin()
     {
-        return std::make_unique<ColliderPlugin>();
+        return std::make_unique<ShapePlugin<ColliderComponent>>(ui::theme::KindPhysics);
+    }
+
+    std::unique_ptr<TypePlugin> MakeTriggerPlugin()
+    {
+        return std::make_unique<ShapePlugin<TriggerComponent>>(ui::theme::GizmoTrigger);
     }
 }

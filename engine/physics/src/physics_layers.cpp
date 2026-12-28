@@ -71,6 +71,14 @@ namespace crimson
     bool ColliderFilter::ShouldCollide(const JPH::Body& bodyA, const JPH::Shape* shapeA, const JPH::SubShapeID& subShapeA,
                                        const JPH::Body& bodyB, const JPH::Shape* shapeB, const JPH::SubShapeID& subShapeB) const
     {
+        // Only rigid bodies enter a trigger, and never their own
+        if (bodyA.IsSensor() || bodyB.IsSensor())
+        {
+            const JPH::Body& other = bodyA.IsSensor() ? bodyB : bodyA;
+            if (other.IsSensor() || other.IsStatic() || BodyOf(bodyA).Entity == BodyOf(bodyB).Entity)
+                return false;
+        }
+
         // The usual pair, which BodyFilter let through already
         if (std::has_single_bit(LayersOf(bodyA)) && std::has_single_bit(LayersOf(bodyB)))
             return true;

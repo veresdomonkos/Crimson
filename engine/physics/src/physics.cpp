@@ -114,10 +114,10 @@ namespace crimson
             m_world->Place(entity, {}, rotation);
     }
 
-    void Physics::Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
-                       const Changes<WorldTransformComponent>& moved, float seconds)
+    ContactEvents Physics::Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<TriggerComponent>& triggers,
+                                const Changes<RigidBodyComponent>& bodies, const Changes<WorldTransformComponent>& moved, float seconds)
     {
-        m_world->Step(EntitiesOf(scene), colliders, bodies, moved, seconds);
+        return m_world->Step(EntitiesOf(scene), colliders, triggers, bodies, moved, seconds);
     }
 
     void Physics::WritePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, float fraction)
@@ -125,11 +125,54 @@ namespace crimson
         m_world->WritePoses(EntitiesOf(scene), moved, fraction);
     }
 
-    static void RestorePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, Physics& physics) { physics.WritePoses(scene, moved, 1.0f); }
-    static void StepPhysics(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
-                            const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time)
+    std::optional<PhysicsHit> Physics::Raycast(const glm::vec3& origin, const glm::vec3& direction, float distance, const QueryFilter& filter) const
     {
-        physics.Step(scene, colliders, bodies, moved, time.Delta);
+        return m_world->Raycast(origin, direction, distance, filter);
+    }
+
+    std::optional<PhysicsHit> Physics::SphereCast(const glm::vec3& origin, float radius, const glm::vec3& direction, float distance,
+                                                  const QueryFilter& filter) const
+    {
+        return m_world->SphereCast(origin, radius, direction, distance, filter);
+    }
+
+    std::optional<PhysicsHit> Physics::BoxCast(const glm::vec3& origin, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                               const glm::vec3& direction, float distance, const QueryFilter& filter) const
+    {
+        return m_world->BoxCast(origin, halfExtents, rotation, direction, distance, filter);
+    }
+
+    std::vector<PhysicsOverlap> Physics::OverlapSphere(const glm::vec3& center, float radius, const QueryFilter& filter) const
+    {
+        return m_world->OverlapSphere(center, radius, filter);
+    }
+
+    std::vector<PhysicsOverlap> Physics::OverlapBox(const glm::vec3& center, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                                    const QueryFilter& filter) const
+    {
+        return m_world->OverlapBox(center, halfExtents, rotation, filter);
+    }
+
+    static void RestorePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, Physics& physics) { physics.WritePoses(scene, moved, 1.0f); }
+    template <typename T>
+    static void SendAll(EventSource<T>& source, const std::vector<T>& events)
+    {
+        for (const T& event : events)
+            source.Send(event);
+
+        source.ForgetDestroyed(); // a step tells everything about what was destroyed before it
+    }
+
+    static void StepPhysics(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<TriggerComponent>& triggers,
+                            const Changes<RigidBodyComponent>& bodies, const Changes<WorldTransformComponent>& moved, Physics& physics,
+                            const Time& time, EventSource<Collision>& collisions, EventSource<CollisionContact>& contacts,
+                            EventSource<Trigger>& zones, EventSource<TriggerContact>& zoneContacts)
+    {
+        const ContactEvents events = physics.Step(scene, colliders, triggers, bodies, moved, time.Delta);
+        SendAll(collisions, events.Collisions);
+        SendAll(contacts, events.CollisionContacts);
+        SendAll(zones, events.Triggers);
+        SendAll(zoneContacts, events.TriggerContacts);
     }
     static void ShowPoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time)
     {
@@ -149,6 +192,10 @@ namespace crimson
     void AddPhysics(Scope& engine, const PhysicsSettings& settings, const AssetManager& assets)
     {
         engine.AddService<Physics>(settings, assets);
+        engine.AddService<EventSource<Collision>>();
+        engine.AddService<EventSource<CollisionContact>>();
+        engine.AddService<EventSource<Trigger>>();
+        engine.AddService<EventSource<TriggerContact>>();
 
         engine.AddSystem(kRestorePoses);
         engine.AddSystem(kStepPhysics);

@@ -14,14 +14,16 @@
 
 #include "body_pose.hpp"
 #include "crimson/scene/components.hpp"
+#include "crimson/scene/entity.hpp"
 
 namespace crimson
 {
-    // A collider of a body
+    // A collider of a body, or a trigger of a sensor
     struct Part
     {
         entt::entity Entity = entt::null;
-        ColliderComponent Collider;
+        CollisionShape Form;
+        PhysicsMaterialID Material; // none of a trigger
 
         glm::mat4 Local{ 1.0f }; // from the collider's entity to the body's
         Pose Place;              // of the shape in the body, whose scale is in it
@@ -34,14 +36,16 @@ namespace crimson
         std::expected<JPH::RefConst<JPH::Shape>, std::string> Shape;
     };
 
-    // What is kept for an entity that is in the simulation: one with a rigid body, or a collider without one above it. Jolt's body
-    // has its address, so it stays where it is. Jolt's threads read the parts, so they only change between two steps.
+    // What is kept for an entity that is in the simulation: one with a rigid body, or a collider or trigger without one above it.
+    // Colliders are in one body and triggers in another, a sensor, which is kinematic under a rigid body and put where that is. Jolt's
+    // body has its address, so it stays where it is. Jolt's threads read the parts, so they only change between two steps.
     struct Body
     {
         entt::entity Entity = entt::null;
         JPH::Body* Jolt = nullptr;
 
-        std::optional<RigidBodyComponent> Settings; // none for a collider that stands still
+        std::optional<RigidBodyComponent> Settings; // none for what stands still, and a kinematic one for a sensor that doesn't
+        bool IsSensor = false;
 
         // In the order of the compound's sub shapes, and after them the ones without a shape
         std::vector<Part> Parts;
@@ -73,6 +77,9 @@ namespace crimson
         [[nodiscard]] bool IsKinematic() const { return Settings && Settings->Kinematic; }
         [[nodiscard]] bool IsDynamic() const { return Settings && !Settings->Kinematic; }
     };
+
+    // Gone or switched off, which has nothing in the simulation
+    [[nodiscard]] bool IsOff(ConstEntity entity);
 
     [[nodiscard]] const Body& BodyOf(const JPH::Body& body);
     [[nodiscard]] Body& BodyOf(JPH::Body& body);

@@ -28,11 +28,6 @@ namespace crimson
 
     constexpr float kLeastMass = 0.001f;
 
-    static bool IsOff(ConstEntity entity)
-    {
-        return !entity || entity.Has<InactiveInHierarchyComponent>();
-    }
-
     static ConstEntity ParentOf(ConstEntity entity)
     {
         return entity.GetEntities()->GetEntity(entity.Get<RelationshipComponent>().Parent);
@@ -75,19 +70,24 @@ namespace crimson
         return entity.Get<TransformComponent>().Scale != body.Scale || !IsSameRest(Split(ParentWorldOf(entity)).Rest, body.ParentRest);
     }
 
-    // The entity whose body the collider is a part of. Invalid if it is in none.
-    static ConstEntity OwnerOf(ConstEntity collider)
+    static bool HasShapeFor(ConstEntity entity, bool sensor)
     {
-        if (IsOff(collider) || !collider.Has<ColliderComponent>())
+        return sensor ? entity.Has<TriggerComponent>() : entity.Has<ColliderComponent>();
+    }
+
+    // The entity whose body the collider, or the trigger, is a part of. Invalid if it is in none.
+    static ConstEntity OwnerOf(ConstEntity shape, bool sensor)
+    {
+        if (IsOff(shape) || !HasShapeFor(shape, sensor))
             return {};
 
-        for (ConstEntity entity = collider; entity; entity = ParentOf(entity))
+        for (ConstEntity entity = shape; entity; entity = ParentOf(entity))
         {
             if (entity.Has<RigidBodyComponent>())
                 return entity;
         }
 
-        return collider;
+        return shape;
     }
 
     static glm::mat4 LocalUpTo(ConstEntity entity, entt::entity owner)
@@ -99,17 +99,17 @@ namespace crimson
         return local;
     }
 
-    // The entity's colliders and those under it, that are on, down to the next rigid body
-    static void CollectColliders(ConstEntity entity, std::vector<ConstEntity>& colliders)
+    // The entity's colliders, or triggers, and those under it that are on, down to the next rigid body
+    static void CollectShapes(ConstEntity entity, bool sensor, std::vector<ConstEntity>& shapes)
     {
-        if (entity.Has<ColliderComponent>())
-            colliders.push_back(entity);
+        if (HasShapeFor(entity, sensor))
+            shapes.push_back(entity);
 
         for (const entt::entity handle : entity.Get<RelationshipComponent>().Children)
         {
             const ConstEntity child = entity.GetEntities()->GetEntity(handle);
             if (!child.Has<RigidBodyComponent>() && !IsOff(child))
-                CollectColliders(child, colliders);
+                CollectShapes(child, sensor, shapes);
         }
     }
 
@@ -180,6 +180,7 @@ namespace crimson
         JPH::BodyCreationSettings creation(shape, ToJolt(body.World.Position), ToJolt(body.World.Rotation), MotionOf(body), LayerOf(body));
         creation.mUserData = reinterpret_cast<JPH::uint64>(&body);
         creation.mAllowDynamicOrKinematic = !body.IsStatic();
+        creation.mIsSensor = body.IsSensor;
         creation.mMotionQuality = QualityOf(body);
         creation.mUseManifoldReduction = CanMergeContacts(body);
         creation.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
@@ -222,12 +223,13 @@ namespace crimson
         m_system.SetSimShapeFilter(&m_colliderFilter);
         m_system.SetCombineFriction(CombineFriction);
         m_system.SetCombineRestitution(CombineBounciness);
+        m_system.SetContactListener(&m_contacts);
     }
 
-    Body* PhysicsWorld::Find(entt::entity entity)
+    Body* PhysicsWorld::Find(BodySet& set, entt::entity entity)
     {
-        const auto found = m_bodies.find(entity);
-        return found != m_bodies.end() ? &found->second : nullptr;
+        const auto found = set.Bodies.find(entity);
+        return found != set.Bodies.end() ? &found->second : nullptr;
     }
 
     const Body* PhysicsWorld::FindRigidBody(ConstEntity entity) const
@@ -235,49 +237,71 @@ namespace crimson
         if (IsOff(entity) || !entity.Has<RigidBodyComponent>())
             return nullptr;
 
-        const auto found = m_bodies.find(entity.GetRaw());
-        return found != m_bodies.end() && !found->second.IsStatic() ? &found->second : nullptr;
+        const auto found = m_solids.Bodies.find(entity.GetRaw());
+        return found != m_solids.Bodies.end() && !found->second.IsStatic() ? &found->second : nullptr;
     }
 
     Body* PhysicsWorld::Refresh(const SceneEntities& entities, entt::entity handle)
+    {
+        Body* body = RefreshIn(m_solids, entities, handle);
+        RefreshIn(m_sensors, entities, handle);
+        return body;
+    }
+
+    Body* PhysicsWorld::RefreshIn(BodySet& set, const SceneEntities& entities, entt::entity handle)
     {
         const ConstEntity entity = entities.GetEntity(handle);
         const RigidBodyComponent* settings = IsOff(entity) ? nullptr : entity.TryGet<RigidBodyComponent>();
 
         std::vector<entt::entity> before;
-        if (const Body* old = Find(handle))
+        if (const Body* old = Find(set, handle))
             std::ranges::transform(old->Parts, std::back_inserter(before), &Part::Entity);
 
-        Body* body = nullptr;
-        if (settings || OwnerOf(entity) == entity)
-            body = Make(entity, settings);
-        else
-            Remove(handle);
-
-        for (const entt::entity collider : before)
+        // A rigid body always has a solid one, and a sensor only with triggers
+        bool isNeeded = settings ? !set.IsSensors : OwnerOf(entity, set.IsSensors) == entity;
+        if (settings && set.IsSensors)
         {
-            if (m_ownerOf.contains(collider))
+            std::vector<ConstEntity> triggers;
+            CollectShapes(entity, true, triggers);
+            isNeeded = !triggers.empty();
+        }
+
+        // A sensor isn't moved by physics, and only stands still without a rigid body
+        const RigidBodyComponent kinematic{ .Kinematic = true };
+        if (settings && set.IsSensors)
+            settings = &kinematic;
+
+        Body* body = nullptr;
+        if (isNeeded)
+            body = Make(set, entity, settings);
+        else
+            Remove(set, handle);
+
+        for (const entt::entity shape : before)
+        {
+            if (set.OwnerOf.contains(shape))
                 continue;
-            if (const ConstEntity owner = OwnerOf(entities.GetEntity(collider)))
+            if (const ConstEntity owner = OwnerOf(entities.GetEntity(shape), set.IsSensors))
                 m_stale.Add(owner.GetRaw());
         }
 
         return body;
     }
 
-    Body* PhysicsWorld::Make(ConstEntity entity, const RigidBodyComponent* settings)
+    Body* PhysicsWorld::Make(BodySet& set, ConstEntity entity, const RigidBodyComponent* settings)
     {
         const entt::entity handle = entity.GetRaw();
 
         // A static body has no room for a mass and a velocity in Jolt
-        if (const Body* old = Find(handle); old && old->IsStatic() != !settings)
-            Remove(handle);
+        if (const Body* old = Find(set, handle); old && old->IsStatic() != !settings)
+            Remove(set, handle);
 
-        const auto [found, isNew] = m_bodies.try_emplace(handle);
+        const auto [found, isNew] = set.Bodies.try_emplace(handle);
         Body& body = found->second;
 
         const bool wasDynamic = body.IsDynamic();
         body.Entity = handle;
+        body.IsSensor = set.IsSensors;
         body.Settings = settings ? std::optional(*settings) : std::nullopt;
 
         // The game had it until now, so what is in its Transform is no write at the wrong time
@@ -293,15 +317,15 @@ namespace crimson
         body.ParentRest = Split(ParentWorldOf(entity)).Rest;
 
         std::vector<Part> parts = MakeParts(entity, body, body.Rest);
-        LetGoOfColliders(body);
+        LetGoOfColliders(set, body);
 
         for (const Part& part : parts)
         {
             // Another body still has it
-            if (const auto owner = m_ownerOf.find(part.Entity); owner != m_ownerOf.end())
+            if (const auto owner = set.OwnerOf.find(part.Entity); owner != set.OwnerOf.end())
                 m_stale.Add(owner->second);
 
-            m_ownerOf[part.Entity] = handle;
+            set.OwnerOf[part.Entity] = handle;
         }
 
         const JPH::RefConst<JPH::Shape> shape = MakeShape(parts);
@@ -316,11 +340,15 @@ namespace crimson
             if (!body.Jolt)
             {
                 LOG_ERROR("[Physics] {} isn't simulated, as there are {} bodies already", NameOf(entity), kMaxBodies);
-                Remove(handle);
+                Remove(set, handle);
                 return nullptr;
             }
 
             Interface().AddBody(body.Jolt->GetID(), body.IsStatic() ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+
+            // What sleeps in it would be missed
+            if (body.IsSensor)
+                WakeAround(body.Jolt->GetWorldSpaceBounds());
         }
         else
         {
@@ -357,16 +385,16 @@ namespace crimson
         WakeAround(body.Jolt->GetWorldSpaceBounds());
     }
 
-    void PhysicsWorld::Remove(entt::entity entity)
+    void PhysicsWorld::Remove(BodySet& set, entt::entity entity)
     {
-        const auto found = m_bodies.find(entity);
-        if (found == m_bodies.end())
+        const auto found = set.Bodies.find(entity);
+        if (found == set.Bodies.end())
             return;
 
         Body& body = found->second;
         std::erase(m_moving, &body);
 
-        LetGoOfColliders(body);
+        LetGoOfColliders(set, body);
 
         if (body.Jolt)
         {
@@ -377,50 +405,66 @@ namespace crimson
             WakeAround(bounds);
         }
 
-        m_bodies.erase(found);
+        set.Bodies.erase(found);
     }
 
-    void PhysicsWorld::LetGoOfColliders(const Body& body)
+    void PhysicsWorld::LetGoOfColliders(BodySet& set, const Body& body)
     {
         for (const Part& part : body.Parts)
         {
             // Another body can have it by now
-            if (const auto owner = m_ownerOf.find(part.Entity); owner != m_ownerOf.end() && owner->second == body.Entity)
-                m_ownerOf.erase(owner);
+            if (const auto owner = set.OwnerOf.find(part.Entity); owner != set.OwnerOf.end() && owner->second == body.Entity)
+                set.OwnerOf.erase(owner);
         }
     }
 
     std::vector<Part> PhysicsWorld::MakeParts(ConstEntity owner, const Body& body, const glm::mat3& rest)
     {
-        std::vector<ConstEntity> colliders;
+        std::vector<ConstEntity> shapes;
         if (body.IsStatic())
-            colliders.push_back(owner);
+            shapes.push_back(owner);
         else
-            CollectColliders(owner, colliders);
+            CollectShapes(owner, body.IsSensor, shapes);
 
         std::vector<Part> parts;
-        parts.reserve(colliders.size());
+        parts.reserve(shapes.size());
 
-        for (const ConstEntity entity : colliders)
+        for (const ConstEntity entity : shapes)
         {
-            const auto& collider = entity.Get<ColliderComponent>();
-            const PhysicsMaterial* asset = m_assets.Find(collider.Material);
-            const PhysicsMaterial material = asset ? *asset : PhysicsMaterial{};
+            Part part{ .Entity = entity.GetRaw(), .Local = LocalUpTo(entity, owner.GetRaw()) };
 
-            Part part{ .Entity = entity.GetRaw(), .Collider = collider, .Local = LocalUpTo(entity, owner.GetRaw()),
-                       .Layer = m_layers.BitOf(collider.Layer), .Friction = material.Friction, .Bounciness = material.Bounciness };
+            if (body.IsSensor)
+            {
+                const auto& trigger = entity.Get<TriggerComponent>();
+                part.Form = trigger.Shape;
+                part.Layer = m_layers.BitOf(trigger.Layer);
+            }
+            else
+            {
+                const auto& collider = entity.Get<ColliderComponent>();
+                const PhysicsMaterial* asset = m_assets.Find(collider.Material);
+                const PhysicsMaterial material = asset ? *asset : PhysicsMaterial{};
+
+                part.Form = collider.Shape;
+                part.Material = collider.Material;
+                part.Layer = m_layers.BitOf(collider.Layer);
+                part.Friction = material.Friction;
+                part.Bounciness = material.Bounciness;
+            }
 
             // Relative to the body's pose, so what is left of the scales above is in it
             const glm::mat4 inBody = glm::mat4(rest) * part.Local;
             const SplitMatrix split = Split(inBody);
-            part.Place = { glm::vec3(inBody * glm::vec4(CenterOf(collider), 1.0f)), split.Where.Rotation };
-            part.Shape = m_shapes.Make(collider, split.Scale, body.IsDynamic());
+            part.Place = { glm::vec3(inBody * glm::vec4(CenterOf(part.Form), 1.0f)), split.Where.Rotation };
+
+            // A trigger's mesh is a hull, which has an inside
+            part.Shape = m_shapes.Make(part.Form, split.Scale, body.IsDynamic() || body.IsSensor);
 
             if (!part.Shape)
             {
                 const auto before = std::ranges::find(body.Parts, part.Entity, &Part::Entity);
                 if (before == body.Parts.end() || before->Shape.has_value() || before->Shape.error() != part.Shape.error())
-                    LOG_ERROR("[Physics] The collider of {} is left out: {}", NameOf(entity), part.Shape.error());
+                    LOG_ERROR("[Physics] The {} of {} is left out: {}", body.IsSensor ? "trigger" : "collider", NameOf(entity), part.Shape.error());
             }
 
             parts.push_back(std::move(part));
@@ -447,40 +491,43 @@ namespace crimson
         if (changed.empty())
             return;
 
-        std::vector<entt::entity> users;
-        for (const auto& [entity, body] : m_bodies)
+        for (const BodySet* set : { &m_solids, &m_sensors })
         {
-            if (std::ranges::any_of(body.Parts, [&](const Part& part) { return changed.contains(part.Collider.Mesh) || changed.contains(part.Collider.Material); }))
-                users.push_back(entity);
+            for (const auto& [entity, body] : set->Bodies)
+            {
+                if (std::ranges::any_of(body.Parts, [&](const Part& part) { return changed.contains(part.Form.Mesh) || changed.contains(part.Material); }))
+                    m_stale.Add(entity);
+            }
         }
-
-        std::ranges::sort(users);
-        for (const entt::entity user : users)
-            m_stale.Add(user);
     }
 
-    void PhysicsWorld::AddStaleByColliders(const ColliderChanges& colliders, const BodyChanges& bodies)
+    void PhysicsWorld::AddStaleByColliders(const ColliderChanges& colliders, const TriggerChanges& triggers, const BodyChanges& bodies)
     {
         for (const entt::entity gone : bodies.Removed())
             m_stale.Add(gone);
-
-        for (const entt::entity gone : colliders.Removed())
-        {
-            if (const auto owner = m_ownerOf.find(gone); owner != m_ownerOf.end())
-                m_stale.Add(owner->second);
-        }
 
         const auto addBody = [&](ConstEntity entity) { m_stale.Add(entity.GetRaw()); };
         std::ranges::for_each(bodies.Added(), addBody);
         std::ranges::for_each(bodies.Changed(), addBody);
 
-        const auto addCollider = [&](ConstEntity entity)
+        const auto addShapes = [&](const BodySet& set, const auto& changes)
         {
-            if (const ConstEntity owner = OwnerOf(entity))
-                m_stale.Add(owner.GetRaw());
+            for (const entt::entity gone : changes.Removed())
+            {
+                if (const auto owner = set.OwnerOf.find(gone); owner != set.OwnerOf.end())
+                    m_stale.Add(owner->second);
+            }
+
+            const auto addOwner = [&](ConstEntity entity)
+            {
+                if (const ConstEntity owner = OwnerOf(entity, set.IsSensors))
+                    m_stale.Add(owner.GetRaw());
+            };
+            std::ranges::for_each(changes.Added(), addOwner);
+            std::ranges::for_each(changes.Changed(), addOwner);
         };
-        std::ranges::for_each(colliders.Added(), addCollider);
-        std::ranges::for_each(colliders.Changed(), addCollider);
+        addShapes(m_solids, colliders);
+        addShapes(m_sensors, triggers);
     }
 
     void PhysicsWorld::AddStaleByMoves(const WorldChanges& moved)
@@ -489,35 +536,39 @@ namespace crimson
         const auto add = [&](ConstEntity entity)
         {
             const Body* body = Find(entity.GetRaw());
+            const Body* sensor = Find(m_sensors, entity.GetRaw());
 
+            // The sensor of a rigid body is remade with that
             if (entity.Has<RigidBodyComponent>() && IsOff(entity) == (body != nullptr))
                 m_stale.Add(entity.GetRaw());
-            else if (body && !IsOff(entity) && HasOtherRest(*body, entity))
+            else if (!IsOff(entity) && ((body && HasOtherRest(*body, entity)) || (sensor && sensor->IsStatic() && HasOtherRest(*sensor, entity))))
                 m_stale.Add(entity.GetRaw());
 
             if (entity.Has<ColliderComponent>())
-                AddOwner(entity);
+                AddOwner(m_solids, entity);
+            if (entity.Has<TriggerComponent>())
+                AddOwner(m_sensors, entity);
         };
 
         std::ranges::for_each(moved.Added(), add);
         std::ranges::for_each(moved.Changed(), add);
     }
 
-    void PhysicsWorld::AddOwner(ConstEntity collider)
+    void PhysicsWorld::AddOwner(BodySet& set, ConstEntity shape)
     {
-        const ConstEntity owner = OwnerOf(collider);
-        const auto known = m_ownerOf.find(collider.GetRaw());
+        const ConstEntity owner = OwnerOf(shape, set.IsSensors);
+        const auto known = set.OwnerOf.find(shape.GetRaw());
 
-        if (known != m_ownerOf.end() && owner && known->second == owner.GetRaw())
+        if (known != set.OwnerOf.end() && owner && known->second == owner.GetRaw())
         {
-            const Body& body = m_bodies.at(owner.GetRaw());
-            const auto part = std::ranges::find(body.Parts, collider.GetRaw(), &Part::Entity);
-            if (part->Local != LocalUpTo(collider, owner.GetRaw()))
+            const Body& body = set.Bodies.at(owner.GetRaw());
+            const auto part = std::ranges::find(body.Parts, shape.GetRaw(), &Part::Entity);
+            if (part->Local != LocalUpTo(shape, owner.GetRaw()))
                 m_stale.Add(owner.GetRaw());
             return;
         }
 
-        if (known != m_ownerOf.end())
+        if (known != set.OwnerOf.end())
             m_stale.Add(known->second);
         if (owner)
             m_stale.Add(owner.GetRaw());
@@ -684,12 +735,24 @@ namespace crimson
         PutInJolt(body, JPH::EActivation::Activate); // under a parent moved by physics Jolt has it a step behind, and it may be let go now
     }
 
-    void PhysicsWorld::Step(SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved, float seconds)
+    ContactEvents PhysicsWorld::Step(SceneEntities& entities, const ColliderChanges& colliders, const TriggerChanges& triggers,
+                                     const BodyChanges& bodies, const WorldChanges& moved, float seconds)
     {
-        RefreshStale(entities, colliders, bodies, moved);
+        m_entities = &entities;
+        RefreshStale(entities, colliders, triggers, bodies, moved);
         TakeAll(entities, moved, seconds);
         PushAll(entities, seconds);
+        PlaceSensors(entities);
         UpdateJolt(seconds);
+        SweepFast();
+
+        ContactEvents events;
+        const auto find = [this](const ContactTracker::BodyKey& key) { return Find(key.IsSolid ? m_solids : m_sensors, key.Entity); };
+        m_contacts.Finish(entities, find, events);
+
+        // Where the bodies are now, for the queries
+        PlaceSensors(entities);
+
         WritePoses(entities, moved, 1.0f);
 
         std::erase_if(m_moving, [](Body* body)
@@ -697,12 +760,15 @@ namespace crimson
             body->Moving = body->Jolt->IsActive() || body->From != body->To;
             return !body->Moving;
         });
+
+        return events;
     }
 
-    void PhysicsWorld::RefreshStale(const SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved)
+    void PhysicsWorld::RefreshStale(const SceneEntities& entities, const ColliderChanges& colliders, const TriggerChanges& triggers,
+                                    const BodyChanges& bodies, const WorldChanges& moved)
     {
         AddStaleByAssets();
-        AddStaleByColliders(colliders, bodies);
+        AddStaleByColliders(colliders, triggers, bodies);
         AddStaleByMoves(moved);
 
         // By index, as a refresh can add others
@@ -726,6 +792,15 @@ namespace crimson
 
         for (Body* body : m_moving)
             Take(*body, entities.GetEntity(body->Entity), seconds);
+
+        // A sensor that stands still is only looked at when something moved it, as a solid one is
+        const auto takeSensor = [&](ConstEntity entity)
+        {
+            if (Body* sensor = Find(m_sensors, entity.GetRaw()); sensor && sensor->IsStatic())
+                Take(*sensor, entity, seconds);
+        };
+        std::ranges::for_each(moved.Added(), takeSensor);
+        std::ranges::for_each(moved.Changed(), takeSensor);
     }
 
     void PhysicsWorld::Take(Body& body, ConstEntity entity, float seconds)
@@ -749,6 +824,7 @@ namespace crimson
             const JPH::AABox before = body.Jolt->GetWorldSpaceBounds();
             body.World = world;
             PutInJolt(body, JPH::EActivation::DontActivate);
+            // Jolt doesn't look from what stands still, so what is on it, in it or around it has to be awake
             WakeAround(before);
             WakeAround(body.Jolt->GetWorldSpaceBounds());
             return;
@@ -828,6 +904,24 @@ namespace crimson
         {
             if (body->IsKinematic() && !IsThereInJolt(*body))
                 PutInJolt(*body, JPH::EActivation::DontActivate);
+        }
+    }
+
+    void PhysicsWorld::PlaceSensors(const SceneEntities& entities)
+    {
+        for (auto& [handle, sensor] : m_sensors.Bodies)
+        {
+            if (sensor.IsStatic())
+                continue;
+
+            // A dynamic body's Transform may show another place by now, and its own pose says where it is
+            const Body* owner = Find(handle);
+            const Pose world = owner && !owner->IsStatic() ? owner->World : PlacedOf(entities.GetEntity(handle)).Where;
+            if (world == sensor.World)
+                continue;
+
+            sensor.World = world;
+            PutInJolt(sensor, JPH::EActivation::Activate);
         }
     }
 

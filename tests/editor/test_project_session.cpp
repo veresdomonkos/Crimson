@@ -2283,7 +2283,7 @@ TEST_CASE_METHOD(PlayFixture, "A crate falls while playing and is where it was a
     SceneEdits().Edit<TransformComponent>(crate, [](TransformComponent& c) { c.Position.y = 3.0f; });
 
     const ConstEntity floor = AddEntity("Ground");
-    SceneEdits().Put(floor, AnyValue::Of(ColliderComponent{ .Size = glm::vec3(10.0f, 1.0f, 10.0f) }));
+    SceneEdits().Put(floor, AnyValue::Of(ColliderComponent{ .Shape = { .Size = glm::vec3(10.0f, 1.0f, 10.0f) } }));
     Session().Update(0.0f);
 
     const auto height = [&] { return World().FindEntity(id).Get<TransformComponent>().Position.y; };

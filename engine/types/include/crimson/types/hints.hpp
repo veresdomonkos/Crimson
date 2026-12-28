@@ -25,6 +25,7 @@ namespace crimson
 
         bool Uniform = false;   // offers to change a vector along all axes together, like a scale
         bool Resettable = true; // offers to reset to its default. Off for one that is no good empty, like a material's shader.
+        bool Inline = false;    // a struct's fields are shown among its owner's, without a section of their own
 
         // Whether it means anything with the target's other values, like a light's range with a directional one. Always when
         // not set.

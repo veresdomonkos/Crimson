@@ -66,6 +66,7 @@ namespace crimson
     private:
         friend class Game;
         friend class ScopeTree;
+        friend struct SystemRun;
 
         struct Service
         {

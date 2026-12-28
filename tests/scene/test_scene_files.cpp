@@ -175,11 +175,12 @@ TEST_CASE_METHOD(Fixture, "A collider and a rigid body survive being saved and l
     // A layer that no project has is kept as it is
     SceneAsset scene;
     const Entity crate = Add(scene, "Crate");
-    crate.Emplace<ColliderComponent>(ColliderComponent{ .Size = glm::vec3(1.0f, 2.0f, 3.0f), .Center = glm::vec3(0.0f, 1.0f, 0.5f), .Layer = CollisionLayerID::Generate() });
+    crate.Emplace<ColliderComponent>(ColliderComponent{ .Shape = { .Size = glm::vec3(1.0f, 2.0f, 3.0f), .Center = glm::vec3(0.0f, 1.0f, 0.5f) }, .Layer = CollisionLayerID::Generate() });
     crate.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 12.5f, .Kinematic = true, .Fast = true });
 
     const Entity pill = Add(scene, "Pill");
-    pill.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Capsule, .Radius = 0.25f, .Height = 1.5f });
+    pill.Emplace<ColliderComponent>(ColliderComponent{ .Shape = { .Type = ColliderShape::Capsule, .Radius = 0.25f, .Height = 1.5f } });
+    pill.Emplace<TriggerComponent>(TriggerComponent{ .Shape = { .Type = ColliderShape::Sphere, .Radius = 3.0f }, .Layer = CollisionLayerID::Generate() });
 
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     auto loaded = assets.ParseAsset<SceneAsset>(text, "test");
@@ -188,6 +189,7 @@ TEST_CASE_METHOD(Fixture, "A collider and a rigid body survive being saved and l
     CHECK(Root(*loaded, 0).Get<ColliderComponent>() == crate.Get<ColliderComponent>());
     CHECK(Root(*loaded, 0).Get<RigidBodyComponent>() == crate.Get<RigidBodyComponent>());
     CHECK(Root(*loaded, 1).Get<ColliderComponent>() == pill.Get<ColliderComponent>());
+    CHECK(Root(*loaded, 1).Get<TriggerComponent>() == pill.Get<TriggerComponent>());
     CHECK(assets.WriteAsset<SceneAsset>(*loaded) == text);
 }
 
@@ -233,6 +235,36 @@ TEST_CASE_METHOD(Fixture, "Existing text reads into a scene and writes back the 
               "near": 0.1,
               "far": 1000.0
             }
+          },
+          {
+            "id": "00000000-0000-4000-8000-0000000000a3",
+            "name": "Ball",
+            "position": [0.0, 0.0, 0.0],
+            "rotation": [0.0, 0.0, 0.0, 1.0],
+            "scale": [1.0, 1.0, 1.0],
+            "collider": {
+              "shape": {
+                "type": "sphere",
+                "size": [1.0, 1.0, 1.0],
+                "radius": 2.0,
+                "height": 2.0,
+                "mesh": null,
+                "center": [0.0, 1.0, 0.0]
+              },
+              "material": null,
+              "layer": "00000000-0000-4000-8000-0000000000c1"
+            },
+            "trigger": {
+              "shape": {
+                "type": "box",
+                "size": [2.0, 2.0, 2.0],
+                "radius": 0.5,
+                "height": 2.0,
+                "mesh": null,
+                "center": [0.0, 0.0, 0.0]
+              },
+              "layer": "00000000-0000-4000-8000-0000000000c1"
+            }
           }
         ]
       }
@@ -248,6 +280,10 @@ TEST_CASE_METHOD(Fixture, "Existing text reads into a scene and writes back the 
     const Entity parent = Root(*scene, 0);
     CHECK(parent.Get<TransformComponent>().Position == glm::vec3(1.0f, 2.0f, 3.0f));
     CHECK(scene->MainCamera == EntityID::FromString("00000000-0000-4000-8000-0000000000a2"));
+
+    const ConstEntity ball = scene->Entities.GetEntity(parent.Get<RelationshipComponent>().Children.at(1));
+    CHECK(ball.Get<ColliderComponent>().Shape == CollisionShape{ .Type = ColliderShape::Sphere, .Radius = 2.0f, .Center = { 0.0f, 1.0f, 0.0f } });
+    CHECK(ball.Get<TriggerComponent>().Shape == CollisionShape{ .Size = glm::vec3(2.0f) });
 
     // A component nobody registered is kept as it was
     REQUIRE(parent.Has<UnknownComponents>());

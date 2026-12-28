@@ -61,6 +61,7 @@ The Scene view shows what has no picture of its own. The Game view shows none of
 | **Point light** | a sphere | its range |
 | **Spot light** | its cone, with the inner angle faint | its range, and its outer and inner angles |
 | **Collider** | where physics has it: a box, sphere or capsule, or a mesh's triangles, or its convex hull under a body that physics moves | a box's sides, a radius, a capsule's height |
+| **Trigger** | the same, in a colour of its own, and a mesh always as its convex hull | as a collider's |
 
 - **A sphere,** of a point light or a collider, also has its outline as you see it, unless you are inside it.
 - **Cameras and lights have icons,** one for each type of light. What is behind geometry is faint, and an icon can still be clicked there.
