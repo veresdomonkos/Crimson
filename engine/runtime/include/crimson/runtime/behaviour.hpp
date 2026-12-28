@@ -30,5 +30,25 @@ namespace crimson
         {
             GetEntity().GetEntities()->FindEntity(id).template Patch<T>(std::forward<F>(change));
         }
+
+        // The same two for one that may be gone, like an exported reference to another entity: null, or nothing written
+        template <AuthoredComponent T>
+        [[nodiscard]] const T* TryGet(ComponentID<T> id) const
+        {
+            const Entity found = GetEntity().GetEntities()->FindEntity(id);
+            return found && found.template Has<T>() ? &found.template Get<T>() : nullptr;
+        }
+
+        // Whether it was there to be written
+        template <AuthoredComponent T, typename F>
+        bool TryPatch(ComponentID<T> id, F&& change) const
+        {
+            const Entity found = GetEntity().GetEntities()->FindEntity(id);
+            if (!found || !found.template Has<T>())
+                return false;
+
+            found.template Patch<T>(std::forward<F>(change));
+            return true;
+        }
     };
 }

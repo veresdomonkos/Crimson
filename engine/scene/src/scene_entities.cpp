@@ -177,9 +177,57 @@ namespace crimson
             return;
         }
 
+        if (RefusesAsRequired(handle, component))
+            return;
+
         assert(!info.Has(m_registry, handle));
+        AddRequired(handle, component);
         info.Add(m_registry, handle);
         OnAdded(handle, component);
+    }
+
+    bool SceneEntities::RefusesAsRequired(entt::entity handle, const TypeInfo& component) const
+    {
+        if (!Has(handle, component))
+            return false;
+
+        const TypeInfo* by = RequiredBy(handle, component);
+        if (!by)
+            return false;
+
+        LOG_ERROR("[Scene] The entity has {} already, as {} requires it: write it with Patch, or add it first", component.Name, by->Name);
+        return true;
+    }
+
+    std::vector<const TypeInfo*> SceneEntities::MissingRequired(entt::entity handle, const TypeInfo& component) const
+    {
+        std::vector<const TypeInfo*> missing;
+        std::vector<const TypeInfo*> seen{ &component }; // so two that require each other end
+
+        const auto collect = [&](const auto& self, const TypeInfo& type) -> void
+        {
+            for (const NeedInfo& need : type.Needs)
+            {
+                if (need.From != NeedFrom::Entity || std::ranges::contains(seen, need.Type) || Has(handle, *need.Type))
+                    continue;
+
+                seen.push_back(need.Type);
+                self(self, *need.Type);
+                missing.push_back(need.Type);
+            }
+        };
+
+        collect(collect, component);
+        return missing;
+    }
+
+    void SceneEntities::AddRequired(entt::entity handle, const TypeInfo& component)
+    {
+        for (const TypeInfo* required : MissingRequired(handle, component))
+        {
+            ComponentOf(*required)->Add(m_registry, handle);
+            OnAdded(handle, *required);
+        }
     }
 
     void SceneEntities::OnAdded(entt::entity handle, const TypeInfo& component)

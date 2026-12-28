@@ -219,6 +219,10 @@ namespace crimson
         // itself doesn't count.
         [[nodiscard]] const TypeInfo* RequiredBy(entt::entity handle, const TypeInfo& component) const;
 
+        // What adding the component would add first: what it requires on its entity and isn't there, and what that requires,
+        // in the order to add them
+        [[nodiscard]] std::vector<const TypeInfo*> MissingRequired(entt::entity handle, const TypeInfo& component) const;
+
         // Changes the entity's component, which it has to have, and announces it. A tag has nothing in it to change: it
         // is added and removed. Read world transforms before it, as in the callback they can be old.
         template <AuthoredComponent T, typename F> requires (!std::is_empty_v<T>)
@@ -238,7 +242,11 @@ namespace crimson
                 return;
             }
 
+            if (RefusesAsRequired(handle, TypeOf<T>()))
+                return;
+
             assert(!Has<T>(handle));
+            AddRequired(handle, TypeOf<T>());
             m_registry.emplace<T>(handle, std::forward<Args>(args)...);
         }
 
@@ -306,6 +314,13 @@ namespace crimson
 
         // Whether the component was about to be removed, which it then isn't
         bool Keep(entt::entity handle, const TypeInfo& component);
+
+        // Whether the entity has it already because something on it requires it, which is logged: whoever adds it has a value
+        // for it, and would lose it without a word
+        [[nodiscard]] bool RefusesAsRequired(entt::entity handle, const TypeInfo& component) const;
+
+        // Adds what is in MissingRequired, with its defaults
+        void AddRequired(entt::entity handle, const TypeInfo& component);
 
         // For an object that the entity just got: tells it, and what runs the scene
         void OnAdded(entt::entity handle, const TypeInfo& component);

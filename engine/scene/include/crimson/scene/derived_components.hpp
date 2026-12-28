@@ -13,6 +13,9 @@ namespace crimson
     struct WorldTransformComponent
     {
         glm::mat4 Matrix{1.0f};
+
+        // In the world
+        [[nodiscard]] glm::vec3 Position() const { return glm::vec3(Matrix[3]); }
     };
 
     // The entity, or one it is under, has an InactiveComponent. A view leaves those out with entt::exclude.
