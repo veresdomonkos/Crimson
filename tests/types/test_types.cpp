@@ -31,7 +31,7 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
-    void Describe(AssetBuilder<Note>& note) { note.Named("Note", "Note").File(".note").Field("text", &Note::Text); }
+    void Describe(AssetBuilder<Note>& note) { note.Named("Note", "Note").File(".note").Export("text", &Note::Text); }
 
     struct Pinboard
     {
@@ -40,7 +40,7 @@ namespace
         bool operator==(const Pinboard&) const = default;
     };
 
-    void Describe(ComponentBuilder<Pinboard>& pinboard) { pinboard.Named("pinboard", "Pinboard").Field("pinned", &Pinboard::Pinned); }
+    void Describe(ComponentBuilder<Pinboard>& pinboard) { pinboard.Named("pinboard", "Pinboard").Export("pinned", &Pinboard::Pinned); }
 
     // Can't be copied, so what it registers can't be edited as a whole
     struct Opaque
@@ -60,7 +60,7 @@ namespace
 
     void Describe(ComponentBuilder<Rating>& rating)
     {
-        rating.Named("rating", "Rating").Field("stars", &Rating::Stars).Field("label", &Rating::Label);
+        rating.Named("rating", "Rating").Export("stars", &Rating::Stars).Export("label", &Rating::Label);
     }
 
     // An operator== that ignores a field the type has, which doesn't count: the fields do
@@ -74,7 +74,7 @@ namespace
 
     void Describe(ComponentBuilder<Lenient>& lenient)
     {
-        lenient.Named("lenient", "Lenient").Field("seen", &Lenient::Seen).Field("ignored", &Lenient::Ignored);
+        lenient.Named("lenient", "Lenient").Export("seen", &Lenient::Seen).Export("ignored", &Lenient::Ignored);
     }
 
     // Types that take an id another one has

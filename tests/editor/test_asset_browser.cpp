@@ -38,7 +38,7 @@ namespace
     void Describe(AssetBuilder<Memo>& memo)
     {
         memo.Named("test.memo", "Memo").File(".memo")
-            .Field("text", &Memo::Text)
+            .Export("text", &Memo::Text)
             .Creatable([](const AssetManager&) { return std::optional(Memo{}); });
     }
 }

@@ -51,9 +51,9 @@ namespace crimson
     void Describe(TypeBuilder<SceneEnvironment>& environment)
     {
         environment
-            .Field("ambient", &SceneEnvironment::Ambient)
-            .Field("exposure", &SceneEnvironment::Exposure)
-            .Field("toneMapper", &SceneEnvironment::ToneMapper);
+            .Export("ambient", &SceneEnvironment::Ambient)
+            .Export("exposure", &SceneEnvironment::Exposure)
+            .Export("toneMapper", &SceneEnvironment::ToneMapper);
     }
 
     void Scene::Open(const SceneAsset& asset, const AssetManager& assets, SceneID owner)

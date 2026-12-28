@@ -215,7 +215,7 @@ namespace crimson
         importer.Named("ObjImporter", "OBJ Importer")
             .Files({ ".obj" })
             .Produces<Mesh>()
-            .Field("flipV", &ObjImporter::FlipV)
+            .Export("flipV", &ObjImporter::FlipV)
             .SubAssets("materials", &ObjImporter::Materials);
     }
 }

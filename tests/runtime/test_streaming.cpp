@@ -40,7 +40,7 @@ namespace
         Entity Current;
     };
 
-    void Describe(ComponentBuilder<BulletComponent>& bullet) { bullet.Named("bullet", "Bullet").Field("speed", &BulletComponent::Speed); }
+    void Describe(ComponentBuilder<BulletComponent>& bullet) { bullet.Named("bullet", "Bullet").Export("speed", &BulletComponent::Speed); }
     void Describe(TypeBuilder<Score>& score) { score.Named("Score"); }
     void Describe(TypeBuilder<Levels>& levels) { levels.Named("Levels"); }
 

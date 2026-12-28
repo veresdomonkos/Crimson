@@ -22,7 +22,7 @@ namespace
         bool operator==(const Ledger&) const = default;
     };
 
-    void Describe(TypeBuilder<Ledger>& ledger) { ledger.Named("test.ledger", "Ledger").Field("entries", &Ledger::Entries); }
+    void Describe(TypeBuilder<Ledger>& ledger) { ledger.Named("test.ledger", "Ledger").Export("entries", &Ledger::Entries); }
 
     // Can't be copied, so a value of it can't either
     struct Vault

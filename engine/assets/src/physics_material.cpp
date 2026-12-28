@@ -11,8 +11,8 @@ namespace crimson
         material.Named("PhysicsMaterial", "Physics Material")
             .File(".physmat")
             .Icon("footprints")
-            .Field("friction", &PhysicsMaterial::Friction).Range(0.0f, 2.0f)
-            .Field("bounciness", &PhysicsMaterial::Bounciness).Range(0.0f, 1.0f)
+            .Export("friction", &PhysicsMaterial::Friction).Range(0.0f, 2.0f)
+            .Export("bounciness", &PhysicsMaterial::Bounciness).Range(0.0f, 1.0f)
             .Creatable([](const AssetManager&) -> std::optional<PhysicsMaterial> { return PhysicsMaterial{}; });
     }
 }

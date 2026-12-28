@@ -57,9 +57,9 @@ namespace
     void Describe(AssetBuilder<Recipe>& recipe)
     {
         recipe.Named("test.recipe", "Recipe").File(".recipe").Upgrades({ TitleToName, GramsToKilograms })
-            .Field("name", &Recipe::Name)
-            .Field("weight", &Recipe::Weight)
-            .Field("image", &Recipe::Image);
+            .Export("name", &Recipe::Name)
+            .Export("weight", &Recipe::Weight)
+            .Export("image", &Recipe::Image);
     }
 
     // An asset with a step that takes for granted what a file says
@@ -73,8 +73,8 @@ namespace
     {
         parcel.Named("test.parcel", "Parcel").File(".parcel")
             .Upgrades({ [](Json& file) { file["weight"] = file.at("weight").get<double>() / 1000.0; } })
-            .Field("weight", &Parcel::Weight)
-            .Field("image", &Parcel::Image);
+            .Export("weight", &Parcel::Weight)
+            .Export("image", &Parcel::Image);
     }
 
     std::string ReadFile(const fs::path& file)

@@ -49,15 +49,15 @@ namespace
     void Describe(ComponentBuilder<Probe>& probe)
     {
         probe.Named("probe", "Probe")
-            .Field("flag", &Probe::Flag)
-            .Field("count", &Probe::Count).Range(0.0f, 9.0f)
-            .Field("amount", &Probe::Amount)
-            .Field("offset", &Probe::Offset).Uniform()
-            .Field("title", &Probe::Title).Tooltip("What it is called")
-            .Field("tint", &Probe::Tint)
-            .Field("kind", &Probe::Kind)
-            .Field("mesh", &Probe::Mesh).SpawnsFrom()
-            .Field("materials", &Probe::Materials).DropTarget();
+            .Export("flag", &Probe::Flag)
+            .Export("count", &Probe::Count).Range(0.0f, 9.0f)
+            .Export("amount", &Probe::Amount)
+            .Export("offset", &Probe::Offset).Uniform()
+            .Export("title", &Probe::Title).Tooltip("What it is called")
+            .Export("tint", &Probe::Tint)
+            .Export("kind", &Probe::Kind)
+            .Export("mesh", &Probe::Mesh).SpawnsFrom()
+            .Export("materials", &Probe::Materials).DropTarget();
     }
 
     // Only a field, so it says no id
@@ -66,7 +66,7 @@ namespace
         int32_t Count = 0;
     };
 
-    void Describe(TypeBuilder<Nameless>& nameless) { nameless.Field("count", &Nameless::Count); }
+    void Describe(TypeBuilder<Nameless>& nameless) { nameless.Export("count", &Nameless::Count); }
 
     void CountUpdate(int* count, entt::registry&, entt::entity)
     {

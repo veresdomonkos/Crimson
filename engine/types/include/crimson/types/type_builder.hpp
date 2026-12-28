@@ -23,13 +23,13 @@ namespace crimson
     template <typename T>
     concept Serializable = std::semiregular<T> && requires(TypeBuilder<T>& type) { Describe(type); };
 
-    // What every builder has: a name, fields, and how the editor shows them. What follows a Field is about that field.
+    // What every builder has: a name, fields, and how the editor shows them. What follows an Export is about that field.
     //
     //   void Describe(TypeBuilder<WeaponStats>& stats)
     //   {
     //       stats.Named("weaponStats", "Weapon Stats")
-    //           .Field("damage", &WeaponStats::Damage).Range(0.0f, 500.0f)
-    //           .Field("range", &WeaponStats::Range).Speed(0.5f).VisibleIf(isRanged);
+    //           .Export("damage", &WeaponStats::Damage).Range(0.0f, 500.0f)
+    //           .Export("range", &WeaponStats::Range).Speed(0.5f).VisibleIf(isRanged);
     //   }
     template <typename T, typename Self>
     class FieldsBuilder
@@ -46,7 +46,7 @@ namespace crimson
         // The key is what files call it. The editor's label is made from it, so "innerCone" is shown as "Inner Cone".
         // Owner is deduced, as this is also compiled for a float, which can't have a pointer to a member of it.
         template <typename Owner, Serializable V> requires std::derived_from<T, Owner>
-        Self& Field(std::string_view key, V Owner::* member)
+        Self& Export(std::string_view key, V Owner::* member)
         {
             m_type.Fields.emplace_back(std::string(key), m_type, TypeOf<V>(), [member](void* owner) -> void* { return &(static_cast<T*>(owner)->*member); });
             return Derived();
@@ -183,7 +183,7 @@ namespace crimson
     //
     //   void Describe(TypeBuilder<WeaponStats>& stats)
     //   {
-    //       stats.Field("damage", &WeaponStats::Damage).Field("icon", &WeaponStats::Icon);
+    //       stats.Export("damage", &WeaponStats::Damage).Export("icon", &WeaponStats::Icon);
     //   }
     template <typename T>
     class TypeBuilder : public FieldsBuilder<T, TypeBuilder<T>>
@@ -259,7 +259,7 @@ namespace crimson
         explicit RuntimeStructBuilder(TypeInfo& type) : m_type(type) {}
 
         // Refused, and logged, for a component, an asset or an importer, and a list or a map of one, which a field can't be
-        RuntimeStructBuilder& Field(std::string key, const TypeInfo& type, FieldInfo::FindValue find);
+        RuntimeStructBuilder& Export(std::string key, const TypeInfo& type, FieldInfo::FindValue find);
     private:
         TypeInfo& m_type;
     };

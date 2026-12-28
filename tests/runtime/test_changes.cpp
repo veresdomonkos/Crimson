@@ -21,7 +21,7 @@ namespace
 
     void Describe(ComponentBuilder<BodyComponent>& body)
     {
-        body.Named("body", "Body").Field("fall", &BodyComponent::Fall);
+        body.Named("body", "Body").Export("fall", &BodyComponent::Fall);
     }
 
     using Handles = std::vector<entt::entity>;

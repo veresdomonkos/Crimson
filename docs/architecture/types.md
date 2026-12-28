@@ -35,8 +35,8 @@ struct WeaponStats
 
 void Describe(TypeBuilder<WeaponStats>& stats)
 {
-    stats.Field("damage", &WeaponStats::Damage).Range(0.0f, 500.0f)
-        .Field("icon", &WeaponStats::Icon);
+    stats.Export("damage", &WeaponStats::Damage).Range(0.0f, 500.0f)
+        .Export("icon", &WeaponStats::Icon);
 }
 ```
 

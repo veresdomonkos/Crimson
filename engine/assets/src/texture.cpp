@@ -77,8 +77,8 @@ namespace crimson
         importer.Named("TextureImporter", "Texture Importer")
             .Files({ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
             .Produces<Texture>()
-            .Field("srgb", &TextureImporter::Srgb).Label("sRGB").Tooltip("On for colors. Off for data, like normal, roughness and occlusion maps.")
-            .Field("generateMips", &TextureImporter::GenerateMips)
-            .Field("flipY", &TextureImporter::FlipY);
+            .Export("srgb", &TextureImporter::Srgb).Label("sRGB").Tooltip("On for colors. Off for data, like normal, roughness and occlusion maps.")
+            .Export("generateMips", &TextureImporter::GenerateMips)
+            .Export("flipY", &TextureImporter::FlipY);
     }
 }

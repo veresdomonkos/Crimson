@@ -160,7 +160,7 @@ TEST_CASE_METHOD(Fixture, "A field of a script type can't be a component, an ass
     REQUIRE(bag);
 
     // Nothing is read from it, as only what it says it is matters
-    const auto add = [&](std::string key, const TypeInfo& type) { RuntimeStructBuilder(*bag).Field(std::move(key), type, [](void* owner) { return owner; }); };
+    const auto add = [&](std::string key, const TypeInfo& type) { RuntimeStructBuilder(*bag).Export(std::move(key), type, [](void* owner) { return owner; }); };
 
     add("light", TypeOf<LightComponent>());
     add("quest", Quest);

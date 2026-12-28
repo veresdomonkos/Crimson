@@ -29,7 +29,7 @@ namespace
 
     void Describe(TypeBuilder<Shelf>& shelf)
     {
-        shelf.Named("test.shelf", "Shelf").Field("label", &Shelf::Label).Field("books", &Shelf::Books);
+        shelf.Named("test.shelf", "Shelf").Export("label", &Shelf::Label).Export("books", &Shelf::Books);
     }
 
     struct Library
@@ -41,7 +41,7 @@ namespace
 
     void Describe(TypeBuilder<Library>& library)
     {
-        library.Named("test.library", "Library").Field("rooms", &Library::Rooms).Field("prices", &Library::Prices).Field("desk", &Library::Desk);
+        library.Named("test.library", "Library").Export("rooms", &Library::Rooms).Export("prices", &Library::Prices).Export("desk", &Library::Desk);
     }
 }
 

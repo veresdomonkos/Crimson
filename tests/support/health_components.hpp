@@ -33,16 +33,16 @@ namespace crimson::tests
 
     inline void Describe(ComponentBuilder<HealthComponent>& health)
     {
-        health.Named("health", "Health").Field("max", &HealthComponent::Max).Field("shownBy", &HealthComponent::ShownBy);
+        health.Named("health", "Health").Export("max", &HealthComponent::Max).Export("shownBy", &HealthComponent::ShownBy);
     }
 
     inline void Describe(ComponentBuilder<HealthBarComponent>& bar)
     {
-        bar.Named("healthBar", "Health Bar").Field("shows", &HealthBarComponent::Shows);
+        bar.Named("healthBar", "Health Bar").Export("shows", &HealthBarComponent::Shows);
     }
 
     inline void Describe(ComponentBuilder<OrdersComponent>& orders)
     {
-        orders.Named("orders", "Orders").InlineInFile().NotAddable().Field("follows", &OrdersComponent::Follows).Field("guards", &OrdersComponent::Guards);
+        orders.Named("orders", "Orders").InlineInFile().NotAddable().Export("follows", &OrdersComponent::Follows).Export("guards", &OrdersComponent::Guards);
     }
 }

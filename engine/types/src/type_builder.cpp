@@ -4,7 +4,7 @@
 
 namespace crimson
 {
-    RuntimeStructBuilder& RuntimeStructBuilder::Field(std::string key, const TypeInfo& type, FieldInfo::FindValue find)
+    RuntimeStructBuilder& RuntimeStructBuilder::Export(std::string key, const TypeInfo& type, FieldInfo::FindValue find)
     {
         // What Serializable is for a C++ field
         const TypeInfo& held = ElementOf(type);

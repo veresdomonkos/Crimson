@@ -60,21 +60,21 @@ namespace
     void Describe(TypeBuilder<Sample>& sample)
     {
         sample.Named("test.sample", "Sample")
-            .Field("flag", &Sample::Flag)
-            .Field("count", &Sample::Count).Range(0.0f, 9.0f).Speed(1.0f)
-            .Field("amount", &Sample::Amount)
-            .Field("offset", &Sample::Offset).Uniform()
-            .Field("turn", &Sample::Turn).Speed(0.5f)
-            .Field("title", &Sample::Title)
-            .Field("tint", &Sample::Tint)
-            .Field("kind", &Sample::Kind)
-            .Field("image", &Sample::Image)
-            .Field("materials", &Sample::Materials)
-            .Field("textures", &Sample::Textures)
-            .Field("values", &Sample::Values)
-            .Field("owner", &Sample::Owner)
-            .Field("fire", &Sample::Fire)
-            .Field("layer", &Sample::Layer);
+            .Export("flag", &Sample::Flag)
+            .Export("count", &Sample::Count).Range(0.0f, 9.0f).Speed(1.0f)
+            .Export("amount", &Sample::Amount)
+            .Export("offset", &Sample::Offset).Uniform()
+            .Export("turn", &Sample::Turn).Speed(0.5f)
+            .Export("title", &Sample::Title)
+            .Export("tint", &Sample::Tint)
+            .Export("kind", &Sample::Kind)
+            .Export("image", &Sample::Image)
+            .Export("materials", &Sample::Materials)
+            .Export("textures", &Sample::Textures)
+            .Export("values", &Sample::Values)
+            .Export("owner", &Sample::Owner)
+            .Export("fire", &Sample::Fire)
+            .Export("layer", &Sample::Layer);
     }
 
     struct Links
@@ -86,7 +86,7 @@ namespace
 
     void Describe(TypeBuilder<Links>& links)
     {
-        links.Field("target", &Links::Target).Field("targets", &Links::Targets).Field("named", &Links::Named);
+        links.Export("target", &Links::Target).Export("targets", &Links::Targets).Export("named", &Links::Named);
     }
 
     // References to a component, in each place a value can be
@@ -97,7 +97,7 @@ namespace
         std::map<std::string, ComponentID<crimson::tests::HealthComponent>> Named;
     };
 
-    void Describe(TypeBuilder<Shown>& shown) { shown.Field("one", &Shown::One).Field("list", &Shown::List).Field("named", &Shown::Named); }
+    void Describe(TypeBuilder<Shown>& shown) { shown.Export("one", &Shown::One).Export("list", &Shown::List).Export("named", &Shown::Named); }
 
     // Rotations that nobody set, as a game's component can have
     struct Turns
@@ -107,7 +107,7 @@ namespace
         std::map<std::string, glm::quat> Named;
     };
 
-    void Describe(TypeBuilder<Turns>& turns) { turns.Field("one", &Turns::One).Field("list", &Turns::List).Field("named", &Turns::Named); }
+    void Describe(TypeBuilder<Turns>& turns) { turns.Export("one", &Turns::One).Export("list", &Turns::List).Export("named", &Turns::Named); }
 
     // A struct in a struct
     struct LinksWrapper
@@ -115,7 +115,7 @@ namespace
         Links Inner;
     };
 
-    void Describe(TypeBuilder<LinksWrapper>& wrapper) { wrapper.Field("inner", &LinksWrapper::Inner); }
+    void Describe(TypeBuilder<LinksWrapper>& wrapper) { wrapper.Export("inner", &LinksWrapper::Inner); }
 
     struct Icon
     {
@@ -123,7 +123,7 @@ namespace
         int32_t Count = 0;
     };
 
-    void Describe(TypeBuilder<Icon>& icon) { icon.Field("image", &Icon::Image).Field("count", &Icon::Count); }
+    void Describe(TypeBuilder<Icon>& icon) { icon.Export("image", &Icon::Image).Export("count", &Icon::Count); }
 
     struct Wrapper
     {
@@ -131,7 +131,7 @@ namespace
         float Loose = 0.0f;
     };
 
-    void Describe(TypeBuilder<Wrapper>& wrapper) { wrapper.Field("settings", &Wrapper::Settings).Field("loose", &Wrapper::Loose); }
+    void Describe(TypeBuilder<Wrapper>& wrapper) { wrapper.Export("settings", &Wrapper::Settings).Export("loose", &Wrapper::Loose); }
 
     // Another type, which none of the fields are of
     struct Stranger {};
@@ -155,7 +155,7 @@ namespace
     };
 
     template <auto Member>
-    concept CanBeField = requires(TypeBuilder<Mixed>& mixed) { mixed.Field("key", Member); };
+    concept CanBeField = requires(TypeBuilder<Mixed>& mixed) { mixed.Export("key", Member); };
 
     const FieldInfo& Find(const std::vector<FieldInfo>& fields, std::string_view key)
     {

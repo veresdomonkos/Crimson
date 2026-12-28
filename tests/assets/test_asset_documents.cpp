@@ -60,7 +60,7 @@ namespace
 
     void Describe(ComponentBuilder<Prop>& prop)
     {
-        prop.Named("prop", "Prop").Field("mesh", &Prop::Mesh).Field("materials", &Prop::Materials);
+        prop.Named("prop", "Prop").Export("mesh", &Prop::Mesh).Export("materials", &Prop::Materials);
     }
 
     struct NodeLook
@@ -68,7 +68,7 @@ namespace
         TextureID Image;
     };
 
-    void Describe(ComponentBuilder<NodeLook>& nodeLook) { nodeLook.Named("look", "Look").InlineInFile().NotAddable().Field("image", &NodeLook::Image); }
+    void Describe(ComponentBuilder<NodeLook>& nodeLook) { nodeLook.Named("look", "Look").InlineInFile().NotAddable().Export("image", &NodeLook::Image); }
 
     struct Fixture
     {

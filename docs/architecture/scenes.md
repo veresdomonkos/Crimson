@@ -44,8 +44,8 @@ void Describe(ComponentBuilder<LightComponent>& light)
     light.Named("light", "Light")
         .Icon("sun")
         .Description("A sun, a lamp or a spot")
-        .Field("type", &LightComponent::Type)
-        .Field("range", &LightComponent::Range).Range(0.01f, 10000.0f).Speed(0.05f).VisibleIf(hasRange)
+        .Export("type", &LightComponent::Type)
+        .Export("range", &LightComponent::Range).Range(0.01f, 10000.0f).Speed(0.05f).VisibleIf(hasRange)
         .Preset("Light", "Point", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Point; });
 }
 ```

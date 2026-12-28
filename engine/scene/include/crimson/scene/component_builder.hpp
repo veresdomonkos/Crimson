@@ -91,7 +91,7 @@ namespace crimson
     //
     //   void Describe(ComponentBuilder<LightComponent>& light)
     //   {
-    //       light.Named("light", "Light").Icon("sun").Field("intensity", &LightComponent::Intensity).Range(0.0f, 1000.0f);
+    //       light.Named("light", "Light").Icon("sun").Export("intensity", &LightComponent::Intensity).Range(0.0f, 1000.0f);
     //   }
     template <std::semiregular T> // made and copied as a whole, which the editor's edits and undo need
     class ComponentBuilder : public FieldsBuilder<T, ComponentBuilder<T>>

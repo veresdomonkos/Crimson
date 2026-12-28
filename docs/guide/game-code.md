@@ -25,7 +25,7 @@ struct BulletComponent
 
 void Describe(ComponentBuilder<BulletComponent>& bullet)
 {
-    bullet.Named("bullet", "Bullet").Field("speed", &BulletComponent::Speed);
+    bullet.Named("bullet", "Bullet").Export("speed", &BulletComponent::Speed);
 }
 ```
 

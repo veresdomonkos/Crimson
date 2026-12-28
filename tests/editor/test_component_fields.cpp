@@ -113,21 +113,21 @@ namespace
     void Describe(ComponentBuilder<Settings>& settings)
     {
         settings.Named("test.settings", "Settings")
-            .Field("flag", &Settings::Flag).Tooltip("Whether it is on")
-            .Field("count", &Settings::Count)
-            .Field("amount", &Settings::Amount).VisibleIf([](const Settings& settings) { return settings.Flag; })
-            .Field("scale", &Settings::Scale).Uniform()
-            .Field("turn", &Settings::Turn).Speed(0.5f)
-            .Field("title", &Settings::Title)
-            .Field("tint", &Settings::Tint)
-            .Field("kind", &Settings::Kind)
-            .Field("image", &Settings::Image)
-            .Field("materials", &Settings::Materials)
-            .Field("owner", &Settings::Owner)
-            .Field("textures", &Settings::Textures)
-            .Field("values", &Settings::Values)
-            .Field("fire", &Settings::Fire)
-            .Field("layer", &Settings::Layer);
+            .Export("flag", &Settings::Flag).Tooltip("Whether it is on")
+            .Export("count", &Settings::Count)
+            .Export("amount", &Settings::Amount).VisibleIf([](const Settings& settings) { return settings.Flag; })
+            .Export("scale", &Settings::Scale).Uniform()
+            .Export("turn", &Settings::Turn).Speed(0.5f)
+            .Export("title", &Settings::Title)
+            .Export("tint", &Settings::Tint)
+            .Export("kind", &Settings::Kind)
+            .Export("image", &Settings::Image)
+            .Export("materials", &Settings::Materials)
+            .Export("owner", &Settings::Owner)
+            .Export("textures", &Settings::Textures)
+            .Export("values", &Settings::Values)
+            .Export("fire", &Settings::Fire)
+            .Export("layer", &Settings::Layer);
     }
 
     // Two rotations beside each other
@@ -139,7 +139,7 @@ namespace
 
     void Describe(ComponentBuilder<Joint>& joint)
     {
-        joint.Named("test.joint", "Joint").Field("first", &Joint::First).Field("second", &Joint::Second);
+        joint.Named("test.joint", "Joint").Export("first", &Joint::First).Export("second", &Joint::Second);
     }
 
     // The numbers in the text that was drawn, in order

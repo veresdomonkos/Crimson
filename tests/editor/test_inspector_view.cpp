@@ -73,7 +73,7 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
-    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Field("text", &Note::Text); }
+    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Export("text", &Note::Text); }
 
     // A struct that is only a field, which needs no name
     struct WeaponStats
@@ -82,7 +82,7 @@ namespace
         float Damage = 1.0f;
     };
 
-    void Describe(TypeBuilder<WeaponStats>& stats) { stats.Field("icon", &WeaponStats::Icon).Field("damage", &WeaponStats::Damage).Range(0.0f, 100.0f); }
+    void Describe(TypeBuilder<WeaponStats>& stats) { stats.Export("icon", &WeaponStats::Icon).Export("damage", &WeaponStats::Damage).Range(0.0f, 100.0f); }
 
     struct Armory
     {
@@ -90,7 +90,7 @@ namespace
         WeaponStats Main;
     };
 
-    void Describe(ComponentBuilder<Armory>& armory) { armory.Named("armory", "Armory").Field("spares", &Armory::Spares).Field("main", &Armory::Main); }
+    void Describe(ComponentBuilder<Armory>& armory) { armory.Named("armory", "Armory").Export("spares", &Armory::Spares).Export("main", &Armory::Main); }
 
     // A component that names an entity
     struct Follow
@@ -98,7 +98,7 @@ namespace
         EntityID Target;
     };
 
-    void Describe(ComponentBuilder<Follow>& follow) { follow.Named("follow", "Follow").Field("target", &Follow::Target); }
+    void Describe(ComponentBuilder<Follow>& follow) { follow.Named("follow", "Follow").Export("target", &Follow::Target); }
 
     // Components for the slots of the header
     struct Caption
@@ -108,7 +108,7 @@ namespace
 
     void Describe(ComponentBuilder<Caption>& caption)
     {
-        caption.Named("caption", "Caption").InHeader(HeaderSlot::Title).Field("text", &Caption::Text);
+        caption.Named("caption", "Caption").InHeader(HeaderSlot::Title).Export("text", &Caption::Text);
     }
 
     struct Dimmed
@@ -1472,7 +1472,7 @@ namespace
         std::vector<float> Stops;
     };
 
-    void Describe(ComponentBuilder<Route>& route) { route.Named("route", "Route").Field("stops", &Route::Stops); }
+    void Describe(ComponentBuilder<Route>& route) { route.Named("route", "Route").Export("stops", &Route::Stops); }
 }
 
 TEST_CASE_METHOD(PanelRig, "A list takes an entry, loses one and is reordered by its grips, each as one undo step", "[inspector view]")
@@ -2013,7 +2013,7 @@ namespace
         TextureID Picture;
     };
 
-    void Describe(ComponentBuilder<Banner>& banner) { banner.Named("banner", "Banner").Field("picture", &Banner::Picture); }
+    void Describe(ComponentBuilder<Banner>& banner) { banner.Named("banner", "Banner").Export("picture", &Banner::Picture); }
 }
 
 TEST_CASE_METHOD(HealthRig, "A field of a placed scene can't be changed, but clicking its name still shows what it names", "[inspector view]")

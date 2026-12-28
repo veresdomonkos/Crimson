@@ -87,7 +87,7 @@ namespace crimson::tests
             {
                 const size_t slot = defaults.Slots.size();
 
-                builder.Field(std::move(field.Key), *field.Initial.Type(), [slot](void* owner)
+                builder.Export(std::move(field.Key), *field.Initial.Type(), [slot](void* owner)
                 {
                     void* value = nullptr;
                     static_cast<ScriptObject*>(owner)->Slots[slot].Patch([&](MutAnyPtr found) { value = ErasedAccess::Data(found, *found.Type()); });

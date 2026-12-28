@@ -41,7 +41,7 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
-    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Field("text", &Note::Text); }
+    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Export("text", &Note::Text); }
 
     // One that is imported from a file, with its importer's settings
     struct Memo
@@ -75,7 +75,7 @@ namespace
 
     void Describe(ImporterBuilder<MemoImporter>& memoImporter)
     {
-        memoImporter.Named("test.memoImporter", "Memo Importer").Files({ ".txtnote" }).Produces<Memo>().Field("upper", &MemoImporter::Upper);
+        memoImporter.Named("test.memoImporter", "Memo Importer").Files({ ".txtnote" }).Produces<Memo>().Export("upper", &MemoImporter::Upper);
     }
 
     // Claims the same files as the one above
@@ -138,7 +138,7 @@ namespace
         splitImporter.Named("test.splitImporter", "Split Importer").Files({ ".split" })
             .Produces<Memo>()
             .SubAssets("extras", &SplitImporter::Extras)
-            .Field("mode", &SplitImporter::Mode);
+            .Export("mode", &SplitImporter::Mode);
     }
 
 }

@@ -46,8 +46,8 @@ namespace
     void Describe(ComponentBuilder<Hooked>& hooked)
     {
         hooked.Named("test.hooked", "Hooked")
-            .Field("count", &Hooked::Count)
-            .Field("amount", &Hooked::Amount);
+            .Export("count", &Hooked::Count)
+            .Export("amount", &Hooked::Amount);
     }
 
     // A mesh, and a list of materials that nothing gives slots
@@ -60,8 +60,8 @@ namespace
     void Describe(ComponentBuilder<Holder>& holder)
     {
         holder.Named("test.holder", "Holder")
-            .Field("mesh", &Holder::Mesh)
-            .Field("materials", &Holder::Materials);
+            .Export("mesh", &Holder::Mesh)
+            .Export("materials", &Holder::Materials);
     }
 
     // Sets another field after the count is assigned
