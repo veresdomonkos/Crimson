@@ -5,6 +5,7 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/editor/ui/icons.hpp>
+#include <crimson/runtime/next/behaviour.hpp>
 #include <crimson/scene/components.hpp>
 
 #include "pictures/gallery.hpp"
@@ -552,6 +553,29 @@ namespace crimson::pictures
         return In(In(InspectedEntity(stage), renderer.Name), renderer.Id);
     }
 
+    // What needs a rigid body on its own entity
+    class Lifter : public next::Behaviour
+    {
+    public:
+        ComponentID<RigidBodyComponent> Body;
+    };
+
+    static void Describe(BehaviourBuilder<Lifter>& lifter) { lifter.Named("lifter", "Lifter").Require(&Lifter::Body); }
+
+    // The menu of a component that another one on the entity requires
+    static void ShowRequiredComponentMenu(Stage& stage)
+    {
+        ShowStart(stage);
+        stage.SelectEntity("House");
+
+        editor::ProjectSession& session = stage.Session().GetSession();
+        session.GetSceneEditor().Put(session.GetSelected(), AnyValue::New(TypeOf<RigidBodyComponent>()));
+        session.GetSceneEditor().Put(session.GetSelected(), AnyValue::New(TypeOf<Lifter>()));
+        stage.Settle();
+
+        stage.RightClick(In(InspectedEntity(stage), TypeOf<RigidBodyComponent>().Name));
+    }
+
     // Opens the picker of the asset field in that row
     static void PressPick(Stage& stage, ImGuiID row, const char* field)
     {
@@ -814,6 +838,7 @@ namespace crimson::pictures
         Scenario{ "gallery-tabs", kWindow, [](Stage& stage) { ShowStart(stage); stage.Point(WindowNamed("Game").TabId); } },
         Scenario{ "menu-create", kWindow, ShowCreateMenu },
         Scenario{ "menu-entity", kWindow, ShowEntityMenu },
+        Scenario{ "menu-required-component", kWindow, ShowRequiredComponentMenu },
         Scenario{ "menu-view", kWindow, ShowViewMenu },
         Scenario{ "gizmos-collider", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Bunny"); } },
         Scenario{ "gizmos-trigger", kWindow, [](Stage& stage) { ShowShapeTool(stage, "Trigger"); } },

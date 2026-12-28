@@ -402,9 +402,17 @@ namespace crimson::editor
     void SceneEditor::Remove(ConstEntity entity, const TypeInfo& component, std::string_view step)
     {
         const Entity own = Own(entity);
+        if (!own || !own.Has(component))
+            return;
 
-        if (own && own.Has(component))
-            Write(own, component, {}, NameOf(step, "Remove", component.Name));
+        // The scene refuses it too, and nothing may be recorded then
+        if (const TypeInfo* object = own.GetEntities()->RequiredBy(own.GetRaw(), component))
+        {
+            LOG_ERROR("[Scene] Can't remove the {}, as the {} on the same entity requires it", component.Name, object->Name);
+            return;
+        }
+
+        Write(own, component, {}, NameOf(step, "Remove", component.Name));
     }
 
     void SceneEditor::ChangeContent(Entity entity, const std::function<void()>& change, std::string step)

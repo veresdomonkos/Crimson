@@ -234,7 +234,8 @@ namespace crimson::editor
                 {
                     ui::MenuSeparator();
 
-                    if (ui::MenuItem("Remove Component"))
+                    const TypeInfo* object = m_entity.GetEntities()->RequiredBy(m_entity.GetRaw(), type);
+                    if (ui::MenuItem("Remove Component", object ? "the " + object->Name + " requires it" : "", !object))
                         removed = true;
                 }
             }
