@@ -175,11 +175,11 @@ TEST_CASE_METHOD(Fixture, "A collider and a rigid body survive being saved and l
     // A layer that no project has is kept as it is
     SceneAsset scene;
     const Entity crate = Add(scene, "Crate");
-    crate.Emplace<ColliderComponent>(ColliderComponent{ .Size = glm::vec3(1.0f, 2.0f, 3.0f), .Center = glm::vec3(0.0f, 1.0f, 0.5f), .Layer = CollisionLayerID::Generate() });
+    crate.Emplace<ColliderComponent>(ColliderComponent{ { .Size = glm::vec3(1.0f, 2.0f, 3.0f), .Center = glm::vec3(0.0f, 1.0f, 0.5f) }, {}, CollisionLayerID::Generate() });
     crate.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 12.5f, .Kinematic = true, .Fast = true });
 
     const Entity pill = Add(scene, "Pill");
-    pill.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Capsule, .Radius = 0.25f, .Height = 1.5f });
+    pill.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Capsule, .Radius = 0.25f, .Height = 1.5f } });
 
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     auto loaded = assets.ParseAsset<SceneAsset>(text, "test");

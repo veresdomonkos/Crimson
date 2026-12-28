@@ -158,7 +158,7 @@ TEST_CASE_METHOD(Fixture, "A collider is drawn where physics has it, also on a s
 {
     const Entity box = World.CreateEntity("Box");
     box.Patch<TransformComponent>([](TransformComponent& transform) { transform.Scale = glm::vec3(2.0f, 3.0f, 1.0f); });
-    box.Emplace<ColliderComponent>(ColliderComponent{ .Center = { 1.0f, 0.0f, 0.0f } });
+    box.Emplace<ColliderComponent>(ColliderComponent{ { .Center = { 1.0f, 0.0f, 0.0f } } });
 
     Collect(box);
     REQUIRE_FALSE(List.Lines.empty());
@@ -182,7 +182,7 @@ TEST_CASE_METHOD(Fixture, "A collider is drawn where physics has it, also on a s
 TEST_CASE_METHOD(Fixture, "Dragging a box's side keeps the opposite one", "[editor][gizmos]")
 {
     const Entity box = World.CreateEntity("Box");
-    box.Emplace<ColliderComponent>(ColliderComponent{ .Size = glm::vec3(2.0f) });
+    box.Emplace<ColliderComponent>(ColliderComponent{ { .Size = glm::vec3(2.0f) } });
 
     Frame(box, 1.0f, 0.0f, false, false);
     CHECK(State.IsHot());
@@ -259,7 +259,7 @@ TEST_CASE_METHOD(Fixture, "A sphere's outline is where the lines of sight touch 
         transform.Position = { 1.0f, 2.0f, 0.0f };
         transform.Rotation = glm::angleAxis(1.0f, glm::normalize(glm::vec3(1.0f, 2.0f, 3.0f)));
     });
-    ball.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Sphere, .Radius = 2.0f });
+    ball.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Sphere, .Radius = 2.0f } });
 
     const glm::vec3 center(1.0f, 2.0f, 0.0f);
     const glm::vec3 eye(0.0f, 0.0f, 10.0f);
@@ -335,7 +335,7 @@ TEST_CASE_METHOD(Fixture, "A press and release on a handle changes nothing, and 
 TEST_CASE_METHOD(Fixture, "A handle on a side that faces away is faint until the mouse is on it", "[editor][gizmos]")
 {
     const Entity box = World.CreateEntity("Box");
-    box.Emplace<ColliderComponent>(ColliderComponent{ .Size = glm::vec3(2.0f) });
+    box.Emplace<ColliderComponent>(ColliderComponent{ { .Size = glm::vec3(2.0f) } });
 
     // Two for each axis, the positive one first. The camera looks down -Z, so the last is on the far side.
     Frame(box, 3.0f, 3.0f, false, false);

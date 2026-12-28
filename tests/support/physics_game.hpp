@@ -98,7 +98,7 @@ namespace crimson::tests
         Entity Box(std::string name, const glm::vec3& position, const glm::vec3& size = glm::vec3(1.0f), Entity parent = {})
         {
             const Entity entity = Create(std::move(name), position, parent);
-            entity.Emplace<ColliderComponent>(ColliderComponent{ .Size = size });
+            entity.Emplace<ColliderComponent>(ColliderComponent{ { .Size = size } });
             return entity;
         }
 

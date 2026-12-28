@@ -125,9 +125,9 @@ TEST_CASE_METHOD(Fixture, "The colliders under a body keep their places in it an
 TEST_CASE_METHOD(Fixture, "A crate whose origin is at its feet rests with the origin on the floor", "[physics]")
 {
     ColliderComponent collider = GENERATE(
-        ColliderComponent{ .Shape = ColliderShape::Box, .Center = { 0.0f, 0.5f, 0.0f } },
-        ColliderComponent{ .Shape = ColliderShape::Sphere, .Center = { 0.0f, 0.5f, 0.0f } },
-        ColliderComponent{ .Shape = ColliderShape::Capsule, .Center = { 0.0f, 1.0f, 0.0f } });
+        ColliderComponent{ { .Shape = ColliderShape::Box, .Center = { 0.0f, 0.5f, 0.0f } } },
+        ColliderComponent{ { .Shape = ColliderShape::Sphere, .Center = { 0.0f, 0.5f, 0.0f } } },
+        ColliderComponent{ { .Shape = ColliderShape::Capsule, .Center = { 0.0f, 1.0f, 0.0f } } });
     CAPTURE(static_cast<int>(collider.Shape));
 
     Floor();
@@ -173,7 +173,7 @@ TEST_CASE_METHOD(Fixture, "A collider that becomes a mesh is at the entity's ori
     REQUIRE(cube);
     Floor();
     const Entity crate = Create("Crate", { 0.0f, 0.5f, 0.0f });
-    crate.Emplace<ColliderComponent>(ColliderComponent{ .Mesh = cube, .Center = { 0.0f, 0.5f, 0.0f } });
+    crate.Emplace<ColliderComponent>(ColliderComponent{ { .Mesh = cube, .Center = { 0.0f, 0.5f, 0.0f } } });
     crate.Emplace<RigidBodyComponent>();
 
     Steps(100);
@@ -212,7 +212,7 @@ TEST_CASE_METHOD(Fixture, "A body whose collider is away from it keeps its origi
 {
     Settings.Gravity = {};
     const Entity body = Create("Body", { 1.0f, 2.0f, 3.0f });
-    body.Emplace<ColliderComponent>(ColliderComponent{ .Center = { 2.0f, 0.0f, 0.0f } });
+    body.Emplace<ColliderComponent>(ColliderComponent{ { .Center = { 2.0f, 0.0f, 0.0f } } });
     body.Emplace<RigidBodyComponent>();
     Steps(100);
     CHECK(IsAt(body, { 1.0f, 2.0f, 3.0f }));
@@ -234,7 +234,7 @@ TEST_CASE_METHOD(Fixture, "The velocity of a spinning body is that of its center
 {
     Settings.Gravity = {};
     const Entity body = Create("Body", {});
-    body.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Sphere, .Center = { 1.0f, 0.0f, 0.0f } });
+    body.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Sphere, .Center = { 1.0f, 0.0f, 0.0f } } });
     body.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 2.0f });
 
     Steps(1); // which finds its center of mass
@@ -377,7 +377,7 @@ TEST_CASE_METHOD(Fixture, "What a surface is made of says how far a crate slides
     changed.Patch<ColliderComponent>([&](ColliderComponent& collider) { collider.Material = ice; });
 
     const Entity ball = Crate("Ball", { 6.0f, 3.0f, 0.0f });
-    ball.Patch<ColliderComponent>([&](ColliderComponent& collider) { collider = { .Shape = ColliderShape::Sphere, .Material = rubber }; });
+    ball.Patch<ColliderComponent>([&](ColliderComponent& collider) { collider = { { .Shape = ColliderShape::Sphere }, rubber }; });
 
     Steps(48); // falls for 0.71 s, and is on its way up again after 0.75 s
     CHECK(Physics().GetVelocity(ball).y > 4.0f);
@@ -566,7 +566,7 @@ TEST_CASE_METHOD(Fixture, "What is made can be pushed in the same system", "[phy
     {
         bullet = scene.CreateEntity(scene.Top());
         CHECK(IsExactly(physics.GetVelocity(bullet), glm::vec3(0.0f)));
-        bullet.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Sphere, .Radius = 0.1f });
+        bullet.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Sphere, .Radius = 0.1f } });
         bullet.Emplace<RigidBodyComponent>();
         physics.SetVelocity(bullet, { 0.0f, 0.0f, 32.0f });
         CHECK(IsExactly(physics.GetVelocity(bullet), glm::vec3(0.0f, 0.0f, 32.0f)));
@@ -637,7 +637,7 @@ TEST_CASE_METHOD(Fixture, "A body follows its components while the game runs, an
     Steps(1);
 
     crate.Patch<RigidBodyComponent>([](RigidBodyComponent& body) { body.Mass = 10.0f; });
-    crate.Patch<ColliderComponent>([](ColliderComponent& collider) { collider = { .Shape = ColliderShape::Capsule, .Radius = 1.0f, .Height = 4.0f }; });
+    crate.Patch<ColliderComponent>([](ColliderComponent& collider) { collider = { { .Shape = ColliderShape::Capsule, .Radius = 1.0f, .Height = 4.0f } }; });
     SetScale(crate, glm::vec3(0.5f));
     Steps(1);
     CHECK(Physics().GetVelocity(crate).z == Approx(1.0f).margin(0.01f));
@@ -918,7 +918,7 @@ TEST_CASE_METHOD(Fixture, "A fast body doesn't pass a thin wall", "[physics]")
     const auto shoot = [&](bool fast)
     {
         const Entity bullet = Create("Bullet", {});
-        bullet.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Sphere, .Radius = 0.05f });
+        bullet.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Sphere, .Radius = 0.05f } });
         bullet.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Fast = fast });
         Physics().SetVelocity(bullet, { 0.0f, 0.0f, 300.0f });
         Steps(16);
@@ -939,18 +939,18 @@ TEST_CASE_METHOD(Fixture, "A mesh is exact without a dynamic body, and its hull 
     REQUIRE(ball);
 
     const Entity ground = Create("Ground", {});
-    ground.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Mesh, .Mesh = plane });
+    ground.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Mesh, .Mesh = plane } });
     SetScale(ground, GENERATE(glm::vec3(2.0f, 1.0f, 2.0f), glm::vec3(-2.0f, 1.0f, 2.0f)));
 
     const Entity crate = Crate("Crate", { 0.0f, 1.0f, 0.0f });
     const Entity sphere = Create("Sphere", { 5.0f, 2.0f, 0.0f });
-    sphere.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Mesh, .Mesh = ball });
+    sphere.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Mesh, .Mesh = ball } });
     sphere.Emplace<RigidBodyComponent>();
     SetScale(sphere, glm::vec3(2.0f));
 
     // An exact one that moves, and carries what is on it
     const Entity lift = Create("Lift", { 0.0f, 3.0f, 50.0f });
-    lift.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Mesh, .Mesh = plane });
+    lift.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Mesh, .Mesh = plane } });
     lift.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Kinematic = true });
     const Entity passenger = Crate("Passenger", { 0.0f, 3.5f, 50.0f });
     Code().Fixed = [&](ScenePart&, crimson::Physics&) { Move(lift, lift.Get<TransformComponent>().Position + glm::vec3(0.0f, 0.01f, 0.0f)); };
@@ -973,7 +973,7 @@ TEST_CASE_METHOD(Fixture, "A collider without a usable shape is left out with on
 
     const Entity body = Crate("Body", { 0.0f, 3.0f, 0.0f });
     const Entity statue = Create("Statue", { 0.0f, -1.0f, 0.0f }, body);
-    statue.Emplace<ColliderComponent>(ColliderComponent{ .Shape = ColliderShape::Mesh, .Mesh = cube });
+    statue.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Mesh, .Mesh = cube } });
     const Entity flatBox = Box("Flat", { 0.0f, -2.0f, 0.0f }, glm::vec3(1.0f), body);
     SetScale(flatBox, { 1.0f, 0.0f, 1.0f });
 

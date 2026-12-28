@@ -87,7 +87,7 @@ namespace crimson
         return edges;
     }
 
-    ColliderShapeResult ColliderShapes::Make(const ColliderComponent& collider, const glm::vec3& scale, bool dynamic)
+    ColliderShapeResult ColliderShapes::Make(const CollisionShape& collider, const glm::vec3& scale, bool dynamic)
     {
         constexpr float kFlat = 0.000001f;
         const glm::vec3 size = glm::abs(scale);

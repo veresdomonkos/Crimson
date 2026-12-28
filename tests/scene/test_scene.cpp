@@ -1198,7 +1198,7 @@ TEST_CASE("What follows the entities hears of each one made, moved and destroyed
 TEST_CASE("A collider's dimensions take the scale the way physics does", "[scene]")
 {
     const glm::vec3 scale(2.0f, -3.0f, 4.0f);
-    ColliderComponent collider{ .Size = glm::vec3(2.0f), .Radius = 0.5f, .Height = 3.0f };
+    ColliderComponent collider{ { .Size = glm::vec3(2.0f), .Radius = 0.5f, .Height = 3.0f } };
 
     CHECK(DimensionsOf(collider, scale).HalfExtents == glm::vec3(2.0f, 3.0f, 4.0f));
 

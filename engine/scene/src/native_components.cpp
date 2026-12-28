@@ -131,60 +131,71 @@ namespace crimson
         }
     }
 
+    // The fields of a CollisionShape, which come first in what has one
+    template <std::derived_from<CollisionShape> T>
+    static ComponentBuilder<T>& DescribeShape(ComponentBuilder<T>& component)
+    {
+        const auto isBox = [](const T& component) { return component.Shape == ColliderShape::Box; };
+        const auto isCapsule = [](const T& component) { return component.Shape == ColliderShape::Capsule; };
+        const auto isRound = [](const T& component) { return component.Shape == ColliderShape::Sphere || component.Shape == ColliderShape::Capsule; };
+        const auto isMesh = [](const T& component) { return component.Shape == ColliderShape::Mesh; };
+        const auto isNoMesh = [](const T& component) { return component.Shape != ColliderShape::Mesh; };
+
+        return component
+            .Field("shape", &CollisionShape::Shape)
+            .Field("size", &CollisionShape::Size).Speed(0.01f).VisibleIf(isBox)
+            .Field("radius", &CollisionShape::Radius).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isRound)
+            .Field("height", &CollisionShape::Height).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isCapsule)
+            .Field("mesh", &CollisionShape::Mesh).VisibleIf(isMesh)
+            .Field("center", &CollisionShape::Center).Speed(0.01f).VisibleIf(isNoMesh);
+    }
+
+    static void ConstrainShape(CollisionShape& shape)
+    {
+        shape.Size = glm::max(shape.Size, glm::vec3(kMinShapeSize));
+
+        if (shape.Shape == ColliderShape::Capsule)
+            shape.Height = std::max(shape.Height, 2.0f * shape.Radius);
+    }
+
     void Describe(ComponentBuilder<ColliderComponent>& collider)
     {
-        const auto isBox = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Box; };
-        const auto isCapsule = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Capsule; };
-        const auto isRound = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Sphere || collider.Shape == ColliderShape::Capsule; };
-        const auto isMesh = [](const ColliderComponent& collider) { return collider.Shape == ColliderShape::Mesh; };
-        const auto isNoMesh = [](const ColliderComponent& collider) { return collider.Shape != ColliderShape::Mesh; };
-
         collider.Named("collider", "Collider")
             .Icon("box-select")
-            .Description("The shape other things bump into")
-            .Field("shape", &ColliderComponent::Shape)
-            .Field("size", &ColliderComponent::Size).Speed(0.01f).VisibleIf(isBox)
-            .Field("radius", &ColliderComponent::Radius).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isRound)
-            .Field("height", &ColliderComponent::Height).Range(kMinShapeSize, kMaxShapeSize).Speed(0.01f).VisibleIf(isCapsule)
-            .Field("mesh", &ColliderComponent::Mesh).VisibleIf(isMesh)
-            .Field("center", &ColliderComponent::Center).Speed(0.01f).VisibleIf(isNoMesh)
+            .Description("The shape other things bump into");
+
+        DescribeShape(collider)
             .Field("material", &ColliderComponent::Material)
             .Field("layer", &ColliderComponent::Layer)
-            .Constrain([](ColliderComponent& collider)
-            {
-                collider.Size = glm::max(collider.Size, glm::vec3(kMinShapeSize));
-
-                if (collider.Shape == ColliderShape::Capsule)
-                    collider.Height = std::max(collider.Height, 2.0f * collider.Radius);
-            })
+            .Constrain([](ColliderComponent& collider) { ConstrainShape(collider); })
             .Preset("Physics", "Box Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Box; })
             .Preset("Physics", "Sphere Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Sphere; })
             .Preset("Physics", "Capsule Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Capsule; })
             .Preset("Physics", "Mesh Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Mesh; });
     }
 
-    glm::vec3 CenterOf(const ColliderComponent& collider)
+    glm::vec3 CenterOf(const CollisionShape& shape)
     {
-        return collider.Shape == ColliderShape::Mesh ? glm::vec3(0.0f) : collider.Center;
+        return shape.Shape == ColliderShape::Mesh ? glm::vec3(0.0f) : shape.Center;
     }
 
-    ColliderDimensions DimensionsOf(const ColliderComponent& collider, const glm::vec3& scale)
+    ColliderDimensions DimensionsOf(const CollisionShape& shape, const glm::vec3& scale)
     {
         const glm::vec3 size = glm::abs(scale);
         ColliderDimensions dimensions;
 
-        switch (collider.Shape)
+        switch (shape.Shape)
         {
             case ColliderShape::Box:
-                dimensions.HalfExtents = 0.5f * collider.Size * size;
+                dimensions.HalfExtents = 0.5f * shape.Size * size;
                 break;
             case ColliderShape::Sphere:
-                dimensions.Radius = collider.Radius * std::max({ size.x, size.y, size.z });
+                dimensions.Radius = shape.Radius * std::max({ size.x, size.y, size.z });
                 break;
             case ColliderShape::Capsule:
-                dimensions.Radius = collider.Radius * std::max(size.x, size.z);
+                dimensions.Radius = shape.Radius * std::max(size.x, size.z);
                 // Which is a sphere without a cylinder (CapsuleShapeSettings::Create)
-                dimensions.HalfCylinder = std::max(0.5f * collider.Height * size.y - dimensions.Radius, 0.0f);
+                dimensions.HalfCylinder = std::max(0.5f * shape.Height * size.y - dimensions.Radius, 0.0f);
                 break;
             case ColliderShape::Mesh:
                 break;

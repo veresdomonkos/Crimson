@@ -447,7 +447,7 @@ TEST_CASE_METHOD(AssetFixture, "Every kind of entity draws in the Inspector", "[
         make("Camera", AnyValue::Of(CameraComponent{ .Projection = projection }));
 
     for (const ColliderShape shape : { ColliderShape::Box, ColliderShape::Sphere, ColliderShape::Capsule, ColliderShape::Mesh })
-        editor.Put(make("Crate", AnyValue::Of(ColliderComponent{ .Shape = shape })), AnyValue::Of(RigidBodyComponent{}));
+        editor.Put(make("Crate", AnyValue::Of(ColliderComponent{ { .Shape = shape } })), AnyValue::Of(RigidBodyComponent{}));
 
     const ConstEntity guard = make("Guard", AnyValue::New(*health));
 
@@ -1057,7 +1057,7 @@ TEST_CASE_METHOD(AssetFixture, "Edit shape has handles in place of the gizmo, an
     const ConstEntity marker = create("Marker", eye + (cubeAt - eye) * 1.4f, AnyValue::Of(LightComponent{ .Range = 0.1f }));
 
     // Colliders before the cube and behind it, both seen on it
-    const ColliderComponent small{ .Size = glm::vec3(0.4f) };
+    const ColliderComponent small{ { .Size = glm::vec3(0.4f) } };
     const ConstEntity front = create("Front", eye + (cubeAt + right * 0.5f - eye) * 0.6f, AnyValue::Of(small));
     const ConstEntity behind = create("Behind", eye + (cubeAt - up * 0.6f - eye) * 1.5f, AnyValue::Of(small));
 
