@@ -14,6 +14,7 @@
 
 #include "body_pose.hpp"
 #include "crimson/scene/components.hpp"
+#include "crimson/scene/entity.hpp"
 
 namespace crimson
 {
@@ -73,6 +74,9 @@ namespace crimson
         [[nodiscard]] bool IsKinematic() const { return Settings && Settings->Kinematic; }
         [[nodiscard]] bool IsDynamic() const { return Settings && !Settings->Kinematic; }
     };
+
+    // Gone or switched off, which has nothing in the simulation
+    [[nodiscard]] bool IsOff(ConstEntity entity);
 
     [[nodiscard]] const Body& BodyOf(const JPH::Body& body);
     [[nodiscard]] Body& BodyOf(JPH::Body& body);

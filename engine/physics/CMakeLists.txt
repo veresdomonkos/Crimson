@@ -20,6 +20,7 @@ set(PHYSICS_SOURCES
     src/physics_layers.hpp
     src/physics_world.cpp
     src/physics_world.hpp
+    src/queries.cpp
 )
 
 add_library(crimson_physics STATIC ${PHYSICS_HEADERS} ${PHYSICS_SOURCES})

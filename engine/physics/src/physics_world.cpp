@@ -28,11 +28,6 @@ namespace crimson
 
     constexpr float kLeastMass = 0.001f;
 
-    static bool IsOff(ConstEntity entity)
-    {
-        return !entity || entity.Has<InactiveInHierarchyComponent>();
-    }
-
     static ConstEntity ParentOf(ConstEntity entity)
     {
         return entity.GetEntities()->GetEntity(entity.Get<RelationshipComponent>().Parent);
@@ -686,6 +681,7 @@ namespace crimson
 
     void PhysicsWorld::Step(SceneEntities& entities, const ColliderChanges& colliders, const BodyChanges& bodies, const WorldChanges& moved, float seconds)
     {
+        m_entities = &entities;
         RefreshStale(entities, colliders, bodies, moved);
         TakeAll(entities, moved, seconds);
         PushAll(entities, seconds);

@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -18,6 +19,31 @@
 namespace crimson
 {
     class PhysicsWorld;
+
+    // Which colliders a query finds
+    struct QueryFilter
+    {
+        std::vector<CollisionLayerID> Layers; // the ones in any of these, or in any layer if empty
+        std::vector<ConstEntity> Ignore;      // bodies, with all their colliders
+        bool Triggers = false;                // whether triggers are found too
+    };
+
+    // What a ray or a cast hit first
+    struct PhysicsHit
+    {
+        ConstEntity Body;     // the entity of the rigid body, or the collider's own without one
+        ConstEntity Collider;
+        glm::vec3 Point;      // in the world, on the collider
+        glm::vec3 Normal;     // out of the collider. Back along the way for a ray that starts inside.
+        float Distance;       // how far it went
+        PhysicsMaterialID Material;
+    };
+
+    struct PhysicsOverlap
+    {
+        ConstEntity Body;
+        ConstEntity Collider;
+    };
 
     // Moves the entities with a RigidBodyComponent, and asks and pushes them.
     //
@@ -69,6 +95,23 @@ namespace crimson
         // At once, while its position goes on. This is how a body is turned smoothly in Update. Kinematic bodies, so also those under it,
         // turn there in the next step and push. Teleport with a rotation doesn't.
         void SetRotation(Entity entity, const glm::quat& rotation);
+
+        // The closest collider along the way, from its origin and as long as the distance. The direction needn't be of length 1.
+        // Queries find the colliders where the last step left them, so nothing before the first one, and not what was added since.
+        // What is gone or switched off isn't found. A ray that starts in a collider hits it at once.
+        [[nodiscard]] std::optional<PhysicsHit> Raycast(const glm::vec3& origin, const glm::vec3& direction, float distance,
+                                                        const QueryFilter& filter = {}) const;
+
+        // The same for a shape that is moved along the way
+        [[nodiscard]] std::optional<PhysicsHit> SphereCast(const glm::vec3& origin, float radius, const glm::vec3& direction, float distance,
+                                                           const QueryFilter& filter = {}) const;
+        [[nodiscard]] std::optional<PhysicsHit> BoxCast(const glm::vec3& origin, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                                        const glm::vec3& direction, float distance, const QueryFilter& filter = {}) const;
+
+        // Every collider that the shape overlaps, each once
+        [[nodiscard]] std::vector<PhysicsOverlap> OverlapSphere(const glm::vec3& center, float radius, const QueryFilter& filter = {}) const;
+        [[nodiscard]] std::vector<PhysicsOverlap> OverlapBox(const glm::vec3& center, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                                             const QueryFilter& filter = {}) const;
 
         // For the systems of AddPhysics
         void Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,

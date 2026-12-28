@@ -61,6 +61,36 @@ inline const System kMoveLifts{ "MoveLifts", Stage::Fixed, MoveLifts };
 
 `SetVelocity` drops what impulses asked for before it would have added, and `SetAngularVelocity` the turn they would have given. An impulse after it adds up, so to set a velocity and push, set first.
 
+## Asking what is there
+
+The `Physics` service finds colliders, for what the player looks at, whether there is ground under its feet, or who is in reach of an explosion:
+
+| Call | Finds |
+|:-----|:------|
+| `Raycast` | the first collider along a ray |
+| `SphereCast`, `BoxCast` | the first one a shape touches that is moved along a way, like a ray with a thickness |
+| `OverlapSphere`, `OverlapBox` | every collider in a place |
+
+```cpp
+// What is in the middle of the camera's view
+void LookAt(const ScenePart& scene, const Physics& physics, Looking& looking)
+{
+    for (const auto [camera, lens, world] : scene.Each<CameraComponent, WorldTransformComponent>())
+    {
+        const glm::vec3 eye(world.Matrix[3]);
+        const glm::vec3 forward(-world.Matrix[2]); // a camera looks along -Z
+
+        const std::optional<PhysicsHit> hit = physics.Raycast(eye, forward, 100.0f, { .Ignore = { looking.Player } });
+        looking.At = hit ? hit->Body : ConstEntity{};
+    }
+}
+```
+
+- **A hit** says the body, the collider, the point, the normal, the distance and the collider's material. The body is the entity of the rigid body, or the collider's own without one.
+- **A filter** takes `.Layers` (all if empty), `.Ignore`, a list of bodies with all their colliders, like the one that asks, and `.Triggers`, which are skipped unless it is true.
+- **What is found** is where the last step left it. Nothing is found before the first step, and what was added since the last one isn't yet. What is destroyed or switched off isn't found.
+- **A cast that starts in a collider** hits it at once, at a distance of 0.
+
 ## Fixed or Update
 
 Physics moves in steps of 1/60 of a second, however often a frame is drawn. The code in `Fixed` runs once for each step, and the code in `Update` once for each frame.
@@ -129,6 +159,6 @@ There can be 30 layers. The colliders of one body can be in different ones. A co
 
 ## Not there yet
 
-- Asking physics what a ray hits or what touches what, and triggers ([#193](https://github.com/veresdomonkos/Crimson/issues/193))
+- Hearing what touches what, and triggers ([#193](https://github.com/veresdomonkos/Crimson/issues/193))
 - A body made for walking characters ([#195](https://github.com/veresdomonkos/Crimson/issues/195))
 - Joints for doors, drawers and what hangs ([#287](https://github.com/veresdomonkos/Crimson/issues/287))

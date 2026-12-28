@@ -125,6 +125,34 @@ namespace crimson
         m_world->WritePoses(EntitiesOf(scene), moved, fraction);
     }
 
+    std::optional<PhysicsHit> Physics::Raycast(const glm::vec3& origin, const glm::vec3& direction, float distance, const QueryFilter& filter) const
+    {
+        return m_world->Raycast(origin, direction, distance, filter);
+    }
+
+    std::optional<PhysicsHit> Physics::SphereCast(const glm::vec3& origin, float radius, const glm::vec3& direction, float distance,
+                                                  const QueryFilter& filter) const
+    {
+        return m_world->SphereCast(origin, radius, direction, distance, filter);
+    }
+
+    std::optional<PhysicsHit> Physics::BoxCast(const glm::vec3& origin, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                               const glm::vec3& direction, float distance, const QueryFilter& filter) const
+    {
+        return m_world->BoxCast(origin, halfExtents, rotation, direction, distance, filter);
+    }
+
+    std::vector<PhysicsOverlap> Physics::OverlapSphere(const glm::vec3& center, float radius, const QueryFilter& filter) const
+    {
+        return m_world->OverlapSphere(center, radius, filter);
+    }
+
+    std::vector<PhysicsOverlap> Physics::OverlapBox(const glm::vec3& center, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                                    const QueryFilter& filter) const
+    {
+        return m_world->OverlapBox(center, halfExtents, rotation, filter);
+    }
+
     static void RestorePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, Physics& physics) { physics.WritePoses(scene, moved, 1.0f); }
     static void StepPhysics(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
                             const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time)

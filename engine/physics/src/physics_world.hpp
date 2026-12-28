@@ -19,6 +19,7 @@
 #include "collider_shapes.hpp"
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/assets/asset_store.hpp"
+#include "crimson/physics/physics.hpp"
 #include "crimson/runtime/changes.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "physics_layers.hpp"
@@ -74,6 +75,16 @@ namespace crimson
         [[nodiscard]] glm::vec3 VelocityOf(ConstEntity entity) const;
         [[nodiscard]] glm::vec3 AngularVelocityOf(ConstEntity entity) const;
 
+        // As Physics has them
+        [[nodiscard]] std::optional<PhysicsHit> Raycast(const glm::vec3& origin, const glm::vec3& direction, float distance, const QueryFilter& filter);
+        [[nodiscard]] std::optional<PhysicsHit> SphereCast(const glm::vec3& origin, float radius, const glm::vec3& direction, float distance,
+                                                           const QueryFilter& filter);
+        [[nodiscard]] std::optional<PhysicsHit> BoxCast(const glm::vec3& origin, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                                        const glm::vec3& direction, float distance, const QueryFilter& filter);
+        [[nodiscard]] std::vector<PhysicsOverlap> OverlapSphere(const glm::vec3& center, float radius, const QueryFilter& filter);
+        [[nodiscard]] std::vector<PhysicsOverlap> OverlapBox(const glm::vec3& center, const glm::vec3& halfExtents, const glm::quat& rotation,
+                                                             const QueryFilter& filter);
+
         // At once. What is left out stays physics' own. What is under the entity goes along by the same movement, but for a dynamic body
         // and what is under that. With a position all of it is there without a way, and with only a rotation the kinematic ones turn
         // there in the step, and push.
@@ -124,6 +135,13 @@ namespace crimson
 
         void PlaceUnder(Entity entity, const Movement& movement);
         void TakeAlong(Body& body, ConstEntity entity, const Movement& movement);
+
+        // The layers as bits, all of them if there is none
+        [[nodiscard]] uint32_t BitsOf(const std::vector<CollisionLayerID>& layers);
+        [[nodiscard]] PhysicsHit HitOf(JPH::BodyID id, const JPH::SubShapeID& subShape, const glm::vec3& point, const glm::vec3& normal, float distance) const;
+        [[nodiscard]] std::optional<PhysicsHit> Cast(const JPH::Shape& shape, const Pose& from, const glm::vec3& direction, float distance,
+                                                     const QueryFilter& filter);
+        [[nodiscard]] std::vector<PhysicsOverlap> Overlap(const JPH::Shape& shape, const Pose& at, const QueryFilter& filter);
 
         // Makes the entity's body, or adjusts the one it has, or removes it. Null if it has none then. Velocity and pose stay. The
         // bodies that it took colliders from, or that get those it let go, are stale after it.
@@ -198,6 +216,8 @@ namespace crimson
         StaleBodies m_stale; // to be refreshed in the next step
 
         std::vector<Body*> m_moving; // what Jolt moved in the last step, and what is to be taken in the next
+
+        const SceneEntities* m_entities = nullptr; // that it was stepped with, for the queries
 
         bool m_hasStepped = false;
         JPH::EPhysicsUpdateError m_lastError = JPH::EPhysicsUpdateError::None;
