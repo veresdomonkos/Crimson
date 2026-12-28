@@ -654,7 +654,7 @@ namespace crimson::editor
         const auto rank = [](const CreateOption& option)
         {
             const TypeInfo* const order[] = { &TypeOf<MeshRendererComponent>(), &TypeOf<LightComponent>(), &TypeOf<CameraComponent>(),
-                                              &TypeOf<ColliderComponent>() };
+                                              &TypeOf<ColliderComponent>(), &TypeOf<TriggerComponent>() };
             return std::ranges::find(order, option.Type) - std::begin(order);
         };
 
@@ -718,7 +718,7 @@ namespace crimson::editor
             color = ui::theme::KindLight;
         else if (&type == &TypeOf<CameraComponent>())
             color = ui::theme::KindCamera;
-        else if (&type == &TypeOf<ColliderComponent>())
+        else if (&type == &TypeOf<ColliderComponent>() || &type == &TypeOf<TriggerComponent>())
             color = ui::theme::KindPhysics;
 
         return ui::MenuIcon{ icon, color };

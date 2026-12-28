@@ -206,7 +206,7 @@ namespace crimson::pictures
     { "name": "House", "position": [4, -0.5, -3], "rotation": [0, -20, 0], "meshRenderer": { "mesh": "props/house.glb#house", "materials": [ "props/house.glb#Walls", "props/house.glb#Roof", "props/house.glb#Door" ] } },
     { "name": "Player", "position": [0, 1, 4], "instance": "scenes/player.scene" },
     { "name": "Camera", "position": [0, 2, 8], "rotation": [-12, 0, 0], "camera": {} },
-    { "name": "Trigger", "position": [3, 1, 0], "collider": { "shape": "box", "size": [2, 2, 2] } },
+    { "name": "Trigger", "position": [3, 1, 0], "trigger": { "shape": "box", "size": [2, 2, 2] } },
     { "name": "Spawn Point", "position": [-12504.436, 0, 23.4355], "rotation": [0, 35, -179.6] },
     { "name": "Lights", "children": [
         { "name": "Sun", "position": [0, 10, 0], "rotation": [-50, 30, 0], "light": { "type": "directional", "color": [1.0, 0.9, 0.72], "intensity": 1.5 } },

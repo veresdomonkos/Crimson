@@ -172,3 +172,20 @@ TEST_CASE_METHOD(PhysicsGame, "An overlap finds each collider in the place once,
     CHECK(Physics().OverlapSphere({ 0.0f, 10.0f, 0.0f }, 1.0f).empty());
     CHECK(Physics().OverlapSphere({}, 3.0f, { .Ignore = { table, floor } }).empty());
 }
+
+TEST_CASE_METHOD(PhysicsGame, "A query passes over a rigid body that has only triggers", "[physics]")
+{
+    const Entity zone = Create("Zone", { 0.0f, 0.0f, -3.0f });
+    zone.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Kinematic = true });
+    const Entity part = Create("Part", {}, zone);
+    part.Emplace<TriggerComponent>(TriggerComponent{ { .Size = glm::vec3(2.0f) } });
+    Steps(1);
+
+    for (const bool withTriggers : { false, true })
+    {
+        const QueryFilter filter{ .Triggers = withTriggers };
+        CHECK(Physics().OverlapSphere({ 0.0f, 0.0f, -3.0f }, 1.0f, filter).size() == (withTriggers ? 1 : 0));
+        CHECK(Physics().SphereCast({}, 0.5f, kForward, 10.0f, filter).has_value() == withTriggers);
+        CHECK(Physics().Raycast({}, kForward, 10.0f, filter).has_value() == withTriggers);
+    }
+}

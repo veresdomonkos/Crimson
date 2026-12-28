@@ -51,20 +51,24 @@ namespace crimson::editor
             }
         }
 
-        class ColliderPlugin final : public TypePlugin
+        // Of a component with a CollisionShape
+        template <std::derived_from<CollisionShape> T>
+        class ShapePlugin final : public TypePlugin
         {
         public:
-            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<ColliderComponent>(); }
+            explicit ShapePlugin(ui::Color color) : m_color(color) {}
+
+            bool Handles(const TypeInfo& type) const override { return &type == &TypeOf<T>(); }
             bool HasShapes() const override { return true; }
 
             // As physics places it: around where CenterOf is in the world, as big as the scale makes it
             void DrawGizmos(Gizmos& gizmos, ConstAnyPtr component) const override
             {
-                const auto& collider = component.As<ColliderComponent>();
+                const auto& collider = component.As<T>();
                 if (SmallestOf(gizmos.Scale()) < 0.000001f)
                     return;
 
-                gizmos.SetColor(ui::theme::KindPhysics);
+                gizmos.SetColor(m_color);
 
                 const ColliderDimensions dimensions = DimensionsOf(collider, gizmos.Scale());
                 const glm::vec3 center = gizmos.FromEntity(CenterOf(collider));
@@ -81,7 +85,8 @@ namespace crimson::editor
                         gizmos.Capsule(center, dimensions.Radius, dimensions.HalfCylinder);
                         break;
                     case ColliderShape::Mesh:
-                        for (const HullEdge& edge : gizmos.Edges(collider.Mesh, IsMovedByPhysics(gizmos.Entity())))
+                        // A trigger's mesh is always its hull
+                        for (const HullEdge& edge : gizmos.Edges(collider.Mesh, std::same_as<T, TriggerComponent> || IsMovedByPhysics(gizmos.Entity())))
                             gizmos.Line(gizmos.FromEntity(edge.From), gizmos.FromEntity(edge.To));
                         break;
                 }
@@ -89,11 +94,11 @@ namespace crimson::editor
 
             void EditGizmos(editor::Handles& handles, MutAnyPtr component) const override
             {
-                auto& collider = component.As<ColliderComponent>();
+                auto& collider = component.As<T>();
                 if (SmallestOf(handles.Scale()) < 0.000001f)
                     return;
 
-                handles.SetColor(ui::theme::KindPhysics);
+                handles.SetColor(m_color);
 
                 const ColliderDimensions dimensions = DimensionsOf(collider, handles.Scale());
                 const glm::vec3 center = handles.FromEntity(CenterOf(collider));
@@ -146,11 +151,18 @@ namespace crimson::editor
                         break;
                 }
             }
+        private:
+            ui::Color m_color;
         };
     }
 
     std::unique_ptr<TypePlugin> MakeColliderPlugin()
     {
-        return std::make_unique<ColliderPlugin>();
+        return std::make_unique<ShapePlugin<ColliderComponent>>(ui::theme::KindPhysics);
+    }
+
+    std::unique_ptr<TypePlugin> MakeTriggerPlugin()
+    {
+        return std::make_unique<ShapePlugin<TriggerComponent>>(ui::theme::GizmoTrigger);
     }
 }

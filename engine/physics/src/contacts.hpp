@@ -6,6 +6,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <vector>
 
 #include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
@@ -25,8 +26,17 @@ namespace crimson
     class ContactTracker final : public JPH::ContactListener
     {
     public:
-        // Null for an entity that has no body any more
-        using FindBody = std::function<const Body*(entt::entity entity)>;
+        // One of the two bodies an entity can have, its sensor sorted first
+        struct BodyKey
+        {
+            bool IsSolid;
+            entt::entity Entity;
+
+            auto operator<=>(const BodyKey&) const = default;
+        };
+
+        // Null for one that there is no more
+        using FindBody = std::function<const Body*(const BodyKey& key)>;
 
         JPH::ValidateResult OnContactValidate(const JPH::Body& body1, const JPH::Body& body2, JPH::RVec3Arg baseOffset,
                                               const JPH::CollideShapeResult& result) override;
@@ -35,13 +45,16 @@ namespace crimson
         void OnContactPersisted(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold,
                                 JPH::ContactSettings& settings) override;
 
+        // A collider that went through a trigger within the step, at the fraction of its way, without touching it before or after
+        void Crossed(float fraction, entt::entity area, entt::entity trigger, entt::entity body, const Part& collider);
+
         // After a step: adds what it began and ended
         void Finish(const SceneEntities& entities, const FindBody& find, ContactEvents& events);
     private:
-        // Of two bodies by their entities, A the lower one
+        // Of two bodies, A the lower one, so a sensor is A
         struct BodyPair
         {
-            entt::entity A, B;
+            BodyKey A, B;
 
             auto operator<=>(const BodyPair&) const = default;
         };
@@ -64,7 +77,9 @@ namespace crimson
 
         using Touches = std::map<ColliderPair, Touch>;
 
-        // Whether the second is A, as the lower entity
+        [[nodiscard]] static BodyKey KeyOf(const JPH::Body& body);
+
+        // Whether the second is A
         [[nodiscard]] static bool IsSwapped(const JPH::Body& body1, const JPH::Body& body2);
         [[nodiscard]] static ColliderPair PairOf(const JPH::Body& body1, const JPH::SubShapeID& subShape1,
                                                  const JPH::Body& body2, const JPH::SubShapeID& subShape2);
@@ -80,6 +95,15 @@ namespace crimson
         Touches m_found;                      // in this step
         std::set<BodyPair> m_carried;         // whose colliders Jolt didn't look for again
         std::map<BodyPair, float> m_impulses; // of the contacts that are new
+
+        struct Crossing
+        {
+            float Fraction;
+            ColliderPair Pair;
+            Touch What;
+        };
+
+        std::vector<Crossing> m_crossed;
 
         Touches m_touching; // after the last step
     };

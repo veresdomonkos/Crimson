@@ -15,6 +15,7 @@ namespace crimson::editor
     std::unique_ptr<TypePlugin> MakeCameraPlugin();
     std::unique_ptr<TypePlugin> MakeLightPlugin();
     std::unique_ptr<TypePlugin> MakeColliderPlugin();
+    std::unique_ptr<TypePlugin> MakeTriggerPlugin();
 
     // Opens the asset's file in the program the system has for its type, which is where textures and meshes are edited.
     // Their plugins' Open.

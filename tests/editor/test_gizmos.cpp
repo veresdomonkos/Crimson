@@ -101,7 +101,7 @@ TEST_CASE_METHOD(Fixture, "Cameras, lights and colliders have gizmos, from their
         ids.push_back(type.Type->Id);
 
     std::ranges::sort(ids);
-    CHECK(ids == std::vector<std::string>{ "camera", "collider", "light" });
+    CHECK(ids == std::vector<std::string>{ "camera", "collider", "light", "trigger" });
 }
 
 TEST_CASE_METHOD(Fixture, "Shapes are of the selection and what is under it, or of all, and icons of all", "[editor][gizmos]")
@@ -177,6 +177,29 @@ TEST_CASE_METHOD(Fixture, "A collider is drawn where physics has it, also on a s
 
     // Only what has no icon is clicked by its lines
     CHECK(List.Lines[0].Clickable);
+}
+
+TEST_CASE_METHOD(Fixture, "A trigger is drawn and dragged as a collider is, in a color of its own", "[editor][gizmos]")
+{
+    const Entity zone = World.CreateEntity("Zone");
+    zone.Emplace<TriggerComponent>(TriggerComponent{ { .Size = glm::vec3(2.0f) } });
+    const Entity box = World.CreateEntity("Box");
+    box.Emplace<ColliderComponent>();
+
+    Collect(box);
+    REQUIRE_FALSE(List.Lines.empty());
+    const ui::Color solid = List.Lines.front().Color;
+
+    Collect(zone);
+    REQUIRE_FALSE(List.Lines.empty());
+    CHECK(List.Lines.front().Color.R != solid.R);
+
+    Frame(zone, 1.0f, 0.0f, false, false);
+    Frame(zone, 1.0f, 0.0f, true, true);
+    Frame(zone, 3.0f, 0.0f, false, true);
+    CHECK(zone.Get<TriggerComponent>().Size.x == Approx(4.0f));
+    CHECK(zone.Get<TriggerComponent>().Center.x == Approx(1.0f));
+    Frame(zone, 3.0f, 0.0f, false, false);
 }
 
 TEST_CASE_METHOD(Fixture, "Dragging a box's side keeps the opposite one", "[editor][gizmos]")

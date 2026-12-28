@@ -180,6 +180,7 @@ TEST_CASE_METHOD(Fixture, "A collider and a rigid body survive being saved and l
 
     const Entity pill = Add(scene, "Pill");
     pill.Emplace<ColliderComponent>(ColliderComponent{ { .Shape = ColliderShape::Capsule, .Radius = 0.25f, .Height = 1.5f } });
+    pill.Emplace<TriggerComponent>(TriggerComponent{ { .Shape = ColliderShape::Sphere, .Radius = 3.0f }, CollisionLayerID::Generate() });
 
     const std::string text = assets.WriteAsset<SceneAsset>(scene);
     auto loaded = assets.ParseAsset<SceneAsset>(text, "test");
@@ -188,6 +189,7 @@ TEST_CASE_METHOD(Fixture, "A collider and a rigid body survive being saved and l
     CHECK(Root(*loaded, 0).Get<ColliderComponent>() == crate.Get<ColliderComponent>());
     CHECK(Root(*loaded, 0).Get<RigidBodyComponent>() == crate.Get<RigidBodyComponent>());
     CHECK(Root(*loaded, 1).Get<ColliderComponent>() == pill.Get<ColliderComponent>());
+    CHECK(Root(*loaded, 1).Get<TriggerComponent>() == pill.Get<TriggerComponent>());
     CHECK(assets.WriteAsset<SceneAsset>(*loaded) == text);
 }
 

@@ -31,6 +31,7 @@ namespace crimson
         types.Register<MeshRendererComponent>();
         types.Register<PhysicsMaterial>();
         types.Register<ColliderComponent>();
+        types.Register<TriggerComponent>();
         types.Register<RigidBodyComponent>();
     }
 }

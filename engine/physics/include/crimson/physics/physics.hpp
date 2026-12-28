@@ -80,6 +80,32 @@ namespace crimson
         float Speed = 0.0f;
     };
 
+    // What a body began or ended to be in, once for the pair however many triggers and colliders they have. Area is the trigger's
+    // side: the rigid body its triggers are a part of, or the trigger's own entity, with the trigger as its Collider and no
+    // material. Only rigid bodies enter, dynamic and kinematic ones, and never their own.
+    struct Trigger
+    {
+        TouchPhase Phase;
+        TouchSide Area, Other;
+    };
+
+    // The same for each pair of a trigger and a collider
+    struct TriggerContact
+    {
+        TouchPhase Phase;
+        TouchSide Area, Other;
+    };
+
+    [[nodiscard]] inline std::array<ConstEntity, 4> EntitiesIn(const Trigger& event)
+    {
+        return { event.Area.Body, event.Area.Collider, event.Other.Body, event.Other.Collider };
+    }
+
+    [[nodiscard]] inline std::array<ConstEntity, 4> EntitiesIn(const TriggerContact& event)
+    {
+        return { event.Area.Body, event.Area.Collider, event.Other.Body, event.Other.Collider };
+    }
+
     [[nodiscard]] inline std::array<ConstEntity, 4> EntitiesIn(const Collision& event)
     {
         return { event.A.Body, event.A.Collider, event.B.Body, event.B.Collider };
@@ -95,6 +121,8 @@ namespace crimson
     {
         std::vector<Collision> Collisions;
         std::vector<CollisionContact> CollisionContacts;
+        std::vector<Trigger> Triggers;
+        std::vector<TriggerContact> TriggerContacts;
     };
 
     // Moves the entities with a RigidBodyComponent, and asks and pushes them.
@@ -166,8 +194,8 @@ namespace crimson
                                                              const QueryFilter& filter = {}) const;
 
         // For the systems of AddPhysics
-        [[nodiscard]] ContactEvents Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
-                  const Changes<WorldTransformComponent>& moved, float seconds);
+        [[nodiscard]] ContactEvents Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<TriggerComponent>& triggers,
+                                         const Changes<RigidBodyComponent>& bodies, const Changes<WorldTransformComponent>& moved, float seconds);
         void WritePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, float fraction);
     private:
         std::unique_ptr<PhysicsWorld> m_world;

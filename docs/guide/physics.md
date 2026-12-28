@@ -14,6 +14,8 @@ What an entity is to physics, two components say:
 | a crate, a ball, a bullet | a **Collider** and a **Rigid Body** | physics. Your code pushes it. |
 | a lift, a door, a metro | a **Collider** and a **Rigid Body** with **Kinematic** on | your code, or its parent. It pushes what is in the way, and nothing pushes it. |
 
+A **Trigger** is a zone that blocks nothing and [says what enters and leaves it](#triggers).
+
 A rigid body moves as one with all the colliders at and under it, down to the next rigid body. So a table is one rigid body with a collider on it for the top, and one on each of four children for the legs.
 
 **A collider's shape** is a box, a sphere, a capsule or a mesh, and scales with its entity.
@@ -119,6 +121,40 @@ void PlayLandings(const Events<Collision>& collisions, Sounds& sounds)
 - **A landing can bounce** and so be heard more than once. Go by `Speed` and leave the soft ones out. Physics looks a little ahead, so something that only just misses can be heard too.
 - **In a scope,** a system hears what is about its part, and still the `Exit` of what it heard enter when that is destroyed.
 
+## Triggers
+
+A **Trigger** is a zone, like a goal, a pressure plate or the inside of a room. It has a shape of its own, picked like a collider's, and a layer. It needs no collider, and an entity can have both. **Create > Physics > Box Trigger** makes one.
+
+```cpp
+struct Door
+{
+    ConstEntity Zone;
+    int Inside = 0;
+};
+
+void CountAtDoor(const Events<Trigger>& triggers, Door& door)
+{
+    for (const Trigger& trigger : triggers)
+    {
+        if (trigger.Area.Body == door.Zone)
+            door.Inside += trigger.Phase == TouchPhase::Enter ? 1 : -1;
+    }
+}
+```
+
+| Event | Once for each | Says |
+|:------|:--------------|:-----|
+| `Trigger` | pair of bodies | `Area`, the side of the trigger, and `Other`, the side that entered or left |
+| `TriggerContact` | pair of a trigger and a collider | the same |
+
+- **Only rigid bodies enter,** dynamic and kinematic ones. A collider without a body doesn't, nor does another trigger, and a body never enters its own.
+- **It moves like a collider:** with its entity, or as a part of the rigid body above it. Triggers on several children of one body are one zone, so what goes from one to the next doesn't leave and enter again in `Trigger`.
+- **It follows the layers,** so a body only enters if its layer collides with the trigger's.
+- **A mesh** is its convex hull, so that it has an inside.
+- **Every `Enter` gets its `Exit`,** as with collisions. A body that falls asleep in a trigger stays in it.
+- **A body with Fast on** that goes through a thin trigger within one step is noticed, with an `Enter` and an `Exit`. That goes by a straight way from where it was to where it is, without its spin. Without **Fast** it can pass unnoticed.
+- **A query** skips triggers unless its filter has `.Triggers`.
+
 ## Fixed or Update
 
 Physics moves in steps of 1/60 of a second, however often a frame is drawn. The code in `Fixed` runs once for each step, and the code in `Update` once for each frame.
@@ -187,6 +223,5 @@ There can be 30 layers. The colliders of one body can be in different ones. A co
 
 ## Not there yet
 
-- Triggers ([#193](https://github.com/veresdomonkos/Crimson/issues/193))
 - A body made for walking characters ([#195](https://github.com/veresdomonkos/Crimson/issues/195))
 - Joints for doors, drawers and what hangs ([#287](https://github.com/veresdomonkos/Crimson/issues/287))

@@ -50,6 +50,9 @@ namespace crimson::editor::ui
         inline constexpr Color KindCamera  = FromRgb(0xb094cf);
         inline constexpr Color KindPhysics = FromRgb(0x7fb488);
 
+        // The outlines of triggers, apart from those of what is solid
+        inline constexpr Color GizmoTrigger = FromRgb(0x5fc4d6);
+
         // The letters and stripes of X, Y, Z and W fields
         inline constexpr Color AxisX = FromRgb(0xe57982);
         inline constexpr Color AxisY = FromRgb(0x7fb065);

@@ -1,6 +1,7 @@
 #include "physics_world.hpp"
 
 #include <algorithm>
+#include <set>
 #include <utility>
 
 #include <Jolt/Physics/Body/BodyFilter.h>
@@ -31,12 +32,11 @@ namespace crimson
             bool ShouldCollideLocked(const JPH::Body& body) const override
             {
                 const Body& found = BodyOf(body);
-
-                // A rigid body without a collider of its own has no part to ask about
-                if (body.GetShape()->GetSubType() == JPH::EShapeSubType::Empty)
+                if (body.IsSensor() && !m_filter.Triggers)
                     return false;
 
-                if (body.IsSensor() && !m_filter.Triggers)
+                // A rigid body without a collider of its own, like a zone of triggers, which has no part to ask about
+                if (body.GetShape()->GetSubType() == JPH::EShapeSubType::Empty)
                     return false;
 
                 const ConstEntity owner = m_entities.GetEntity(found.Entity);
@@ -67,6 +67,93 @@ namespace crimson
             const QueryFilter& m_filter;
             uint32_t m_layers;
         };
+
+        // The triggers that a collider of a body can enter
+        class TriggersInTheWay final : public JPH::BodyFilter, public JPH::ShapeFilter
+        {
+        public:
+            TriggersInTheWay(const JPH::PhysicsSystem& system, const LayerTable& table, entt::entity body, uint32_t layer)
+                : m_system(system), m_table(table), m_body(body), m_layer(layer) {}
+
+            bool ShouldCollideLocked(const JPH::Body& body) const override { return body.IsSensor() && BodyOf(body).Entity != m_body; }
+
+            bool ShouldCollide(const JPH::Shape*, const JPH::SubShapeID&, const JPH::Shape* shape, const JPH::SubShapeID& subShape) const override
+            {
+                const JPH::Body& body = *m_system.GetBodyLockInterfaceNoLock().TryGetBody(mBodyID2);
+                if (shape == body.GetShape() && shape->GetSubType() == JPH::EShapeSubType::StaticCompound)
+                    return true;
+
+                return m_table.Collide(m_layer, PartOf(body, subShape).Layer);
+            }
+        private:
+            const JPH::PhysicsSystem& m_system;
+            const LayerTable& m_table;
+            entt::entity m_body;
+            uint32_t m_layer;
+        };
+    }
+
+    void PhysicsWorld::SweepFast()
+    {
+        if (m_sensors.Bodies.empty())
+            return;
+
+        for (const Body* body : m_moving)
+        {
+            if (!body->IsDynamic() || !body->Settings->Fast)
+                continue;
+
+            // Straight from where it was to where it is, without its spin
+            const glm::vec3 way = body->To.Position - body->From.Position;
+            if (way == glm::vec3(0.0f))
+                continue;
+
+            for (const Part& part : body->Parts)
+            {
+                if (part.Shape)
+                    Sweep(*body, part, way);
+            }
+        }
+    }
+
+    void PhysicsWorld::Sweep(const Body& body, const Part& part, const glm::vec3& way)
+    {
+        const TriggersInTheWay triggers(m_system, m_layers, body.Entity, part.Layer);
+        const JPH::Shape* shape = part.Shape->GetPtr();
+
+        const auto placeAt = [&](const Pose& pose)
+        {
+            return JPH::RMat44::sRotationTranslation(ToJolt(pose.Rotation * part.Place.Rotation),
+                                                     ToJolt(pose.Position + pose.Rotation * part.Place.Position));
+        };
+        const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(shape, JPH::Vec3::sOne(), placeAt(body.From), ToJolt(way));
+
+        JPH::AllHitCollisionCollector<JPH::CastShapeCollector> passed;
+        m_system.GetNarrowPhaseQueryNoLock().CastShape(cast, JPH::ShapeCastSettings(), ToJolt(body.From.Position), passed, {}, {}, triggers, triggers);
+        if (passed.mHits.empty())
+            return;
+
+        // What it is still in is for the next step to report
+        JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> in;
+        m_system.GetNarrowPhaseQueryNoLock().CollideShape(shape, JPH::Vec3::sOne(), placeAt(body.To).PreTranslated(shape->GetCenterOfMass()),
+                                                          JPH::CollideShapeSettings(), ToJolt(body.To.Position), in, {}, {}, triggers, triggers);
+
+        const auto triggerOf = [&](const JPH::BodyID& id, const JPH::SubShapeID& subShape)
+        {
+            const JPH::Body& sensor = *m_system.GetBodyLockInterfaceNoLock().TryGetBody(id);
+            return std::pair(BodyOf(sensor).Entity, PartOf(sensor, subShape).Entity);
+        };
+
+        std::set<std::pair<entt::entity, entt::entity>> inAtEnd;
+        for (const JPH::CollideShapeResult& hit : in.mHits)
+            inAtEnd.insert(triggerOf(hit.mBodyID2, hit.mSubShapeID2));
+
+        for (const JPH::ShapeCastResult& hit : passed.mHits)
+        {
+            const auto [area, trigger] = triggerOf(hit.mBodyID2, hit.mSubShapeID2);
+            if (!inAtEnd.contains({ area, trigger }))
+                m_contacts.Crossed(hit.mFraction, area, trigger, body.Entity, part);
+        }
     }
 
     uint32_t PhysicsWorld::BitsOf(const std::vector<CollisionLayerID>& layers)
@@ -84,7 +171,7 @@ namespace crimson
         const Part& part = PartOf(body, subShape);
 
         return { .Body = m_entities->GetEntity(BodyOf(body).Entity), .Collider = m_entities->GetEntity(part.Entity),
-                 .Point = point, .Normal = normal, .Distance = distance, .Material = part.Collider.Material };
+                 .Point = point, .Normal = normal, .Distance = distance, .Material = part.Material };
     }
 
     std::optional<PhysicsHit> PhysicsWorld::Raycast(const glm::vec3& origin, const glm::vec3& direction, float distance, const QueryFilter& filter)

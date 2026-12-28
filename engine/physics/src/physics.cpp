@@ -114,10 +114,10 @@ namespace crimson
             m_world->Place(entity, {}, rotation);
     }
 
-    ContactEvents Physics::Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
-                                const Changes<WorldTransformComponent>& moved, float seconds)
+    ContactEvents Physics::Step(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<TriggerComponent>& triggers,
+                                const Changes<RigidBodyComponent>& bodies, const Changes<WorldTransformComponent>& moved, float seconds)
     {
-        return m_world->Step(EntitiesOf(scene), colliders, bodies, moved, seconds);
+        return m_world->Step(EntitiesOf(scene), colliders, triggers, bodies, moved, seconds);
     }
 
     void Physics::WritePoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, float fraction)
@@ -163,13 +163,16 @@ namespace crimson
         source.ForgetDestroyed(); // a step tells everything about what was destroyed before it
     }
 
-    static void StepPhysics(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<RigidBodyComponent>& bodies,
-                            const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time,
-                            EventSource<Collision>& collisions, EventSource<CollisionContact>& contacts)
+    static void StepPhysics(ScenePart& scene, const Changes<ColliderComponent>& colliders, const Changes<TriggerComponent>& triggers,
+                            const Changes<RigidBodyComponent>& bodies, const Changes<WorldTransformComponent>& moved, Physics& physics,
+                            const Time& time, EventSource<Collision>& collisions, EventSource<CollisionContact>& contacts,
+                            EventSource<Trigger>& zones, EventSource<TriggerContact>& zoneContacts)
     {
-        const ContactEvents events = physics.Step(scene, colliders, bodies, moved, time.Delta);
+        const ContactEvents events = physics.Step(scene, colliders, triggers, bodies, moved, time.Delta);
         SendAll(collisions, events.Collisions);
         SendAll(contacts, events.CollisionContacts);
+        SendAll(zones, events.Triggers);
+        SendAll(zoneContacts, events.TriggerContacts);
     }
     static void ShowPoses(ScenePart& scene, const Changes<WorldTransformComponent>& moved, Physics& physics, const Time& time)
     {
@@ -191,6 +194,8 @@ namespace crimson
         engine.AddService<Physics>(settings, assets);
         engine.AddService<EventSource<Collision>>();
         engine.AddService<EventSource<CollisionContact>>();
+        engine.AddService<EventSource<Trigger>>();
+        engine.AddService<EventSource<TriggerContact>>();
 
         engine.AddSystem(kRestorePoses);
         engine.AddSystem(kStepPhysics);

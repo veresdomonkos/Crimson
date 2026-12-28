@@ -159,6 +159,17 @@ namespace crimson
 
     void Describe(ComponentBuilder<ColliderComponent>& collider);
 
+    // A zone that says what enters and leaves it (Trigger events), and blocks nothing. It is a part of the nearest rigid body, on
+    // its own entity or above it, and stands still without one. A mesh is its convex hull, so that it has an inside.
+    struct TriggerComponent : CollisionShape
+    {
+        CollisionLayerID Layer = default_layers::kDefault;
+
+        bool operator==(const TriggerComponent&) const = default;
+    };
+
+    void Describe(ComponentBuilder<TriggerComponent>& trigger);
+
     // Where the middle of the shape is, in the entity's own space. A mesh is where its vertices are, whatever was set for
     // another shape before.
     [[nodiscard]] glm::vec3 CenterOf(const CollisionShape& shape);

@@ -174,6 +174,21 @@ namespace crimson
             .Preset("Physics", "Mesh Collider", [](ColliderComponent& collider, const AssetDatabase&) { collider.Shape = ColliderShape::Mesh; });
     }
 
+    void Describe(ComponentBuilder<TriggerComponent>& trigger)
+    {
+        trigger.Named("trigger", "Trigger")
+            .Icon("scan")
+            .Description("A zone that tells what enters and leaves it");
+
+        DescribeShape(trigger)
+            .Field("layer", &TriggerComponent::Layer)
+            .Constrain([](TriggerComponent& trigger) { ConstrainShape(trigger); })
+            .Preset("Physics", "Box Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Box; })
+            .Preset("Physics", "Sphere Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Sphere; })
+            .Preset("Physics", "Capsule Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Capsule; })
+            .Preset("Physics", "Mesh Trigger", [](TriggerComponent& trigger, const AssetDatabase&) { trigger.Shape = ColliderShape::Mesh; });
+    }
+
     glm::vec3 CenterOf(const CollisionShape& shape)
     {
         return shape.Shape == ColliderShape::Mesh ? glm::vec3(0.0f) : shape.Center;

@@ -22,7 +22,7 @@ namespace crimson::editor
             return EntityKind::Light;
         if (entity.Has<MeshRendererComponent>())
             return EntityKind::Mesh;
-        if (entity.Has<ColliderComponent>() || entity.Has<RigidBodyComponent>())
+        if (entity.Has<ColliderComponent>() || entity.Has<TriggerComponent>() || entity.Has<RigidBodyComponent>())
             return EntityKind::Physics;
 
         return EntityKind::Empty;
@@ -63,7 +63,7 @@ namespace crimson::editor
             return LookOf(EntityKind::Light).Color;
         if (&component == &TypeOf<MeshRendererComponent>())
             return LookOf(EntityKind::Mesh).Color;
-        if (&component == &TypeOf<ColliderComponent>() || &component == &TypeOf<RigidBodyComponent>())
+        if (&component == &TypeOf<ColliderComponent>() || &component == &TypeOf<TriggerComponent>() || &component == &TypeOf<RigidBodyComponent>())
             return LookOf(EntityKind::Physics).Color;
         if (&component == &TypeOf<TransformComponent>())
             return ui::theme::KindEmpty;
