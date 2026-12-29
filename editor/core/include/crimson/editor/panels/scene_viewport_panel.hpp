@@ -1,8 +1,7 @@
 #pragma once
-#include <vector>
+#include <optional>
+#include <utility>
 
-#include "crimson/scene/scene_asset.hpp"
-#include "crimson/renderer/camera_data.hpp"
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/gizmos/scene_gizmos.hpp"
 #include "crimson/editor/scene_view.hpp"
@@ -33,6 +32,11 @@ namespace crimson::editor
         [[nodiscard]] const GizmoSettings& GetGizmoSettings() const { return m_gizmoSettings; }
         void SetGizmoSettings(GizmoSettings settings) { m_gizmoSettings = std::move(settings); }
 
+        // The end of an axis that was clicked, once, for the editor camera to look from
+        [[nodiscard]] std::optional<glm::vec3> TakeViewSide() { return std::exchange(m_viewSide, std::nullopt); }
+        // Whether the cube between the axes or the projection under them was clicked, once
+        [[nodiscard]] bool TakeProjectionToggle() { return std::exchange(m_toggleProjection, false); }
+
         // The components' gizmos of the scene as it is now, for them to be drawn over its picture. A click goes by what was
         // drawn last.
         [[nodiscard]] const GizmoList& CollectSceneGizmos(float gameAspect);
@@ -52,6 +56,7 @@ namespace crimson::editor
         void DrawGizmoMenu(glm::vec2 at);
         [[nodiscard]] GizmoScope Scope(float gameAspect) const;
         void DrawGizmo(glm::vec2 position, glm::vec2 size, ui::GizmoTool tool);
+        void DrawAxes(glm::vec2 position, glm::vec2 size);
         void DrawTools(glm::vec2 position, glm::vec2 size);
     private:
         EditorContext& m_context;
@@ -64,5 +69,7 @@ namespace crimson::editor
         GizmoList m_gizmoList;
         MeshEdges m_meshEdges;
         HandleState m_handles;
+        std::optional<glm::vec3> m_viewSide;
+        bool m_toggleProjection = false;
     };
 }

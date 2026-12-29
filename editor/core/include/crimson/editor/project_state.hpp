@@ -20,6 +20,7 @@ namespace crimson::editor
         float Yaw = 0.0f; // degrees
         float Pitch = 0.0f;
         float PivotDistance = 0.0f;
+        bool Orthographic = false;
 
         bool operator==(const CameraState&) const = default;
     };

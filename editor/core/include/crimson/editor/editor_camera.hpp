@@ -35,14 +35,14 @@ namespace crimson::editor
         void Rotate(float yawDelta, float pitchDelta)
         {
             m_yaw += yawDelta;
-            m_pitch = glm::clamp(m_pitch + pitchDelta, -89.9f, 89.9f);
+            m_pitch = glm::clamp(m_pitch + pitchDelta, -90.0f, 90.0f);
             RecalculateView();
         }
 
         void SetRotation(float yaw, float pitch)
         {
             m_yaw = yaw;
-            m_pitch = glm::clamp(pitch, -89.9f, 89.9f);
+            m_pitch = glm::clamp(pitch, -90.0f, 90.0f);
             RecalculateView();
         }
 
@@ -60,6 +60,21 @@ namespace crimson::editor
             RecalculateProj();
         }
 
+        void SetOrthographic(bool orthographic)
+        {
+            m_orthographic = orthographic;
+            RecalculateView();
+            RecalculateProj();
+        }
+
+        // Half the view's height in world units, for when it is orthographic
+        void SetOrthographicSize(float size)
+        {
+            m_orthographicSize = size;
+            RecalculateProj();
+        }
+
+        [[nodiscard]] bool IsOrthographic() const { return m_orthographic; }
         [[nodiscard]] glm::vec3 GetPosition() const { return m_position; }
         [[nodiscard]] float GetFov() const { return m_fov; }
         [[nodiscard]] glm::vec3 GetForward() const
@@ -71,9 +86,10 @@ namespace crimson::editor
             return glm::normalize(forward);
         }
 
+        // From the yaw alone, as looking straight up or down leaves nothing to cross with the up axis
         [[nodiscard]] glm::vec3 GetRight() const
         {
-            return glm::normalize(glm::cross(GetForward(), glm::vec3(0.0f, 1.0f, 0.0f)));
+            return glm::vec3(-std::sin(glm::radians(m_yaw)), 0.0f, std::cos(glm::radians(m_yaw)));
         }
 
         [[nodiscard]] glm::vec3 GetUp() const
@@ -86,17 +102,32 @@ namespace crimson::editor
         [[nodiscard]] glm::mat4 GetView() const { return m_view; }
         [[nodiscard]] glm::mat4 GetProjection() const { return m_proj; }
         [[nodiscard]] glm::mat4 GetViewProj() const { return m_proj * m_view; }
-        [[nodiscard]] CameraView GetCameraView() const { return { m_view, m_proj, m_position }; }
+        [[nodiscard]] CameraView GetCameraView() const { return { m_view, m_proj, GetEye() }; }
 
     private:
+        // Where the picture is taken from. An orthographic one looks the same from anywhere along the view, so it is taken
+        // from far behind, for nothing around the camera to be cut off.
+        [[nodiscard]] glm::vec3 GetEye() const { return m_orthographic ? m_position - GetForward() * m_far : m_position; }
+
         void RecalculateView()
         {
             m_view = glm::lookAt(m_position, m_position + GetForward(), GetUp());
+
+            // Moved back after the turn, as turning around an eye that far away rounds enough for the picture to shake
+            if (m_orthographic)
+                m_view[3].z -= m_far;
         }
 
         void RecalculateProj()
         {
-            m_proj = glm::perspectiveRH_ZO(glm::radians(m_fov), m_aspect, m_near, m_far);
+            if (m_orthographic)
+            {
+                // As far behind the camera as in front of it
+                const float halfWidth = m_orthographicSize * m_aspect;
+                m_proj = glm::orthoRH_ZO(-halfWidth, halfWidth, -m_orthographicSize, m_orthographicSize, 0.0f, m_far * 2.0f);
+            }
+            else
+                m_proj = glm::perspectiveRH_ZO(glm::radians(m_fov), m_aspect, m_near, m_far);
         }
 
     private:
@@ -107,6 +138,8 @@ namespace crimson::editor
         float m_far;
         float m_yaw;
         float m_pitch;
+        bool m_orthographic = false;
+        float m_orthographicSize = 5.0f;
         glm::mat4 m_view;
         glm::mat4 m_proj;
     };

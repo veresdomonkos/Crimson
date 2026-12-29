@@ -29,14 +29,12 @@
 #include "crimson/editor/project_preview.hpp"
 #include "crimson/editor/panels/scene_viewport_panel.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
-#include "crimson/editor/recent_projects.hpp"
 #include "crimson/editor/script_editor.hpp"
 #include "crimson/editor/ui/dialog.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/icons.hpp"
 #include "crimson/editor/ui/input.hpp"
 #include "crimson/editor/ui/layout.hpp"
-#include "crimson/editor/ui/menus.hpp"
 #include "crimson/editor/ui/property_fields.hpp"
 #include "crimson/editor/ui/widgets.hpp"
 
@@ -609,11 +607,21 @@ namespace crimson::editor
             m_notifications.Push(Notifications::Kind::Warning, text);
         }
 
+        const std::optional<glm::vec3> side = m_sceneViewport->TakeViewSide();
+        const bool toggleProjection = m_sceneViewport->TakeProjectionToggle();
+
         // The editor camera stays where it is while a scene camera is looked through
         if (m_sceneView.GetLookThrough(m_session.GetScene()))
             m_cameraController->CancelGesture();
         else
+        {
+            if (side)
+                m_cameraController->ViewFrom(*side);
+            if (toggleProjection)
+                m_cameraController->ToggleProjection();
+
             m_cameraController->Update(deltaTime);
+        }
     }
 
     void ProjectSessionMode::ReturnFromGame()

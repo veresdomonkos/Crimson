@@ -22,11 +22,12 @@ namespace crimson::editor
     SceneCameraController::SceneCameraController(EditorCamera& camera, Input& input, Window& window, const ViewportPanel& viewport)
         : m_camera(camera), m_input(input), m_window(window), m_viewport(viewport)
     {
+        SetPivotDistance(m_pivotDistance);
     }
 
     void SceneCameraController::SetPivot(const glm::vec3& pivot)
     {
-        m_pivotDistance = std::max(glm::length(pivot - m_camera.GetPosition()), kMinPivotDistance);
+        SetPivotDistance(glm::length(pivot - m_camera.GetPosition()));
         m_camera.LookAt(pivot);
     }
 
@@ -48,7 +49,7 @@ namespace crimson::editor
 
     void SceneCameraController::FrameSphere(const glm::vec3& center, float radius)
     {
-        m_pivotDistance = std::max(radius * kFrameMargin / std::sin(glm::radians(m_camera.GetFov()) * 0.5f), kMinPivotDistance);
+        SetPivotDistance(radius * kFrameMargin / std::sin(glm::radians(m_camera.GetFov()) * 0.5f));
         m_camera.SetPosition(center - m_camera.GetForward() * m_pivotDistance);
     }
 
@@ -77,16 +78,39 @@ namespace crimson::editor
             FrameSphere((all->Min + all->Max) * 0.5f, glm::length(all->Max - all->Min) * 0.5f / kFrameMargin);
     }
 
+    void SceneCameraController::ViewFrom(const glm::vec3& side)
+    {
+        constexpr float kSameDirection = 0.99999f;
+        constexpr float kQuarterTurn = 90.0f;
+
+        const glm::vec3 pivot = m_camera.GetPosition() + m_camera.GetForward() * m_pivotDistance;
+        const glm::vec3 forward = glm::dot(m_camera.GetForward(), -side) > kSameDirection ? side : -side;
+
+        // From above and below, the picture turns no further than it takes to line up with the axes
+        if (forward.y != 0.0f)
+            m_camera.SetRotation(std::round(m_camera.GetYaw() / kQuarterTurn) * kQuarterTurn, forward.y * kQuarterTurn);
+        else
+            m_camera.SetRotation(glm::degrees(std::atan2(forward.z, forward.x)), 0.0f);
+
+        m_camera.SetPosition(pivot - m_camera.GetForward() * m_pivotDistance);
+    }
+
+    void SceneCameraController::ToggleProjection()
+    {
+        m_camera.SetOrthographic(!m_camera.IsOrthographic());
+    }
+
     CameraState SceneCameraController::State() const
     {
-        return { m_camera.GetPosition(), m_camera.GetYaw(), m_camera.GetPitch(), m_pivotDistance };
+        return { m_camera.GetPosition(), m_camera.GetYaw(), m_camera.GetPitch(), m_pivotDistance, m_camera.IsOrthographic() };
     }
 
     void SceneCameraController::SetState(const CameraState& state)
     {
         m_camera.SetPosition(state.Position);
         m_camera.SetRotation(state.Yaw, state.Pitch);
-        m_pivotDistance = std::max(state.PivotDistance, kMinPivotDistance);
+        m_camera.SetOrthographic(state.Orthographic);
+        SetPivotDistance(state.PivotDistance);
     }
 
     void SceneCameraController::Update(float deltaTime)
@@ -213,7 +237,15 @@ namespace crimson::editor
     void SceneCameraController::Dolly(float amount)
     {
         m_camera.Move(m_camera.GetForward() * amount);
-        m_pivotDistance = std::max(m_pivotDistance - amount, kMinPivotDistance);
+        SetPivotDistance(m_pivotDistance - amount);
+    }
+
+    void SceneCameraController::SetPivotDistance(float distance)
+    {
+        m_pivotDistance = std::max(distance, kMinPivotDistance);
+
+        // As much as perspective shows at the pivot
+        m_camera.SetOrthographicSize(m_pivotDistance * std::tan(glm::radians(m_camera.GetFov()) * 0.5f));
     }
 
     float SceneCameraController::GetKeySpeed() const

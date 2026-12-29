@@ -29,6 +29,13 @@ namespace crimson::editor
         // Looks at the whole scene from above and in front. An empty one is looked at from where a new one is made.
         void FrameAll(const Scene& scene, const AssetManager& assets);
 
+        // Looks at the pivot from that side of it, the direction of either end of an axis. From the opposite side when it
+        // already does, as that end is hidden behind this one.
+        void ViewFrom(const glm::vec3& side);
+
+        // Between perspective and orthographic. What is at the pivot keeps its size.
+        void ToggleProjection();
+
         // Where the camera is, to come back to
         [[nodiscard]] CameraState State() const;
         void SetState(const CameraState& state);
@@ -53,6 +60,7 @@ namespace crimson::editor
 
         // Moves along the view direction, pushing the pivot ahead when getting close to it
         void Dolly(float amount);
+        void SetPivotDistance(float distance);
         [[nodiscard]] float GetKeySpeed() const;
 
         // Far enough back along the view for all of it to be seen

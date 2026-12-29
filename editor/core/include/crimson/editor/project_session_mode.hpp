@@ -26,7 +26,6 @@
 #include "crimson/editor/panels/preferences_panel.hpp"
 #include "crimson/editor/panels/project_settings_panel.hpp"
 #include "crimson/editor/panels/scene_viewport_panel.hpp"
-#include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/ui/workspace.hpp"
 
 namespace crimson::editor

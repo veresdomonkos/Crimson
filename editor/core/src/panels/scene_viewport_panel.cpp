@@ -2,16 +2,16 @@
 
 #include <algorithm>
 #include <array>
-#include <filesystem>
-
 #include <format>
 #include <optional>
+#include <vector>
 
 #include "crimson/editor/gizmos/handles.hpp"
 #include "crimson/editor/panels/asset_drag.hpp"
 #include "crimson/editor/panels/asset_drop.hpp"
 #include "crimson/editor/panels/entity_look.hpp"
 #include "crimson/editor/rotation_angles.hpp"
+#include "crimson/editor/ui/axis_widget.hpp"
 #include "crimson/editor/ui/cards.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"
 #include "crimson/editor/ui/gizmo.hpp"
@@ -33,13 +33,23 @@ namespace crimson::editor
 
     constexpr const char* kGizmoMenu = "Gizmos";
 
+    // Only an orthographic projection has a 1 there
+    static bool IsOrthographic(const CameraView& view)
+    {
+        return view.Projection[3][3] == 1.0f;
+    }
+
     // Where the mouse points on the ground, unless it points above the horizon
-    static glm::vec3 GetDropPosition(const glm::vec3& origin, const glm::vec3& direction)
+    static glm::vec3 GetDropPosition(const glm::vec3& origin, const glm::vec3& direction, bool orthographic)
     {
         constexpr float kDistanceWithoutGround = 5.0f;
 
         const float toGround = direction.y < -0.0001f ? -origin.y / direction.y : -1.0f;
-        return origin + direction * (toGround > 0.0f ? toGround : kDistanceWithoutGround);
+        if (toGround > 0.0f)
+            return origin + direction * toGround;
+
+        // An orthographic view has no eye to be in front of, so there it is as deep in the view as the world's middle
+        return origin + direction * (orthographic ? -glm::dot(origin, direction) : kDistanceWithoutGround);
     }
 
     SceneViewportPanel::SceneViewportPanel(ViewTarget& target, EditorContext& context, SceneView& view)
@@ -76,6 +86,7 @@ namespace crimson::editor
         }
 
         HandlePicking(position, size);
+        DrawAxes(position, size);
         DrawTools(position, size);
     }
 
@@ -154,7 +165,8 @@ namespace crimson::editor
             return;
 
         const Scene& scene = m_context.Session.GetScene();
-        const glm::mat4 viewProj = m_view.GetView(scene).GetViewProj();
+        const CameraView view = m_view.GetView(scene);
+        const glm::mat4 viewProj = view.GetViewProj();
         const ui::Rect picture{ position, position + size };
         const glm::vec2 mouse = ui::input::MousePosition();
 
@@ -169,8 +181,10 @@ namespace crimson::editor
 
             const float outlined = outline ? glm::dot(outline->Point - origin, direction) : 0.0f;
 
-            // With some room, as an outline often lies right on its own mesh
-            if (outline && !(hit && hit->Distance < outlined * 0.99f - 0.01f))
+            // With some room, as an outline often lies right on its own mesh. It grows with what the view shows there: with
+            // the distance, or with half the height of an orthographic one.
+            const float room = 0.01f + 0.01f * (IsOrthographic(view) ? 1.0f / view.Projection[1][1] : outlined);
+            if (outline && !(hit && hit->Distance < outlined - room))
                 picked = outline->Entity;
             else if (hit)
                 picked = hit->Entity.GetRaw();
@@ -233,20 +247,47 @@ namespace crimson::editor
         if (!GetRayUnderMouse(position, size, origin, direction))
             return;
 
-        m_context.Deferred.emplace_back([this, dropped, origin, direction]
+        const bool orthographic = IsOrthographic(m_view.GetView(m_context.Session.GetScene()));
+
+        m_context.Deferred.emplace_back([this, dropped, origin, direction, orthographic]
         {
             const AssetInfo* info = m_context.Session.GetAssets().Database().GetInfo(dropped);
             if (!info)
                 return;
 
             if (asset_drop::MakesEntity(m_context, *info->Type))
-                asset_drop::MakeAt(m_context, dropped, GetDropPosition(origin, direction));
+                asset_drop::MakeAt(m_context, dropped, GetDropPosition(origin, direction, orthographic));
             else
             {
                 const std::optional<RaycastHit> hit = m_context.Session.GetScene().Raycast(origin, direction, m_context.Session.GetAssets());
                 asset_drop::Give(m_context, dropped, hit ? hit->Entity : ConstEntity{});
             }
         });
+    }
+
+    void SceneViewportPanel::DrawAxes(glm::vec2 position, glm::vec2 size)
+    {
+        const Scene& scene = m_context.Session.GetScene();
+
+        // A camera that is looked through is part of the scene, and holding alt is for moving the editor's
+        const bool enabled = !m_view.GetLookThrough(scene) && !HasModifier(ui::input::Modifiers(), KeyModifiers::Alt);
+
+        const ui::ClipScope clip({ position, position + size });
+        const ui::Rect picture{ position, position + size };
+        const CameraView view = m_view.GetView(scene);
+
+        const bool orthographic = IsOrthographic(view);
+
+        const ui::AxisClick click = ui::AxisWidget(picture, view.View, orthographic, enabled);
+        if (click.End)
+            m_viewSide = click.End;
+
+        const bool caption = ui::AxisCaption(picture, orthographic ? "Ortho" : "Persp", enabled);
+        if (click.Cube || caption)
+            m_toggleProjection = true;
+
+        if (enabled)
+            ui::Tooltip(orthographic ? "Orthographic, click for perspective" : "Perspective, click for orthographic");
     }
 
     void SceneViewportPanel::DrawTools(glm::vec2 position, glm::vec2 size)

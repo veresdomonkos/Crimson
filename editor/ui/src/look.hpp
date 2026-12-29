@@ -315,6 +315,20 @@ namespace crimson::editor::ui::look
     inline constexpr float ToolDividerHeight = 18.0f;
     inline constexpr float ToolDividerSpace  = 5.0f;
 
+    // The axes in the corner of the Scene view, from their center to the middle of an end, and the circles there
+    inline constexpr float AxisLength        = 36.0f;
+    inline constexpr float AxisEndRadius     = 10.0f;
+    inline constexpr float AxisLineSize      = 2.0f;
+    inline constexpr float AxisCubeSize      = 14.0f;
+    inline constexpr float AxisNegativeShade = 0.35f; // of the axis' color
+    inline constexpr float AxisCaptionGap    = 4.0f;  // from the lowest an end can be to the text under them
+
+    // The colors of Blender's axes, about a third of the way to grey, to stay calm beside the scene
+    inline constexpr Color AxisEndX = FromRgb(0xbb374b);
+    inline constexpr Color AxisEndY = FromRgb(0x70a415);
+    inline constexpr Color AxisEndZ = FromRgb(0x2f73bb);
+    inline constexpr Color AxisCube = FromRgb(0xb8b9bf);
+
     // A card of numbers in the corner of a view
     inline constexpr float CardWidth         = 176.0f;
     inline constexpr float CardPaddingX      = 12.0f;
