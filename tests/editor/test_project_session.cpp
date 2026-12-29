@@ -24,6 +24,7 @@
 #include <crimson/editor/panels/asset_field.hpp>
 #include <crimson/editor/panels/entity_look.hpp>
 #include <crimson/editor/asset_thumbnails.hpp>
+#include <crimson/editor/editor_camera.hpp>
 #include <crimson/editor/editor_context.hpp>
 #include <crimson/editor/project_session.hpp>
 #include <crimson/editor/recent_projects.hpp>
@@ -2435,7 +2436,7 @@ TEST_CASE_METHOD(PlayFixture, "The same entity stays selected over Play and Stop
     const EntityID id = IdOf(camera);
     Session().SelectEntity(camera);
 
-    PerspectiveCamera editorCamera(glm::vec3(0.0f), 70.0f, 1.0f);
+    editor::EditorCamera editorCamera(glm::vec3(0.0f), 70.0f, 1.0f);
     crimson::editor::SceneView view(editorCamera, 1.0f);
     view.LookThrough(camera);
 

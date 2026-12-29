@@ -6,6 +6,7 @@
 #include <glm/gtc/epsilon.hpp>
 
 #include <crimson/scene/scene_camera.hpp>
+#include <crimson/editor/editor_camera.hpp>
 
 using namespace crimson;
 using Catch::Matchers::WithinAbs;
@@ -131,7 +132,7 @@ TEST_CASE("A perspective camera's projection matches the editor camera's", "[sce
     const CameraComponent camera{ .FieldOfViewDegrees = 50.0f, .NearClip = 0.2f, .FarClip = 300.0f };
     const CameraView view = ComputeCameraView(camera, glm::mat4(1.0f), kAspect);
 
-    const PerspectiveCamera editorCamera(glm::vec3(0.0f), 50.0f, kAspect, 0.2f, 300.0f);
+    const editor::EditorCamera editorCamera(glm::vec3(0.0f), 50.0f, kAspect, 0.2f, 300.0f);
     CHECK(Near(view.Projection, editorCamera.GetProjection()));
 
     CHECK_THAT(ToNdc(view.Projection, glm::vec3(0.0f, 0.0f, -0.2f)).z, WithinAbs(0.0f, 1e-4f));
