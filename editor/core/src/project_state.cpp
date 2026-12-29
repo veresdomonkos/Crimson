@@ -22,7 +22,8 @@ namespace crimson::editor::project_state
                 .Position = { position.at(0).get<float>(), position.at(1).get<float>(), position.at(2).get<float>() },
                 .Yaw = camera->at("yaw").get<float>(),
                 .Pitch = camera->at("pitch").get<float>(),
-                .PivotDistance = camera->at("pivotDistance").get<float>()
+                .PivotDistance = camera->at("pivotDistance").get<float>(),
+                .Orthographic = camera->value("orthographic", false)
             };
         }
 
@@ -72,7 +73,8 @@ namespace crimson::editor::project_state
             if (const std::optional<CameraState>& camera = scene.Camera)
             {
                 json["camera"] = { { "position", { camera->Position.x, camera->Position.y, camera->Position.z } },
-                                   { "yaw", camera->Yaw }, { "pitch", camera->Pitch }, { "pivotDistance", camera->PivotDistance } };
+                                   { "yaw", camera->Yaw }, { "pitch", camera->Pitch }, { "pivotDistance", camera->PivotDistance },
+                                   { "orthographic", camera->Orthographic } };
             }
         }
 

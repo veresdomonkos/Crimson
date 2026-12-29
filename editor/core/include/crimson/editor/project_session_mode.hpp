@@ -8,6 +8,7 @@
 #include <crimson/scene/scene_renderer.hpp>
 
 #include "crimson/editor/app_mode.hpp"
+#include "crimson/editor/editor_camera.hpp"
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/frame_stats.hpp"
 #include "crimson/editor/gizmos/gizmo_renderer.hpp"
@@ -25,7 +26,6 @@
 #include "crimson/editor/panels/preferences_panel.hpp"
 #include "crimson/editor/panels/project_settings_panel.hpp"
 #include "crimson/editor/panels/scene_viewport_panel.hpp"
-#include "crimson/editor/panels/viewport_panel.hpp"
 #include "crimson/editor/ui/workspace.hpp"
 
 namespace crimson::editor
@@ -104,7 +104,7 @@ namespace crimson::editor
         GpuAssets m_gpuAssets;
         std::unique_ptr<AssetThumbnails> m_assetThumbnails;
 
-        PerspectiveCamera m_camera;
+        EditorCamera m_camera;
 
         // What the Scene view is seen from, the editor camera or a scene camera. Part of the editor, never saved.
         SceneView m_sceneView;

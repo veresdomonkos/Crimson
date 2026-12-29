@@ -2,6 +2,8 @@
 #include <crimson/renderer/camera_data.hpp>
 #include <crimson/scene/entity.hpp>
 
+#include "crimson/editor/editor_camera.hpp"
+
 namespace crimson::editor
 {
     // What the Scene view is seen from: the editor camera, or a scene camera that is being looked through. Only the editor
@@ -9,7 +11,7 @@ namespace crimson::editor
     class SceneView
     {
     public:
-        SceneView(PerspectiveCamera& editorCamera, float aspect)
+        SceneView(EditorCamera& editorCamera, float aspect)
             : m_editorCamera(editorCamera), m_aspect(aspect) {}
 
         // Of the picture, which both cameras fill
@@ -28,7 +30,7 @@ namespace crimson::editor
         // The camera's while looking through one, otherwise the editor camera's
         [[nodiscard]] CameraView GetView(const Scene& scene) const;
     private:
-        PerspectiveCamera& m_editorCamera;
+        EditorCamera& m_editorCamera;
         float m_aspect;
         EntityID m_lookThrough; // by id, as play mode shows a copy with the same ids
     };

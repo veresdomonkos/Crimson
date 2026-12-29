@@ -17,6 +17,8 @@ The mouse has to be over the Scene panel when a button goes down.
 | Scroll, or `Alt` + right mouse (hold) | zoom |
 | `Alt` + left mouse (hold) | orbit |
 | `F` | frame the selected entity |
+| Click an end of the axes at the top right | look from that side. Another click on it looks from the opposite side. |
+| Click the cube between the axes, or **Persp** or **Ortho** under them | switch between perspective and orthographic |
 
 ## The scene
 

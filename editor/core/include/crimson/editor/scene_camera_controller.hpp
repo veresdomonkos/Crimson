@@ -1,9 +1,9 @@
 #pragma once
 #include <crimson/core/input.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/renderer/camera_data.hpp>
 #include <crimson/scene/entity.hpp>
 
+#include "crimson/editor/editor_camera.hpp"
 #include "crimson/editor/project_state.hpp"
 #include "crimson/editor/panels/viewport_panel.hpp"
 
@@ -18,7 +18,7 @@ namespace crimson::editor
     class SceneCameraController
     {
     public:
-        SceneCameraController(PerspectiveCamera& camera, Input& input, Window& window, const ViewportPanel& viewport);
+        SceneCameraController(EditorCamera& camera, Input& input, Window& window, const ViewportPanel& viewport);
 
         // Sets the point that orbiting goes around and zooming goes towards
         void SetPivot(const glm::vec3& pivot);
@@ -28,6 +28,13 @@ namespace crimson::editor
 
         // Looks at the whole scene from above and in front. An empty one is looked at from where a new one is made.
         void FrameAll(const Scene& scene, const AssetManager& assets);
+
+        // Looks at the pivot from that side of it, the direction of either end of an axis. From the opposite side when it
+        // already does, as that end is hidden behind this one.
+        void ViewFrom(const glm::vec3& side);
+
+        // Between perspective and orthographic. What is at the pivot keeps its size.
+        void ToggleProjection();
 
         // Where the camera is, to come back to
         [[nodiscard]] CameraState State() const;
@@ -53,12 +60,13 @@ namespace crimson::editor
 
         // Moves along the view direction, pushing the pivot ahead when getting close to it
         void Dolly(float amount);
+        void SetPivotDistance(float distance);
         [[nodiscard]] float GetKeySpeed() const;
 
         // Far enough back along the view for all of it to be seen
         void FrameSphere(const glm::vec3& center, float radius);
     private:
-        PerspectiveCamera& m_camera;
+        EditorCamera& m_camera;
         Input& m_input;
         Window& m_window;
         const ViewportPanel& m_viewport;

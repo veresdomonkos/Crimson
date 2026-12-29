@@ -19,6 +19,8 @@
 
 #include <crimson/scene/scene_renderer.hpp>
 
+#include <crimson/editor/editor_camera.hpp>
+
 #include "gpu/gpu_test.hpp"
 #include "support/asset_loading.hpp"
 #include "support/temp_folder.hpp"
@@ -53,7 +55,7 @@ namespace
     {
         TempFolder Project;
         OffscreenTarget Target{ kSize, kSize };
-        PerspectiveCamera Camera{ glm::vec3(0.0f, 0.0f, 3.0f), 70.0f, 1.0f };
+        editor::EditorCamera Camera{ glm::vec3(0.0f, 0.0f, 3.0f), 70.0f, 1.0f };
         Scene World;
         FrameLighting Lighting;
 

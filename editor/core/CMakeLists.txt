@@ -6,6 +6,7 @@ set(EDITOR_CORE_HEADERS
     include/crimson/editor/component_edits.hpp
     include/crimson/editor/edit_history.hpp
     include/crimson/editor/editor_application.hpp
+    include/crimson/editor/editor_camera.hpp
     include/crimson/editor/editor_context.hpp
     include/crimson/editor/editor_icons.hpp
     include/crimson/editor/editor_paths.hpp

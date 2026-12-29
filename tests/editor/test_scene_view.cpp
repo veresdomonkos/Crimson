@@ -2,6 +2,7 @@
 
 #include <crimson/renderer/camera_data.hpp>
 #include <crimson/scene/scene_camera.hpp>
+#include <crimson/editor/editor_camera.hpp>
 #include <crimson/editor/scene_view.hpp>
 
 using namespace crimson;
@@ -19,7 +20,7 @@ namespace
     struct Fixture
     {
         Scene World;
-        PerspectiveCamera Camera{ glm::vec3(0.0f, 3.0f, 8.0f), 70.0f, kAspect };
+        editor::EditorCamera Camera{ glm::vec3(0.0f, 3.0f, 8.0f), 70.0f, kAspect };
         SceneView View{ Camera, kAspect };
         Entity Eye = MakeEye();
 

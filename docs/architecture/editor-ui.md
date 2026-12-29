@@ -15,6 +15,7 @@ For someone who draws something in the editor: what a panel draws with, how it r
 | `bars.hpp`, `split_view.hpp` | a panel's toolbar, footer and path, what stands in a tab's line, and two panes with a dragged line |
 | `cards.hpp` | what lies over the rest: a bar of tools and a card of numbers on a picture, and a notification |
 | `dialog.hpp`, `pages.hpp` | a dialog, and the pages of the settings windows |
+| `axis_widget.hpp` | the axes in the corner of the Scene view, and the name of its projection under them |
 | `painter.hpp`, `drag_drop.hpp`, `gizmo.hpp`, `input.hpp` | drawing by hand, dragging, ImGuizmo as one call, the last item and the mouse |
 | `editor_theme.hpp`, `icons.hpp` | what a panel may name of the colors and sizes, and the icons |
 | `src/look.hpp`, private | every measured size, state color and duration of the look |
