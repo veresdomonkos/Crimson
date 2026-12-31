@@ -56,7 +56,7 @@ namespace crimson
 
         RunningObject& Add(RunningObject object);
 
-        // Only they themselves may still use one of them
+        // Only they themselves may still use one of them. What they were given is taken from them, as they can stay on their entities.
         void Remove(const std::vector<RunningObject*>& objects);
 
         // The one that is this object, or null
@@ -76,6 +76,9 @@ namespace crimson
 
         // Takes away what it was given of the others
         static void TakeBack(RunningObject& user, const std::unordered_set<RunningObject*>& providers);
+
+        // Whether all that it needs is there now
+        [[nodiscard]] bool CanGive(const RunningObject& object) const;
 
         // Whether its scopes would give it something else now than what it has
         [[nodiscard]] bool WouldGiveOther(const RunningObject& object) const;

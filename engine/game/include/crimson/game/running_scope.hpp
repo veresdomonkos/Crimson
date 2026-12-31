@@ -11,6 +11,8 @@
 
 namespace crimson
 {
+    class Scope;
+
     // Marks the entities of a scope in its set
     struct InScope {};
 
@@ -28,8 +30,8 @@ namespace crimson
     class RunningScope
     {
     public:
-        // Null above for the one of the whole scene
-        RunningScope(RunningScope* above, Entity top) : m_above(above), m_top(top) {}
+        // Null above for the one of the whole scene, which no Scope configures
+        RunningScope(RunningScope* above, Entity top, const Scope* from = nullptr) : m_above(above), m_top(top), m_from(from) {}
 
         // The last added first
         ~RunningScope();
@@ -50,6 +52,7 @@ namespace crimson
         [[nodiscard]] const Injectable* Find(const TypeInfo& type) const;
 
         [[nodiscard]] Entity Top() const { return m_top; }
+        [[nodiscard]] const Scope* From() const { return m_from; }
         [[nodiscard]] RunningScope* Above() const { return m_above; }
         void SetAbove(RunningScope& above) { m_above = &above; }
 
@@ -67,6 +70,7 @@ namespace crimson
     private:
         RunningScope* m_above;
         Entity m_top;
+        const Scope* m_from;
         std::vector<Injectable> m_objects;
         std::unique_ptr<entt::storage<InScope>> m_members;
     };

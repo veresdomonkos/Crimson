@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -42,8 +43,15 @@ namespace
         int Power = 1;
         Team* Of = nullptr;
         std::string CreatedIn;
+        std::function<void()> OnStop;
 
         void OnCreated() override { CreatedIn = Of->Name; }
+
+        void OnDisconnected() override
+        {
+            if (OnStop)
+                OnStop();
+        }
     };
 
     void Describe(BehaviourBuilder<Robot>& robot) { robot.Named("robot", "Robot").Export("power", &Robot::Power).Inject(&Robot::Of); }
@@ -92,12 +100,37 @@ namespace
 
     void Describe(ScopeBuilder<TeamScope>& scope) { scope.Named("teamScope", "Team Scope").Export("name", &TeamScope::Name); }
 
+    // Has a robot that isn't in its own scene, and which only the running game knows
+    class Mechanic : public EntryPoint
+    {
+    public:
+        Robot* Repairs = nullptr;
+    };
+
+    void Describe(ClassBuilder<Mechanic>& mechanic) { mechanic.Named("Mechanic").Inject(&Mechanic::Repairs); }
+
+    class WorkshopScope : public Scope
+    {
+    public:
+        inline static ComponentID<Robot> Broken;
+        Mechanic* Made = nullptr;
+
+        void Configure(ScopeContents& contents) override
+        {
+            contents.Add(Broken);
+            Made = &contents.Add<Mechanic>();
+        }
+    };
+
+    void Describe(ScopeBuilder<WorkshopScope>& scope) { scope.Named("workshopScope", "Workshop Scope"); }
+
     struct RobotFolder : TempFolder
     {
         RobotFolder()
         {
             Write("robot.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-00000000f00d", "robot": { "power": 5 }, "robotScope": {},
                 "children": [ { "name": "Eye", "lamp": {} } ] })"));
+            Write("workshop.scene", crimson::tests::SceneOf(R"({ "id": "00000000-0000-4000-8000-00000000cafe", "workshopScope": {} })"));
         }
     };
 
@@ -111,6 +144,7 @@ namespace
             types.Register<Lamp>();
             types.Register<RobotScope>();
             types.Register<TeamScope>();
+            types.Register<WorkshopScope>();
         }, Folder.Path() };
         SceneID RobotScene = Project.Assets().Database().Find<SceneAsset>("robot.scene");
         Scene World;
@@ -182,4 +216,80 @@ TEST_CASE_METHOD(Fixture, "Spawning what isn't there, or under what is gone, is 
     Blue.Destroy();
     CHECK_FALSE(spawner.Spawn(RobotScene, {}, Blue));
     CHECK(errors.Count() == 1);
+}
+
+TEST_CASE_METHOD(Fixture, "Nothing is spawned under what is being destroyed, nor under what was just made there", "[runtime]")
+{
+    Start();
+    const Entity robot = Red.Get<TeamScope>().Made->Spawns->Spawn(RobotScene, {});
+    Running.RunFrame(0.0);
+
+    const LogCounter errors(LogLevel::Error, "Nothing is spawned under an entity that is gone or about to go");
+    robot.Get<Robot>().OnStop = [&]
+    {
+        CHECK_FALSE(Running.Spawn(RobotScene, {}, robot));
+        CHECK_FALSE(Running.Spawn(RobotScene, {}, World.CreateEntity("Made", robot)));
+    };
+    robot.Destroy();
+    CHECK(errors.Count() == 2);
+    Running.RunFrame(0.0);
+}
+
+TEST_CASE_METHOD(Fixture, "What is spawned while a scope is taken away gets nothing of it", "[runtime]")
+{
+    World.GetRoot().Emplace<TeamScope>().Name = "all";
+    Start();
+    const Entity first = Running.Spawn(RobotScene, {}, Red);
+    Running.RunFrame(0.0);
+
+    Entity second;
+    first.Get<Robot>().OnStop = [&]
+    {
+        first.Get<Robot>().OnStop = {};
+        second = Running.Spawn(RobotScene, {}, Red);
+    };
+    Red.Remove<TeamScope>();
+    REQUIRE(second);
+    CHECK(second.Get<Robot>().CreatedIn == "all");
+
+    Running.RunFrame(0.0);
+    CHECK(second.Get<Robot>().IsConnected());
+    CHECK(first.Get<Robot>().IsConnected());
+    CHECK(second.Get<Robot>().Of == first.Get<Robot>().Of);
+}
+
+TEST_CASE_METHOD(Fixture, "What is spawned by something that goes runs from the end of that round on", "[runtime]")
+{
+    Start();
+    const Entity robot = Running.Spawn(RobotScene, {}, Red);
+    Running.RunFrame(0.0);
+
+    Entity heir;
+    robot.Get<Robot>().OnStop = [&] { heir = Running.Spawn(RobotScene, {}, Blue); };
+    robot.Destroy();
+    REQUIRE(heir);
+    CHECK(heir.Get<Robot>().CreatedIn == "Blue");
+    CHECK_FALSE(heir.Get<Robot>().IsConnected());
+
+    Running.RunFrame(0.0);
+    CHECK(heir.Get<Robot>().IsConnected());
+}
+
+TEST_CASE_METHOD(Fixture, "A spawned scope can name a behaviour that was only just added, and knows when that goes", "[runtime]")
+{
+    Start();
+    const Entity robot = World.CreateEntity("New", Blue);
+    robot.Emplace<Robot>();
+    WorkshopScope::Broken = ComponentID<Robot>(robot.Get<IdComponent>().Id);
+
+    const Entity workshop = Running.Spawn(Project.Assets().Database().Find<SceneAsset>("workshop.scene"), {}, Red);
+    const Mechanic& mechanic = *workshop.Get<WorkshopScope>().Made;
+    CHECK(mechanic.Repairs == &robot.Get<Robot>());
+
+    const LogCounter errors(LogLevel::Error, "Mechanic stops, as the Robot it was given is destroyed");
+    robot.Destroy();
+    CHECK(errors.Count() == 1);
+    CHECK(mechanic.Repairs == nullptr);
+    Running.RunFrame(0.0);
+    CHECK_FALSE(mechanic.IsConnected());
 }

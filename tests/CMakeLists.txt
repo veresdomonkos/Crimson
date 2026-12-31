@@ -63,6 +63,7 @@ add_executable(crimson_tests
     game/test_lifecycle.cpp
     game/test_query.cpp
     game/test_query_benchmark.cpp
+    game/test_random_lifetimes.cpp
     game/test_spawner.cpp
     game/test_subscriptions.cpp
 

@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -40,6 +41,13 @@ namespace
         Score* Shown = nullptr;
         ComponentID<TransformComponent> Place;
         std::vector<std::string> Seen; // each time it started, and with a minus when it stopped
+        std::function<void()> OnMade;
+
+        void OnCreated() override
+        {
+            if (OnMade)
+                OnMade();
+        }
 
         void OnConnected() override { Seen.push_back(Shown->Of); }
         void OnDisconnected() override { Seen.push_back("-" + Shown->Of); }
@@ -54,6 +62,9 @@ namespace
     {
     public:
         Sign* Around = nullptr;
+        std::string LastShown; // when it stopped
+
+        void OnDisconnected() override { LastShown = Around->IsConnected() && Around->Shown ? Around->Shown->Of : "nothing"; }
     };
 
     void Describe(BehaviourBuilder<Frame>& frame) { frame.Named("frame", "Frame").Require(&Frame::Around); }
@@ -63,9 +74,11 @@ namespace
     {
     public:
         Sign* Painted = nullptr;
+        bool IsCreated = false;
         inline static Painter* Last = nullptr;
 
         Painter() { Last = this; }
+        void OnCreated() override { IsCreated = true; }
     };
 
     void Describe(ClassBuilder<Painter>& painter) { painter.Named("Painter").Inject(&Painter::Painted); }
@@ -451,4 +464,124 @@ TEST_CASE("A behaviour gets nothing from a target that is gone, and writes nothi
 
     CHECK_FALSE(reacher.Look());
     CHECK_FALSE(reacher.Weigh(5.0f));
+}
+
+TEST_CASE_METHOD(Fixture, "What is given something that is destroyed before it was created isn't created either", "[injection]")
+{
+    AddScope(World.GetRoot(), "all");
+    Left.Emplace<Sign>().OnMade = [&] { Right.Destroy(); };
+    RightRoom.Emplace<Sign>();
+    LeftRoom.Emplace<ScoreScope>().Borrowed = ComponentID<Sign>(RightRoom.Get<IdComponent>().Id);
+
+    Game game(World);
+    game.Start();
+    const LogCounter errors(LogLevel::Error, "Painter stops, as the Sign it was given is destroyed");
+    game.RunFrame(0.0);
+    CHECK(errors.Count() == 1);
+    CHECK_FALSE(Painter::Last->IsCreated);
+    CHECK(Painter::Last->Painted == nullptr);
+}
+
+TEST_CASE_METHOD(Fixture, "When a move takes away what an object needs, what was given that object stops before it", "[injection]")
+{
+    AddScope(Left, "left");
+    const Sign& sign = LeftRoom.Emplace<Sign>();
+    const Frame& frame = LeftRoom.Emplace<Frame>();
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+
+    World.SetParent(LeftRoom, Right);
+    game.RunFrame(0.0);
+    CHECK_FALSE(sign.IsConnected());
+    CHECK_FALSE(frame.IsConnected());
+    CHECK(frame.LastShown == "left");
+}
+
+TEST_CASE_METHOD(Fixture, "Removing a second scope, which did nothing, leaves the first one be", "[injection]")
+{
+    const LogCounter second(LogLevel::Error, "An entity has one scope, so its Clock Scope does nothing");
+    AddScope(Left, "left");
+    const Sign& sign = LeftRoom.Emplace<Sign>();
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+    Left.Emplace<ClockScope>();
+    game.RunFrame(0.0);
+    CHECK(second.Count() == 1);
+
+    Left.Remove<ClockScope>();
+    game.RunFrame(0.0);
+    CHECK(sign.IsConnected());
+    CHECK(sign.Seen == std::vector<std::string>{ "left" });
+}
+
+TEST_CASE_METHOD(Fixture, "A scope that is added, removed and added again between two frames is one", "[injection]")
+{
+    const LogCounter second(LogLevel::Error, "An entity has one scope");
+    const Sign& sign = LeftRoom.Emplace<Sign>();
+    AddScope(World.GetRoot(), "all");
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+
+    AddScope(Left, "left");
+    Left.Remove<ScoreScope>();
+    AddScope(Left, "left again");
+    game.RunFrame(0.0);
+    CHECK(second.Count() == 0);
+    CHECK(sign.Shown->Of == "left again");
+}
+
+TEST_CASE_METHOD(Fixture, "What is left on an entity after the game has nothing of it any more", "[injection]")
+{
+    AddScope(Left, "left");
+    const Sign& sign = LeftRoom.Emplace<Sign>();
+    {
+        Game game(World);
+        game.Start();
+        game.RunFrame(0.0);
+        CHECK(sign.Shown);
+    }
+    CHECK(sign.Shown == nullptr);
+}
+
+TEST_CASE_METHOD(Fixture, "What moves out of something that moved in the same round gets what is there now", "[injection]")
+{
+    AddScope(World.GetRoot(), "all");
+    AddScope(Left, "left");
+    const Entity shelf = World.CreateEntity("Shelf", LeftRoom);
+    const Sign& sign = shelf.Emplace<Sign>();
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+
+    World.SetParent(LeftRoom, World.GetRoot());
+    World.SetParent(shelf, World.GetRoot());
+    game.RunFrame(0.0);
+    CHECK(sign.Seen == std::vector<std::string>{ "left", "-left", "all" });
+}
+
+TEST_CASE_METHOD(Fixture, "Who outside was given something of a subtree that moves with its scope keeps it, and both go on", "[injection]")
+{
+    AddScope(World.GetRoot(), "all");
+    AddScope(LeftRoom, "left room");
+    const Entity shelf = World.CreateEntity("Shelf", LeftRoom);
+    const Sign& sign = shelf.Emplace<Sign>();
+    RightRoom.Emplace<ScoreScope>().Borrowed = ComponentID<Sign>(shelf.Get<IdComponent>().Id);
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+
+    World.SetParent(LeftRoom, Right);
+    game.RunFrame(0.0);
+    CHECK(sign.Seen == std::vector<std::string>{ "left room" });
+    CHECK(sign.IsConnected());
+    CHECK(Painter::Last->IsConnected());
+    CHECK(Painter::Last->Painted == &sign);
 }

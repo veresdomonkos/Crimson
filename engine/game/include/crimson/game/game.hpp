@@ -97,7 +97,7 @@ namespace crimson
 
         // As the SceneRunner
         bool OnDestroy(Entity entity) override;
-        bool OnRemove(Entity entity, std::span<const TypeInfo* const> components) override;
+        void OnRemove(Entity entity, std::span<const TypeInfo* const> components) override;
         bool OnKeep(Entity entity, const TypeInfo& component) override;
         void OnAdd(Entity entity, const TypeInfo& object) override;
 
@@ -120,9 +120,11 @@ namespace crimson
         void ApplyChanges();
 
         void DestroyNow(entt::entity entity);
-        void RemoveNow(const Removal& removal);
 
-        // Gives what is under the entities, which came to be in other scopes, what those have
+        // The first of m_removed
+        void RemoveNext();
+
+        // Gives what is under the entities, which can have come to be in other scopes, what those have
         void GiveAgain(const std::vector<entt::entity>& moved);
 
         // Starts and stops what is on the entities, by whether it should run now
@@ -135,6 +137,10 @@ namespace crimson
         void End(std::vector<RunningObject*> objects);
 
         [[nodiscard]] bool ShouldRun(const RunningObject& object) const;
+
+        // Whether all that it was given had its OnCreated, or is connected. What is switched off is given too, and doesn't count.
+        [[nodiscard]] bool AreGivenCreated(const RunningObject& object) const;
+        [[nodiscard]] bool AreGivenConnected(const RunningObject& object) const;
         void Create(RunningObject& object);
         void Connect(RunningObject& object);
         void Disconnect(RunningObject& object);
@@ -158,9 +164,9 @@ namespace crimson
 
         // What is to change at the end of the round. All by the entity, which can be gone by then.
         std::deque<entt::entity> m_destroyed;
-        std::deque<Removal> m_removed;
+        std::deque<Removal> m_removed; // the first stays in here while it is done
         std::vector<Added> m_added;
-        std::vector<entt::entity> m_moved;   // to another scope
+        std::vector<entt::entity> m_moved;   // or whose scope came or went
         std::vector<entt::entity> m_checked; // where something may have to start or stop
 
         bool m_isStarted = false;

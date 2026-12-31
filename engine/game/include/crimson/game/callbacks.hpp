@@ -31,7 +31,7 @@ namespace crimson
         Callbacks(const Callbacks&) = delete;
         Callbacks& operator=(const Callbacks&) = delete;
 
-        // Once, with everything it is given in its fields. What it is given was created before it.
+        // Once, with everything it is given in its fields. What it is given was created before it, unless that is switched off.
         virtual void OnCreated() {}
 
         // After OnCreated, after a switch on, and after a move that gave it something else. The place to subscribe.

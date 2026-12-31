@@ -3,6 +3,7 @@
 #include <functional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -42,6 +43,7 @@ namespace
     public:
         Journal* Notes = nullptr;
         std::function<void()> OnUpdate;
+        std::function<void(std::string_view)> OnNoted; // with what was called
         int Updates = 0;
 
         void OnCreated() override { Note("created"); }
@@ -56,10 +58,24 @@ namespace
                 OnUpdate();
         }
     private:
-        void Note(const std::string& what) const { Notes->Written.push_back(GetEntity().Get<NameComponent>().Name + " " + what); }
+        void Note(const std::string& what) const
+        {
+            Notes->Written.push_back(GetEntity().Get<NameComponent>().Name + " " + what);
+            if (OnNoted)
+                OnNoted(what);
+        }
     };
 
     void Describe(BehaviourBuilder<Noted>& noted) { noted.Named("noted", "Noted").Inject(&Noted::Notes); }
+
+    // Requires the other one on its entity
+    class Companion : public Behaviour
+    {
+    public:
+        Noted* Of = nullptr;
+    };
+
+    void Describe(BehaviourBuilder<Companion>& companion) { companion.Named("companion", "Companion").Require(&Companion::Of); }
 
     // Two in a scope, of which one needs the other
     class First : public EntryPoint
@@ -386,4 +402,212 @@ TEST_CASE_METHOD(Fixture, "What is thrown in a callback is logged with the objec
     Frame();
     CHECK(errors.Count() == 2);
     CHECK(good.Updates == 2);
+}
+
+TEST_CASE_METHOD(Fixture, "What is destroyed by what starts before it isn't created any more", "[runtime]")
+{
+    Noted& first = Add("First");
+    const Entity second = Add("Second").GetEntity();
+    first.GetEntity().Emplace<InactiveComponent>();
+    second.Emplace<InactiveComponent>();
+    first.OnNoted = [&](std::string_view what)
+    {
+        if (what == "created")
+            second.Destroy();
+    };
+
+    Running.Start();
+    Frame();
+    first.GetEntity().Remove<InactiveComponent>();
+    second.Remove<InactiveComponent>();
+    Frame();
+    CHECK_FALSE(second);
+    CHECK(Notes.Take() == Lines{ "First created", "First connected" });
+}
+
+TEST_CASE_METHOD(Fixture, "All that goes with an entity is destroyed before any of it is told, also between frames", "[runtime]")
+{
+    Noted& killer = Add("Killer");
+    const Noted& parent = Add("Parent");
+    Noted& child = Add("Child", parent.GetEntity());
+    const Entity goes = parent.GetEntity();
+    const Entity home = World.CreateEntity("Home");
+    Entity made;
+    child.OnNoted = [&](std::string_view what)
+    {
+        if (what != "disconnected")
+            return;
+
+        CHECK(parent.IsDestroyed());
+        CHECK_FALSE(World.SetParent(child.GetEntity(), home));
+
+        // What comes under it goes with it, and never starts
+        made = Add("Made", goes).GetEntity();
+        CHECK_FALSE(World.SetParent(made, home));
+    };
+
+    Running.Start();
+    Frame();
+    Notes.Take();
+
+    SECTION("Between frames") { goes.Destroy(); }
+    SECTION("In a round")
+    {
+        killer.OnUpdate = [&]
+        {
+            killer.OnUpdate = {};
+            goes.Destroy();
+        };
+    }
+
+    Frame();
+    CHECK_FALSE(goes);
+    CHECK_FALSE(made);
+    CHECK(Notes.Take() == Lines{ "Child disconnected", "Child destroyed", "Parent disconnected", "Parent destroyed" });
+}
+
+TEST_CASE_METHOD(Fixture, "A component that is added again while it is taken away is a new one, which stays", "[runtime]")
+{
+    Noted& rock = Add("Rock");
+    Noted& remover = Add("Remover");
+    const Entity entity = rock.GetEntity();
+    entity.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 5.0f });
+    rock.OnNoted = [&](std::string_view what)
+    {
+        if (what != "disconnected")
+            return;
+
+        entity.Emplace<Noted>();
+        entity.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 7.0f });
+    };
+
+    const std::vector<const TypeInfo*> both{ &TypeOf<Noted>(), &TypeOf<RigidBodyComponent>() };
+    Running.Start();
+    Frame();
+    Notes.Take();
+
+    SECTION("Between frames") { World.Entities().Remove(entity.GetRaw(), both); }
+    SECTION("In a round")
+    {
+        remover.OnUpdate = [&]
+        {
+            remover.OnUpdate = {};
+            World.Entities().Remove(entity.GetRaw(), both);
+        };
+    }
+
+    Frame();
+    REQUIRE(entity.Has<Noted>());
+    CHECK(entity.Get<Noted>().IsConnected());
+    CHECK(entity.Get<RigidBodyComponent>().Mass == 7.0f);
+    CHECK(Notes.Take() == Lines{ "Rock disconnected", "Rock destroyed", "Rock created", "Rock connected" });
+}
+
+TEST_CASE_METHOD(Fixture, "What was removed twice in a round, and is added again after the first, stays", "[runtime]")
+{
+    Noted& remover = Add("Remover");
+    Noted& other = Add("Other");
+    const Entity entity = Add("Rock").GetEntity();
+    other.OnNoted = [&](std::string_view what)
+    {
+        if (what == "destroyed")
+            entity.Emplace<Noted>();
+    };
+    remover.OnUpdate = [&]
+    {
+        remover.OnUpdate = {};
+        entity.Remove<Noted>();
+        other.GetEntity().Remove<Noted>();
+        entity.Remove<Noted>();
+    };
+
+    Running.Start();
+    Frame();
+    REQUIRE(entity.Has<Noted>());
+    CHECK(entity.Get<Noted>().IsConnected());
+}
+
+TEST_CASE_METHOD(Fixture, "What is about to be removed stays if something that requires it is added", "[runtime]")
+{
+    Noted& rock = Add("Rock");
+    const Entity entity = rock.GetEntity();
+    bool isAgain = false;
+
+    SECTION("For the first time") {}
+    SECTION("Again")
+    {
+        entity.Emplace<Companion>();
+        isAgain = true;
+    }
+
+    rock.OnUpdate = [&]
+    {
+        rock.OnUpdate = {};
+        if (isAgain)
+            entity.Remove<Companion>();
+        entity.Remove<Noted>();
+        entity.Emplace<Companion>();
+    };
+
+    Running.Start();
+    Frame();
+    REQUIRE(entity.Has<Noted>());
+    REQUIRE(entity.Has<Companion>());
+    CHECK(entity.Get<Companion>().Of == &rock);
+    CHECK(entity.Get<Companion>().IsConnected());
+    CHECK(Notes.Take() == Lines{ "Rock created", "Rock connected" });
+}
+
+TEST_CASE("What is destroyed and removed while the game stops is gone after it", "[runtime]")
+{
+    Journal notes;
+    Scene world;
+    const Entity crate = world.CreateEntity("Crate");
+    const Entity rock = world.CreateEntity("Rock");
+    rock.Emplace<RigidBodyComponent>();
+    rock.Emplace<Noted>().OnNoted = [&](std::string_view what)
+    {
+        if (what != "destroyed")
+            return;
+
+        crate.Destroy();
+        rock.Remove<RigidBodyComponent>();
+    };
+
+    {
+        Game game(world);
+        game.TopScope().Add(notes);
+        game.Start();
+        game.RunFrame(0.0);
+    }
+
+    CHECK_FALSE(crate);
+    CHECK_FALSE(rock.Has<RigidBodyComponent>());
+    CHECK(rock.Has<Noted>());
+}
+
+TEST_CASE("Stopping while things wait to start, stop and move only ends what ran", "[runtime]")
+{
+    Journal notes;
+    Scene world;
+    const Entity runs = world.CreateEntity("Runs");
+    const Entity off = world.CreateEntity("Off");
+    runs.Emplace<Noted>();
+    off.Emplace<Noted>();
+    off.Emplace<InactiveComponent>();
+
+    {
+        Game game(world);
+        game.TopScope().Add(notes);
+        game.Start();
+        game.RunFrame(0.0);
+        notes.Take();
+
+        world.CreateEntity("Added").Emplace<Noted>();
+        off.Remove<InactiveComponent>();
+        runs.Emplace<InactiveComponent>();
+        world.SetParent(runs, off);
+    }
+
+    CHECK(notes.Take() == Lines{ "Runs disconnected", "Runs destroyed" });
 }

@@ -249,3 +249,70 @@ TEST_CASE_METHOD(Fixture, "A reactive value tells what it is at once, and then e
     CHECK(ear.Heard == std::vector{ 6, 10 });
     CHECK(purse.Coins == 10);
 }
+
+TEST_CASE_METHOD(Fixture, "What a handler destroys in a round doesn't hear the rest, and what it moves does", "[runtime]")
+{
+    Ear& first = Listening("First");
+    const Ear& moved = Listening("Moved");
+    const Entity gone = Listening("Gone").GetEntity();
+    Ear& speaker = World.CreateEntity("Speaker").Emplace<Ear>();
+    speaker.OnStart = [this](Ear&) { Said.Send(1); }; // in a round, after the others subscribed
+
+    std::vector<int> heardByGone;
+    first.OnHeard = [&](int number)
+    {
+        if (number != 1)
+            return;
+
+        World.SetParent(moved.GetEntity(), first.GetEntity());
+        gone.Destroy();
+        Said.Send(2);
+        CHECK(gone);
+        heardByGone = gone.Get<Ear>().Heard;
+    };
+
+    Running.Start();
+    Frame();
+    CHECK_FALSE(gone);
+    CHECK(heardByGone.empty());
+    CHECK(moved.Heard == std::vector{ 2, 1 });
+}
+
+namespace
+{
+    // Has an event of its own, which goes with it
+    class Horn : public Behaviour
+    {
+    public:
+        Event<int> Blown;
+        bool IsBlowing = false;
+
+        void Update() override
+        {
+            if (IsBlowing)
+                Blown.Send(1);
+        }
+    };
+
+    void Describe(BehaviourBuilder<Horn>& horn) { horn.Named("horn", "Horn"); }
+}
+
+TEST_CASE_METHOD(Fixture, "A handler can destroy who sends the event in a round, and the others still hear it once", "[runtime]")
+{
+    Horn& horn = World.CreateEntity("Horn").Emplace<Horn>();
+    const Entity sender = horn.GetEntity();
+    Ear& first = World.CreateEntity("First").Emplace<Ear>();
+    Ear& second = World.CreateEntity("Second").Emplace<Ear>();
+    first.OnStart = [&](Ear& self) { horn.Blown.Subscribe(&self, &Ear::Hear); };
+    second.OnStart = first.OnStart;
+    first.OnHeard = [&](int) { sender.Destroy(); };
+
+    Running.Start();
+    Frame();
+    horn.IsBlowing = true;
+    Frame();
+    Frame();
+    CHECK_FALSE(sender);
+    CHECK(first.Heard == std::vector{ 1 });
+    CHECK(second.Heard == std::vector{ 1 });
+}

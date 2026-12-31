@@ -36,6 +36,10 @@ namespace crimson
 
         m_registry.emplace<TransformComponent>(handle);
         m_registry.emplace<WorldTransformComponent>(handle);
+
+        // It goes with its parent
+        if (parent != entt::null && m_registry.all_of<LeavingComponent>(parent))
+            m_registry.emplace<LeavingComponent>(handle);
         return handle;
     }
 
@@ -59,10 +63,12 @@ namespace crimson
         if (!entity || entity.GetRaw() == m_root)
             return;
 
-        if (m_runner && !m_runner->OnDestroy(GetEntity(entity.GetRaw())))
+        if (m_runner)
         {
+            // First, as the runner calls code of the scene, which could move something out of it or put something in
             MarkLeaving(entity.GetRaw());
-            return;
+            if (!m_runner->OnDestroy(GetEntity(entity.GetRaw())))
+                return;
         }
 
         std::erase(SiblingsOf(entity.GetRaw()), entity.GetRaw());
@@ -227,7 +233,10 @@ namespace crimson
         {
             ComponentOf(*required)->Add(m_registry, handle);
             OnAdded(handle, *required);
+            KeepRequired(handle, *required);
         }
+
+        KeepRequired(handle, component);
     }
 
     void SceneEntities::OnAdded(entt::entity handle, const TypeInfo& component)
@@ -248,7 +257,21 @@ namespace crimson
 
         if (const ComponentInfo& info = *ComponentOf(component); info.MarkRemoving)
             info.MarkRemoving(m_registry, handle, false);
+
+        KeepRequired(handle, component);
         return true;
+    }
+
+    void SceneEntities::KeepRequired(entt::entity handle, const TypeInfo& component)
+    {
+        if (!m_runner)
+            return;
+
+        for (const NeedInfo& need : component.Needs)
+        {
+            if (need.From == NeedFrom::Entity)
+                Keep(handle, *need.Type);
+        }
     }
 
     void SceneEntities::Remove(entt::entity handle, const TypeInfo& component)
@@ -270,17 +293,38 @@ namespace crimson
             return;
         }
 
-        const bool isNow = !m_runner || m_runner->OnRemove(GetEntity(handle), had);
+        if (!m_runner)
+        {
+            TakeAway(handle, had);
+            return;
+        }
 
         for (const TypeInfo* component : had)
         {
+            if (const ComponentInfo& info = *ComponentOf(*component); info.MarkRemoving)
+                info.MarkRemoving(m_registry, handle, true);
+        }
+
+        m_runner->OnRemove(GetEntity(handle), had);
+    }
+
+    std::vector<StoredCodeComponent> SceneEntities::TakeAway(entt::entity handle, std::span<const TypeInfo* const> components)
+    {
+        std::vector<StoredCodeComponent> objects;
+        for (const TypeInfo* component : components)
+        {
             const ComponentInfo& info = *ComponentOf(*component);
+            if (!info.Has(m_registry, handle))
+                continue;
 
             if (info.MarkRemoving)
-                info.MarkRemoving(m_registry, handle, !isNow);
-            if (isNow)
-                info.Remove(m_registry, handle);
+                info.MarkRemoving(m_registry, handle, false);
+            if (const CodeComponentInfo* object = CodeComponentOf(*component))
+                objects.push_back(std::move(m_registry.storage<StoredCodeComponent>(object->Pool).get(handle)));
+            info.Remove(m_registry, handle);
         }
+
+        return objects;
     }
 
     MutAnyPtr SceneEntities::FindObject(entt::entity handle, const TypeInfo& object)

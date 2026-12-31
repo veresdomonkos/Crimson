@@ -22,6 +22,7 @@ namespace crimson
 {
     class ConstEntity;
     class Entity;
+    struct StoredCodeComponent;
     struct TransformComponent;
 
     // What keeps something of its own in step with a component. It is told while the scene is being written, so it may not
@@ -38,11 +39,11 @@ namespace crimson
     class SceneRunner
     {
     public:
-        // Whether the entity can go now, with what is under it. If not, the runner destroys it later, and it is leaving until then.
+        // Whether the entity can go now, with what is under it, which is all leaving by then. If not, the runner destroys it later.
         virtual bool OnDestroy(Entity entity) = 0;
 
-        // The same for components, which nothing else on the entity requires
-        virtual bool OnRemove(Entity entity, std::span<const TypeInfo* const> components) = 0;
+        // The runner takes the components away (SceneEntities::TakeAway), now or later. Nothing else on the entity requires them.
+        virtual void OnRemove(Entity entity, std::span<const TypeInfo* const> components) = 0;
 
         // Whether one of those was to go later, which it then doesn't
         virtual bool OnKeep(Entity entity, const TypeInfo& component) = 0;
@@ -266,6 +267,10 @@ namespace crimson
         // Several at once, which can require each other
         void Remove(entt::entity handle, std::span<const TypeInfo* const> components);
 
+        // For what runs the scene: the components are gone at once, and nothing is asked. Those of them that the entity doesn't have
+        // are skipped. Returns the CodeComponents among them, which work until they are let go of.
+        std::vector<StoredCodeComponent> TakeAway(entt::entity handle, std::span<const TypeInfo* const> components);
+
         // Gives the target the source's component, or replaces its own. Nothing if the source has none.
         void CopyComponent(const TypeInfo& component, const SceneEntities& from, entt::entity source, entt::entity target);
 
@@ -312,14 +317,15 @@ namespace crimson
 
         void MarkLeaving(entt::entity handle);
 
-        // Whether the component was about to be removed, which it then isn't
+        // Whether the component was about to be removed, which it then isn't, and neither is what it requires
         bool Keep(entt::entity handle, const TypeInfo& component);
+        void KeepRequired(entt::entity handle, const TypeInfo& component);
 
         // Whether the entity has it already because something on it requires it, which is logged: whoever adds it has a value
         // for it, and would lose it without a word
         [[nodiscard]] bool RefusesAsRequired(entt::entity handle, const TypeInfo& component) const;
 
-        // Adds what is in MissingRequired, with its defaults
+        // Adds what is in MissingRequired, with its defaults, and keeps what was about to go
         void AddRequired(entt::entity handle, const TypeInfo& component);
 
         // For an object that the entity just got: tells it, and what runs the scene

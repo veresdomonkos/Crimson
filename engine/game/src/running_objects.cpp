@@ -1,6 +1,7 @@
 #include "running_objects.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <functional>
 #include <string>
 #include <utility>
@@ -32,10 +33,16 @@ namespace crimson
     {
         // All of it first, as they can use each other in a circle
         for (RunningObject* object : objects)
+        {
             StopUsing(*object);
+            for (const NeedInfo& need : object->Object.Type()->Needs)
+                need.Set(AddressOf(object->Object), nullptr);
+        }
 
         for (const RunningObject* object : objects)
         {
+            assert(object->Users.empty() && "Someone was given it, and would keep a pointer to it");
+
             const auto on = m_on.find(object->On);
             std::erase(on->second, object);
             if (on->second.empty())
@@ -158,6 +165,11 @@ namespace crimson
             injection.From->Users.erase(&user);
             return true;
         });
+    }
+
+    bool RunningObjects::CanGive(const RunningObject& object) const
+    {
+        return std::ranges::all_of(object.Object.Type()->Needs, [&](const NeedInfo& need) { return Look(object, need).first != nullptr; });
     }
 
     bool RunningObjects::WouldGiveOther(const RunningObject& object) const

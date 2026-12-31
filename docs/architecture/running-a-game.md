@@ -49,8 +49,8 @@ A round is one callback, called on everything that is connected. Nothing is take
 
 | Asked for in a round | At once | At its end (`ApplyChanges`) |
 |:---------------------|:--------|:----------------------------|
-| destroying an entity | it and what is under it are marked (`LeavingComponent`), aren't called any more, and hear nothing | `OnDisconnected`, `OnDestroyed`, gone |
-| removing a component | it is marked (`Removing<T>`), which queries leave out | gone. Adding it again before that keeps it, with the new value. |
+| destroying an entity | it and what is under it are marked (`LeavingComponent`), aren't called any more, and hear nothing. So is what is made under it. | `OnDisconnected`, `OnDestroyed`, gone |
+| removing a component | it is marked (`Removing<T>`), which queries leave out | gone. Adding it again before that keeps it, with the new value, and adding what requires it keeps it as it is. |
 | adding a component | there | |
 | adding a behaviour or a scope | there, and not called | the steps above |
 | moving to another parent | done, and the running scopes with it | objects that would get something else are disconnected, given it, and connected |
@@ -59,6 +59,9 @@ A round is one callback, called on everything that is connected. Nothing is take
 
 - **The scene asks first.** `SceneEntities` has at most one `SceneRunner`, which the `Game` is while it runs. `Destroy` and `Remove` ask it whether they can go on, and it answers no in a round and does it later. So it makes no difference who changes the scene: a behaviour, the engine or the editor.
 - **Between frames** everything is taken away at once, which is what the editor's edits and their undo expect. What is added then starts with the next frame, so that a tree of entities that is put back piece by piece is whole when its scopes are configured.
+- **What goes can't be given to anyone new.** Callbacks run while it goes, and they can spawn, add and move things. So before the first of them, a removed object has left its entity, a removed scope its place in the tree, and a destroyed behaviour the scopes that name it. The objects themselves stay in memory until all are told. Adding the component again in there makes a new one.
+- **Nothing starts before what it was given.** When that is destroyed or changed by a callback in between, who needs it waits for the next pass. What is switched off is the exception: it can be given without having been created.
+- **When the game stops,** what callbacks destroy and remove meanwhile is taken out of the scene at the end, so the scene can run again.
 - **All changes are applied until there are none left,** as a callback in there can ask for more. That is before each round, and before the physics step, so what was just destroyed doesn't collide.
 - **Destroying what others were given** is logged with the name of who lost it. They stop first, while it still works, and get null. A later move, to where they find another one, starts them again.
 - **Requirements** (`Require`) are checked in `SceneEntities::Remove`, in an edited scene too: a component can't go before the object that requires it, unless both or the entity go.

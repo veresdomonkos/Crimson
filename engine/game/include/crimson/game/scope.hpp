@@ -10,6 +10,7 @@
 #include "crimson/game/message.hpp"
 #include "crimson/scene/behaviour_builder.hpp"
 #include "crimson/scene/component_id.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/code_component.hpp"
 #include "crimson/reflection/any_ptr.hpp"
 
@@ -55,7 +56,7 @@ namespace crimson
         void Add(ComponentID<T> behaviour)
         {
             const Entity entity = m_scope.Top().GetEntities()->FindEntity(behaviour);
-            if (entity)
+            if (entity && !entity.Has<LeavingComponent>())
                 Add(entity.Get<T>());
             else
                 LOG_ERROR("[Game] A scope can't add the {} it names, as there is none", TypeOf<T>().Name);

@@ -16,7 +16,7 @@ namespace crimson
     class ScopeTree
     {
     public:
-        // Told after an entity came to be in another scope, or its own under another one, with all that is under it
+        // Told when an entity moves, with all that is under it, which can be in another scope then
         using OnMoved = std::function<void(entt::entity entity)>;
 
         ScopeTree(SceneEntities& entities, OnMoved onMoved);
@@ -32,14 +32,17 @@ namespace crimson
 
         [[nodiscard]] RunningScope& NearestOf(entt::entity entity) const;
 
-        // Whether the entity has a scope itself, which the top one isn't counted as
-        [[nodiscard]] bool HasOwn(entt::entity entity) const { return m_own.contains(entity); }
+        // What the entity's own scope was made from. Null if it has none, which the top one isn't counted as.
+        [[nodiscard]] const Scope* MadeFrom(entt::entity entity) const;
 
         // For an entity that doesn't have one, with all that is under it
-        RunningScope& Make(entt::entity entity);
+        RunningScope& Make(entt::entity entity, const Scope& from);
 
-        // What it had is in the one above then
-        void Remove(entt::entity entity);
+        // What was in it is in the one above then. Returns it, as its objects can still be in use.
+        [[nodiscard]] std::unique_ptr<RunningScope> Remove(entt::entity entity);
+
+        // Whether any scope has the object
+        [[nodiscard]] bool Has(const MutAnyPtr& object) const;
 
         // Lets go of what is someone else's in every scope
         void Forget(const MutAnyPtr& object);

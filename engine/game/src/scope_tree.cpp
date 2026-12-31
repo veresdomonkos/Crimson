@@ -70,22 +70,35 @@ namespace crimson
             ForEachUnder(child, visit);
     }
 
-    RunningScope& ScopeTree::Make(entt::entity entity)
+    const Scope* ScopeTree::MadeFrom(entt::entity entity) const
+    {
+        const RunningScope* own = OwnOf(entity);
+        return own ? own->From() : nullptr;
+    }
+
+    RunningScope& ScopeTree::Make(entt::entity entity, const Scope& from)
     {
         assert(!OwnOf(entity) && "An entity has one scope");
 
         // The ones above have its entities already, as they did without it
-        auto made = std::make_unique<RunningScope>(&NearestOf(entity), m_entities.GetEntity(entity));
+        auto made = std::make_unique<RunningScope>(&NearestOf(entity), m_entities.GetEntity(entity), &from);
         RunningScope& scope = *made;
         m_own.emplace(entity, std::move(made));
         SetNearest(entity, scope);
         return scope;
     }
 
-    void ScopeTree::Remove(entt::entity entity)
+    std::unique_ptr<RunningScope> ScopeTree::Remove(entt::entity entity)
     {
-        auto own = m_own.extract(entity);
-        SetNearest(entity, *own.mapped()->Above());
+        std::unique_ptr<RunningScope> own = std::move(m_own.extract(entity).mapped());
+        SetNearest(entity, *own->Above());
+        return own;
+    }
+
+    bool ScopeTree::Has(const MutAnyPtr& object) const
+    {
+        const auto has = [&](const RunningScope& scope) { return std::ranges::contains(scope.Objects(), object, &Injectable::Object); };
+        return has(*m_top) || std::ranges::any_of(m_own, [&](const auto& own) { return has(*own.second); });
     }
 
     void ScopeTree::Forget(const MutAnyPtr& object)
@@ -118,14 +131,15 @@ namespace crimson
         const RunningScope* own = OwnOf(entity);
         RunningScope& before = own ? *own->Above() : NearestOf(entity);
         RunningScope& now = NearestOf(m_entities.Get<RelationshipComponent>(entity).Parent);
+
+        // Also within a scope, as what it was under can have come there in the same round
+        m_onMoved(entity);
         if (&before == &now)
             return;
 
         ForEachUnder(entity, [&](entt::entity under) { before.Leave(under); });
         SetNearest(entity, now);
         ForEachUnder(entity, [&](entt::entity under) { now.Enter(under); });
-
-        m_onMoved(entity);
     }
 
     void ScopeTree::OnRemoved(entt::entity entity)
