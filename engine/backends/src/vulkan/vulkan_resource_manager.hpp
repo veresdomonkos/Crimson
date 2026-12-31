@@ -34,8 +34,9 @@ namespace crimson::vulkan
         // Waits for the GPU, as this has to happen before the window closes
         void DestroySurface(SurfaceHandle handle);
 
-        // A swapchain for the window's size in place of the one it has, none while the window has no area. It throws when it can't.
-        void RecreateSwapchain(VulkanSurface& surface, glm::uvec2 size);
+        // A swapchain for the window's size and VSync in place of the one it has, none while the window has no area. It
+        // throws when it can't.
+        void RecreateSwapchain(VulkanSurface& surface, glm::uvec2 size, VSync vsync);
         // The back buffer of a window that is never shown is a texture of its size
         void ResizeBackBuffer(const VulkanSurface& surface, glm::uvec2 size);
 
@@ -92,7 +93,7 @@ namespace crimson::vulkan
         // Empty when it can't be made
         [[nodiscard]] std::optional<VulkanTexture> MakeTexture(const TextureInfo& info, bool hasData) const;
         [[nodiscard]] VulkanTexture MakeBackBuffer(glm::uvec2 size) const;
-        [[nodiscard]] std::optional<VulkanSwapchain> CreateSwapchain(vk::SurfaceKHR windowSurface, glm::uvec2 size) const;
+        [[nodiscard]] std::optional<VulkanSwapchain> CreateSwapchain(vk::SurfaceKHR windowSurface, glm::uvec2 size, VSync vsync) const;
 
         [[nodiscard]] VulkanTexture WrapSwapchainImage(vk::Image image, vk::Format format, uint32_t width, uint32_t height) const;
 

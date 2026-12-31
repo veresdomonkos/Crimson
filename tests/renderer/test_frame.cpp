@@ -319,14 +319,16 @@ TEST_CASE("A surface that is presented twice is shown once", "[frame]")
     const Surface first(SurfaceHandle{ 1, 1 }, TextureHandle{ 5, 1 });
     const Surface second(SurfaceHandle{ 2, 1 }, TextureHandle{ 6, 1 });
 
-    CHECK(frame.Present(first, { 320, 240 }) == TextureHandle{ 5, 1 });
-    CHECK(frame.Present(second, { 64, 64 }) == TextureHandle{ 6, 1 });
-    CHECK(frame.Present(first, { 320, 240 }) == TextureHandle{ 5, 1 });
+    CHECK(frame.Present(first, { 320, 240 }, VSync::Off) == TextureHandle{ 5, 1 });
+    CHECK(frame.Present(second, { 64, 64 }, VSync::On) == TextureHandle{ 6, 1 });
+    CHECK(frame.Present(first, { 320, 240 }, VSync::Off) == TextureHandle{ 5, 1 });
 
     REQUIRE(packet.GetPresents().size() == 2);
     CHECK(packet.GetPresents()[0].Handle == first.Handle());
     CHECK(packet.GetPresents()[0].Size == glm::uvec2(320, 240));
+    CHECK(packet.GetPresents()[0].VSync == VSync::Off);
     CHECK(packet.GetPresents()[1].Handle == second.Handle());
+    CHECK(packet.GetPresents()[1].VSync == VSync::On);
 
     // The next frame presents what it asks for
     packet.Reset();

@@ -299,7 +299,7 @@ namespace crimson::pictures
                 m_gallery->Ui.Build(1.0f / 60.0f, m_gallery->Draw);
 
                 FrameRecorder frame = renderer.BeginRecording();
-                m_gallery->Ui.RecordPass(frame, frame.Present(m_desktop.LastSurface(), m_size));
+                m_gallery->Ui.RecordPass(frame, frame.Present(m_desktop.LastSurface(), m_size, VSync::Off));
                 renderer.Submit(std::move(frame));
             }
             else
@@ -332,7 +332,7 @@ namespace crimson::pictures
 
         // Only to be given the back buffer, so this frame is never submitted
         FrameRecorder frame = graphics.Renderer->BeginRecording();
-        const TextureHandle backBuffer = frame.Present(m_desktop.LastSurface(), m_size);
+        const TextureHandle backBuffer = frame.Present(m_desktop.LastSurface(), m_size, VSync::Off);
 
         Picture picture{ m_size, graphics.GPUResources->ReadColorPixels(backBuffer) };
         TurnUpright(picture);

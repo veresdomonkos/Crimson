@@ -824,12 +824,12 @@ namespace crimson::vulkan
 
             if (!*surface->Handle)
                 m_resourceManager.ResizeBackBuffer(*surface, present.Size);
-            else if (AcquireImage(*surface, present.Size))
+            else if (AcquireImage(*surface, present.Size, present.VSync))
                 m_acquired.push_back(surface);
         }
     }
 
-    bool VulkanRenderer::AcquireImage(VulkanSurface& surface, glm::uvec2 size)
+    bool VulkanRenderer::AcquireImage(VulkanSurface& surface, glm::uvec2 size, VSync vsync)
     {
         CRIMSON_PROFILE_SCOPE("Acquire Swapchain Image");
 
@@ -838,8 +838,8 @@ namespace crimson::vulkan
             // A swapchain that turns out to be out of date is made again, once
             for (int attempt = 0; attempt < 2; ++attempt)
             {
-                if (!surface.Swapchain || surface.Swapchain->Size != size || surface.Swapchain->IsOutOfDate)
-                    m_resourceManager.RecreateSwapchain(surface, size);
+                if (!surface.Swapchain || surface.Swapchain->Size != size || surface.Swapchain->VSync != vsync || surface.Swapchain->IsOutOfDate)
+                    m_resourceManager.RecreateSwapchain(surface, size, vsync);
 
                 // None while the window has no area
                 if (!surface.Swapchain)

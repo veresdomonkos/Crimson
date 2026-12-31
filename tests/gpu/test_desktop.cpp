@@ -277,8 +277,8 @@ TEST_CASE("A frame draws to any number of windows, each with its own picture", "
     {
         RenderOneFrame([&](FrameRecorder& frame)
         {
-            firstBuffer = frame.Present(first.Surface, first.Window->PixelSize());
-            secondBuffer = frame.Present(second.Surface, second.Window->PixelSize());
+            firstBuffer = frame.Present(first.Surface, first.Window->PixelSize(), VSync::Off);
+            secondBuffer = frame.Present(second.Surface, second.Window->PixelSize(), VSync::Off);
 
             frame.AddPass(ClearTo(firstBuffer, kRed));
             frame.AddPass(ClearTo(secondBuffer, kGreen));
@@ -318,7 +318,7 @@ TEST_CASE("A surface that is presented and not drawn to is black", "[surfaces]")
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
-        backBuffer = frame.Present(window.Surface, kWindowSize);
+        backBuffer = frame.Present(window.Surface, kWindowSize, VSync::Off);
         frame.AddPass(ClearTo(backBuffer, kRed));
     });
     CHECK(IsNear(ReadBackBuffer(backBuffer, kWindowSize).At(0, 0), kRed));
@@ -326,8 +326,8 @@ TEST_CASE("A surface that is presented and not drawn to is black", "[surfaces]")
     RenderOneFrame([&](FrameRecorder& frame)
     {
         // Twice is the same surface
-        CHECK(frame.Present(window.Surface, kWindowSize) == backBuffer);
-        CHECK(frame.Present(window.Surface, kWindowSize) == backBuffer);
+        CHECK(frame.Present(window.Surface, kWindowSize, VSync::Off) == backBuffer);
+        CHECK(frame.Present(window.Surface, kWindowSize, VSync::Off) == backBuffer);
     });
     CHECK(IsNear(ReadBackBuffer(backBuffer, kWindowSize).At(0, 0), kBlack));
 }
@@ -340,7 +340,7 @@ TEST_CASE("The back buffer follows the window's size and keeps its handle", "[su
     const OpenedWindow window = OpenTestWindow();
     TextureHandle backBuffer;
 
-    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize()); });
+    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize(), VSync::Off); });
 
     for (const glm::uvec2 size : { glm::uvec2(400, 300), kWindowSize })
     {
@@ -352,7 +352,7 @@ TEST_CASE("The back buffer follows the window's size and keeps its handle", "[su
 
         RenderOneFrame([&](FrameRecorder& frame)
         {
-            CHECK(frame.Present(window.Surface, window.Window->PixelSize()) == backBuffer);
+            CHECK(frame.Present(window.Surface, window.Window->PixelSize(), VSync::Off) == backBuffer);
             frame.AddPass(ClearTo(backBuffer, kGreen));
         });
 
@@ -369,7 +369,7 @@ TEST_CASE("A window that closes after a frame was recorded is left out of it", "
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
-        frame.AddPass({ .Name = "Closed", .Colors = { frame.Present(closed.Surface, kWindowSize) }, .Clear = { .Flags = ClearFlags::Color } });
+        frame.AddPass({ .Name = "Closed", .Colors = { frame.Present(closed.Surface, kWindowSize, VSync::Off) }, .Clear = { .Flags = ClearFlags::Color } });
         frame.AddPass(ClearTo(target.Color(), kGreen));
         closed.Window.reset();
     });

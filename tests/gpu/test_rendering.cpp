@@ -814,7 +814,7 @@ TEST_CASE_METHOD(PassFixture, "Several passes of a frame can draw to the back bu
 
     RenderOneFrame([&](FrameRecorder& frame)
     {
-        const TextureHandle backBuffer = frame.Present(window.Surface, window.Window->PixelSize());
+        const TextureHandle backBuffer = frame.Present(window.Surface, window.Window->PixelSize(), VSync::Off);
 
         Draw(frame, { .Colors = { backBuffer }, .Clear = kClearToBlue }, "red.mat");
         Draw(frame, { .Colors = { First.Handle() } }, "green.mat");
@@ -830,7 +830,7 @@ TEST_CASE_METHOD(PassFixture, "The back buffer can only be drawn to", "[passes]"
     GpuResourceManager& gpu = *Gpu().GPUResources;
     const OpenedWindow window = OpenTestWindow();
     TextureHandle backBuffer;
-    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize()); });
+    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize(), VSync::Off); });
 
     SECTION("Not destroyed")
     {

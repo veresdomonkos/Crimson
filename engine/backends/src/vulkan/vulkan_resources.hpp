@@ -43,6 +43,8 @@ namespace crimson::vulkan
     {
         vk::raii::SwapchainKHR Handle{ nullptr };
         glm::uvec2 Size{}; // that it was made for, as the window says it
+        // That it was made for, and not the present mode it got, as a driver may only have the one for On
+        crimson::VSync VSync = crimson::VSync::On;
 
         // The images stay here. What the back buffer's handle names only describes them, so a pass's textures are looked up
         // with VulkanRenderer::AttachmentOf, which is enough as a back buffer can only be drawn to.
