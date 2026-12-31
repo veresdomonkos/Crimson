@@ -49,8 +49,8 @@ namespace
 
         void OnDisconnected() override
         {
-            if (OnStop)
-                OnStop();
+            if (const auto call = OnStop) // a copy, as it can replace itself
+                call();
         }
     };
 

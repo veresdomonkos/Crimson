@@ -46,8 +46,8 @@ namespace
 
         void Update() override
         {
-            if (OnUpdate)
-                OnUpdate(*this);
+            if (const auto call = OnUpdate) // a copy, as it can replace itself
+                call(*this);
         }
 
         // The ones that it goes through, sorted

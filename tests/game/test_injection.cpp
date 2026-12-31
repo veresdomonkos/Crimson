@@ -45,8 +45,8 @@ namespace
 
         void OnCreated() override
         {
-            if (OnMade)
-                OnMade();
+            if (const auto call = OnMade) // a copy, as it can replace itself
+                call();
         }
 
         void OnConnected() override { Seen.push_back(Shown->Of); }

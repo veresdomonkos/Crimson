@@ -47,8 +47,8 @@ namespace crimson::tests
         {
             Heard += 'C';
             Collisions.push_back(collision);
-            if (OnHit)
-                OnHit(collision);
+            if (const auto call = OnHit) // a copy, as it can replace itself
+                call(collision);
         }
 
         void Leave(const Collision& collision)

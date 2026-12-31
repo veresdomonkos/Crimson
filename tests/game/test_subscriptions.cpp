@@ -33,15 +33,15 @@ namespace
 
         void OnConnected() override
         {
-            if (OnStart)
-                OnStart(*this);
+            if (const auto call = OnStart) // a copy, as it can replace itself
+                call(*this);
         }
 
         void Hear(int number)
         {
             Heard.push_back(number);
-            if (OnHeard)
-                OnHeard(number);
+            if (const auto call = OnHeard) // a copy, as it can replace itself
+                call(number);
         }
 
         void Ring() { ++Rings; }

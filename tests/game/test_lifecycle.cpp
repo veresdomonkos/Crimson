@@ -54,15 +54,15 @@ namespace
         void Update() override
         {
             ++Updates;
-            if (OnUpdate)
-                OnUpdate();
+            if (const auto call = OnUpdate) // a copy, as it can replace itself
+                call();
         }
     private:
         void Note(const std::string& what) const
         {
             Notes->Written.push_back(GetEntity().Get<NameComponent>().Name + " " + what);
-            if (OnNoted)
-                OnNoted(what);
+            if (const auto call = OnNoted) // a copy, as it can replace itself
+                call(what);
         }
     };
 
