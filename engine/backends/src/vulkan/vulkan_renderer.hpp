@@ -108,7 +108,7 @@ namespace crimson::vulkan
         // Gives each surface the frame presents what is drawn to: a swapchain image, or a texture of the window's size
         void PrepareSurfaces(const FramePacket& packet);
         // False when there is nothing to draw to in this frame, as while the window is minimized
-        [[nodiscard]] bool AcquireImage(VulkanSurface& surface, glm::uvec2 size);
+        [[nodiscard]] bool AcquireImage(VulkanSurface& surface, glm::uvec2 size, VSync vsync);
         // A presented surface that no pass drew to shows black, not what its memory held
         void ClearUndrawnSurfaces(const vk::raii::CommandBuffer& cmdBuffer, const FramePacket& packet);
 

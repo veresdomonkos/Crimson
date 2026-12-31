@@ -95,6 +95,9 @@ namespace crimson::editor
         // One of ui_scale::kChoices
         [[nodiscard]] int GetUiScale() const { return m_uiScale; }
         void SetUiScale(int percent);
+
+        [[nodiscard]] bool GetVSync() const { return m_vsync; }
+        void SetVSync(bool vsync);
     private:
         void Load();
         void Save() const;
@@ -103,5 +106,6 @@ namespace crimson::editor
         ScriptEditor m_scriptEditor;
         Layout m_layout;
         int m_uiScale = 0;
+        bool m_vsync = true;
     };
 }

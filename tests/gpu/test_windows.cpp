@@ -13,7 +13,7 @@ using namespace crimson::tests;
 namespace
 {
     // More than are in flight, so that every image and semaphore is used again
-    void PresentFrames(const std::initializer_list<const OpenedWindow*> windows, int frames = 4)
+    void PresentFrames(const std::initializer_list<const OpenedWindow*> windows, VSync vsync = VSync::Off, int frames = 4)
     {
         for (int i = 0; i < frames; ++i)
         {
@@ -21,7 +21,7 @@ namespace
             {
                 for (const OpenedWindow* window : windows)
                 {
-                    const TextureHandle backBuffer = frame.Present(window->Surface, window->Window->PixelSize());
+                    const TextureHandle backBuffer = frame.Present(window->Surface, window->Window->PixelSize(), vsync);
                     frame.AddPass({ .Colors = { backBuffer }, .Clear = { .Flags = ClearFlags::Color, .Color = glm::vec4(0.2f, 0.4f, 0.6f, 1.0f) } });
                 }
             });
@@ -99,7 +99,7 @@ TEST_CASE("A shown window is drawn while the one beside it is minimized", "[visi
     RenderOneFrame([&](FrameRecorder& frame)
     {
         for (const OpenedWindow* window : { &minimized, &drawn })
-            frame.AddPass({ .Colors = { frame.Present(window->Surface, window->Window->PixelSize()) }, .Clear = { .Flags = ClearFlags::Color } });
+            frame.AddPass({ .Colors = { frame.Present(window->Surface, window->Window->PixelSize(), VSync::Off) }, .Clear = { .Flags = ClearFlags::Color } });
 
         frame.AddPass({ .Colors = { target.Color() }, .Clear = { .Flags = ClearFlags::Color, .Color = glm::vec4(0.0f, 1.0f, 0.0f, 1.0f) } });
     });
@@ -134,7 +134,7 @@ TEST_CASE("A shown window is drawn to at every size it is given", "[visible]")
 
     const OpenedWindow window = OpenTestWindow();
     TextureHandle first, last;
-    RenderOneFrame([&](FrameRecorder& frame) { first = frame.Present(window.Surface, window.Window->PixelSize()); });
+    RenderOneFrame([&](FrameRecorder& frame) { first = frame.Present(window.Surface, window.Window->PixelSize(), VSync::Off); });
 
     for (const glm::uvec2 size : { glm::uvec2(400, 300), glm::uvec2(320, 240) })
     {
@@ -143,8 +143,18 @@ TEST_CASE("A shown window is drawn to at every size it is given", "[visible]")
         PresentFrames({ &window });
     }
 
-    RenderOneFrame([&](FrameRecorder& frame) { last = frame.Present(window.Surface, window.Window->PixelSize()); });
+    RenderOneFrame([&](FrameRecorder& frame) { last = frame.Present(window.Surface, window.Window->PixelSize(), VSync::Off); });
     CHECK(first == last);
+}
+
+TEST_CASE("A shown window's VSync can change from one frame to the next", "[visible]")
+{
+    RequireShownWindows();
+
+    const OpenedWindow window = OpenTestWindow();
+
+    for (const VSync vsync : { VSync::Off, VSync::On, VSync::Off, VSync::On })
+        PresentFrames({ &window }, vsync);
 }
 
 TEST_CASE("The back buffer of a shown window can't be read back", "[visible]")
@@ -153,7 +163,7 @@ TEST_CASE("The back buffer of a shown window can't be read back", "[visible]")
 
     const OpenedWindow window = OpenTestWindow();
     TextureHandle backBuffer;
-    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize()); });
+    RenderOneFrame([&](FrameRecorder& frame) { backBuffer = frame.Present(window.Surface, window.Window->PixelSize(), VSync::Off); });
 
     CHECK(Gpu().GPUResources->ReadColorPixels(backBuffer).empty());
     CHECK(ExpectLoggedErrors("not read back") == 1);

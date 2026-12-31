@@ -157,11 +157,19 @@ namespace crimson
         std::vector<DrawItem> m_draws;
     };
 
+    // Whether showing a frame waits for the display's refresh. Off may tear, and draws as fast as it can.
+    enum class VSync
+    {
+        Off,
+        On
+    };
+
     // A surface the frame shows, with the size of its window when it was recorded
     struct PresentRecord
     {
         SurfaceHandle Handle;
         glm::uvec2 Size{};
+        crimson::VSync VSync = crimson::VSync::Off;
     };
 
     // Everything recorded for one frame. The backends keep one per frame in flight and reuse their memory.
@@ -319,10 +327,10 @@ namespace crimson
 
         // Shows the surface at the end of the frame, and gives the back buffer that passes draw to for it. The handle stays the
         // same as long as the window is open. A frame can present any number of surfaces, also none.
-        TextureHandle Present(const Surface& surface, glm::uvec2 size)
+        TextureHandle Present(const Surface& surface, glm::uvec2 size, VSync vsync)
         {
             if (std::ranges::none_of(m_packet->m_presents, [&](const PresentRecord& present) { return present.Handle == surface.m_handle; }))
-                m_packet->m_presents.push_back({ surface.m_handle, size });
+                m_packet->m_presents.push_back({ surface.m_handle, size, vsync });
 
             return surface.m_backBuffer;
         }

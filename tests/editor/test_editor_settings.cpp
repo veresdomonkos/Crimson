@@ -1,3 +1,5 @@
+#include <fstream>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include "crimson/editor/editor_settings.hpp"
@@ -30,6 +32,22 @@ TEST_CASE("The UI scale is remembered", "[editor][settings]")
 
     settings.SetUiScale(150);
     CHECK(EditorSettings(file).GetUiScale() == 150);
+}
+
+TEST_CASE("VSync is on until it is turned off, and that is remembered", "[editor][settings]")
+{
+    const crimson::tests::TempFolder temp;
+    const auto file = temp.Path() / "settings.json";
+
+    // One from before there was the setting
+    std::ofstream(file) << R"({ "uiScale": 125 })";
+
+    EditorSettings settings(file);
+    CHECK(settings.GetUiScale() == 125);
+    CHECK(settings.GetVSync());
+
+    settings.SetVSync(false);
+    CHECK_FALSE(EditorSettings(file).GetVSync());
 }
 
 TEST_CASE("The Gizmos menu's settings are remembered", "[editor][settings]")

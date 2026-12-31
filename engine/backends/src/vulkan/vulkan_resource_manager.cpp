@@ -3,7 +3,6 @@
 #include <cassert>
 #include <algorithm>
 #include <array>
-#include <cstdlib>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -190,7 +189,9 @@ namespace crimson::vulkan
         if (!m_device.GetPhysicalDevice().getSurfaceSupportKHR(m_device.GetGraphicsQueueFamily(), *surface.Handle))
             throw std::runtime_error("The Vulkan device can't present to this window");
 
-        surface.Swapchain = CreateSwapchain(*surface.Handle, size);
+        // Here and not at the first frame, so that a window that can't be drawn to fails as it opens. If that frame is with
+        // VSync, it makes another one. Not with VSync from the start, as two windows made so can hang when they wait for an image.
+        surface.Swapchain = CreateSwapchain(*surface.Handle, size, VSync::Off);
         VulkanTexture backBuffer = DescribeBackBuffer(surface.Swapchain);
 
         return RegisterSurface(std::move(surface), std::move(backBuffer));
@@ -205,13 +206,13 @@ namespace crimson::vulkan
         RemoveSurface(handle);
     }
 
-    void VulkanResourceManager::RecreateSwapchain(VulkanSurface& surface, glm::uvec2 size)
+    void VulkanResourceManager::RecreateSwapchain(VulkanSurface& surface, glm::uvec2 size, VSync vsync)
     {
         m_device.WaitIdle();
 
         // A surface can only have one
         surface.Swapchain.reset();
-        surface.Swapchain = CreateSwapchain(*surface.Handle, size);
+        surface.Swapchain = CreateSwapchain(*surface.Handle, size, vsync);
 
         ReplaceTexture(surface.BackBuffer, DescribeBackBuffer(surface.Swapchain));
     }
@@ -1152,7 +1153,7 @@ namespace crimson::vulkan
         return texture;
     }
 
-    std::optional<VulkanSwapchain> VulkanResourceManager::CreateSwapchain(vk::SurfaceKHR windowSurface, glm::uvec2 size) const
+    std::optional<VulkanSwapchain> VulkanResourceManager::CreateSwapchain(vk::SurfaceKHR windowSurface, glm::uvec2 size, VSync vsync) const
     {
         const vk::raii::PhysicalDevice& physicalDevice = m_device.GetPhysicalDevice();
 
@@ -1183,7 +1184,7 @@ namespace crimson::vulkan
         // FIFO is the only mode the spec guarantees
         vk::PresentModeKHR presentMode = vk::PresentModeKHR::eFifo;
 
-        if (!std::getenv("CRIMSON_VSYNC"))
+        if (vsync == VSync::Off)
         {
             if (isSupported(vk::PresentModeKHR::eMailbox))
                 presentMode = vk::PresentModeKHR::eMailbox;
@@ -1225,6 +1226,7 @@ namespace crimson::vulkan
         VulkanSwapchain swapchain;
         swapchain.Handle = m_device.GetDevice().createSwapchainKHR(createInfo);
         swapchain.Size = size;
+        swapchain.VSync = vsync;
 
         LOG_INFO("[Vulkan] Swapchain: {} present mode, {} images requested, {}x{}", vk::to_string(presentMode), imageCount, extent.width, extent.height);
 

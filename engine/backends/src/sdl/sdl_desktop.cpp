@@ -1,8 +1,8 @@
 #include "crimson/backends/sdl_desktop.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <format>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -128,15 +128,24 @@ namespace crimson::backends
                     if (SDL_GL_GetCurrentWindow() != window)
                         sdl::Expect(SDL_GL_MakeCurrent(window, borrowed), "Can't draw to the window");
                 };
-                presented.Swap = [window] { sdl::Expect(SDL_GL_SwapWindow(window), "Can't show the frame"); };
+                presented.Swap = [window, applied = std::optional<VSync>()](VSync vsync) mutable
+                {
+                    // Each window has its own swap interval, and this one is current, as only that can be swapped
+                    if (applied != vsync)
+                    {
+                        applied = vsync;
 
-                // Each window has its own swap interval, set while it is current
+                        // Not an error, as a driver may decide it alone
+                        if (!SDL_GL_SetSwapInterval(vsync == VSync::On ? 1 : 0))
+                            LOG_WARN("[Window] Can't change the swap interval: {}", SDL_GetError());
+                    }
+
+                    sdl::Expect(SDL_GL_SwapWindow(window), "Can't show the frame");
+                };
+
+                // A window that can't be drawn to fails as it opens, and not at its first frame
                 if (!SDL_GL_MakeCurrent(window, borrowed))
                     sdl::Fail("Can't draw to the window with OpenGL");
-
-                // Not an error, as a driver may decide it alone
-                if (!SDL_GL_SetSwapInterval(std::getenv("CRIMSON_VSYNC") ? 1 : 0))
-                    LOG_WARN("[Window] Can't change the swap interval: {}", SDL_GetError());
             }
 
             const Surface surface = resources->CreateSurface(std::move(presented), sdl::PixelSizeOf(window));

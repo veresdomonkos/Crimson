@@ -35,7 +35,7 @@ cmake --build build --target crimson_editor
 - **Precompiled headers:** `cmake/PrecompileHeaders.cmake` lists standard and third-party headers only, because an edit to a header in the list rebuilds the whole target. Files keep their own includes, and the `linux-asan` CI job builds without precompiled headers, so a missing one fails the pull request. The backends' list has the Vulkan headers too. That was measured at about 5% more compile time than a separate list for the Vulkan files, which isn't worth a second target.
 - **SPIRV-Tools:** glslang uses it to legalize the SPIR-V it makes from HLSL, so `external/SPIRV-Tools` and `external/SPIRV-Headers` are submodules of their own. When glslang is updated, move both to the commits in its `known_good.json`, and raise the version of the `ShaderImporter` ([why](architecture/importing.md#the-import-cache)).
 - **Platform code:** what differs between Windows and Linux goes in files for each platform, which CMake picks, not in `#ifdef` blocks in shared code: `src/os/windows/` and `src/os/posix/` in core, `src/platform/windows/` and `src/platform/posix/` in the editor. Core's compile definitions give every target that links it `NOMINMAX` and `WIN32_LEAN_AND_MEAN` on Windows, so `windows.h` is included plainly.
-- **Measuring performance:** use **Release** (or RelWithDebInfo). Debug builds, especially with validation layers enabled, are many times slower and give misleading numbers.
+- **Measuring performance:** use **Release** (or RelWithDebInfo). Debug builds, especially with validation layers enabled, are many times slower and give misleading numbers. Turn **VSync** off in **Edit > Preferences** too, as frames wait for the display otherwise.
 - **Choosing a backend:** Vulkan is the default, and the editor falls back to OpenGL, with an error in the log, when Vulkan can't start. When it starts and then can't draw to the window, the editor says so and stops. `--opengl` (or `--vulkan`) on the command line picks the backend, and `--project <folder>` opens a project straight away.
 
 | Setting | Does |
@@ -46,7 +46,6 @@ cmake --build build --target crimson_editor
 | `-DCRIMSON_USE_CCACHE=OFF` | builds without ccache, even when it is installed |
 | `-DCRIMSON_USE_LLD=OFF` | links with the compiler's default linker, even when lld is installed |
 | `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` | builds without precompiled headers, to check that every file includes what it uses |
-| `CRIMSON_VSYNC=1` | limits the editor to the display's refresh rate. It renders as fast as it can otherwise. |
 | `CRIMSON_VK_SYNC_VALIDATION=1` | adds synchronization validation to the Vulkan validation layers, which Debug builds turn on when they are installed |
 
 ## Git hooks

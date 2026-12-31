@@ -222,7 +222,8 @@ namespace crimson::editor
 
         FrameRecorder frame = renderer.BeginRecording();
         m_mode->Record(frame);
-        m_ui->RecordPass(frame, frame.Present(m_window.Surface, m_window.Window->PixelSize()));
+        const VSync vsync = m_settings->GetVSync() ? VSync::On : VSync::Off;
+        m_ui->RecordPass(frame, frame.Present(m_window.Surface, m_window.Window->PixelSize(), vsync));
         renderer.Submit(std::move(frame));
     }
 

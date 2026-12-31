@@ -66,7 +66,7 @@ for (const ShadowView& shadow : frame.Lighting().Shadows)
 frame.AddPass({ .Name = "Scene", .Colors = { sceneColor }, .Depth = sceneDepth, .View = camera, .Reads = { shadowAtlas } }).DrawMesh(mesh, materials, object);
 
 // What is drawn on top of the scene, in the order it was recorded
-TextureHandle backBuffer = frame.Present(opened.Surface, opened.Window->PixelSize());
+TextureHandle backBuffer = frame.Present(opened.Surface, opened.Window->PixelSize(), VSync::On);
 frame.AddPass({ .Name = "UI", .Colors = { backBuffer }, .Kind = PassKind::Overlay }).Draw({ .VertexBuffer = vertices, .IndexBuffer = indices, .Material = material, .Scissor = clip });
 
 renderer.Submit(std::move(frame));
@@ -75,7 +75,7 @@ renderer.Submit(std::move(frame));
 - **Passes run in the order they are added.** A `PassBuilder` refers to its pass by index, so it stays valid while more are added.
 - **A pass names the textures it draws to:** up to `kMaxPassColors` colors, a depth, or both, all of one size. `Colors[i]` is what the shader's `SV_Target<i>` goes to. An empty one keeps its place, and a color that the shader has no output for keeps what it holds.
 - **The back buffer** is a texture too, which `Present` gives for a surface. Its handle stays the same when the window is resized. A pass draws to it alone, without other colors or a depth, and it can't be sampled, updated or destroyed.
-- **A frame shows the surfaces it presents,** with one submit, and needs none. `Present` only records the surface and its size, and the same surface twice is one. One that nothing drew to is black. A window that nobody sees (`Window::IsVisible`) is best left out.
+- **A frame shows the surfaces it presents,** with one submit, and needs none. `Present` only records the surface, its size and whether showing it waits for the display (`VSync`), so that can change from one frame to the next. The same surface twice is one, as it was first presented. One that nothing drew to is black. A window that nobody sees (`Window::IsVisible`) is best left out.
 - **A hidden window's back buffer** is an ordinary texture, which can be read back. A shown window's can't.
 - **A pass says what it samples** in `Reads`, and the Vulkan renderer makes that readable before it starts.
 - **Mistakes are logged once in debug builds** (`frame_validation.hpp`). A pass whose textures can't be drawn to together, or were destroyed, is skipped in every build. One that samples its own textures or what a later pass writes is only warned about.
@@ -92,7 +92,7 @@ The renderer keeps one `FramePacket` for each frame in flight and reuses its mem
 - Vulkan's pipelines are cached by the formats a pass draws to and not by its textures, so resizing a view compiles nothing.
 - OpenGL caches a framebuffer for each set of textures, and deletes it with the first of them that goes.
 - A backend's surface is beside its back buffer in the resources. Vulkan's swapchain images stay in `VulkanSurface`: the back buffer's handle only describes them, and `VulkanRenderer::AttachmentOf` finds the one of this frame. On OpenGL it stands for the window's default framebuffer.
-- A swapchain is made again in `Submit` when the size it is given changed or it is out of date. If that fails, only the passes of that window are left out.
+- A swapchain is made again in `Submit` when the size or the VSync it is given changed, or it is out of date. If it can't be made, only the passes of that window are left out. Making it waits for the GPU, so turning VSync on or off is a small hitch.
 - **One OpenGL context draws to every window.** It was made on a hidden window of its own, and a pass to a back buffer makes that window current first.
 
 ## Drawing a scene

@@ -9,7 +9,7 @@ namespace crimson
     // A frame goes:
     //
     //     FrameRecorder frame = renderer.BeginRecording();
-    //     const TextureHandle backBuffer = frame.Present(surface, window.PixelSize());
+    //     const TextureHandle backBuffer = frame.Present(surface, window.PixelSize(), VSync::On);
     //     ... frame.AddPass(...), frame.Lighting() ...
     //     renderer.Submit(std::move(frame));
     class Renderer
