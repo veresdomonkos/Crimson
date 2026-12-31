@@ -9,7 +9,6 @@
 
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/file_read.hpp"
-#include "crimson/core/log.hpp"
 
 namespace fs = std::filesystem;
 
@@ -89,30 +88,6 @@ namespace crimson
         set("EmissiveColor", glm::vec4(mtl.emission[0], mtl.emission[1], mtl.emission[2], 0.0f));
         if (const TextureID emissive = texture(mtl.emissive_texname))
             data.Textures["EmissiveMap"] = emissive;
-
-        // Exporters often give the color texture as the ambient one too, which isn't worth mentioning
-        const auto sameFile = [](std::string a, std::string b)
-        {
-            std::ranges::replace(a, '\\', '/');
-            std::ranges::replace(b, '\\', '/');
-            return a == b;
-        };
-
-        // What the default shader has no slot for
-        std::vector<std::string_view> unused;
-        if (!mtl.specular_texname.empty())                                                        unused.push_back("map_Ks");
-        if (!mtl.ambient_texname.empty() && !sameFile(mtl.ambient_texname, mtl.diffuse_texname)) unused.push_back("map_Ka");
-        if (!mtl.roughness_texname.empty())                                                       unused.push_back("map_Pr");
-        if (!mtl.metallic_texname.empty())                                                        unused.push_back("map_Pm");
-
-        if (!unused.empty())
-        {
-            std::string names;
-            for (const std::string_view name : unused)
-                names += (names.empty() ? "" : ", ") + std::string(name);
-
-            LOG_INFO("[Assets] '{}': {} left out, as the default shader has nothing for them", mtl.name, names);
-        }
 
         return data;
     }

@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 #include <utility>
 
@@ -258,6 +259,10 @@ namespace crimson::vulkan
 
     VKAPI_ATTR vk::Bool32 VKAPI_CALL VulkanDevice::DebugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity, vk::DebugUtilsMessageTypeFlagsEXT type, const vk::DebugUtilsMessengerCallbackDataEXT* callbackData, void* userData)
     {
+        // A mesh has the same attributes for every shader, and a shader doesn't have to read them all
+        if (std::string_view(callbackData->pMessage).contains("not consumed by vertex shader"))
+            return VK_FALSE;
+
         if (severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eError)
             LOG_ERROR("[Vulkan Device] {}", callbackData->pMessage);
         else if (severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning)

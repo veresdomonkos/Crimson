@@ -236,8 +236,6 @@ namespace crimson
 
     void AssetDatabase::ScanFolder(std::unordered_set<AssetID>& seen, std::vector<AssetID>& added)
     {
-        LOG_INFO("[Assets] Scanning {}", m_root.string());
-
         // Every file is looked at again, so the ones that still have no importer are found again
         m_unimported.clear();
 
@@ -265,8 +263,6 @@ namespace crimson
             if (const AssetID id = RegisterFile(it->path(), seen))
                 added.push_back(id);
         }
-
-        LOG_INFO("[Assets] Scan done: {} assets", m_assets.size());
     }
 
     AssetID AssetDatabase::RegisterFile(const fs::path& file, std::unordered_set<AssetID>& seen)
@@ -374,8 +370,6 @@ namespace crimson
             else
                 WriteMeta(info);
         }
-
-        LOG_INFO("[Assets] {} [{}] id={}", info.Path, info.Type->Name, info.Id.ToString());
 
         m_idsByPath[info.Path] = info.Id;
         const AssetID id = info.Id;
