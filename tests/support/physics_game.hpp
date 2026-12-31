@@ -10,43 +10,48 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/game.hpp>
-#include <crimson/runtime/scene_part.hpp>
-#include <crimson/runtime/system.hpp>
+#include <crimson/physics/physics_components.hpp>
+#include <crimson/physics_jolt/jolt_physics.hpp>
+#include <crimson/game/callbacks.hpp>
+#include <crimson/game/game.hpp>
+#include <crimson/game/scope.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/class_builder.hpp>
 
 #include "support/temp_folder.hpp"
 
 namespace crimson::tests
 {
-    // What the test does in each stage, as the systems of a game do
-    struct GameCode
+    // What the test does in each callback, as the code of a game does
+    class GameCode : public EntryPoint
     {
-        using Code = std::function<void(ScenePart& scene, Physics& physics)>;
+    public:
+        using Code = std::function<void(Physics& physics)>;
 
-        Code PreUpdate;
-        Code Fixed;
-        Code Update;
-        Code PostUpdate;
+        Code OnFrame; // before the frame, as the editor changes something
+        Code OnBeforePhysics;
+        Code OnUpdate;
+        Code OnLateUpdate;
+
+        void BeforePhysics() override { Run(OnBeforePhysics); }
+        void Update() override { Run(OnUpdate); }
+        void LateUpdate() override { Run(OnLateUpdate); }
+
+        // Code that takes itself away does so as the last thing
+        void Run(const Code& code) const
+        {
+            if (code)
+                code(*m_physics);
+        }
+    private:
+        Physics* m_physics = nullptr;
+
+        friend void Describe(ClassBuilder<GameCode>& code) { code.Named("Game Code").Inject(&GameCode::m_physics); }
     };
-
-    inline void Describe(TypeBuilder<GameCode>& code) { code.Named("Game Code"); }
-
-    template <GameCode::Code GameCode::* When>
-    void RunCode(ScenePart& scene, Physics& physics, const GameCode& code)
-    {
-        if (code.*When)
-            (code.*When)(scene, physics);
-    }
-
-    inline const System kPreUpdateCode{ "PreUpdateCode", Stage::PreUpdate, RunCode<&GameCode::PreUpdate> };
-    inline const System kFixedCode{ "FixedCode", Stage::Fixed, RunCode<&GameCode::Fixed> };
-    inline const System kUpdateCode{ "UpdateCode", Stage::Update, RunCode<&GameCode::Update> };
-    inline const System kPostUpdateCode{ "PostUpdateCode", Stage::PostUpdate, RunCode<&GameCode::PostUpdate> };
 
     // A game with physics, whose entities are made before or while it runs
     struct PhysicsGame
@@ -54,7 +59,7 @@ namespace crimson::tests
         static constexpr double kStep = 1.0 / 64.0; // a number without rounding, so a frame of one step is one
 
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         PhysicsSettings Settings = physics_settings::Starter();
         Scene World;
         std::optional<Game> Running;
@@ -67,24 +72,34 @@ namespace crimson::tests
             if (!Running)
             {
                 Running.emplace(World, GameTiming{ .Step = kStep });
-                AddPhysics(Running->Engine(), Settings, Assets());
-                Running->Engine().AddService<GameCode>();
-
-                for (const System* system : { &kPreUpdateCode, &kFixedCode, &kUpdateCode, &kPostUpdateCode })
-                    Running->Engine().AddSystem(*system);
+                ScopeContents scope = Running->TopScope();
+                Running->Drive(scope.AddAs<crimson::Physics, JoltPhysics>(Settings, Assets()));
+                m_code = &scope.Add<GameCode>();
+                Running->Start();
             }
 
             return *Running;
         }
 
-        GameCode& Code() { return *Playing().Engine().FindService<GameCode>(); }
-        crimson::Physics& Physics() { return *Playing().Engine().FindService<crimson::Physics>(); }
+        GameCode& Code()
+        {
+            Playing();
+            return *m_code;
+        }
+
+        crimson::Physics& Physics() { return *Playing().Find<crimson::Physics>(); }
+
+        void Frame(double seconds)
+        {
+            Code().Run(Code().OnFrame);
+            Playing().RunFrame(seconds);
+        }
 
         // Frames of exactly one step
         void Steps(int count)
         {
             for (int step = 0; step < count; ++step)
-                Playing().RunFrame(kStep);
+                Frame(kStep);
         }
 
         Entity Create(std::string name, const glm::vec3& position, Entity parent = {})
@@ -138,5 +153,7 @@ namespace crimson::tests
         }
 
         static glm::vec3 PositionOf(ConstEntity entity) { return glm::vec3(entity.Get<WorldTransformComponent>().Matrix[3]); }
+    private:
+        GameCode* m_code = nullptr;
     };
 }

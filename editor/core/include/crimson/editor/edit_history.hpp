@@ -9,8 +9,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include <crimson/types/asset_id.hpp>
-#include <crimson/types/type_info.hpp>
+#include <crimson/reflection/asset_id.hpp>
+#include <crimson/reflection/type_info.hpp>
 
 namespace crimson::editor
 {

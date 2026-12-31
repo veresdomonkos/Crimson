@@ -93,9 +93,9 @@ Play copies the open scene into a second one and runs a [`Game`](running-a-game.
 - **The selection** goes to the same entity of the other scene at Play and at Stop, by its id.
 - **Play and Stop wait** until nothing is being edited.
 - **Editing a body's transform teleports it** (`SceneEditor::SetAfterWrite`), as physics would put it back.
-- **The game's services** are the `AssetManager`, an `Input`, an `InputService` and `Physics`. The last two have the project's settings as they were at Play. Paused, it runs one fixed step when asked.
+- **The game's top scope** has the `AssetManager`, the `Input` and the `Physics`. The last two have the project's settings as they were at Play. Paused, it runs one fixed step when asked.
 
-**Who has the keyboard.** The game has it after a click into the Game panel, from when the button is let go, until `Shift+Esc`, another panel is focused or the game stops. Its `Input` is a copy of the window's, and empty otherwise, so no key stays pressed. Meanwhile key presses and typed text don't reach the UI (`AppMode::TakeEvent`), so that `Ctrl+Z` in the game never undoes in the editor. Releases do, for a key that went down before to come up there.
+**Who has the keyboard.** The game has it after a click into the Game panel, from when the button is let go, until `Shift+Esc`, another panel is focused or the game stops. Its `WindowInput` is a copy of the window's, and empty otherwise, so no key stays pressed. Meanwhile key presses and typed text don't reach the UI (`AppMode::TakeEvent`), so that `Ctrl+Z` in the game never undoes in the editor. Releases do, for a key that went down before to come up there.
 
 ## Files it keeps
 

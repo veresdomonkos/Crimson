@@ -26,8 +26,9 @@
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/project/project.hpp>
 #include <crimson/scene/components.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/physics/physics_components.hpp>
 
 #include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"
@@ -73,7 +74,7 @@ namespace
         bool operator==(const Note&) const = default;
     };
 
-    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Field("text", &Note::Text); }
+    void Describe(AssetBuilder<Note>& note) { note.Named("test.note", "Note").File(".note").Export("text", &Note::Text); }
 
     // A struct that is only a field, which needs no name
     struct WeaponStats
@@ -82,7 +83,7 @@ namespace
         float Damage = 1.0f;
     };
 
-    void Describe(TypeBuilder<WeaponStats>& stats) { stats.Field("icon", &WeaponStats::Icon).Field("damage", &WeaponStats::Damage).Range(0.0f, 100.0f); }
+    void Describe(TypeBuilder<WeaponStats>& stats) { stats.Export("icon", &WeaponStats::Icon).Export("damage", &WeaponStats::Damage).Range(0.0f, 100.0f); }
 
     struct Armory
     {
@@ -90,7 +91,7 @@ namespace
         WeaponStats Main;
     };
 
-    void Describe(ComponentBuilder<Armory>& armory) { armory.Named("armory", "Armory").Field("spares", &Armory::Spares).Field("main", &Armory::Main); }
+    void Describe(ComponentBuilder<Armory>& armory) { armory.Named("armory", "Armory").Export("spares", &Armory::Spares).Export("main", &Armory::Main); }
 
     // A component that names an entity
     struct Follow
@@ -98,7 +99,7 @@ namespace
         EntityID Target;
     };
 
-    void Describe(ComponentBuilder<Follow>& follow) { follow.Named("follow", "Follow").Field("target", &Follow::Target); }
+    void Describe(ComponentBuilder<Follow>& follow) { follow.Named("follow", "Follow").Export("target", &Follow::Target); }
 
     // Components for the slots of the header
     struct Caption
@@ -108,7 +109,7 @@ namespace
 
     void Describe(ComponentBuilder<Caption>& caption)
     {
-        caption.Named("caption", "Caption").InHeader(HeaderSlot::Title).Field("text", &Caption::Text);
+        caption.Named("caption", "Caption").InHeader(HeaderSlot::Title).Export("text", &Caption::Text);
     }
 
     struct Dimmed
@@ -972,6 +973,55 @@ TEST_CASE_METHOD(PanelRig, "Add Component adds by keyboard what the arrows or th
     CHECK(entity.Has<ColliderComponent>());
 }
 
+namespace
+{
+    class Winch : public CodeComponent
+    {
+    public:
+        ComponentID<LightComponent> Lamp;
+        ComponentID<CameraComponent> Eye;
+    };
+
+    void Describe(BehaviourBuilder<Winch>& winch) { winch.Named("winch", "Winch").Require(&Winch::Lamp).Require(&Winch::Eye); }
+}
+
+TEST_CASE_METHOD(PanelRig, "Add Component adds what is required with it, which one undo takes back", "[inspector view]")
+{
+    REQUIRE(Session.GetTypes().Register<Winch>());
+
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+    Step();
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    const std::string scope = entity.Get<IdComponent>().Id.ToString();
+
+    Frame([&]
+    {
+        {
+            const ui::IdScope id(scope);
+            ImGui::OpenPopup("AddComponent");
+        }
+
+        Inspector.Draw();
+    });
+    DrawInspector();
+
+    ImGui::GetIO().AddInputCharactersUTF8("winch");
+    DrawInspector();
+    Key(ImGuiKey_Enter, [this] { Inspector.Draw(); });
+
+    REQUIRE(entity.Has<Winch>());
+    CHECK(entity.Has<LightComponent>());
+    CHECK(entity.Has<CameraComponent>());
+    REQUIRE(Step());
+
+    Session.Undo();
+    CHECK_FALSE(entity.Has<Winch>());
+    CHECK_FALSE(entity.Has<LightComponent>());
+    CHECK_FALSE(entity.Has<CameraComponent>());
+}
+
 TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy gives it one", "[inspector view]")
 {
     const ConstEntity entity = Make("Guard");
@@ -1472,7 +1522,7 @@ namespace
         std::vector<float> Stops;
     };
 
-    void Describe(ComponentBuilder<Route>& route) { route.Named("route", "Route").Field("stops", &Route::Stops); }
+    void Describe(ComponentBuilder<Route>& route) { route.Named("route", "Route").Export("stops", &Route::Stops); }
 }
 
 TEST_CASE_METHOD(PanelRig, "A list takes an entry, loses one and is reordered by its grips, each as one undo step", "[inspector view]")
@@ -2013,7 +2063,7 @@ namespace
         TextureID Picture;
     };
 
-    void Describe(ComponentBuilder<Banner>& banner) { banner.Named("banner", "Banner").Field("picture", &Banner::Picture); }
+    void Describe(ComponentBuilder<Banner>& banner) { banner.Named("banner", "Banner").Export("picture", &Banner::Picture); }
 }
 
 TEST_CASE_METHOD(HealthRig, "A field of a placed scene can't be changed, but clicking its name still shows what it names", "[inspector view]")

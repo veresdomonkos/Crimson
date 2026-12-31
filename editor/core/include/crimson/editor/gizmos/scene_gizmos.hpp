@@ -3,8 +3,8 @@
 #include <vector>
 
 #include <crimson/scene/scene.hpp>
-#include <crimson/types/any_value.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/any_value.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/editor_settings.hpp"
 #include "crimson/editor/gizmos/gizmos.hpp"

@@ -7,9 +7,9 @@
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/scene/scene_asset.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/types/any_value.hpp"
-#include "crimson/types/type_info.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/any_value.hpp"
+#include "crimson/reflection/type_info.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {

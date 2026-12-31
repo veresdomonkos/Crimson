@@ -7,7 +7,7 @@
 #include "crimson/core/hash.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/assets/asset_builder.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace fs = std::filesystem;
 

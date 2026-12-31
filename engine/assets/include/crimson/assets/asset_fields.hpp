@@ -3,7 +3,7 @@
 #include <string_view>
 
 #include "crimson/assets/asset_id.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 namespace crimson
 {

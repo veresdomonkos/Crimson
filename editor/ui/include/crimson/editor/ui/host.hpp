@@ -30,7 +30,7 @@ namespace crimson::editor::ui
         void SetScale(float scale);
 
         // Doesn't mark the event handled, as the rest of the editor wants the same events
-        void OnEvent(Event& event);
+        void OnEvent(WindowEvent& event);
 
         // Builds the UI of a frame: draw is called once, and everything it draws is kept for RecordPass
         void Build(float deltaTime, const std::function<void()>& draw);

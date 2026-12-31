@@ -2,7 +2,7 @@
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 namespace crimson::tests
 {

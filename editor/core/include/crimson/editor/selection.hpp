@@ -1,6 +1,6 @@
 #pragma once
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/asset_id.hpp>
+#include <crimson/reflection/asset_id.hpp>
 
 namespace crimson::editor
 {

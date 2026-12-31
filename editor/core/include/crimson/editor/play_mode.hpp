@@ -1,12 +1,12 @@
 #pragma once
-#include <optional>
+#include <memory>
 #include <span>
 
 #include <crimson/assets/asset_manager.hpp>
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/runtime/game.hpp>
-#include <crimson/runtime/game_scene.hpp>
+#include <crimson/game/game.hpp>
+#include <crimson/game/game_scene.hpp>
 #include <crimson/scene/project/project_settings.hpp>
 
 #include "crimson/editor/editor_scene.hpp"
@@ -28,26 +28,26 @@ namespace crimson::editor
         void Stop();
 
         // Runs the frame, or the one step that was asked for while paused. Nothing without a game.
-        void Update(float deltaTime, const Input& input);
+        void Update(float deltaTime, const WindowInput& input);
 
         void SetPaused(bool paused) { m_paused = paused; }
         void Step() { m_step = m_paused; }
 
-        [[nodiscard]] bool IsPlaying() const { return m_game.has_value(); }
+        [[nodiscard]] bool IsPlaying() const { return m_game != nullptr; }
         [[nodiscard]] bool IsPaused() const { return m_paused; }
-        [[nodiscard]] double Seconds() const; // the engine scope's Time.Elapsed
+        [[nodiscard]] double Seconds() const; // the game's Time.Elapsed
 
         [[nodiscard]] EditorScene& GetScene() { return m_scene; }
-        [[nodiscard]] Game* GetGame() { return m_game ? &*m_game : nullptr; }
+        [[nodiscard]] Game* GetGame() { return m_game.get(); }
     private:
         AssetManager& m_assets;
         const Window& m_window;
 
         // Always there, and empty while nothing runs, so an entity of it that a panel still has is only invalid
         EditorScene m_scene;
-        Input m_input;
+        WindowInput m_input;
 
-        std::optional<Game> m_game; // after the scene and the input it uses
+        std::unique_ptr<Game> m_game; // after the scene and the input it uses
         bool m_paused = false;
         bool m_step = false;
     };

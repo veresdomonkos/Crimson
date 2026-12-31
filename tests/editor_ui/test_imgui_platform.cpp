@@ -16,7 +16,7 @@ using namespace crimson::tests;
 
 namespace
 {
-    void Send(ImGuiPlatform& platform, Event&& event)
+    void Send(ImGuiPlatform& platform, WindowEvent&& event)
     {
         platform.OnEvent(event);
     }

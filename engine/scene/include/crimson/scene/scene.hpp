@@ -16,10 +16,10 @@
 #include "crimson/scene/component_id.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "crimson/scene/tone_mapper.hpp"
-#include "crimson/types/any_ptr.hpp"
-#include "crimson/types/entity_id.hpp"
-#include "crimson/types/type_builder.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/any_ptr.hpp"
+#include "crimson/reflection/entity_id.hpp"
+#include "crimson/reflection/type_builder.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {
@@ -60,7 +60,7 @@ namespace crimson
 
     // A scene that is open: its settings and entities, with the content of its instances expanded under them. It is made
     // from a SceneAsset, which is what the scene's file holds (Open), and is written back to one (WriteTo). It has no GPU
-    // resources, systems or physics, which are for whatever runs it. It can't be copied, and entities point to it, so it
+    // resources or physics, and nothing in it is called, which is for whatever runs it. It can't be copied, and entities point to it, so it
     // stays where it is while any is in use.
     class Scene
     {

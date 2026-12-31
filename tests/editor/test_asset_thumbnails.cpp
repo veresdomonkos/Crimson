@@ -14,6 +14,7 @@
 #include <crimson/editor/asset_thumbnails.hpp>
 #include <crimson/editor/editor_icons.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "support/fake_gpu.hpp"
 #include "support/gltf_files.hpp"
@@ -42,7 +43,7 @@ TEST_CASE("A texture preview shows what is stored, is made between frames, and g
     temp.Write("image.bmp", MakeImage());
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
@@ -78,7 +79,7 @@ TEST_CASE("A texture's preview is made again when its settings change, and when 
     temp.Write("image.bmp", MakeImage());
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
     REQUIRE(assets.Load(id));
@@ -116,7 +117,7 @@ TEST_CASE("The preview of a deleted texture goes, though it was never loaded", "
     temp.Write("image.bmp", MakeImage());
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
 
@@ -141,7 +142,7 @@ namespace
         std::filesystem::path File = Temp.Write("image.bmp", MakeImage());
 
         FakeGpuResourceManager Gpu;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         TextureID Id = Assets.Database().Find<Texture>("image.bmp");
         editor::AssetThumbnails Thumbnails{ Assets, Gpu };
@@ -255,12 +256,12 @@ TEST_CASE("The preview of an image a model holds is made from what was imported,
 
     // Imported once, for the next run to know what it made, as it knows the images of a model it hasn't loaded yet
     {
-        ProjectRuntime first(GetEngineResources(), temp.Path());
+        ProjectRuntime first(GetEngineResources(), RegisterEngineTypes, temp.Path());
         REQUIRE(first.Assets().Load(first.Assets().Database().Find<SceneAsset>("model.glb")));
     }
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const SceneID scene = assets.Database().Find<SceneAsset>("model.glb");

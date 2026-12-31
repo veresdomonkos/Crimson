@@ -1,22 +1,24 @@
 #pragma once
 #include <filesystem>
 #include <functional>
+#include <span>
 
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {
-    // What a loaded project runs on: its types, and its assets, which are of those types. The registry has the engine's own
-    // types in it when this is made, and outlives the manager, which every user of either goes through.
+    // What a loaded project runs on: its types, and its assets, which are of those types. The registry outlives
+    // the manager, which every user of either goes through.
     class ProjectRuntime
     {
     public:
         // The assets are in assetsRoot, and what importing them makes is kept in cacheFolder (AssetManager). The engine's
-        // own assets are in engineResources, which must outlive this and has no default, as an empty one would silently
-        // leave them out. Types the project has besides the engine's are registered by registerTypes, as the manager knows
-        // only the ones there are when it is made.
-        ProjectRuntime(std::span<const EmbeddedFile> engineResources, std::filesystem::path assetsRoot, std::filesystem::path cacheFolder = {}, const std::function<void(TypeRegistry&)>& registerTypes = {});
+        // own assets are in engineResources, which must outlive this. All types are registered by registerTypes, the engine's
+        // too, so that they are there when the manager is made. Neither has a default, as what is left out would be missing
+        // silently.
+        ProjectRuntime(std::span<const EmbeddedFile> engineResources, const std::function<void(TypeRegistry&)>& registerTypes,
+                       std::filesystem::path assetsRoot, std::filesystem::path cacheFolder = {});
 
         ProjectRuntime(const ProjectRuntime&) = delete;
         ProjectRuntime& operator=(const ProjectRuntime&) = delete;

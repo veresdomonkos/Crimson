@@ -1,8 +1,8 @@
 #pragma once
 #include <functional>
 
-#include "crimson/types/any_ptr.hpp"
-#include "crimson/types/entity_id.hpp"
+#include "crimson/reflection/any_ptr.hpp"
+#include "crimson/reflection/entity_id.hpp"
 
 namespace crimson
 {

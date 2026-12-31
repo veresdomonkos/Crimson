@@ -24,6 +24,7 @@
 #include <crimson/editor/scene_editor.hpp>
 #include <crimson/editor/selection.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/fake_gpu.hpp"
@@ -66,7 +67,7 @@ namespace
         FakeGpuResourceManager Gpu;
         std::filesystem::path File = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "vectors": { "Color": [1, 0, 0, 1] } })");
         std::filesystem::path Picture = Temp.Write("picture.bmp", MakeImage());
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         GpuAssets Resources{ Assets, Gpu };
         EditHistory History;
@@ -171,7 +172,7 @@ TEST_CASE_METHOD(Fixture, "An edit is unsaved until it is saved", "[asset editor
         CHECK_FALSE(History.IsUnsaved(Id));
         CHECK(ReadFile(File) != before);
 
-        ProjectRuntime reopenedRuntime(GetEngineResources(), Temp.Path());
+        ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& reopened = reopenedRuntime.Assets();
         LoadAll(reopened);
         CHECK(reopened.Get(Id).Vectors.at("Color") == changed.Vectors.at("Color"));

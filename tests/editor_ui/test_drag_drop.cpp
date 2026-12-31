@@ -11,7 +11,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include <crimson/types/asset_id.hpp>
+#include <crimson/reflection/asset_id.hpp>
 
 #include "crimson/editor/ui/drag_drop.hpp"
 #include "crimson/editor/ui/widgets.hpp"

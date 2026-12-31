@@ -12,7 +12,7 @@
 #include <crimson/assets/asset_database.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/import_source.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/shader.hpp>
@@ -20,6 +20,7 @@
 #include <crimson/core/log.hpp>
 #include <crimson/renderer/shader_compiler.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "shader_cache_format.hpp"
 
@@ -93,7 +94,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         // from the cache
         bool Load() const
         {
-            ProjectRuntime assetsRuntime(GetEngineResources(), Assets(), Cache());
+            ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Assets(), Cache());
             AssetManager& assets = assetsRuntime.Assets();
             return assets.Find(assets.Load<Shader>("mine.hlsl")) != nullptr;
         }
@@ -235,7 +236,7 @@ TEST_CASE("A stamp of another version of an engine header imports again, from th
     REQUIRE(project.Load());
 
     {
-        ProjectRuntime runtime(GetEngineResources(), project.Assets(), project.Cache());
+        ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, project.Assets(), project.Cache());
         const AssetID id = runtime.Assets().Database().Find<Shader>("mine.hlsl");
 
         ImportCache cache(project.Cache());

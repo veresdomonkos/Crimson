@@ -2,7 +2,7 @@
 
 For someone who wants things to fall, move and be picked up: which body to use, who moves it, and what to watch out for.
 
-Everything here except the code works in the editor today. The code is how a system of a game does it, and [Game code](game-code.md) says where such code can run so far.
+Everything here except the code works in the editor today. The code is how a behaviour does it, and [Game code](game-code.md) says where such code can run. In it, `m_physics` is an injected `Physics*`.
 
 ## Which body
 
@@ -31,30 +31,22 @@ A rigid body moves as one with all the colliders at and under it, down to the ne
 **One side has the position and rotation of an entity at a time.** Everyone may read them, at any time.
 
 - **Without a rigid body** they are yours.
-- **A dynamic body** is moved through the `Physics` service, never by writing its transform.
-- **A kinematic body** is moved by writing its transform, in `Fixed`.
+- **A dynamic body** is moved through `Physics`, never by writing its transform.
+- **A kinematic body** is moved by writing its transform, in `BeforePhysics`.
 
 What you write at another time is put back, with an error in the Console that names the entity. In the editor you can drag a body while the game runs, which teleports it.
 
 ```cpp
-struct LiftComponent
+void Lift::BeforePhysics()
 {
-    glm::vec3 Speed{ 0.0f, 1.0f, 0.0f };
-};
-
-void MoveLifts(ScenePart& scene, const Time& time)
-{
-    for (const auto [lift, moving, transform] : scene.Each<LiftComponent, TransformComponent>())
-        lift.Patch<TransformComponent>([&](TransformComponent& value) { value.Position += moving.Speed * time.Delta; });
+    GetEntity().Patch<TransformComponent>([&](TransformComponent& transform) { transform.Position += Speed * m_time->Delta; });
 }
-
-inline const System kMoveLifts{ "MoveLifts", Stage::Fixed, MoveLifts };
 ```
 
 | To | Call | Counts |
 |:---|:-----|:-------|
-| push for a while, like an engine or the wind | `AddForce`, in every `Fixed` | for the next step |
-| push once, like a jump or an explosion | `AddImpulse`, from any stage | in the next step |
+| push for a while, like an engine or the wind | `AddForce`, in every `BeforePhysics` | for the next step |
+| push once, like a jump or an explosion | `AddImpulse`, at any time | in the next step |
 | set how fast it goes | `SetVelocity`, `SetAngularVelocity` | in the next step, instead of the impulses before it |
 | put it somewhere else | `Teleport`, with a rotation if you like | at once, and pushes nothing on the way |
 | turn it | `SetRotation` | at once, and its movement goes on |
@@ -65,7 +57,7 @@ inline const System kMoveLifts{ "MoveLifts", Stage::Fixed, MoveLifts };
 
 ## Asking what is there
 
-The `Physics` service finds colliders, for what the player looks at, whether there is ground under its feet, or who is in reach of an explosion:
+`Physics` finds colliders, for what the player looks at, whether there is ground under its feet, or who is in reach of an explosion:
 
 | Call | Finds |
 |:-----|:------|
@@ -74,17 +66,15 @@ The `Physics` service finds colliders, for what the player looks at, whether the
 | `OverlapSphere`, `OverlapBox` | every collider in a place |
 
 ```cpp
-// What is in the middle of the camera's view
-void LookAt(const ScenePart& scene, const Physics& physics, Looking& looking)
+// What is in the middle of the view, for a behaviour on the camera
+void Gaze::Update()
 {
-    for (const auto [camera, lens, world] : scene.Each<CameraComponent, WorldTransformComponent>())
-    {
-        const glm::vec3 eye(world.Matrix[3]);
-        const glm::vec3 forward(-world.Matrix[2]); // a camera looks along -Z
+    const glm::mat4& world = GetEntity().Get<WorldTransformComponent>().Matrix;
+    const glm::vec3 eye(world[3]);
+    const glm::vec3 forward(-world[2]); // a camera looks along -Z
 
-        const std::optional<PhysicsHit> hit = physics.Raycast(eye, forward, 100.0f, { .Ignore = { looking.Player } });
-        looking.At = hit ? hit->Body : ConstEntity{};
-    }
+    const std::optional<PhysicsHit> hit = m_physics->Raycast(eye, forward, 100.0f, { .Ignore = { player } });
+    m_at = hit ? hit->Body : ConstEntity{};
 }
 ```
 
@@ -95,77 +85,70 @@ void LookAt(const ScenePart& scene, const Physics& physics, Looking& looking)
 
 ## Hearing what touches
 
-A system asks for `const Events<Collision>&` and gets what two bodies began and ended to touch since it last ran, in the order it happened. So it can be in `Fixed` or in `Update`.
+Subscribe in `OnConnected`, and the method is called after each step in which something began to touch:
 
 ```cpp
-// A sound for whatever lands hard
-void PlayLandings(const Events<Collision>& collisions, Sounds& sounds)
+void Vase::OnConnected()
 {
-    for (const Collision& collision : collisions)
-    {
-        if (collision.Phase == TouchPhase::Enter && collision.Speed > 2.0f)
-            sounds.Thud(collision.Point, collision.Impulse);
-    }
+    m_physics->OnCollisionEnter(this, &Vase::Land);
+}
+
+void Vase::Land(const Collision& hit)
+{
+    if (hit.Speed > 2.0f)
+        Destroy();
 }
 ```
 
-| Event | Once for each | Says |
-|:------|:--------------|:-----|
-| `Collision` | pair of bodies | both sides, the point, the normal from `A` to `B`, the speed they closed in with and the impulse |
-| `CollisionContact` | pair of colliders | the same without the impulse |
+| | Is told once for each |
+|:--|:----------------------|
+| an entity with a rigid body | other body that touches it, however many colliders the two have |
+| an entity with a collider and no rigid body | the same, as it stands for itself |
+| an entity with a collider that is a part of the rigid body above it | collider that touches this one |
 
-- **Each side,** `A` and `B`, has the body, the collider and the material. Which of the two is yours, you check.
-- **Every `Enter` gets its `Exit`,** which has no point, normal, speed or impulse. That also holds when a body is destroyed, switched off or changes. A destroyed one tests as false, so test before reading. A switched-off one is still there.
+- **`Self` and `Other`** each have the body, the collider and the material. Then there is the point, the normal out of the other one, the speed they closed in with and, between bodies, the impulse.
+- **Another entity** is heard with `m_physics->OnCollisionEnter(entity).Subscribe(this, &Judge::Land)`.
+- **`OnCollisionExit`** tells that they don't touch any more. Every enter gets its exit, which has no point, normal, speed or impulse. That also holds when a body is destroyed, switched off or changes. A destroyed one tests as false, so test before reading.
 - **What lies still sleeps** and keeps touching, without any event.
 - **The impulse is an estimate,** as if the two were alone. It is weak for what is in a pile.
 - **A landing can bounce** and so be heard more than once. Go by `Speed` and leave the soft ones out. Physics looks a little ahead, so something that only just misses can be heard too.
-- **In a scope,** a system hears what is about its part, and still the `Exit` of what it heard enter when that is destroyed.
 
 ## Triggers
 
 A **Trigger** is a zone, like a goal, a pressure plate or the inside of a room. It has a shape of its own, picked like a collider's, and a layer. It needs no collider, and an entity can have both. **Create > Physics > Box Trigger** makes one.
 
 ```cpp
-struct Door
+void Door::OnConnected()
 {
-    ConstEntity Zone;
-    int Inside = 0;
-};
-
-void CountAtDoor(const Events<Trigger>& triggers, Door& door)
-{
-    for (const Trigger& trigger : triggers)
-    {
-        if (trigger.Area.Body == door.Zone)
-            door.Inside += trigger.Phase == TouchPhase::Enter ? 1 : -1;
-    }
+    m_physics->OnTriggerEnter(this, &Door::Come);
+    m_physics->OnTriggerExit(this, &Door::Go);
 }
+
+void Door::Come(const Trigger&) { ++m_inside; }
+void Door::Go(const Trigger&) { --m_inside; }
 ```
 
-| Event | Once for each | Says |
-|:------|:--------------|:-----|
-| `Trigger` | pair of bodies | `Area`, the side of the trigger, and `Other`, the side that entered or left |
-| `TriggerContact` | pair of a trigger and a collider | the same |
+**Both sides are told:** the entity of the trigger, and what goes in. `IsArea` says which of them this is, for a body that carries a trigger and also goes into others. Who is told, and how often, is as with collisions.
 
 - **Only rigid bodies enter,** dynamic and kinematic ones. A collider without a body doesn't, nor does another trigger, and a body never enters its own.
-- **It moves like a collider:** with its entity, or as a part of the rigid body above it. Triggers on several children of one body are one zone, so what goes from one to the next doesn't leave and enter again in `Trigger`.
+- **It moves like a collider:** with its entity, or as a part of the rigid body above it. Triggers on several children of one body are one zone, so what goes from one to the next doesn't leave and enter again for the body.
 - **It follows the layers,** so a body only enters if its layer collides with the trigger's.
 - **A mesh** is its convex hull, so that it has an inside.
-- **Every `Enter` gets its `Exit`,** as with collisions. A body that falls asleep in a trigger stays in it.
-- **A body with Fast on** that goes through a thin trigger within one step is noticed, with an `Enter` and an `Exit`. That goes by a straight way from where it was to where it is, without its spin. Without **Fast** it can pass unnoticed.
+- **Every enter gets its exit,** as with collisions. A body that falls asleep in a trigger stays in it.
+- **A body with Fast on** that goes through a thin trigger within one step is noticed, with an enter and an exit. That goes by a straight way from where it was to where it is, without its spin. Without **Fast** it can pass unnoticed.
 - **A query** skips triggers unless its filter has `.Triggers`.
 
-## Fixed or Update
+## BeforePhysics or Update
 
-Physics moves in steps of 1/60 of a second, however often a frame is drawn. The code in `Fixed` runs once for each step, and the code in `Update` once for each frame.
+Physics moves in steps of 1/60 of a second, however often a frame is drawn. The code in `BeforePhysics` runs once for each step, and the code in `Update` once for each frame.
 
-| In `Fixed` | In `Update` |
-|:-----------|:------------|
+| In `BeforePhysics` | In `Update` |
+|:-------------------|:------------|
 | forces, and moving kinematic bodies | what is seen: cameras, effects, turning the player with the mouse |
 | placing something relative to a body that moves, like what is in a hand | impulses, velocities and teleports, if that is where you decide on them |
 | Poses are exact. | Poses are drawn between the last two steps, so they are smooth, and up to a step behind. |
 
-So a player that is a body is turned in `Update` with `SetRotation`, which is smooth at any frame rate, and walks in `Fixed` with `SetVelocity`.
+So a player that is a body is turned in `Update` with `SetRotation`, which is smooth at any frame rate, and walks in `BeforePhysics` with `SetVelocity`.
 
 **A vehicle needs a kinematic rigid body** even if nothing should be pushed. Without one it is drawn where the last step left it, which looks jerky, and so does the camera in it.
 
@@ -180,23 +163,23 @@ A dynamic body doesn't. Its place is in the world, so a loose crate in the metro
 While something is held it is kinematic and under the hand. When it is let go, it is dynamic again and goes on with the speed it had.
 
 ```cpp
-// Both in Fixed, after the hand was moved
-void PickUp(ScenePart& scene, Physics& physics, Entity crate, Entity hand)
+// Both in BeforePhysics, after the hand was moved
+void Hand::PickUp(Entity crate)
 {
     crate.Patch<RigidBodyComponent>([](RigidBodyComponent& body) { body.Kinematic = true; });
-    scene.SetParent(crate, hand);
-    physics.Teleport(crate, glm::vec3(hand.Get<WorldTransformComponent>().Matrix[3]));
+    crate.GetEntities()->SetParent(crate, GetEntity());
+    m_physics->Teleport(crate, glm::vec3(GetEntity().Get<WorldTransformComponent>().Matrix[3]));
 }
 
-void Throw(ScenePart& scene, Physics& physics, Entity crate, const glm::vec3& push)
+void Hand::Throw(Entity crate, const glm::vec3& push)
 {
     crate.Patch<RigidBodyComponent>([](RigidBodyComponent& body) { body.Kinematic = false; });
-    scene.SetParent(crate, scene.Top());
-    physics.AddImpulse(crate, push); // on top of the hand's speed
+    crate.GetEntities()->SetParent(crate, m_level);
+    m_physics->AddImpulse(crate, push); // on top of the hand's speed
 }
 ```
 
-A crate that is let go goes on from where the last step left it, so a place written to its Transform in the same `Fixed` that turns `Kinematic` off is lost without an error. To put it down somewhere else, `Teleport` it.
+A crate that is let go goes on from where the last step left it, so a place written to its Transform in the same `BeforePhysics` that turns `Kinematic` off is lost without an error. To put it down somewhere else, `Teleport` it.
 
 What is held pushes what it runs into, and isn't stopped by a wall itself. Without `Throw`'s impulse the crate is just let go.
 

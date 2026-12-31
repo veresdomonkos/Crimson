@@ -165,7 +165,8 @@ crimson_embed_resources(crimson_editor_core DIRECTORY resources NAMESPACE crimso
 # No backends: the executable opens the window and backend and passes them in as the core and renderer types
 target_link_libraries(crimson_editor_core
     PUBLIC
-        crimson::physics
+        crimson::bootstrap
+        crimson::physics_jolt # for the hull that a mesh collider is, which the gizmos draw
         crimson::editor_ui
     PRIVATE
         nfd

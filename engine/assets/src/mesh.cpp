@@ -11,7 +11,7 @@
 #include "crimson/assets/import_source.hpp"
 
 #include "crimson/core/log.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 #include "crimson/assets/import/binary_io.hpp"
 #include "crimson/assets/import/imported_materials.hpp"
@@ -215,7 +215,7 @@ namespace crimson
         importer.Named("ObjImporter", "OBJ Importer")
             .Files({ ".obj" })
             .Produces<Mesh>()
-            .Field("flipV", &ObjImporter::FlipV)
+            .Export("flipV", &ObjImporter::FlipV)
             .SubAssets("materials", &ObjImporter::Materials);
     }
 }

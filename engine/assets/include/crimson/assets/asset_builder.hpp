@@ -21,8 +21,8 @@
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/assets/value_json.hpp"
-#include "crimson/types/type_builder.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_builder.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {
@@ -171,7 +171,7 @@ namespace crimson
     //
     //   void Describe(AssetBuilder<Material>& material)
     //   {
-    //       material.Named("Material", "Material").File(".mat").Field("shader", &Material::Shader);
+    //       material.Named("Material", "Material").File(".mat").Export("shader", &Material::Shader);
     //   }
     template <typename T>
     class AssetBuilder : public FieldsBuilder<T, AssetBuilder<T>>
@@ -244,7 +244,7 @@ namespace crimson
     //
     //   void Describe(ImporterBuilder<ObjImporter>& importer)
     //   {
-    //       importer.Named("ObjImporter", "OBJ Importer").Files({ ".obj" }).Produces<Mesh>().Field("flipV", &ObjImporter::FlipV);
+    //       importer.Named("ObjImporter", "OBJ Importer").Files({ ".obj" }).Produces<Mesh>().Export("flipV", &ObjImporter::FlipV);
     //   }
     template <NativeImporter T>
     class ImporterBuilder : public FieldsBuilder<T, ImporterBuilder<T>>
@@ -277,7 +277,7 @@ namespace crimson
         ImporterBuilder& SubAssets(std::string_view key, std::map<std::string, TypedAssetID<A>> T::* member)
         {
             m_importer.SubAssets.push_back(SubAssetKind{ .Type = &TypeOf<A>(), .Field = std::string(key) });
-            return this->Field(key, member);
+            return this->Export(key, member);
         }
 
         // Says that what it makes of the same file and settings changed, which imports every source of it again

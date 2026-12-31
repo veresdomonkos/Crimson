@@ -7,8 +7,8 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
-#include <crimson/types/hints.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/hints.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/editor_context.hpp"
 

@@ -25,7 +25,7 @@ namespace crimson::editor
     constexpr std::string_view kUnsaved = "The input actions";
 
     // Whether the control was just pressed, or is a stick that is pushed far enough to be meant
-    static bool IsChosen(const Input& input, const InputControl& control)
+    static bool IsChosen(const WindowInput& input, const InputControl& control)
     {
         constexpr float kMeant = 0.5f;
 
@@ -77,7 +77,7 @@ namespace crimson::editor
     constexpr float kMotionEase = 0.1f; // seconds
 
     // Whether the control is being held down, as its cap shows. A mouse that was just moved counts as moving.
-    static bool IsHeld(const Input& input, const InputControl& control, bool mouseMoves)
+    static bool IsHeld(const WindowInput& input, const InputControl& control, bool mouseMoves)
     {
         return std::visit([&]<typename T>(const T& value)
         {
@@ -140,13 +140,14 @@ namespace crimson::editor
         }
     }
 
-    InputPage::Live::Live(const InputActions& actions, const Window& window) : Actions(actions), Service(actions, window)
+    InputPage::Live::Live(const InputActions& actions, const Window& window, const WindowInput& input)
+        : Actions(actions), Reader(actions, window, input)
     {
         std::vector<InputMap> maps;
         for (const ActionMap& map : actions.Maps)
             maps.push_back(map.Id);
 
-        AllMaps = Service.Focus(std::move(maps));
+        AllMaps = Reader.Focus(std::move(maps));
     }
 
     void InputPage::Open(ActionID action)
@@ -157,19 +158,19 @@ namespace crimson::editor
         m_scrollToOpen = m_open.has_value();
     }
 
-    bool InputPage::Draw(InputActions& actions, const Input& input)
+    bool InputPage::Draw(InputActions& actions)
     {
-        if (input.WasPressed(KeyPosition::Escape))
+        if (m_input.WasPressed(KeyPosition::Escape))
             StopListening();
 
-        if (const std::optional<InputDevice> used = input.GetUsedDevice(); used && *used != InputDevice::KeyboardMouse)
+        if (const std::optional<InputDevice> used = m_input.GetUsedDevice(); used && *used != InputDevice::KeyboardMouse)
             m_gamepad = *used;
 
         if (!m_live || m_live->Actions != actions)
-            m_live.emplace(actions, m_window);
+            m_live.emplace(actions, m_window, m_input);
 
-        m_live->Service.BeginFrame(input, ui::input::DeltaTime());
-        m_sinceMouseMoved = input.GetMouseDelta() != glm::vec2(0.0f) ? 0.0f : m_sinceMouseMoved + ui::input::DeltaTime();
+        m_live->Reader.BeginFrame(ui::input::DeltaTime());
+        m_sinceMouseMoved = m_input.GetMouseDelta() != glm::vec2(0.0f) ? 0.0f : m_sinceMouseMoved + ui::input::DeltaTime();
 
         bool changed = false;
         std::optional<size_t> removed;
@@ -186,7 +187,7 @@ namespace crimson::editor
             const ui::IdScope scope(std::hash<AssetID>{}(actions.Maps[index].Id.Uuid));
 
             bool remove = false;
-            changed = DrawMap(actions.Maps[index], names, remove, input) || changed;
+            changed = DrawMap(actions.Maps[index], names, remove) || changed;
             if (remove)
                 removed = index;
         }
@@ -206,7 +207,7 @@ namespace crimson::editor
         return changed;
     }
 
-    bool InputPage::DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const Input& input)
+    bool InputPage::DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove)
     {
         bool changed = false;
         std::optional<size_t> removed;
@@ -254,7 +255,7 @@ namespace crimson::editor
             const ui::IdScope scope(std::hash<ActionID>{}(map.Actions[index].Id));
 
             bool removeAction = false;
-            changed = DrawAction(map.Actions[index], shown, removeAction, input) || changed;
+            changed = DrawAction(map.Actions[index], shown, removeAction) || changed;
             if (removeAction)
                 removed = index;
         }
@@ -286,7 +287,7 @@ namespace crimson::editor
         return changed;
     }
 
-    bool InputPage::DrawAction(InputAction& action, const Map& map, bool& remove, const Input& input)
+    bool InputPage::DrawAction(InputAction& action, const Map& map, bool& remove)
     {
         bool changed = false;
         const bool open = m_open == action.Id;
@@ -330,7 +331,7 @@ namespace crimson::editor
         DrawNameProblem(action.Name, map.ActionNames, kUnsaved);
 
         if (open)
-            changed = DrawDetail(action, map, input) || changed;
+            changed = DrawDetail(action, map) || changed;
 
         return changed;
     }
@@ -380,7 +381,7 @@ namespace crimson::editor
         }
     }
 
-    bool InputPage::DrawDetail(InputAction& action, const Map& map, const Input& input)
+    bool InputPage::DrawDetail(InputAction& action, const Map& map)
     {
         bool changed = false;
         ui::page::Detail detail;
@@ -390,7 +391,7 @@ namespace crimson::editor
         {
             detail.Column(onGamepad ? 1 : 0);
             detail.Heading(onGamepad ? "Gamepad" : "Keyboard and Mouse", onGamepad);
-            changed = DrawDevice(detail, action, onGamepad, input) || changed;
+            changed = DrawDevice(detail, action, onGamepad) || changed;
 
             if (action.Kind == ActionKind::Motion)
             {
@@ -429,7 +430,7 @@ namespace crimson::editor
         return changed;
     }
 
-    bool InputPage::DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const Input& input)
+    bool InputPage::DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad)
     {
         const ui::IdScope scope(onGamepad ? "Gamepad" : "KeyboardMouse");
         bool changed = false;
@@ -455,14 +456,14 @@ namespace crimson::editor
                 continue;
 
             changed = DrawPart(detail, onGamepad ? action.Gamepad : action.KeyboardMouse, slot,
-                               PartLabel(action.Kind, slot.Part, onGamepad), choices, input) || changed;
+                               PartLabel(action.Kind, slot.Part, onGamepad), choices) || changed;
         }
 
         return changed;
     }
 
     bool InputPage::DrawPart(ui::page::Detail& detail, std::vector<ActionBinding>& bindings, const Slot& part, std::string_view label,
-                             const std::vector<InputControl>& choices, const Input& input)
+                             const std::vector<InputControl>& choices)
     {
         const ui::IdScope scope(static_cast<int>(part.Part));
 
@@ -477,7 +478,7 @@ namespace crimson::editor
             std::erase(free, bindings[index].Control);
         }
 
-        std::optional<InputControl> added = TakePressed(part, free, input);
+        std::optional<InputControl> added = TakePressed(part, free);
         std::optional<size_t> removed;
 
         detail.Part(label);
@@ -489,7 +490,7 @@ namespace crimson::editor
             const ui::IdScope capScope(static_cast<int>(index));
 
             detail.Wrap(ui::page::KeyCapWidth(name));
-            if (ui::page::KeyCap("##Binding", name, { .Gamepad = part.OnGamepad, .Down = IsHeld(input, control, m_sinceMouseMoved < kMotionEase), .Removable = true }).Clicked)
+            if (ui::page::KeyCap("##Binding", name, { .Gamepad = part.OnGamepad, .Down = IsHeld(m_input, control, m_sinceMouseMoved < kMotionEase), .Removable = true }).Clicked)
                 removed = index;
         }
 
@@ -568,12 +569,12 @@ namespace crimson::editor
         return changed;
     }
 
-    std::optional<InputControl> InputPage::TakePressed(const Slot& slot, const std::vector<InputControl>& choices, const Input& input)
+    std::optional<InputControl> InputPage::TakePressed(const Slot& slot, const std::vector<InputControl>& choices)
     {
         if (m_listening != slot)
             return std::nullopt;
 
-        const auto isChosen = [&](const InputControl& control) { return IsChosen(input, control); };
+        const auto isChosen = [&](const InputControl& control) { return IsChosen(m_input, control); };
 
         if (const auto chosen = std::ranges::find_if(choices, isChosen); chosen != choices.end())
         {
@@ -596,32 +597,32 @@ namespace crimson::editor
 
     void InputPage::DrawLive(ui::page::Detail& detail, const InputAction& action)
     {
-        const InputService& service = m_live->Service;
+        const Input& given = m_live->Reader;
         const auto pair = [](glm::vec2 value) { return std::format("{:.2f}, {:.2f}\ntry it", value.x, value.y); };
 
         switch (action.Kind)
         {
             case ActionKind::Button:
             {
-                const bool held = service.Held(InputButton{ action.Id });
+                const bool held = given.Held(InputButton{ action.Id });
                 detail.Lamp(held, held ? "Held\ntry it" : "Not held\ntry it");
                 break;
             }
             case ActionKind::Axis:
             {
-                const float value = service.Value(InputAxis{ action.Id });
+                const float value = given.Value(InputAxis{ action.Id });
                 detail.Stick({ value, 0.0f }, std::format("{:.2f}\ntry it", value));
                 break;
             }
             case ActionKind::Direction:
             {
-                const glm::vec2 value = service.Value(InputDirection{ action.Id });
+                const glm::vec2 value = given.Value(InputDirection{ action.Id });
                 detail.Stick(value, pair(value));
                 break;
             }
             case ActionKind::Motion:
             {
-                const glm::vec2 value = service.Value(InputMotion{ action.Id });
+                const glm::vec2 value = given.Value(InputMotion{ action.Id });
                 // Most of the way there after the time of the ease
                 m_shownMotion += (value - m_shownMotion) * (1.0f - std::exp(-2.0f * ui::input::DeltaTime() / kMotionEase));
                 if (glm::length(m_shownMotion) < 0.005f)

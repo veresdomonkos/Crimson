@@ -16,7 +16,7 @@
 
 namespace crimson::editor
 {
-    bool ProjectSettingsPanel::TakeEvent(Event& event)
+    bool ProjectSettingsPanel::TakeEvent(WindowEvent& event)
     {
         if (!m_inputPage.IsListening() || !IsFocused() || !IsOpen())
             return false;
@@ -92,7 +92,7 @@ namespace crimson::editor
             return false;
 
         if (settings.Input)
-            return m_inputPage.Draw(*settings.Input, m_input);
+            return m_inputPage.Draw(*settings.Input);
 
         DrawUnreadable("The input actions", settings.Input.error());
         return false;

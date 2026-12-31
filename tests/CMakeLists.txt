@@ -6,7 +6,7 @@ add_executable(crimson_tests
     support/log_counter.hpp
     support/temp_folder.hpp
 
-    core/test_input.cpp
+    core/test_window_input.cpp
     core/test_log.cpp
     core/test_sha1.cpp
 
@@ -21,14 +21,14 @@ add_executable(crimson_tests
     backends/test_sdl_window.cpp
     backends/test_shaders.cpp
 
-    types/test_any_ptr.cpp
-    types/test_any_value.cpp
-    types/test_asset_id.cpp
-    types/test_script_types.cpp
-    types/test_value_types.cpp
-    types/test_type_registry.cpp
-    types/test_types.cpp
-    types/test_values.cpp
+    reflection/test_any_ptr.cpp
+    reflection/test_any_value.cpp
+    reflection/test_asset_id.cpp
+    reflection/test_script_types.cpp
+    reflection/test_value_types.cpp
+    reflection/test_type_registry.cpp
+    reflection/test_types.cpp
+    reflection/test_values.cpp
 
     assets/test_asset_database.cpp
     assets/test_asset_documents.cpp
@@ -46,6 +46,7 @@ add_executable(crimson_tests
 
     scene/test_component_id.cpp
     scene/test_entity_copy.cpp
+    scene/test_code_components.cpp
     scene/test_gltf_import.cpp
     scene/test_project.cpp
     scene/test_scene.cpp
@@ -56,14 +57,17 @@ add_executable(crimson_tests
     scene/test_scene_renderer.cpp
     scene/test_scene_upgrades.cpp
 
-    runtime/test_changes.cpp
-    runtime/test_events.cpp
-    runtime/test_game.cpp
-    runtime/test_game_scene.cpp
-    runtime/test_input_service.cpp
-    runtime/test_scopes.cpp
-    runtime/test_streaming.cpp
+    game/test_device_input.cpp
+    game/test_game_scene.cpp
+    game/test_injection.cpp
+    game/test_lifecycle.cpp
+    game/test_query.cpp
+    game/test_query_benchmark.cpp
+    game/test_random_lifetimes.cpp
+    game/test_spawner.cpp
+    game/test_subscriptions.cpp
 
+    physics/test_arena.cpp
     physics/test_body_poses.cpp
     physics/test_contacts.cpp
     physics/test_physics.cpp
@@ -139,7 +143,8 @@ target_compile_definitions(crimson_tests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_S
 
 target_link_libraries(crimson_tests
     PRIVATE
-        crimson::physics
+        crimson::bootstrap
+        crimson::physics_jolt
         crimson::backends
         crimson::editor_core
         crimson::engine_resources
@@ -175,7 +180,7 @@ target_include_directories(crimson_gpu_tests PRIVATE . ${PROJECT_SOURCE_DIR}/edi
 
 target_link_libraries(crimson_gpu_tests
     PRIVATE
-        crimson::scene
+        crimson::bootstrap
         crimson::backends
         crimson::editor_core
         crimson::engine_resources

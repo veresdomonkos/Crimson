@@ -13,6 +13,7 @@
 #include <crimson/editor/panels/asset_picker.hpp>
 #include <crimson/editor/panels/picker_window.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "theme_style.hpp"
 
@@ -354,7 +355,7 @@ TEST_CASE("A field names its asset without the extension, None, or what is missi
     const TempFolder temp;
     temp.Write("floor.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const MaterialID floor = assets.Database().Find<Material>("floor.mat");
@@ -382,7 +383,7 @@ TEST_CASE("A field names a sub-asset by its own name, and says so for the one an
     temp.Write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl stone\nf 1 2 3\n");
     temp.Write("model.mtl", "newmtl stone\nKd 1 1 1\n");
 
-    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     const AssetDatabase& database = runtime.Assets().Database();
 
     const AssetID mesh = database.FindId("model.obj");

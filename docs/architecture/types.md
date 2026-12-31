@@ -35,16 +35,17 @@ struct WeaponStats
 
 void Describe(TypeBuilder<WeaponStats>& stats)
 {
-    stats.Field("damage", &WeaponStats::Damage).Range(0.0f, 500.0f)
-        .Field("icon", &WeaponStats::Icon);
+    stats.Export("damage", &WeaponStats::Damage).Range(0.0f, 500.0f)
+        .Export("icon", &WeaponStats::Icon);
 }
 ```
 
 It can then be a member of a component, an asset, a list or another struct, and is saved, drawn, undone and searched for assets with them. What a field is comes from the C++ type of its member, and a member without a `Describe` doesn't compile as a field. A struct is an object of its own in files, and in the Inspector a section, unless its field is `Inline`, as a collider's shape is.
 
-- **One builder for each thing a type can be:** `TypeBuilder` for a value, `ComponentBuilder`, `AssetBuilder` and `ImporterBuilder`. A type has one of them, and only a value can be a field. A component is on its entity and never inside something else.
+- **One builder for each thing a type can be:** `TypeBuilder` for a value, `ComponentBuilder`, `AssetBuilder` and `ImporterBuilder`, and for the classes of a running scene `BehaviourBuilder`, `ScopeBuilder` and `ClassBuilder`. A type has one of them, and only a value can be a field. A component is on its entity and never inside something else.
 - **Declare it right after the type,** in a header that includes the builder. A file that doesn't see it sees an unmarked type.
 - **A field's key is what files call it,** so it doesn't change once something was saved with it. The label is made from it.
+- **What an object is given** (`Inject`, `Require`) is next to the fields, in `TypeInfo::Needs`, for [what runs the scene](running-a-game.md#what-there-is) to fill in.
 - **Hints** (`Label`, `Range`, `Tooltip`, `VisibleIf` and so on) are for the editor. A build without the editor doesn't store them, but the calls are there, so a type is described once.
 - **An id is for what a file names by it:** a component, an asset and an importer have one. A value has at most a name, for logs.
 
@@ -54,7 +55,7 @@ It can then be a member of a component, an asset, a list or another struct, and 
 
 `Retire(type)` takes a type back, as a reloaded script does. Nothing finds it then, and its data in files shows as unknown. A pointer to it stays valid, and registering the same id again revives the same `TypeInfo`. `Version()` changes, which is how the asset manager notices.
 
-A `ProjectRuntime` owns a project's registry and, built from it, its `AssetManager`. A type that is registered later is known to the manager from its next call that loads, imports or looks at the folder.
+A `ProjectRuntime` owns a project's registry and, built from it, its `AssetManager`. Who makes it says which types there are: `RegisterEngineTypes` lists all of the engine's, from a list in each library that has some. A type that is registered later is known to the manager from its next call that loads, imports or looks at the folder.
 
 ## Roles
 

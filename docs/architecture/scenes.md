@@ -30,13 +30,13 @@ Every entity has an id, a transform and a relationship (its parent and ordered c
 **They are different calls, and the registry is private.** Reads give a `const` component. It is changed only through `Patch`, `Emplace` and `Remove`, the hierarchy only through `SetParent`, `SetSiblingIndex` and `Move`, and the settings through `SetSettings`. One known only by its `TypeInfo` goes the same way.
 
 - **A `const Scene&` gives only `ConstEntity`,** which has no writes. An `Entity` turns into one by itself, never the other way. A parameter that only says which entity is meant is a `ConstEntity`.
-- **Who hears of a write** is only the [world transforms](#world-transforms), and whoever follows the component (`SceneEntities::Follow`), which is what runs the scene. So a game pays nothing for undo, and an edited scene nothing for a game. The editor makes its changes through [`SceneEditor`](undo.md), which records them.
+- **Who hears of a write** is only the [world transforms](#world-transforms), and whoever follows the component (`SceneEntities::Follow`), which is what runs the scene. That also takes part in what goes (`SceneRunner`). So a game pays nothing for undo, and an edited scene nothing for a game. The editor makes its changes through [`SceneEditor`](undo.md), which records them.
 - **What the engine writes about a scene itself,** like which entities came from an instance, goes through `SceneInternal`, whose header is private to the library.
 - **A preview that shouldn't touch the scene** is a live copy of it, as play mode is.
 
 ## Components
 
-A component is a struct with a [`Describe`](types.md#describing-a-type), registered in `native_types.cpp`:
+A component is a struct with a [`Describe`](types.md#describing-a-type), registered by the library it is in, as in `scene_types.cpp`:
 
 ```cpp
 void Describe(ComponentBuilder<LightComponent>& light)
@@ -44,8 +44,8 @@ void Describe(ComponentBuilder<LightComponent>& light)
     light.Named("light", "Light")
         .Icon("sun")
         .Description("A sun, a lamp or a spot")
-        .Field("type", &LightComponent::Type)
-        .Field("range", &LightComponent::Range).Range(0.01f, 10000.0f).Speed(0.05f).VisibleIf(hasRange)
+        .Export("type", &LightComponent::Type)
+        .Export("range", &LightComponent::Range).Range(0.01f, 10000.0f).Speed(0.05f).VisibleIf(hasRange)
         .Preset("Light", "Point", [](LightComponent& light, const AssetDatabase&) { light.Type = LightType::Point; });
 }
 ```
@@ -57,7 +57,9 @@ That is all a new one needs. It is saved, copied, undone, searched for assets, d
 
 Id, Relationship, Scene Instance and Instanced have no `Describe` and no public write, as they are part of what a node is and not something to author.
 
-**Runtime state never lives in a scene or an asset,** such as a physics body or a script's VM. Whatever runs the scene owns it and follows the components.
+**Classes with code,** the behaviours and scopes, are components too, whose pools own objects ([Running a game](running-a-game.md#what-there-is)). What they have besides their exported fields is of the running scene, and no copy or file has it.
+
+**The engine's own runtime state never lives in a scene or an asset,** such as a physics body or a script's VM. Whatever runs the scene owns it and follows the components.
 
 ## Naming another entity
 

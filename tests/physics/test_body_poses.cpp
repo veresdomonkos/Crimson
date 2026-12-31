@@ -16,6 +16,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <crimson/physics/physics.hpp>
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/entity.hpp>
@@ -76,7 +77,7 @@ namespace
         Entity Watched; // whose movement is compared
 
         bool Asks = false;
-        bool IsFixed = false; // the stage that is running
+        bool IsBeforePhysics = false; // while that runs
 
         Situation(bool isKinematic, Above above, bool asks) : Asks(asks)
         {
@@ -124,7 +125,7 @@ namespace
         // By its Transform where that is the game's
         void Put(const glm::vec3& position)
         {
-            if (IsFixed)
+            if (IsBeforePhysics)
                 PhysicsGame::Move(Crate, position);
             else
                 Game.Physics().Teleport(Crate, position);
@@ -143,7 +144,7 @@ namespace
         }
     };
 
-    // What code does to the crate in a stage, and the next time that stage runs. It asks between any two of its lines.
+    // What code does to the crate in a callback, and the next time that is called. It asks between any two of its lines.
     struct Change
     {
         const char* Name;
@@ -195,7 +196,7 @@ namespace
             s.Ask();
             s.SetParent(s.Hand);
             s.Ask();
-            if (s.IsFixed)
+            if (s.IsBeforePhysics)
                 PhysicsGame::Move(s.Crate, { 0.0f, 0.0f, 1.0f });
         } },
         { "picked up, thrown at once", false, [](Situation& s) {
@@ -229,7 +230,7 @@ namespace
         } },
     };
 
-    // What a fixed stage reads
+    // What BeforePhysics reads
     struct Seen
     {
         glm::mat4 World;
@@ -258,25 +259,25 @@ namespace
             situation.Ask();
         };
 
-        game.Code().Fixed = [&](ScenePart&, Physics& physics)
+        game.Code().OnBeforePhysics = [&](Physics& physics)
         {
-            situation.IsFixed = true;
+            situation.IsBeforePhysics = true;
             seen.push_back({ WorldOf(situation.Watched), physics.GetVelocity(situation.Watched), PhysicsGame::PositionOf(situation.Ahead) });
             situation.MoveKinematic();
-            if (stage == &GameCode::Fixed)
+            if (stage == &GameCode::OnBeforePhysics)
                 act();
-            situation.IsFixed = false;
+            situation.IsBeforePhysics = false;
         };
-        game.Code().Update = [&](ScenePart&, Physics&)
+        game.Code().OnUpdate = [&](Physics&)
         {
-            if (stage == &GameCode::Update)
+            if (stage == &GameCode::OnUpdate)
                 act();
         };
 
         game.Steps(8);
         isTime = true;
-        game.Playing().RunFrame(PhysicsGame::kStep * fraction);
-        game.Playing().RunFrame(PhysicsGame::kStep * (1.0 - fraction));
+        game.Frame(PhysicsGame::kStep * fraction);
+        game.Frame(PhysicsGame::kStep * (1.0 - fraction));
         game.Steps(20);
         return seen;
     }
@@ -302,9 +303,9 @@ namespace
         {
             for (const Above above : { Above::Nothing, Above::Dynamic, Above::Kinematic })
             {
-                for (const auto stage : { &GameCode::Fixed, &GameCode::Update })
+                for (const auto stage : { &GameCode::OnBeforePhysics, &GameCode::OnUpdate })
                 {
-                    CAPTURE(change.Name, static_cast<int>(above), stage == &GameCode::Fixed);
+                    CAPTURE(change.Name, static_cast<int>(above), stage == &GameCode::OnBeforePhysics);
                     CHECK(difference(change, above, stage) <= 0.001f);
                 }
             }
@@ -355,7 +356,7 @@ TEST_CASE_METHOD(PhysicsGame, "What rides in a metro is drawn evenly, and its do
     float speed = 0.0f;
     float yaw = 0.0f;
     float opened = 0.0f;
-    Code().Fixed = [&](ScenePart&, crimson::Physics&)
+    Code().OnBeforePhysics = [&](crimson::Physics&)
     {
         time += kStepSeconds;
         speed = std::clamp(speed + (time < 14.0f ? kAcceleration : -kAcceleration) * kStepSeconds, 0.0f, kTopSpeed);
@@ -376,7 +377,7 @@ TEST_CASE_METHOD(PhysicsGame, "What rides in a metro is drawn evenly, and its do
     std::array<std::vector<glm::vec3>, riders.size()> drawn; // in the metro's space
     for (double played = 0.0; played < 25.0; played += frame)
     {
-        Playing().RunFrame(frame);
+        Frame(frame);
 
         const glm::mat4 toMetro = glm::inverse(WorldOf(metro));
         for (std::size_t rider = 0; rider < riders.size(); ++rider)
@@ -405,10 +406,10 @@ TEST_CASE_METHOD(PhysicsGame, "What rides in a metro is drawn evenly, and its do
 TEST_CASE_METHOD(PhysicsGame, "A crate that is picked up stays in the hand, and goes on evenly when it is let go", "[physics]")
 {
     const bool isKinematicPlayer = GENERATE(false, true);
-    const bool isInFixed = GENERATE(true, false);
+    const bool isBeforePhysics = GENERATE(true, false);
     const bool leavesParent = GENERATE(false, true);
     const double frame = GENERATE(1.0 / 50.0, 1.0 / 144.0);
-    CAPTURE(isKinematicPlayer, isInFixed, leavesParent, frame);
+    CAPTURE(isKinematicPlayer, isBeforePhysics, leavesParent, frame);
 
     constexpr float kSpeed = 4.0f;
     Settings.Gravity = {};
@@ -422,7 +423,7 @@ TEST_CASE_METHOD(PhysicsGame, "A crate that is picked up stays in the hand, and 
     {
         SetKinematic(crate, true);
         World.Entities().SetParent(crate, hand);
-        if (isInFixed)
+        if (isBeforePhysics)
             Move(crate, {});
         else
             Physics().Teleport(crate, PositionOf(hand));
@@ -440,16 +441,16 @@ TEST_CASE_METHOD(PhysicsGame, "A crate that is picked up stays in the hand, and 
         if (const auto now = std::exchange(toDo, {}))
             now();
     };
-    Code().Fixed = [&](ScenePart&, crimson::Physics&)
+    Code().OnBeforePhysics = [&](crimson::Physics&)
     {
         if (isKinematicPlayer)
             MoveBy(player, { 0.0f, 0.0f, -kSpeed * kStepSeconds });
-        if (isInFixed)
+        if (isBeforePhysics)
             act();
     };
-    Code().Update = [&](ScenePart&, crimson::Physics&)
+    Code().OnUpdate = [&](crimson::Physics&)
     {
-        if (!isInFixed)
+        if (!isBeforePhysics)
             act();
     };
 
@@ -460,7 +461,7 @@ TEST_CASE_METHOD(PhysicsGame, "A crate that is picked up stays in the hand, and 
         fromHand = 0.0f;
         for (double played = 0.0; played < seconds; played += frame)
         {
-            Playing().RunFrame(frame);
+            Frame(frame);
             drawn.push_back(PositionOf(crate));
             fromHand = std::max(fromHand, glm::distance(PositionOf(crate), PositionOf(hand)));
         }
@@ -472,24 +473,24 @@ TEST_CASE_METHOD(PhysicsGame, "A crate that is picked up stays in the hand, and 
     play(0.5);
 
     // Where it is seen in Update the hand is up to a step behind
-    CHECK(fromHand < (isInFixed ? 0.0001f : 1.01f * kSpeed * kStepSeconds));
+    CHECK(fromHand < (isBeforePhysics ? 0.0001f : 1.01f * kSpeed * kStepSeconds));
 
     const std::size_t end = drawn.size();
     toDo = letGo;
     play(0.2);
     CHECK(Physics().GetVelocity(crate).z == Approx(-kSpeed).margin(0.35f));
-    if (isInFixed)
+    if (isBeforePhysics)
         CHECK(Unevenness(drawn, frame, end - 2, drawn.size()) < 0.02f);
 }
 
-TEST_CASE_METHOD(PhysicsGame, "What is moved and let go in the same Fixed goes on from where it was, and Teleport puts it elsewhere", "[physics]")
+TEST_CASE_METHOD(PhysicsGame, "What is moved and let go in the same BeforePhysics goes on from where it was, and Teleport puts it elsewhere", "[physics]")
 {
     const bool isTeleported = GENERATE(false, true);
     Settings.Gravity = {};
     const Entity crate = Crate("Crate", {}, { .Kinematic = true });
     Steps(3);
 
-    Code().Fixed = [&](ScenePart&, crimson::Physics& physics)
+    Code().OnBeforePhysics = [&](crimson::Physics& physics)
     {
         if (isTeleported)
             physics.Teleport(crate, { 2.0f, 0.0f, 0.0f });
@@ -498,7 +499,7 @@ TEST_CASE_METHOD(PhysicsGame, "What is moved and let go in the same Fixed goes o
         SetKinematic(crate, false);
     };
     Steps(1);
-    Code().Fixed = {};
+    Code().OnBeforePhysics = {};
     Steps(3);
 
     CHECK(IsExactly(PositionOf(crate), glm::vec3(isTeleported ? 2.0f : 0.0f, 0.0f, 0.0f)));
@@ -507,8 +508,8 @@ TEST_CASE_METHOD(PhysicsGame, "What is moved and let go in the same Fixed goes o
 
 TEST_CASE("The parts, the place and the push of a new entity come in any order", "[physics]")
 {
-    const auto stage = GENERATE(&GameCode::Fixed, &GameCode::Update);
-    CAPTURE(stage == &GameCode::Fixed);
+    const auto stage = GENERATE(&GameCode::OnBeforePhysics, &GameCode::OnUpdate);
+    CAPTURE(stage == &GameCode::OnBeforePhysics);
 
     enum Part { Collider, Body, Place, Push };
     std::array order{ Collider, Body, Place, Push };
@@ -520,7 +521,7 @@ TEST_CASE("The parts, the place and the push of a new entity come in any order",
         game.Settings.Gravity = {};
         Entity entity;
 
-        game.Code().*stage = [&](ScenePart&, Physics& physics)
+        game.Code().*stage = [&](Physics& physics)
         {
             entity = game.Create("New", {});
             for (const Part part : order)
@@ -534,7 +535,7 @@ TEST_CASE("The parts, the place and the push of a new entity come in any order",
                 }
             }
         };
-        game.Playing().RunFrame(PhysicsGame::kStep * 1.5);
+        game.Frame(PhysicsGame::kStep * 1.5);
         game.Code().*stage = {};
         game.Steps(3);
 
@@ -553,9 +554,9 @@ TEST_CASE("The parts, the place and the push of a new entity come in any order",
 TEST_CASE_METHOD(PhysicsGame, "Dynamic bodies stay their own under each other, a kinematic one and a parent that moves", "[physics]")
 {
     const bool isUneven = GENERATE(false, true);
-    const auto stage = GENERATE(&GameCode::PreUpdate, &GameCode::Fixed, &GameCode::Update);
+    const auto stage = GENERATE(&GameCode::OnFrame, &GameCode::OnBeforePhysics, &GameCode::OnUpdate);
     const double frame = GENERATE(1.0 / 20.0, 1.0 / 60.0, 1.0 / 144.0);
-    CAPTURE(isUneven, stage == &GameCode::PreUpdate, stage == &GameCode::Fixed, frame);
+    CAPTURE(isUneven, stage == &GameCode::OnFrame, stage == &GameCode::OnBeforePhysics, frame);
 
     constexpr glm::vec3 kToTwin(100.0f, 0.0f, 0.0f);
     constexpr float kSame = 0.0001f;
@@ -599,19 +600,19 @@ TEST_CASE_METHOD(PhysicsGame, "Dynamic bodies stay their own under each other, a
         Move(top, { moved, 0.0f, 0.0f });
         Turn(top, glm::angleAxis(moved, kUp));
     };
-    if (stage != &GameCode::Fixed)
-        Code().*stage = [&](ScenePart&, crimson::Physics&) { moveTop(); };
-    Code().Fixed = [&](ScenePart&, crimson::Physics&)
+    if (stage != &GameCode::OnBeforePhysics)
+        Code().*stage = [&](crimson::Physics&) { moveTop(); };
+    Code().OnBeforePhysics = [&](crimson::Physics&)
     {
         requireAreTwins();
         MoveBy(between, { 0.0f, 0.0f, 0.01f });
-        if (stage == &GameCode::Fixed)
+        if (stage == &GameCode::OnBeforePhysics)
             moveTop();
     };
 
     for (double played = 0.0; played < 1.0; played += frame)
     {
-        Playing().RunFrame(frame);
+        Frame(frame);
         requireAreTwins();
     }
 }
@@ -626,13 +627,13 @@ TEST_CASE("A push at a point that is seen in Update turns the body the same, how
         game.Physics().SetVelocity(crate, { 0.0f, 0.0f, 8.0f });
         game.Steps(8);
 
-        game.Code().Update = [&](ScenePart&, Physics& physics)
+        game.Code().OnUpdate = [&](Physics& physics)
         {
             physics.AddImpulseAt(crate, { 0.0f, 1.0f, 0.0f }, PhysicsGame::PositionOf(crate) + glm::vec3(0.5f, 0.0f, 0.0f));
-            game.Code().Update = {};
+            game.Code().OnUpdate = {};
         };
-        game.Playing().RunFrame(PhysicsGame::kStep * fraction);
-        game.Playing().RunFrame(PhysicsGame::kStep * (1.0 - fraction));
+        game.Frame(PhysicsGame::kStep * fraction);
+        game.Frame(PhysicsGame::kStep * (1.0 - fraction));
         return game.Physics().GetAngularVelocity(crate);
     };
 
@@ -660,11 +661,11 @@ TEST_CASE_METHOD(PhysicsGame, "A kinematic body stays where it is when it leaves
     Settings.Gravity = {};
     const Entity parent = Crate("Parent", {}, { .Kinematic = true });
     const Entity body = Crate("Body", { 0.0f, 2.0f, 0.0f }, { .Kinematic = true }, parent);
-    Code().Fixed = [&](ScenePart&, crimson::Physics&) { MoveBy(parent, { 0.125f, 0.0f, 0.0f }); };
+    Code().OnBeforePhysics = [&](crimson::Physics&) { MoveBy(parent, { 0.125f, 0.0f, 0.0f }); };
     Steps(4);
-    Playing().RunFrame(kStep / 2.0);
+    Frame(kStep / 2.0);
 
-    Code().Fixed = {};
+    Code().OnBeforePhysics = {};
     World.Entities().SetParent(body, World.GetRoot());
     World.DestroyEntity(parent);
     Steps(3);
@@ -701,7 +702,7 @@ TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is put under another moving
 
     std::vector<glm::vec3> fromOld;
     std::vector<glm::vec3> fromNew;
-    Code().Fixed = [&](ScenePart&, crimson::Physics&)
+    Code().OnBeforePhysics = [&](crimson::Physics&)
     {
         fromOld.push_back(PositionOf(body) - PositionOf(oldParent));
         fromNew.push_back(PositionOf(body) - PositionOf(newParent));
@@ -713,10 +714,10 @@ TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is put under another moving
     };
     Steps(8);
 
-    Code().Update = [&](ScenePart&, crimson::Physics&) { World.Entities().SetParent(body, newParent); };
-    Playing().RunFrame(kStep / 2.0);
-    Code().Update = {};
-    Playing().RunFrame(kStep / 2.0);
+    Code().OnUpdate = [&](crimson::Physics&) { World.Entities().SetParent(body, newParent); };
+    Frame(kStep / 2.0);
+    Code().OnUpdate = {};
+    Frame(kStep / 2.0);
     Steps(4);
 
     REQUIRE(fromOld.size() == 13);
@@ -727,8 +728,8 @@ TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is put under another moving
 
 TEST_CASE_METHOD(PhysicsGame, "A body that leaves a parent moved by physics and is let go before the next step goes on beside it", "[physics]")
 {
-    const bool isLetGoInFixed = GENERATE(false, true);
-    CAPTURE(isLetGoInFixed);
+    const bool isLetGoBeforePhysics = GENERATE(false, true);
+    CAPTURE(isLetGoBeforePhysics);
 
     constexpr glm::vec3 kPlaceUnderParent(0.0f, 2.0f, 0.0f);
     Settings.Gravity = {};
@@ -737,22 +738,22 @@ TEST_CASE_METHOD(PhysicsGame, "A body that leaves a parent moved by physics and 
     Physics().SetVelocity(parent, { 0.0f, 0.0f, 8.0f });
     Steps(8);
 
-    Code().Update = [&](ScenePart&, crimson::Physics&)
+    Code().OnUpdate = [&](crimson::Physics&)
     {
         World.Entities().SetParent(body, World.GetRoot());
-        if (!isLetGoInFixed)
+        if (!isLetGoBeforePhysics)
             SetKinematic(body, false);
     };
-    Playing().RunFrame(kStep / 2.0);
-    Code().Update = {};
+    Frame(kStep / 2.0);
+    Code().OnUpdate = {};
 
-    Code().Fixed = [&](ScenePart&, crimson::Physics&)
+    Code().OnBeforePhysics = [&](crimson::Physics&)
     {
         CHECK(glm::distance(PositionOf(body) - PositionOf(parent), kPlaceUnderParent) < 0.001f);
-        if (isLetGoInFixed && body.Get<RigidBodyComponent>().Kinematic)
+        if (isLetGoBeforePhysics && body.Get<RigidBodyComponent>().Kinematic)
             SetKinematic(body, false);
     };
-    Playing().RunFrame(kStep / 2.0);
+    Frame(kStep / 2.0);
     Steps(4);
 }
 
@@ -764,13 +765,13 @@ TEST_CASE_METHOD(PhysicsGame, "A body that loses its Rigid Body leaves from its 
     Physics().SetVelocity(crate, { 0.0f, 0.0f, 6.4f });
     Steps(4);
 
-    // Draws the crate half a step behind its exact place, which the next Fixed reads
-    Playing().RunFrame(kStep / 2.0);
+    // Draws the crate half a step behind its exact place, which the next BeforePhysics reads
+    Frame(kStep / 2.0);
     float exact = 0.0f;
-    Code().Fixed = [&](ScenePart&, crimson::Physics&)
+    Code().OnBeforePhysics = [&](crimson::Physics&)
     {
         exact = PositionOf(crate).z;
-        Code().Fixed = {};
+        Code().OnBeforePhysics = {};
     };
 
     const LogCounter errors(LogLevel::Error, "wrote the Transform of 'Crate'");
@@ -789,26 +790,26 @@ TEST_CASE_METHOD(PhysicsGame, "A body that loses its Rigid Body leaves from its 
 
 namespace
 {
-    constexpr std::array kStages{ &GameCode::PreUpdate, &GameCode::Fixed, &GameCode::Update, &GameCode::PostUpdate };
+    constexpr std::array kStages{ &GameCode::OnFrame, &GameCode::OnBeforePhysics, &GameCode::OnUpdate, &GameCode::OnLateUpdate };
 
-    // Does each thing in a stage of its own frame, and moves nothing else
+    // Does each thing in a callback of its own frame, and moves nothing else
     void DoIn(PhysicsGame& game, GameCode::Code GameCode::* stage, const std::vector<std::function<void()>>& things)
     {
         for (const std::function<void()>& thing : things)
         {
             bool isDone = false;
             const GameCode::Code before = game.Code().*stage;
-            game.Code().*stage = [&](ScenePart& scene, Physics& physics)
+            game.Code().*stage = [&](Physics& physics)
             {
                 if (before)
-                    before(scene, physics);
+                    before(physics);
                 if (!std::exchange(isDone, true))
                     thing();
             };
 
             // Half a step each, so what is drawn isn't what is exact
-            game.Playing().RunFrame(PhysicsGame::kStep / 2.0);
-            game.Playing().RunFrame(PhysicsGame::kStep / 2.0);
+            game.Frame(PhysicsGame::kStep / 2.0);
+            game.Frame(PhysicsGame::kStep / 2.0);
             game.Code().*stage = before;
         }
     }
@@ -827,7 +828,7 @@ TEST_CASE("A body whose scale is 0 for a while, or that of its parent, is as it 
     const glm::vec3 flat = GENERATE(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 1.0f));
     const auto stage = GENERATE(from_range(kStages));
     const bool isFromStart = GENERATE(false, true);
-    CAPTURE(isKinematic, isParentFlat, flat.x, stage == &GameCode::Fixed, isFromStart);
+    CAPTURE(isKinematic, isParentFlat, flat.x, stage == &GameCode::OnBeforePhysics, isFromStart);
 
     // A dynamic body has its place from the start, which under a flat parent is the parent's
     if (isParentFlat && isFromStart && !isKinematic)
@@ -926,7 +927,7 @@ TEST_CASE("A Teleport takes the kinematic bodies under the entity along, which p
     const auto stage = GENERATE(from_range(kStages));
     const bool isTurned = GENERATE(false, true);
     const bool isJustPutThere = GENERATE(false, true);
-    CAPTURE(carrier, stage == &GameCode::Fixed, isTurned, isJustPutThere);
+    CAPTURE(carrier, stage == &GameCode::OnBeforePhysics, isTurned, isJustPutThere);
 
     Riders riders(carrier, true);
     if (isJustPutThere)
@@ -974,7 +975,7 @@ TEST_CASE("What rides on a teleported entity is in its place there when it is le
     const bool isLater = GENERATE(false, true);
     const bool isLetGo = GENERATE(false, true);
     const bool isPutElsewhere = GENERATE(false, true);
-    CAPTURE(carrier, stage == &GameCode::Fixed, isLater, isLetGo, isPutElsewhere);
+    CAPTURE(carrier, stage == &GameCode::OnBeforePhysics, isLater, isLetGo, isPutElsewhere);
 
     const LogCounter errors(LogLevel::Error, "");
     Riders riders(carrier, false);
@@ -1004,7 +1005,7 @@ TEST_CASE("What is let go around a Teleport of a moving parent keeps the speed o
 {
     const auto stage = GENERATE(from_range(kStages));
     const int when = GENERATE(-1, 0, 1); // let go just before, just after, and a step later
-    CAPTURE(stage == &GameCode::Fixed, when);
+    CAPTURE(stage == &GameCode::OnBeforePhysics, when);
 
     Riders riders(Above::Dynamic, false);
     riders.Game.Physics().SetVelocity(riders.Carrier, { 0.0f, 0.0f, 8.0f });
@@ -1057,7 +1058,7 @@ TEST_CASE_METHOD(PhysicsGame, "What a body holds pushes when that is turned with
     SECTION("Turned and let go")
     {
         const auto stage = GENERATE(from_range(kStages));
-        CAPTURE(stage == &GameCode::Fixed);
+        CAPTURE(stage == &GameCode::OnBeforePhysics);
         DoIn(*this, stage, { [&]
         {
             Physics().SetRotation(player, glm::angleAxis(-glm::half_pi<float>(), kUp));
@@ -1069,7 +1070,7 @@ TEST_CASE_METHOD(PhysicsGame, "What a body holds pushes when that is turned with
     }
 }
 
-TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is moved and let go in Fixed logs no error, whatever was done to it before", "[physics]")
+TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is moved and let go in BeforePhysics logs no error, whatever was done to it before", "[physics]")
 {
     const bool isTeleported = GENERATE(false, true);
     const bool hasNewParent = GENERATE(false, true);
@@ -1085,7 +1086,7 @@ TEST_CASE_METHOD(PhysicsGame, "A kinematic body that is moved and let go in Fixe
         World.Entities().SetParent(body, World.GetRoot());
     if (isTeleported)
         Physics().Teleport(body, { 0.0f, 0.0f, 9.0f });
-    DoIn(*this, &GameCode::Fixed, { [&]
+    DoIn(*this, &GameCode::OnBeforePhysics, { [&]
     {
         MoveBy(body, { 0.0f, 0.0f, 0.1f });
         SetKinematic(body, false);

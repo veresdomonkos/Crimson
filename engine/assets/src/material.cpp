@@ -26,12 +26,12 @@ namespace crimson
             .File(".mat")
             .Icon("palette")
             // Emptied, a material has no shader to draw with
-            .Field("shader", &Material::Shader).NotResettable()
-            .Field("renderMode", &Material::RenderMode)
-            .Field("cull", &Material::Cull)
-            .Field("floats", &Material::Floats)
-            .Field("vectors", &Material::Vectors)
-            .Field("textures", &Material::Textures)
+            .Export("shader", &Material::Shader).NotResettable()
+            .Export("renderMode", &Material::RenderMode)
+            .Export("cull", &Material::Cull)
+            .Export("floats", &Material::Floats)
+            .Export("vectors", &Material::Vectors)
+            .Export("textures", &Material::Textures)
             .Check(CheckMaterial)
             .Creatable([](const AssetManager& assets) -> std::optional<Material> { return materials::New(assets.Database()); });
     }

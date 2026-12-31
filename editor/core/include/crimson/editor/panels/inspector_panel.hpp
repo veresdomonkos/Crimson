@@ -3,7 +3,7 @@
 #include <vector>
 
 #include <crimson/scene/component_builder.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"

@@ -3,8 +3,10 @@
 #include <utility>
 
 #include <crimson/core/log.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/input_service.hpp>
+#include <crimson/physics/physics_components.hpp>
+#include <crimson/game/time.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project.hpp>
@@ -34,15 +36,13 @@ namespace crimson::editor
         OpenGameScene(m_scene.Content, scenes, m_assets);
         m_scene.TopId = scenes.back().Root.Get<IdComponent>().Id;
 
-        m_game.emplace(m_scene.Content);
-        m_game->Engine().LendService(m_assets);
-        AddInput(m_game->Engine(), m_input, m_window, actions);
-        AddPhysics(m_game->Engine(), physics, m_assets);
+        m_game = MakeGame(m_scene.Content, { .Assets = m_assets, .Input = m_input, .Window = m_window, .Actions = actions, .Physics = physics });
+        m_game->Start();
 
-        m_scene.Editor.SetAfterWrite([&service = *m_game->Engine().FindService<Physics>()](Entity entity, const TypeInfo& component)
+        m_scene.Editor.SetAfterWrite([&running = *m_game->Find<Physics>()](Entity entity, const TypeInfo& component)
         {
             if (&component == &TypeOf<TransformComponent>() && entity.Has<RigidBodyComponent>())
-                TeleportToTransform(service, entity);
+                TeleportToTransform(running, entity);
         });
     }
 
@@ -57,7 +57,7 @@ namespace crimson::editor
         m_step = false;
     }
 
-    void PlayMode::Update(float deltaTime, const Input& input)
+    void PlayMode::Update(float deltaTime, const WindowInput& input)
     {
         if (!m_game)
             return;
@@ -72,6 +72,6 @@ namespace crimson::editor
 
     double PlayMode::Seconds() const
     {
-        return m_game ? m_game->Engine().FindService<Time>()->Elapsed : 0.0;
+        return m_game ? m_game->Find<Time>()->Elapsed : 0.0;
     }
 }

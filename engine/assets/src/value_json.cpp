@@ -19,8 +19,8 @@
 #include "crimson/assets/asset_references.hpp"
 #include "crimson/core/color.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/types/collision_layer_id.hpp"
-#include "crimson/types/entity_id.hpp"
+#include "crimson/reflection/collision_layer_id.hpp"
+#include "crimson/reflection/entity_id.hpp"
 
 namespace crimson
 {

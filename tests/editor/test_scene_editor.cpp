@@ -8,6 +8,9 @@
 #include <utility>
 #include <vector>
 
+#include <crimson/game/behaviour.hpp>
+#include <crimson/game/scope.hpp>
+#include <crimson/scene/behaviour_builder.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
@@ -19,7 +22,7 @@
 #include <crimson/scene/scene_fragment.hpp>
 
 #include <crimson/scene/scene_camera.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/asset_editor.hpp>
 #include <crimson/editor/component_edits.hpp>
@@ -28,9 +31,12 @@
 #include <crimson/editor/scene_editor.hpp>
 #include <crimson/editor/selection.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
+#include <crimson/physics/physics_components.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/health_components.hpp"
+#include "support/log_counter.hpp"
 #include "support/scene_files.hpp"
 #include "support/script_types.hpp"
 #include "support/temp_folder.hpp"
@@ -49,6 +55,7 @@ using crimson::tests::HealthBarComponent;
 using crimson::tests::HealthComponent;
 using crimson::tests::OrdersComponent;
 using crimson::tests::LoadAll;
+using crimson::tests::LogCounter;
 using crimson::tests::RegisterScriptComponent;
 using crimson::tests::SceneOf;
 using crimson::tests::ScriptValue;
@@ -74,7 +81,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene World; // what a test sets up is written to it, which is no edit
         Selection Selected;
@@ -582,6 +589,83 @@ TEST_CASE_METHOD(Fixture, "Adding and removing a component is undone", "[scene e
         REQUIRE(entity.Has<LightComponent>());
         CHECK(entity.Get<LightComponent>().Intensity == 7.0f);
     }
+}
+
+namespace
+{
+    class Turret : public crimson::Behaviour
+    {
+    public:
+        float Range = 10.0f;
+        int Shots = 0;
+        ComponentID<RigidBodyComponent> Body;
+    };
+
+    void Describe(BehaviourBuilder<Turret>& turret)
+    {
+        turret.Named("turret", "Turret").Export("range", &Turret::Range).Require(&Turret::Body);
+    }
+
+    class ArenaScope : public crimson::Scope
+    {
+    public:
+        ComponentID<Turret> Boss;
+        void Configure(crimson::ScopeContents& contents) override { contents.Add(Boss); }
+    };
+
+    void Describe(crimson::ScopeBuilder<ArenaScope>& scope) { scope.Named("arenaScope", "Arena Scope").Export("boss", &ArenaScope::Boss); }
+}
+
+TEST_CASE_METHOD(Fixture, "A behaviour and a scope are added, edited and removed like any component, and that is undone", "[scene editor]")
+{
+    Runtime.Types().Register<Turret>();
+    Runtime.Types().Register<ArenaScope>();
+
+    const ConstEntity tower = Editor.Create("Tower", World.GetRoot());
+    Editor.Put(tower, AnyValue::New(TypeOf<RigidBodyComponent>()));
+    Editor.Put(tower, AnyValue::New(TypeOf<Turret>()));
+    Editor.Put(tower, AnyValue::New(TypeOf<ArenaScope>()));
+    REQUIRE(History.Commit());
+
+    // The same object all along, which only has the exported fields set
+    Turret& turret = World.GetEntity(tower.GetRaw()).Get<Turret>();
+    turret.Shots = 3;
+    CHECK(Editor.Edit(tower, TypeOf<Turret>(), [](MutAnyPtr value) { value.As<Turret>().Range = 20.0f; }));
+    CHECK(turret.Range == 20.0f);
+    CHECK(turret.Shots == 3);
+    REQUIRE(History.Commit());
+
+    Editor.Edit(tower, TypeOf<ArenaScope>(), [&](MutAnyPtr value) { value.As<ArenaScope>().Boss = ComponentID<Turret>(IdOf(tower)); });
+    REQUIRE(History.Commit());
+    const std::string after = Capture();
+
+    History.Undo();
+    History.Undo();
+    CHECK(turret.Range == 10.0f);
+    History.Redo();
+    History.Redo();
+    CHECK(Capture() == after);
+
+    const LogCounter errors(LogLevel::Error, "Can't remove the Rigid Body, as the Turret on the same entity requires it");
+    const uint64_t position = History.Position();
+    Editor.Remove(tower, TypeOf<RigidBodyComponent>());
+    CHECK(errors.Count() == 1);
+    CHECK(History.Position() == position);
+
+    Editor.Remove(tower, TypeOf<Turret>());
+    REQUIRE(History.Commit());
+    Editor.Remove(tower, TypeOf<RigidBodyComponent>());
+    REQUIRE(History.Commit());
+    CHECK_FALSE(tower.Has<RigidBodyComponent>());
+    History.Undo();
+    History.Undo();
+    CHECK(Capture() == after);
+
+    // With its entity
+    Editor.Destroy(tower);
+    REQUIRE(History.Commit());
+    History.Undo();
+    CHECK(Capture() == after);
 }
 
 TEST_CASE_METHOD(Fixture, "A rename and the header's switch are changes of components, which undo takes back", "[scene editor]")
@@ -1157,7 +1241,7 @@ TEST_CASE_METHOD(Fixture, "A step is called what was done, or what the call says
 
 TEST_CASE_METHOD(Fixture, "What an edit makes an entity refer to is loaded", "[scene editor]")
 {
-    ProjectRuntime runtime(GetEngineResources(), Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& fresh = runtime.Assets();
     SceneEditor editor{ World, &History, fresh, Selected };
 

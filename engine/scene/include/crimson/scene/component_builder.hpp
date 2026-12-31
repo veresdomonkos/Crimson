@@ -13,8 +13,8 @@
 
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_fields.hpp"
-#include "crimson/types/type_builder.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_builder.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {
@@ -26,6 +26,10 @@ namespace crimson
         Toggle, // a tag that switches the entity off: a checkbox that is checked while the entity doesn't have it
         Title   // a component whose fields are drawn without labels and fill the rest of the row
     };
+
+    // The entity loses its T soon: a running scene takes a component away only when nothing is in the middle of using it
+    template <typename T>
+    struct Removing {};
 
 #ifdef CRIMSON_EDITOR
     // A ready-made setup of a component, offered by the editor when creating an entity, like a light of one type
@@ -39,7 +43,7 @@ namespace crimson
 
     // What only a component has: how a registry gets, adds and removes one, and how two are copied. These are the raw
     // primitives on registries. Scene code writes through SceneEntities and Entity, which call them.
-    struct ComponentInfo final : TypeRole
+    struct ComponentInfo : TypeRole
     {
         std::function<void(entt::registry& registry, entt::entity entity)> Add; // with its fields' defaults
         std::function<void(entt::registry& registry, entt::entity entity)> Remove;
@@ -55,6 +59,10 @@ namespace crimson
         // Copies the component the first entity has onto the second, which gets it or has its own replaced. Nothing if the
         // first doesn't have it.
         std::function<void(const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)> Copy;
+
+        // Says, or takes back, that the entity loses the component soon, which a C++ type does with Removing, and whether it does
+        std::function<void(entt::registry& registry, entt::entity entity, bool removing)> MarkRemoving;
+        std::function<bool(const entt::registry& registry, entt::entity entity)> IsRemoving;
 
         // Runs after its fields are set, to keep them consistent, like a spot light's inner cone inside its outer one
         std::function<void(MutAnyPtr component)> Constrain;
@@ -91,7 +99,7 @@ namespace crimson
     //
     //   void Describe(ComponentBuilder<LightComponent>& light)
     //   {
-    //       light.Named("light", "Light").Icon("sun").Field("intensity", &LightComponent::Intensity).Range(0.0f, 1000.0f);
+    //       light.Named("light", "Light").Icon("sun").Export("intensity", &LightComponent::Intensity).Range(0.0f, 1000.0f);
     //   }
     template <std::semiregular T> // made and copied as a whole, which the editor's edits and undo need
     class ComponentBuilder : public FieldsBuilder<T, ComponentBuilder<T>>
@@ -143,6 +151,16 @@ namespace crimson
                     to.emplace_or_replace<T>(target, *component);
                 }
             };
+
+            m_component.MarkRemoving = [](entt::registry& registry, entt::entity entity, bool removing)
+            {
+                if (removing)
+                    registry.emplace_or_replace<Removing<T>>(entity);
+                else
+                    registry.remove<Removing<T>>(entity);
+            };
+
+            m_component.IsRemoving = [](const entt::registry& registry, entt::entity entity) { return registry.all_of<Removing<T>>(entity); };
         }
 
         // A dropped asset of the field's type makes an entity with this component

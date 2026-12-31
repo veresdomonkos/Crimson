@@ -2,9 +2,10 @@
 
 #include <utility>
 
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
-#include <crimson/types/any_value.hpp>
+#include <crimson/reflection/any_value.hpp>
 
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/ui/editor_theme.hpp"

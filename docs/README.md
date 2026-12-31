@@ -30,7 +30,7 @@ For changing the engine or the editor: how the parts fit together, and why it is
 | [Types](architecture/types.md) | how components, assets and fields are described once and used everywhere |
 | [Scenes](architecture/scenes.md) | entities, components, world transforms and cameras |
 | [Scene files and instances](architecture/scene-files.md) | what a `.scene` says, entity ids, instances, copying |
-| [Running a game](architecture/running-a-game.md) | scopes, services, systems, changes and the frame |
+| [Running a game](architecture/running-a-game.md) | scopes, behaviours, how they get what they need, and the frame |
 | [Physics](architecture/physics.md) | how Jolt and the scene are kept in step |
 | [Assets](architecture/assets.md) | ids, the manager, versions of files, GPU copies |
 | [Importing](architecture/importing.md) | importers, the import cache, sub-assets, OBJ and glTF |

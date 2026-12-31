@@ -15,9 +15,9 @@
 
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/erased_access.hpp>
-#include <crimson/types/type_builder.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/erased_access.hpp>
+#include <crimson/reflection/type_builder.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 // Types as a script engine would make them: no C++ type stands for one, its objects are the engine's own, and each value of an
 // object is behind a pointer. What the type system does with one goes through the same functions as for a C++ type.
@@ -87,7 +87,7 @@ namespace crimson::tests
             {
                 const size_t slot = defaults.Slots.size();
 
-                builder.Field(std::move(field.Key), *field.Initial.Type(), [slot](void* owner)
+                builder.Export(std::move(field.Key), *field.Initial.Type(), [slot](void* owner)
                 {
                     void* value = nullptr;
                     static_cast<ScriptObject*>(owner)->Slots[slot].Patch([&](MutAnyPtr found) { value = ErasedAccess::Data(found, *found.Type()); });
@@ -169,6 +169,21 @@ namespace crimson::tests
             const entt::id_type pool = entt::hashed_string::value(type.Id.c_str());
 
             ComponentInfo& component = type.MakeRole<ComponentInfo>();
+
+            struct Going {};
+            const entt::id_type going = entt::hashed_string::value((type.Id + ".removing").c_str());
+            component.MarkRemoving = [going](entt::registry& registry, entt::entity entity, bool removing)
+            {
+                if (removing)
+                    registry.storage<Going>(going).emplace(entity);
+                else
+                    registry.storage<Going>(going).remove(entity);
+            };
+            component.IsRemoving = [going](const entt::registry& registry, entt::entity entity)
+            {
+                const auto* marks = registry.storage<Going>(going);
+                return marks && marks->contains(entity);
+            };
 
             component.Add = [pool, &type](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).emplace(entity, AnyValue::New(type)); };
             component.Remove = [pool](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).remove(entity); };

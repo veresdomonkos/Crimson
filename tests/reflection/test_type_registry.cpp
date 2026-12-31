@@ -1,0 +1,706 @@
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+
+#include <crimson/assets/asset_fields.hpp>
+#include <crimson/assets/asset_manager.hpp>
+#include <crimson/assets/material.hpp>
+#include <crimson/assets/mesh.hpp>
+#include <crimson/assets/value_json.hpp>
+#include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
+#include <crimson/scene/component_builder.hpp>
+#include <crimson/scene/component_types.hpp>
+#include <crimson/scene/entity_copy.hpp>
+#include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/reflection/type_builder.hpp>
+#include <crimson/reflection/type_registry.hpp>
+
+#include "support/asset_loading.hpp"
+#include "support/log_counter.hpp"
+#include "support/script_types.hpp"
+#include "support/temp_folder.hpp"
+
+using namespace crimson;
+using crimson::tests::LoadAll;
+using crimson::tests::LogCounter;
+using crimson::tests::RegisterScriptComponent;
+using crimson::tests::TempFolder;
+
+namespace
+{
+    // One member of every kind there is a field for
+    struct Probe
+    {
+        bool Flag = true;
+        int32_t Count = 4;
+        float Amount = 2.5f;
+        glm::vec3 Offset{ 1.0f, 2.0f, 3.0f };
+        std::string Title = "probe";
+        Color Tint{ glm::vec3(0.5f) };
+        LightType Kind = LightType::Spot;
+        MeshID Mesh;
+        std::vector<MaterialID> Materials;
+    };
+
+    void Describe(ComponentBuilder<Probe>& probe)
+    {
+        probe.Named("probe", "Probe")
+            .Export("flag", &Probe::Flag)
+            .Export("count", &Probe::Count).Range(0.0f, 9.0f)
+            .Export("amount", &Probe::Amount)
+            .Export("offset", &Probe::Offset).Uniform()
+            .Export("title", &Probe::Title).Tooltip("What it is called")
+            .Export("tint", &Probe::Tint)
+            .Export("kind", &Probe::Kind)
+            .Export("mesh", &Probe::Mesh).SpawnsFrom()
+            .Export("materials", &Probe::Materials).DropTarget();
+    }
+
+    // Only a field, so it says no id
+    struct Nameless
+    {
+        int32_t Count = 0;
+    };
+
+    void Describe(TypeBuilder<Nameless>& nameless) { nameless.Export("count", &Nameless::Count); }
+
+    void CountUpdate(int* count, entt::registry&, entt::entity)
+    {
+        ++*count;
+    }
+
+    // Apart from the fixture, so the files are there before the asset manager looks
+    struct ProjectFiles
+    {
+        TempFolder Temp;
+
+        ProjectFiles()
+        {
+            Temp.Write("thing.obj", "v 0 0 0\nv 1 0 0\nv 0 2 0\nf 1 2 3\n");
+            Temp.Write("thing.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
+            Temp.Write("two.obj", "mtllib two.mtl\nv 0 0 0\nv 1 0 0\nv 0 2 0\nv 0 0 1\nusemtl stone\nf 1 2 3\nusemtl wood\nf 1 2 4\n");
+            Temp.Write("two.mtl", "newmtl stone\nnewmtl wood\n");
+        }
+    };
+
+    struct Fixture : ProjectFiles
+    {
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
+        AssetManager& Assets = Runtime.Assets();
+        TypeRegistry& Registry = Runtime.Types();
+        Scene World;
+        Entity Thing = World.CreateEntity("Thing");
+
+        Fixture() { LoadAll(Assets); }
+
+        // A registry of the test's own, apart from any scene, as a component's functions work on any
+        entt::registry Bare;
+
+        const TypeInfo& Type(std::string_view id) const
+        {
+            const TypeInfo* type = Registry.Find(id);
+            REQUIRE(type);
+            return *type;
+        }
+
+        static const FieldInfo& Field(const TypeInfo& type, std::string_view key)
+        {
+            const FieldInfo* field = type.FindField(key);
+            REQUIRE(field);
+            return *field;
+        }
+
+        // The entity's component of the type, which is empty if it hasn't one
+        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, Entity entity) const
+        {
+            return entity.Find(type);
+        }
+
+        // Changes the entity's component through a pointer that lasts for the call
+        void Patch(const TypeInfo& type, Entity entity, const std::function<void(MutAnyPtr)>& change) const
+        {
+            entity.Patch(type, change);
+        }
+
+        // What a field writes for a component
+        [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, ConstAnyPtr component) const
+        {
+            const std::optional<nlohmann::ordered_json> written = WriteValue(Field(type, key).In(component), Assets.Database());
+            REQUIRE(written);
+            return *written;
+        }
+
+        // Reads a value into a component as a file would
+        void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, MutAnyPtr component) const
+        {
+            ReadValue(value, Field(type, key).In(component), { Assets.Database(), "test", key });
+        }
+
+        // The same, for a component an entity has
+        void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, Entity entity) const
+        {
+            Patch(type, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
+        }
+
+        // What a field of an entity's component writes
+        [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, Entity entity) const
+        {
+            return Written(type, key, Found(type, entity));
+        }
+
+        // The same three for an entity of Bare, through the type's functions
+        [[nodiscard]] ConstAnyPtr Found(const TypeInfo& type, entt::entity entity) const { return ComponentOf(type)->Find(Bare, entity); }
+
+        void Read(const TypeInfo& type, std::string_view key, const nlohmann::ordered_json& value, entt::entity entity)
+        {
+            ComponentOf(type)->Patch(Bare, entity, [&](MutAnyPtr component) { Read(type, key, value, component); });
+        }
+
+        [[nodiscard]] nlohmann::ordered_json Written(const TypeInfo& type, std::string_view key, entt::entity entity) const
+        {
+            return Written(type, key, Found(type, entity));
+        }
+    };
+
+}
+
+TEST_CASE_METHOD(Fixture, "The engine's components are registered in the order they are saved in", "[components]")
+{
+    std::vector<std::string> ids;
+    for (const TypeInfo& type : Components(Registry))
+        ids.push_back(type.Id);
+
+    REQUIRE(ids.size() >= 6);
+    CHECK(ids[0] == "entityName");
+    CHECK(ids[1] == "entityInactive");
+    CHECK(ids[2] == "transform");
+    CHECK(ids[3] == "light");
+    CHECK(ids[4] == "camera");
+    CHECK(ids[5] == "meshRenderer");
+
+    CHECK(Type("transform").InlineInFile);
+    CHECK_FALSE(ComponentOf(Type("transform"))->Addable);
+    CHECK(ComponentOf(Type("light"))->Addable);
+    CHECK_FALSE(Registry.Find("nothing"));
+}
+
+TEST_CASE_METHOD(Fixture, "The name and the inactive tag are inline components that the editor draws in the header", "[components]")
+{
+    const TypeInfo& name = Type("entityName");
+    const TypeInfo& inactive = Type("entityInactive");
+
+    CHECK(name.InlineInFile);
+    CHECK_FALSE(ComponentOf(name)->Addable);
+    CHECK(ComponentOf(name)->Header == HeaderSlot::Title);
+
+    REQUIRE(inactive.Flag);
+    CHECK(inactive.InlineInFile);
+    CHECK(inactive.Flag->Key == "active");
+    CHECK_FALSE(inactive.Flag->WhenPresent);
+    CHECK_FALSE(ComponentOf(inactive)->Addable);
+    CHECK(ComponentOf(inactive)->Header == HeaderSlot::Toggle);
+
+    CHECK(ComponentOf(Type("transform"))->Header == HeaderSlot::None);
+
+    // Their keys are the node's, whatever the ids of their types are
+    CHECK(Registry.IsNodeKey("name"));
+    CHECK(Registry.IsNodeKey("active"));
+    CHECK_FALSE(Registry.IsNodeKey("entityName"));
+}
+
+TEST_CASE_METHOD(Fixture, "A tag is a component without a value, that its type finds and copies", "[components]")
+{
+    const TypeInfo& inactive = Type("entityInactive");
+    const ComponentInfo& info = *ComponentOf(inactive);
+    const entt::entity first = Bare.create();
+    const entt::entity second = Bare.create();
+
+    CHECK_FALSE(Found(inactive, first));
+
+    info.Add(Bare, first);
+    CHECK(Found(inactive, first));
+    CHECK(Found(inactive, first).Type() == &inactive);
+
+    info.Copy(Bare, first, Bare, second);
+    CHECK(info.Has(Bare, second));
+
+    // Copied as a value too, which an edit's before and after are
+    const AnyValue value = AnyValue::CopyOf(Found(inactive, first));
+    REQUIRE(value);
+    CHECK(Equal(value.View(), Found(inactive, second)));
+
+    SECTION("Patching a present tag announces it once and leaves it there")
+    {
+        int updates = 0;
+        Bare.on_update<InactiveComponent>().connect<&CountUpdate>(&updates);
+
+        info.Patch(Bare, first, [](MutAnyPtr) {});
+        CHECK(updates == 1);
+        CHECK(info.Has(Bare, first));
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A native component's fields go through its members", "[components]")
+{
+    const TypeInfo& light = Type("light");
+
+    SECTION("They are written as the member says")
+    {
+        const LightComponent component{ .Type = LightType::Spot, .Intensity = 4.0f };
+
+        CHECK(Written(light, "type", ConstAnyPtr(&component)) == "spot");
+        CHECK(Written(light, "intensity", ConstAnyPtr(&component)) == 4.0);
+        CHECK(Written(light, "color", ConstAnyPtr(&component)) == nlohmann::ordered_json::array({ 1.0, 1.0, 1.0 }));
+    }
+
+    SECTION("Reading them changes the component")
+    {
+        LightComponent component;
+
+        Read(light, "intensity", 7.0, MutAnyPtr(&component));
+        Read(light, "type", "directional", MutAnyPtr(&component));
+        Read(light, "color", nlohmann::ordered_json::array({ 0.5, 0.25, 1.0 }), MutAnyPtr(&component));
+
+        CHECK(component.Intensity == 7.0f);
+        CHECK(component.Type == LightType::Directional);
+        CHECK(component.Color == Color{ glm::vec3(0.5f, 0.25f, 1.0f) });
+    }
+
+    SECTION("An enum's keys are in the order of its values")
+    {
+        CHECK(EnumNames<LightType>::Values[static_cast<size_t>(LightType::Spot)].Key == "spot");
+        CHECK(EnumNames<LightType>::Values[static_cast<size_t>(LightType::Directional)].Label == "Directional");
+
+        // A key it doesn't know keeps the default, with a warning
+        LightComponent component;
+        Read(light, "type", "laser", MutAnyPtr(&component));
+        CHECK(component.Type == LightType::Point);
+    }
+
+    SECTION("Some only mean something with the others' values")
+    {
+        const LightComponent directional{ .Type = LightType::Directional };
+        const LightComponent spot{ .Type = LightType::Spot };
+
+        CHECK_FALSE(Field(light, "range").Hints.VisibleIf(&directional));
+        CHECK(Field(light, "range").Hints.VisibleIf(&spot));
+        CHECK(Field(light, "innerCone").Hints.VisibleIf(&spot));
+        CHECK_FALSE(Field(light, "intensity").Hints.VisibleIf);
+    }
+
+    SECTION("A component's fields compare, and others' don't")
+    {
+        const LightComponent a{ .Intensity = 1.0f };
+        const LightComponent b{ .Intensity = 2.0f };
+
+        const FieldInfo& intensity = Field(light, "intensity");
+        CHECK(Equal(intensity.In(ConstAnyPtr(&a)), intensity.In(ConstAnyPtr(&a))));
+        CHECK_FALSE(Equal(intensity.In(ConstAnyPtr(&a)), intensity.In(ConstAnyPtr(&b))));
+        CHECK(Equal(Field(light, "range").In(ConstAnyPtr(&a)), Field(light, "range").In(ConstAnyPtr(&b))));
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "Asset fields keep their asset's type", "[components]")
+{
+    const TypeInfo& renderer = Type("meshRenderer");
+    const MeshID mesh = Assets.Database().Find<Mesh>("thing.obj");
+    const MaterialID material = Assets.Database().Find<Material>("thing.mat");
+    REQUIRE(mesh);
+    REQUIRE(material);
+
+    CHECK(Field(renderer, "mesh").Type->AssetId.Refers == &TypeOf<Mesh>());
+    CHECK(Field(renderer, "materials").Type->List.Element->AssetId.Refers == &TypeOf<Material>());
+
+    MeshRendererComponent component;
+
+    Read(renderer, "mesh", asset_references::Write(Assets.Database(), mesh), MutAnyPtr(&component));
+    Read(renderer, "materials", nlohmann::ordered_json::array({ asset_references::Write(Assets.Database(), material), asset_references::Write(Assets.Database(), mesh) }), MutAnyPtr(&component));
+
+    CHECK(component.MeshAsset == mesh);
+
+    // A mesh isn't a material, so that slot is left empty
+    REQUIRE(component.MaterialAssets.size() == 2);
+    CHECK(component.MaterialAssets[0] == material);
+    CHECK_FALSE(component.MaterialAssets[1]);
+}
+
+TEST_CASE_METHOD(Fixture, "A component is added, found and removed through its type", "[components]")
+{
+    const TypeInfo& light = Type("light");
+    const ComponentInfo& info = *ComponentOf(light);
+
+    const entt::entity entity = Bare.create();
+
+    CHECK_FALSE(info.Has(Bare, entity));
+    CHECK_FALSE(Found(light, entity));
+
+    info.Add(Bare, entity);
+    CHECK(info.Has(Bare, entity));
+    CHECK(Found(light, entity).TryAs<LightComponent>() == Bare.try_get<LightComponent>(entity));
+    CHECK(Found(light, entity).Type() == &light);
+
+    info.Remove(Bare, entity);
+    CHECK_FALSE(Bare.all_of<LightComponent>(entity));
+    CHECK_FALSE(Found(light, entity));
+}
+
+TEST_CASE_METHOD(Fixture, "Patching a component announces it every time, through its type and through the entity", "[components]")
+{
+    const TypeInfo& light = Type("light");
+    const ComponentInfo& info = *ComponentOf(light);
+
+    SECTION("Its type announces it to the registry")
+    {
+        const entt::entity entity = Bare.create();
+        info.Add(Bare, entity);
+
+        int updates = 0;
+        Bare.on_update<LightComponent>().connect<&CountUpdate>(&updates);
+
+        info.Patch(Bare, entity, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 8.0f; });
+        CHECK(updates == 1);
+        CHECK(Bare.get<LightComponent>(entity).Intensity == 8.0f);
+    }
+
+    SECTION("An entity patches it by the type and by the C++ type")
+    {
+        Thing.Emplace<LightComponent>();
+
+        Thing.Patch(light, [](MutAnyPtr component) { component.As<LightComponent>().Intensity = 9.0f; });
+        CHECK(Thing.Get<LightComponent>().Intensity == 9.0f);
+
+        Thing.Patch<LightComponent>([](LightComponent& component) { component.Intensity = 10.0f; });
+        CHECK(Thing.Get<LightComponent>().Intensity == 10.0f);
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A component can be registered from data, with no C++ type", "[components]")
+{
+    const auto hasMax = [](ConstAnyPtr component) { return component.Type()->FindField("max")->In(component).As<int32_t>() > 0; };
+
+    const TypeInfo* health = RegisterScriptComponent(Registry, "health", "Health", {
+        { "max", "Max", int32_t{ 3 } },
+        { "regen", "Regen", 0.5f, { .Tooltip = "Per second", .VisibleIf = hasMax } },
+        { "tag", "Tag", std::string("none") },
+        { "tint", "Tint", Color{ glm::vec3(0.25f) } },
+        { "owner", "Owner", EntityID{} } });
+    REQUIRE(health);
+    CHECK(Registry.Find("health") == health);
+    REQUIRE(health->Fields.size() == 5);
+
+    const ComponentInfo& info = *ComponentOf(*health);
+
+    SECTION("A field's hints see the component's values")
+    {
+        const FieldHints& regen = Field(*health, "regen").Hints;
+        CHECK(regen.Tooltip == "Per second");
+        CHECK_FALSE(Field(*health, "max").Hints.VisibleIf);
+
+        const entt::entity entity = Bare.create();
+        info.Add(Bare, entity);
+        CHECK(regen.VisibleIf(Found(*health, entity)));
+
+        Read(*health, "max", 0, entity);
+        CHECK_FALSE(regen.VisibleIf(Found(*health, entity)));
+    }
+
+    SECTION("It is added with its initial values, edited and removed")
+    {
+        const entt::entity entity = Bare.create();
+
+        CHECK_FALSE(info.Has(Bare, entity));
+        info.Add(Bare, entity);
+        REQUIRE(info.Has(Bare, entity));
+
+        // Pointers to it are of its own type, and not of the C++ one that holds the values
+        CHECK(Found(*health, entity).Type() == health);
+
+        CHECK(Written(*health, "max", entity) == 3);
+        CHECK(Written(*health, "regen", entity) == 0.5);
+        CHECK(Written(*health, "tag", entity) == "none");
+
+        Read(*health, "max", 10, entity);
+        Read(*health, "tag", "boss", entity);
+
+        CHECK(Written(*health, "max", entity) == 10);
+        CHECK(Written(*health, "tag", entity) == "boss");
+
+        info.Remove(Bare, entity);
+        CHECK_FALSE(info.Has(Bare, entity));
+    }
+
+    SECTION("Each entity has its own values, which go with it")
+    {
+        const entt::entity first = Bare.create();
+        const entt::entity second = Bare.create();
+        info.Add(Bare, first);
+        info.Add(Bare, second);
+
+        Read(*health, "max", 7, second);
+        CHECK(Written(*health, "max", first) == 3);
+        CHECK(Written(*health, "max", second) == 7);
+
+        Bare.destroy(second);
+        CHECK(info.Has(Bare, first));
+    }
+
+    SECTION("It is made, copied and assigned as its own type")
+    {
+        const entt::entity entity = Bare.create();
+        info.Add(Bare, entity);
+        Read(*health, "max", 12, entity);
+
+        // Made with its fields' initial values
+        AnyValue made = AnyValue::New(*health);
+        REQUIRE(made);
+        CHECK(made.Type() == health);
+
+        AnyValue copy = AnyValue::CopyOf(Found(*health, entity));
+        REQUIRE(copy);
+        CHECK(copy.Type() == health);
+        CHECK_FALSE(Equal(made.View(), copy.View()));
+
+        // Assigned back, they are the same, and a changed field is seen
+        copy.Patch([&](MutAnyPtr target) { health->Object.Assign(target, made.View()); });
+        CHECK(Equal(made.View(), copy.View()));
+
+        copy.Patch([&](MutAnyPtr target) { Field(*health, "tag").In(target).As<std::string>() = "changed"; });
+        CHECK_FALSE(Equal(made.View(), copy.View()));
+    }
+
+    SECTION("The scene's writes find, add, patch, copy and remove it by its type")
+    {
+        const Entity other = World.CreateEntity("Other");
+        Thing.Emplace(*health);
+        other.Emplace(*health);
+
+        Read(*health, "max", 5, Thing);
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
+        CHECK(Written(*health, "max", other) == 5);
+
+        // Nothing is copied from an entity that hasn't it, and it is removed by its type too
+        other.Remove(*health);
+        World.Entities().CopyComponent(*health, World.Entities(), other.GetRaw(), Thing.GetRaw());
+        CHECK_FALSE(other.Has(*health));
+        CHECK_FALSE(other.Find(*health));
+        CHECK(Written(*health, "max", Thing) == 5);
+    }
+
+    SECTION("It is copied and compared like any other")
+    {
+        const Entity other = World.CreateEntity("Other");
+        Thing.Emplace(*health);
+        Read(*health, "max", 12, Thing);
+
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
+        REQUIRE(other.Has(*health));
+        CHECK(Written(*health, "max", other) == 12);
+        CHECK(Equal(Found(*health, Thing), Found(*health, other)));
+
+        // Copying over one that is there replaces it
+        Read(*health, "max", 1, other);
+        CHECK_FALSE(Equal(Found(*health, Thing), Found(*health, other)));
+        World.Entities().CopyComponent(*health, World.Entities(), Thing.GetRaw(), other.GetRaw());
+        CHECK(Written(*health, "max", other) == 12);
+    }
+
+    SECTION("Its id can't be taken twice")
+    {
+        const LogCounter errors(LogLevel::Error, "health");
+
+        CHECK_FALSE(RegisterScriptComponent(Registry, "health", "Another", { { "max", "Max", int32_t{ 1 } } }));
+        CHECK(errors.Count() == 1);
+
+        // The fields given to it went nowhere
+        CHECK(Registry.Find("health")->Name == "Health");
+        CHECK(Registry.Find("health")->Fields.size() == 5);
+    }
+
+    SECTION("Taking it back and registering it again gives the same type, with what is described again")
+    {
+        Thing.Emplace(*health);
+        REQUIRE(Registry.Retire(*health));
+        CHECK_FALSE(Registry.Find("health"));
+
+        // What still points to it is valid, and is not found by what looks components up
+        CHECK(health->Id == "health");
+        CHECK(std::ranges::none_of(Components(Registry), [&](const TypeInfo& type) { return &type == health; }));
+
+        const TypeInfo* again = RegisterScriptComponent(Registry, "health", "Health", { { "max", "Max", int32_t{ 5 } } });
+        CHECK(again == health);
+        CHECK(Registry.Find("health") == health);
+        CHECK(health->Fields.size() == 1);
+
+        // The components its entities have are still there, under the same pool
+        CHECK(Thing.Has(*health));
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A component is copied from one entity to another", "[components]")
+{
+    const Entity other = World.CreateEntity("Other");
+    Thing.Emplace<LightComponent>(LightComponent{ .Color = Color{ glm::vec3(1.0f, 0.0f, 0.0f) }, .Intensity = 2.5f });
+
+    const TypeInfo& light = Type("light");
+    World.Entities().CopyComponent(light, World.Entities(), Thing.GetRaw(), other.GetRaw());
+
+    REQUIRE(other.Has<LightComponent>());
+    CHECK(other.Get<LightComponent>() == Thing.Get<LightComponent>());
+    CHECK(Equal(Found(light, Thing), Found(light, other)));
+
+    other.Patch<LightComponent>([&](LightComponent& c) { c.Intensity = 1.0f; });
+    CHECK_FALSE(Equal(Found(light, Thing), Found(light, other)));
+
+    SECTION("The name is copied, and the id of the entity it goes to stays")
+    {
+        const auto otherId = other.Get<IdComponent>().Id;
+
+        World.Entities().CopyComponent(Type("entityName"), World.Entities(), Thing.GetRaw(), other.GetRaw());
+
+        CHECK(other.Get<NameComponent>().Name == "Thing");
+        CHECK(other.Get<IdComponent>().Id == otherId);
+        CHECK(otherId != Thing.Get<IdComponent>().Id);
+    }
+
+    SECTION("Not when the first one doesn't have it")
+    {
+        World.Entities().CopyComponent(Type("meshRenderer"), World.Entities(), Thing.GetRaw(), other.GetRaw());
+        CHECK_FALSE(other.Has<MeshRendererComponent>());
+        CHECK_FALSE(Thing.Has<MeshRendererComponent>());
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A builder's field takes its kind from the member", "[components]")
+{
+    const TypeInfo* registered = Registry.Register<Probe>();
+    REQUIRE(registered);
+
+    const TypeInfo& probe = *registered;
+    REQUIRE(probe.Fields.size() == 9);
+
+    const Probe defaults;
+    Probe changed;
+    changed.Count = 9;
+    changed.Tint = Color{ glm::vec3(0.1f) };
+
+    SECTION("Each is written as its type is")
+    {
+        CHECK(Written(probe, "flag", ConstAnyPtr(&defaults)) == true);
+        CHECK(Written(probe, "count", ConstAnyPtr(&defaults)) == 4);
+        CHECK(Written(probe, "amount", ConstAnyPtr(&defaults)) == 2.5);
+        CHECK(Written(probe, "offset", ConstAnyPtr(&defaults)) == nlohmann::ordered_json::array({ 1.0, 2.0, 3.0 }));
+        CHECK(Written(probe, "title", ConstAnyPtr(&defaults)) == "probe");
+        CHECK(Written(probe, "tint", ConstAnyPtr(&defaults)) == nlohmann::ordered_json::array({ 0.5, 0.5, 0.5 }));
+        CHECK(Written(probe, "kind", ConstAnyPtr(&defaults)) == "spot");
+        CHECK(Written(probe, "materials", ConstAnyPtr(&defaults)) == nlohmann::ordered_json::array());
+    }
+
+    SECTION("Every field compares by its member")
+    {
+        CHECK_FALSE(Equal(Field(probe, "count").In(ConstAnyPtr(&defaults)), Field(probe, "count").In(ConstAnyPtr(&changed))));
+        CHECK_FALSE(Equal(Field(probe, "tint").In(ConstAnyPtr(&defaults)), Field(probe, "tint").In(ConstAnyPtr(&changed))));
+        CHECK(Equal(Field(probe, "title").In(ConstAnyPtr(&defaults)), Field(probe, "title").In(ConstAnyPtr(&changed))));
+    }
+
+    SECTION("A modifier says what a drop does with the field before it")
+    {
+        const FieldHints& mesh = Field(probe, "mesh").Hints;
+        CHECK(mesh.SpawnsFrom);
+        CHECK_FALSE(mesh.DropTarget);
+
+        const FieldHints& materials = Field(probe, "materials").Hints;
+        CHECK_FALSE(materials.SpawnsFrom);
+        CHECK(materials.DropTarget);
+
+        CHECK_FALSE(Field(probe, "amount").Hints.DropTarget);
+        CHECK(Field(probe, "title").Hints.Tooltip == "What it is called");
+        CHECK(Field(probe, "flag").Hints.Tooltip.empty());
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "A native type is the same TypeInfo as its C++ type's", "[components]")
+{
+    CHECK(&TypeOf<LightComponent>() == &Type("light"));
+    CHECK(&TypeOf<MeshRendererComponent>() == &Type("meshRenderer"));
+
+    // Described, though not registered here
+    CHECK_FALSE(Registry.Contains(TypeOf<Probe>()));
+
+    const TypeInfo* health = RegisterScriptComponent(Registry, "health", "Health", {});
+    REQUIRE(health);
+
+    // A type of data only is made by the registry that has it, and is none of the C++ types
+    CHECK(Registry.Contains(*health));
+    CHECK(health != &Type("light"));
+    CHECK(health != &TypeOf<LightComponent>());
+}
+
+TEST_CASE_METHOD(Fixture, "A component is written as it is", "[components]")
+{
+    const TypeInfo& renderer = Type("meshRenderer");
+    const MaterialID chosen = Assets.Database().Find<Material>("thing.mat");
+
+    MeshRendererComponent component;
+    component.MeshAsset = Assets.Database().Find<Mesh>("two.obj");
+
+    // An empty entry stays empty, and the default, once chosen, stays chosen
+    component.MaterialAssets = { chosen, MaterialID{} };
+    nlohmann::ordered_json saved = Written(renderer, "materials", ConstAnyPtr(&component));
+    REQUIRE(saved.size() == 2);
+    CHECK(saved[0] == asset_references::Write(Assets.Database(), chosen));
+    CHECK(saved[1].is_null());
+
+    component.MaterialAssets = { engine_materials::Default(Assets.Database()) };
+    saved = Written(renderer, "materials", ConstAnyPtr(&component));
+    REQUIRE(saved.size() == 1);
+    CHECK(saved[0] == asset_references::Write(Assets.Database(), engine_materials::Default(Assets.Database())));
+}
+
+TEST_CASE_METHOD(Fixture, "An id that clashes with a node key is refused", "[components]")
+{
+    const LogCounter errors(LogLevel::Error, "can't be a type's id");
+
+    CHECK_FALSE(RegisterScriptComponent(Registry, "position", "Position", {}));
+    CHECK(errors.Count() == 1);
+
+    CHECK_FALSE(RegisterScriptComponent(Registry, "children", "Children", {}));
+    CHECK(errors.Count() == 2);
+
+    CHECK(Registry.IsNodeKey("scale"));
+    CHECK_FALSE(Registry.IsNodeKey("light"));
+}
+
+TEST_CASE_METHOD(Fixture, "A type without an id is refused, as nothing could name it in a file", "[components]")
+{
+    const LogCounter errors(LogLevel::Error, "needs an id");
+
+    CHECK_FALSE(Registry.Register<Nameless>());
+    CHECK_FALSE(Registry.RegisterRuntimeType("", "Nameless"));
+    CHECK(errors.Count() == 2);
+}
+
+TEST_CASE_METHOD(Fixture, "A camera shows the field of view or the size for its projection", "[components]")
+{
+    const TypeInfo& camera = Type("camera");
+
+    const CameraComponent perspective{ .Projection = CameraProjection::Perspective };
+    const CameraComponent orthographic{ .Projection = CameraProjection::Orthographic };
+
+    const auto visible = [&](std::string_view key) -> const auto& { return Field(camera, key).Hints.VisibleIf; };
+
+    REQUIRE(visible("fov"));
+    REQUIRE(visible("orthographicSize"));
+    CHECK(visible("fov")(&perspective));
+    CHECK_FALSE(visible("fov")(&orthographic));
+    CHECK_FALSE(visible("orthographicSize")(&perspective));
+    CHECK(visible("orthographicSize")(&orthographic));
+
+    CHECK_FALSE(visible("projection"));
+    CHECK_FALSE(visible("near"));
+    CHECK_FALSE(visible("far"));
+}

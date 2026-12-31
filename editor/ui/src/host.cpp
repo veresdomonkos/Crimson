@@ -71,7 +71,7 @@ namespace crimson::editor::ui
         m_impl->Scale = scale;
     }
 
-    void Host::OnEvent(Event& event)
+    void Host::OnEvent(WindowEvent& event)
     {
         m_impl->Platform.OnEvent(event);
     }

@@ -20,7 +20,7 @@ namespace crimson::editor::ui
         ImGuiPlatform& operator=(const ImGuiPlatform&) = delete;
 
         // Doesn't mark the event handled, as the rest of the editor wants the same events
-        void OnEvent(Event& event);
+        void OnEvent(WindowEvent& event);
 
         // Before ImGui::NewFrame(): the display's size, the time since the last frame, and the cursor ImGui wants
         void NewFrame(float deltaTime);

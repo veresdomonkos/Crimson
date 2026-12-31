@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
 

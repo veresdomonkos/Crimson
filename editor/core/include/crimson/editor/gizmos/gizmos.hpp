@@ -8,7 +8,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/mesh.hpp>
-#include <crimson/physics/hull_edges.hpp>
+#include <crimson/physics_jolt/hull_edges.hpp>
 #include <crimson/renderer/camera_data.hpp>
 #include <crimson/scene/entity.hpp>
 

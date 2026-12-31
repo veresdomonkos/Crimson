@@ -23,8 +23,9 @@
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/gltf_files.hpp"
@@ -111,7 +112,7 @@ namespace
         AssetManager& Assets = Runtime.Assets();
         SceneID Source;
 
-        explicit Project(const fs::path& root, std::string_view path = "model.glb") : Runtime(GetEngineResources(), root), Source(Assets.Database().Find<SceneAsset>(path)) {}
+        explicit Project(const fs::path& root, std::string_view path = "model.glb") : Runtime(GetEngineResources(), RegisterEngineTypes, root), Source(Assets.Database().Find<SceneAsset>(path)) {}
 
         [[nodiscard]] const SceneAsset& Imported() const
         {
@@ -406,7 +407,7 @@ TEST_CASE("A model put in a scene is an instance, which saves as a reference and
         imported = IdsOf(project.Imported());
     }
 
-    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const SceneID level = assets.Load<SceneAsset>("level.scene");
@@ -870,7 +871,7 @@ namespace
 
 TEST_CASE_METHOD(CachedFixture, "A model's geometry and images are kept, and a reimport builds neither again", "[gltf]")
 {
-    ProjectRuntime runtime(GetEngineResources(), Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     AssetManager& assets = runtime.Assets();
 
     const SceneID model = assets.Database().Find<SceneAsset>("model.glb");

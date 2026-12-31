@@ -53,7 +53,7 @@ namespace crimson::editor
                                         [this](Window& window) { FitToProjectManager(window, *m_settings); } }))
     {
         Window& window = *m_window.Window;
-        window.SetEventCallback([this](Event& event) { OnEvent(event); });
+        window.SetEventCallback([this](WindowEvent& event) { OnEvent(event); });
 
         if (NFD_Init() != NFD_OKAY)
             LOG_ERROR("[Editor] The folder picker is unavailable: {}", NFD_GetError());
@@ -68,7 +68,7 @@ namespace crimson::editor
         m_ui              = std::make_unique<ui::Host>(window, *m_graphics.GPUResources, configFolder / "imgui.ini", engineResources,
                                                        UiScale(*m_settings, window));
 
-        m_input           = std::make_unique<Input>();
+        m_input           = std::make_unique<WindowInput>();
         m_icons           = std::make_unique<EditorIcons>(*m_graphics.GPUResources);
         m_recentProjects  = std::make_unique<RecentProjects>(configFolder / "recent_projects.json");
 
@@ -226,18 +226,18 @@ namespace crimson::editor
         renderer.Submit(std::move(frame));
     }
 
-	void EditorApplication::OnEvent(Event& event)
-	{
+    void EditorApplication::OnEvent(WindowEvent& event)
+    {
         m_input->OnEvent(event);
 
         if (!m_mode || !m_mode->TakeEvent(event))
             m_ui->OnEvent(event);
 
-		EventDispatcher dispatcher(event);
+        EventDispatcher dispatcher(event);
 
-		dispatcher.Dispatch<WindowCloseEvent>([this](WindowCloseEvent& event) {
-			RequestQuit();
-			return true;
-		});
-	}
+        dispatcher.Dispatch<WindowCloseEvent>([this](WindowCloseEvent& event) {
+            RequestQuit();
+            return true;
+        });
+    }
 }

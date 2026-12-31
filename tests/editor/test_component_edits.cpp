@@ -11,12 +11,13 @@
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
-#include <crimson/types/type_builder.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_builder.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/asset_editor.hpp"
 #include "crimson/editor/component_edits.hpp"
@@ -46,8 +47,8 @@ namespace
     void Describe(ComponentBuilder<Hooked>& hooked)
     {
         hooked.Named("test.hooked", "Hooked")
-            .Field("count", &Hooked::Count)
-            .Field("amount", &Hooked::Amount);
+            .Export("count", &Hooked::Count)
+            .Export("amount", &Hooked::Amount);
     }
 
     // A mesh, and a list of materials that nothing gives slots
@@ -60,8 +61,8 @@ namespace
     void Describe(ComponentBuilder<Holder>& holder)
     {
         holder.Named("test.holder", "Holder")
-            .Field("mesh", &Holder::Mesh)
-            .Field("materials", &Holder::Materials);
+            .Export("mesh", &Holder::Mesh)
+            .Export("materials", &Holder::Materials);
     }
 
     // Sets another field after the count is assigned
@@ -111,7 +112,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         TypeRegistry& Registry = Runtime.Types();
         Scene World;
@@ -335,7 +336,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[component edits]"
 
     SECTION("What is assigned is loaded, with what it refers to")
     {
-        ProjectRuntime freshRuntime(GetEngineResources(), Temp.Path());
+        ProjectRuntime freshRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& fresh = freshRuntime.Assets();
         const MeshID mesh = fresh.Database().Find<Mesh>("two.obj");
         const MaterialID stone = fresh.Database().As<Material>(fresh.Database().Output(mesh, "stone"));
@@ -465,7 +466,7 @@ TEST_CASE("A mesh of a model that is assigned by hand has its slots filled from 
     AddNode(model, { { "mesh", 0 } });
     temp.Write("model.glb", Glb(model));
 
-    ProjectRuntime runtime{ GetEngineResources(), temp.Path() };
+    ProjectRuntime runtime{ GetEngineResources(), RegisterEngineTypes, temp.Path() };
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 

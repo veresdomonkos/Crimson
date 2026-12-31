@@ -6,9 +6,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include <crimson/core/input.hpp>
+#include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/runtime/input_service.hpp>
+#include <crimson/game/device_input.hpp>
 #include <crimson/scene/project/input_actions.hpp>
 
 #include "crimson/editor/ui/pages.hpp"
@@ -28,11 +28,11 @@ namespace crimson::editor
     class InputPage
     {
     public:
-        // The window says what its keys are called, and has to outlive the page
-        explicit InputPage(const Window& window) : m_window(window) {}
+        // The window says what its keys are called, and the input what is pressed in it. Both have to outlive the page.
+        InputPage(const Window& window, const WindowInput& input) : m_window(window), m_input(input) {}
 
         // Returns whether it changed the actions
-        bool Draw(InputActions& actions, const Input& input);
+        bool Draw(InputActions& actions);
 
         // Unfolds the action and scrolls to it. None for no action.
         void Open(ActionID action);
@@ -51,14 +51,14 @@ namespace crimson::editor
             bool operator==(const Slot&) const = default;
         };
 
-        // The values of the actions as they are on the page. The running game's service can't tell them, as the game has no input
+        // The values of the actions as they are on the page. The running game's Input can't tell them, as the game has none
         // while this page is used.
         struct Live
         {
-            Live(const InputActions& actions, const Window& window);
+            Live(const InputActions& actions, const Window& window, const WindowInput& input);
 
             InputActions Actions;
-            InputService Service;
+            DeviceInput Reader;
             InputFocus AllMaps;
         };
 
@@ -70,13 +70,13 @@ namespace crimson::editor
             std::vector<InputControl> UsedTwice;
         };
 
-        bool DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove, const Input& input);
-        bool DrawAction(InputAction& action, const Map& map, bool& remove, const Input& input);
+        bool DrawMap(ActionMap& map, const std::vector<std::string>& mapNames, bool& remove);
+        bool DrawAction(InputAction& action, const Map& map, bool& remove);
         void DrawCaps(const InputAction& action, const Map& map, const ui::page::Line& line) const;
-        bool DrawDetail(InputAction& action, const Map& map, const Input& input);
-        bool DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad, const Input& input);
+        bool DrawDetail(InputAction& action, const Map& map);
+        bool DrawDevice(ui::page::Detail& detail, InputAction& action, bool onGamepad);
         bool DrawPart(ui::page::Detail& detail, std::vector<ActionBinding>& bindings, const Slot& part, std::string_view label,
-                      const std::vector<InputControl>& choices, const Input& input);
+                      const std::vector<InputControl>& choices);
         bool DrawSpeed(ui::page::Detail& detail, float& speed, float defaultSpeed, float step, std::string_view tooltip);
         void DrawLive(ui::page::Detail& detail, const InputAction& action);
 
@@ -84,9 +84,10 @@ namespace crimson::editor
         [[nodiscard]] std::string LabelOf(const InputControl& control) const;
 
         // What was just pressed for the slot, if the page listens for it
-        std::optional<InputControl> TakePressed(const Slot& slot, const std::vector<InputControl>& choices, const Input& input);
+        std::optional<InputControl> TakePressed(const Slot& slot, const std::vector<InputControl>& choices);
     private:
         const Window& m_window;
+        const WindowInput& m_input;
         InputDevice m_gamepad = InputDevice::Xbox;
 
         // The mouse reports its moves in some frames only, so what the page shows of it is eased over a moment

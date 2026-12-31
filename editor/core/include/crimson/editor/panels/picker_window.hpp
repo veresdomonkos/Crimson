@@ -8,8 +8,8 @@
 #include <vector>
 
 #include <crimson/renderer/resource_handles.hpp>
-#include <crimson/types/asset_id.hpp>
-#include <crimson/types/entity_id.hpp>
+#include <crimson/reflection/asset_id.hpp>
+#include <crimson/reflection/entity_id.hpp>
 
 #include "crimson/editor/ui/search_popup.hpp"
 #include "crimson/editor/ui/types.hpp"

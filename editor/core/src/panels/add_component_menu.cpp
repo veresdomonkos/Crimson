@@ -3,10 +3,10 @@
 #include <algorithm>
 
 #include <crimson/core/lowercase.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/component_builder.hpp>
-#include <crimson/scene/native_types.hpp>
-#include <crimson/types/any_value.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/any_value.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/panels/kind_look.hpp"
 #include "crimson/editor/ui/input.hpp"
@@ -26,7 +26,7 @@ namespace crimson::editor
         static const TypeRegistry engine = []
         {
             TypeRegistry types;
-            RegisterNativeTypes(types);
+            RegisterEngineTypes(types);
             return types;
         }();
 
@@ -123,8 +123,16 @@ namespace crimson::editor
 
         context.Deferred.emplace_back([&context, picked, entity]
         {
-            if (entity && !entity.Has(*picked))
-                context.Session.GetSceneEditor().Put(entity, AnyValue::New(*picked));
+            if (!entity || entity.Has(*picked))
+                return;
+
+            // What the scene would add with it is put first, so that undo takes it back too, all as one step
+            SceneEditor& editor = context.Session.GetSceneEditor();
+            const std::string step = "Add " + picked->Name;
+            for (const TypeInfo* required : entity.GetEntities()->MissingRequired(entity.GetRaw(), *picked))
+                editor.Put(entity, AnyValue::New(*required), step);
+
+            editor.Put(entity, AnyValue::New(*picked), step);
         });
 
         popup.Close();

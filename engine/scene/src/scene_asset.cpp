@@ -22,8 +22,8 @@ namespace crimson
             .File(".scene")
             .Upgrades({ SceneRotationToQuaternion, SceneEntitiesUnderRoot })
             .Icon("clapperboard")
-            .Field("environment", &SceneAsset::Environment)
-            .Field("mainCamera", &SceneAsset::MainCamera)
+            .Export("environment", &SceneAsset::Environment)
+            .Export("mainCamera", &SceneAsset::MainCamera)
             .Body({
                 .Key = "root",
                 .Read = [](const Json& body, MutAnyPtr asset, const ReadPlace& at) { scene_entities::Read(body, asset.As<SceneAsset>().Entities, at); },

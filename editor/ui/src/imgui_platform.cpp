@@ -85,7 +85,7 @@ namespace crimson::editor::ui
             window.SetTextInput(std::nullopt);
     }
 
-    void ImGuiPlatform::OnEvent(Event& event)
+    void ImGuiPlatform::OnEvent(WindowEvent& event)
     {
         ImGuiIO& io = ImGui::GetIO();
         EventDispatcher dispatcher(event);

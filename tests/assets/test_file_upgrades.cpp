@@ -15,8 +15,9 @@
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -57,9 +58,9 @@ namespace
     void Describe(AssetBuilder<Recipe>& recipe)
     {
         recipe.Named("test.recipe", "Recipe").File(".recipe").Upgrades({ TitleToName, GramsToKilograms })
-            .Field("name", &Recipe::Name)
-            .Field("weight", &Recipe::Weight)
-            .Field("image", &Recipe::Image);
+            .Export("name", &Recipe::Name)
+            .Export("weight", &Recipe::Weight)
+            .Export("image", &Recipe::Image);
     }
 
     // An asset with a step that takes for granted what a file says
@@ -73,8 +74,8 @@ namespace
     {
         parcel.Named("test.parcel", "Parcel").File(".parcel")
             .Upgrades({ [](Json& file) { file["weight"] = file.at("weight").get<double>() / 1000.0; } })
-            .Field("weight", &Parcel::Weight)
-            .Field("image", &Parcel::Image);
+            .Export("weight", &Parcel::Weight)
+            .Export("image", &Parcel::Image);
     }
 
     std::string ReadFile(const fs::path& file)
@@ -93,7 +94,12 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path(), {}, [](TypeRegistry& types) { types.Register<Recipe>(); types.Register<Parcel>(); } };
+        ProjectRuntime Runtime{ GetEngineResources(), [](TypeRegistry& types)
+        {
+            RegisterEngineTypes(types);
+            types.Register<Recipe>();
+            types.Register<Parcel>();
+        }, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
 
         // Loads the recipe that was written to the file since
@@ -106,7 +112,11 @@ namespace
         // As another start of the editor reads the file
         std::optional<Recipe> LoadAgain(std::string_view path) const
         {
-            ProjectRuntime runtime(GetEngineResources(), Temp.Path(), {}, [](TypeRegistry& types) { types.Register<Recipe>(); });
+            ProjectRuntime runtime(GetEngineResources(), [](TypeRegistry& types)
+            {
+                RegisterEngineTypes(types);
+                types.Register<Recipe>();
+            }, Temp.Path());
             const Recipe* recipe = runtime.Assets().Find(runtime.Assets().Load<Recipe>(path));
             return recipe ? std::optional(*recipe) : std::nullopt;
         }

@@ -7,12 +7,17 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 
-#include "crimson/types/any_value.hpp"
-#include "crimson/types/asset_id.hpp"
-#include "crimson/types/type_info.hpp"
+#include "crimson/reflection/any_value.hpp"
+#include "crimson/reflection/asset_id.hpp"
+#include "crimson/reflection/type_info.hpp"
 
 namespace crimson
 {
+    class TypeRegistry;
+
+    // Lists the assets and importers of this library, which are described next to each one
+    void RegisterAssetTypes(TypeRegistry& types);
+
     // What an import of a source made besides its main asset, by the name the importer gives it
     struct ImportedOutput
     {

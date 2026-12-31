@@ -6,7 +6,7 @@
 
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 #include "crimson/assets/import/texture_decoding.hpp"
 #include "crimson/assets/asset_builder.hpp"
@@ -77,8 +77,8 @@ namespace crimson
         importer.Named("TextureImporter", "Texture Importer")
             .Files({ ".png", ".jpg", ".jpeg", ".tga", ".bmp" })
             .Produces<Texture>()
-            .Field("srgb", &TextureImporter::Srgb).Label("sRGB").Tooltip("On for colors. Off for data, like normal, roughness and occlusion maps.")
-            .Field("generateMips", &TextureImporter::GenerateMips)
-            .Field("flipY", &TextureImporter::FlipY);
+            .Export("srgb", &TextureImporter::Srgb).Label("sRGB").Tooltip("On for colors. Off for data, like normal, roughness and occlusion maps.")
+            .Export("generateMips", &TextureImporter::GenerateMips)
+            .Export("flipY", &TextureImporter::FlipY);
     }
 }

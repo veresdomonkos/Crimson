@@ -25,6 +25,8 @@
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
+#include <crimson/physics/physics_components.hpp>
 
 #include "scene_internal.hpp"
 #include "support/script_types.hpp"
@@ -61,7 +63,7 @@ namespace
     {
         TempFolder Temp;
         std::filesystem::path BoxFile = Temp.Write("box.obj", kBoxObj); // before the manager, for it to find the file
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
     };
 }
@@ -824,7 +826,7 @@ TEST_CASE("A raycast goes by the triangles of a mesh, not its box", "[scene]")
     Scene scene;
     TempFolder temp;
     temp.Write("triangle.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
-    ProjectRuntime runtime{ GetEngineResources(), temp.Path() };
+    ProjectRuntime runtime{ GetEngineResources(), RegisterEngineTypes, temp.Path() };
 
     const Entity entity = scene.CreateEntity("Triangle");
     entity.Emplace<MeshRendererComponent>(MeshRendererComponent{ .MeshAsset = runtime.Assets().Load<Mesh>("triangle.obj") });

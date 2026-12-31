@@ -1,5 +1,6 @@
 # Scenes, entities and projects, and the scene and glTF assets.. It depends on the assets.
 set(SCENE_HEADERS
+    include/crimson/scene/behaviour_builder.hpp
     include/crimson/scene/component_builder.hpp
     include/crimson/scene/component_id.hpp
     include/crimson/scene/component_types.hpp
@@ -9,8 +10,7 @@ set(SCENE_HEADERS
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
     include/crimson/scene/entity_fields.hpp
-
-    include/crimson/scene/native_types.hpp
+    include/crimson/scene/code_component.hpp
 
     include/crimson/scene/project/input_actions.hpp
     include/crimson/scene/project/physics_settings.hpp
@@ -28,6 +28,7 @@ set(SCENE_HEADERS
     include/crimson/scene/scene_instances.hpp
     include/crimson/scene/scene_renderer.hpp
     include/crimson/scene/scene_targets.hpp
+    include/crimson/scene/scene_types.hpp
     include/crimson/scene/tone_mapper.hpp
 )
 
@@ -36,11 +37,11 @@ set(SCENE_SOURCES
     src/derived_component_updater.cpp
     src/entity_copy.cpp
     src/entity_fields.cpp
+    src/code_component.cpp
     src/gltf_importer.cpp
     src/gltf_materials.cpp
     src/gltf_materials.hpp
     src/native_components.cpp
-    src/native_types.cpp
 
     src/project/input_actions.cpp
     src/project/physics_settings.cpp
@@ -59,6 +60,7 @@ set(SCENE_SOURCES
     src/scene_internal.hpp
     src/scene_renderer.cpp
     src/scene_targets.cpp
+    src/scene_types.cpp
     src/scene_upgrades.cpp
     src/scene_upgrades.hpp
 )

@@ -77,7 +77,7 @@ namespace crimson::sdl
         return static_cast<SDLWindow*>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), kWindowProperty, nullptr));
     }
 
-    void SDLWindow::Send(Event& event) const
+    void SDLWindow::Send(WindowEvent& event) const
     {
         if (m_callback)
             m_callback(event);
