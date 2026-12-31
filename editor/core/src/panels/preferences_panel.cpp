@@ -53,24 +53,33 @@ namespace crimson::editor
         if (!body)
             return;
 
-        const int current = m_settings.GetUiScale();
-        const ui::page::Setting setting("UI Scale", "Auto goes by the screen's height");
-
         {
-            const ui::Combo combo("##UiScale", ScaleName(current));
+            const int current = m_settings.GetUiScale();
+            const ui::page::Setting setting("UI Scale", "Auto goes by the screen's height");
 
-            if (combo)
             {
-                for (const int percent : ui_scale::kChoices)
+                const ui::Combo combo("##UiScale", ScaleName(current));
+
+                if (combo)
                 {
-                    const std::string name = ScaleName(percent);
-                    if (ui::ListRow(name, { .Text = name, .Selected = percent == current }).Clicked)
-                        m_settings.SetUiScale(percent);
+                    for (const int percent : ui_scale::kChoices)
+                    {
+                        const std::string name = ScaleName(percent);
+                        if (ui::ListRow(name, { .Text = name, .Selected = percent == current }).Clicked)
+                            m_settings.SetUiScale(percent);
+                    }
                 }
             }
+
+            ui::Tooltip("How big the editor is drawn. Auto is 100% below a screen height of 1600, 125% from there, and 150% from 2160.");
         }
 
-        ui::Tooltip("How big the editor is drawn. Auto is 100% below a screen height of 1600, 125% from there, and 150% from 2160.");
+        {
+            const ui::page::Setting setting("VSync", "");
+            bool vsync = m_settings.GetVSync();
+            if (ui::Checkbox("##VSync", vsync))
+                m_settings.SetVSync(vsync);
+        }
     }
 
     void PreferencesPanel::DrawExternalTools()

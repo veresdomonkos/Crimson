@@ -53,6 +53,15 @@ namespace crimson::editor
         Save();
     }
 
+    void EditorSettings::SetVSync(bool vsync)
+    {
+        if (vsync == m_vsync)
+            return;
+
+        m_vsync = vsync;
+        Save();
+    }
+
     void EditorSettings::Load()
     {
         std::ifstream file(m_file);
@@ -106,6 +115,8 @@ namespace crimson::editor
 
             if (const int scale = json.value("uiScale", 0); std::ranges::contains(ui_scale::kChoices, scale))
                 m_uiScale = scale;
+
+            m_vsync = json.value("vsync", true);
         }
         catch (const std::exception& e)
         {
@@ -113,6 +124,7 @@ namespace crimson::editor
             m_scriptEditor = {};
             m_layout = {};
             m_uiScale = 0;
+            m_vsync = true;
         }
     }
 
@@ -124,8 +136,9 @@ namespace crimson::editor
         for (const auto& [type, shown] : m_layout.Gizmos.Types)
             gizmos[type] = { { "icon", shown.Icon }, { "shapes", static_cast<int>(shown.Shapes) } };
 
-        const nlohmann::json json = {
+            const nlohmann::json json = {
             { "uiScale", m_uiScale },
+            { "vsync", m_vsync },
             { "scriptEditor", { { "program", std::string(program.begin(), program.end()) }, { "arguments", m_scriptEditor.Arguments } } },
             { "layout", { { "panels", m_layout.Panels }, { "tool", m_layout.Tool }, { "space", m_layout.Space },
                           { "showGizmos", m_layout.Gizmos.Show }, { "gizmos", std::move(gizmos) },

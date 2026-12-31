@@ -19,6 +19,8 @@ For someone who builds scenes: what each panel is for, and how instances, Play, 
 
 **UI Scale** in the Preferences applies at once. **Auto**, the default, goes by the screen's height and not by the system's scaling: 100% below 1600 pixels, 125% from 1600 and 150% from 2160.
 
+**VSync**, also in the Preferences, is on at first and matches the editor's frame rate to the display's. Off, it draws as fast as it can, and the picture may tear.
+
 **View** closes and opens the panels, except the last one of its place, and has **Reset Layout**, which puts every panel back where it starts, also one that floats, and opens and closes them as at a first start. Drag a panel's edge to resize it, or its tab to move it, also out of its place to float over the editor. Double-click a tab, or press **Shift+Space**, for that panel to fill the window, and again for the layout as it was. A right click on a tab has **Close** and **Fill Window**.
 
 The editor keeps how you left it: the layout and the tabs in front, the closed panels, the Scene view's tool, the Gizmos menu, the Game view's shape, the Console's filters and the sizes you dragged. Each project also keeps the Assets folder, the folded components, and for each scene its camera and what you closed in the Hierarchy. A scene opened for the first time is seen whole.
