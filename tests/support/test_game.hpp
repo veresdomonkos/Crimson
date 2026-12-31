@@ -5,9 +5,9 @@
 #include <utility>
 
 #include <crimson/core/window_input.hpp>
-#include <crimson/runtime/device_input.hpp>
-#include <crimson/runtime/game.hpp>
-#include <crimson/runtime/scope.hpp>
+#include <crimson/game/device_input.hpp>
+#include <crimson/game/game.hpp>
+#include <crimson/game/scope.hpp>
 #include <crimson/scene/project/input_actions.hpp>
 #include <crimson/scene/scene.hpp>
 

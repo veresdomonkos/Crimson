@@ -5,8 +5,8 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/runtime/game.hpp>
-#include <crimson/runtime/game_scene.hpp>
+#include <crimson/game/game.hpp>
+#include <crimson/game/game_scene.hpp>
 #include <crimson/scene/project/project_settings.hpp>
 
 #include "crimson/editor/editor_scene.hpp"

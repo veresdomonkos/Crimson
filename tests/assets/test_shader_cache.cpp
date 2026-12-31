@@ -13,7 +13,7 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/import_source.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/shader.hpp>

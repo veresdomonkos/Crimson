@@ -5,7 +5,7 @@
 #include "crimson/assets/mesh.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/components.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 namespace crimson
 {

@@ -14,7 +14,7 @@
 #include "crimson/core/enum_names.hpp"
 #include "crimson/core/keys.hpp"
 #include "crimson/core/window.hpp"
-#include "crimson/types/action_id.hpp"
+#include "crimson/reflection/action_id.hpp"
 
 namespace crimson
 {

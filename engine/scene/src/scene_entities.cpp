@@ -12,7 +12,7 @@
 #include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/entity_object.hpp"
-#include "crimson/types/type_info.hpp"
+#include "crimson/reflection/type_info.hpp"
 
 namespace crimson
 {

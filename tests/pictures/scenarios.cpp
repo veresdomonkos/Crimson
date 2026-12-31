@@ -5,7 +5,7 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/editor/ui/icons.hpp>
-#include <crimson/runtime/behaviour.hpp>
+#include <crimson/game/behaviour.hpp>
 #include <crimson/scene/components.hpp>
 
 #include "pictures/gallery.hpp"

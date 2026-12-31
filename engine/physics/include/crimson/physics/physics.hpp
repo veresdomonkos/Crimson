@@ -9,11 +9,11 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/assets/physics_material.hpp"
-#include "crimson/runtime/behaviour.hpp"
-#include "crimson/runtime/event.hpp"
+#include "crimson/game/behaviour.hpp"
+#include "crimson/game/event.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/project/physics_settings.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 namespace crimson
 {

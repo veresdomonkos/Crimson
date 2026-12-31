@@ -8,7 +8,7 @@
 
 #include <crimson/core/window_input.hpp>
 #include <crimson/core/window.hpp>
-#include <crimson/runtime/device_input.hpp>
+#include <crimson/game/device_input.hpp>
 #include <crimson/scene/project/input_actions.hpp>
 
 #include "crimson/editor/ui/pages.hpp"

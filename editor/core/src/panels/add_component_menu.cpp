@@ -3,10 +3,10 @@
 #include <algorithm>
 
 #include <crimson/core/lowercase.hpp>
-#include <crimson/native/engine.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/component_builder.hpp>
-#include <crimson/types/any_value.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/any_value.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/panels/kind_look.hpp"
 #include "crimson/editor/ui/input.hpp"

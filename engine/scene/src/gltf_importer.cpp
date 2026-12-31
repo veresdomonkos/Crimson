@@ -24,7 +24,7 @@
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 #include "gltf_materials.hpp"
 #include "crimson/assets/import/imported_materials.hpp"

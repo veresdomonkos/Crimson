@@ -16,10 +16,10 @@
 #include "crimson/scene/component_id.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "crimson/scene/tone_mapper.hpp"
-#include "crimson/types/any_ptr.hpp"
-#include "crimson/types/entity_id.hpp"
-#include "crimson/types/type_builder.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/any_ptr.hpp"
+#include "crimson/reflection/entity_id.hpp"
+#include "crimson/reflection/type_builder.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {

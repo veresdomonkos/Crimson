@@ -10,7 +10,7 @@
 #include <crimson/assets/asset_types.hpp>
 #include <crimson/renderer/resource_handles.hpp>
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/editor_context.hpp"
 #include "crimson/editor/gizmos/gizmos.hpp"

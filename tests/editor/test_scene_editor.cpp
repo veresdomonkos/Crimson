@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include <crimson/runtime/behaviour.hpp>
-#include <crimson/runtime/scope.hpp>
+#include <crimson/game/behaviour.hpp>
+#include <crimson/game/scope.hpp>
 #include <crimson/scene/behaviour_builder.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
@@ -23,7 +23,7 @@
 
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/asset_editor.hpp>
 #include <crimson/editor/component_edits.hpp>

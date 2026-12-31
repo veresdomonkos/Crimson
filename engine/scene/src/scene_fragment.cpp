@@ -15,7 +15,7 @@
 #include "crimson/scene/entity_copy.hpp"
 #include "crimson/scene/scene_file.hpp"
 #include "crimson/scene/scene_instances.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {

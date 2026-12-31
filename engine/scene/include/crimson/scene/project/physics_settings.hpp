@@ -7,7 +7,7 @@
 #include <glm/glm.hpp>
 #include <nlohmann/json.hpp>
 
-#include "crimson/types/collision_layer_id.hpp"
+#include "crimson/reflection/collision_layer_id.hpp"
 
 namespace crimson
 {

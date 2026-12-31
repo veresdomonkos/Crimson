@@ -22,7 +22,7 @@
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/meta_file.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 

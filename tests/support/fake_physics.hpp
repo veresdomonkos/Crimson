@@ -6,10 +6,10 @@
 #include <glm/glm.hpp>
 
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/frame_part.hpp>
+#include <crimson/game/frame_part.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 
 namespace crimson::tests
 {

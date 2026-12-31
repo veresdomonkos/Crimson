@@ -24,7 +24,7 @@
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/asset_loading.hpp"

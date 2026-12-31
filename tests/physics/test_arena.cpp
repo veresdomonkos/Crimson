@@ -9,23 +9,23 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/native/engine.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/all.hpp>
-#include <crimson/runtime/behaviour.hpp>
-#include <crimson/runtime/game.hpp>
-#include <crimson/runtime/input.hpp>
-#include <crimson/runtime/message.hpp>
-#include <crimson/runtime/query.hpp>
-#include <crimson/runtime/reactive.hpp>
-#include <crimson/runtime/scope.hpp>
-#include <crimson/runtime/spawner.hpp>
+#include <crimson/game/all.hpp>
+#include <crimson/game/behaviour.hpp>
+#include <crimson/game/game.hpp>
+#include <crimson/game/input.hpp>
+#include <crimson/game/message.hpp>
+#include <crimson/game/query.hpp>
+#include <crimson/game/reactive.hpp>
+#include <crimson/game/scope.hpp>
+#include <crimson/game/spawner.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_instances.hpp>
-#include <crimson/types/class_builder.hpp>
+#include <crimson/reflection/class_builder.hpp>
 
 #include "support/scene_files.hpp"
 #include "support/temp_folder.hpp"

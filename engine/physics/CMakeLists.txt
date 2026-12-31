@@ -36,7 +36,7 @@ target_include_directories(crimson_physics PUBLIC include PRIVATE src)
 
 target_link_libraries(crimson_physics
     PUBLIC
-        crimson::runtime
+        crimson::game
     PRIVATE
         Jolt
 )

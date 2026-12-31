@@ -8,12 +8,12 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/physics/physics.hpp"
-#include "crimson/runtime/container.hpp"
-#include "crimson/runtime/frame_part.hpp"
+#include "crimson/game/container.hpp"
+#include "crimson/game/frame_part.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/project/physics_settings.hpp"
 #include "crimson/scene/scene_entities.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 namespace crimson
 {

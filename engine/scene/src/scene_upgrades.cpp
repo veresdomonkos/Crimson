@@ -7,7 +7,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include "crimson/types/entity_id.hpp"
+#include "crimson/reflection/entity_id.hpp"
 
 namespace crimson
 {

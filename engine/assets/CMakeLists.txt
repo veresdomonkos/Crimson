@@ -71,7 +71,7 @@ target_include_directories(crimson_assets PUBLIC include PRIVATE src)
 
 target_link_libraries(crimson_assets
     PUBLIC
-        crimson::types
+        crimson::reflection
         crimson::renderer
         nlohmann_json::nlohmann_json
         EnTT::EnTT

@@ -1,5 +1,5 @@
 #pragma once
-#include <crimson/types/type_info.hpp>
+#include <crimson/reflection/type_info.hpp>
 
 #include "crimson/editor/ui/property_fields.hpp"
 

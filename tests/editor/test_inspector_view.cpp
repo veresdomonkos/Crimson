@@ -26,7 +26,7 @@
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/project/project.hpp>
 #include <crimson/scene/components.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "crimson/editor/component_edits.hpp"

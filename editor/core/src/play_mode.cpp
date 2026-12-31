@@ -3,9 +3,9 @@
 #include <utility>
 
 #include <crimson/core/log.hpp>
-#include <crimson/native/engine.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/time.hpp>
+#include <crimson/game/time.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project.hpp>

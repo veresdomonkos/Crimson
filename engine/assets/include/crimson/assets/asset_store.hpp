@@ -12,8 +12,8 @@
 
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/types/any_value.hpp"
-#include "crimson/types/type_info.hpp"
+#include "crimson/reflection/any_value.hpp"
+#include "crimson/reflection/type_info.hpp"
 
 namespace crimson
 {

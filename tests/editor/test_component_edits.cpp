@@ -16,8 +16,8 @@
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/type_builder.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_builder.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/asset_editor.hpp"
 #include "crimson/editor/component_edits.hpp"

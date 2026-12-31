@@ -10,7 +10,7 @@
 #include <vector>
 
 #include <crimson/core/log.hpp>
-#include <crimson/native/engine.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/scene_file.hpp>
 #include <crimson/scene/scene_instances.hpp>
 

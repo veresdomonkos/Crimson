@@ -21,14 +21,14 @@ add_executable(crimson_tests
     backends/test_sdl_window.cpp
     backends/test_shaders.cpp
 
-    types/test_any_ptr.cpp
-    types/test_any_value.cpp
-    types/test_asset_id.cpp
-    types/test_script_types.cpp
-    types/test_value_types.cpp
-    types/test_type_registry.cpp
-    types/test_types.cpp
-    types/test_values.cpp
+    reflection/test_any_ptr.cpp
+    reflection/test_any_value.cpp
+    reflection/test_asset_id.cpp
+    reflection/test_script_types.cpp
+    reflection/test_value_types.cpp
+    reflection/test_type_registry.cpp
+    reflection/test_types.cpp
+    reflection/test_values.cpp
 
     assets/test_asset_database.cpp
     assets/test_asset_documents.cpp
@@ -57,14 +57,14 @@ add_executable(crimson_tests
     scene/test_scene_renderer.cpp
     scene/test_scene_upgrades.cpp
 
-    runtime/test_device_input.cpp
-    runtime/test_game_scene.cpp
-    runtime/test_injection.cpp
-    runtime/test_lifecycle.cpp
-    runtime/test_query.cpp
-    runtime/test_query_benchmark.cpp
-    runtime/test_spawner.cpp
-    runtime/test_subscriptions.cpp
+    game/test_device_input.cpp
+    game/test_game_scene.cpp
+    game/test_injection.cpp
+    game/test_lifecycle.cpp
+    game/test_query.cpp
+    game/test_query_benchmark.cpp
+    game/test_spawner.cpp
+    game/test_subscriptions.cpp
 
     physics/test_arena.cpp
     physics/test_body_poses.cpp
@@ -142,7 +142,7 @@ target_compile_definitions(crimson_tests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_S
 
 target_link_libraries(crimson_tests
     PRIVATE
-        crimson::native
+        crimson::bootstrap
         crimson::backends
         crimson::editor_core
         crimson::engine_resources

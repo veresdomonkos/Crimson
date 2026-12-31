@@ -6,7 +6,7 @@
 
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/types/any_ptr.hpp"
+#include "crimson/reflection/any_ptr.hpp"
 
 namespace crimson
 {

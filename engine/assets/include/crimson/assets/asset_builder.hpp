@@ -21,8 +21,8 @@
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/assets/import_source.hpp"
 #include "crimson/assets/value_json.hpp"
-#include "crimson/types/type_builder.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_builder.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {

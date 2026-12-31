@@ -7,7 +7,7 @@
 
 #include "crimson/assets/asset_builder.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_registry.hpp"
 #include "file_upgrades.hpp"
 
 namespace crimson

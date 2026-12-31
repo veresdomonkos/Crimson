@@ -6,7 +6,7 @@
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_asset.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 #include "crimson/editor/panels/component_fields.hpp"
 #include "crimson/editor/panels/kind_look.hpp"

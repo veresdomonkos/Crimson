@@ -17,7 +17,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"

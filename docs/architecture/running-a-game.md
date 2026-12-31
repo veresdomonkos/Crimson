@@ -74,7 +74,7 @@ An `Event` is a member of who sends it, a list of handlers that are called at on
 **A `Query` is a view of EnTT over plain components,** which leaves out what is switched off, leaving or loses one of them. A scope with a query keeps the set of its entities, which is one more storage in the view, so there is no look at the hierarchy in the loop. The whole scene needs no set.
 
 - **What isn't `const` is announced for every entity,** once after the call, through the same signal as `Patch`, which is what physics and the world transforms go by.
-- **The cost:** optimized, about 1.1 ms to move 100,000 entities, where a loop over EnTT written by hand takes 0.6 ms with the announcing and 0.3 ms without. `tests/runtime/test_query_benchmark.cpp` measures it.
+- **The cost:** optimized, about 1.1 ms to move 100,000 entities, where a loop over EnTT written by hand takes 0.6 ms with the announcing and 0.3 ms without. `tests/game/test_query_benchmark.cpp` measures it.
 - **`All<T>`** goes through the pool of a behaviour's class, by the same set.
 
 ## A frame

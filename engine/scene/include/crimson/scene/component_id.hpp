@@ -3,8 +3,8 @@
 #include <type_traits>
 
 #include "crimson/scene/component_builder.hpp"
-#include "crimson/types/entity_id.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/entity_id.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 namespace crimson
 {

@@ -16,7 +16,7 @@
 #include "crimson/scene/component_id.hpp"
 #include "crimson/scene/derived_component_updater.hpp"
 #include "crimson/scene/derived_components.hpp"
-#include "crimson/types/entity_id.hpp"
+#include "crimson/reflection/entity_id.hpp"
 
 namespace crimson
 {

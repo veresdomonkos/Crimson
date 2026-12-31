@@ -12,7 +12,7 @@
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/any_value.hpp>
+#include <crimson/reflection/any_value.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/scene_files.hpp"

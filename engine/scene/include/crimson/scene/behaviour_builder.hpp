@@ -8,8 +8,8 @@
 
 #include "crimson/scene/component_id.hpp"
 #include "crimson/scene/entity_object.hpp"
-#include "crimson/types/class_builder.hpp"
-#include "crimson/types/erased_access.hpp"
+#include "crimson/reflection/class_builder.hpp"
+#include "crimson/reflection/erased_access.hpp"
 
 namespace crimson
 {

@@ -12,8 +12,8 @@
 #include <vector>
 
 #include <crimson/core/log.hpp>
-#include <crimson/runtime/behaviour.hpp>
-#include <crimson/runtime/input.hpp>
+#include <crimson/game/behaviour.hpp>
+#include <crimson/game/input.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
@@ -29,7 +29,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 #include <crimson/editor/component_edits.hpp>
 #include <crimson/editor/editor_application.hpp>
 #include <crimson/editor/editor_settings.hpp>

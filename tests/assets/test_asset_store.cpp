@@ -7,7 +7,7 @@
 #include <vector>
 
 #include <crimson/assets/asset_store.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 
 #include "support/log_counter.hpp"
 

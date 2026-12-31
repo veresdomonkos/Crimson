@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "crimson/core/embedded_resource.hpp"
-#include "crimson/types/asset_id.hpp"
+#include "crimson/reflection/asset_id.hpp"
 
 namespace crimson
 {

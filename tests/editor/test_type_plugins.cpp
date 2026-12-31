@@ -14,7 +14,7 @@
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 
 #include "crimson/editor/inspector/type_plugin.hpp"
 

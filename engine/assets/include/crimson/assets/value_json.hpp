@@ -5,7 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "crimson/types/type_info.hpp"
+#include "crimson/reflection/type_info.hpp"
 
 // How a value is a file's JSON, by its kind. What a whole file holds is read and written with documents, which these are for.
 

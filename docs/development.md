@@ -41,7 +41,7 @@ cmake --build build --target crimson_editor
 | Setting | Does |
 |:--------|:-----|
 | `-DCRIMSON_BUILD_TESTS=OFF` | leaves the tests out |
-| `-DCRIMSON_BUILD_EDITOR=OFF` | leaves out the editor and the tests, which need it, and what the engine's types have only for the editor (see [Libraries](architecture/overview.md#libraries)). `--target crimson_native` builds the whole engine but for the backends. |
+| `-DCRIMSON_BUILD_EDITOR=OFF` | leaves out the editor and the tests, which need it, and what the engine's types have only for the editor (see [Libraries](architecture/overview.md#libraries)). `--target crimson_bootstrap` builds the whole engine but for the backends. |
 | `-DCRIMSON_ENABLE_PROFILER=OFF` | compiles the Tracy instrumentation out |
 | `-DCRIMSON_USE_CCACHE=OFF` | builds without ccache, even when it is installed |
 | `-DCRIMSON_USE_LLD=OFF` | links with the compiler's default linker, even when lld is installed |

@@ -10,7 +10,7 @@
 
 #include <crimson/assets/physics_material.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/behaviour.hpp>
+#include <crimson/game/behaviour.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/entity.hpp>

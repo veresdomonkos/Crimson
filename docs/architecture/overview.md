@@ -48,15 +48,15 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | core | the log, events, input, the `Window` interface, files, hashing | |
 | renderer | the interfaces to the GPU and the desktop, frames, the shader compiler, the engine's shaders | core |
 | backends | `backends::SDLDesktop`, and behind it SDL, Vulkan and OpenGL | renderer |
-| types | `TypeInfo`, the registry, the kinds of value, checked pointers | core |
-| assets | asset ids, the database, JSON, importing, loading, GPU copies | types, renderer |
+| reflection | `TypeInfo`, the registry, the kinds of value, checked pointers | core |
+| assets | asset ids, the database, JSON, importing, loading, GPU copies | reflection, renderer |
 | scene | scenes, entities, projects, the glTF importer, `SceneRenderer` | assets |
-| runtime | what runs a scene: `Game`, scopes, behaviours, queries, events | scene |
-| physics | `Physics`, with Jolt behind it | runtime |
-| native | the engine put together: the list of all its types, and `MakeGame` | physics |
+| game | what runs a scene: `Game`, scopes, behaviours, queries, events | scene |
+| physics | `Physics`, with Jolt behind it | game |
+| bootstrap | the engine put together: the list of all its types, and `MakeGame` | physics |
 | engine resources | the one embedded table of the engine's shaders, materials, meshes and scenes | |
 | editor ui | the theme, the widgets, the panel framework, the ImGui glue | core, renderer |
-| editor core | the application, its modes, the panels, the project session | native, editor ui |
+| editor core | the application, its modes, the panels, the project session | bootstrap, editor ui |
 
 - **A lower library names nothing of a higher one,** not even in a forward declaration. When a higher one has more to say about something, it derives it from a base of the lower one, as with [roles](types.md#roles).
 - **Only programs that open a window link the backends:** the editor's `main.cpp`, the GPU tests and the pictures of the editor. They pass the renderer's `Desktop&` on, so the editor core sees no SDL, Vulkan or OpenGL. `crimson_tests` links them only for the tests in `tests/backends/`.

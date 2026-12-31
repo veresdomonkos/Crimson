@@ -15,9 +15,9 @@
 
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/entity.hpp>
-#include <crimson/types/erased_access.hpp>
-#include <crimson/types/type_builder.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/erased_access.hpp>
+#include <crimson/reflection/type_builder.hpp>
+#include <crimson/reflection/type_registry.hpp>
 
 // Types as a script engine would make them: no C++ type stands for one, its objects are the engine's own, and each value of an
 // object is behind a pointer. What the type system does with one goes through the same functions as for a C++ type.

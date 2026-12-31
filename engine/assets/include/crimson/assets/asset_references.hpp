@@ -9,7 +9,7 @@
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_id.hpp"
 #include "crimson/assets/value_json.hpp"
-#include "crimson/types/type_info.hpp"
+#include "crimson/reflection/type_info.hpp"
 
 namespace crimson
 {

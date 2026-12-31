@@ -12,14 +12,14 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/physics/jolt_physics.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/callbacks.hpp>
-#include <crimson/runtime/game.hpp>
-#include <crimson/runtime/scope.hpp>
+#include <crimson/game/callbacks.hpp>
+#include <crimson/game/game.hpp>
+#include <crimson/game/scope.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/class_builder.hpp>
+#include <crimson/reflection/class_builder.hpp>
 
 #include "support/temp_folder.hpp"
 

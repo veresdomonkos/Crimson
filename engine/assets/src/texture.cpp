@@ -6,7 +6,7 @@
 
 #include "crimson/assets/import_source.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/types/type_builder.hpp"
+#include "crimson/reflection/type_builder.hpp"
 
 #include "crimson/assets/import/texture_decoding.hpp"
 #include "crimson/assets/asset_builder.hpp"

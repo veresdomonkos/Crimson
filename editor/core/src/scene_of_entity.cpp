@@ -2,7 +2,7 @@
 
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity_copy.hpp>
-#include <crimson/types/type_info.hpp>
+#include <crimson/reflection/type_info.hpp>
 
 namespace crimson::editor
 {

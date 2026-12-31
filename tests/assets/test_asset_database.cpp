@@ -18,7 +18,7 @@
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "support/log_counter.hpp"

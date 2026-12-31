@@ -17,8 +17,8 @@
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/project/physics_settings.hpp"
 #include "crimson/scene/scene_asset.hpp"
-#include "crimson/types/collision_layer_id.hpp"
-#include "crimson/types/entity_id.hpp"
+#include "crimson/reflection/collision_layer_id.hpp"
+#include "crimson/reflection/entity_id.hpp"
 
 namespace crimson
 {

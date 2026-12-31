@@ -10,7 +10,7 @@
 #include "crimson/assets/meta_file.hpp"
 #include "crimson/core/log.hpp"
 #include "crimson/core/lowercase.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 #include "engine_renames.hpp"
 #include <crimson/core/file_write.hpp>

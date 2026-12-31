@@ -15,9 +15,9 @@
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/behaviour.hpp>
-#include <crimson/runtime/game.hpp>
-#include <crimson/runtime/input.hpp>
+#include <crimson/game/behaviour.hpp>
+#include <crimson/game/game.hpp>
+#include <crimson/game/input.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/scene/scene_camera.hpp>

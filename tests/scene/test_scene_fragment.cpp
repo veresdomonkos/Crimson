@@ -18,7 +18,7 @@
 #include <crimson/scene/scene_fragment.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/scene/scene_types.hpp>
-#include <crimson/types/type_builder.hpp>
+#include <crimson/reflection/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
 #include "scene_internal.hpp"

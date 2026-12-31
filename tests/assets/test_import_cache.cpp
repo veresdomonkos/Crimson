@@ -15,7 +15,7 @@
 
 #include <crimson/assets/asset_database.hpp>
 #include <crimson/assets/import_source.hpp>
-#include <crimson/types/type_registry.hpp>
+#include <crimson/reflection/type_registry.hpp>
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/mesh.hpp>

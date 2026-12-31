@@ -4,7 +4,7 @@
 #include <vector>
 
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/behaviour.hpp>
+#include <crimson/game/behaviour.hpp>
 #include <crimson/scene/behaviour_builder.hpp>
 
 namespace crimson::tests

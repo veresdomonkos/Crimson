@@ -13,8 +13,8 @@
 
 #include "crimson/assets/asset_database.hpp"
 #include "crimson/assets/asset_fields.hpp"
-#include "crimson/types/type_builder.hpp"
-#include "crimson/types/type_registry.hpp"
+#include "crimson/reflection/type_builder.hpp"
+#include "crimson/reflection/type_registry.hpp"
 
 namespace crimson
 {
