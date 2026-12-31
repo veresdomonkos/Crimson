@@ -77,7 +77,7 @@ Tests use [Catch2](https://github.com/catchorg/Catch2). **A run fails on any log
 
 ### `crimson_tests`
 
-This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `renderer`, `backends`, `types`, `assets`, `scene`, `runtime`, `physics`, `editor_ui` and `editor`), and a test may include its own library's private headers. It covers everything above the graphics APIs.
+This needs no GPU or window. Its folders mirror the libraries (`tests/core`, `renderer`, `backends`, `reflection`, `assets`, `scene`, `game`, `physics`, `editor_ui` and `editor`), and a test may include its own library's private headers. It covers everything above the graphics APIs.
 
 What tests are written with is in `tests/support/`:
 

@@ -22,6 +22,7 @@
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/assets/asset_store.hpp"
 #include "crimson/physics/physics.hpp"
+#include "crimson/physics/physics_components.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "physics_layers.hpp"
 

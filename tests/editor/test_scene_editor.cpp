@@ -22,7 +22,6 @@
 #include <crimson/scene/scene_fragment.hpp>
 
 #include <crimson/scene/scene_camera.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/asset_editor.hpp>
@@ -32,6 +31,8 @@
 #include <crimson/editor/scene_editor.hpp>
 #include <crimson/editor/selection.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
+#include <crimson/physics/physics_components.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/health_components.hpp"
@@ -80,7 +81,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene World; // what a test sets up is written to it, which is no edit
         Selection Selected;
@@ -1240,7 +1241,7 @@ TEST_CASE_METHOD(Fixture, "A step is called what was done, or what the call says
 
 TEST_CASE_METHOD(Fixture, "What an edit makes an entity refer to is loaded", "[scene editor]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& fresh = runtime.Assets();
     SceneEditor editor{ World, &History, fresh, Selected };
 

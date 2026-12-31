@@ -20,7 +20,7 @@
 #include <crimson/scene/project/project_settings.hpp>
 #include <crimson/scene/project/shader_includes.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/scene/scene_types.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "support/fake_gpu.hpp"
 #include "support/log_counter.hpp"
@@ -351,7 +351,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
     temp.Write("materials/a.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
     FakeGpuResourceManager gpu;
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const SceneID level = assets.Database().Find<SceneAsset>("scenes/level.scene");
@@ -489,7 +489,7 @@ TEST_CASE("Project settings are read through the assets", "[project]")
 TEST_CASE("A project starts with the default input actions, until its file says others", "[project]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     const AssetDatabase& assets = runtime.Assets().Database();
 
     const auto project = Project::Create(temp.Path(), "Game");
@@ -594,7 +594,7 @@ TEST_CASE("Input actions that can't be used are an error that says why", "[proje
 TEST_CASE("The physics settings survive being written and read, and the starter's aren't written", "[project]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     const AssetDatabase& assets = runtime.Assets().Database();
 
     ProjectSettings settings = project_settings::Read(nlohmann::ordered_json::object(), assets);
@@ -617,7 +617,7 @@ TEST_CASE("The physics settings survive being written and read, and the starter'
 TEST_CASE("Physics settings that can't be read are kept, whatever the other settings are", "[project]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     const AssetDatabase& assets = runtime.Assets().Database();
 
     nlohmann::ordered_json physics = physics_settings::Write(physics_settings::Starter());

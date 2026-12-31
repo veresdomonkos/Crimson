@@ -12,6 +12,11 @@ add_library(crimson::bootstrap ALIAS crimson_bootstrap)
 
 target_include_directories(crimson_bootstrap PUBLIC include)
 
-target_link_libraries(crimson_bootstrap PUBLIC crimson::physics)
+target_link_libraries(crimson_bootstrap
+    PUBLIC
+        crimson::physics
+    PRIVATE
+        crimson::physics_jolt
+)
 
 crimson_precompile_headers(crimson_bootstrap ${CRIMSON_PRECOMPILED_ENGINE_DEPS})

@@ -26,7 +26,7 @@
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/scene/scene_types.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 
 #include "support/asset_loading.hpp"
@@ -155,7 +155,7 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
 {
     Temp.Write("image.bmp", MakeImage());
     Temp.Write("mine.mat", kMainMaterial);
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -176,7 +176,7 @@ TEST_CASE_METHOD(Fixture, "Material data survives being written and read back", 
 TEST_CASE_METHOD(Fixture, "Materials written by hand keep working", "[asset editing]")
 {
     Temp.Write("image.bmp", MakeImage());
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -221,7 +221,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 
     // Saved once, for the references to have their guids
     {
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         texture = assets.Database().Find<Texture>("image.bmp");
@@ -245,7 +245,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         fs::rename(file, fs::path(file) += ".away");
 
     {
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
@@ -265,7 +265,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
         fs::rename(fs::path(file) += ".away", file);
 
     {
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
@@ -280,7 +280,7 @@ TEST_CASE_METHOD(Fixture, "A saved reference survives its file being renamed", "
 {
     Temp.Write("old.bmp", MakeImage());
     Temp.Write("mine.mat", kMainMaterial);
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -302,7 +302,7 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
 {
     Temp.Write("old.bmp", MakeImage());
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -317,7 +317,7 @@ TEST_CASE_METHOD(Fixture, "Moving a texture updates the materials referencing it
         CHECK(text.find(texture.ToString()) != std::string::npos);
         CHECK(text.find("old.bmp") == std::string::npos);
 
-        ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& reopened = reopenedRuntime.Assets();
         const auto read = FromFile(reopened, reopened.Database().Find<Material>("mine.mat"));
         REQUIRE(read);
@@ -352,7 +352,7 @@ TEST_CASE_METHOD(Fixture, "Updating the references in a file doesn't hide a chan
 {
     Temp.Write("old.bmp", MakeImage());
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -399,14 +399,14 @@ TEST_CASE_METHOD(Fixture, "Moving a shader updates the materials referencing it"
 {
     Temp.Write("old.hlsl", "");
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "old.hlsl" })");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
     const ShaderID shader = assets.Database().Find<Shader>("old.hlsl");
     REQUIRE(assets.Rename(shader, "shaders/new.hlsl"));
 
-    ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& reopened = reopenedRuntime.Assets();
     const auto read = FromFile(reopened, reopened.Database().Find<Material>("mine.mat"));
     REQUIRE(read);
@@ -417,7 +417,7 @@ TEST_CASE_METHOD(Fixture, "A renamed folder keeps the references inside it worki
 {
     Temp.Write("sponza/textures/arch.bmp", MakeImage());
     Temp.Write("sponza/materials/arch.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "sponza/textures/arch.bmp" } })");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -427,7 +427,7 @@ TEST_CASE_METHOD(Fixture, "A renamed folder keeps the references inside it worki
     CHECK(assets.Refresh().empty());
     LoadAll(assets);
 
-    ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& reopened = reopenedRuntime.Assets();
     const auto read = FromFile(reopened, reopened.Database().Find<Material>("renamed/materials/arch.mat"));
     REQUIRE(read);
@@ -438,7 +438,7 @@ TEST_CASE_METHOD(Fixture, "A file moved outside the editor updates the materials
 {
     const fs::path image = Temp.Write("old.bmp", MakeImage());
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -450,7 +450,7 @@ TEST_CASE_METHOD(Fixture, "A file moved outside the editor updates the materials
     CHECK(assets.Refresh().empty());
     LoadAll(assets);
 
-    ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& reopened = reopenedRuntime.Assets();
     const auto read = FromFile(reopened, reopened.Database().Find<Material>("mine.mat"));
     REQUIRE(read);
@@ -461,7 +461,7 @@ TEST_CASE_METHOD(Fixture, "A file moved with its meta to an extension of another
 {
     const fs::path image = Temp.Write("old.bmp", MakeImage());
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "old.bmp" } })");
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -500,7 +500,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
 
         const fs::path other = Temp.Write("other.mat", kOther);
         const fs::path broken = Temp.Write("broken.mat", kBroken);
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
 
@@ -520,7 +520,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
             "floats": { "Roughness": 0.8 },
             "textures": { "ColorMap": "old.bmp", "NormalMap": "other.bmp", "Gone": "no/such.bmp" }
         })");
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
 
@@ -539,7 +539,7 @@ TEST_CASE_METHOD(Fixture, "Moving a file leaves everything else in materials alo
     SECTION("An edit that wasn't saved stays")
     {
         Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "floats": { "Roughness": 0.8 }, "textures": { "ColorMap": "old.bmp" } })");
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
         LoadAll(assets);
         const MaterialID material = assets.Database().Find<Material>("mine.mat");
@@ -564,7 +564,7 @@ TEST_CASE_METHOD(Fixture, "A missing reference keeps the type it was read as", "
 {
     const fs::path textureFile = Temp.Write("image.bmp", MakeImage());
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp", "NormalMap": "no/such.bmp" } })");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -594,7 +594,7 @@ TEST_CASE_METHOD(Fixture, "A reference to an asset of the wrong type is dropped"
 {
     Temp.Write("other.mat", kMainMaterial);
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "other.mat" } })");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -607,7 +607,7 @@ TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds 
 {
     const fs::path file = Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
     Temp.Write("image.bmp", MakeImage());
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -632,7 +632,7 @@ TEST_CASE_METHOD(Fixture, "Loading a material writes the guids of what it finds 
 TEST_CASE_METHOD(Fixture, "A material's unreadable or stale guid warns once and is repaired from its path", "[asset editing]")
 {
     Temp.Write("image.bmp", MakeImage());
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const TextureID texture = assets.Database().Find<Texture>("image.bmp");
@@ -676,7 +676,7 @@ TEST_CASE_METHOD(Fixture, "A material's reference to a missing file is left as i
     const std::string text = R"({ "textures": { "Gone": "no/such.bmp", "Other": { "guid": ")"
         + AssetID::Generate().ToString() + R"(", "path": "also/gone.bmp" } } })";
     const fs::path file = Temp.Write("mine.mat", text);
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -693,7 +693,7 @@ TEST_CASE_METHOD(Fixture, "A reference that was path-only survives a move while 
     TextureID texture;
 
     {
-        ProjectRuntime firstRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime firstRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& first = firstRuntime.Assets();
         texture = first.Database().Find<Texture>("old.bmp");
         REQUIRE(first.Load(first.Database().Find<Material>("mine.mat")));
@@ -703,7 +703,7 @@ TEST_CASE_METHOD(Fixture, "A reference that was path-only survives a move while 
     fs::rename(image, Temp.Path() / "folder/new.bmp");
     fs::rename(meta::PathFor(image), meta::PathFor(Temp.Path() / "folder/new.bmp"));
 
-    ProjectRuntime secondRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime secondRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     const AssetManager& second = secondRuntime.Assets();
     const auto read = FromFile(second, second.Database().Find<Material>("mine.mat"));
     REQUIRE(read);
@@ -717,7 +717,7 @@ TEST_CASE_METHOD(Fixture, "Refreshing finds what changed on disk", "[asset editi
     const fs::path moved = Temp.Write("moved.obj", kTriangleObj);
     const fs::path gone = Temp.Write("gone.obj", kTriangleObj);
 
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -826,7 +826,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
     Temp.Write("textured.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
     Temp.Write("own.mat", R"({ "shader": "own.hlsl" })");
 
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -870,7 +870,7 @@ float4 PSMain() : SV_Target { return float4(1.0, 1.0, 1.0, 1.0); }
 TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
 {
     Temp.Write("taken.mat", kMainMaterial);
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -906,7 +906,7 @@ TEST_CASE_METHOD(Fixture, "New materials", "[asset editing]")
 TEST_CASE_METHOD(Fixture, "New shaders", "[asset editing]")
 {
     Temp.Write("taken.hlsl", "// mine");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -937,7 +937,7 @@ TEST_CASE_METHOD(Fixture, "New shaders", "[asset editing]")
 
 TEST_CASE_METHOD(Fixture, "Only some types can be made as a document", "[asset editing]")
 {
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -954,7 +954,7 @@ TEST_CASE_METHOD(Fixture, "A scene is saved from its live copy, which is a save 
 {
     Temp.Write("level.scene", R"({ "version": 1, "entities": [ { "name": "Old" } ] })");
     Temp.Write("model.glb", crimson::tests::gltf::Glb(crimson::tests::gltf::Triangle()));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -1013,7 +1013,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
 
     // Opened once, for the files to have the guids and ids that opening writes
     {
-        ProjectRuntime first(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime first(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         LoadAll(first.Assets());
     }
 
@@ -1022,7 +1022,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
     fs::create_directories(Temp.Path() / "level.scene.saving");
 
     const LogCounter errors(LogLevel::Error, "Can't write");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -1060,7 +1060,7 @@ TEST_CASE_METHOD(Fixture, "A save that fails leaves the file as it was", "[asset
 TEST_CASE_METHOD(Fixture, "Saving leaves no temporary file", "[asset editing]")
 {
     Temp.Write("mine.mat", kMainMaterial);
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MaterialID id = assets.Database().Find<Material>("mine.mat");
@@ -1078,7 +1078,7 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
 {
     Temp.Write("a.obj", kTriangleObj);
     Temp.Write("taken.obj", kTriangleObj);
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MeshID id = assets.Database().Find<Mesh>("a.obj");
@@ -1099,7 +1099,7 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
     SECTION("It is the same asset to a new manager")
     {
         REQUIRE(assets.Rename(id, "b.obj"));
-        CHECK(ProjectRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path()).Assets().Database().Find<Mesh>("b.obj") == id);
+        CHECK(ProjectRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path()).Assets().Database().Find<Mesh>("b.obj") == id);
     }
 
     SECTION("Refuses what would break something")
@@ -1116,7 +1116,7 @@ TEST_CASE_METHOD(Fixture, "Renaming moves the file and its meta", "[asset editin
 TEST_CASE_METHOD(Fixture, "Deleting removes the file, its meta and what it imported", "[asset editing]")
 {
     const fs::path file = Temp.Write("a.obj", kTriangleObj);
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MeshID id = assets.Database().Find<Mesh>("a.obj");
@@ -1132,7 +1132,7 @@ TEST_CASE_METHOD(Fixture, "Deleting removes the file, its meta and what it impor
 
 TEST_CASE_METHOD(Fixture, "Engine assets can't be changed", "[asset editing]")
 {
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MaterialID id = engine_materials::Default(assets.Database());
@@ -1151,7 +1151,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
     const fs::path file = Temp.Write("mine.mat", kMainMaterial);
     Temp.Write("image.bmp", MakeImage());
 
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const MaterialID id = assets.Database().Find<Material>("mine.mat");
@@ -1189,7 +1189,7 @@ TEST_CASE_METHOD(Fixture, "Editing a material changes it in memory, and not its 
         assets.Patch(id, [&](Material& asset) { asset = data; });
         REQUIRE(assets.Save(id));
 
-        ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime reopenedRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& reopened = reopenedRuntime.Assets();
         LoadAll(reopened);
         CHECK(reopened.Get(id).Vectors.at("Color") == data.Vectors.at("Color"));
@@ -1210,7 +1210,7 @@ TEST_CASE_METHOD(Fixture, "Importing a texture again takes the settings from its
     const fs::path file = Temp.Write("image.bmp", MakeImage());
     Temp.Write("mine.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "textures": { "ColorMap": "image.bmp" } })");
 
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const TextureID id = assets.Database().Find<Texture>("image.bmp");
@@ -1220,7 +1220,7 @@ TEST_CASE_METHOD(Fixture, "Importing a texture again takes the settings from its
         REQUIRE(SaveImportSettings(assets, id, TextureImporter{ .FlipY = true }));
 
         CHECK(assets.FindSettings<TextureImporter>(id)->FlipY);
-        CHECK(ProjectRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path()).Assets().FindSettings<TextureImporter>(id)->FlipY);
+        CHECK(ProjectRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path()).Assets().FindSettings<TextureImporter>(id)->FlipY);
     }
 
     SECTION("A file that can no longer be read keeps the old one")
@@ -1245,7 +1245,7 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
     Temp.Write("helper.hlsli", "#define HELPER_VALUE 1.0\n");
     Temp.Write("mine.mat", R"({ "shader": "mine.hlsl" })");
 
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
     const ShaderID shader = assets.Database().Find<Shader>("mine.hlsl");
@@ -1265,7 +1265,7 @@ TEST_CASE_METHOD(Fixture, "A shader that failed to import works once it is fixed
 TEST_CASE_METHOD(Fixture, "A cutout material is written back as a cutout", "[asset editing]")
 {
     Temp.Write("leaves.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl", "renderMode": "cutout", "floats": { "AlphaCutoff": 0.3 } })");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 
@@ -1279,7 +1279,7 @@ TEST_CASE_METHOD(SlotFixture, "An .mtl alpha mask makes a cutout material", "[as
 {
     Temp.Write("model/model.mtl", std::string(kSlotsMtl) + "\nnewmtl leaves\nmap_Kd textures/color.bmp\nmap_d textures/color_mask.bmp\n");
     Temp.Write("model/model.obj", std::string(kSlotsObj) + "usemtl leaves\nf 1 2 3\n");
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     LoadAll(assets);
 

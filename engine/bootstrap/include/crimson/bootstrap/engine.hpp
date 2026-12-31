@@ -13,7 +13,8 @@ namespace crimson
 {
     class TypeRegistry;
 
-    // Lists every type that the engine has, for a project to have them (ProjectRuntime)
+    // Lists every type that the engine has, for a project to have them (ProjectRuntime). The libraries come in the order
+    // they build on each other, which is the one the types are listed and saved in.
     void RegisterEngineTypes(TypeRegistry& types);
 
     // What the engine's part of a game is made from. What is a reference has to outlive the game.

@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/reflection/any_value.hpp>

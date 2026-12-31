@@ -13,6 +13,11 @@
 
 namespace crimson
 {
+    class TypeRegistry;
+
+    // Lists the assets and importers of this library, which are described next to each one
+    void RegisterAssetTypes(TypeRegistry& types);
+
     // What an import of a source made besides its main asset, by the name the importer gives it
     struct ImportedOutput
     {

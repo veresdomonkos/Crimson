@@ -13,7 +13,7 @@
 #include <glm/glm.hpp>
 
 #include "body_pose.hpp"
-#include "crimson/scene/components.hpp"
+#include "crimson/physics/physics_components.hpp"
 #include "crimson/scene/entity.hpp"
 
 namespace crimson

@@ -16,11 +16,11 @@
 #include <crimson/assets/asset_builder.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/assets/meta_file.hpp>
-#include <crimson/assets/physics_material.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
+#include <crimson/physics/physics_material.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
@@ -148,13 +148,13 @@ namespace
 {
     void RegisterNote(TypeRegistry& types)
     {
-        RegisterSceneTypes(types);
+        RegisterEngineTypes(types);
         types.Register<Note>();
     }
 
     void RegisterMemo(TypeRegistry& types)
     {
-        RegisterSceneTypes(types);
+        RegisterEngineTypes(types);
         types.Register<Memo>();
         types.Register<MemoImporter>();
     }
@@ -279,7 +279,7 @@ TEST_CASE("An output of a type its importer didn't declare is dropped", "[asset 
 TEST_CASE("Only what says what a new file starts as can be made new", "[asset types]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = runtime.Assets();
 
     CHECK(assets.CreatableTypes() == std::vector{ &TypeOf<Shader>(), &TypeOf<Material>(), &TypeOf<SceneAsset>(), &TypeOf<PhysicsMaterial>() });
@@ -306,7 +306,7 @@ TEST_CASE("Only what says what a new file starts as can be made new", "[asset ty
 TEST_CASE("A physics material survives being saved and loaded", "[asset types]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const AssetID created = assets.CreateNew(TypeOf<PhysicsMaterial>(), "new.physmat");
@@ -354,7 +354,7 @@ TEST_CASE("A texture's settings are the importer's, and the texture carries what
     };
     temp.Write("a.bmp", std::string(reinterpret_cast<const char*>(kBytes.data()), kBytes.size()));
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const AssetID id = assets.Database().FindId("a.bmp");
@@ -375,7 +375,7 @@ TEST_CASE("An importer registered after the manager exists imports the files tha
     temp.Write("a.txtnote", "hello");
     temp.Write("b.other", "not for it");
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = runtime.Assets();
 
     // Known as files, and not assets
@@ -404,7 +404,7 @@ TEST_CASE("A type of asset registered after the manager exists gets its store wh
     const TempFolder temp;
     temp.Write("a.note", R"({ "text": "hello" })");
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, temp.Path());
     AssetManager& assets = runtime.Assets();
     CHECK_FALSE(assets.Database().FindId("a.note"));
 

@@ -2,9 +2,9 @@
 
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
-#include <crimson/assets/physics_material.hpp>
 #include <crimson/assets/shader.hpp>
 #include <crimson/assets/texture.hpp>
+#include <crimson/physics/physics_material.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/reflection/type_registry.hpp>
 

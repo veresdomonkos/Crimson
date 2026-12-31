@@ -12,11 +12,11 @@
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/value_json.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/type_builder.hpp>
 #include <crimson/reflection/type_registry.hpp>
 
@@ -90,7 +90,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         TypeRegistry& Registry = Runtime.Types();
         Scene World;

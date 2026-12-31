@@ -23,7 +23,7 @@
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/scene/scene_types.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "support/asset_loading.hpp"
 #include "support/log_counter.hpp"
@@ -162,7 +162,7 @@ map_Kd textures/gone.bmp
 
 TEST_CASE_METHOD(Fixture, "Importing an .obj makes a sub-asset for each material of its .mtl", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -233,7 +233,7 @@ TEST_CASE_METHOD(Fixture, "Importing an .obj makes a sub-asset for each material
 
 TEST_CASE_METHOD(Fixture, "Sub-assets have the same ids on every import and in every run", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -246,14 +246,14 @@ TEST_CASE_METHOD(Fixture, "Sub-assets have the same ids on every import and in e
     CHECK(assets.Find(Sub(assets, mesh, "plain")));
 
     // A new run reads them from the meta, before anything is imported
-    ProjectRuntime again(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime again(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     const MeshID reopened = again.Assets().Database().Find<Mesh>("model/model.obj");
     CHECK(AssetID(Sub(again.Assets(), reopened, "plain")) == plain);
     CHECK_FALSE(again.Assets().Find(Sub(again.Assets(), reopened, "plain")));
 
     // Without the meta they are the same, as the id comes from the source's and the name
     fs::remove(meta::PathFor(Temp.Path() / "model/model.obj"));
-    ProjectRuntime lost(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime lost(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     const MeshID found = lost.Assets().Database().Find<Mesh>("model/model.obj");
     CHECK(found != mesh);
     CHECK(AssetID(Sub(lost.Assets(), found, "plain")) == AssetID::FromName(found, "plain"));
@@ -261,7 +261,7 @@ TEST_CASE_METHOD(Fixture, "Sub-assets have the same ids on every import and in e
 
 TEST_CASE_METHOD(Fixture, "A material the .mtl no longer has goes, and a reference to it is missing", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -287,7 +287,7 @@ TEST_CASE_METHOD(Fixture, "A material the .mtl no longer has goes, and a referen
 
 TEST_CASE_METHOD(Fixture, "A sub-asset can't be edited, renamed or deleted", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -314,7 +314,7 @@ TEST_CASE_METHOD(Fixture, "A sub-asset can't be edited, renamed or deleted", "[s
 
 TEST_CASE_METHOD(Fixture, "Extracting copies the sub-asset to a file, which the model hands out from then on", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -368,7 +368,7 @@ TEST_CASE_METHOD(Fixture, "Extracting copies the sub-asset to a file, which the 
 
     SECTION("A new run keeps it too")
     {
-        ProjectRuntime again(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime again(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         const MeshID reopened = again.Assets().Database().Find<Mesh>("model/model.obj");
 
         CHECK(again.Assets().Database().Output(reopened, "plain") == extracted);
@@ -394,7 +394,7 @@ TEST_CASE_METHOD(Fixture, "Extracting copies the sub-asset to a file, which the 
 
 TEST_CASE_METHOD(Fixture, "A reference to a sub-asset stays on it when it is extracted", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -437,7 +437,7 @@ TEST_CASE_METHOD(Fixture, "A reference to a sub-asset stays on it when it is ext
 
 TEST_CASE_METHOD(Fixture, "A reference to a sub-asset is written as itself, whatever its row says", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -457,7 +457,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output is what the model han
 {
     Temp.Write("own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -498,7 +498,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output is what the model han
         REQUIRE(written["settings"]["materials"].contains("plain"));
         CHECK(written["settings"]["materials"]["plain"].is_null());
 
-        ProjectRuntime again(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime again(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         const MeshID reopened = again.Assets().Database().Find<Mesh>("model/model.obj");
         CHECK(again.Assets().Database().Replacement(reopened, "plain") == AssetID{});
         CHECK_FALSE(again.Assets().Database().Output(reopened, "plain"));
@@ -509,7 +509,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output is what the model han
 TEST_CASE_METHOD(Fixture, "A row that is null in the meta leaves the output without an asset", "[sub-assets]")
 {
     {
-        ProjectRuntime first(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime first(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         REQUIRE(first.Assets().Database().Find<Mesh>("model/model.obj"));
     }
 
@@ -518,7 +518,7 @@ TEST_CASE_METHOD(Fixture, "A row that is null in the meta leaves the output with
     meta["settings"]["materials"] = { { "plain", nullptr } };
     Temp.Write("model/model.obj.meta", meta.dump(2));
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
@@ -528,7 +528,7 @@ TEST_CASE_METHOD(Fixture, "A row that is null in the meta leaves the output with
 
 TEST_CASE_METHOD(Fixture, "Extracting after the settings were changed keeps the change and adds the row", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -550,7 +550,7 @@ TEST_CASE_METHOD(Fixture, "Loading a scene that refers to a sub-asset imports it
 {
     Temp.Write("level.scene", R"({ "version": 1, "entities": [ { "id": "00000000-0000-4000-8000-000000000001", "name": "A", "meshRenderer": { "mesh": "model/model.obj", "materials": [ "model/model.obj#textured" ] } } ] })");
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
@@ -567,7 +567,7 @@ TEST_CASE_METHOD(Fixture, "Loading a scene that refers to a sub-asset imports it
 
 TEST_CASE_METHOD(Fixture, "Removing the source removes its sub-assets, and the files extracted from it stay", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -600,7 +600,7 @@ TEST_CASE_METHOD(Fixture, "Removing the source removes its sub-assets, and the f
 
 TEST_CASE_METHOD(Fixture, "Engine meshes make no sub-assets", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -612,7 +612,7 @@ TEST_CASE_METHOD(Fixture, "Engine meshes make no sub-assets", "[sub-assets]")
 
 TEST_CASE_METHOD(Fixture, "Only what is saved whole, from the project's files, can be extracted", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -637,7 +637,7 @@ TEST_CASE("Opening a project imports only the sources that are new or changed, a
     temp.Write("assets/model/model.mtl", kMtl);
 
     // Each run as a new process, which only has the cache's folder, as a runtime has a cache of its own
-    const auto open = [&] { return std::make_unique<ProjectRuntime>(GetEngineResources(), RegisterSceneTypes, root, cache); };
+    const auto open = [&] { return std::make_unique<ProjectRuntime>(GetEngineResources(), RegisterEngineTypes, root, cache); };
 
     ImportCacheStats before = ImportCache::Stats();
 
@@ -703,7 +703,7 @@ TEST_CASE("Opening a project imports only the sources that are new or changed, a
 
 TEST_CASE_METHOD(CachedFixture, "Extracting every material of an .obj builds its mesh cache once", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     AssetManager& assets = runtime.Assets();
 
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
@@ -741,7 +741,7 @@ TEST_CASE_METHOD(CachedFixture, "The mesh cache is hit on a reimport, and missed
 {
     Temp.Write("assets/own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     AssetManager& assets = runtime.Assets();
 
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
@@ -797,7 +797,7 @@ TEST_CASE_METHOD(CachedFixture, "A texture the .mtl names that is added later re
     Temp.Write("assets/wood/wood.obj", kWoodObj);
     Temp.Write("assets/wood/wood.mtl", kWoodMtl);
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     AssetManager& assets = runtime.Assets();
 
     const MeshID mesh = assets.Database().Find<Mesh>("wood/wood.obj");
@@ -870,7 +870,7 @@ TEST_CASE_METHOD(CachedFixture, "A texture the .mtl names that is added later re
 
 TEST_CASE_METHOD(Fixture, "Extracting every material at once", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -936,7 +936,7 @@ TEST_CASE_METHOD(Fixture, "Extracting every material at once", "[sub-assets]")
 
 TEST_CASE_METHOD(Fixture, "Extracting many after the settings were changed keeps the change and adds every row", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -959,7 +959,7 @@ TEST_CASE_METHOD(Fixture, "Extracting many after the settings were changed keeps
 
 TEST_CASE_METHOD(Fixture, "Extracting rewrites nothing that names the sub-assets", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -996,7 +996,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output rewrites nothing that
 {
     Temp.Write("own.mat", R"({ "shader": "engine/shaders/S_Lit.hlsl" })");
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 
@@ -1026,7 +1026,7 @@ TEST_CASE_METHOD(Fixture, "A material picked for an output rewrites nothing that
 TEST_CASE_METHOD(CachedFixture, "Renaming an .obj hits its mesh cache and writes no new entry", "[sub-assets]")
 {
     {
-        ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+        ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
         REQUIRE(runtime.Assets().Load(runtime.Assets().Database().Find<Mesh>("model/model.obj")));
     }
 
@@ -1037,7 +1037,7 @@ TEST_CASE_METHOD(CachedFixture, "Renaming an .obj hits its mesh cache and writes
 
     const ImportCacheStats before = ImportCache::Stats();
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     const MeshID mesh = runtime.Assets().Database().Find<Mesh>("model/renamed.obj");
     REQUIRE(runtime.Assets().Load(mesh));
 
@@ -1049,7 +1049,7 @@ TEST_CASE_METHOD(CachedFixture, "Renaming an .obj hits its mesh cache and writes
 TEST_CASE_METHOD(CachedFixture, "Moving an .obj next to a different .mtl builds its mesh again", "[sub-assets]")
 {
     {
-        ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+        ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
         REQUIRE(runtime.Assets().Load(runtime.Assets().Database().Find<Mesh>("model/model.obj")));
     }
 
@@ -1060,7 +1060,7 @@ TEST_CASE_METHOD(CachedFixture, "Moving an .obj next to a different .mtl builds 
 
     const ImportCacheStats before = ImportCache::Stats();
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     REQUIRE(runtime.Assets().Load(runtime.Assets().Database().Find<Mesh>("other/model.obj")));
 
     CHECK(ImportCache::Stats().Stores == before.Stores + 1);
@@ -1069,7 +1069,7 @@ TEST_CASE_METHOD(CachedFixture, "Moving an .obj next to a different .mtl builds 
 
 TEST_CASE_METHOD(CachedFixture, "Switching a setting and back finds the first mesh cache entry", "[sub-assets]")
 {
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     AssetManager& assets = runtime.Assets();
 
     const MeshID mesh = assets.Database().Find<Mesh>("model/model.obj");
@@ -1095,7 +1095,7 @@ TEST_CASE_METHOD(CachedFixture, "Two copies of an .obj share one mesh cache entr
     Temp.Write("assets/copy/textures/color.bmp", MakeImage());
     Temp.Write("assets/copy/textures/color_ddn.bmp", MakeImage());
 
-    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Root, Cache);
+    ProjectRuntime runtime(GetEngineResources(), RegisterEngineTypes, Root, Cache);
     AssetManager& assets = runtime.Assets();
 
     const MeshID original = assets.Database().Find<Mesh>("model/model.obj");

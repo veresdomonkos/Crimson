@@ -10,7 +10,6 @@
 #include <string_view>
 #include <vector>
 
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/assets/asset_database.hpp>
 #include <crimson/assets/meta_file.hpp>
 #include <crimson/assets/material.hpp>
@@ -20,6 +19,7 @@
 #include <crimson/assets/texture.hpp>
 #include <crimson/reflection/type_registry.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/temp_folder.hpp"
@@ -38,7 +38,7 @@ constexpr std::string_view kImage = "not really an image";
 // The engine's own types, which every project has
 static const TypeRegistry& Types()
 {
-    static const TypeRegistry types = [] { TypeRegistry registry; RegisterSceneTypes(registry); return registry; }();
+    static const TypeRegistry types = [] { TypeRegistry registry; RegisterEngineTypes(registry); return registry; }();
     return types;
 }
 

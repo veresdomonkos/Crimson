@@ -10,7 +10,7 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/assets/mesh.hpp"
-#include "crimson/scene/components.hpp"
+#include "crimson/physics/physics_components.hpp"
 
 namespace crimson
 {

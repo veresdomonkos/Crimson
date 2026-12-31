@@ -8,6 +8,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/game/behaviour.hpp>
 #include <crimson/game/game.hpp>
 #include <crimson/game/scope.hpp>
@@ -16,7 +17,6 @@
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/class_builder.hpp>
 
 #include "support/log_counter.hpp"
@@ -106,7 +106,7 @@ namespace
         RobotFolder Folder;
         ProjectRuntime Project{ GetEngineResources(), [](TypeRegistry& types)
         {
-            RegisterSceneTypes(types);
+            RegisterEngineTypes(types);
             types.Register<Robot>();
             types.Register<Lamp>();
             types.Register<RobotScope>();

@@ -9,10 +9,10 @@
 #include <glm/glm.hpp>
 
 #include <crimson/backends/sdl_desktop.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/assets/gpu/gpu_assets.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/renderer/graphics_backend.hpp>
 #include <crimson/renderer/frame_recorder.hpp>
 
@@ -79,7 +79,7 @@ namespace crimson::tests
     // The engine's own types, made before the manager that is made from them
     struct SceneTypes
     {
-        SceneTypes() { RegisterSceneTypes(Types); }
+        SceneTypes() { RegisterEngineTypes(Types); }
 
         TypeRegistry Types;
     };

@@ -1,4 +1,4 @@
-#include "crimson/assets/physics_material.hpp"
+#include "crimson/physics/physics_material.hpp"
 
 #include <optional>
 

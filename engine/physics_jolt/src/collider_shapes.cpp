@@ -13,7 +13,7 @@
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 
-#include "crimson/physics/hull_edges.hpp"
+#include "crimson/physics_jolt/hull_edges.hpp"
 #include "jolt_convert.hpp"
 #include "jolt_runtime.hpp"
 

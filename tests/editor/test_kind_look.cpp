@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/scene.hpp>
 

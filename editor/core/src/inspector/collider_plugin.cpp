@@ -2,6 +2,7 @@
 #include <cmath>
 #include <memory>
 
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 

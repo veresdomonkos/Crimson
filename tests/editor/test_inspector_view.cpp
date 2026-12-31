@@ -28,6 +28,7 @@
 #include <crimson/scene/components.hpp>
 #include <crimson/reflection/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/physics/physics_components.hpp>
 
 #include "crimson/editor/component_edits.hpp"
 #include "crimson/editor/inspector/inspector_view.hpp"

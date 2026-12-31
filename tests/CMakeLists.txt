@@ -143,6 +143,7 @@ target_compile_definitions(crimson_tests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_S
 target_link_libraries(crimson_tests
     PRIVATE
         crimson::bootstrap
+        crimson::physics_jolt
         crimson::backends
         crimson::editor_core
         crimson::engine_resources
@@ -178,7 +179,7 @@ target_include_directories(crimson_gpu_tests PRIVATE . ${PROJECT_SOURCE_DIR}/edi
 
 target_link_libraries(crimson_gpu_tests
     PRIVATE
-        crimson::scene
+        crimson::bootstrap
         crimson::backends
         crimson::editor_core
         crimson::engine_resources

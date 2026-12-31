@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/game/behaviour.hpp>
 #include <crimson/game/frame_part.hpp>
 #include <crimson/game/game.hpp>

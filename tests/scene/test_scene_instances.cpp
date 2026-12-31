@@ -15,7 +15,7 @@
 #include <crimson/scene/scene_fragment.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/scene/scene_types.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <nlohmann/json.hpp>
 
 #include "support/health_components.hpp"
@@ -73,7 +73,7 @@ TEST_CASE_METHOD(Fixture, "An instance's entities are copies of its scene's, whi
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "position": [0, 1, 0], "children": [ { "name": "Knob" } ] }, { "name": "Base" })"));
     Temp.Write("level.scene", SceneWith(R"({ "name": "Here", "position": [5, 0, 0], "instance": "crate.scene" })"));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
@@ -138,7 +138,7 @@ TEST_CASE_METHOD(Fixture, "An instance inside an instance is expanded from its o
     Temp.Write("knob.scene", SceneWith(R"({ "name": "Knob" })"));
     Temp.Write("lid.scene", SceneWith(R"({ "name": "Lid" }, )" + InstanceOf("Handle", "knob.scene")));
     Temp.Write("level.scene", SceneWith(InstanceOf("Crate", "lid.scene")));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
@@ -158,7 +158,7 @@ TEST_CASE_METHOD(Fixture, "An instance inside an instance is expanded from its o
 TEST_CASE_METHOD(Fixture, "A new instance is named after its file and placed under the parent", "[scene instances]")
 {
     Temp.Write("props/crate.scene", SceneWith(R"({ "name": "Lid" })"));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const SceneID crate = assets.Load<SceneAsset>("props/crate.scene");
@@ -180,7 +180,7 @@ TEST_CASE_METHOD(Fixture, "A scene containing itself doesn't go on forever", "[s
     Temp.Write("self.scene", SceneWith(InstanceOf("Me", "self.scene")));
     Temp.Write("a.scene", SceneWith(InstanceOf("B", "b.scene")));
     Temp.Write("b.scene", SceneWith(InstanceOf("A", "a.scene")));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     SECTION("In itself")
@@ -235,7 +235,7 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
         Temp.Write("level.scene", SceneWith(InstanceOf("Crate", "broken.scene")));
 
         const LogCounter errors(LogLevel::Error, "");
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
 
         Scene& scene = Open(assets, "level.scene");
@@ -250,7 +250,7 @@ TEST_CASE_METHOD(Fixture, "An instance whose source can't be used stays an entit
     SECTION("A missing file")
     {
         Temp.Write("level.scene", SceneWith(InstanceOf("Crate", "gone.scene")));
-        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+        ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
         AssetManager& assets = assetsRuntime.Assets();
 
         Scene& scene = Open(assets, "level.scene");
@@ -270,7 +270,7 @@ TEST_CASE_METHOD(Fixture, "A changed source shows when the instance is expanded 
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid" })"));
     Temp.Write("level.scene", SceneWith(InstanceOf("Here", "crate.scene")));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
@@ -291,7 +291,7 @@ TEST_CASE_METHOD(Fixture, "Opening a scene copies its asset and expands its inst
 {
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "children": [ { "name": "Knob" } ] }, { "name": "Base" })"));
     Temp.Write("level.scene", SceneWith(R"({ "name": "Here", "instance": "crate.scene" })"));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
@@ -313,7 +313,7 @@ TEST_CASE_METHOD(Fixture, "What an open scene refers to is what writing it back 
     Temp.Write("box.obj", "v -1 0 1\nv 1 0 1\nv 1 0 -1\nvn 0 1 0\nf 1//1 2//1 3//1\n");
     Temp.Write("crate.scene", SceneWith(R"({ "name": "Lid", "meshRenderer": { "mesh": "box.obj" } })"));
     Temp.Write("level.scene", SceneWith(InstanceOf("Here", "crate.scene")));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     const Scene& scene = Open(assets, "level.scene");
@@ -333,7 +333,7 @@ TEST_CASE_METHOD(Fixture, "What an open scene refers to is what writing it back 
 TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the scene is changed, until the scene is saved", "[scene instances]")
 {
     Temp.Write("level.scene", SceneWith(R"({ "name": "Here" })"));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene& scene = Open(assets, "level.scene");
@@ -355,7 +355,7 @@ TEST_CASE_METHOD(Fixture, "The asset of an open scene stays as it is while the s
 TEST_CASE_METHOD(Fixture, "Opening a scene replaces what was open", "[scene instances]")
 {
     Temp.Write("level.scene", SceneWith(R"({ "name": "Here" })"));
-    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterEngineTypes, Temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
     const SceneID id = assets.Load<SceneAsset>("level.scene");
     REQUIRE(id);
@@ -383,7 +383,7 @@ namespace
         static constexpr std::string_view kSecond = "ebe718df-3b74-49fb-8056-855fcb33444b";
         static constexpr std::string_view kSceneRoot = "00000000-0000-4000-8000-00000000f00d"; // the one SceneWith writes
 
-        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         const TypeInfo* Follower = RegisterScriptComponent(Runtime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
 

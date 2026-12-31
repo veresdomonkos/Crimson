@@ -10,15 +10,16 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <crimson/engine_resources/engine_resources.hpp>
-#include <crimson/physics/jolt_physics.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/physics/physics.hpp>
+#include <crimson/physics/physics_components.hpp>
+#include <crimson/physics_jolt/jolt_physics.hpp>
 #include <crimson/game/callbacks.hpp>
 #include <crimson/game/game.hpp>
 #include <crimson/game/scope.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/class_builder.hpp>
 
 #include "support/temp_folder.hpp"
@@ -58,7 +59,7 @@ namespace crimson::tests
         static constexpr double kStep = 1.0 / 64.0; // a number without rounding, so a frame of one step is one
 
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         PhysicsSettings Settings = physics_settings::Starter();
         Scene World;
         std::optional<Game> Running;

@@ -8,7 +8,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "crimson/assets/asset_manager.hpp"
-#include "crimson/assets/physics_material.hpp"
+#include "crimson/physics/physics_material.hpp"
 #include "crimson/game/behaviour.hpp"
 #include "crimson/game/event.hpp"
 #include "crimson/scene/entity.hpp"

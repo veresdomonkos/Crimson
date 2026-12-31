@@ -5,6 +5,7 @@
 
 #include <crimson/core/log.hpp>
 #include <crimson/editor/ui/icons.hpp>
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/game/behaviour.hpp>
 #include <crimson/scene/components.hpp>
 

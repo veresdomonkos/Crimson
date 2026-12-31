@@ -5,8 +5,9 @@
 
 #include <glm/glm.hpp>
 
-#include <crimson/assets/physics_material.hpp>
 #include <crimson/physics/physics.hpp>
+#include <crimson/physics/physics_components.hpp>
+#include <crimson/physics/physics_material.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 

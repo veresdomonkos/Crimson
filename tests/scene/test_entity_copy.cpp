@@ -9,10 +9,10 @@
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/type_builder.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 
 #include "scene_internal.hpp"
 #include "support/script_types.hpp"
@@ -31,7 +31,7 @@ namespace
     struct Fixture
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterEngineTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         const TypeRegistry& Components = Runtime.Types();
         Scene Source;

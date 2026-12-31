@@ -1,7 +1,8 @@
-#include "crimson/physics/jolt_physics.hpp"
+#include "crimson/physics_jolt/jolt_physics.hpp"
 
 #include "change_reader.hpp"
 #include "contacts.hpp"
+#include "crimson/physics/physics_components.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/derived_components.hpp"
 #include "jolt_runtime.hpp"

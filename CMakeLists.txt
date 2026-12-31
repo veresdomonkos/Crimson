@@ -159,8 +159,8 @@ target_compile_definitions(TracyClient PUBLIC TRACY_DELAYED_INIT)
 # vulkan memory allocator
 crimson_add_external(external/VulkanMemoryAllocator)
 
-# Jolt Physics. Its options for the processor and for definitions reach whoever includes its headers, which only our physics
-# library does. An inline function of theirs can still end up as the program's copy, so nothing newer than SSE4.2 is on.
+# Jolt Physics. Its options for the processor and for definitions reach whoever includes its headers, which only our
+# physics_jolt library does. An inline function of theirs can still end up as the program's copy, so nothing newer than SSE4.2 is on.
 foreach(part
         INTERPROCEDURAL_OPTIMIZATION ENABLE_ALL_WARNINGS ENABLE_OBJECT_STREAM ENABLE_INSTALL FLOATING_POINT_EXCEPTIONS_ENABLED
         DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE USE_STATIC_MSVC_RUNTIME_LIBRARY

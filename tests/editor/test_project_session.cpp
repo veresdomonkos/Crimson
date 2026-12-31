@@ -32,6 +32,7 @@
 #include <crimson/editor/ui/icons.hpp>
 #include <crimson/editor/scene_view.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/physics/physics_components.hpp>
 
 #include "support/fake_gpu.hpp"
 #include "support/fake_window.hpp"

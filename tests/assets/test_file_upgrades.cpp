@@ -15,8 +15,8 @@
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/texture.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/type_builder.hpp>
 
 #include "support/log_counter.hpp"
@@ -96,7 +96,7 @@ namespace
     {
         ProjectRuntime Runtime{ GetEngineResources(), [](TypeRegistry& types)
         {
-            RegisterSceneTypes(types);
+            RegisterEngineTypes(types);
             types.Register<Recipe>();
             types.Register<Parcel>();
         }, Temp.Path() };
@@ -114,7 +114,7 @@ namespace
         {
             ProjectRuntime runtime(GetEngineResources(), [](TypeRegistry& types)
             {
-                RegisterSceneTypes(types);
+                RegisterEngineTypes(types);
                 types.Register<Recipe>();
             }, Temp.Path());
             const Recipe* recipe = runtime.Assets().Find(runtime.Assets().Load<Recipe>(path));

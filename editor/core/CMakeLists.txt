@@ -166,6 +166,7 @@ crimson_embed_resources(crimson_editor_core DIRECTORY resources NAMESPACE crimso
 target_link_libraries(crimson_editor_core
     PUBLIC
         crimson::bootstrap
+        crimson::physics_jolt # for the hull that a mesh collider is, which the gizmos draw
         crimson::editor_ui
     PRIVATE
         nfd

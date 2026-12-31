@@ -4,7 +4,7 @@ namespace crimson
 {
     class TypeRegistry;
 
-    // Lists the behaviours and scopes that are built into the engine. They are in this library, as it can use the physics and all that
-    // is below it.
+    // Lists the physics material and the components of physics. The behaviours and scopes that are built into the engine go here too,
+    // each as a line like types.Register<Turret>(), as this library can use the physics and all that is below it.
     void RegisterPhysicsTypes(TypeRegistry& types);
 }

@@ -7,6 +7,7 @@
 
 #include <entt/core/hashed_string.hpp>
 
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/game/behaviour.hpp>
 #include <crimson/game/game.hpp>
 #include <crimson/game/scope.hpp>

@@ -11,6 +11,7 @@
 #include <crimson/engine_resources/engine_resources.hpp>
 #include <crimson/bootstrap/engine.hpp>
 #include <crimson/physics/physics.hpp>
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/game/all.hpp>
 #include <crimson/game/behaviour.hpp>
 #include <crimson/game/game.hpp>

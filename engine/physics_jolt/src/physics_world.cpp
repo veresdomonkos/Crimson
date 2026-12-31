@@ -13,8 +13,9 @@
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 
-#include "crimson/assets/physics_material.hpp"
 #include "crimson/core/log.hpp"
+#include "crimson/physics/physics_components.hpp"
+#include "crimson/physics/physics_material.hpp"
 #include "entity_name.hpp"
 #include "jolt_convert.hpp"
 

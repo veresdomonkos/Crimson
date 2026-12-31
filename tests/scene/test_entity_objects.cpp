@@ -6,12 +6,13 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/bootstrap/engine.hpp>
+#include <crimson/physics/physics_components.hpp>
 #include <crimson/scene/behaviour_builder.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/reflection/any_value.hpp>
 
 #include "support/log_counter.hpp"
@@ -79,7 +80,7 @@ namespace
         TempFolder Temp;
         ProjectRuntime Runtime{ GetEngineResources(), [](TypeRegistry& types)
         {
-            RegisterSceneTypes(types);
+            RegisterEngineTypes(types);
             types.Register<Engine>();
             types.Register<Wheel>();
             types.Register<Axle>();

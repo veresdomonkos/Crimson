@@ -11,8 +11,8 @@
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/texture.hpp>
+#include <crimson/bootstrap/engine.hpp>
 #include <crimson/scene/component_builder.hpp>
-#include <crimson/scene/scene_types.hpp>
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/reflection/type_builder.hpp>
 
@@ -91,7 +91,7 @@ using crimson::tests::LogCounter;
 TEST_CASE("Types are listed in the order they were registered, by what they are", "[types]")
 {
     TypeRegistry types;
-    RegisterSceneTypes(types);
+    RegisterEngineTypes(types);
 
     std::vector<std::string> components;
     for (const TypeInfo& type : Components(types))
@@ -157,7 +157,7 @@ TEST_CASE("A script component that is made again as a struct has no role left", 
 TEST_CASE("A type is one TypeInfo for every registry, found by its id", "[types]")
 {
     TypeRegistry types;
-    RegisterSceneTypes(types);
+    RegisterEngineTypes(types);
 
     TypeRegistry other;
     other.Register<Material>();
@@ -231,7 +231,7 @@ TEST_CASE("A field refers to its asset type by its TypeInfo, so the order of reg
 TEST_CASE("What can be made and copied has the functions for it, and what can't has none", "[types]")
 {
     TypeRegistry types;
-    RegisterSceneTypes(types);
+    RegisterEngineTypes(types);
     types.Register<Opaque>();
 
     // Material is edited as a whole, a scene can't be copied
