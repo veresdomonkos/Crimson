@@ -47,7 +47,7 @@ namespace crimson
         // Whether one of those was to go later, which it then doesn't
         virtual bool OnKeep(Entity entity, const TypeInfo& component) = 0;
 
-        // Right after the entity got an EntityObject
+        // Right after the entity got a CodeComponent
         virtual void OnAdd(Entity entity, const TypeInfo& object) = 0;
     protected:
         ~SceneRunner() = default;
@@ -172,7 +172,7 @@ namespace crimson
         template <typename T>
         [[nodiscard]] bool Has(entt::entity handle) const
         {
-            if constexpr (ObjectComponent<T>)
+            if constexpr (CodeComponentType<T>)
             {
                 return Has(handle, TypeOf<T>());
             }
@@ -203,19 +203,19 @@ namespace crimson
         [[nodiscard]] bool Has(entt::entity handle, const TypeInfo& component) const;
         [[nodiscard]] ConstAnyPtr Find(entt::entity handle, const TypeInfo& component) const;
 
-        // An EntityObject, which is used through its pointer. Empty if the entity doesn't have it.
+        // A CodeComponent, which is used through its pointer. Empty if the entity doesn't have it.
         [[nodiscard]] MutAnyPtr FindObject(entt::entity handle, const TypeInfo& object);
 
         // The same as its base, and null if the entity doesn't have it
-        [[nodiscard]] EntityObject* FindObjectBase(entt::entity handle, const TypeInfo& object);
+        [[nodiscard]] CodeComponent* FindObjectBase(entt::entity handle, const TypeInfo& object);
 
-        // The entities with an EntityObject of one class, as the pool of its OwnedObjects. Null if none ever had one.
+        // The entities with a CodeComponent of one class, as the pool of its StoredCodeComponents. Null if none ever had one.
         [[nodiscard]] const entt::sparse_set* ObjectsOf(const TypeInfo& object) const;
 
-        // Every EntityObject there is, those of one class in the order they came
+        // Every CodeComponent there is, those of one class in the order they came
         void ForEachObject(const std::function<void(Entity entity, MutAnyPtr object)>& visit);
 
-        // The EntityObject on the entity that can't do without the component (BehaviourBuilder::Require), or null. One that goes
+        // The CodeComponent on the entity that can't do without the component (BehaviourBuilder::Require), or null. One that goes
         // itself doesn't count.
         [[nodiscard]] const TypeInfo* RequiredBy(entt::entity handle, const TypeInfo& component) const;
 
@@ -250,7 +250,7 @@ namespace crimson
             m_registry.emplace<T>(handle, std::forward<Args>(args)...);
         }
 
-        template <typename T> requires AuthoredComponent<T> || ObjectComponent<T>
+        template <typename T> requires AuthoredComponent<T> || CodeComponentType<T>
         void Remove(entt::entity handle) { Remove(handle, TypeOf<T>()); }
 
         // The same for a component by its type's TypeInfo, which the entity has to have to be patched, and has not to be emplaced

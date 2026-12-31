@@ -20,16 +20,16 @@ namespace crimson
         ConstEntity() = default;
         ConstEntity(entt::entity handle, const SceneEntities* entities) : m_handle(handle), m_entities(entities) {}
 
-        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !CodeComponentType<T>)
         [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
 
-        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !CodeComponentType<T>)
         [[nodiscard]] const T* TryGet() const { return m_entities->TryGet<T>(m_handle); }
 
-        template <ObjectComponent T>
+        template <CodeComponentType T>
         [[nodiscard]] const T& Get() const { return m_entities->Find(m_handle, TypeOf<T>()).template As<T>(); }
 
-        template <ObjectComponent T>
+        template <CodeComponentType T>
         [[nodiscard]] const T* TryGet() const { return m_entities->Find(m_handle, TypeOf<T>()).template TryAs<T>(); }
 
         template <typename T>
@@ -66,17 +66,17 @@ namespace crimson
 
         operator ConstEntity() const { return ConstEntity(m_handle, m_entities); }
 
-        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !CodeComponentType<T>)
         [[nodiscard]] const T& Get() const { return m_entities->Get<T>(m_handle); }
 
-        template <typename T> requires (!std::is_empty_v<T> && !ObjectComponent<T>)
+        template <typename T> requires (!std::is_empty_v<T> && !CodeComponentType<T>)
         [[nodiscard]] const T* TryGet() const { return m_entities->TryGet<T>(m_handle); }
 
         // An object like a behaviour is used through a pointer, and not patched
-        template <ObjectComponent T>
+        template <CodeComponentType T>
         [[nodiscard]] T& Get() const { return m_entities->FindObject(m_handle, TypeOf<T>()).template As<T>(); }
 
-        template <ObjectComponent T>
+        template <CodeComponentType T>
         [[nodiscard]] T* TryGet() const { return m_entities->FindObject(m_handle, TypeOf<T>()).template TryAs<T>(); }
 
         template <typename T>
@@ -92,11 +92,11 @@ namespace crimson
         template <AuthoredComponent T, typename... Args>
         void Emplace(Args&&... args) const { m_entities->Emplace<T>(m_handle, std::forward<Args>(args)...); }
 
-        template <typename T> requires AuthoredComponent<T> || ObjectComponent<T>
+        template <typename T> requires AuthoredComponent<T> || CodeComponentType<T>
         void Remove() const { m_entities->Remove(m_handle, TypeOf<T>()); }
 
         // With the defaults of its fields. In a running scene, it is called from the end of the round on.
-        template <ObjectComponent T>
+        template <CodeComponentType T>
         T& Emplace() const
         {
             m_entities->Emplace(m_handle, TypeOf<T>());

@@ -4,7 +4,7 @@ set(GAME_HEADERS
     include/crimson/game/all.hpp
     include/crimson/game/behaviour.hpp
     include/crimson/game/callbacks.hpp
-    include/crimson/game/container.hpp
+    include/crimson/game/running_scope.hpp
     include/crimson/game/device_input.hpp
     include/crimson/game/event.hpp
     include/crimson/game/frame_part.hpp
@@ -21,12 +21,12 @@ set(GAME_HEADERS
 
 set(GAME_SOURCES
     src/callbacks.cpp
-    src/container.cpp
+    src/running_scope.cpp
     src/device_input.cpp
     src/game.cpp
     src/game_scene.cpp
-    src/live_objects.cpp
-    src/live_objects.hpp
+    src/running_objects.cpp
+    src/running_objects.hpp
     src/scene_spawner.hpp
     src/scope_tree.cpp
     src/scope_tree.hpp

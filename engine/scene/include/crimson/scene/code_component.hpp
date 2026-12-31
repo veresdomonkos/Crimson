@@ -16,14 +16,14 @@ namespace crimson
     // - A copy is a new object that gets the exported fields only. What else it has is of the scene it runs in.
     //
     // The edited scene has the objects too, where nothing calls them, so a constructor only gives the fields their values.
-    class EntityObject
+    class CodeComponent
     {
     public:
-        EntityObject() = default;
-        virtual ~EntityObject() = default;
+        CodeComponent() = default;
+        virtual ~CodeComponent() = default;
 
-        EntityObject(const EntityObject&) = delete;
-        EntityObject& operator=(const EntityObject&) = delete;
+        CodeComponent(const CodeComponent&) = delete;
+        CodeComponent& operator=(const CodeComponent&) = delete;
 
         // The one it is on
         [[nodiscard]] Entity GetEntity() const { return m_entity; }
@@ -34,31 +34,31 @@ namespace crimson
     };
 
     // What an entity has of one class. Each class has a pool of these.
-    struct OwnedObject
+    struct StoredCodeComponent
     {
-        std::unique_ptr<EntityObject> Owner;
+        std::unique_ptr<CodeComponent> Owner;
         MutAnyPtr Object; // the same one, as its own class
         bool IsRemoving = false;
     };
 
     // What only such a class has as a component. A script's class is made with this too, with a Make that makes the engine's own
     // object for it.
-    struct EntityObjectInfo final : ComponentInfo
+    struct CodeComponentInfo final : ComponentInfo
     {
-        std::function<OwnedObject()> Make;
+        std::function<StoredCodeComponent()> Make;
         entt::id_type Pool = 0;
 
         // Fills in how a registry gets, finds and copies one, which follows from the two
-        void Setup(entt::id_type pool, std::function<OwnedObject()> make);
+        void Setup(entt::id_type pool, std::function<StoredCodeComponent()> make);
 
         // Null if the entity doesn't have one
-        [[nodiscard]] const OwnedObject* On(const entt::registry& registry, entt::entity entity) const;
+        [[nodiscard]] const StoredCodeComponent* On(const entt::registry& registry, entt::entity entity) const;
     };
 
-    // What the type has if its objects are EntityObjects, or null
-    [[nodiscard]] inline const EntityObjectInfo* EntityObjectOf(const TypeInfo& type)
+    // What the type has if its objects are CodeComponents, or null
+    [[nodiscard]] inline const CodeComponentInfo* CodeComponentOf(const TypeInfo& type)
     {
-        return dynamic_cast<const EntityObjectInfo*>(type.Role.get());
+        return dynamic_cast<const CodeComponentInfo*>(type.Role.get());
     }
 
     // Gives the one the values of the other's exported fields. Both are of the same type.

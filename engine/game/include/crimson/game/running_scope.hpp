@@ -15,30 +15,30 @@ namespace crimson
     struct InScope {};
 
     // What a scope has of one object
-    struct ScopeObject
+    struct Injectable
     {
-        MutAnyPtr Found;             // what a need of its type gets: the interface, for one that was added under it
-        MutAnyPtr Self;              // the object as its own class
-        std::shared_ptr<void> Owner; // empty for one that is someone else's. Shared only for its destructor.
+        MutAnyPtr InjectedAs; // what a need of its type gets: the interface, for one that was added under it
+        MutAnyPtr Object;     // the object as its own class
+        std::unique_ptr<void, void (*)(void*)> Owner{ nullptr, nullptr }; // deletes it as its class, null for someone else's
         Callbacks* Calls = nullptr;  // null for a plain class
     };
 
     // The inside of one scope of a running scene: its objects, and the one above it, where what it doesn't have is looked for.
     // Configure adds to it through a ScopeContents.
-    class Container
+    class RunningScope
     {
     public:
         // Null above for the one of the whole scene
-        Container(Container* above, Entity top) : m_above(above), m_top(top) {}
+        RunningScope(RunningScope* above, Entity top) : m_above(above), m_top(top) {}
 
         // The last added first
-        ~Container();
+        ~RunningScope();
 
-        Container(const Container&) = delete;
-        Container& operator=(const Container&) = delete;
+        RunningScope(const RunningScope&) = delete;
+        RunningScope& operator=(const RunningScope&) = delete;
 
         // A second one of the type is an error. It is made, but not found.
-        void Put(ScopeObject object);
+        void Put(Injectable object);
 
         // Lets go of what is someone else's and goes away
         void Forget(const MutAnyPtr& object);
@@ -47,13 +47,13 @@ namespace crimson
         [[nodiscard]] bool Has(const TypeInfo& type) const;
 
         // Here, or else the nearest one above. Null if there is none.
-        [[nodiscard]] const ScopeObject* Find(const TypeInfo& type) const;
+        [[nodiscard]] const Injectable* Find(const TypeInfo& type) const;
 
         [[nodiscard]] Entity Top() const { return m_top; }
-        [[nodiscard]] Container* Above() const { return m_above; }
-        void SetAbove(Container& above) { m_above = &above; }
+        [[nodiscard]] RunningScope* Above() const { return m_above; }
+        void SetAbove(RunningScope& above) { m_above = &above; }
 
-        [[nodiscard]] const std::vector<ScopeObject>& Objects() const { return m_objects; }
+        [[nodiscard]] const std::vector<Injectable>& Objects() const { return m_objects; }
 
         // The entities at and under the top, which is kept from the first time it is asked for. Null for the whole scene, which
         // needs none.
@@ -65,9 +65,9 @@ namespace crimson
     private:
         void AddMembers(entt::entity entity);
     private:
-        Container* m_above;
+        RunningScope* m_above;
         Entity m_top;
-        std::vector<ScopeObject> m_objects;
+        std::vector<Injectable> m_objects;
         std::unique_ptr<entt::storage<InScope>> m_members;
     };
 
@@ -75,7 +75,7 @@ namespace crimson
     class Scoped
     {
     public:
-        virtual void Attach(Container& scope) = 0;
+        virtual void Attach(RunningScope& scope) = 0;
     protected:
         ~Scoped() = default;
     };

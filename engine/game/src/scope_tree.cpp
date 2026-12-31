@@ -10,7 +10,7 @@
 namespace crimson
 {
     ScopeTree::ScopeTree(SceneEntities& entities, OnMoved onMoved)
-        : m_entities(entities), m_onMoved(std::move(onMoved)), m_top(std::make_unique<Container>(nullptr, entities.GetRoot()))
+        : m_entities(entities), m_onMoved(std::move(onMoved)), m_top(std::make_unique<RunningScope>(nullptr, entities.GetRoot()))
     {
         m_entities.Follow<RelationshipComponent>(*this);
     }
@@ -19,15 +19,15 @@ namespace crimson
     {
         m_entities.Unfollow<RelationshipComponent>(*this);
 
-        const auto depthOf = [](const std::unique_ptr<Container>& scope)
+        const auto depthOf = [](const std::unique_ptr<RunningScope>& scope)
         {
             int depth = 0;
-            for (const Container* above = scope->Above(); above; above = above->Above())
+            for (const RunningScope* above = scope->Above(); above; above = above->Above())
                 ++depth;
             return depth;
         };
 
-        std::vector<std::pair<int, std::unique_ptr<Container>>> deepestFirst;
+        std::vector<std::pair<int, std::unique_ptr<RunningScope>>> deepestFirst;
         for (auto& [entity, scope] : m_own)
             deepestFirst.emplace_back(-depthOf(scope), std::move(scope));
 
@@ -36,20 +36,20 @@ namespace crimson
             scope.reset();
     }
 
-    Container* ScopeTree::OwnOf(entt::entity entity) const
+    RunningScope* ScopeTree::OwnOf(entt::entity entity) const
     {
         const auto own = m_own.find(entity);
         return own != m_own.end() ? own->second.get() : nullptr;
     }
 
-    Container& ScopeTree::NearestOf(entt::entity entity) const
+    RunningScope& ScopeTree::NearestOf(entt::entity entity) const
     {
         return m_nearest.contains(entity) ? *m_nearest.get(entity) : *m_top;
     }
 
-    void ScopeTree::SetNearest(entt::entity entity, Container& scope)
+    void ScopeTree::SetNearest(entt::entity entity, RunningScope& scope)
     {
-        if (Container* own = OwnOf(entity); own && own != &scope)
+        if (RunningScope* own = OwnOf(entity); own && own != &scope)
         {
             own->SetAbove(scope);
             return;
@@ -70,13 +70,13 @@ namespace crimson
             ForEachUnder(child, visit);
     }
 
-    Container& ScopeTree::Make(entt::entity entity)
+    RunningScope& ScopeTree::Make(entt::entity entity)
     {
         assert(!OwnOf(entity) && "An entity has one scope");
 
         // The ones above have its entities already, as they did without it
-        auto made = std::make_unique<Container>(&NearestOf(entity), m_entities.GetEntity(entity));
-        Container& scope = *made;
+        auto made = std::make_unique<RunningScope>(&NearestOf(entity), m_entities.GetEntity(entity));
+        RunningScope& scope = *made;
         m_own.emplace(entity, std::move(made));
         SetNearest(entity, scope);
         return scope;
@@ -97,7 +97,7 @@ namespace crimson
 
     void ScopeTree::FreeGone()
     {
-        for (std::unique_ptr<Container>& scope : m_gone)
+        for (std::unique_ptr<RunningScope>& scope : m_gone)
             scope.reset();
 
         m_gone.clear();
@@ -105,7 +105,7 @@ namespace crimson
 
     void ScopeTree::OnAdded(entt::entity entity)
     {
-        Container& scope = NearestOf(m_entities.Get<RelationshipComponent>(entity).Parent);
+        RunningScope& scope = NearestOf(m_entities.Get<RelationshipComponent>(entity).Parent);
         if (&scope == m_top.get())
             return;
 
@@ -115,9 +115,9 @@ namespace crimson
 
     void ScopeTree::OnChanged(entt::entity entity)
     {
-        const Container* own = OwnOf(entity);
-        Container& before = own ? *own->Above() : NearestOf(entity);
-        Container& now = NearestOf(m_entities.Get<RelationshipComponent>(entity).Parent);
+        const RunningScope* own = OwnOf(entity);
+        RunningScope& before = own ? *own->Above() : NearestOf(entity);
+        RunningScope& now = NearestOf(m_entities.Get<RelationshipComponent>(entity).Parent);
         if (&before == &now)
             return;
 

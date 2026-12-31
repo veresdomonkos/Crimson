@@ -8,7 +8,7 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/physics/physics.hpp"
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 #include "crimson/game/frame_part.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/project/physics_settings.hpp"
@@ -57,7 +57,7 @@ namespace crimson
                                                              const QueryFilter& filter) const override;
 
         // The scene that it moves
-        void Attach(Container& scope) override;
+        void Attach(RunningScope& scope) override;
 
         // Puts what is drawn between two steps back exactly where the last one left it
         void BeginStep() override;

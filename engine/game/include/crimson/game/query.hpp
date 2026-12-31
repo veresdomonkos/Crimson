@@ -9,7 +9,7 @@
 #include <entt/core/type_traits.hpp>
 #include <entt/entity/registry.hpp>
 
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 #include "crimson/scene/component_builder.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/derived_components.hpp"
@@ -56,7 +56,7 @@ namespace crimson
     class Query final : public Scoped
     {
     public:
-        void Attach(Container& scope) override
+        void Attach(RunningScope& scope) override
         {
             m_entities = scope.Top().GetEntities();
             m_members = scope.Members();

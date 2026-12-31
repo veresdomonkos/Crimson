@@ -5,7 +5,7 @@
 #include "crimson/core/log.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/scene/entity_object.hpp"
+#include "crimson/scene/code_component.hpp"
 
 namespace crimson
 {
@@ -18,7 +18,7 @@ namespace crimson
     {
         const std::string name = m_type ? m_type->Name : "An object that no game has";
 
-        const auto* object = dynamic_cast<const EntityObject*>(this);
+        const auto* object = dynamic_cast<const CodeComponent*>(this);
         const ConstEntity entity = object ? object->GetEntity() : Entity{};
         if (!entity)
             return name;

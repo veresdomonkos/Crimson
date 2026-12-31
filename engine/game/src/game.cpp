@@ -14,9 +14,9 @@
 #include "crimson/game/spawner.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/derived_components.hpp"
-#include "crimson/scene/entity_object.hpp"
+#include "crimson/scene/code_component.hpp"
 #include "crimson/scene/scene_instances.hpp"
-#include "live_objects.hpp"
+#include "running_objects.hpp"
 #include "scene_spawner.hpp"
 #include "scope_tree.hpp"
 
@@ -52,7 +52,7 @@ namespace crimson
     }
 
     Game::Game(Scene& scene, GameTiming timing)
-        : m_entities(scene.Entities()), m_timing(timing), m_objects(std::make_unique<LiveObjects>(m_entities)),
+        : m_entities(scene.Entities()), m_timing(timing), m_objects(std::make_unique<RunningObjects>(m_entities)),
           m_scopes(std::make_unique<ScopeTree>(m_entities, [this](entt::entity entity) { m_moved.push_back(entity); }))
     {
         ScopeContents(m_scopes->Top()).Add(m_time);
@@ -83,7 +83,7 @@ namespace crimson
         m_parts.push_back(&part);
     }
 
-    const ScopeObject* Game::FindInTop(const TypeInfo& type) const
+    const Injectable* Game::FindInTop(const TypeInfo& type) const
     {
         return m_scopes->Top().Find(type);
     }
@@ -105,17 +105,17 @@ namespace crimson
     {
         const During busy(m_isBusy);
 
-        std::vector<LiveObject*> batch;
-        const auto addMade = [&](Container& scope)
+        std::vector<RunningObject*> batch;
+        const auto addMade = [&](RunningScope& scope)
         {
             // Unless it has another one, like a fake
             if (!scope.Has(TypeOf<Spawner>()))
                 ScopeContents(scope).AddAs<Spawner, SceneSpawner>(*this);
 
-            for (const ScopeObject& object : scope.Objects())
+            for (const Injectable& object : scope.Objects())
             {
-                if (object.Owner && !m_objects->Find(object.Found))
-                    batch.push_back(&m_objects->Add({ .Self = object.Self, .Found = object.Found, .In = &scope, .On = scope.Top().GetRaw(),
+                if (object.Owner && !m_objects->Find(object.Object))
+                    batch.push_back(&m_objects->Add({ .Object = object.Object, .In = &scope, .On = scope.Top().GetRaw(),
                                                       .IsOfScope = true, .Calls = object.Calls }));
             }
         };
@@ -127,7 +127,7 @@ namespace crimson
         {
             int Depth;
             Scope* AsScope;
-            EntityObject* Base;
+            CodeComponent* Base;
             MutAnyPtr Object;
         };
 
@@ -135,7 +135,7 @@ namespace crimson
         for (const auto& [on, type] : added)
         {
             // It can have gone again since
-            EntityObject* base = m_entities.Valid(on) ? m_entities.FindObjectBase(on, *type) : nullptr;
+            CodeComponent* base = m_entities.Valid(on) ? m_entities.FindObjectBase(on, *type) : nullptr;
             const MutAnyPtr object = base ? m_entities.FindObject(on, *type) : MutAnyPtr();
             if (base && !m_objects->Find(object))
                 placed.push_back({ DepthOf(m_entities, on), dynamic_cast<Scope*>(base), base, object });
@@ -149,7 +149,7 @@ namespace crimson
             if (!asScope)
             {
                 if (!m_objects->Find(object)) // added twice
-                    batch.push_back(&m_objects->Add({ .Self = object, .Found = object, .In = &m_scopes->NearestOf(on), .On = on,
+                    batch.push_back(&m_objects->Add({ .Object = object, .In = &m_scopes->NearestOf(on), .On = on,
                                                       .Calls = dynamic_cast<Callbacks*>(base) }));
                 continue;
             }
@@ -164,17 +164,17 @@ namespace crimson
             if (!m_objects->Under(on).empty())
                 m_moved.push_back(on);
 
-            Container& scope = m_scopes->Make(on);
+            RunningScope& scope = m_scopes->Make(on);
             ScopeContents contents(scope);
             asScope->Configure(contents);
             addMade(scope);
         }
 
-        for (LiveObject* object : batch)
+        for (RunningObject* object : batch)
         {
             if (object->Calls)
             {
-                object->Calls->m_type = object->Self.Type();
+                object->Calls->m_type = object->Object.Type();
                 object->Calls->m_isDestroyed = false; // which it is after a game before this one
             }
 
@@ -183,9 +183,9 @@ namespace crimson
 
         m_objects->Sort(batch);
 
-        for (LiveObject* object : batch)
+        for (RunningObject* object : batch)
         {
-            object->IsReady = LiveObjects::IsMet(*object);
+            object->IsReady = RunningObjects::IsMet(*object);
             if (!object->IsReady && !object->Misses && !object->IsInCircle)
                 LOG_ERROR("[Game] {} isn't started, as something that it needs isn't", object->Label());
 
@@ -241,7 +241,7 @@ namespace crimson
         if (m_isChanging)
             return true;
 
-        const std::vector<LiveObject*> objects = m_objects->Under(entity.GetRaw());
+        const std::vector<RunningObject*> objects = m_objects->Under(entity.GetRaw());
         if (!m_isBusy)
         {
             const During busy(m_isBusy);
@@ -249,7 +249,7 @@ namespace crimson
             return true;
         }
 
-        for (const LiveObject* object : objects)
+        for (const RunningObject* object : objects)
         {
             if (object->Calls)
             {
@@ -350,15 +350,15 @@ namespace crimson
 
     void Game::RemoveNow(const Removal& removal)
     {
-        std::vector<LiveObject*> gone;
+        std::vector<RunningObject*> gone;
         bool isScope = false;
 
         for (const TypeInfo* component : removal.Components)
         {
-            if (!EntityObjectOf(*component))
+            if (!CodeComponentOf(*component))
                 continue;
 
-            if (LiveObject* object = m_objects->Find(m_entities.FindObject(removal.On, *component)))
+            if (RunningObject* object = m_objects->Find(m_entities.FindObject(removal.On, *component)))
                 gone.push_back(object);
 
             isScope = isScope || (m_scopes->HasOwn(removal.On) && dynamic_cast<Scope*>(m_entities.FindObjectBase(removal.On, *component)));
@@ -367,9 +367,9 @@ namespace crimson
         // With a scope goes what it made
         if (isScope)
         {
-            const Container& scope = m_scopes->NearestOf(removal.On);
+            const RunningScope& scope = m_scopes->NearestOf(removal.On);
             std::ranges::copy_if(m_objects->On(removal.On), std::back_inserter(gone),
-                                 [&](const LiveObject* object) { return object->IsOfScope && object->In == &scope; });
+                                 [&](const RunningObject* object) { return object->IsOfScope && object->In == &scope; });
         }
 
         End(std::move(gone));
@@ -382,22 +382,25 @@ namespace crimson
         }
     }
 
-    void Game::End(std::vector<LiveObject*> objects)
+    void Game::End(std::vector<RunningObject*> objects)
     {
-        std::ranges::sort(objects, std::ranges::greater{}, &LiveObject::Rank);
-        const std::unordered_set<LiveObject*> gone(objects.begin(), objects.end());
+        std::ranges::sort(objects, std::ranges::greater{}, &RunningObject::Rank);
+        const std::unordered_set<RunningObject*> gone(objects.begin(), objects.end());
 
         // First who stays stops using them, while they still work
-        std::vector<LiveObject*> users;
-        for (const LiveObject* object : objects)
+        std::vector<RunningObject*> users;
+        for (const RunningObject* object : objects)
         {
-            for (LiveObject* user : object->Users)
+            for (RunningObject* user : object->Users)
             {
                 if (gone.contains(user) || std::ranges::contains(users, user))
                     continue;
 
                 if (!m_entities.Has<LeavingComponent>(user->On))
-                    LOG_ERROR("[Game] {} stops, as the {} it was given is destroyed", user->Label(), object->Found.Type()->Name);
+                {
+                    const auto injection = std::ranges::find(user->Injections, object, &RunningObject::Injection::From);
+                    LOG_ERROR("[Game] {} stops, as the {} it was given is destroyed", user->Label(), injection->Need->Type->Name);
+                }
 
                 user->Misses = true;
                 users.push_back(user);
@@ -407,7 +410,7 @@ namespace crimson
         if (!users.empty())
             UpdateReady();
 
-        for (LiveObject* object : objects)
+        for (RunningObject* object : objects)
         {
             Disconnect(*object);
 
@@ -419,14 +422,14 @@ namespace crimson
                 Guarded(*object->Calls, "OnDestroyed", [&] { object->Calls->OnDestroyed(); });
         }
 
-        for (LiveObject* user : users)
-            LiveObjects::TakeBack(*user, gone);
+        for (RunningObject* user : users)
+            RunningObjects::TakeBack(*user, gone);
 
-        for (const LiveObject* object : objects)
+        for (const RunningObject* object : objects)
         {
             // A scope can have a behaviour of any entity
             if (!object->IsOfScope)
-                m_scopes->Forget(object->Found);
+                m_scopes->Forget(object->Object);
         }
 
         m_objects->Remove(objects);
@@ -434,13 +437,13 @@ namespace crimson
 
     void Game::GiveAgain(const std::vector<entt::entity>& moved)
     {
-        std::vector<LiveObject*> changed;
+        std::vector<RunningObject*> changed;
         for (const entt::entity entity : moved)
         {
             if (!m_entities.Valid(entity))
                 continue;
 
-            for (LiveObject* object : m_objects->Under(entity))
+            for (RunningObject* object : m_objects->Under(entity))
             {
                 if (!object->IsOfScope)
                     object->In = &m_scopes->NearestOf(object->On);
@@ -453,11 +456,11 @@ namespace crimson
         if (changed.empty())
             return;
 
-        std::ranges::sort(changed, std::ranges::greater{}, &LiveObject::Rank);
-        for (LiveObject* object : changed)
+        std::ranges::sort(changed, std::ranges::greater{}, &RunningObject::Rank);
+        for (RunningObject* object : changed)
             Disconnect(*object);
 
-        for (LiveObject* object : changed | std::views::reverse)
+        for (RunningObject* object : changed | std::views::reverse)
         {
             m_objects->Give(*object);
             m_checked.push_back(object->On);
@@ -465,16 +468,16 @@ namespace crimson
 
         // The order of the others can follow from what these have now
         m_objects->SortAll();
-        std::ranges::sort(m_connected, {}, &LiveObject::Rank);
+        std::ranges::sort(m_connected, {}, &RunningObject::Rank);
         UpdateReady();
     }
 
     void Game::UpdateReady()
     {
-        std::vector<LiveObject*> stopped;
-        for (LiveObject* object : m_objects->InOrder())
+        std::vector<RunningObject*> stopped;
+        for (RunningObject* object : m_objects->InOrder())
         {
-            const bool isReady = LiveObjects::IsMet(*object);
+            const bool isReady = RunningObjects::IsMet(*object);
             if (isReady == std::exchange(object->IsReady, isReady))
                 continue;
 
@@ -484,26 +487,26 @@ namespace crimson
                 stopped.push_back(object);
         }
 
-        for (LiveObject* object : stopped | std::views::reverse)
+        for (RunningObject* object : stopped | std::views::reverse)
             Disconnect(*object);
     }
 
-    bool Game::ShouldRun(const LiveObject& object) const
+    bool Game::ShouldRun(const RunningObject& object) const
     {
         return object.Calls && object.IsReady && !object.Calls->IsDestroyed() && !m_entities.Has<InactiveInHierarchyComponent>(object.On);
     }
 
     void Game::Check(const std::vector<entt::entity>& entities)
     {
-        std::vector<LiveObject*> starts;
-        std::vector<LiveObject*> stops;
+        std::vector<RunningObject*> starts;
+        std::vector<RunningObject*> stops;
 
         for (const entt::entity entity : std::unordered_set<entt::entity>(entities.begin(), entities.end()))
         {
             if (!m_entities.Valid(entity))
                 continue;
 
-            for (LiveObject* object : m_objects->On(entity))
+            for (RunningObject* object : m_objects->On(entity))
             {
                 const bool isConnected = object->Calls && object->Calls->m_isConnected;
                 if (ShouldRun(*object) != isConnected)
@@ -511,14 +514,14 @@ namespace crimson
             }
         }
 
-        std::ranges::sort(starts, {}, &LiveObject::Rank);
-        std::ranges::sort(stops, std::ranges::greater{}, &LiveObject::Rank);
+        std::ranges::sort(starts, {}, &RunningObject::Rank);
+        std::ranges::sort(stops, std::ranges::greater{}, &RunningObject::Rank);
 
-        for (LiveObject* object : stops)
+        for (RunningObject* object : stops)
             Disconnect(*object);
-        for (LiveObject* object : starts)
+        for (RunningObject* object : starts)
             Create(*object);
-        for (LiveObject* object : starts)
+        for (RunningObject* object : starts)
         {
             // One before it can have destroyed it
             if (ShouldRun(*object))
@@ -526,20 +529,20 @@ namespace crimson
         }
     }
 
-    void Game::Create(LiveObject& object)
+    void Game::Create(RunningObject& object)
     {
         if (!std::exchange(object.IsCreated, true))
             Guarded(*object.Calls, "OnCreated", [&] { object.Calls->OnCreated(); });
     }
 
-    void Game::Connect(LiveObject& object)
+    void Game::Connect(RunningObject& object)
     {
         object.Calls->m_isConnected = true;
-        m_connected.insert(std::ranges::upper_bound(m_connected, object.Rank, {}, &LiveObject::Rank), &object);
+        m_connected.insert(std::ranges::upper_bound(m_connected, object.Rank, {}, &RunningObject::Rank), &object);
         Guarded(*object.Calls, "OnConnected", [&] { object.Calls->OnConnected(); });
     }
 
-    void Game::Disconnect(LiveObject& object)
+    void Game::Disconnect(RunningObject& object)
     {
         if (!object.Calls || !object.Calls->m_isConnected)
             return;
@@ -554,7 +557,7 @@ namespace crimson
     {
         ApplyChanges();
 
-        for (const LiveObject* object : m_connected)
+        for (const RunningObject* object : m_connected)
         {
             if (!object->Calls->IsDestroyed())
                 Guarded(*object->Calls, name, [&] { (object->Calls->*callback)(); });

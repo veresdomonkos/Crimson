@@ -5,7 +5,7 @@
 #include "crimson/scene/behaviour_builder.hpp"
 #include "crimson/scene/component_id.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/scene/entity_object.hpp"
+#include "crimson/scene/code_component.hpp"
 
 namespace crimson
 {
@@ -14,7 +14,7 @@ namespace crimson
     //
     // It is for the individual things of a scene, of which there are hundreds. What does the same to thousands is an EntryPoint with
     // a Query over components.
-    class Behaviour : public Callbacks, public EntityObject
+    class Behaviour : public Callbacks, public CodeComponent
     {
     public:
         // Destroys its entity, with what is under it. Nothing calls it from here on, but for OnDisconnected and OnDestroyed at the end

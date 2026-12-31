@@ -1,4 +1,4 @@
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -8,15 +8,15 @@
 
 namespace crimson
 {
-    Container::~Container()
+    RunningScope::~RunningScope()
     {
         while (!m_objects.empty())
             m_objects.pop_back();
     }
 
-    void Container::Put(ScopeObject object)
+    void RunningScope::Put(Injectable object)
     {
-        const TypeInfo* type = object.Found.Type();
+        const TypeInfo* type = object.InjectedAs.Type();
         if (Has(*type))
         {
             const auto* name = m_top ? m_top.TryGet<NameComponent>() : nullptr;
@@ -26,21 +26,21 @@ namespace crimson
         m_objects.push_back(std::move(object));
     }
 
-    void Container::Forget(const MutAnyPtr& object)
+    void RunningScope::Forget(const MutAnyPtr& object)
     {
-        std::erase_if(m_objects, [&](const ScopeObject& other) { return !other.Owner && other.Found == object; });
+        std::erase_if(m_objects, [&](const Injectable& other) { return !other.Owner && other.Object == object; });
     }
 
-    bool Container::Has(const TypeInfo& type) const
+    bool RunningScope::Has(const TypeInfo& type) const
     {
-        return std::ranges::any_of(m_objects, [&](const ScopeObject& object) { return object.Found.Type() == &type; });
+        return std::ranges::any_of(m_objects, [&](const Injectable& object) { return object.InjectedAs.Type() == &type; });
     }
 
-    const ScopeObject* Container::Find(const TypeInfo& type) const
+    const Injectable* RunningScope::Find(const TypeInfo& type) const
     {
-        for (const Container* scope = this; scope; scope = scope->m_above)
+        for (const RunningScope* scope = this; scope; scope = scope->m_above)
         {
-            const auto found = std::ranges::find_if(scope->m_objects, [&](const ScopeObject& object) { return object.Found.Type() == &type; });
+            const auto found = std::ranges::find_if(scope->m_objects, [&](const Injectable& object) { return object.InjectedAs.Type() == &type; });
             if (found != scope->m_objects.end())
                 return &*found;
         }
@@ -48,7 +48,7 @@ namespace crimson
         return nullptr;
     }
 
-    const entt::storage<InScope>* Container::Members()
+    const entt::storage<InScope>* RunningScope::Members()
     {
         if (!m_above)
             return nullptr;
@@ -62,25 +62,25 @@ namespace crimson
         return m_members.get();
     }
 
-    void Container::AddMembers(entt::entity entity)
+    void RunningScope::AddMembers(entt::entity entity)
     {
         m_members->emplace(entity);
         for (const entt::entity child : std::as_const(*m_top.GetEntities()).Get<RelationshipComponent>(entity).Children)
             AddMembers(child);
     }
 
-    void Container::Enter(entt::entity entity)
+    void RunningScope::Enter(entt::entity entity)
     {
-        for (Container* scope = this; scope; scope = scope->m_above)
+        for (RunningScope* scope = this; scope; scope = scope->m_above)
         {
             if (scope->m_members && !scope->m_members->contains(entity))
                 scope->m_members->emplace(entity);
         }
     }
 
-    void Container::Leave(entt::entity entity)
+    void RunningScope::Leave(entt::entity entity)
     {
-        for (Container* scope = this; scope; scope = scope->m_above)
+        for (RunningScope* scope = this; scope; scope = scope->m_above)
         {
             if (scope->m_members)
                 scope->m_members->remove(entity);

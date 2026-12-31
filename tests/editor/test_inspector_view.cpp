@@ -975,7 +975,7 @@ TEST_CASE_METHOD(PanelRig, "Add Component adds by keyboard what the arrows or th
 
 namespace
 {
-    class Winch : public EntityObject
+    class Winch : public CodeComponent
     {
     public:
         ComponentID<LightComponent> Lamp;

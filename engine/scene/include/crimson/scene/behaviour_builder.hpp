@@ -7,7 +7,7 @@
 #include <entt/core/type_info.hpp>
 
 #include "crimson/scene/component_id.hpp"
-#include "crimson/scene/entity_object.hpp"
+#include "crimson/scene/code_component.hpp"
 #include "crimson/reflection/class_builder.hpp"
 #include "crimson/reflection/erased_access.hpp"
 
@@ -17,17 +17,17 @@ namespace crimson
     //
     // What T has to be is asked of the constructors, as a class can name its builder in a friend before it is complete.
     template <typename T, typename Self>
-    class EntityObjectBuilder : public FieldsBuilder<T, Self>
+    class CodeComponentBuilder : public FieldsBuilder<T, Self>
     {
     protected:
-        explicit EntityObjectBuilder(TypeInfo& type) requires std::derived_from<T, EntityObject> && std::default_initializable<T>
+        explicit CodeComponentBuilder(TypeInfo& type) requires std::derived_from<T, CodeComponent> && std::default_initializable<T>
             : FieldsBuilder<T, Self>(type)
         {
-            type.MakeRole<EntityObjectInfo>().Setup(entt::type_hash<T>::value(), []
+            type.MakeRole<CodeComponentInfo>().Setup(entt::type_hash<T>::value(), []
             {
                 auto made = std::make_unique<T>();
                 T* object = made.get();
-                return OwnedObject{ std::move(made), object };
+                return StoredCodeComponent{ std::move(made), object };
             });
 
             // The editor's edits, undo and clipboard have one of its own, with the exported fields
@@ -58,10 +58,10 @@ namespace crimson
     //           .Require(&Turret::m_transform);
     //   }
     template <typename T>
-    class BehaviourBuilder : public EntityObjectBuilder<T, BehaviourBuilder<T>>
+    class BehaviourBuilder : public CodeComponentBuilder<T, BehaviourBuilder<T>>
     {
     public:
-        explicit BehaviourBuilder(TypeInfo& type) requires std::derived_from<T, EntityObject> : EntityObjectBuilder<T, BehaviourBuilder<T>>(type) {}
+        explicit BehaviourBuilder(TypeInfo& type) requires std::derived_from<T, CodeComponent> : CodeComponentBuilder<T, BehaviourBuilder<T>>(type) {}
 
         // The member gets the object of its type from the nearest scope that has one, before OnCreated
         template <typename S, typename Owner>
@@ -72,7 +72,7 @@ namespace crimson
         }
 
         // The member gets the other object on its own entity, which has to have it, and can't lose it while it has this
-        template <std::derived_from<EntityObject> S, typename Owner>
+        template <std::derived_from<CodeComponent> S, typename Owner>
         BehaviourBuilder& Require(S* Owner::* member)
         {
             this->m_type.Needs.push_back(NeedOf<T>(member, NeedFrom::Entity));

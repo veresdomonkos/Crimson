@@ -10,7 +10,7 @@ set(SCENE_HEADERS
     include/crimson/scene/entity.hpp
     include/crimson/scene/entity_copy.hpp
     include/crimson/scene/entity_fields.hpp
-    include/crimson/scene/entity_object.hpp
+    include/crimson/scene/code_component.hpp
 
     include/crimson/scene/project/input_actions.hpp
     include/crimson/scene/project/physics_settings.hpp
@@ -37,7 +37,7 @@ set(SCENE_SOURCES
     src/derived_component_updater.cpp
     src/entity_copy.cpp
     src/entity_fields.cpp
-    src/entity_object.cpp
+    src/code_component.cpp
     src/gltf_importer.cpp
     src/gltf_materials.cpp
     src/gltf_materials.hpp

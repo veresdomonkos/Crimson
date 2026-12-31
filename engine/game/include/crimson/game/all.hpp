@@ -8,9 +8,9 @@
 #include <entt/entity/registry.hpp>
 
 #include "crimson/game/behaviour.hpp"
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/scene/entity_object.hpp"
+#include "crimson/scene/code_component.hpp"
 #include "crimson/reflection/type_builder.hpp"
 
 namespace crimson
@@ -64,7 +64,7 @@ namespace crimson
             std::size_t m_count = m_all ? m_all->Count() : 0; // what is added in the loop comes after it, and doesn't run yet
         };
 
-        void Attach(Container& scope) override
+        void Attach(RunningScope& scope) override
         {
             m_entities = scope.Top().GetEntities();
             m_members = scope.Members();
@@ -84,12 +84,12 @@ namespace crimson
         // Null if it isn't one that runs under the scope
         [[nodiscard]] T* At(std::size_t index) const
         {
-            const auto& pool = static_cast<const entt::storage_for_t<OwnedObject>&>(*m_entities->ObjectsOf(TypeOf<T>()));
+            const auto& pool = static_cast<const entt::storage_for_t<StoredCodeComponent>&>(*m_entities->ObjectsOf(TypeOf<T>()));
             const entt::entity entity = pool[index];
             if (m_members && !m_members->contains(entity))
                 return nullptr;
 
-            const OwnedObject& owned = pool.get(entity);
+            const StoredCodeComponent& owned = pool.get(entity);
             T* object = owned.Object.TryAs<T>();
             return !owned.IsRemoving && object->IsConnected() ? object : nullptr;
         }

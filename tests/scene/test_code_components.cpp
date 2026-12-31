@@ -26,7 +26,7 @@ using crimson::tests::WrittenScene;
 
 namespace
 {
-    class Engine : public EntityObject
+    class Engine : public CodeComponent
     {
     public:
         float Power = 2.0f;
@@ -35,7 +35,7 @@ namespace
 
     void Describe(BehaviourBuilder<Engine>& engine) { engine.Named("engine", "Engine").Export("power", &Engine::Power); }
 
-    class Wheel : public EntityObject
+    class Wheel : public CodeComponent
     {
     public:
         ComponentID<Engine> TurnedBy;
@@ -49,7 +49,7 @@ namespace
     }
 
     // Requires a wheel, which requires more
-    class Axle : public EntityObject
+    class Axle : public CodeComponent
     {
     public:
         Wheel* Turns = nullptr;
@@ -60,13 +60,13 @@ namespace
     // Each of the two requires the other
     class Right;
 
-    class Left : public EntityObject
+    class Left : public CodeComponent
     {
     public:
         Right* Other = nullptr;
     };
 
-    class Right : public EntityObject
+    class Right : public CodeComponent
     {
     public:
         Left* Other = nullptr;
@@ -92,7 +92,7 @@ namespace
     };
 }
 
-TEST_CASE_METHOD(Fixture, "An object on an entity stays where it is in memory, and knows its entity", "[entity objects]")
+TEST_CASE_METHOD(Fixture, "An object on an entity stays where it is in memory, and knows its entity", "[code components]")
 {
     const Entity first = World.CreateEntity("First");
     Engine& engine = first.Emplace<Engine>();
@@ -114,7 +114,7 @@ TEST_CASE_METHOD(Fixture, "An object on an entity stays where it is in memory, a
     CHECK_FALSE(first.Has<Engine>());
 }
 
-TEST_CASE_METHOD(Fixture, "A copy of an object is a new one with the exported fields only", "[entity objects]")
+TEST_CASE_METHOD(Fixture, "A copy of an object is a new one with the exported fields only", "[code components]")
 {
     const Entity car = World.CreateEntity("Car");
     Engine& engine = car.Emplace<Engine>();
@@ -144,7 +144,7 @@ TEST_CASE_METHOD(Fixture, "A copy of an object is a new one with the exported fi
     }
 }
 
-TEST_CASE_METHOD(Fixture, "Objects are saved in a scene file and read back, with what they name", "[entity objects]")
+TEST_CASE_METHOD(Fixture, "Objects are saved in a scene file and read back, with what they name", "[code components]")
 {
     const Entity car = World.CreateEntity("Car");
     car.Emplace<Engine>().Power = 7.0f;
@@ -167,7 +167,7 @@ TEST_CASE_METHOD(Fixture, "Objects are saved in a scene file and read back, with
     CHECK(turnedBy.Get<Engine>().Power == 7.0f);
 }
 
-TEST_CASE_METHOD(Fixture, "What an object on the same entity requires can't be removed before it", "[entity objects]")
+TEST_CASE_METHOD(Fixture, "What an object on the same entity requires can't be removed before it", "[code components]")
 {
     const Entity car = World.CreateEntity("Car");
     car.Emplace<Engine>();
@@ -205,7 +205,7 @@ TEST_CASE_METHOD(Fixture, "What an object on the same entity requires can't be r
     CHECK(errors.Count() == 2);
 }
 
-TEST_CASE_METHOD(Fixture, "Adding a component adds what it requires, and what that requires", "[entity objects]")
+TEST_CASE_METHOD(Fixture, "Adding a component adds what it requires, and what that requires", "[code components]")
 {
     const Entity car = World.CreateEntity("Car");
 
@@ -225,7 +225,7 @@ TEST_CASE_METHOD(Fixture, "Adding a component adds what it requires, and what th
     }
 }
 
-TEST_CASE_METHOD(Fixture, "Adding what is there because it is required is refused, and changes nothing", "[entity objects]")
+TEST_CASE_METHOD(Fixture, "Adding what is there because it is required is refused, and changes nothing", "[code components]")
 {
     const Entity car = World.CreateEntity("Car");
     car.Emplace<Axle>();

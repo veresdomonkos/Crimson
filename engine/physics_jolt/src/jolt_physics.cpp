@@ -154,7 +154,7 @@ namespace crimson
         return m_world->OverlapBox(center, halfExtents, rotation, filter);
     }
 
-    void JoltPhysics::Attach(Container& scope)
+    void JoltPhysics::Attach(RunningScope& scope)
     {
         m_entities = scope.Top().GetEntities();
         m_readers = std::make_unique<Readers>(*m_entities);

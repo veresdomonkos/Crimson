@@ -10,7 +10,7 @@
 #include <entt/entity/entity.hpp>
 
 #include "crimson/game/callbacks.hpp"
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 #include "crimson/scene/scene_entities.hpp"
 #include "crimson/reflection/any_ptr.hpp"
 #include "crimson/reflection/type_info.hpp"
@@ -19,19 +19,18 @@ namespace crimson
 {
     // An object that a running scene has: a behaviour on an entity, or one that a scope made. It is kept in one place from when it is
     // added until it is removed.
-    struct LiveObject
+    struct RunningObject
     {
         // Something it was given
-        struct Use
+        struct Injection
         {
             const NeedInfo* Need;
             const void* Value;
-            LiveObject* Provider; // null for what isn't a live object, like the Asset Manager
+            RunningObject* From; // null for what isn't a running object, like the Asset Manager
         };
 
-        MutAnyPtr Self;
-        MutAnyPtr Found; // what others get of it
-        Container* In = nullptr;
+        MutAnyPtr Object; // as its own class
+        RunningScope* In = nullptr;
         entt::entity On = entt::null; // the entity it is on, or that its scope is of
         bool IsOfScope = false;       // a scope made it
         Callbacks* Calls = nullptr;   // null for a plain class
@@ -42,63 +41,63 @@ namespace crimson
         bool IsReady = false;    // it has all it needs, which is ready too
         bool IsCreated = false;  // OnCreated ran
 
-        std::vector<Use> Uses;
-        std::unordered_set<LiveObject*> Users; // that were given it
+        std::vector<Injection> Injections;
+        std::unordered_set<RunningObject*> Users; // that were given it
 
         // For logs
-        [[nodiscard]] std::string Label() const { return Calls ? Calls->Label() : Self.Type()->Name; }
+        [[nodiscard]] std::string Label() const { return Calls ? Calls->Label() : Object.Type()->Name; }
     };
 
-    // The live objects, who was given what, and the order that follows from that
-    class LiveObjects
+    // The running objects, who was given what, and the order that follows from that
+    class RunningObjects
     {
     public:
-        explicit LiveObjects(SceneEntities& entities) : m_entities(entities) {}
+        explicit RunningObjects(SceneEntities& entities) : m_entities(entities) {}
 
-        LiveObject& Add(LiveObject object);
+        RunningObject& Add(RunningObject object);
 
         // Only they themselves may still use one of them
-        void Remove(const std::vector<LiveObject*>& objects);
+        void Remove(const std::vector<RunningObject*>& objects);
 
-        // The one that others get as this, or null
-        [[nodiscard]] LiveObject* Find(const MutAnyPtr& found) const;
+        // The one that is this object, or null
+        [[nodiscard]] RunningObject* Find(const MutAnyPtr& object) const;
 
         // The ones on the entity, which are its behaviours and what its scope made, in the order they were added
-        [[nodiscard]] const std::vector<LiveObject*>& On(entt::entity entity) const;
+        [[nodiscard]] const std::vector<RunningObject*>& On(entt::entity entity) const;
 
         // The same for all that is under it too
-        [[nodiscard]] std::vector<LiveObject*> Under(entt::entity entity) const;
+        [[nodiscard]] std::vector<RunningObject*> Under(entt::entity entity) const;
 
         // All of them, in starting order
-        [[nodiscard]] std::vector<LiveObject*> InOrder() const;
+        [[nodiscard]] std::vector<RunningObject*> InOrder() const;
 
         // Gives the object what it needs, and nothing for what isn't there, which is logged
-        void Give(LiveObject& object);
+        void Give(RunningObject& object);
 
         // Takes away what it was given of the others
-        static void TakeBack(LiveObject& user, const std::unordered_set<LiveObject*>& providers);
+        static void TakeBack(RunningObject& user, const std::unordered_set<RunningObject*>& providers);
 
         // Whether its scopes would give it something else now than what it has
-        [[nodiscard]] bool WouldGiveOther(const LiveObject& object) const;
+        [[nodiscard]] bool WouldGiveOther(const RunningObject& object) const;
 
         // Puts what is needed before who needs it, and otherwise leaves them in the order they are in, and gives them the next ranks.
         // The ones that need each other are logged.
-        void Sort(std::vector<LiveObject*>& objects);
+        void Sort(std::vector<RunningObject*>& objects);
 
         // The same for all there are
         void SortAll();
 
         // Whether it has all it needs, and that is ready
-        [[nodiscard]] static bool IsMet(const LiveObject& object);
+        [[nodiscard]] static bool IsMet(const RunningObject& object);
     private:
-        // What the need gets now, and which live object that is, if it is one. Both null if there is none.
-        [[nodiscard]] std::pair<void*, LiveObject*> Look(const LiveObject& object, const NeedInfo& need) const;
+        // What the need gets now, and which running object that is, if it is one. Both null if there is none.
+        [[nodiscard]] std::pair<void*, RunningObject*> Look(const RunningObject& object, const NeedInfo& need) const;
 
-        static void StopUsing(LiveObject& object);
+        static void StopUsing(RunningObject& object);
     private:
         SceneEntities& m_entities;
         uint64_t m_lastRank = 0;
-        std::unordered_map<const void*, std::unique_ptr<LiveObject>> m_objects; // by the address that others get
-        std::unordered_map<entt::entity, std::vector<LiveObject*>> m_on;
+        std::unordered_map<const void*, std::unique_ptr<RunningObject>> m_objects; // by the address of the Object
+        std::unordered_map<entt::entity, std::vector<RunningObject*>> m_on;
     };
 }

@@ -126,6 +126,41 @@ namespace
     void Describe(ClassBuilder<Egg>& egg) { egg.Named("Egg").Inject(&Egg::From); }
     void Describe(ClassBuilder<Farmer>& farmer) { farmer.Named("Farmer").Inject(&Farmer::Feeds); }
 
+    class Reading
+    {
+    public:
+        virtual ~Reading() = default;
+
+        [[nodiscard]] virtual int Read() const = 0;
+    };
+
+    void Describe(TypeBuilder<Reading>& reading) { reading.Named("Reading"); }
+
+    // Its Reading is its second base, so that isn't at the address of the object
+    class Clock : public EntryPoint, public Reading
+    {
+    public:
+        [[nodiscard]] int Read() const override { return 7; }
+    };
+
+    void Describe(ClassBuilder<Clock>& clock) { clock.Named("Clock"); }
+
+    class ClockScope : public Scope
+    {
+    public:
+        void Configure(ScopeContents& contents) override { contents.AddAs<Reading, Clock>(); }
+    };
+
+    void Describe(ScopeBuilder<ClockScope>& scope) { scope.Named("clockScope", "Clock Scope"); }
+
+    class Dial : public Behaviour
+    {
+    public:
+        Reading* From = nullptr;
+    };
+
+    void Describe(BehaviourBuilder<Dial>& dial) { dial.Named("dial", "Dial").Inject(&Dial::From); }
+
     // The object that a script engine makes for each of a script class
     class ScriptBehaviour : public Behaviour
     {
@@ -294,6 +329,24 @@ TEST_CASE_METHOD(Fixture, "A scope has the behaviour that it names, and who was 
     CHECK(painter.Painted == nullptr);
 }
 
+TEST_CASE_METHOD(Fixture, "Who was given an object as its interface stops when that object goes", "[runtime]")
+{
+    Left.Emplace<ClockScope>();
+    const Dial& dial = LeftRoom.Emplace<Dial>();
+
+    Game game(World);
+    game.Start();
+    game.RunFrame(0.0);
+    REQUIRE(dial.From);
+    CHECK(dial.From->Read() == 7);
+
+    const LogCounter errors(LogLevel::Error, "Dial on 'Left room' stops, as the Reading it was given is destroyed");
+    Left.Remove<ClockScope>();
+    CHECK(errors.Count() == 1);
+    CHECK_FALSE(dial.IsConnected());
+    CHECK(dial.From == nullptr);
+}
+
 TEST_CASE_METHOD(Fixture, "A scope can be added and removed while the game runs", "[runtime]")
 {
     AddScope(World.GetRoot(), "all");
@@ -323,11 +376,11 @@ TEST_CASE_METHOD(Fixture, "A behaviour whose class is only known at runtime is g
     TypeRegistry types;
     TypeInfo& script = *types.RegisterRuntimeType("shopkeeper", "Shopkeeper");
     script.Needs.push_back({ &TypeOf<Score>(), NeedFrom::Scope, [](void* object, void* value) { static_cast<ScriptBehaviour*>(object)->Given = value; } });
-    script.MakeRole<EntityObjectInfo>().Setup(entt::hashed_string::value(script.Id.c_str()), [&script]
+    script.MakeRole<CodeComponentInfo>().Setup(entt::hashed_string::value(script.Id.c_str()), [&script]
     {
         auto made = std::make_unique<ScriptBehaviour>();
         void* object = made.get();
-        return OwnedObject{ std::move(made), ErasedAccess::Make(script, object) };
+        return StoredCodeComponent{ std::move(made), ErasedAccess::Make(script, object) };
     });
 
     AddScope(Left, "left");

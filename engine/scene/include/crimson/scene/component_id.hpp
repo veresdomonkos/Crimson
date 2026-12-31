@@ -8,11 +8,11 @@
 
 namespace crimson
 {
-    class EntityObject;
+    class CodeComponent;
 
-    // A class with code whose objects are on entities, like a behaviour (entity_object.hpp)
+    // A class with code whose objects are on entities, like a behaviour (code_component.hpp)
     template <typename T>
-    concept ObjectComponent = std::derived_from<T, EntityObject> && Described<T>;
+    concept CodeComponentType = std::derived_from<T, CodeComponent> && Described<T>;
 
     // The component T of an entity, like the Health that a health bar shows. It is the entity's id, and a file has only that, as
     // whoever has the reference knows the component. FindEntity gives the entity while it has the component. Keep this and not
@@ -38,7 +38,7 @@ namespace crimson
     };
 
     // The component is only looked at here, so a header can have a ComponentID of one that it only declares
-    template <typename T> requires AuthoredComponent<T> || ObjectComponent<T>
+    template <typename T> requires AuthoredComponent<T> || CodeComponentType<T>
     void Describe(TypeBuilder<ComponentID<T>>& type)
     {
         type.Named("Component reference").Is(EntityIdAccess{

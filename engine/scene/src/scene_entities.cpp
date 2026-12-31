@@ -11,7 +11,7 @@
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/derived_components.hpp"
 #include "crimson/scene/entity.hpp"
-#include "crimson/scene/entity_object.hpp"
+#include "crimson/scene/code_component.hpp"
 #include "crimson/reflection/type_info.hpp"
 
 namespace crimson
@@ -232,7 +232,7 @@ namespace crimson
 
     void SceneEntities::OnAdded(entt::entity handle, const TypeInfo& component)
     {
-        const EntityObjectInfo* info = EntityObjectOf(component);
+        const CodeComponentInfo* info = CodeComponentOf(component);
         if (!info)
             return;
 
@@ -285,30 +285,30 @@ namespace crimson
 
     MutAnyPtr SceneEntities::FindObject(entt::entity handle, const TypeInfo& object)
     {
-        const OwnedObject* found = EntityObjectOf(object)->On(m_registry, handle);
+        const StoredCodeComponent* found = CodeComponentOf(object)->On(m_registry, handle);
         return found ? found->Object : MutAnyPtr();
     }
 
-    EntityObject* SceneEntities::FindObjectBase(entt::entity handle, const TypeInfo& object)
+    CodeComponent* SceneEntities::FindObjectBase(entt::entity handle, const TypeInfo& object)
     {
-        const OwnedObject* found = EntityObjectOf(object)->On(m_registry, handle);
+        const StoredCodeComponent* found = CodeComponentOf(object)->On(m_registry, handle);
         return found ? found->Owner.get() : nullptr;
     }
 
     const entt::sparse_set* SceneEntities::ObjectsOf(const TypeInfo& object) const
     {
-        return m_registry.storage<OwnedObject>(EntityObjectOf(object)->Pool);
+        return m_registry.storage<StoredCodeComponent>(CodeComponentOf(object)->Pool);
     }
 
     void SceneEntities::ForEachObject(const std::function<void(Entity entity, MutAnyPtr object)>& visit)
     {
         for (auto [id, pool] : m_registry.storage())
         {
-            if (pool.info() != entt::type_id<OwnedObject>())
+            if (pool.info() != entt::type_id<StoredCodeComponent>())
                 continue;
 
             // In the order they came, which going through a pool the usual way turns around
-            const auto& objects = static_cast<entt::storage_for_t<OwnedObject>&>(pool);
+            const auto& objects = static_cast<entt::storage_for_t<StoredCodeComponent>&>(pool);
             for (std::size_t index = 0; index < objects.size(); ++index)
                 visit({ objects[index], this }, objects.get(objects[index]).Object);
         }
@@ -318,10 +318,10 @@ namespace crimson
     {
         for (const auto [id, pool] : m_registry.storage())
         {
-            if (pool.info() != entt::type_id<OwnedObject>() || !pool.contains(handle))
+            if (pool.info() != entt::type_id<StoredCodeComponent>() || !pool.contains(handle))
                 continue;
 
-            const OwnedObject& object = static_cast<const entt::storage_for_t<OwnedObject>&>(pool).get(handle);
+            const StoredCodeComponent& object = static_cast<const entt::storage_for_t<StoredCodeComponent>&>(pool).get(handle);
             const TypeInfo& type = *object.Object.Type();
             if (object.IsRemoving || std::ranges::contains(components, &type))
                 continue;

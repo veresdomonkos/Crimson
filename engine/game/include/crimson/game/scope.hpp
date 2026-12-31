@@ -6,11 +6,11 @@
 
 #include "crimson/core/log.hpp"
 #include "crimson/game/behaviour.hpp"
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 #include "crimson/game/message.hpp"
 #include "crimson/scene/behaviour_builder.hpp"
 #include "crimson/scene/component_id.hpp"
-#include "crimson/scene/entity_object.hpp"
+#include "crimson/scene/code_component.hpp"
 #include "crimson/reflection/any_ptr.hpp"
 
 namespace crimson
@@ -26,17 +26,17 @@ namespace crimson
     class ScopeContents
     {
     public:
-        explicit ScopeContents(Container& scope) : m_scope(scope) {}
+        explicit ScopeContents(RunningScope& scope) : m_scope(scope) {}
 
         // A new T, which goes away with the scope. An EntryPoint is called.
-        template <Described T, typename... Args> requires (!std::derived_from<T, EntityObject>)
+        template <Described T, typename... Args> requires (!std::derived_from<T, CodeComponent>)
         T& Add(Args&&... args) { return AddAs<T, T>(std::forward<Args>(args)...); }
 
         // The same, which is injected as the interface that it implements, and not as itself
         template <Described Interface, Described T, typename... Args> requires std::derived_from<T, Interface>
         T& AddAs(Args&&... args)
         {
-            auto made = std::make_shared<T>(std::forward<Args>(args)...);
+            auto made = std::make_unique<T>(std::forward<Args>(args)...);
             T& object = *made;
 
             Callbacks* calls = nullptr;
@@ -45,7 +45,8 @@ namespace crimson
             if constexpr (std::derived_from<T, Scoped>)
                 static_cast<Scoped&>(object).Attach(m_scope);
 
-            m_scope.Put({ MutAnyPtr(static_cast<Interface*>(&object)), MutAnyPtr(&object), std::move(made), calls });
+            m_scope.Put({ MutAnyPtr(static_cast<Interface*>(&object)), MutAnyPtr(&object),
+                          { made.release(), [](void* owned) { delete static_cast<T*>(owned); } }, calls });
             return object;
         }
 
@@ -62,7 +63,7 @@ namespace crimson
 
         // Someone else's object, which has to outlive the scope unless it is a behaviour
         template <Described T> requires (!kIsComponentID<T>)
-        void Add(T& object) { m_scope.Put({ MutAnyPtr(&object), MutAnyPtr(&object), nullptr, nullptr }); }
+        void Add(T& object) { m_scope.Put({ MutAnyPtr(&object), MutAnyPtr(&object) }); }
 
         // A message for everything under the scope, with the Publisher and the Subscriber of it
         template <typename T>
@@ -73,7 +74,7 @@ namespace crimson
             Add<Subscriber<T>>(event);
         }
     private:
-        Container& m_scope;
+        RunningScope& m_scope;
     };
 
     // Says what there is at and under its entity while the scene runs: it is put on the entity like a component, and is described
@@ -86,7 +87,7 @@ namespace crimson
     //       contents.Add<WaveSpawner>();
     //       contents.Add(m_healthBar);
     //   }
-    class Scope : public EntityObject
+    class Scope : public CodeComponent
     {
     public:
         // Once, when its entity comes into a running scene, before anything in it is created
@@ -95,10 +96,10 @@ namespace crimson
 
     // Describes a Scope, with the fields that are saved and shown in the Inspector
     template <typename T>
-    class ScopeBuilder : public EntityObjectBuilder<T, ScopeBuilder<T>>
+    class ScopeBuilder : public CodeComponentBuilder<T, ScopeBuilder<T>>
     {
     public:
-        explicit ScopeBuilder(TypeInfo& type) requires std::derived_from<T, Scope> : EntityObjectBuilder<T, ScopeBuilder<T>>(type) {}
+        explicit ScopeBuilder(TypeInfo& type) requires std::derived_from<T, Scope> : CodeComponentBuilder<T, ScopeBuilder<T>>(type) {}
     };
 
     template <typename T> requires requires(ScopeBuilder<T>& type) { Describe(type); }

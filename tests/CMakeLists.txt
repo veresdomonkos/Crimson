@@ -46,7 +46,7 @@ add_executable(crimson_tests
 
     scene/test_component_id.cpp
     scene/test_entity_copy.cpp
-    scene/test_entity_objects.cpp
+    scene/test_code_components.cpp
     scene/test_gltf_import.cpp
     scene/test_project.cpp
     scene/test_scene.cpp

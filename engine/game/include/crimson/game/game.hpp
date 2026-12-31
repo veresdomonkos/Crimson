@@ -10,7 +10,7 @@
 #include <glm/glm.hpp>
 
 #include "crimson/game/callbacks.hpp"
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 #include "crimson/game/frame_part.hpp"
 #include "crimson/game/scope.hpp"
 #include "crimson/game/time.hpp"
@@ -20,9 +20,9 @@
 
 namespace crimson
 {
-    class LiveObjects;
+    class RunningObjects;
     class ScopeTree;
-    struct LiveObject;
+    struct RunningObject;
 
     // In seconds
     struct GameTiming
@@ -70,8 +70,8 @@ namespace crimson
         template <Described T>
         [[nodiscard]] T* Find() const
         {
-            const ScopeObject* object = FindInTop(TypeOf<T>());
-            return object ? &object->Found.As<T>() : nullptr;
+            const Injectable* object = FindInTop(TypeOf<T>());
+            return object ? &object->InjectedAs.As<T>() : nullptr;
         }
 
         // For each step that is due, BeforePhysics, the step itself and AfterPhysics, and then Update and LateUpdate
@@ -82,7 +82,7 @@ namespace crimson
         // scene or the parent is about to go. Code in the scene calls it through its Spawner.
         Entity Spawn(SceneID scene, const glm::vec3& position, Entity parent);
     private:
-        // An EntityObject that came to an entity and isn't live yet
+        // A CodeComponent that came to an entity and isn't running yet
         struct Added
         {
             entt::entity On;
@@ -111,9 +111,9 @@ namespace crimson
             void OnRemoved(entt::entity entity) { Running.m_checked.push_back(entity); }
         };
 
-        [[nodiscard]] const ScopeObject* FindInTop(const TypeInfo& type) const;
+        [[nodiscard]] const Injectable* FindInTop(const TypeInfo& type) const;
 
-        // Makes them live, with what the scopes among them make, and creates what can run
+        // Makes running objects of them, with what the scopes among them make, and creates what can run
         void Bring(std::vector<Added> added);
 
         // Until there is nothing left to change
@@ -132,12 +132,12 @@ namespace crimson
         void UpdateReady();
 
         // Ends the objects, which nothing can use afterwards. Others that were given one lose it and stop, with an error.
-        void End(std::vector<LiveObject*> objects);
+        void End(std::vector<RunningObject*> objects);
 
-        [[nodiscard]] bool ShouldRun(const LiveObject& object) const;
-        void Create(LiveObject& object);
-        void Connect(LiveObject& object);
-        void Disconnect(LiveObject& object);
+        [[nodiscard]] bool ShouldRun(const RunningObject& object) const;
+        void Create(RunningObject& object);
+        void Connect(RunningObject& object);
+        void Disconnect(RunningObject& object);
 
         void Call(void (Callbacks::* callback)(), std::string_view name);
     private:
@@ -150,11 +150,11 @@ namespace crimson
         double m_unstepped = 0.0; // seconds that weren't a whole step yet
         uint64_t m_steps = 0;
 
-        std::unique_ptr<LiveObjects> m_objects;
+        std::unique_ptr<RunningObjects> m_objects;
         std::unique_ptr<ScopeTree> m_scopes;
         SwitchFollower m_switches{ *this };
 
-        std::vector<LiveObject*> m_connected; // in starting order
+        std::vector<RunningObject*> m_connected; // in starting order
 
         // What is to change at the end of the round. All by the entity, which can be gone by then.
         std::deque<entt::entity> m_destroyed;

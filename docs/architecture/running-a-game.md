@@ -17,23 +17,23 @@ A `Game` runs a `Scene` from Play to Stop. `RunFrame(seconds)` is all that drive
 | `EntryPoint` | in a scope | yes | `ClassBuilder`: `Inject` |
 | any other class | in a scope | no | `ClassBuilder` or `TypeBuilder` |
 
-- **Behaviours and scopes are `EntityObject`s,** in the scene library. Each class has a pool of its own in the registry that owns the objects through pointers, so one stays where it is while others come and go. That is what makes plain pointers between them possible.
-- **They are components for everything else.** `EntityObjectInfo` is a `ComponentInfo` made from two things, a function that makes one and the name of the pool. A script engine gives the same two for each of its classes. Copying one makes a new object with the exported fields, so files, undo, the clipboard and the Inspector need nothing of their own.
+- **Behaviours and scopes are `CodeComponent`s,** in the scene library. Each class has a pool of its own in the registry that owns the objects through pointers, so one stays where it is while others come and go. That is what makes plain pointers between them possible.
+- **They are components for everything else.** `CodeComponentInfo` is a `ComponentInfo` made from two things, a function that makes one and the name of the pool. A script engine gives the same two for each of its classes. Copying one makes a new object with the exported fields, so files, undo, the clipboard and the Inspector need nothing of their own.
 - **The edited scene has the objects too.** Nothing calls them there, so their constructors only set values.
 - **The needs of a class** are in its `TypeInfo` next to its fields (`NeedInfo`): the type, whether it comes from a scope or the own entity, and a function that sets the member. What fills them knows nothing of C++ members.
 
 ## Scopes
 
-A `Scope` on an entity says in `Configure` what there is at and under it. `Game` makes a `Container` of it: a list of objects and a pointer to the container above. A need is looked for by its type in the container of the object, and then in those above it, so the nearest wins and scopes next to each other don't see each other's.
+A `Scope` on an entity says in `Configure` what there is at and under it. `Game` makes a `RunningScope` of it: a list of objects and a pointer to the one above. A need is looked for by its type in the running scope of the object, and then in those above it, so the nearest wins and scopes next to each other don't see each other's.
 
-- **`ScopeTree`** follows the hierarchy and has the nearest container of each entity. The one of the whole scene has no entry, so a game without other scopes pays one lookup for a new entity.
+- **`ScopeTree`** follows the hierarchy and has the nearest running scope of each entity. The one of the whole scene has no entry, so a game without other scopes pays one lookup for a new entity.
 - **The scope of the whole scene** (`Game::TopScope`) has the `Time`, and is filled before `Start` by the program that runs the game. `MakeGame`, in the native library, adds the `AssetManager`, the `Input` and the `Physics`, for play mode and a program of its own alike.
 - **The engine's services are interfaces** (`AddAs<Physics, JoltPhysics>`), so a test of a game can add another one.
 - **What isn't owned:** `contents.Add(object)` lists someone else's object, like a behaviour that the scope names by a `ComponentID`. It is filled in and called by whoever owns it.
 
 ## From added to running
 
-`LiveObjects`, private to the library, has every object that is in the game, who was given what, and the order. New ones go through the same steps at the start, after a spawn and when one is added alone (`Game::Bring`):
+`RunningObjects`, private to the library, has every object that is in the game, who was given what, and the order. New ones go through the same steps at the start, after a spawn and when one is added alone (`Game::Bring`):
 
 1. From the top down, each scope is configured, and what it made is added.
 2. Every object is given what it needs. One that misses something is logged and stays, but isn't ready.
@@ -53,7 +53,7 @@ A round is one callback, called on everything that is connected. Nothing is take
 | removing a component | it is marked (`Removing<T>`), which queries leave out | gone. Adding it again before that keeps it, with the new value. |
 | adding a component | there | |
 | adding a behaviour or a scope | there, and not called | the steps above |
-| moving to another parent | done, and the containers with it | objects that would get something else are disconnected, given it, and connected |
+| moving to another parent | done, and the running scopes with it | objects that would get something else are disconnected, given it, and connected |
 | switching an entity off or on | | disconnected or connected |
 | spawning | there, and `OnCreated` ran | connected |
 

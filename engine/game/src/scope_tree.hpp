@@ -6,7 +6,7 @@
 
 #include <entt/entity/registry.hpp>
 
-#include "crimson/game/container.hpp"
+#include "crimson/game/running_scope.hpp"
 #include "crimson/scene/scene_entities.hpp"
 
 namespace crimson
@@ -28,15 +28,15 @@ namespace crimson
         ScopeTree& operator=(const ScopeTree&) = delete;
 
         // The one of the whole scene, at its root
-        [[nodiscard]] Container& Top() { return *m_top; }
+        [[nodiscard]] RunningScope& Top() { return *m_top; }
 
-        [[nodiscard]] Container& NearestOf(entt::entity entity) const;
+        [[nodiscard]] RunningScope& NearestOf(entt::entity entity) const;
 
         // Whether the entity has a scope itself, which the top one isn't counted as
         [[nodiscard]] bool HasOwn(entt::entity entity) const { return m_own.contains(entity); }
 
         // For an entity that doesn't have one, with all that is under it
-        Container& Make(entt::entity entity);
+        RunningScope& Make(entt::entity entity);
 
         // What it had is in the one above then
         void Remove(entt::entity entity);
@@ -52,10 +52,10 @@ namespace crimson
         void OnChanged(entt::entity entity);
         void OnRemoved(entt::entity entity);
     private:
-        [[nodiscard]] Container* OwnOf(entt::entity entity) const;
+        [[nodiscard]] RunningScope* OwnOf(entt::entity entity) const;
 
         // For the entity and what is under it, down to the entities with a scope of their own, whose scopes are under it then
-        void SetNearest(entt::entity entity, Container& scope);
+        void SetNearest(entt::entity entity, RunningScope& scope);
 
         // Calls it with the entity and all that is under it
         void ForEachUnder(entt::entity entity, const std::function<void(entt::entity)>& visit) const;
@@ -63,10 +63,10 @@ namespace crimson
         SceneEntities& m_entities;
         OnMoved m_onMoved;
 
-        std::unique_ptr<Container> m_top;
-        std::unordered_map<entt::entity, std::unique_ptr<Container>> m_own;
-        std::vector<std::unique_ptr<Container>> m_gone; // in the order they went, which is the deepest first
+        std::unique_ptr<RunningScope> m_top;
+        std::unordered_map<entt::entity, std::unique_ptr<RunningScope>> m_own;
+        std::vector<std::unique_ptr<RunningScope>> m_gone; // in the order they went, which is the deepest first
 
-        entt::storage<Container*> m_nearest; // of the entities that are in another one than the top one
+        entt::storage<RunningScope*> m_nearest; // of the entities that are in another one than the top one
     };
 }
