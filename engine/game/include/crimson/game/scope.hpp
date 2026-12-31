@@ -56,7 +56,7 @@ namespace crimson
         void Add(ComponentID<T> behaviour)
         {
             const Entity entity = m_scope.Top().GetEntities()->FindEntity(behaviour);
-            if (entity && !entity.Has<LeavingComponent>())
+            if (entity && !entity.Has<LeavingComponent>() && !entity.GetEntities()->IsRemoving(entity.GetRaw(), TypeOf<T>()))
                 Add(entity.Get<T>());
             else
                 LOG_ERROR("[Game] A scope can't add the {} it names, as there is none", TypeOf<T>().Name);

@@ -380,7 +380,7 @@ namespace
         std::vector<Sending> m_sending; // one inside the other
         int m_lastSend = 0;
         FakePhysics* m_physics = nullptr;
-        bool m_isInFrame = false;
+        bool m_wasRefused = false; // the last Emplace, as the entity's own one was just told that it goes
         uint64_t m_logId = 0;
         bool m_isListening = false;
     };
@@ -590,7 +590,8 @@ namespace
         Lent = nullptr;
 
         // The Boss before the Keeper that it needs, for the order to follow from the needs
-        if (const Entity lender = GetEntity().GetEntities()->FindEntity(Lends); lender && !lender.Has<LeavingComponent>())
+        if (const Entity lender = GetEntity().GetEntities()->FindEntity(Lends); lender && !lender.Has<LeavingComponent>()
+            && !GetEntity().GetEntities()->IsRemoving(lender.GetRaw(), TypeOf<Walker>()))
         {
             Lent = &lender.Get<Walker>();
             contents.Add(Lends);
@@ -637,6 +638,11 @@ namespace
         m_logId = Logger::Subscribe([this](LogLevel level, const std::string& message)
         {
             const auto says = [&](std::string_view text) { return message.contains(text); };
+            if (says("again while it is being removed"))
+            {
+                m_wasRefused = true;
+                return;
+            }
             if (m_isListening && level == LogLevel::Error && !says("isn't started") && !says("stops, as the") && !says("Nothing is spawned under"))
                 Failures.push_back("logged: " + message);
         });
@@ -748,8 +754,6 @@ namespace
             else
                 Send({ &m_physics->OnTriggerExit(entity), &m_physics->OnTriggerExit(visitor) }, entity, [&] { m_physics->GoOut(entity, visitor); });
         }
-        else if (!m_isInFrame)
-            return; // The rest belongs to objects, which a handler can destroy at once between frames
         else if (auto* walker = entity.TryGet<Walker>(); walker && what <= 4)
             Send({ &walker->Stepped }, entity, [&] { walker->Stepped.Send({ &walker->Stepped }); });
         else if (auto* hearer = entity.TryGet<Hearer>(); hearer && hearer->Runs)
@@ -895,7 +899,11 @@ namespace
         if (there && !there->IsRemoving)
             return nullptr;
 
+        m_wasRefused = false;
         T& put = entity.Emplace<T>();
+        if (m_wasRefused)
+            return nullptr;
+
         put.IsRemoving = false;
         return &put;
     }
@@ -1138,9 +1146,7 @@ namespace
             {
                 ++Frame;
                 m_actsLeft = 40;
-                m_isInFrame = true;
                 game.RunFrame(1.0 / 60.0);
-                m_isInFrame = false;
                 m_actsLeft = 0;
                 CheckRound();
                 Report("in it");

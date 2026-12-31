@@ -170,6 +170,21 @@ namespace crimson::tests
 
             ComponentInfo& component = type.MakeRole<ComponentInfo>();
 
+            struct Going {};
+            const entt::id_type going = entt::hashed_string::value((type.Id + ".removing").c_str());
+            component.MarkRemoving = [going](entt::registry& registry, entt::entity entity, bool removing)
+            {
+                if (removing)
+                    registry.storage<Going>(going).emplace(entity);
+                else
+                    registry.storage<Going>(going).remove(entity);
+            };
+            component.IsRemoving = [going](const entt::registry& registry, entt::entity entity)
+            {
+                const auto* marks = registry.storage<Going>(going);
+                return marks && marks->contains(entity);
+            };
+
             component.Add = [pool, &type](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).emplace(entity, AnyValue::New(type)); };
             component.Remove = [pool](entt::registry& registry, entt::entity entity) { registry.storage<AnyValue>(pool).remove(entity); };
 

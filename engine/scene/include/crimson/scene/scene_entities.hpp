@@ -45,7 +45,7 @@ namespace crimson
         // The runner takes the components away (SceneEntities::TakeAway), now or later. Nothing else on the entity requires them.
         virtual void OnRemove(Entity entity, std::span<const TypeInfo* const> components) = 0;
 
-        // Whether one of those was to go later, which it then doesn't
+        // For a CodeComponent that is marked as going: whether it still waits, and then it stays. Not once it is told that it goes.
         virtual bool OnKeep(Entity entity, const TypeInfo& component) = 0;
 
         // Right after the entity got a CodeComponent
@@ -200,6 +200,9 @@ namespace crimson
             return m_registry.try_get<T>(handle);
         }
 
+        // Whether it was removed in a running scene and is still there
+        [[nodiscard]] bool IsRemoving(entt::entity handle, const TypeInfo& component) const;
+
         // The same for a component that is only known by its type's TypeInfo, like a script's
         [[nodiscard]] bool Has(entt::entity handle, const TypeInfo& component) const;
         [[nodiscard]] ConstAnyPtr Find(entt::entity handle, const TypeInfo& component) const;
@@ -257,10 +260,10 @@ namespace crimson
         // The same for a component by its type's TypeInfo, which the entity has to have to be patched, and has not to be emplaced
         void Patch(entt::entity handle, const TypeInfo& component, const std::function<void(MutAnyPtr)>& change);
 
-        // With its fields' defaults
+        // With its fields' defaults. Refused, with an error, for a CodeComponent that is told right now that it is removed.
         void Emplace(entt::entity handle, const TypeInfo& component);
 
-        // Nothing if the entity doesn't have it. Refused, with an error, while something else on the entity requires it. In a running
+        // Nothing if the entity doesn't have it, or is to lose it already. Refused, with an error, while something else on the entity requires it. In a running
         // scene, what is called at that moment still has it, and it is gone at the end of its round.
         void Remove(entt::entity handle, const TypeInfo& component);
 
@@ -324,6 +327,9 @@ namespace crimson
         // Whether the entity has it already because something on it requires it, which is logged: whoever adds it has a value
         // for it, and would lose it without a word
         [[nodiscard]] bool RefusesAsRequired(entt::entity handle, const TypeInfo& component) const;
+
+        // Whether the entity's own one is going and can't be kept any more, which is logged
+        [[nodiscard]] bool RefusesAsRemoving(entt::entity handle, const TypeInfo& component) const;
 
         // Adds what is in MissingRequired, with its defaults, and keeps what was about to go
         void AddRequired(entt::entity handle, const TypeInfo& component);

@@ -43,7 +43,8 @@ namespace crimson
     //       game.RunFrame(secondsSinceLastFrame);
     //
     // What there is never changes while something is called: what is destroyed, removed, switched or moved to another scope in a round
-    // of callbacks is so at the end of it.
+    // of callbacks is so at the end of it. An event that is sent between frames is no different: what its handlers destroy and remove is
+    // gone when the next frame begins.
     //
     // The scene has to outlive it, and can't be cleared, opened again or moved from while there is one.
     class Game final : private SceneRunner
@@ -116,13 +117,23 @@ namespace crimson
         // Makes running objects of them, with what the scopes among them make, and creates what can run
         void Bring(std::vector<Added> added);
 
-        // Until there is nothing left to change
+        // For a behaviour that isn't a running object yet
+        void AddPlaced(CodeComponent& base, const MutAnyPtr& object, std::vector<RunningObject*>& batch);
+
+        // For a spawn: a scope in what is spawned can name a behaviour that was added before and waits for the end of the round. It
+        // comes along, so that who is given it is known to be its user.
+        void AddWaitingThatScopesName(std::vector<RunningObject*>& batch);
+
+        // Until there is nothing left to change, or it is clear that there always will be
         void ApplyChanges();
 
         void DestroyNow(entt::entity entity);
 
-        // The first of m_removed
-        void RemoveNext();
+        // Everything in m_removed, in the order it was asked for
+        void RemoveWaiting();
+
+        // Ends the objects that go while they are still on their entity, and then takes all of it away
+        void Remove(const Removal& removal);
 
         // Gives what is under the entities, which can have come to be in other scopes, what those have
         void GiveAgain(const std::vector<entt::entity>& moved);
@@ -138,9 +149,8 @@ namespace crimson
 
         [[nodiscard]] bool ShouldRun(const RunningObject& object) const;
 
-        // Whether all that it was given had its OnCreated, or is connected. What is switched off is given too, and doesn't count.
-        [[nodiscard]] bool AreGivenCreated(const RunningObject& object) const;
-        [[nodiscard]] bool AreGivenConnected(const RunningObject& object) const;
+        // Whether the answer is yes for all that it was given that is called. What is switched off is given too, and isn't asked.
+        [[nodiscard]] bool AreGiven(const RunningObject& object, bool (*isSo)(const RunningObject& given)) const;
         void Create(RunningObject& object);
         void Connect(RunningObject& object);
         void Disconnect(RunningObject& object);
@@ -164,7 +174,7 @@ namespace crimson
 
         // What is to change at the end of the round. All by the entity, which can be gone by then.
         std::deque<entt::entity> m_destroyed;
-        std::deque<Removal> m_removed; // the first stays in here while it is done
+        std::deque<Removal> m_removed;
         std::vector<Added> m_added;
         std::vector<entt::entity> m_moved;   // or whose scope came or went
         std::vector<entt::entity> m_checked; // where something may have to start or stop

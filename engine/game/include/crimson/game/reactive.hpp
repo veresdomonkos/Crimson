@@ -33,7 +33,7 @@ namespace crimson
         {
             const Subscription made = m_changed.Subscribe(listener, method);
             if (made.IsActive())
-                std::invoke(method, *listener, m_value);
+                Guarded(*listener, "an event", [&] { std::invoke(method, *listener, m_value); });
 
             return made;
         }

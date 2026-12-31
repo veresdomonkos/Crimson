@@ -293,3 +293,23 @@ TEST_CASE_METHOD(Fixture, "A spawned scope can name a behaviour that was only ju
     Running.RunFrame(0.0);
     CHECK_FALSE(mechanic.IsConnected());
 }
+
+TEST_CASE_METHOD(Fixture, "A behaviour that is being removed isn't given to what is spawned meanwhile", "[runtime]")
+{
+    Start();
+    const Entity robot = Running.Spawn(RobotScene, {}, Red);
+    Running.RunFrame(0.0);
+    WorkshopScope::Broken = ComponentID<Robot>(robot.Get<IdComponent>().Id);
+
+    Entity workshop;
+    robot.Get<Robot>().OnStop = [&] { workshop = Running.Spawn(Project.Assets().Database().Find<SceneAsset>("workshop.scene"), {}, Blue); };
+    const LogCounter refused(LogLevel::Error, "A scope can't add the Robot it names");
+    const LogCounter missed(LogLevel::Error, "isn't started: it needs Robot");
+    robot.Remove<Robot>();
+
+    REQUIRE(workshop);
+    CHECK(refused.Count() == 1);
+    CHECK(missed.Count() == 1);
+    CHECK(workshop.Get<WorkshopScope>().Made->Repairs == nullptr);
+    Running.RunFrame(0.0);
+}

@@ -103,7 +103,16 @@ namespace crimson
             if (!inScope)
                 return {};
 
-            return { AddressOf(inScope->InjectedAs), Find(inScope->Object) };
+            // A behaviour that is about to be removed isn't given to anyone any more
+            RunningObject* from = Find(inScope->Object);
+            if (from && !from->IsOfScope && m_entities.IsRemoving(from->On, *from->Object.Type()))
+                return {};
+
+            return { AddressOf(inScope->InjectedAs), from };
+        }
+        else if (m_entities.IsRemoving(object.On, *need.Type))
+        {
+            return {};
         }
         else if (CodeComponentOf(*need.Type))
         {

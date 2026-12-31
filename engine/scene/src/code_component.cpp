@@ -34,6 +34,12 @@ namespace crimson
             registry.storage<StoredCodeComponent>(Pool).get(entity).IsRemoving = removing;
         };
 
+        IsRemoving = [this](const entt::registry& registry, entt::entity entity)
+        {
+            const StoredCodeComponent* object = On(registry, entity);
+            return object && object->IsRemoving;
+        };
+
         Copy = [this](const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)
         {
             const StoredCodeComponent* object = On(from, source);

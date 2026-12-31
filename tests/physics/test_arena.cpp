@@ -319,11 +319,11 @@ TEST_CASE_METHOD(Fixture, "Two arenas play next to each other, each with its own
         physics.Collide(leftEnemy, 1.0f);
         CHECK(leftEnemy);
         physics.Collide(leftEnemy, 8.0f);
-        CHECK_FALSE(leftEnemy);
         CHECK(killsIn(left) == 1);
         CHECK(killsIn(right) == 0);
 
         game.Step();
+        CHECK_FALSE(leftEnemy);
         CHECK(Child(left, "enemy"));
     }
 

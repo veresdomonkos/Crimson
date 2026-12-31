@@ -1,6 +1,7 @@
 #pragma once
 #include <exception>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +15,20 @@ namespace crimson
     struct Link
     {
         bool Active = true;
+    };
+
+    // Sets the flag, and puts back what it was
+    class During
+    {
+    public:
+        explicit During(bool& flag) : m_flag(flag), m_before(std::exchange(flag, true)) {}
+        ~During() { m_flag = m_before; }
+
+        During(const During&) = delete;
+        During& operator=(const During&) = delete;
+    private:
+        bool& m_flag;
+        bool m_before;
     };
 
     // What a running scene calls on its objects, at set points of a frame. An object overrides what it wants of it.
@@ -67,11 +82,15 @@ namespace crimson
         template <typename... Ts>
         friend class Event;
 
+        template <typename F>
+        friend void Guarded(const Callbacks& who, std::string_view when, F&& call);
+
         // False, with an error, while it can't subscribe
         bool Listen(std::shared_ptr<Link> link);
         void EndSubscriptions();
     private:
         const TypeInfo* m_type = nullptr; // its own class, from when a game has it
+        bool* m_isGameBusy = nullptr;   // of the game that has it: whether code of the scene is being called
         bool m_isConnected = false;
         bool m_isDestroyed = false;
         std::vector<std::shared_ptr<Link>> m_links;
@@ -83,10 +102,15 @@ namespace crimson
 
     void LogFailure(const Callbacks& who, std::string_view when, std::string_view what);
 
-    // Calls it for the object, and logs what it throws
+    // Calls it for the object, and logs what it throws. Whoever calls, what is destroyed and removed in there waits until the game
+    // applies changes, so everything is still there when this returns.
     template <typename F>
     void Guarded(const Callbacks& who, std::string_view when, F&& call)
     {
+        std::optional<During> busy;
+        if (who.m_isGameBusy)
+            busy.emplace(*who.m_isGameBusy);
+
         try
         {
             std::forward<F>(call)();

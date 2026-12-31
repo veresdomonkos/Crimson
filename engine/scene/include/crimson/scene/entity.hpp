@@ -95,7 +95,8 @@ namespace crimson
         template <typename T> requires AuthoredComponent<T> || CodeComponentType<T>
         void Remove() const { m_entities->Remove(m_handle, TypeOf<T>()); }
 
-        // With the defaults of its fields. In a running scene, it is called from the end of the round on.
+        // With the defaults of its fields. In a running scene, it is called from the end of the round on. While the entity's own one is
+        // told that it is removed, this is an error and gives that one.
         template <CodeComponentType T>
         T& Emplace() const
         {

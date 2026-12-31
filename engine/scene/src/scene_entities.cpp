@@ -183,7 +183,7 @@ namespace crimson
             return;
         }
 
-        if (RefusesAsRequired(handle, component))
+        if (RefusesAsRemoving(handle, component) || RefusesAsRequired(handle, component))
             return;
 
         assert(!info.Has(m_registry, handle));
@@ -202,6 +202,20 @@ namespace crimson
             return false;
 
         LOG_ERROR("[Scene] The entity has {} already, as {} requires it: write it with Patch, or add it first", component.Name, by->Name);
+        return true;
+    }
+
+    bool SceneEntities::IsRemoving(entt::entity handle, const TypeInfo& component) const
+    {
+        return ComponentOf(component)->IsRemoving(m_registry, handle);
+    }
+
+    bool SceneEntities::RefusesAsRemoving(entt::entity handle, const TypeInfo& component) const
+    {
+        if (!IsRemoving(handle, component))
+            return false;
+
+        LOG_ERROR("[Scene] Can't add the {} again while it is being removed: its entity has it until its OnDestroyed is over", component.Name);
         return true;
     }
 
@@ -252,11 +266,11 @@ namespace crimson
 
     bool SceneEntities::Keep(entt::entity handle, const TypeInfo& component)
     {
-        if (!m_runner->OnKeep({ handle, this }, component))
+        // A plain one can be kept as long as it is there, and a CodeComponent only while nothing was told yet
+        if (!IsRemoving(handle, component) || (CodeComponentOf(component) && !m_runner->OnKeep({ handle, this }, component)))
             return false;
 
-        if (const ComponentInfo& info = *ComponentOf(component); info.MarkRemoving)
-            info.MarkRemoving(m_registry, handle, false);
+        ComponentOf(component)->MarkRemoving(m_registry, handle, false);
 
         KeepRequired(handle, component);
         return true;
@@ -283,7 +297,7 @@ namespace crimson
     void SceneEntities::Remove(entt::entity handle, std::span<const TypeInfo* const> components)
     {
         std::vector<const TypeInfo*> had(components.begin(), components.end());
-        std::erase_if(had, [&](const TypeInfo* component) { return !Has(handle, *component); });
+        std::erase_if(had, [&](const TypeInfo* component) { return !Has(handle, *component) || IsRemoving(handle, *component); });
         if (had.empty())
             return;
 
@@ -300,10 +314,7 @@ namespace crimson
         }
 
         for (const TypeInfo* component : had)
-        {
-            if (const ComponentInfo& info = *ComponentOf(*component); info.MarkRemoving)
-                info.MarkRemoving(m_registry, handle, true);
-        }
+            ComponentOf(*component)->MarkRemoving(m_registry, handle, true);
 
         m_runner->OnRemove(GetEntity(handle), had);
     }
@@ -317,8 +328,7 @@ namespace crimson
             if (!info.Has(m_registry, handle))
                 continue;
 
-            if (info.MarkRemoving)
-                info.MarkRemoving(m_registry, handle, false);
+            info.MarkRemoving(m_registry, handle, false);
             if (const CodeComponentInfo* object = CodeComponentOf(*component))
                 objects.push_back(std::move(m_registry.storage<StoredCodeComponent>(object->Pool).get(handle)));
             info.Remove(m_registry, handle);
@@ -393,8 +403,8 @@ namespace crimson
             return;
 
         const bool isNew = !info.Has(m_registry, target);
-        if (!isNew && m_runner)
-            Keep(target, component);
+        if (!isNew && m_runner && !Keep(target, component) && RefusesAsRemoving(target, component))
+            return;
 
         info.Copy(from.m_registry, source, m_registry, target);
         if (isNew)

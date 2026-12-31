@@ -466,7 +466,7 @@ TEST_CASE_METHOD(Fixture, "All that goes with an entity is destroyed before any 
     CHECK(Notes.Take() == Lines{ "Child disconnected", "Child destroyed", "Parent disconnected", "Parent destroyed" });
 }
 
-TEST_CASE_METHOD(Fixture, "A component that is added again while it is taken away is a new one, which stays", "[runtime]")
+TEST_CASE_METHOD(Fixture, "A removed behaviour is on its entity while it is told, and can't be added again from there", "[runtime]")
 {
     Noted& rock = Add("Rock");
     Noted& remover = Add("Remover");
@@ -477,11 +477,14 @@ TEST_CASE_METHOD(Fixture, "A component that is added again while it is taken awa
         if (what != "disconnected")
             return;
 
-        entity.Emplace<Noted>();
-        entity.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 7.0f });
+        CHECK(entity.TryGet<Noted>() == &rock);
+        CHECK(&entity.Emplace<Noted>() == &rock);
+        entity.Remove<Noted>(); // does nothing
+        entity.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 7.0f }); // which a plain component allows
     };
 
     const std::vector<const TypeInfo*> both{ &TypeOf<Noted>(), &TypeOf<RigidBodyComponent>() };
+    const LogCounter refused(LogLevel::Error, "Can't add the Noted again while it is being removed");
     Running.Start();
     Frame();
     Notes.Take();
@@ -497,10 +500,56 @@ TEST_CASE_METHOD(Fixture, "A component that is added again while it is taken awa
     }
 
     Frame();
-    REQUIRE(entity.Has<Noted>());
-    CHECK(entity.Get<Noted>().IsConnected());
+    CHECK(refused.Count() == 1);
+    CHECK_FALSE(entity.Has<Noted>());
     CHECK(entity.Get<RigidBodyComponent>().Mass == 7.0f);
+    CHECK(Notes.Take() == Lines{ "Rock disconnected", "Rock destroyed" });
+}
+
+TEST_CASE_METHOD(Fixture, "What is added while the behaviour that it requires is removed gets a new one", "[runtime]")
+{
+    Noted& rock = Add("Rock");
+    const Entity entity = rock.GetEntity();
+    rock.OnNoted = [&](std::string_view what)
+    {
+        if (what == "disconnected")
+            entity.Emplace<Companion>();
+    };
+
+    Running.Start();
+    Frame();
+    Notes.Take();
+    entity.Remove<Noted>();
+    Frame();
+
+    REQUIRE(entity.Has<Noted>());
+    CHECK(entity.Get<Companion>().Of == &entity.Get<Noted>());
+    CHECK(entity.Get<Companion>().IsConnected());
     CHECK(Notes.Take() == Lines{ "Rock disconnected", "Rock destroyed", "Rock created", "Rock connected" });
+}
+
+TEST_CASE_METHOD(Fixture, "Changes that never settle are left for later, with an error", "[runtime]")
+{
+    Noted& blinking = Add("Blinking");
+    const Entity entity = blinking.GetEntity();
+    blinking.OnNoted = [&](std::string_view what)
+    {
+        if (what == "connected")
+            entity.Emplace<InactiveComponent>();
+        else if (what == "disconnected")
+            entity.Remove<InactiveComponent>();
+    };
+
+    const LogCounter errors(LogLevel::Error, "Changes never settle");
+    Running.Start();
+    Frame();
+    CHECK(errors.Count() > 0);
+
+    blinking.OnNoted = {};
+    if (entity.Has<InactiveComponent>()) // where it was left
+        entity.Remove<InactiveComponent>();
+    Frame();
+    CHECK(blinking.IsConnected());
 }
 
 TEST_CASE_METHOD(Fixture, "What was removed twice in a round, and is added again after the first, stays", "[runtime]")

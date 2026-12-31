@@ -22,33 +22,35 @@
 
 namespace crimson
 {
-    namespace
+    static constexpr int kMostPasses = 100; // of ApplyChanges
+
+    static int DepthOf(const SceneEntities& entities, entt::entity entity)
     {
-        // Sets the flag, and puts back what it was
-        class During
+        int depth = 0;
+        for (entt::entity above = entities.Get<RelationshipComponent>(entity).Parent; above != entt::null;
+            above = entities.Get<RelationshipComponent>(above).Parent)
         {
-        public:
-            explicit During(bool& flag) : m_flag(flag), m_before(std::exchange(flag, true)) {}
-            ~During() { m_flag = m_before; }
-
-            During(const During&) = delete;
-            During& operator=(const During&) = delete;
-        private:
-            bool& m_flag;
-            bool m_before;
-        };
-
-        int DepthOf(const SceneEntities& entities, entt::entity entity)
-        {
-            int depth = 0;
-            for (entt::entity above = entities.Get<RelationshipComponent>(entity).Parent; above != entt::null;
-                above = entities.Get<RelationshipComponent>(above).Parent)
-            {
-                ++depth;
-            }
-
-            return depth;
+            ++depth;
         }
+
+        return depth;
+    }
+
+    // Without those that were added again since they were to go
+    static std::vector<const TypeInfo*> StillRemoving(const SceneEntities& entities, entt::entity on, std::vector<const TypeInfo*> components)
+    {
+        std::erase_if(components, [&](const TypeInfo* component) { return !entities.IsRemoving(on, *component); });
+        return components;
+    }
+
+    static bool WasCreated(const RunningObject& object)
+    {
+        return object.IsCreated;
+    }
+
+    static bool IsRunning(const RunningObject& object)
+    {
+        return object.Calls->IsConnected();
     }
 
     Game::Game(Scene& scene, GameTiming timing)
@@ -79,7 +81,7 @@ namespace crimson
         for (const Removal& removal : m_removed)
         {
             if (m_entities.Valid(removal.On))
-                m_entities.TakeAway(removal.On, removal.Components);
+                m_entities.TakeAway(removal.On, StillRemoving(m_entities, removal.On, removal.Components));
         }
     }
 
@@ -132,13 +134,6 @@ namespace crimson
             }
         };
 
-        const auto addPlaced = [&](CodeComponent& base, const MutAnyPtr& object)
-        {
-            const entt::entity on = base.GetEntity().GetRaw();
-            if (!m_objects->Find(object)) // added twice
-                batch.push_back(&m_objects->Add({ .Object = object, .In = &m_scopes->NearestOf(on), .On = on, .Calls = dynamic_cast<Callbacks*>(&base) }));
-        };
-
         addMade(m_scopes->Top());
 
         // From the top down, and on one entity the scope first, as the others are in it
@@ -165,7 +160,7 @@ namespace crimson
         {
             if (!asScope)
             {
-                addPlaced(*base, object);
+                AddPlaced(*base, object, batch);
                 continue;
             }
 
@@ -187,21 +182,14 @@ namespace crimson
             addMade(scope);
         }
 
-        // On a spawn, a scope can name a behaviour that waits for the end of the round. It comes along, so that who is given it is
-        // known to be its user.
-        for (const auto& [on, type] : m_added)
-        {
-            CodeComponent* base = m_entities.Valid(on) ? m_entities.FindObjectBase(on, *type) : nullptr;
-            const MutAnyPtr object = base ? m_entities.FindObject(on, *type) : MutAnyPtr();
-            if (base && m_scopes->Has(object))
-                addPlaced(*base, object);
-        }
+        AddWaitingThatScopesName(batch);
 
         for (RunningObject* object : batch)
         {
             if (object->Calls)
             {
                 object->Calls->m_type = object->Object.Type();
+                object->Calls->m_isGameBusy = &m_isBusy;
                 object->Calls->m_isDestroyed = false; // which it is after a game before this one
             }
 
@@ -216,10 +204,28 @@ namespace crimson
             if (!object->IsReady && !object->Misses && !object->IsInCircle)
                 LOG_ERROR("[Game] {} isn't started, as something that it needs isn't", object->Label());
 
-            if (ShouldRun(*object) && AreGivenCreated(*object))
+            if (ShouldRun(*object) && AreGiven(*object, WasCreated))
                 Create(*object);
 
             m_checked.push_back(object->On);
+        }
+    }
+
+    void Game::AddPlaced(CodeComponent& base, const MutAnyPtr& object, std::vector<RunningObject*>& batch)
+    {
+        const entt::entity on = base.GetEntity().GetRaw();
+        if (!m_objects->Find(object)) // added twice
+            batch.push_back(&m_objects->Add({ .Object = object, .In = &m_scopes->NearestOf(on), .On = on, .Calls = dynamic_cast<Callbacks*>(&base) }));
+    }
+
+    void Game::AddWaitingThatScopesName(std::vector<RunningObject*>& batch)
+    {
+        for (const auto& [on, type] : m_added)
+        {
+            CodeComponent* base = m_entities.Valid(on) ? m_entities.FindObjectBase(on, *type) : nullptr;
+            const MutAnyPtr object = base ? m_entities.FindObject(on, *type) : MutAnyPtr();
+            if (base && m_scopes->Has(object))
+                AddPlaced(*base, object, batch);
         }
     }
 
@@ -291,24 +297,12 @@ namespace crimson
 
     void Game::OnRemove(Entity entity, std::span<const TypeInfo* const> components)
     {
-        Removal removal{ entity.GetRaw(), { components.begin(), components.end() } };
-
-        // Once is enough. The second time could take away what was added again after the first.
-        for (const Removal& other : m_removed)
-        {
-            if (other.On == removal.On)
-                std::erase_if(removal.Components, [&](const TypeInfo* component) { return std::ranges::contains(other.Components, component); });
-        }
-
+        m_removed.push_back({ entity.GetRaw(), { components.begin(), components.end() } });
         if (m_isBusy)
-        {
-            m_removed.push_back(std::move(removal));
             return;
-        }
 
         const During busy(m_isBusy);
-        m_removed.push_front(std::move(removal));
-        RemoveNext();
+        RemoveWaiting();
     }
 
     bool Game::OnKeep(Entity entity, const TypeInfo& component)
@@ -330,7 +324,7 @@ namespace crimson
 
     void Game::ApplyChanges()
     {
-        while (true)
+        for (int pass = 0;; ++pass)
         {
             m_scopes->FreeGone();
 
@@ -339,6 +333,12 @@ namespace crimson
 
             if (m_destroyed.empty() && m_removed.empty() && m_added.empty() && m_moved.empty() && m_checked.empty())
                 return;
+
+            if (pass == kMostPasses)
+            {
+                LOG_ERROR("[Game] Changes never settle: something keeps switching or spawning");
+                return;
+            }
 
             while (!m_destroyed.empty())
             {
@@ -350,8 +350,7 @@ namespace crimson
                     DestroyNow(entity);
             }
 
-            while (!m_removed.empty())
-                RemoveNext();
+            RemoveWaiting();
 
             if (!m_added.empty())
                 Bring(std::exchange(m_added, {}));
@@ -370,37 +369,42 @@ namespace crimson
         m_entities.Destroy(m_entities.GetEntity(entity));
     }
 
-    void Game::RemoveNext()
+    void Game::RemoveWaiting()
     {
-        // What is called in here can add to the list, which leaves this one where it is, and can keep some of its components
-        Removal& removal = m_removed.front();
+        // What is called for one can add to the list
+        while (!m_removed.empty())
+        {
+            const Removal removal = std::move(m_removed.front());
+            m_removed.pop_front();
+            Remove(removal);
+        }
+    }
+
+    void Game::Remove(const Removal& removal)
+    {
         const entt::entity on = removal.On;
         if (!m_entities.Valid(on))
-        {
-            m_removed.pop_front();
             return;
-        }
 
-        std::vector<const TypeInfo*> types;
-        std::ranges::copy_if(removal.Components, std::back_inserter(types), [](const TypeInfo* type) { return CodeComponentOf(*type) != nullptr; });
-        std::erase_if(removal.Components, [](const TypeInfo* type) { return CodeComponentOf(*type) != nullptr; });
-
+        const std::vector<const TypeInfo*> going = StillRemoving(m_entities, on, removal.Components);
+        const Scope* madeFrom = m_scopes->MadeFrom(on);
+        bool isScopeGoing = false;
         std::vector<RunningObject*> gone;
-        for (const TypeInfo* type : types)
+        for (const TypeInfo* type : going)
         {
+            if (!CodeComponentOf(*type))
+                continue;
+
             if (RunningObject* object = m_objects->Find(m_entities.FindObject(on, *type)))
                 gone.push_back(object);
+            isScopeGoing = isScopeGoing || (madeFrom && m_entities.FindObjectBase(on, *type) == madeFrom);
         }
 
-        // The objects leave the entity and the scope its place before anything is called, so nothing that is made in there is given
-        // one of them, and another can be added
-        const Scope* madeFrom = m_scopes->MadeFrom(on);
-        const std::vector<StoredCodeComponent> taken = m_entities.TakeAway(on, types);
+        // With a scope goes what it made, and what is under it is in the one above now. It leaves the tree before anything is called,
+        // so nothing that is made in there is given something of it.
         std::unique_ptr<RunningScope> scope;
-
-        if (madeFrom && std::ranges::any_of(taken, [&](const StoredCodeComponent& object) { return dynamic_cast<const Scope*>(object.Owner.get()) == madeFrom; }))
+        if (isScopeGoing)
         {
-            // With a scope goes what it made, and what is under it is in the one above now
             scope = m_scopes->Remove(on);
             std::ranges::copy_if(m_objects->On(on), std::back_inserter(gone),
                                  [&](const RunningObject* object) { return object->IsOfScope && object->In == scope.get(); });
@@ -408,10 +412,18 @@ namespace crimson
         }
 
         End(std::move(gone));
+        scope.reset(); // its objects were made by the Scope, so they go before it
 
-        // The plain ones after that, as the objects could need them until now
-        m_entities.TakeAway(on, removal.Components);
-        m_removed.pop_front();
+        // Asked again, as a plain component that was added back in there stays
+        const std::vector<const TypeInfo*> taken = StillRemoving(m_entities, on, going);
+        m_entities.TakeAway(on, taken);
+
+        // What was added in there can require one that went, and gets a new one
+        for (const TypeInfo* type : taken)
+        {
+            if (CodeComponentOf(*type) && !m_entities.Has(on, *type) && m_entities.RequiredBy(on, *type))
+                m_entities.Emplace(on, *type);
+        }
     }
 
     void Game::End(std::vector<RunningObject*> objects)
@@ -463,6 +475,12 @@ namespace crimson
 
         for (RunningObject* user : users)
             RunningObjects::TakeBack(*user, gone);
+
+        for (const RunningObject* object : objects)
+        {
+            if (object->Calls)
+                object->Calls->m_isGameBusy = nullptr;
+        }
 
         m_objects->Remove(objects);
     }
@@ -536,7 +554,7 @@ namespace crimson
         return object.Calls && object.IsReady && !m_entities.Has<LeavingComponent>(object.On) && !m_entities.Has<InactiveInHierarchyComponent>(object.On);
     }
 
-    bool Game::AreGivenCreated(const RunningObject& object) const
+    bool Game::AreGiven(const RunningObject& object, bool (*isSo)(const RunningObject& given)) const
     {
         return std::ranges::all_of(object.Injections, [&](const RunningObject::Injection& injection)
         {
@@ -544,19 +562,8 @@ namespace crimson
             if (!from || m_entities.Has<InactiveInHierarchyComponent>(from->On))
                 return true;
 
-            return from->Calls ? from->IsCreated : AreGivenCreated(*from);
-        });
-    }
-
-    bool Game::AreGivenConnected(const RunningObject& object) const
-    {
-        return std::ranges::all_of(object.Injections, [&](const RunningObject::Injection& injection)
-        {
-            const RunningObject* from = injection.From;
-            if (!from || m_entities.Has<InactiveInHierarchyComponent>(from->On))
-                return true;
-
-            return from->Calls ? from->Calls->IsConnected() : AreGivenConnected(*from);
+            // A plain class isn't asked itself, but what it was given is
+            return from->Calls ? isSo(*from) : AreGiven(*from, isSo);
         });
     }
 
@@ -592,7 +599,7 @@ namespace crimson
             if (!ShouldRun(*object))
                 continue;
 
-            if (AreGivenCreated(*object))
+            if (AreGiven(*object, WasCreated))
                 Create(*object);
             else
                 m_checked.push_back(object->On);
@@ -602,7 +609,7 @@ namespace crimson
             if (!ShouldRun(*object))
                 continue;
 
-            if (object->IsCreated && AreGivenConnected(*object))
+            if (object->IsCreated && AreGiven(*object, IsRunning))
                 Connect(*object);
             else
                 m_checked.push_back(object->On);

@@ -221,6 +221,7 @@ crate.Emplace<Crate>();
 
 game.Step();
 physics.Collide(crate, 8.0f);
+game.Step(); // what a handler destroys is gone at the next frame
 CHECK_FALSE(crate);
 ```
 

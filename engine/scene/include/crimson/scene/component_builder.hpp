@@ -60,8 +60,9 @@ namespace crimson
         // first doesn't have it.
         std::function<void(const entt::registry& from, entt::entity source, entt::registry& to, entt::entity target)> Copy;
 
-        // Says, or takes back, that the entity loses the component soon (Removing). Empty for a type that no C++ query names.
+        // Says, or takes back, that the entity loses the component soon, which a C++ type does with Removing, and whether it does
         std::function<void(entt::registry& registry, entt::entity entity, bool removing)> MarkRemoving;
+        std::function<bool(const entt::registry& registry, entt::entity entity)> IsRemoving;
 
         // Runs after its fields are set, to keep them consistent, like a spot light's inner cone inside its outer one
         std::function<void(MutAnyPtr component)> Constrain;
@@ -158,6 +159,8 @@ namespace crimson
                 else
                     registry.remove<Removing<T>>(entity);
             };
+
+            m_component.IsRemoving = [](const entt::registry& registry, entt::entity entity) { return registry.all_of<Removing<T>>(entity); };
         }
 
         // A dropped asset of the field's type makes an entity with this component

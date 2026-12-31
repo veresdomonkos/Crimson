@@ -172,7 +172,7 @@ TEST_CASE_METHOD(Fixture, "Who subscribes while something is told hears the next
         if (number == 2 && entity)
         {
             heardBySecond = second.Heard;
-            second.Destroy(); // between frames, so at once
+            second.Destroy(); // by a handler, so gone at the next frame
         }
     };
 
@@ -182,6 +182,8 @@ TEST_CASE_METHOD(Fixture, "Who subscribes while something is told hears the next
     Said.Send(2);
     CHECK(first.Heard == std::vector{ 1, 2, 2 });
     CHECK(heardBySecond == std::vector{ 1 });
+    CHECK(entity);
+    Frame();
     CHECK_FALSE(entity);
 }
 
@@ -315,4 +317,62 @@ TEST_CASE_METHOD(Fixture, "A handler can destroy who sends the event in a round,
     CHECK_FALSE(sender);
     CHECK(first.Heard == std::vector{ 1 });
     CHECK(second.Heard == std::vector{ 1 });
+}
+
+TEST_CASE_METHOD(Fixture, "What a handler destroys or removes between frames is there until the next one", "[runtime]")
+{
+    Horn& horn = World.CreateEntity("Horn").Emplace<Horn>();
+    const Entity sender = horn.GetEntity();
+    Ear& first = World.CreateEntity("First").Emplace<Ear>();
+    Ear& second = World.CreateEntity("Second").Emplace<Ear>();
+    const Entity own = first.GetEntity();
+    first.OnStart = [&](Ear& self) { horn.Blown.Subscribe(&self, &Ear::Hear); };
+    second.OnStart = first.OnStart;
+    Running.Start();
+    Frame();
+
+    SECTION("Its own entity and the sender of the event")
+    {
+        first.OnHeard = [&](int)
+        {
+            own.Destroy();
+            sender.Destroy();
+        };
+
+        horn.Blown.Send(1);
+        CHECK(own);
+        CHECK(sender);
+        CHECK(second.Heard == std::vector{ 1 });
+        Frame();
+        CHECK_FALSE(own);
+        CHECK_FALSE(sender);
+    }
+
+    SECTION("Its own behaviour and the sender's")
+    {
+        first.OnHeard = [&](int)
+        {
+            own.Remove<Ear>();
+            sender.Remove<Horn>();
+        };
+
+        horn.Blown.Send(1);
+        CHECK(own.Has<Ear>());
+        CHECK(sender.Has<Horn>());
+        CHECK(second.Heard == std::vector{ 1 });
+        Frame();
+        CHECK_FALSE(own.Has<Ear>());
+        CHECK_FALSE(sender.Has<Horn>());
+    }
+
+    SECTION("From the first value that a reactive one tells")
+    {
+        Purse purse;
+        first.OnHeard = [&](int) { own.Destroy(); };
+
+        purse.Coins.Subscribe(&first, &Ear::Hear);
+        CHECK(own);
+        Frame();
+        CHECK_FALSE(own);
+    }
 }
