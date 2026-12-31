@@ -24,6 +24,7 @@
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/entity_fields.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/type_builder.hpp>
 
 #include "support/health_components.hpp"
@@ -174,7 +175,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         const std::vector<FieldInfo>& Fields = TypeOf<Sample>().Fields;
 
@@ -407,7 +408,7 @@ TEST_CASE_METHOD(Fixture, "The walk visits the asset fields, with a map's slot a
 TEST_CASE("The walk goes into the fields of a member struct, which is an object in the file", "[value types]")
 {
     const TempFolder temp;
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Wrapper wrapper;

@@ -71,7 +71,7 @@ namespace
     class MarketScope : public Scope
     {
     public:
-        void Configure(Builder& builder) override { builder.AddMessage<Paid>(); }
+        void Configure(ScopeContents& contents) override { contents.AddMessage<Paid>(); }
     };
 
     void Describe(ScopeBuilder<MarketScope>& scope) { scope.Named("marketScope", "Market Scope"); }

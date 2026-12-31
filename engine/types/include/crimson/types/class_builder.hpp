@@ -17,7 +17,7 @@ namespace crimson
         } };
     }
 
-    // Describes a class whose objects a running scope has (Builder::Add), and what each of them is given:
+    // Describes a class whose objects a running scope has (ScopeContents::Add), and what each of them is given:
     //
     //   void Describe(ClassBuilder<WaveSpawner>& waves)
     //   {

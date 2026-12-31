@@ -6,7 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/stepped.hpp>
+#include <crimson/runtime/frame_part.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/types/type_builder.hpp>
@@ -15,7 +15,7 @@ namespace crimson::tests
 {
     // A Physics that simulates nothing, for testing game code: queries answer what the test says, and the test says what touches.
     // It remembers the velocities it is given, as those of bodies of 1 kg.
-    class FakePhysics final : public Physics, public Stepped
+    class FakePhysics final : public Physics, public FramePart
     {
     public:
         std::optional<PhysicsHit> Hit;        // of every ray and cast that is long enough
@@ -87,9 +87,7 @@ namespace crimson::tests
             return Overlaps;
         }
 
-        void Restore() override {}
         void Step(float) override { ++Steps; }
-        void Show(float) override {}
     private:
         using Velocities = std::unordered_map<entt::entity, glm::vec3>;
 

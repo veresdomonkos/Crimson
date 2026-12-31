@@ -15,6 +15,7 @@
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/types/type_registry.hpp>
 
@@ -111,7 +112,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         TypeRegistry& Registry = Runtime.Types();
         Scene World;
@@ -335,7 +336,7 @@ TEST_CASE_METHOD(Fixture, "Dropped assets find their field", "[component edits]"
 
     SECTION("What is assigned is loaded, with what it refers to")
     {
-        ProjectRuntime freshRuntime(GetEngineResources(), Temp.Path());
+        ProjectRuntime freshRuntime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
         AssetManager& fresh = freshRuntime.Assets();
         const MeshID mesh = fresh.Database().Find<Mesh>("two.obj");
         const MaterialID stone = fresh.Database().As<Material>(fresh.Database().Output(mesh, "stone"));
@@ -465,7 +466,7 @@ TEST_CASE("A mesh of a model that is assigned by hand has its slots filled from 
     AddNode(model, { { "mesh", 0 } });
     temp.Write("model.glb", Glb(model));
 
-    ProjectRuntime runtime{ GetEngineResources(), temp.Path() };
+    ProjectRuntime runtime{ GetEngineResources(), RegisterSceneTypes, temp.Path() };
     AssetManager& assets = runtime.Assets();
     LoadAll(assets);
 

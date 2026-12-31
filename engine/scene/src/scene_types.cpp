@@ -1,4 +1,4 @@
-#include "crimson/scene/native_types.hpp"
+#include "crimson/scene/scene_types.hpp"
 
 #include "crimson/assets/material.hpp"
 #include "crimson/assets/mesh.hpp"
@@ -11,7 +11,7 @@
 
 namespace crimson
 {
-    void RegisterNativeTypes(TypeRegistry& types)
+    void RegisterSceneTypes(TypeRegistry& types)
     {
         types.Register<Texture>();
         types.Register<TextureImporter>();

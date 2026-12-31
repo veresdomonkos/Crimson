@@ -11,6 +11,7 @@
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/any_value.hpp>
 
 #include "support/log_counter.hpp"
@@ -76,14 +77,15 @@ namespace
     struct Fixture
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path(), {}, [](TypeRegistry& types)
+        ProjectRuntime Runtime{ GetEngineResources(), [](TypeRegistry& types)
         {
+            RegisterSceneTypes(types);
             types.Register<Engine>();
             types.Register<Wheel>();
             types.Register<Axle>();
             types.Register<Left>();
             types.Register<Right>();
-        } };
+        }, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene World;
     };

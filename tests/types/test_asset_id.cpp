@@ -2,7 +2,7 @@
 
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/meta_file.hpp>
-#include <crimson/scene/native_types.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/asset_id.hpp>
 #include <crimson/types/type_registry.hpp>
 
@@ -102,7 +102,7 @@ TEST_CASE("A new id survives a save and load", "[asset id]")
     info.Id = AssetID::Generate();
     info.Path = "a.obj";
     TypeRegistry types;
-    RegisterNativeTypes(types);
+    RegisterSceneTypes(types);
     info.Type = &TypeOf<Mesh>();
 
     REQUIRE(meta::Write(file, info, nlohmann::json::object()));

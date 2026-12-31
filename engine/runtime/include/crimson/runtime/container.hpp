@@ -24,7 +24,7 @@ namespace crimson
     };
 
     // The inside of one scope of a running scene: its objects, and the one above it, where what it doesn't have is looked for.
-    // Configure adds to it through a Builder.
+    // Configure adds to it through a ScopeContents.
     class Container
     {
     public:

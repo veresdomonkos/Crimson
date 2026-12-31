@@ -1,5 +1,5 @@
 #pragma once
-#include <optional>
+#include <memory>
 #include <span>
 
 #include <crimson/assets/asset_manager.hpp>
@@ -33,12 +33,12 @@ namespace crimson::editor
         void SetPaused(bool paused) { m_paused = paused; }
         void Step() { m_step = m_paused; }
 
-        [[nodiscard]] bool IsPlaying() const { return m_game.has_value(); }
+        [[nodiscard]] bool IsPlaying() const { return m_game != nullptr; }
         [[nodiscard]] bool IsPaused() const { return m_paused; }
         [[nodiscard]] double Seconds() const; // the game's Time.Elapsed
 
         [[nodiscard]] EditorScene& GetScene() { return m_scene; }
-        [[nodiscard]] Game* GetGame() { return m_game ? &*m_game : nullptr; }
+        [[nodiscard]] Game* GetGame() { return m_game.get(); }
     private:
         AssetManager& m_assets;
         const Window& m_window;
@@ -47,7 +47,7 @@ namespace crimson::editor
         EditorScene m_scene;
         WindowInput m_input;
 
-        std::optional<Game> m_game; // after the scene and the input it uses
+        std::unique_ptr<Game> m_game; // after the scene and the input it uses
         bool m_paused = false;
         bool m_step = false;
     };

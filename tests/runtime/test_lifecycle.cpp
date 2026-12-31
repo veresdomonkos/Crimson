@@ -7,9 +7,9 @@
 #include <vector>
 
 #include <crimson/runtime/behaviour.hpp>
+#include <crimson/runtime/frame_part.hpp>
 #include <crimson/runtime/game.hpp>
 #include <crimson/runtime/scope.hpp>
-#include <crimson/runtime/stepped.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/scene.hpp>
@@ -90,17 +90,17 @@ namespace
     class OrderedScope : public Scope
     {
     public:
-        void Configure(Builder& builder) override
+        void Configure(ScopeContents& contents) override
         {
-            builder.Add<Second>();
-            builder.Add<First>();
+            contents.Add<Second>();
+            contents.Add<First>();
         }
     };
 
     void Describe(ScopeBuilder<OrderedScope>& scope) { scope.Named("orderedScope", "Ordered Scope"); }
 
     // Notes the parts of a frame
-    class Framed : public EntryPoint, public Stepped
+    class Framed : public EntryPoint, public FramePart
     {
     public:
         Journal* Notes = nullptr;
@@ -112,8 +112,11 @@ namespace
         void Update() override { Note("update"); }
         void LateUpdate() override { Note("late"); }
 
-        void Restore() override { Notes->Written.push_back("restore"); }
+        void BeginFrame(float) override { Notes->Written.push_back("begin frame"); }
+        void SendEvents() override { Notes->Written.push_back(IsConnected() ? "send" : "send too early"); }
+        void BeginStep() override { Notes->Written.push_back("begin step"); }
         void Step(float) override { Notes->Written.push_back("step"); }
+        void EndSteps() override { Notes->Written.push_back("end steps"); }
         void Show(float) override { Notes->Written.push_back("show"); }
     private:
         void Note(const char* what)
@@ -129,7 +132,7 @@ namespace
     {
         Scene World;
         Game Running{ World, { .Step = 0.25, .LongestFrame = 1.0 } };
-        Journal& Notes = Running.Top().Add<Journal>();
+        Journal& Notes = Running.TopScope().Add<Journal>();
 
         Noted& Add(std::string name, Entity parent = {})
         {
@@ -173,7 +176,7 @@ TEST_CASE("Stopping the game stops everything, and the scene can run again", "[r
     {
         {
             Game game(world);
-            game.Top().Add(notes);
+            game.TopScope().Add(notes);
             game.Start();
             game.RunFrame(0.0);
             CHECK(noted.IsConnected());
@@ -186,12 +189,13 @@ TEST_CASE("Stopping the game stops everything, and the scene can run again", "[r
 
 TEST_CASE_METHOD(Fixture, "The parts of a frame run in order, those around physics once for each step that is due", "[runtime]")
 {
-    Framed& framed = Running.Top().Add<Framed>();
-    Running.StepWith(framed);
+    Framed& framed = Running.TopScope().Add<Framed>();
+    Running.Drive(framed);
     Running.Start();
 
     Running.RunFrame(0.5);
-    CHECK(Notes.Take() == Lines{ "restore", "before", "step", "after", "restore", "before", "step", "after", "show", "update", "late", "show" });
+    CHECK(Notes.Take() == Lines{ "begin frame", "send", "begin step", "before", "step", "after", "begin step", "before", "step", "after",
+                                  "end steps", "show", "update", "late", "show" });
     framed.Times.clear();
 
     SECTION("What isn't a whole step is kept for the next frame")
@@ -219,13 +223,35 @@ TEST_CASE_METHOD(Fixture, "The parts of a frame run in order, those around physi
     }
 }
 
+TEST_CASE_METHOD(Fixture, "What the game drives is called in the order it was added", "[runtime]")
+{
+    struct Part final : FramePart
+    {
+        Journal& Notes;
+        std::string Name;
+
+        Part(Journal& notes, std::string name) : Notes(notes), Name(std::move(name)) {}
+        void BeginStep() override { Notes.Written.push_back(Name + " begin"); }
+        void Step(float) override { Notes.Written.push_back(Name + " step"); }
+    };
+
+    Part first(Notes, "first");
+    Part second(Notes, "second");
+    Running.Drive(first);
+    Running.Drive(second);
+    Running.Start();
+
+    Running.RunFrame(0.25);
+    CHECK(Notes.Take() == Lines{ "first begin", "second begin", "first step", "second step" });
+}
+
 TEST_CASE("A step that isn't an exact number comes once in each frame as long as it", "[runtime]")
 {
     Journal notes;
     Scene world;
     Game game(world, { .Step = 0.01 });
-    game.Top().Add(notes);
-    const Framed& framed = game.Top().Add<Framed>();
+    game.TopScope().Add(notes);
+    const Framed& framed = game.TopScope().Add<Framed>();
     game.Start();
 
     for (int i = 0; i < 1000; ++i)

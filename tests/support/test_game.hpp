@@ -35,17 +35,20 @@ namespace crimson::tests
         Scene World;
 
         // What the whole scene can inject, such as an Asset Manager for the Spawner
-        Builder Top() { return m_game.Top(); }
+        ScopeContents TopScope() { return m_game.TopScope(); }
 
         FakePhysics& UseFakePhysics()
         {
-            m_physics = &Top().AddAs<crimson::Physics, FakePhysics>();
-            m_game.StepWith(*m_physics);
+            m_physics = &TopScope().AddAs<crimson::Physics, FakePhysics>();
+            m_game.Drive(*m_physics);
             return *m_physics;
         }
 
         // The real Input, with devices that only the test touches
-        void UseInput(InputActions actions = input_actions::Starter()) { AddInput(m_game, m_devices, m_window, std::move(actions)); }
+        void UseInput(InputActions actions = input_actions::Starter())
+        {
+            m_game.Drive(TopScope().AddAs<Input, DeviceInput>(std::move(actions), m_window, m_devices));
+        }
 
         [[nodiscard]] FakePhysics& Physics()
         {

@@ -10,6 +10,7 @@
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_types.hpp>
 
 #include "support/health_components.hpp"
 #include "support/scene_files.hpp"
@@ -40,7 +41,7 @@ TEST_CASE("A started scene is a copy of the open one under an empty root", "[gam
     TempFolder temp;
     temp.Write("crate.scene", SceneWith(R"({ "name": "Lid" })"));
     temp.Write("level.scene", SceneWith(R"({ "name": "Crate", "instance": "crate.scene" })"));
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, temp.Path());
     assetsRuntime.Types().Register<HealthComponent>();
     assetsRuntime.Types().Register<HealthBarComponent>();
     AssetManager& assets = assetsRuntime.Assets();
@@ -89,7 +90,7 @@ TEST_CASE("A started scene is a copy of the open one under an empty root", "[gam
 TEST_CASE("Each scene a game starts with is under the one before", "[game scene]")
 {
     TempFolder temp;
-    ProjectRuntime assetsRuntime(GetEngineResources(), temp.Path());
+    ProjectRuntime assetsRuntime(GetEngineResources(), RegisterSceneTypes, temp.Path());
     AssetManager& assets = assetsRuntime.Assets();
 
     Scene root;

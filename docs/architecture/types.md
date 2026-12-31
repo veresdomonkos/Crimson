@@ -55,7 +55,7 @@ It can then be a member of a component, an asset, a list or another struct, and 
 
 `Retire(type)` takes a type back, as a reloaded script does. Nothing finds it then, and its data in files shows as unknown. A pointer to it stays valid, and registering the same id again revives the same `TypeInfo`. `Version()` changes, which is how the asset manager notices.
 
-A `ProjectRuntime` owns a project's registry and, built from it, its `AssetManager`. A type that is registered later is known to the manager from its next call that loads, imports or looks at the folder.
+A `ProjectRuntime` owns a project's registry and, built from it, its `AssetManager`. Who makes it says which types there are: `RegisterEngineTypes` lists all of the engine's, from a list in each library that has some. A type that is registered later is known to the manager from its next call that loads, imports or looks at the folder.
 
 ## Roles
 

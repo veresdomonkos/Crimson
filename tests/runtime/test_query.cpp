@@ -76,11 +76,11 @@ namespace
     public:
         Commander* Made = nullptr;
 
-        void Configure(Builder& builder) override
+        void Configure(ScopeContents& contents) override
         {
-            Made = &builder.Add<Commander>();
-            builder.Add<Enemies>();
-            builder.Add<All<Guard>>();
+            Made = &contents.Add<Commander>();
+            contents.Add<Enemies>();
+            contents.Add<All<Guard>>();
         }
     };
 

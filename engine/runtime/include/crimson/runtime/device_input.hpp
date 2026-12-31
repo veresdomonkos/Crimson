@@ -8,6 +8,7 @@
 
 #include "crimson/core/window.hpp"
 #include "crimson/core/window_input.hpp"
+#include "crimson/runtime/frame_part.hpp"
 #include "crimson/runtime/input.hpp"
 #include "crimson/scene/project/input_actions.hpp"
 #include "crimson/types/action_id.hpp"
@@ -15,15 +16,13 @@
 
 namespace crimson
 {
-    class Game;
-
     // The Input that the player's devices give, by the bindings of the actions
-    class DeviceInput final : public Input
+    class DeviceInput final : public Input, public FramePart
     {
     public:
-        // The actions have the player's own bindings already (input_actions::Apply). The window is asked what its keys are
-        // called, and has to outlive this.
-        DeviceInput(InputActions actions, const Window& window);
+        // The actions have the player's own bindings already (input_actions::Apply). The window is only asked what its keys are
+        // called in the layout in use, for ButtonName. It and the devices have to outlive this.
+        DeviceInput(InputActions actions, const Window& window, const WindowInput& devices);
 
         [[nodiscard]] bool Pressed(InputButton button) const override;
         [[nodiscard]] bool Released(InputButton button) const override;
@@ -43,11 +42,10 @@ namespace crimson
         [[nodiscard]] InputDevice Device() const override { return m_device; }
         [[nodiscard]] std::string ButtonName(ActionID action) const override;
 
-        // For the game, which drives it: a frame starts, its events are sent, a step starts, and the steps of the frame are over
-        void BeginFrame(const WindowInput& devices, float seconds);
-        void SendEvents();
-        void BeginStep();
-        void EndSteps();
+        void BeginFrame(float seconds) override;
+        void SendEvents() override;
+        void BeginStep() override;
+        void EndSteps() override;
     private:
         struct Reading
         {
@@ -81,6 +79,7 @@ namespace crimson
         [[nodiscard]] Reading Read(ActionID action, ActionKind kind) const;
     private:
         const Window& m_window;
+        const WindowInput& m_devices;
         std::unordered_map<ActionID, ActionState> m_actions;
         std::unordered_map<ActionID, ActionEvents> m_events; // of what was asked for, which a handler can add to
         std::vector<InputMap> m_onAtStart;
@@ -90,8 +89,4 @@ namespace crimson
     };
 
     inline void Describe(TypeBuilder<DeviceInput>& input) { input.Named("Device Input"); }
-
-    // Gives a game the Input that these devices give, before it starts. The window is only asked what its keys are called in the
-    // layout in use, for ButtonName. Both have to outlive the game.
-    void AddInput(Game& game, const WindowInput& devices, const Window& window, InputActions actions);
 }

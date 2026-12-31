@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-#include <crimson/scene/native_types.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/assets/asset_database.hpp>
 #include <crimson/assets/meta_file.hpp>
 #include <crimson/assets/material.hpp>
@@ -38,7 +38,7 @@ constexpr std::string_view kImage = "not really an image";
 // The engine's own types, which every project has
 static const TypeRegistry& Types()
 {
-    static const TypeRegistry types = [] { TypeRegistry registry; RegisterNativeTypes(registry); return registry; }();
+    static const TypeRegistry types = [] { TypeRegistry registry; RegisterSceneTypes(registry); return registry; }();
     return types;
 }
 

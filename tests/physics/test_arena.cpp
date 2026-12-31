@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/native/engine.hpp>
 #include <crimson/physics/physics.hpp>
 #include <crimson/runtime/all.hpp>
 #include <crimson/runtime/behaviour.hpp>
@@ -223,15 +225,15 @@ namespace
         PlayerHealth* Health = nullptr;
         KillCounter* Counter = nullptr;
 
-        void Configure(Builder& builder) override
+        void Configure(ScopeContents& contents) override
         {
-            Health = &builder.Add<PlayerHealth>();
-            Counter = &builder.Add<KillCounter>();
-            builder.Add<WaveSpawner>(EnemyScene);
-            builder.Add<BulletMover>();
-            builder.Add<All<Enemy>>();
-            builder.Add<FlyingBullets>();
-            builder.AddMessage<EnemyDied>();
+            Health = &contents.Add<PlayerHealth>();
+            Counter = &contents.Add<KillCounter>();
+            contents.Add<WaveSpawner>(EnemyScene);
+            contents.Add<BulletMover>();
+            contents.Add<All<Enemy>>();
+            contents.Add<FlyingBullets>();
+            contents.AddMessage<EnemyDied>();
         }
     };
 
@@ -253,14 +255,15 @@ namespace
     struct Fixture
     {
         ArenaFiles Files;
-        ProjectRuntime Project{ GetEngineResources(), Files.Path(), {}, [](TypeRegistry& types)
+        ProjectRuntime Project{ GetEngineResources(), [](TypeRegistry& types)
         {
+            RegisterEngineTypes(types);
             types.Register<BulletComponent>();
             types.Register<HealthBar>();
             types.Register<Enemy>();
             types.Register<Turret>();
             types.Register<ArenaScope>();
-        } };
+        }, Files.Path() };
 
         // As the editor places a scene in another
         Entity PlaceArena(Scene& scene)
@@ -294,7 +297,7 @@ namespace
 TEST_CASE_METHOD(Fixture, "Two arenas play next to each other, each with its own enemies, kills and health", "[physics][arena]")
 {
     TestGame game;
-    game.Top().Add(Project.Assets());
+    game.TopScope().Add(Project.Assets());
     game.UseInput();
     FakePhysics& physics = game.UseFakePhysics();
 
@@ -369,7 +372,7 @@ TEST_CASE_METHOD(Fixture, "Two arenas play next to each other, each with its own
 
 TEST_CASE_METHOD(Fixture, "The arena plays with the real physics", "[physics][arena]")
 {
-    constexpr double kStep = 1.0 / 64.0;
+    constexpr double kStep = GameTiming{}.Step;
 
     Scene world;
     const Entity arena = PlaceArena(world);
@@ -380,19 +383,17 @@ TEST_CASE_METHOD(Fixture, "The arena plays with the real physics", "[physics][ar
 
     tests::FakeWindow window;
     const WindowInput devices;
-    Game game(world, { .Step = kStep });
-    game.Top().Add(Project.Assets());
-    AddInput(game, devices, window, input_actions::Starter());
-    AddPhysics(game, physics_settings::Starter(), Project.Assets());
-    game.Start();
+    const std::unique_ptr<Game> game = MakeGame(world, { .Assets = Project.Assets(), .Input = devices, .Window = window,
+                                                         .Actions = input_actions::Starter(), .Physics = physics_settings::Starter() });
+    game->Start();
 
     // The enemy only stands on the floor, until the rock lands on it
     const KillCounter& counter = *arena.Get<ArenaScope>().Counter;
     for (int step = 0; step < 32; ++step)
-        game.RunFrame(kStep);
+        game->RunFrame(kStep);
     CHECK(counter.Kills == 0);
 
     for (int step = 0; step < 64; ++step)
-        game.RunFrame(kStep);
+        game->RunFrame(kStep);
     CHECK(counter.Kills >= 1); // and maybe on the next one too, which comes to the same place
 }

@@ -9,7 +9,7 @@
 #include <glm/glm.hpp>
 
 #include <crimson/backends/sdl_desktop.hpp>
-#include <crimson/scene/native_types.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/assets/asset_manager.hpp>
 #include <crimson/core/window.hpp>
 #include <crimson/assets/gpu/gpu_assets.hpp>
@@ -77,14 +77,14 @@ namespace crimson::tests
     // A project's assets, and their GPU copies on the backend, which a test draws with. What it gives is synced first, as a
     // frame would, so it is the assets as they are now.
     // The engine's own types, made before the manager that is made from them
-    struct NativeTypes
+    struct SceneTypes
     {
-        NativeTypes() { RegisterNativeTypes(Types); }
+        SceneTypes() { RegisterSceneTypes(Types); }
 
         TypeRegistry Types;
     };
 
-    class ProjectAssets : private NativeTypes, public AssetManager
+    class ProjectAssets : private SceneTypes, public AssetManager
     {
     public:
         explicit ProjectAssets(const std::filesystem::path& root);

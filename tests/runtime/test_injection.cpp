@@ -75,15 +75,15 @@ namespace
         std::string Name;
         ComponentID<Sign> Borrowed;
 
-        void Configure(Builder& builder) override
+        void Configure(ScopeContents& contents) override
         {
             if (!Name.empty())
-                builder.Add<Score>().Of = Name;
+                contents.Add<Score>().Of = Name;
 
             if (Borrowed)
             {
-                builder.Add(Borrowed);
-                builder.Add<Painter>();
+                contents.Add(Borrowed);
+                contents.Add<Painter>();
             }
         }
     };
@@ -241,9 +241,9 @@ TEST_CASE("Objects that need each other are an error and don't start, and neithe
 
     Scene world;
     Game game(world);
-    game.Top().Add<Farmer>();
-    game.Top().Add<Chicken>();
-    game.Top().Add<Egg>();
+    game.TopScope().Add<Farmer>();
+    game.TopScope().Add<Chicken>();
+    game.TopScope().Add<Egg>();
     game.Start();
     game.RunFrame(0.0);
 
@@ -258,8 +258,8 @@ TEST_CASE("A second object of a type in one scope is an error, and the first is 
 
     Scene world;
     Game game(world);
-    const Score& first = game.Top().Add<Score>();
-    game.Top().Add<Score>();
+    const Score& first = game.TopScope().Add<Score>();
+    game.TopScope().Add<Score>();
     CHECK(errors.Count() == 1);
     CHECK(game.Find<Score>() == &first);
 }

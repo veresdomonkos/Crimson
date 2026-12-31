@@ -7,6 +7,7 @@ set(RUNTIME_HEADERS
     include/crimson/runtime/container.hpp
     include/crimson/runtime/device_input.hpp
     include/crimson/runtime/event.hpp
+    include/crimson/runtime/frame_part.hpp
     include/crimson/runtime/game.hpp
     include/crimson/runtime/game_scene.hpp
     include/crimson/runtime/input.hpp
@@ -15,7 +16,6 @@ set(RUNTIME_HEADERS
     include/crimson/runtime/reactive.hpp
     include/crimson/runtime/scope.hpp
     include/crimson/runtime/spawner.hpp
-    include/crimson/runtime/stepped.hpp
     include/crimson/runtime/time.hpp
 )
 

@@ -18,6 +18,7 @@
 #include <crimson/scene/entity_fields.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_types.hpp>
 
 #include "support/log_counter.hpp"
 #include "support/script_types.hpp"
@@ -33,7 +34,7 @@ namespace
     struct Fixture
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         TypeRegistry& Types = Runtime.Types();
 

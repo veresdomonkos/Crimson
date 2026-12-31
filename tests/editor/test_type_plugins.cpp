@@ -8,7 +8,7 @@
 #include <crimson/scene/component_builder.hpp>
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/components.hpp>
-#include <crimson/scene/native_types.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/assets/material.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/scene/scene_asset.hpp>
@@ -67,7 +67,7 @@ namespace
 TEST_CASE("The editor has a plugin for each type that needs custom code, and none for the rest", "[type plugins]")
 {
     TypeRegistry types;
-    RegisterNativeTypes(types);
+    RegisterSceneTypes(types);
     types.Register<Plain>();
 
     const TypePlugins plugins = MakeTypePlugins();
@@ -131,7 +131,7 @@ TEST_CASE("The first plugin that handles a type answers for it, and every one th
 TEST_CASE("The editor's plugins say which assets can be opened and which are dropped in the Scene view", "[type plugins]")
 {
     TypeRegistry types;
-    RegisterNativeTypes(types);
+    RegisterSceneTypes(types);
 
     const TypePlugins plugins = MakeTypePlugins();
 

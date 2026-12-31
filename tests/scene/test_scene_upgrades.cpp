@@ -25,6 +25,7 @@
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_camera.hpp>
 #include <crimson/scene/scene_instances.hpp>
+#include <crimson/scene/scene_types.hpp>
 
 #include "support/gltf_files.hpp"
 #include "support/log_counter.hpp"
@@ -82,7 +83,7 @@ TEST_CASE("A version 1 scene has exactly the transforms it had, also once it is 
     ] })");
 
     {
-        ProjectRuntime runtime(GetEngineResources(), temp.Path());
+        ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
         AssetManager& assets = runtime.Assets();
         const SceneID id = assets.Load<SceneAsset>("old.scene");
         REQUIRE(assets.Find(id));
@@ -100,7 +101,7 @@ TEST_CASE("A version 1 scene has exactly the transforms it had, also once it is 
     // Read again, without the step running a second time, and then saved
     for (int start = 0; start < 2; ++start)
     {
-        ProjectRuntime runtime(GetEngineResources(), temp.Path());
+        ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
         AssetManager& assets = runtime.Assets();
         const SceneID id = assets.Load<SceneAsset>("old.scene");
         REQUIRE(assets.Find(id));
@@ -115,7 +116,7 @@ TEST_CASE("A version 1 scene has exactly the transforms it had, also once it is 
 TEST_CASE("A version 1 scene without rotations, or with none of an entity's, is read as it is", "[scene upgrades]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
 
     CHECK(runtime.Assets().ParseAsset<SceneAsset>(R"({ "version": 1 })", "test"));
 
@@ -129,7 +130,7 @@ TEST_CASE("A version 1 scene without rotations, or with none of an entity's, is 
 TEST_CASE("A broken rotation in a version 1 scene still fails it", "[scene upgrades]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
 
     const LogCounter errors(LogLevel::Error, "Invalid document 'test'");
     int broken = 0;
@@ -395,7 +396,7 @@ namespace
         const TypeInfo* Follower = crimson::tests::RegisterScriptComponent(Runtime.Types(), "follower", "Follower", { { "target", "Target", EntityID{} } });
         Scene Live;
 
-        explicit OpenProject(const OldProject& project) : Runtime(GetEngineResources(), project.Temp.Path()) {}
+        explicit OpenProject(const OldProject& project) : Runtime(GetEngineResources(), RegisterSceneTypes, project.Temp.Path()) {}
 
         SceneID Open(const std::string& path)
         {
@@ -515,7 +516,7 @@ TEST_CASE_METHOD(OldProject, "References and the main camera of scenes made befo
 TEST_CASE("The entities of an older scene get one root above them, however many they are", "[scene upgrades]")
 {
     const TempFolder temp;
-    ProjectRuntime runtime(GetEngineResources(), temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, temp.Path());
     AssetManager& assets = runtime.Assets();
 
     const std::string a = R"({ "id": "00000000-0000-4000-8000-0000000000a1", "name": "A", "position": [1, 2, 3], "light": {} })";

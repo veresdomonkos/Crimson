@@ -20,7 +20,7 @@
 #include <crimson/assets/import_cache.hpp>
 #include <crimson/assets/mesh.hpp>
 #include <crimson/assets/texture.hpp>
-#include <crimson/scene/native_types.hpp>
+#include <crimson/scene/scene_types.hpp>
 
 #include <crimson/core/hash.hpp>
 #include <crimson/core/log.hpp>
@@ -478,7 +478,7 @@ TEST_CASE("The cache key leaves out the rows that replace sub-assets, and keeps 
     const fs::path file = temp.Write("s.fake", "");
 
     TypeRegistry types;
-    RegisterNativeTypes(types);
+    RegisterSceneTypes(types);
     const AssetDatabase database(types, temp.Path());
 
     ImporterInfo importer = *ImporterOf(TypeOf<ObjImporter>());

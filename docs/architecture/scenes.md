@@ -36,7 +36,7 @@ Every entity has an id, a transform and a relationship (its parent and ordered c
 
 ## Components
 
-A component is a struct with a [`Describe`](types.md#describing-a-type), registered in `native_types.cpp`:
+A component is a struct with a [`Describe`](types.md#describing-a-type), registered in `scene_types.cpp`:
 
 ```cpp
 void Describe(ComponentBuilder<LightComponent>& light)

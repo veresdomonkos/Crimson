@@ -16,6 +16,7 @@
 #include <crimson/scene/scene_asset.hpp>
 #include <crimson/scene/scene_fragment.hpp>
 #include <crimson/scene/scene_instances.hpp>
+#include <crimson/scene/scene_types.hpp>
 
 #include "support/health_components.hpp"
 #include "support/scene_files.hpp"
@@ -99,7 +100,7 @@ namespace
     struct Players
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene Level;
         Entity Second;
@@ -163,7 +164,7 @@ TEST_CASE_METHOD(Players, "A component of a placed scene, or of what is in it, i
     REQUIRE(SaveScene(Assets, Assets.Database().Find<SceneAsset>("level.scene"), Level));
 
     // As the project is the next time, with nothing kept from this one
-    ProjectRuntime later(GetEngineResources(), Temp.Path());
+    ProjectRuntime later(GetEngineResources(), RegisterSceneTypes, Temp.Path());
     RegisterIn(later);
     Scene scene;
     Open(scene, later.Assets());

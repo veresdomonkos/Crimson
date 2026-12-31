@@ -1,12 +1,29 @@
-#include "jolt_physics.hpp"
+#include "crimson/physics/jolt_physics.hpp"
 
-#include "crimson/runtime/game.hpp"
-#include "crimson/runtime/scope.hpp"
+#include "change_reader.hpp"
+#include "contacts.hpp"
+#include "crimson/scene/components.hpp"
+#include "crimson/scene/derived_components.hpp"
 #include "jolt_runtime.hpp"
 #include "physics_world.hpp"
 
 namespace crimson
 {
+    struct JoltPhysics::Readers
+    {
+        explicit Readers(SceneEntities& entities)
+            : Restored(entities), Shown(entities), Colliders(entities), Triggers(entities), Bodies(entities), Moved(entities) {}
+
+        ChangeReader<WorldTransformComponent> Restored;
+        ChangeReader<WorldTransformComponent> Shown;
+
+        // Of the step
+        ChangeReader<ColliderComponent> Colliders;
+        ChangeReader<TriggerComponent> Triggers;
+        ChangeReader<RigidBodyComponent> Bodies;
+        ChangeReader<WorldTransformComponent> Moved;
+    };
+
     JoltPhysics::JoltPhysics(const PhysicsSettings& settings, const AssetManager& assets)
     {
         StartJolt();
@@ -136,18 +153,13 @@ namespace crimson
         return m_world->OverlapBox(center, halfExtents, rotation, filter);
     }
 
-    JoltPhysics::Readers::Readers(SceneEntities& entities)
-        : Restored(entities), Shown(entities), Colliders(entities), Triggers(entities), Bodies(entities), Moved(entities)
-    {
-    }
-
     void JoltPhysics::Attach(Container& scope)
     {
         m_entities = scope.Top().GetEntities();
         m_readers = std::make_unique<Readers>(*m_entities);
     }
 
-    void JoltPhysics::Restore()
+    void JoltPhysics::BeginStep()
     {
         m_world->WritePoses(*m_entities, m_readers->Restored.Take(), 1.0f);
     }
@@ -193,10 +205,5 @@ namespace crimson
 
         tell(event.A, event.B, true);
         tell(event.B, event.A, false);
-    }
-
-    void AddPhysics(Game& game, const PhysicsSettings& settings, const AssetManager& assets)
-    {
-        game.StepWith(game.Top().AddAs<Physics, JoltPhysics>(settings, assets));
     }
 }

@@ -3,9 +3,8 @@
 #include <utility>
 
 #include <crimson/core/log.hpp>
+#include <crimson/native/engine.hpp>
 #include <crimson/physics/physics.hpp>
-#include <crimson/runtime/device_input.hpp>
-#include <crimson/runtime/scope.hpp>
 #include <crimson/runtime/time.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/derived_components.hpp>
@@ -36,10 +35,7 @@ namespace crimson::editor
         OpenGameScene(m_scene.Content, scenes, m_assets);
         m_scene.TopId = scenes.back().Root.Get<IdComponent>().Id;
 
-        m_game.emplace(m_scene.Content);
-        m_game->Top().Add(m_assets);
-        AddInput(*m_game, m_input, m_window, actions);
-        AddPhysics(*m_game, physics, m_assets);
+        m_game = MakeGame(m_scene.Content, { .Assets = m_assets, .Input = m_input, .Window = m_window, .Actions = actions, .Physics = physics });
         m_game->Start();
 
         m_scene.Editor.SetAfterWrite([&running = *m_game->Find<Physics>()](Entity entity, const TypeInfo& component)

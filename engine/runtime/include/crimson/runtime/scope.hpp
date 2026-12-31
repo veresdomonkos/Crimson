@@ -23,10 +23,10 @@ namespace crimson
 
     // Adds to a scope what is in it, which its objects and the behaviours under it then inject. What they get follows from the type
     // alone, so a scope has one of each. The order doesn't matter: what is injected starts first.
-    class Builder
+    class ScopeContents
     {
     public:
-        explicit Builder(Container& scope) : m_scope(scope) {}
+        explicit ScopeContents(Container& scope) : m_scope(scope) {}
 
         // A new T, which goes away with the scope. An EntryPoint is called.
         template <Described T, typename... Args> requires (!std::derived_from<T, EntityObject>)
@@ -80,17 +80,17 @@ namespace crimson
     // with a ScopeBuilder. What a scope doesn't have is looked for in the next one above, so the nearest wins, and scopes next to
     // each other don't see each other's.
     //
-    //   void ArenaScope::Configure(Builder& builder)
+    //   void ArenaScope::Configure(ScopeContents& contents)
     //   {
-    //       builder.Add<PlayerHealth>();
-    //       builder.Add<WaveSpawner>();
-    //       builder.Add(m_healthBar);
+    //       contents.Add<PlayerHealth>();
+    //       contents.Add<WaveSpawner>();
+    //       contents.Add(m_healthBar);
     //   }
     class Scope : public EntityObject
     {
     public:
         // Once, when its entity comes into a running scene, before anything in it is created
-        virtual void Configure(Builder& builder) = 0;
+        virtual void Configure(ScopeContents& contents) = 0;
     };
 
     // Describes a Scope, with the fields that are saved and shown in the Inspector

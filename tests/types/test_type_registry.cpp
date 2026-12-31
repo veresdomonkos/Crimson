@@ -16,6 +16,7 @@
 #include <crimson/scene/component_types.hpp>
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/types/type_registry.hpp>
 
@@ -89,7 +90,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         TypeRegistry& Registry = Runtime.Types();
         Scene World;

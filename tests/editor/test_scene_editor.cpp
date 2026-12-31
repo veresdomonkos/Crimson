@@ -22,6 +22,7 @@
 #include <crimson/scene/scene_fragment.hpp>
 
 #include <crimson/scene/scene_camera.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/scene/scene_instances.hpp>
 #include <crimson/editor/asset_editor.hpp>
@@ -79,7 +80,7 @@ namespace
 
     struct Fixture : ProjectFiles
     {
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene World; // what a test sets up is written to it, which is no edit
         Selection Selected;
@@ -608,7 +609,7 @@ namespace
     {
     public:
         ComponentID<Turret> Boss;
-        void Configure(crimson::Builder& builder) override { builder.Add(Boss); }
+        void Configure(crimson::ScopeContents& contents) override { contents.Add(Boss); }
     };
 
     void Describe(crimson::ScopeBuilder<ArenaScope>& scope) { scope.Named("arenaScope", "Arena Scope").Export("boss", &ArenaScope::Boss); }
@@ -1239,7 +1240,7 @@ TEST_CASE_METHOD(Fixture, "A step is called what was done, or what the call says
 
 TEST_CASE_METHOD(Fixture, "What an edit makes an entity refer to is loaded", "[scene editor]")
 {
-    ProjectRuntime runtime(GetEngineResources(), Temp.Path());
+    ProjectRuntime runtime(GetEngineResources(), RegisterSceneTypes, Temp.Path());
     AssetManager& fresh = runtime.Assets();
     SceneEditor editor{ World, &History, fresh, Selected };
 

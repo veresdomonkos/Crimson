@@ -49,10 +49,10 @@ namespace
     public:
         Loops* Made = nullptr;
 
-        void Configure(Builder& builder) override
+        void Configure(ScopeContents& contents) override
         {
-            Made = &builder.Add<Loops>();
-            builder.Add<Moving>();
+            Made = &contents.Add<Loops>();
+            contents.Add<Moving>();
         }
     };
 
@@ -80,7 +80,7 @@ TEST_CASE("A query over 100,000 moving entities", "[.][benchmark]")
     }
 
     Game game(world);
-    Moving& ofAll = game.Top().Add<Moving>();
+    Moving& ofAll = game.TopScope().Add<Moving>();
     game.Start();
     game.RunFrame(0.0);
 

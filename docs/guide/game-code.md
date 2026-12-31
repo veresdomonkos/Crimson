@@ -4,7 +4,7 @@ For someone who wants to program a game with Crimson: what can be done today, an
 
 ## Where it can run
 
-**In the editor, as a part of the engine.** Behaviours and scopes in C++ that are built into the engine are in **Add Component** and run in **Play**. Put them in `engine/physics`, the engine's highest library, and list each one in `RegisterNativeBehaviours`. The editor can't load C++ of a project. Scripts in AngelScript, with the same names and the same rules, are to come ([#36](https://github.com/veresdomonkos/Crimson/issues/36)).
+**In the editor, as a part of the engine.** Behaviours and scopes in C++ that are built into the engine are in **Add Component** and run in **Play**. Put them in `engine/physics`, which can use the physics and all that is below it, and list each one in `RegisterPhysicsTypes`. The editor can't load C++ of a project. Scripts in AngelScript, with the same names and the same rules, are to come ([#36](https://github.com/veresdomonkos/Crimson/issues/36)).
 
 **In a C++ program of your own.** The engine is a set of CMake libraries. But there is no ready-made program to start from: you open the window, load the project and draw the scene yourself. Building a project into a game of its own is [#38](https://github.com/veresdomonkos/Crimson/issues/38). Configure with `-DCRIMSON_BUILD_EDITOR=OFF` for the engine alone.
 
@@ -74,12 +74,12 @@ class ArenaScope : public Scope
 public:
     SceneID EnemyScene;
 
-    void Configure(Builder& builder) override
+    void Configure(ScopeContents& contents) override
     {
-        builder.Add<PlayerHealth>();
-        builder.Add<WaveSpawner>(EnemyScene);
-        builder.Add<All<Enemy>>();
-        builder.AddMessage<EnemyDied>();
+        contents.Add<PlayerHealth>();
+        contents.Add<WaveSpawner>(EnemyScene);
+        contents.Add<All<Enemy>>();
+        contents.AddMessage<EnemyDied>();
     }
 };
 
@@ -89,7 +89,7 @@ void Describe(ScopeBuilder<ArenaScope>& arena) { arena.Named("arenaScope", "Aren
 - **Who injects a `PlayerHealth*`** under that entity gets this one. Two arenas next to each other have one each, and don't see each other's.
 - **What the scope doesn't have** is looked for in the scope above. The highest has the `Time`, the `Physics`, the `Input` and the `AssetManager`.
 - **The order of `Add` doesn't matter.** What is injected starts first.
-- **A behaviour of a certain entity** is added by a field you pick in the Inspector: a `ComponentID<HealthBar>`, and `builder.Add(m_healthBar)`.
+- **A behaviour of a certain entity** is added by a field you pick in the Inspector: a `ComponentID<HealthBar>`, and `contents.Add(m_healthBar)`.
 
 What a scope makes is one of these:
 
@@ -151,7 +151,7 @@ void HealthBar::OnConnected()
 }
 ```
 
-For a message, the scope says `builder.AddMessage<EnemyDied>()`. Who sends injects a `Publisher<EnemyDied>*` and calls `Publish`, and who listens injects a `Subscriber<EnemyDied>*`. If two arenas should hear each other's, the scope above both adds it.
+For a message, the scope says `contents.AddMessage<EnemyDied>()`. Who sends injects a `Publisher<EnemyDied>*` and calls `Publish`, and who listens injects a `Subscriber<EnemyDied>*`. If two arenas should hear each other's, the scope above both adds it.
 
 A subscription ends by itself with `OnDisconnected`. To end it sooner, keep the `Subscription` that `Subscribe` gives and `Cancel` it.
 
@@ -193,17 +193,21 @@ void BulletMover::BeforePhysics()
 In a program of your own:
 
 ```cpp
-ProjectRuntime project{ GetEngineResources(), assetsFolder, cacheFolder, [](TypeRegistry& types) { types.Register<Crate>(); } };
+ProjectRuntime project{ GetEngineResources(), [](TypeRegistry& types)
+{
+    RegisterEngineTypes(types);
+    types.Register<Crate>();
+}, assetsFolder, cacheFolder };
 
-Game game(scene);
-game.Top().Add(project.Assets());
-AddInput(game, devices, window, actions);
-AddPhysics(game, physicsSettings, project.Assets());
-game.Start();
+const std::unique_ptr<Game> game = MakeGame(scene, { .Assets = project.Assets(), .Input = devices, .Window = window,
+                                                     .Actions = actions, .Physics = physicsSettings });
+game->Start();
 
 while (running)
-    game.RunFrame(secondsSinceLastFrame);
+    game->RunFrame(secondsSinceLastFrame);
 ```
+
+`MakeGame` gives the game all that the engine has. What else the whole game shares is added before `Start`, such as `game->TopScope().Add<Score>()`.
 
 ## Testing it
 

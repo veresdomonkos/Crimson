@@ -16,6 +16,7 @@
 #include <crimson/scene/derived_components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene_asset.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/class_builder.hpp>
 
 #include "support/log_counter.hpp"
@@ -63,7 +64,7 @@ namespace
     class RobotScope : public Scope
     {
     public:
-        void Configure(Builder& builder) override { builder.Add<Battery>(); }
+        void Configure(ScopeContents& contents) override { contents.Add<Battery>(); }
     };
 
     void Describe(ScopeBuilder<RobotScope>& scope) { scope.Named("robotScope", "Robot Scope"); }
@@ -82,10 +83,10 @@ namespace
         std::string Name;
         Factory* Made = nullptr;
 
-        void Configure(Builder& builder) override
+        void Configure(ScopeContents& contents) override
         {
-            builder.Add<Team>().Name = Name;
-            Made = &builder.Add<Factory>();
+            contents.Add<Team>().Name = Name;
+            Made = &contents.Add<Factory>();
         }
     };
 
@@ -103,13 +104,14 @@ namespace
     struct Fixture
     {
         RobotFolder Folder;
-        ProjectRuntime Project{ GetEngineResources(), Folder.Path(), {}, [](TypeRegistry& types)
+        ProjectRuntime Project{ GetEngineResources(), [](TypeRegistry& types)
         {
+            RegisterSceneTypes(types);
             types.Register<Robot>();
             types.Register<Lamp>();
             types.Register<RobotScope>();
             types.Register<TeamScope>();
-        } };
+        }, Folder.Path() };
         SceneID RobotScene = Project.Assets().Database().Find<SceneAsset>("robot.scene");
         Scene World;
         Entity Red = Base("Red", { 10.0f, 0.0f, 0.0f });
@@ -126,7 +128,7 @@ namespace
 
         void Start()
         {
-            Running.Top().Add(Project.Assets());
+            Running.TopScope().Add(Project.Assets());
             Running.Start();
             Running.RunFrame(0.0);
         }

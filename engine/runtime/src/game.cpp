@@ -11,7 +11,6 @@
 
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/core/log.hpp"
-#include "crimson/runtime/device_input.hpp"
 #include "crimson/runtime/spawner.hpp"
 #include "crimson/scene/components.hpp"
 #include "crimson/scene/derived_components.hpp"
@@ -56,7 +55,7 @@ namespace crimson
         : m_entities(scene.Entities()), m_timing(timing), m_objects(std::make_unique<LiveObjects>(m_entities)),
           m_scopes(std::make_unique<ScopeTree>(m_entities, [this](entt::entity entity) { m_moved.push_back(entity); }))
     {
-        Builder(m_scopes->Top()).Add(m_time);
+        ScopeContents(m_scopes->Top()).Add(m_time);
         m_entities.SetRunner(this);
         m_entities.Follow<InactiveInHierarchyComponent>(m_switches);
     }
@@ -72,10 +71,16 @@ namespace crimson
         m_entities.SetRunner(nullptr);
     }
 
-    Builder Game::Top()
+    ScopeContents Game::TopScope()
     {
         assert(!m_isStarted && "What the whole scene has is added before it starts");
-        return Builder(m_scopes->Top());
+        return ScopeContents(m_scopes->Top());
+    }
+
+    void Game::Drive(FramePart& part)
+    {
+        assert(!m_isStarted && "What a frame has is added before it starts");
+        m_parts.push_back(&part);
     }
 
     const ScopeObject* Game::FindInTop(const TypeInfo& type) const
@@ -105,7 +110,7 @@ namespace crimson
         {
             // Unless it has another one, like a fake
             if (!scope.Has(TypeOf<Spawner>()))
-                Builder(scope).AddAs<Spawner, SceneSpawner>(*this);
+                ScopeContents(scope).AddAs<Spawner, SceneSpawner>(*this);
 
             for (const ScopeObject& object : scope.Objects())
             {
@@ -160,8 +165,8 @@ namespace crimson
                 m_moved.push_back(on);
 
             Container& scope = m_scopes->Make(on);
-            Builder builder(scope);
-            asScope->Configure(builder);
+            ScopeContents contents(scope);
+            asScope->Configure(contents);
             addMade(scope);
         }
 
@@ -572,46 +577,44 @@ namespace crimson
         const Time frameTime{ static_cast<float>(frame), m_elapsed, fraction };
         m_elapsed += frame;
 
-        if (m_input)
-        {
-            m_time = frameTime;
-            m_input->BeginFrame(*m_devices, frameTime.Delta);
+        m_time = frameTime;
 
-            // So that who was just added hears of it too
-            ApplyChanges();
-            m_input->SendEvents();
-        }
+        for (FramePart* part : m_parts)
+            part->BeginFrame(m_time.Delta);
+
+        // So that who was just added hears of the events too
+        ApplyChanges();
+        for (FramePart* part : m_parts)
+            part->SendEvents();
 
         for (long step = 0; step < steps; ++step)
         {
             m_time = { static_cast<float>(m_timing.Step), static_cast<double>(m_steps) * m_timing.Step, fraction };
             ++m_steps;
 
-            if (m_input)
-                m_input->BeginStep();
-            if (m_physics)
-                m_physics->Restore();
+            for (FramePart* part : m_parts)
+                part->BeginStep();
             Call(&Callbacks::BeforePhysics, "BeforePhysics");
 
             // What was just destroyed mustn't collide any more
             ApplyChanges();
-            if (m_physics)
-                m_physics->Step(m_time.Delta);
+            for (FramePart* part : m_parts)
+                part->Step(m_time.Delta);
             Call(&Callbacks::AfterPhysics, "AfterPhysics");
         }
 
         m_time = frameTime;
 
-        if (m_input)
-            m_input->EndSteps();
-        if (m_physics)
-            m_physics->Show(fraction);
+        for (FramePart* part : m_parts)
+            part->EndSteps();
+        for (FramePart* part : m_parts)
+            part->Show(fraction);
         Call(&Callbacks::Update, "Update");
         Call(&Callbacks::LateUpdate, "LateUpdate");
         ApplyChanges();
 
         // Again, for the bodies whose parent was moved since
-        if (m_physics)
-            m_physics->Show(fraction);
+        for (FramePart* part : m_parts)
+            part->Show(fraction);
     }
 }

@@ -2,7 +2,7 @@
 
 For someone who changes how Jolt and the scene are kept in step: who writes what, when, and why in that order. Using it is in the [guide](../guide/physics.md).
 
-[Jolt Physics](https://github.com/jrouwe/JoltPhysics) does the simulation. It is made for games, uses several threads, and is light to build. Only `engine/physics/src/` sees its headers. `AddPhysics` gives a game the `Physics`, an interface, which is a `JoltPhysics` that the game steps.
+[Jolt Physics](https://github.com/jrouwe/JoltPhysics) does the simulation. It is made for games, uses several threads, and is light to build. Only `engine/physics/src/` sees its headers. The `Physics` that a game has is an interface, and behind it is a `JoltPhysics`, a `FramePart` that the [game drives](running-a-game.md#a-frame).
 
 ## What a body is
 
@@ -16,7 +16,7 @@ Bodies follow their components: what changes makes its body stale, and the next 
 
 | When | What it does |
 |:-----|:-------------|
-| `Restore`, before `BeforePhysics` | puts the exact poses back into the transforms |
+| `BeginStep`, before `BeforePhysics` | puts the exact poses back into the transforms |
 | `BeforePhysics`, the game's | reads exact poses, adds forces, moves kinematic bodies by their transforms or their parents |
 | `Step` | takes in the components, where the game put the kinematic bodies and what it asked for, makes the step, writes the exact poses and tells what touched |
 | `Show`, before `Update` | writes the poses between the last two steps, by `Time::StepFraction`, so movement is smooth at any frame rate |

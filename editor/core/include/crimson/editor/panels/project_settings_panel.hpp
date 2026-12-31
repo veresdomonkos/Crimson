@@ -21,7 +21,7 @@ namespace crimson::editor
         ProjectSettingsPanel(EditorContext& context, const WindowInput& input, const Window& window)
             : ui::Panel({ .Title = "Project Settings", .Slot = ui::DockSlot::Floating, .OpenAtStart = false, .Flush = true, .DefaultSize = { 70.0f, 55.7f },
                          .MinSize = { 56.0f, 28.0f } }),
-              m_context(context), m_input(input), m_inputPage(window) {}
+              m_context(context), m_inputPage(window, input) {}
 
         // Opens the window on the Input page, with the action unfolded and scrolled to
         void ShowAction(ActionID action);
@@ -43,7 +43,6 @@ namespace crimson::editor
         void SaveDraft();
     private:
         EditorContext& m_context;
-        const WindowInput& m_input;
 
         Page m_page = Page::Game;
         InputPage m_inputPage;

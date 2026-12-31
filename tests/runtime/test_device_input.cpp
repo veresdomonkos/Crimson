@@ -110,9 +110,14 @@ namespace
         explicit Rig(InputActions actions)
         {
             Running.emplace(World);
-            AddInput(*Running, Devices, Screen, std::move(actions));
-            Asked = &Running->Top().Add<Player>();
+            AddInput(std::move(actions));
+            Asked = &Running->TopScope().Add<Player>();
             Running->Start();
+        }
+
+        void AddInput(InputActions actions)
+        {
+            Running->Drive(Running->TopScope().AddAs<Input, DeviceInput>(std::move(actions), Screen, Devices));
         }
 
         void Send(WindowEvent&& event) { Devices.OnEvent(event); }
@@ -435,8 +440,8 @@ namespace
             : Rig(Bare{})
         {
             Running.emplace(World);
-            AddInput(*Running, Devices, Screen, std::move(actions));
-            Told = &Running->Top().Add<Listener>();
+            AddInput(std::move(actions));
+            Told = &Running->TopScope().Add<Listener>();
             Told->Buttons = std::move(buttons);
             Running->Start();
         }

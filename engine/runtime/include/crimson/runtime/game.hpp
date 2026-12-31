@@ -11,8 +11,8 @@
 
 #include "crimson/runtime/callbacks.hpp"
 #include "crimson/runtime/container.hpp"
+#include "crimson/runtime/frame_part.hpp"
 #include "crimson/runtime/scope.hpp"
-#include "crimson/runtime/stepped.hpp"
 #include "crimson/runtime/time.hpp"
 #include "crimson/scene/entity.hpp"
 #include "crimson/scene/scene.hpp"
@@ -20,10 +20,8 @@
 
 namespace crimson
 {
-    class DeviceInput;
     class LiveObjects;
     class ScopeTree;
-    class WindowInput;
     struct LiveObject;
 
     // In seconds
@@ -39,7 +37,7 @@ namespace crimson
     // calls it when a frame passes. It has no window and no clock, so a game and the editor's play mode use it alike.
     //
     //   Game game(scene);
-    //   game.Top().Add(assets);
+    //   game.TopScope().Add(assets);
     //   game.Start();
     //   while (running)
     //       game.RunFrame(secondsSinceLastFrame);
@@ -60,17 +58,10 @@ namespace crimson
         Game& operator=(const Game&) = delete;
 
         // Adds to what the whole scene can inject, which already has the Time. Only before Start.
-        [[nodiscard]] Builder Top();
+        [[nodiscard]] ScopeContents TopScope();
 
-        // For what implements it, which has to outlive this or be in the top scope. Only before Start.
-        void StepWith(Stepped& physics) { m_physics = &physics; }
-
-        // The same for the Input, which is told what the devices do at the start of each frame
-        void ReadWith(DeviceInput& input, const WindowInput& devices)
-        {
-            m_input = &input;
-            m_devices = &devices;
-        }
+        // Calls it in each frame, after those it was given before. It has to outlive this or be in the top scope. Only before Start.
+        void Drive(FramePart& part);
 
         // Creates everything in the scene. It is connected when the first frame begins.
         void Start();
@@ -152,9 +143,7 @@ namespace crimson
     private:
         SceneEntities& m_entities;
         GameTiming m_timing;
-        Stepped* m_physics = nullptr;
-        DeviceInput* m_input = nullptr;
-        const WindowInput* m_devices = nullptr; // of the input
+        std::vector<FramePart*> m_parts; // in the order they are called
 
         Time m_time; // of the callbacks that run
         double m_elapsed = 0.0;   // seconds in all frames so far

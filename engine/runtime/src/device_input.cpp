@@ -8,9 +8,6 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
-#include "crimson/runtime/game.hpp"
-#include "crimson/runtime/scope.hpp"
-
 namespace crimson
 {
     static bool WasPressed(const WindowInput& input, const InputControl& control)
@@ -128,7 +125,7 @@ namespace crimson
         return std::ranges::any_of(action.KeyboardMouse, test, &ActionBinding::Control) || std::ranges::any_of(action.Gamepad, test, &ActionBinding::Control);
     }
 
-    DeviceInput::DeviceInput(InputActions actions, const Window& window) : m_window(window)
+    DeviceInput::DeviceInput(InputActions actions, const Window& window, const WindowInput& devices) : m_window(window), m_devices(devices)
     {
         for (ActionMap& map : actions.Maps)
         {
@@ -200,9 +197,9 @@ namespace crimson
         return name;
     }
 
-    void DeviceInput::BeginFrame(const WindowInput& devices, float seconds)
+    void DeviceInput::BeginFrame(float seconds)
     {
-        m_device = devices.GetUsedDevice().value_or(m_device);
+        m_device = m_devices.GetUsedDevice().value_or(m_device);
 
         std::erase_if(m_focuses, [](const auto& focus) { return focus.expired(); });
         const std::shared_ptr<const std::vector<InputMap>> focus = m_focuses.empty() ? nullptr : m_focuses.back().lock();
@@ -214,13 +211,13 @@ namespace crimson
             const bool on = std::ranges::contains(maps, state.Map);
 
             // Holding starts only with a press, so what is down when the map turns on does nothing
-            const bool pressed = on && AnyControl(action, [&](const InputControl& control) { return WasPressed(devices, control); });
-            const bool down = on && AnyControl(action, [&](const InputControl& control) { return IsDown(devices, control); });
+            const bool pressed = on && AnyControl(action, [&](const InputControl& control) { return WasPressed(m_devices, control); });
+            const bool down = on && AnyControl(action, [&](const InputControl& control) { return IsDown(m_devices, control); });
             const bool started = state.Frame.Held || pressed;
             const glm::vec2 before = state.Frame.Value;
 
             state.Frame = { .Held = started && down, .Pressed = pressed, .Released = started && !down,
-                            .Value = on ? ValueOf(action, devices, seconds) : glm::vec2(0.0f) };
+                            .Value = on ? ValueOf(action, m_devices, seconds) : glm::vec2(0.0f) };
             state.IsChanged = state.Frame.Value != before;
 
             Reading& next = state.NextStep;
@@ -295,10 +292,5 @@ namespace crimson
             return {};
 
         return m_inStep ? found->second.Step : found->second.Frame;
-    }
-
-    void AddInput(Game& game, const WindowInput& devices, const Window& window, InputActions actions)
-    {
-        game.ReadWith(game.Top().AddAs<Input, DeviceInput>(std::move(actions), window), devices);
     }
 }

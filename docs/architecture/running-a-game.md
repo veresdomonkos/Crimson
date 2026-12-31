@@ -27,9 +27,9 @@ A `Game` runs a `Scene` from Play to Stop. `RunFrame(seconds)` is all that drive
 A `Scope` on an entity says in `Configure` what there is at and under it. `Game` makes a `Container` of it: a list of objects and a pointer to the container above. A need is looked for by its type in the container of the object, and then in those above it, so the nearest wins and scopes next to each other don't see each other's.
 
 - **`ScopeTree`** follows the hierarchy and has the nearest container of each entity. The one of the whole scene has no entry, so a game without other scopes pays one lookup for a new entity.
-- **The scope of the whole scene** is filled by the program that runs the game, before `Start`: the `Time`, the `AssetManager`, the `Input` and the `Physics`.
+- **The scope of the whole scene** (`Game::TopScope`) has the `Time`, and is filled before `Start` by the program that runs the game. `MakeGame`, in the native library, adds the `AssetManager`, the `Input` and the `Physics`, for play mode and a program of its own alike.
 - **The engine's services are interfaces** (`AddAs<Physics, JoltPhysics>`), so a test of a game can add another one.
-- **What isn't owned:** `builder.Add(object)` lists someone else's object, like a behaviour that the scope names by a `ComponentID`. It is filled in and called by whoever owns it.
+- **What isn't owned:** `contents.Add(object)` lists someone else's object, like a behaviour that the scope names by a `ComponentID`. It is filled in and called by whoever owns it.
 
 ## From added to running
 
@@ -81,11 +81,13 @@ An `Event` is a member of who sends it, a list of handlers that are called at on
 
 | Part | What it does |
 |:-----|:-------------|
-| the input's frame | reads the devices, applies the pending changes and sends the events of the actions |
-| for each step that is due | the input's step, `Stepped::Restore`, **`BeforePhysics`**, `Stepped::Step`, **`AfterPhysics`** |
-| `Stepped::Show`, **`Update`**, **`LateUpdate`**, `Stepped::Show` | |
+| `BeginFrame` | the input reads the devices |
+| `SendEvents` | after the pending changes are applied, the input sends the events of the actions |
+| for each step that is due: `BeginStep`, **`BeforePhysics`**, `Step`, **`AfterPhysics`** | the input takes what came since the last step, and physics puts back the exact poses, then makes the step |
+| `EndSteps` | the input goes back to the reading of the frame |
+| `Show`, **`Update`**, **`LateUpdate`**, `Show` | physics draws between two steps |
 
-- **The game calls physics by name,** through `Stepped`, which the physics library implements. Its parts have to be before or after everything else, which an order among equals can't promise.
+- **What isn't bold is a `FramePart`'s,** which the input and physics are. They have to be before or after everything else, which an order among equals can't promise. `Game::Drive` adds one, and the game calls them in that order and knows nothing else of them.
 - **`Time`** is that of the step around physics, and else that of the frame. `StepFraction` is how far the frame is into the next step, to draw between two of them.
 - **`GameTiming`** sets the step (1/60 s) and the longest a frame counts as (0.25 s), so that a slow frame doesn't cause so many steps that the next one is slow too.
 
@@ -93,7 +95,7 @@ An `Event` is a member of who sends it, a list of handlers that are called at on
 
 A game asks what the player does, and not which key is down. The project's actions are plain data in `ProjectSettings` (`InputActions`), and the Input page of the Project Settings is the only place that defines them. The starting ones have the same ids in every project (`default_actions`), so that a component can have one as its default. A field holds only the id, so it survives renaming the action.
 
-`AddInput` gives a game the `Input`, which is a `DeviceInput`: the actions and the devices of a window.
+The `Input` of a game is a `DeviceInput`: the actions and the devices of a window.
 
 - **The same in every callback:** an action has one reading for the frame and one for the steps. A step gets what came since the one before, so that a frame without a step loses nothing and a motion adds up. What that means for a game is in the [guide](../guide/input.md#asking-in-code).
 - **Events** of an action are sent from the frame's reading, so a frame without a step has them too. The pending changes are applied first, so that who was just added hears of them.

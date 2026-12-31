@@ -10,12 +10,15 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <crimson/engine_resources/engine_resources.hpp>
+#include <crimson/physics/jolt_physics.hpp>
 #include <crimson/physics/physics.hpp>
 #include <crimson/runtime/callbacks.hpp>
 #include <crimson/runtime/game.hpp>
+#include <crimson/runtime/scope.hpp>
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
 #include <crimson/scene/scene.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/class_builder.hpp>
 
 #include "support/temp_folder.hpp"
@@ -55,7 +58,7 @@ namespace crimson::tests
         static constexpr double kStep = 1.0 / 64.0; // a number without rounding, so a frame of one step is one
 
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         PhysicsSettings Settings = physics_settings::Starter();
         Scene World;
         std::optional<Game> Running;
@@ -68,8 +71,9 @@ namespace crimson::tests
             if (!Running)
             {
                 Running.emplace(World, GameTiming{ .Step = kStep });
-                AddPhysics(*Running, Settings, Assets());
-                m_code = &Running->Top().Add<GameCode>();
+                ScopeContents scope = Running->TopScope();
+                Running->Drive(scope.AddAs<crimson::Physics, JoltPhysics>(Settings, Assets()));
+                m_code = &scope.Add<GameCode>();
                 Running->Start();
             }
 

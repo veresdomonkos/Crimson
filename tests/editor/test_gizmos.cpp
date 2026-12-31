@@ -13,6 +13,7 @@
 #include <crimson/scene/components.hpp>
 #include <crimson/scene/entity.hpp>
 #include <crimson/scene/project/project_runtime.hpp>
+#include <crimson/scene/scene_types.hpp>
 
 #include "crimson/editor/gizmos/gizmo_renderer.hpp"
 #include "crimson/editor/gizmos/scene_gizmos.hpp"
@@ -41,7 +42,7 @@ namespace
     struct Fixture
     {
         tests::TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         Scene World;
         TypePlugins Plugins = MakeTypePlugins();
         std::vector<GizmoType> Types = GizmoTypes(Runtime.Assets().Types(), Plugins);

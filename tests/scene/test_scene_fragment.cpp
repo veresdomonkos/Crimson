@@ -17,6 +17,7 @@
 #include <crimson/scene/entity_copy.hpp>
 #include <crimson/scene/scene_fragment.hpp>
 #include <crimson/scene/scene_instances.hpp>
+#include <crimson/scene/scene_types.hpp>
 #include <crimson/types/type_builder.hpp>
 #include <crimson/engine_resources/engine_resources.hpp>
 
@@ -82,7 +83,7 @@ namespace
     struct Fixture
     {
         TempFolder Temp;
-        ProjectRuntime Runtime{ GetEngineResources(), Temp.Path() };
+        ProjectRuntime Runtime{ GetEngineResources(), RegisterSceneTypes, Temp.Path() };
         AssetManager& Assets = Runtime.Assets();
         Scene Level;
         Scene Other;

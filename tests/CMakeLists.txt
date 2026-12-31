@@ -142,7 +142,7 @@ target_compile_definitions(crimson_tests PRIVATE CRIMSON_SOURCE_DIR="${PROJECT_S
 
 target_link_libraries(crimson_tests
     PRIVATE
-        crimson::physics
+        crimson::native
         crimson::backends
         crimson::editor_core
         crimson::engine_resources

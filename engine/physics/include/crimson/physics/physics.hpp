@@ -17,8 +17,6 @@
 
 namespace crimson
 {
-    class Game;
-
     // Which colliders a query finds
     struct QueryFilter
     {
@@ -183,7 +181,4 @@ namespace crimson
     };
 
     inline void Describe(TypeBuilder<Physics>& physics) { physics.Named("Physics"); }
-
-    // Gives a game the Physics, which it steps, before it starts. The assets have to outlive it.
-    void AddPhysics(Game& game, const PhysicsSettings& settings, const AssetManager& assets);
 }

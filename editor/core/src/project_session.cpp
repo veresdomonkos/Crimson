@@ -10,7 +10,7 @@
 #include <vector>
 
 #include <crimson/core/log.hpp>
-#include <crimson/physics/native_behaviours.hpp>
+#include <crimson/native/engine.hpp>
 #include <crimson/scene/scene_file.hpp>
 #include <crimson/scene/scene_instances.hpp>
 
@@ -72,7 +72,7 @@ namespace crimson::editor
           m_recents(recents),
           m_isEditing(std::move(isEditing)),
           m_recovery(m_project.DataDir() / "recovery"),
-          m_runtime(engineResources, m_project.AssetsDir(), m_project.DataDir() / "cache", RegisterNativeBehaviours),
+          m_runtime(engineResources, RegisterEngineTypes, m_project.AssetsDir(), m_project.DataDir() / "cache"),
           m_open(&m_history, m_runtime.Assets(), m_selection),
           m_play(m_runtime.Assets(), m_selection, window),
           m_assetEditor(m_runtime.Assets(), m_history, [this](std::span<const AssetID> removed) { ForgetAssets(removed); },

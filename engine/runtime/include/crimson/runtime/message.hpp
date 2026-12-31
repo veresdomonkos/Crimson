@@ -10,7 +10,7 @@
 
 namespace crimson
 {
-    // The two ends of a message that a scope declares (Builder::AddMessage), for what should know nothing of who sends or hears it.
+    // The two ends of a message that a scope declares (ScopeContents::AddMessage), for what should know nothing of who sends or hears it.
     // Where knowing the sender is fine, an Event of it says more plainly who depends on whom.
     //
     // Like all in a scope, it is for what is under it: two scopes next to each other share a message that one above both declares.

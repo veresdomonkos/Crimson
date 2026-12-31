@@ -1,8 +1,9 @@
 # Rigid bodies and colliders, simulated by Jolt. Only the sources here see Jolt's headers, which nothing in include/ has.
 set(PHYSICS_HEADERS
     include/crimson/physics/hull_edges.hpp
-    include/crimson/physics/native_behaviours.hpp
+    include/crimson/physics/jolt_physics.hpp
     include/crimson/physics/physics.hpp
+    include/crimson/physics/physics_types.hpp
 )
 
 set(PHYSICS_SOURCES
@@ -18,12 +19,11 @@ set(PHYSICS_SOURCES
     src/entity_name.hpp
     src/jolt_convert.hpp
     src/jolt_physics.cpp
-    src/jolt_physics.hpp
     src/jolt_runtime.cpp
     src/jolt_runtime.hpp
-    src/native_behaviours.cpp
     src/physics_layers.cpp
     src/physics_layers.hpp
+    src/physics_types.cpp
     src/physics_world.cpp
     src/physics_world.hpp
     src/queries.cpp

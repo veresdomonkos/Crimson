@@ -3,22 +3,25 @@
 #include <optional>
 #include <vector>
 
-#include "change_reader.hpp"
-#include "contacts.hpp"
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include "crimson/assets/asset_manager.hpp"
 #include "crimson/physics/physics.hpp"
 #include "crimson/runtime/container.hpp"
-#include "crimson/runtime/stepped.hpp"
-#include "crimson/scene/components.hpp"
-#include "crimson/scene/derived_components.hpp"
+#include "crimson/runtime/frame_part.hpp"
+#include "crimson/scene/entity.hpp"
+#include "crimson/scene/project/physics_settings.hpp"
+#include "crimson/scene/scene_entities.hpp"
 #include "crimson/types/type_builder.hpp"
 
 namespace crimson
 {
     class PhysicsWorld;
+    struct ContactEvent;
 
-    // The Physics of a running scene, which Jolt simulates
-    class JoltPhysics final : public Physics, public Stepped, public Scoped
+    // The Physics of a running scene, which Jolt simulates. The assets have to outlive it.
+    class JoltPhysics final : public Physics, public FramePart, public Scoped
     {
     public:
         JoltPhysics(const PhysicsSettings& settings, const AssetManager& assets);
@@ -56,24 +59,16 @@ namespace crimson
         // The scene that it moves
         void Attach(Container& scope) override;
 
-        void Restore() override;
+        // Puts what is drawn between two steps back exactly where the last one left it
+        void BeginStep() override;
+
         void Step(float seconds) override;
+
+        // Draws what moves between the last two steps
         void Show(float fraction) override;
     private:
         // What is new in the scene, for each part of a frame that has to know
-        struct Readers
-        {
-            explicit Readers(SceneEntities& entities);
-
-            ChangeReader<WorldTransformComponent> Restored;
-            ChangeReader<WorldTransformComponent> Shown;
-
-            // Of the step
-            ChangeReader<ColliderComponent> Colliders;
-            ChangeReader<TriggerComponent> Triggers;
-            ChangeReader<RigidBodyComponent> Bodies;
-            ChangeReader<WorldTransformComponent> Moved;
-        };
+        struct Readers;
 
         // Tells the entities of both sides, as each sees it
         void Send(const ContactEvent& event);

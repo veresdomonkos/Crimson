@@ -53,13 +53,14 @@ Each library is a folder with its own `CMakeLists.txt`, its public headers in `i
 | scene | scenes, entities, projects, the glTF importer, `SceneRenderer` | assets |
 | runtime | what runs a scene: `Game`, scopes, behaviours, queries, events | scene |
 | physics | `Physics`, with Jolt behind it | runtime |
+| native | the engine put together: the list of all its types, and `MakeGame` | physics |
 | engine resources | the one embedded table of the engine's shaders, materials, meshes and scenes | |
 | editor ui | the theme, the widgets, the panel framework, the ImGui glue | core, renderer |
-| editor core | the application, its modes, the panels, the project session | physics, editor ui |
+| editor core | the application, its modes, the panels, the project session | native, editor ui |
 
 - **A lower library names nothing of a higher one,** not even in a forward declaration. When a higher one has more to say about something, it derives it from a base of the lower one, as with [roles](types.md#roles).
 - **Only programs that open a window link the backends:** the editor's `main.cpp`, the GPU tests and the pictures of the editor. They pass the renderer's `Desktop&` on, so the editor core sees no SDL, Vulkan or OpenGL. `crimson_tests` links them only for the tests in `tests/backends/`.
-- **Third-party code is linked privately** where one library uses it. Including Jolt outside of physics, or ImGui outside of the editor's UI layer, fails to build. A game without physics leaves Jolt out.
+- **Third-party code is linked privately** where one library uses it. Including Jolt outside of physics, or ImGui outside of the editor's UI layer, fails to build. A game without physics leaves Jolt out, by making its `Game` itself and not with `MakeGame`.
 - **With and without the editor:** `CRIMSON_BUILD_EDITOR=OFF` builds the engine alone, as a game has it. What only the editor needs of a type (labels, ranges, icons, presets) is declared next to the type, inside `#ifdef CRIMSON_EDITOR` in the headers. The definition changes the layout of `TypeInfo`, so it is one setting for the whole build.
 - **`src/` mirrors the headers.** A `src/` subfolder without a header folder is for one backend or one OS: `sdl`, `opengl`, `vulkan`, `os/windows`, `os/posix`. A test may include the private headers of its own library only.
 - **`resources/` holds the files a library reads.** `crimson::engine_resources` embeds them into one table, and the programs pass it down as a `std::span<const EmbeddedFile>`, so no library reads a global list.
