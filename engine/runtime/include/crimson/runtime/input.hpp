@@ -6,6 +6,7 @@
 
 #include <glm/vec2.hpp>
 
+#include "crimson/runtime/event.hpp"
 #include "crimson/scene/project/input_actions.hpp"
 #include "crimson/types/action_id.hpp"
 #include "crimson/types/type_builder.hpp"
@@ -29,6 +30,11 @@ namespace crimson
     //
     // It is asked the same way in every callback. A press, a release and a motion are told once in the ones of the frame, and once in
     // those around physics, by the next step that runs. An action that is empty, unknown or in a map that is off reads as nothing.
+    //
+    // Who would rather be told subscribes, in OnConnected. The events are sent at the start of each frame, before BeforePhysics,
+    // whether it has a step or not, and only of an action that reads as something, or did until this frame:
+    //
+    //   m_input->OnPressed(Jump).Subscribe(this, &Player::Jumped);
     class Input
     {
     public:
@@ -44,6 +50,17 @@ namespace crimson
         [[nodiscard]] virtual float Value(InputAxis axis) const = 0;               // -1 to 1
         [[nodiscard]] virtual glm::vec2 Value(InputDirection direction) const = 0; // no longer than 1, right and up are positive
         [[nodiscard]] virtual glm::vec2 Value(InputMotion motion) const = 0;       // degrees to turn, right and up are positive
+
+        // In a frame in which Pressed or Released is true
+        virtual Event<>& OnPressed(InputButton button) = 0;
+        virtual Event<>& OnReleased(InputButton button) = 0;
+
+        // With the new value, in a frame in which it isn't what it was, also when it is back to zero
+        virtual Event<float>& OnChanged(InputAxis axis) = 0;
+        virtual Event<glm::vec2>& OnChanged(InputDirection direction) = 0;
+
+        // With the degrees to turn, in each frame in which there are some
+        virtual Event<glm::vec2>& OnMoved(InputMotion motion) = 0;
 
         // Exactly these maps are on from the next frame, until it is let go
         [[nodiscard]] virtual InputFocus Focus(std::vector<InputMap> maps) = 0;

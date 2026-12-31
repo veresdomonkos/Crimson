@@ -81,7 +81,7 @@ An `Event` is a member of who sends it, a list of handlers that are called at on
 
 | Part | What it does |
 |:-----|:-------------|
-| the input's frame | reads the devices |
+| the input's frame | reads the devices, applies the pending changes and sends the events of the actions |
 | for each step that is due | the input's step, `Stepped::Restore`, **`BeforePhysics`**, `Stepped::Step`, **`AfterPhysics`** |
 | `Stepped::Show`, **`Update`**, **`LateUpdate`**, `Stepped::Show` | |
 
@@ -96,6 +96,7 @@ A game asks what the player does, and not which key is down. The project's actio
 `AddInput` gives a game the `Input`, which is a `DeviceInput`: the actions and the devices of a window.
 
 - **The same in every callback:** an action has one reading for the frame and one for the steps. A step gets what came since the one before, so that a frame without a step loses nothing and a motion adds up. What that means for a game is in the [guide](../guide/input.md#asking-in-code).
+- **Events** of an action are sent from the frame's reading, so a frame without a step has them too. The pending changes are applied first, so that who was just added hears of them.
 - **Focus:** Of the `InputFocus`es that live, the newest one counts, whatever order they are let go in. It doesn't point back to the input, so an object can have it, though the scene outlives the game.
 - **A map that turns on:** unlike a button, a direction follows its held keys at once, so walking goes on after a menu. A held button of a map that turns off is released.
 - **What a player changed** (`PlayerBindings`) is put in place of the project's by `input_actions::Apply`, for each device on its own.

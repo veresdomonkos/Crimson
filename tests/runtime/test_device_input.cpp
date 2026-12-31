@@ -1,6 +1,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_vector.hpp>
 
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -52,6 +54,41 @@ namespace
         friend void Describe(ClassBuilder<Player>& player) { player.Named("Player").Inject(&Player::m_input); }
     };
 
+    const InputAxis kLean{ ActionID::Generate() };
+
+    // Writes down what it is told, and each step
+    class Listener : public EntryPoint
+    {
+    public:
+        std::vector<std::string> Heard;
+        std::vector<InputButton> Buttons{ default_actions::kJump };
+
+        void OnConnected() override
+        {
+            for (std::size_t index = 0; index < Buttons.size(); ++index)
+            {
+                m_input->OnPressed(Buttons[index]).Subscribe(this, [this, index] { Heard.push_back(std::format("pressed {}", index)); });
+                m_input->OnReleased(Buttons[index]).Subscribe(this, [this, index] { Heard.push_back(std::format("released {}", index)); });
+            }
+
+            m_input->OnChanged(kLean).Subscribe(this, &Listener::Leaned);
+            m_input->OnChanged(default_actions::kMove).Subscribe(this, &Listener::Walked);
+            m_input->OnMoved(default_actions::kLook).Subscribe(this, &Listener::Looked);
+        }
+
+        void BeforePhysics() override { Heard.push_back("step"); }
+
+        std::vector<std::string> Take() { return std::exchange(Heard, {}); }
+    private:
+        void Leaned(float value) { Heard.push_back(std::format("lean {:.0f}", value)); }
+        void Walked(const glm::vec2& value) { Heard.push_back(std::format("walk {:.0f} {:.0f}", value.x, value.y)); }
+        void Looked(const glm::vec2& degrees) { Heard.push_back(std::format("look {:.0f} {:.0f}", degrees.x, degrees.y)); }
+
+        Input* m_input = nullptr;
+
+        friend void Describe(ClassBuilder<Listener>& listener) { listener.Named("Listener").Inject(&Listener::m_input); }
+    };
+
     constexpr double kStep = 1.0 / 60.0;
 
     // A game whose player asks for the default actions, and the devices of whoever plays it
@@ -64,7 +101,13 @@ namespace
         std::optional<Game> Running;
         Player* Asked = nullptr;
 
-        explicit Rig(InputActions actions = input_actions::Starter())
+        Rig() : Rig(input_actions::Starter()) {}
+
+        // For a rig that sets up its own game
+        struct Bare {};
+        explicit Rig(Bare) {}
+
+        explicit Rig(InputActions actions)
         {
             Running.emplace(World);
             AddInput(*Running, Devices, Screen, std::move(actions));
@@ -371,4 +414,101 @@ TEST_CASE("An action that is empty or of another kind reads as nothing", "[input
     CHECK_FALSE(rig.Actions().Held({}));
     CHECK_FALSE(rig.Actions().Held(InputButton{ default_actions::kMove.Id }));
     CHECK(rig.Actions().Value(InputDirection{ default_actions::kJump.Id }) == glm::vec2(0.0f));
+}
+
+namespace
+{
+    InputActions WithLean()
+    {
+        InputActions actions = input_actions::Starter();
+        actions.Maps.front().Actions.push_back({ .Id = kLean.Id, .Name = "Lean", .Kind = ActionKind::Axis,
+                                                 .KeyboardMouse = { { KeyPosition::Q, ActionPart::Negative }, { KeyPosition::E, ActionPart::Positive } } });
+        return actions;
+    }
+
+    // A game with a listener, which isn't started yet
+    struct ListeningRig : Rig
+    {
+        Listener* Told = nullptr;
+
+        explicit ListeningRig(InputActions actions, std::vector<InputButton> buttons = { default_actions::kJump })
+            : Rig(Bare{})
+        {
+            Running.emplace(World);
+            AddInput(*Running, Devices, Screen, std::move(actions));
+            Told = &Running->Top().Add<Listener>();
+            Told->Buttons = std::move(buttons);
+            Running->Start();
+        }
+    };
+}
+
+using Catch::Matchers::UnorderedEquals;
+using Lines = std::vector<std::string>;
+
+TEST_CASE("Who subscribes to an action is told what happens to it, before BeforePhysics", "[input]")
+{
+    ListeningRig rig(WithLean());
+    rig.Press(KeyPosition::Space);
+    rig.Press(KeyPosition::W);
+    rig.Press(KeyPosition::E);
+    rig.Send(MouseMoveEvent(glm::vec2(0.0f), glm::vec2(100.0f, 0.0f)));
+    rig.Run();
+
+    Lines heard = rig.Told->Take();
+    REQUIRE_FALSE(heard.empty());
+    CHECK(heard.back() == "step");
+    CHECK_THAT(heard, UnorderedEquals(Lines{ "pressed 0", "walk 0 1", "lean 1", "look 10 0", "step" }));
+
+    // What is only held is no news
+    rig.Run();
+    CHECK(rig.Told->Take() == Lines{ "step" });
+
+    rig.Release(KeyPosition::Space);
+    rig.Release(KeyPosition::W);
+    rig.Release(KeyPosition::E);
+    rig.Run();
+    CHECK_THAT(rig.Told->Take(), UnorderedEquals(Lines{ "released 0", "walk 0 0", "lean 0", "step" }));
+
+    // A tap that is over within the frame
+    rig.Press(KeyPosition::Space);
+    rig.Release(KeyPosition::Space);
+    rig.Run();
+    CHECK(rig.Told->Take() == Lines{ "pressed 0", "released 0", "step" });
+}
+
+TEST_CASE("An action's events are sent once, in a frame without a step too", "[input]")
+{
+    ListeningRig rig(input_actions::Starter());
+    rig.Press(KeyPosition::Space);
+
+    rig.Run(kStep * 0.25);
+    CHECK(rig.Told->Take() == Lines{ "pressed 0" });
+
+    rig.Run(kStep);
+    CHECK(rig.Told->Take() == Lines{ "step" });
+}
+
+TEST_CASE("An action that is empty, unknown or in a map that is off sends nothing", "[input]")
+{
+    ListeningRig rig(WithMenu(), { {}, InputButton{ ActionID::Generate() }, kConfirm, default_actions::kJump });
+    rig.Press(KeyPosition::Enter);
+    rig.Run();
+    CHECK(rig.Told->Take() == Lines{ "step" });
+
+    rig.Press(KeyPosition::Space);
+    rig.Press(KeyPosition::W);
+    rig.Run();
+    CHECK_THAT(rig.Told->Take(), UnorderedEquals(Lines{ "pressed 3", "walk 0 1", "step" }));
+
+    // A map that turns off ends what was held, and is quiet after that
+    const InputFocus menu = rig.Actions().Focus({ kMenu });
+    rig.Run();
+    CHECK_THAT(rig.Told->Take(), UnorderedEquals(Lines{ "released 3", "walk 0 0", "step" }));
+
+    rig.Release(KeyPosition::W);
+    rig.Release(KeyPosition::Space);
+    rig.Press(KeyPosition::W);
+    rig.Run();
+    CHECK(rig.Told->Take() == Lines{ "step" });
 }

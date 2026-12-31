@@ -217,15 +217,53 @@ namespace crimson
             const bool pressed = on && AnyControl(action, [&](const InputControl& control) { return WasPressed(devices, control); });
             const bool down = on && AnyControl(action, [&](const InputControl& control) { return IsDown(devices, control); });
             const bool started = state.Frame.Held || pressed;
+            const glm::vec2 before = state.Frame.Value;
 
             state.Frame = { .Held = started && down, .Pressed = pressed, .Released = started && !down,
                             .Value = on ? ValueOf(action, devices, seconds) : glm::vec2(0.0f) };
+            state.IsChanged = state.Frame.Value != before;
 
             Reading& next = state.NextStep;
             next.Held = state.Frame.Held;
             next.Pressed = next.Pressed || state.Frame.Pressed;
             next.Released = next.Released || state.Frame.Released;
             next.Value = action.Kind == ActionKind::Motion ? next.Value + state.Frame.Value : state.Frame.Value;
+        }
+    }
+
+    void DeviceInput::SendEvents()
+    {
+        for (const auto& [id, state] : m_actions)
+        {
+            const auto found = m_events.find(id);
+            if (found == m_events.end())
+                continue;
+
+            // Stays where it is while a handler asks for another one
+            ActionEvents& events = found->second;
+            const Reading& frame = state.Frame;
+
+            switch (state.Action.Kind)
+            {
+                case ActionKind::Button:
+                    if (frame.Pressed)
+                        events.Pressed.Send();
+                    if (frame.Released)
+                        events.Released.Send();
+                    break;
+                case ActionKind::Axis:
+                    if (state.IsChanged)
+                        events.AxisChanged.Send(frame.Value.x);
+                    break;
+                case ActionKind::Direction:
+                    if (state.IsChanged)
+                        events.DirectionChanged.Send(frame.Value);
+                    break;
+                case ActionKind::Motion:
+                    if (frame.Value != glm::vec2(0.0f))
+                        events.Moved.Send(frame.Value);
+                    break;
+            }
         }
     }
 

@@ -33,12 +33,19 @@ namespace crimson
         [[nodiscard]] glm::vec2 Value(InputDirection direction) const override;
         [[nodiscard]] glm::vec2 Value(InputMotion motion) const override;
 
+        Event<>& OnPressed(InputButton button) override { return m_events[button.Id].Pressed; }
+        Event<>& OnReleased(InputButton button) override { return m_events[button.Id].Released; }
+        Event<float>& OnChanged(InputAxis axis) override { return m_events[axis.Id].AxisChanged; }
+        Event<glm::vec2>& OnChanged(InputDirection direction) override { return m_events[direction.Id].DirectionChanged; }
+        Event<glm::vec2>& OnMoved(InputMotion motion) override { return m_events[motion.Id].Moved; }
+
         [[nodiscard]] InputFocus Focus(std::vector<InputMap> maps) override;
         [[nodiscard]] InputDevice Device() const override { return m_device; }
         [[nodiscard]] std::string ButtonName(ActionID action) const override;
 
-        // For the game, which drives it: a frame starts, a step starts, and the steps of the frame are over
+        // For the game, which drives it: a frame starts, its events are sent, a step starts, and the steps of the frame are over
         void BeginFrame(const WindowInput& devices, float seconds);
+        void SendEvents();
         void BeginStep();
         void EndSteps();
     private:
@@ -57,6 +64,17 @@ namespace crimson
             Reading Frame;    // what Update and LateUpdate see
             Reading NextStep; // what came since the last step
             Reading Step;     // what the callbacks around physics see
+            bool IsChanged = false; // the value, from the frame before
+        };
+
+        // Only those of the action's kind are ever sent
+        struct ActionEvents
+        {
+            Event<> Pressed;
+            Event<> Released;
+            Event<float> AxisChanged;
+            Event<glm::vec2> DirectionChanged;
+            Event<glm::vec2> Moved;
         };
 
         // Of the callbacks that run, and nothing for an action that isn't there or is of another kind
@@ -64,6 +82,7 @@ namespace crimson
     private:
         const Window& m_window;
         std::unordered_map<ActionID, ActionState> m_actions;
+        std::unordered_map<ActionID, ActionEvents> m_events; // of what was asked for, which a handler can add to
         std::vector<InputMap> m_onAtStart;
         std::vector<std::weak_ptr<const std::vector<InputMap>>> m_focuses; // the newest last
         InputDevice m_device = InputDevice::KeyboardMouse;

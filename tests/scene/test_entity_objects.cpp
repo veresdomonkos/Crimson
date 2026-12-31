@@ -46,6 +46,33 @@ namespace
         wheel.Named("wheel", "Wheel").Export("turnedBy", &Wheel::TurnedBy).Require(&Wheel::Own).Require(&Wheel::Body);
     }
 
+    // Requires a wheel, which requires more
+    class Axle : public EntityObject
+    {
+    public:
+        Wheel* Turns = nullptr;
+    };
+
+    void Describe(BehaviourBuilder<Axle>& axle) { axle.Named("axle", "Axle").Require(&Axle::Turns); }
+
+    // Each of the two requires the other
+    class Right;
+
+    class Left : public EntityObject
+    {
+    public:
+        Right* Other = nullptr;
+    };
+
+    class Right : public EntityObject
+    {
+    public:
+        Left* Other = nullptr;
+    };
+
+    void Describe(BehaviourBuilder<Left>& left) { left.Named("left", "Left").Require(&Left::Other); }
+    void Describe(BehaviourBuilder<Right>& right) { right.Named("right", "Right").Require(&Right::Other); }
+
     struct Fixture
     {
         TempFolder Temp;
@@ -53,6 +80,9 @@ namespace
         {
             types.Register<Engine>();
             types.Register<Wheel>();
+            types.Register<Axle>();
+            types.Register<Left>();
+            types.Register<Right>();
         } };
         AssetManager& Assets = Runtime.Assets();
         Scene World;
@@ -169,5 +199,40 @@ TEST_CASE_METHOD(Fixture, "What an object on the same entity requires can't be r
         CHECK_FALSE(car);
     }
 
+    CHECK(errors.Count() == 2);
+}
+
+TEST_CASE_METHOD(Fixture, "Adding a component adds what it requires, and what that requires", "[entity objects]")
+{
+    const Entity car = World.CreateEntity("Car");
+
+    SECTION("Nested")
+    {
+        car.Emplace<Axle>();
+        CHECK(car.Has<Wheel>());
+        CHECK(car.Has<Engine>());
+        CHECK(car.Has<RigidBodyComponent>());
+    }
+
+    SECTION("Each other")
+    {
+        car.Emplace<Left>();
+        CHECK(car.Has<Left>());
+        CHECK(car.Has<Right>());
+    }
+}
+
+TEST_CASE_METHOD(Fixture, "Adding what is there because it is required is refused, and changes nothing", "[entity objects]")
+{
+    const Entity car = World.CreateEntity("Car");
+    car.Emplace<Axle>();
+    car.Get<Engine>().Power = 7.0f;
+
+    const LogCounter errors(LogLevel::Error, "already, as");
+    car.Emplace<RigidBodyComponent>(RigidBodyComponent{ .Mass = 5.0f });
+    CHECK(car.Get<RigidBodyComponent>() == RigidBodyComponent{});
+
+    car.Emplace(TypeOf<Engine>());
+    CHECK(car.Get<Engine>().Power == 7.0f);
     CHECK(errors.Count() == 2);
 }

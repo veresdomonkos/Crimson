@@ -573,7 +573,14 @@ namespace crimson
         m_elapsed += frame;
 
         if (m_input)
+        {
+            m_time = frameTime;
             m_input->BeginFrame(*m_devices, frameTime.Delta);
+
+            // So that who was just added hears of it too
+            ApplyChanges();
+            m_input->SendEvents();
+        }
 
         for (long step = 0; step < steps; ++step)
         {

@@ -348,3 +348,53 @@ TEST_CASE_METHOD(Fixture, "A behaviour whose class is only known at runtime is g
     LeftRoom.Remove(script);
     CHECK_FALSE(LeftRoom.Has(script));
 }
+
+namespace
+{
+    // Reaches for the body of an entity that it names, which may be gone
+    class Reacher : public Behaviour
+    {
+    public:
+        ComponentID<RigidBodyComponent> Target;
+
+        [[nodiscard]] const RigidBodyComponent* Look() const { return TryGet(Target); }
+        [[nodiscard]] bool Weigh(float mass) const { return TryPatch(Target, [&](RigidBodyComponent& body) { body.Mass = mass; }); }
+    };
+
+    void Describe(BehaviourBuilder<Reacher>& reacher) { reacher.Named("reacher", "Reacher"); }
+}
+
+TEST_CASE("A behaviour gets nothing from a target that is gone, and writes nothing to it", "[injection]")
+{
+    TypeRegistry types;
+    REQUIRE(types.Register<Reacher>());
+
+    Scene world;
+    const Entity crate = world.CreateEntity("Crate");
+    crate.Emplace<RigidBodyComponent>();
+
+    Reacher& reacher = world.CreateEntity("Hand").Emplace<Reacher>();
+    reacher.Target = ComponentID<RigidBodyComponent>(crate.Get<IdComponent>().Id);
+
+    REQUIRE(reacher.Weigh(3.0f));
+    REQUIRE(reacher.Look());
+    CHECK(reacher.Look()->Mass == 3.0f);
+
+    SECTION("Its entity is destroyed")
+    {
+        crate.Destroy();
+    }
+
+    SECTION("Its component is removed")
+    {
+        crate.Remove<RigidBodyComponent>();
+    }
+
+    SECTION("None was picked")
+    {
+        reacher.Target = {};
+    }
+
+    CHECK_FALSE(reacher.Look());
+    CHECK_FALSE(reacher.Weigh(5.0f));
+}

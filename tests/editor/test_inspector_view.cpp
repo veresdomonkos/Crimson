@@ -972,6 +972,55 @@ TEST_CASE_METHOD(PanelRig, "Add Component adds by keyboard what the arrows or th
     CHECK(entity.Has<ColliderComponent>());
 }
 
+namespace
+{
+    class Winch : public EntityObject
+    {
+    public:
+        ComponentID<LightComponent> Lamp;
+        ComponentID<CameraComponent> Eye;
+    };
+
+    void Describe(BehaviourBuilder<Winch>& winch) { winch.Named("winch", "Winch").Require(&Winch::Lamp).Require(&Winch::Eye); }
+}
+
+TEST_CASE_METHOD(PanelRig, "Add Component adds what is required with it, which one undo takes back", "[inspector view]")
+{
+    REQUIRE(Session.GetTypes().Register<Winch>());
+
+    const ConstEntity entity = Make("Guard");
+    Session.SelectEntity(entity);
+    Step();
+
+    ImGui::GetIO().DisplaySize = ImVec2(400.0f, 900.0f);
+    const std::string scope = entity.Get<IdComponent>().Id.ToString();
+
+    Frame([&]
+    {
+        {
+            const ui::IdScope id(scope);
+            ImGui::OpenPopup("AddComponent");
+        }
+
+        Inspector.Draw();
+    });
+    DrawInspector();
+
+    ImGui::GetIO().AddInputCharactersUTF8("winch");
+    DrawInspector();
+    Key(ImGuiKey_Enter, [this] { Inspector.Draw(); });
+
+    REQUIRE(entity.Has<Winch>());
+    CHECK(entity.Has<LightComponent>());
+    CHECK(entity.Has<CameraComponent>());
+    REQUIRE(Step());
+
+    Session.Undo();
+    CHECK_FALSE(entity.Has<Winch>());
+    CHECK_FALSE(entity.Has<LightComponent>());
+    CHECK_FALSE(entity.Has<CameraComponent>());
+}
+
 TEST_CASE_METHOD(PanelRig, "Renaming an entity without a name in the Hierarchy gives it one", "[inspector view]")
 {
     const ConstEntity entity = Make("Guard");
