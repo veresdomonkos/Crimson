@@ -12,6 +12,7 @@
 
 #include "crimson/renderer/buffers.hpp"
 #include "crimson/renderer/buffer_layout.hpp"
+#include "crimson/renderer/frame_recorder.hpp"
 #include "crimson/renderer/material_settings.hpp"
 #include "crimson/renderer/resource_handles.hpp"
 #include "crimson/renderer/shader_variant.hpp"
@@ -94,7 +95,7 @@ namespace crimson::opengl
     {
         // Both empty for a window that is never shown, whose back buffer is an ordinary texture
         std::function<void()> MakeCurrent;
-        std::function<void()> Swap;
+        std::function<void(VSync)> Swap;
         TextureHandle BackBuffer;
     };
 

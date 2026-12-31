@@ -174,7 +174,7 @@ namespace crimson::opengl
 
             // Only the current window can be swapped
             surface->MakeCurrent();
-            surface->Swap();
+            surface->Swap(present.VSync);
             swapped = true;
         }
 
