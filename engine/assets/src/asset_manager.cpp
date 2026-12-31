@@ -340,9 +340,6 @@ namespace crimson
                 goneStore->Erase(subId);
         }
 
-        if (existed)
-            LOG_INFO("[Assets] Reloaded {}", info.Path);
-
         return true;
     }
 

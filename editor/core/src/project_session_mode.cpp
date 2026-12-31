@@ -73,8 +73,6 @@ namespace crimson::editor
           m_gameTarget(GpuResources(), kMainTargetWidth, kMainTargetHeight),
           m_notifications([this] { m_console->Show(); })
     {
-        LOG_INFO("[Editor] Opening project '{}' at {}", m_session.GetProject().Name(), m_session.GetProject().Root().string());
-
         // For code editors to find the engine's shader headers, which may have changed since the project was last open
         ExportShaderIncludes(m_session.GetProject(), m_services.EngineResources);
 

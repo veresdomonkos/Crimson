@@ -111,40 +111,6 @@ namespace crimson
 
             plan.Shader = hasHeight ? GltfShader::LitMaskParallax : GltfShader::LitMask;
         }
-
-        // What of the material's extensions an import has nothing for, which are named once
-        void NoteLeftOut(const cgltf_material& material, std::string_view name, std::string_view file)
-        {
-            struct Extension
-            {
-                bool Used;
-                const char* Name;
-            };
-
-            const std::array<Extension, 11> extensions = { {
-                { material.has_pbr_specular_glossiness != 0, "KHR_materials_pbrSpecularGlossiness" },
-                { material.has_clearcoat != 0,               "KHR_materials_clearcoat" },
-                { material.has_transmission != 0,            "KHR_materials_transmission" },
-                { material.has_volume != 0,                  "KHR_materials_volume" },
-                { material.has_ior != 0,                     "KHR_materials_ior" },
-                { material.has_specular != 0,                "KHR_materials_specular" },
-                { material.has_sheen != 0,                   "KHR_materials_sheen" },
-                { material.has_iridescence != 0,             "KHR_materials_iridescence" },
-                { material.has_diffuse_transmission != 0,    "KHR_materials_diffuse_transmission" },
-                { material.has_anisotropy != 0,              "KHR_materials_anisotropy" },
-                { material.unlit != 0,                       "KHR_materials_unlit" },
-            } };
-
-            std::string names;
-            for (const Extension& extension : extensions)
-            {
-                if (extension.Used)
-                    names += (names.empty() ? "" : ", ") + std::string(extension.Name);
-            }
-
-            if (!names.empty())
-                LOG_INFO("[GltfImporter] '{}': material '{}' uses {}, which aren't imported", file, name, names);
-        }
     }
 
     GltfShaders GltfShaders::Of(const AssetDatabase& assets)
@@ -155,7 +121,6 @@ namespace crimson
     GltfMaterialPlan PlanGltfMaterial(const cgltf_data& data, const cgltf_material& material, std::string_view name, std::string_view file)
     {
         GltfMaterialPlan plan;
-        NoteLeftOut(material, name, file);
 
         const nlohmann::json crimson = CrimsonExtras(material, name, file);
         if (crimson.is_object())

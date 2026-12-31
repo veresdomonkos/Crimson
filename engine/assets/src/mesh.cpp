@@ -165,9 +165,6 @@ namespace crimson
 
             mesh = WeldTriangles(corners, triangleSlots, std::move(mesh.MaterialSlots));
 
-            LOG_INFO("[ObjImporter] '{}': {} vertices, {} indices, {} submeshes",
-                     name, mesh.Vertices.size(), mesh.Indices.size(), mesh.SubMeshes.size());
-
             return ImportedModel{ .Geometry = std::move(mesh), .Materials = std::move(materials) };
         }
     }

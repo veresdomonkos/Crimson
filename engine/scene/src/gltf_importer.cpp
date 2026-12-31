@@ -609,9 +609,9 @@ namespace crimson
         const AssetID id = source.Info().Id;
 
         if (data.skins_count > 0)
-            LOG_INFO("[GltfImporter] '{}': skinning isn't imported, so skinned meshes are in their bind pose", name);
+            LOG_WARN("[GltfImporter] '{}': skinning isn't imported, so skinned meshes are in their bind pose", name);
         if (data.scenes_count > 1)
-            LOG_INFO("[GltfImporter] '{}': it has {} scenes, and only {} is imported", name, data.scenes_count, data.scene ? "the default one" : "the first");
+            LOG_WARN("[GltfImporter] '{}': it has {} scenes, and only {} is imported", name, data.scenes_count, data.scene ? "the default one" : "the first");
 
         // Every output's name, which its id comes from, is worked out from the file alone, so it is the same on every import
         UniqueNames names;
@@ -772,8 +772,6 @@ namespace crimson
             outputs.Sub(materialNames[i], MaterialFromGltf(data.materials[i], plans[i], textures, shaders));
         }
 
-        size_t textureCount = 0;
-
         for (EmbeddedImage& image : images)
         {
             if (!image.Decoded)
@@ -789,13 +787,11 @@ namespace crimson
                 texture.Mips = true;
 
                 outputs.Sub(*output, std::move(texture));
-                ++textureCount;
             }
         }
 
         outputs.Main(SceneBuilder(*this, database, id, data, meshNames, meshInfos).Build());
 
-        LOG_INFO("[GltfImporter] '{}': {} nodes, {} meshes, {} materials, {} textures", name, data.nodes_count, data.meshes_count, data.materials_count, textureCount);
         return true;
     }
 
